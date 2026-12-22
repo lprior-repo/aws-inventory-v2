@@ -103,7 +103,11 @@ fn offer_bytes(
                 "regionCode": REGION, "servicecode": service
             }}),
         );
-        let rate_code = format!("{sku}.T1.hourly");
+        let rate_code = if sku == "EP-SKU" {
+            format!("{sku}.T1.SharedRate")
+        } else {
+            format!("{sku}.T1.hourly")
+        };
         let mut dimensions = Map::new();
         dimensions.insert(
             rate_code.clone(),
@@ -213,7 +217,7 @@ impl Fixture {
                 "EP-SKU",
                 "AmazonVPC",
                 &EP_DIMS,
-                "EP-SKU.T1.hourly",
+                "EP-SKU.T1.SharedRate",
             ),
             rate_spec(
                 NetworkingComponent::LoadBalancer,
@@ -851,7 +855,7 @@ fn public_report_consumer_recover_without_stale_savings() {
             720,
             "7.2",
             valid_evidence(),
-            Some("us-east-1"),
+            Some("us-west-2"),
         ),
         Ok(true)
     ));

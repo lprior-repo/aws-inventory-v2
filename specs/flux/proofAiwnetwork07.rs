@@ -3,39 +3,34 @@
 #[path = "../../crates/assessment/src/waste/wnetwork07.rs"]
 mod wnetwork07;
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_not_eligible() -> bool {
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[0])]
+pub fn deployment_gate_witnesses_not_eligible() -> wnetwork07::DeploymentGate {
     wnetwork07::deployment_gate(false, false, false, false, false)
-        == wnetwork07::DeploymentGate::NotEligible
 }
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_missing_deployment() -> bool {
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[1])]
+pub fn deployment_gate_witnesses_missing_deployment() -> wnetwork07::DeploymentGate {
     wnetwork07::deployment_gate(true, false, false, false, false)
-        == wnetwork07::DeploymentGate::MissingDeployment
 }
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_not_deployed() -> bool {
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[2])]
+pub fn deployment_gate_witnesses_not_deployed() -> wnetwork07::DeploymentGate {
     wnetwork07::deployment_gate(true, true, false, false, false)
-        == wnetwork07::DeploymentGate::NotDeployed
 }
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_missing_interval() -> bool {
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[3])]
+pub fn deployment_gate_witnesses_missing_interval() -> wnetwork07::DeploymentGate {
     wnetwork07::deployment_gate(true, true, true, false, false)
-        == wnetwork07::DeploymentGate::MissingInterval
 }
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_invalid_interval() -> bool {
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[4])]
+pub fn deployment_gate_witnesses_invalid_interval() -> wnetwork07::DeploymentGate {
     wnetwork07::deployment_gate(true, true, true, true, false)
-        == wnetwork07::DeploymentGate::InvalidInterval
 }
 
-#[flux::sig(fn() -> bool[true])]
-pub fn deployment_gate_witnesses_ready() -> bool {
-    wnetwork07::deployment_gate(true, true, true, true, true) == wnetwork07::DeploymentGate::Ready
+#[flux::sig(fn() -> wnetwork07::DeploymentGate[5])]
+pub fn deployment_gate_witnesses_ready() -> wnetwork07::DeploymentGate {
+    wnetwork07::deployment_gate(true, true, true, true, true)
 }
 
 #[flux::sig(fn() -> bool[true])]

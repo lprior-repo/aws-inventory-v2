@@ -73,7 +73,11 @@ fn offer_bytes_with_services(
                 "regionCode": REGION, "servicecode": service
             }}),
         );
-        let rate_code = format!("{sku}.T1.hourly");
+        let rate_code = if sku == "EP-SKU" {
+            format!("{sku}.T1.SharedRate")
+        } else {
+            format!("{sku}.T1.hourly")
+        };
         let amount = if sku == "EP-SKU" {
             endpoint_amount
         } else {
@@ -289,7 +293,7 @@ fn evaluate_scope_case(
         kind: resource.kind.clone(),
         id: ResourceId::parse("network-2").expect("other fixture resource"),
     };
-    let other_region = Region::parse("us-east-1").expect("other fixture region");
+    let other_region = Region::parse("us-west-2").expect("other fixture region");
     let base = Scope {
         resource: &resource,
         region: &resource.region,
@@ -506,6 +510,29 @@ fn public_consumer_preserves_sub_cent_amounts_and_cent_boundaries() {
         at.assessment.decision,
         Decision::Priced { amount_minor: 200 }
     );
+}
+
+#[test]
+fn protected_endpoint_retains_its_measured_hourly_price() {
+    let index = index_with_amounts("0.001", "0.005");
+    let protected = evaluate(
+        &index,
+        PolicyId::UnreferencedEndpoint,
+        "AWS::EC2::VPCEndpoint",
+        Evidence {
+            protected: true,
+            ..observation()
+        },
+    )
+    .expect("protected endpoint is still priced");
+    assert_eq!(
+        protected.assessment.decision,
+        Decision::BelowThreshold { amount_minor: 72 }
+    );
+    assert_eq!(protected.assessment.guidance, Guidance::None);
+    assert_eq!(protected.assessment.charge.amount_minor, Some(72));
+    assert!(protected.amount.is_some());
+    assert!(protected.provenance.is_some());
 }
 
 #[test]
@@ -779,6 +806,10 @@ proptest! {
         }
         evidence.protected = gate == 5;
         evidence.retention_required = gate == 6;
+        if policy_index == 0 && hourly_millis == 1 && gate == 5 {
+            prop_assert_eq!(id, PolicyId::UnreferencedEndpoint);
+            prop_assert!(evidence.protected);
+        }
 
         let result = match evaluate(&index, id, kind, evidence) {
             Ok(result) => result,
@@ -787,6 +818,11 @@ proptest! {
         prop_assert_eq!(result.policy.id, id);
         prop_assert_eq!(result.observation, evidence);
         prop_assert_eq!(result.assessment.id, id);
+        if policy_index == 0 && hourly_millis == 1 && gate == 5 {
+            prop_assert_eq!(result.assessment.charge.amount_minor, Some(72));
+            prop_assert_eq!(result.assessment.decision, Decision::BelowThreshold { amount_minor: 72 });
+            prop_assert_eq!(result.assessment.guidance, Guidance::None);
+        }
         if matches!(gate, 2 | 4) {
             let reason = if gate == 2 && id == PolicyId::UnreferencedEndpoint {
                 UnknownReason::MissingDependencyScope
