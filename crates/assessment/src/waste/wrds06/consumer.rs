@@ -86,8 +86,10 @@ impl BoundRdsEvidence {
             || provenance.observation().observed_at_ms() != observed_at_ms
             || reference.as_bytes().iter().all(|byte| *byte == 0)
             || entry.provenance().iter().enumerate().any(|(index, prior)| {
-                entry.provenance()[..index]
+                entry
+                    .provenance()
                     .iter()
+                    .take(index)
                     .any(|seen| seen.evidence_reference() == prior.evidence_reference())
             })
             || !entry
@@ -208,6 +210,7 @@ pub struct CheckPriceQueries<'a> {
 pub struct SavingsRowOutcome {
     pub check: CheckId,
     pub finding_id: StableId,
+    pub resource_digest: [u8; 32],
     pub classification: Classification,
 }
 
@@ -244,7 +247,7 @@ fn observed_instant(finding: FindingView<'_>) -> Result<PriceInstant, SavingsPro
     let date = crate::prices::p01::PriceDate::new(
         u16::try_from(observed.year()).map_err(|_| SavingsProjectionError::Unpriced)?,
         u8::from(observed.month()),
-        u8::try_from(observed.day()).map_err(|_| SavingsProjectionError::Unpriced)?,
+        observed.day(),
     )
     .map_err(|_| SavingsProjectionError::Unpriced)?;
     Ok(PriceInstant::midnight(date))
@@ -295,7 +298,10 @@ fn hourly_micros(
     }
     let observed = observed_instant(finding)?.date();
     let quote_date = query.at.date();
-    let quote_period = u64::from(quote_date.year()) * 100 + u64::from(quote_date.month());
+    let quote_period = u64::from(quote_date.year())
+        .checked_mul(100)
+        .and_then(|year| year.checked_add(u64::from(quote_date.month())))
+        .ok_or(SavingsProjectionError::Unpriced)?;
     if quote_date > observed || quote_period != finding.finding().period() {
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
@@ -412,39 +418,56 @@ pub type SavingsProjectionRow<'a, 'view> = (
     i128,
 );
 
-pub fn project_savings_row(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SavingsProjectionInput<'a, 'view> {
     check: CheckId,
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
+    finding: FindingView<'view>,
     evidence: BoundRdsEvidence,
-    index: &PriceIndex,
-    queries: CheckPriceQueries<'_>,
+    queries: CheckPriceQueries<'a>,
     threshold: i128,
+}
+
+impl<'a, 'view> SavingsProjectionInput<'a, 'view> {
+    pub fn new(row: SavingsProjectionRow<'a, 'view>) -> Self {
+        let (check, finding, evidence, queries, threshold) = row;
+        Self {
+            check,
+            finding,
+            evidence,
+            queries,
+            threshold,
+        }
+    }
+}
+
+impl<'a, 'view> From<SavingsProjectionRow<'a, 'view>> for SavingsProjectionInput<'a, 'view> {
+    fn from(row: SavingsProjectionRow<'a, 'view>) -> Self {
+        Self::new(row)
+    }
+}
+
+pub fn project_savings_row<'a, 'view>(
+    view: &AssessmentView<'view>,
+    safe_report: &ShareSafeReport<'view>,
+    row: impl Into<SavingsProjectionInput<'a, 'view>>,
+    index: &PriceIndex,
 ) -> Result<String, SavingsProjectionError> {
-    project_savings_row_outcome(
-        check,
-        view,
-        safe_report,
-        finding,
-        evidence,
-        index,
-        queries,
-        threshold,
-    )
-    .map(|(csv, _)| csv)
+    project_savings_row_outcome(view, safe_report, row.into(), index).map(|(csv, _)| csv)
 }
 
 fn project_savings_row_outcome(
-    check: CheckId,
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: BoundRdsEvidence,
+    row: SavingsProjectionInput<'_, '_>,
     index: &PriceIndex,
-    queries: CheckPriceQueries<'_>,
-    threshold: i128,
 ) -> Result<(String, Classification), SavingsProjectionError> {
+    let SavingsProjectionInput {
+        check,
+        finding,
+        evidence,
+        queries,
+        threshold,
+    } = row;
     let report_id = ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
     let expected_digest = *finding.resource().digest().as_bytes();
     if evidence.deployed_resource_digest != expected_digest {
@@ -533,11 +556,11 @@ fn project_savings_row_outcome(
         let csv = encode_savings_csv(view, safe_report, &[recommendation])?;
         return Ok((csv, missing_quantity));
     }
-    let lookback = evidence.lookback_hours.ok_or_else(|| {
-        SavingsProjectionError::NotPriced(Classification::NotAssessed(
-            super::NotAssessedReason::MissingLookbackHours,
-        ))
-    })?;
+    let lookback = evidence
+        .lookback_hours
+        .ok_or(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(super::NotAssessedReason::MissingLookbackHours),
+        ))?;
     if lookback <= 0 {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(if lookback < 0 {
@@ -631,32 +654,24 @@ pub fn project_savings_batch_outcome<'a, 'view>(
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for &row in rows {
-        let (check, finding, evidence, queries, threshold) = row;
         if seen.contains(&row) {
             project_savings_row_outcome(
-                check,
                 view,
                 safe_report,
-                finding,
-                evidence,
+                SavingsProjectionInput::new(row),
                 index,
-                queries,
-                threshold,
             )?;
             continue;
         }
+        let (check, finding, ..) = row;
         let duplicate = seen.iter().any(|previous| {
             previous.0 == check && previous.1.resource().digest() == finding.resource().digest()
         });
         let (document, classification) = project_savings_row_outcome(
-            check,
             view,
             safe_report,
-            finding,
-            evidence,
+            SavingsProjectionInput::new(row),
             index,
-            queries,
-            threshold,
         )?;
         if duplicate {
             return Err(SavingsProjectionError::DuplicateBinding);
@@ -678,6 +693,7 @@ pub fn project_savings_batch_outcome<'a, 'view>(
         outcomes.push(SavingsRowOutcome {
             check,
             finding_id: finding.stable_id(),
+            resource_digest: *finding.resource().digest().as_bytes(),
             classification,
         });
         seen.push(row);

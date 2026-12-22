@@ -3,6 +3,7 @@ use vstd::prelude::*;
 
 #[path = "wrds06/core.rs"]
 mod core;
+pub use core::ClassificationInput;
 #[cfg(inventory_verus)]
 pub use core::{classify as classify_exec, classify_spec as classify_core_spec};
 #[path = "wrds06/flux_core.rs"]
@@ -318,6 +319,62 @@ pub fn previous_generation_delta(
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId[@check_id], evidence: RdsEvidence[@e], rates: ClassRates[@rates], threshold: i128) -> {v: core::ClassificationInput |
+    v.check == if check_id == CheckId::ExtendedSupportPremium { 0 } else { 1 }
+    && v.has_lookback == e.lookback_hours.is_some()
+    && v.lookback_hours == e.lookback_hours.unwrap_or(0)
+    && v.has_running == e.observed_running_hours.is_some()
+    && v.running_hours == e.observed_running_hours.unwrap_or(0)
+    && v.extended == e.extended_support_observed
+    && v.generation == match e.generation_class {
+        GenerationClass::Current => 0,
+        GenerationClass::Previous => 1,
+        GenerationClass::Unknown => 2,
+    }
+    && v.has_base == rates.base_rate_per_hour.is_some()
+    && v.base_rate == rates.base_rate_per_hour.unwrap_or(0)
+    && v.has_premium == rates.premium_rate_per_hour.is_some()
+    && v.premium_rate == rates.premium_rate_per_hour.unwrap_or(0)
+    && v.has_previous == rates.previous_rate_per_hour.is_some()
+    && v.previous_rate == rates.previous_rate_per_hour.unwrap_or(0)
+    && v.has_current == rates.current_rate_per_hour.is_some()
+    && v.current_rate == rates.current_rate_per_hour.unwrap_or(0)
+    && v.threshold == threshold
+}))]
+fn core_classification_input(
+    check: CheckId,
+    evidence: RdsEvidence,
+    rates: ClassRates,
+    threshold: i128,
+) -> core::ClassificationInput {
+    core::ClassificationInput {
+        check: match check {
+            CheckId::ExtendedSupportPremium => 0,
+            CheckId::PreviousGenerationDelta => 1,
+        },
+        has_lookback: evidence.lookback_hours.is_some(),
+        lookback_hours: evidence.lookback_hours.unwrap_or(0),
+        has_running: evidence.observed_running_hours.is_some(),
+        running_hours: evidence.observed_running_hours.unwrap_or(0),
+        extended: evidence.extended_support_observed,
+        generation: match evidence.generation_class {
+            GenerationClass::Current => 0,
+            GenerationClass::Previous => 1,
+            GenerationClass::Unknown => 2,
+        },
+        has_base: rates.base_rate_per_hour.is_some(),
+        base_rate: rates.base_rate_per_hour.unwrap_or(0),
+        has_premium: rates.premium_rate_per_hour.is_some(),
+        premium_rate: rates.premium_rate_per_hour.unwrap_or(0),
+        has_previous: rates.previous_rate_per_hour.is_some(),
+        previous_rate: rates.previous_rate_per_hour.unwrap_or(0),
+        has_current: rates.current_rate_per_hour.is_some(),
+        current_rate: rates.current_rate_per_hour.unwrap_or(0),
+        threshold,
+    }
+}
+
 #[cfg(not(inventory_verus))]
 pub fn classify(
     check: CheckId,
@@ -325,31 +382,8 @@ pub fn classify(
     rates: ClassRates,
     threshold: i128,
 ) -> Classification {
-    let (code, amount) = core::classify_values(
-        match check {
-            CheckId::ExtendedSupportPremium => 0,
-            CheckId::PreviousGenerationDelta => 1,
-        },
-        e.lookback_hours.is_some(),
-        e.lookback_hours.unwrap_or(0),
-        e.observed_running_hours.is_some(),
-        e.observed_running_hours.unwrap_or(0),
-        e.extended_support_observed,
-        match e.generation_class {
-            GenerationClass::Current => 0,
-            GenerationClass::Previous => 1,
-            GenerationClass::Unknown => 2,
-        },
-        rates.base_rate_per_hour.is_some(),
-        rates.base_rate_per_hour.unwrap_or(0),
-        rates.premium_rate_per_hour.is_some(),
-        rates.premium_rate_per_hour.unwrap_or(0),
-        rates.previous_rate_per_hour.is_some(),
-        rates.previous_rate_per_hour.unwrap_or(0),
-        rates.current_rate_per_hour.is_some(),
-        rates.current_rate_per_hour.unwrap_or(0),
-        threshold,
-    );
+    let (code, amount) =
+        core::classify_values(core_classification_input(check, e, rates, threshold));
     match code {
         0 => Classification::Priced {
             monthly_savings: amount,

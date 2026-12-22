@@ -3,6 +3,30 @@ mod core;
 #[path = "../../crates/assessment/src/waste/wrds06/flux_core.rs"]
 mod flux_core;
 
+macro_rules! classification_input {
+    ($check:expr, $has_lookback:expr, $lookback_hours:expr, $has_running:expr, $running_hours:expr, $extended:expr, $generation:expr, $has_base:expr, $base_rate:expr, $has_premium:expr, $premium_rate:expr, $has_previous:expr, $previous_rate:expr, $has_current:expr, $current_rate:expr, $threshold:expr) => {
+        ClassificationInput {
+            check: $check,
+            has_lookback: $has_lookback,
+            lookback_hours: $lookback_hours,
+            has_running: $has_running,
+            running_hours: $running_hours,
+            extended: $extended,
+            generation: $generation,
+            has_base: $has_base,
+            base_rate: $base_rate,
+            has_premium: $has_premium,
+            premium_rate: $premium_rate,
+            has_previous: $has_previous,
+            previous_rate: $previous_rate,
+            has_current: $has_current,
+            current_rate: $current_rate,
+            threshold: $threshold,
+        }
+    };
+}
+use core::ClassificationInput;
+
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn extended_support_exact_threshold_is_priced() -> bool {
     let result = core::extended_support_decision(true, true, true, 720, 60, 43_200);
@@ -61,9 +85,24 @@ fn extended_support_overflow_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn extended_support_negative_running_hours_are_rejected() -> bool {
-    let result = core::classify_values(
-        0, true, 720, true, -1, true, 0, true, 240, true, 60, false, 0, false, 0, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 0,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: true,
+        running_hours: -1,
+        extended: true,
+        generation: 0,
+        has_base: true,
+        base_rate: 240,
+        has_premium: true,
+        premium_rate: 60,
+        has_previous: false,
+        previous_rate: 0,
+        has_current: false,
+        current_rate: 0,
+        threshold: 1,
+    });
     assert!(result.0 == 10);
     assert!(result.1 == 0);
     true
@@ -71,9 +110,24 @@ fn extended_support_negative_running_hours_are_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn extended_support_missing_lookback_is_not_assessed() -> bool {
-    let result = core::classify_values(
-        0, false, 0, true, 720, true, 0, true, 240, true, 60, false, 0, false, 0, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 0,
+        has_lookback: false,
+        lookback_hours: 0,
+        has_running: true,
+        running_hours: 720,
+        extended: true,
+        generation: 0,
+        has_base: true,
+        base_rate: 240,
+        has_premium: true,
+        premium_rate: 60,
+        has_previous: false,
+        previous_rate: 0,
+        has_current: false,
+        current_rate: 0,
+        threshold: 1,
+    });
     assert!(result.0 == 13);
     assert!(result.1 == 0);
     true
@@ -81,9 +135,24 @@ fn extended_support_missing_lookback_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn extended_support_missing_running_hours_is_not_assessed() -> bool {
-    let result = core::classify_values(
-        0, true, 720, false, 0, true, 0, true, 240, true, 60, false, 0, false, 0, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 0,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: false,
+        running_hours: 0,
+        extended: true,
+        generation: 0,
+        has_base: true,
+        base_rate: 240,
+        has_premium: true,
+        premium_rate: 60,
+        has_previous: false,
+        previous_rate: 0,
+        has_current: false,
+        current_rate: 0,
+        threshold: 1,
+    });
     assert!(result.0 == 12);
     assert!(result.1 == 0);
     true
@@ -91,9 +160,24 @@ fn extended_support_missing_running_hours_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn extended_support_running_past_window_is_rejected() -> bool {
-    let result = core::classify_values(
-        0, true, 720, true, 721, true, 0, true, 240, true, 60, false, 0, false, 0, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 0,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: true,
+        running_hours: 721,
+        extended: true,
+        generation: 0,
+        has_base: true,
+        base_rate: 240,
+        has_premium: true,
+        premium_rate: 60,
+        has_previous: false,
+        previous_rate: 0,
+        has_current: false,
+        current_rate: 0,
+        threshold: 1,
+    });
     assert!(result.0 == 14);
     assert!(result.1 == 0);
     true
@@ -157,9 +241,24 @@ fn previous_generation_subtraction_overflow_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn previous_generation_negative_rate_is_rejected() -> bool {
-    let result = core::classify_values(
-        1, true, 720, true, 720, false, 1, false, 0, false, 0, true, -1, true, 120, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 1,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: true,
+        running_hours: 720,
+        extended: false,
+        generation: 1,
+        has_base: false,
+        base_rate: 0,
+        has_premium: false,
+        premium_rate: 0,
+        has_previous: true,
+        previous_rate: -1,
+        has_current: true,
+        current_rate: 120,
+        threshold: 1,
+    });
     assert!(result.0 == 11);
     assert!(result.1 == 0);
     true
@@ -167,9 +266,24 @@ fn previous_generation_negative_rate_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn previous_generation_missing_lookback_is_not_assessed() -> bool {
-    let result = core::classify_values(
-        1, false, 0, true, 720, false, 1, false, 0, false, 0, true, 300, true, 120, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 1,
+        has_lookback: false,
+        lookback_hours: 0,
+        has_running: true,
+        running_hours: 720,
+        extended: false,
+        generation: 1,
+        has_base: false,
+        base_rate: 0,
+        has_premium: false,
+        premium_rate: 0,
+        has_previous: true,
+        previous_rate: 300,
+        has_current: true,
+        current_rate: 120,
+        threshold: 1,
+    });
     assert!(result.0 == 13);
     assert!(result.1 == 0);
     true
@@ -177,9 +291,24 @@ fn previous_generation_missing_lookback_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn previous_generation_missing_running_hours_is_not_assessed() -> bool {
-    let result = core::classify_values(
-        1, true, 720, false, 0, false, 1, false, 0, false, 0, true, 300, true, 120, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 1,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: false,
+        running_hours: 0,
+        extended: false,
+        generation: 1,
+        has_base: false,
+        base_rate: 0,
+        has_premium: false,
+        premium_rate: 0,
+        has_previous: true,
+        previous_rate: 300,
+        has_current: true,
+        current_rate: 120,
+        threshold: 1,
+    });
     assert!(result.0 == 12);
     assert!(result.1 == 0);
     true
@@ -187,9 +316,24 @@ fn previous_generation_missing_running_hours_is_not_assessed() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn previous_generation_running_past_window_is_rejected() -> bool {
-    let result = core::classify_values(
-        1, true, 720, true, 721, false, 1, false, 0, false, 0, true, 300, true, 120, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 1,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: true,
+        running_hours: 721,
+        extended: false,
+        generation: 1,
+        has_base: false,
+        base_rate: 0,
+        has_premium: false,
+        premium_rate: 0,
+        has_previous: true,
+        previous_rate: 300,
+        has_current: true,
+        current_rate: 120,
+        threshold: 1,
+    });
     assert!(result.0 == 14);
     assert!(result.1 == 0);
     true
@@ -197,9 +341,24 @@ fn previous_generation_running_past_window_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn previous_generation_negative_running_hours_are_rejected() -> bool {
-    let result = core::classify_values(
-        1, true, 720, true, -1, false, 1, false, 0, false, 0, true, 300, true, 120, 1,
-    );
+    let result = core::classify_values(ClassificationInput {
+        check: 1,
+        has_lookback: true,
+        lookback_hours: 720,
+        has_running: true,
+        running_hours: -1,
+        extended: false,
+        generation: 1,
+        has_base: false,
+        base_rate: 0,
+        has_premium: false,
+        premium_rate: 0,
+        has_previous: true,
+        previous_rate: 300,
+        has_current: true,
+        current_rate: 120,
+        threshold: 1,
+    });
     assert!(result.0 == 10);
     assert!(result.1 == 0);
     true

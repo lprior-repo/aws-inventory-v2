@@ -1,5 +1,6 @@
 use super::consumer::{
-    BoundRdsEvidence, CheckPriceQueries, SavingsProjectionError, project_savings_row,
+    BoundRdsEvidence, CheckPriceQueries, SavingsProjectionError, SavingsProjectionInput,
+    project_savings_row,
 };
 use super::{CheckId, Classification, GenerationClass, NotAssessedReason};
 use crate::evidence::fact::{
@@ -193,14 +194,16 @@ fn live_price_projection_and_recovery() -> Result<(), Box<dyn std::error::Error>
                 super::tests::price_evidence(check, queries),
             )?;
             let outcome = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                bound,
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    bound,
+                    price_queries(check, queries),
+                    100,
+                )),
                 index,
-                price_queries(check, queries),
-                100,
             );
             assert!(matches!(outcome, Ok(csv)
                 if csv.contains(",,USD,monthly,unknown\r\n")
@@ -209,14 +212,16 @@ fn live_price_projection_and_recovery() -> Result<(), Box<dyn std::error::Error>
         })?;
         fixture(check, |view, safe, finding, index, queries| {
             let result = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                evidence(check, finding),
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    evidence(check, finding),
+                    price_queries(check, queries),
+                    100,
+                )),
                 index,
-                price_queries(check, queries),
-                100,
             );
             assert!(matches!(result, Ok(csv) if csv.contains("USD,monthly")));
             Ok(())
@@ -233,14 +238,16 @@ fn absent_rate_and_recovery_are_not_claimed() -> Result<(), Box<dyn std::error::
             let check = CheckId::PreviousGenerationDelta;
             let bound_evidence = evidence(check, finding);
             let valid = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                bound_evidence,
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    bound_evidence,
+                    price_queries(check, queries),
+                    100,
+                )),
                 index,
-                price_queries(check, queries),
-                100,
             );
             assert!(matches!(valid, Ok(csv) if csv.contains("USD,monthly")));
             let absent = ManagedDbQuery {
@@ -248,28 +255,32 @@ fn absent_rate_and_recovery_are_not_claimed() -> Result<(), Box<dyn std::error::
                 ..queries[2]
             };
             let result = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                bound_evidence,
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    bound_evidence,
+                    CheckPriceQueries {
+                        adverse: absent,
+                        ..price_queries(check, queries)
+                    },
+                    100,
+                )),
                 index,
-                CheckPriceQueries {
-                    adverse: absent,
-                    ..price_queries(check, queries)
-                },
-                100,
             );
             assert!(matches!(result, Err(SavingsProjectionError::Unpriced)));
             let recovered = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                evidence(check, finding),
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    evidence(check, finding),
+                    price_queries(check, queries),
+                    100,
+                )),
                 index,
-                price_queries(check, queries),
-                100,
             );
             assert!(matches!(recovered, Ok(csv) if csv.contains("USD,monthly")));
             Ok(())
@@ -294,20 +305,22 @@ fn zero_lookback_precedes_rate_and_does_not_publish() -> Result<(), Box<dyn std:
                 },
             );
             let result = project_savings_row(
-                check,
                 view,
                 safe,
-                finding,
-                no_window,
-                index,
-                CheckPriceQueries {
-                    adverse: ManagedDbQuery {
-                        sku: "ABSENT",
-                        ..queries[2]
+                SavingsProjectionInput::new((
+                    check,
+                    finding,
+                    no_window,
+                    CheckPriceQueries {
+                        adverse: ManagedDbQuery {
+                            sku: "ABSENT",
+                            ..queries[2]
+                        },
+                        ..price_queries(check, queries)
                     },
-                    ..price_queries(check, queries)
-                },
-                100,
+                    100,
+                )),
+                index,
             );
             assert!(matches!(
                 result,

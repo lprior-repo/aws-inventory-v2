@@ -180,6 +180,42 @@ pub open spec fn classify_spec(
 
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(flux, flux::refined_by(check: int, has_lookback: bool, lookback_hours: int, has_running: bool, running_hours: int, extended: bool, generation: int, has_base: bool, base_rate: int, has_premium: bool, premium_rate: int, has_previous: bool, previous_rate: int, has_current: bool, current_rate: int, threshold: int))]
+pub struct ClassificationInput {
+    #[cfg_attr(flux, flux::field(u8[check]))]
+    pub check: u8,
+    #[cfg_attr(flux, flux::field(bool[has_lookback]))]
+    pub has_lookback: bool,
+    #[cfg_attr(flux, flux::field(i128[lookback_hours]))]
+    pub lookback_hours: i128,
+    #[cfg_attr(flux, flux::field(bool[has_running]))]
+    pub has_running: bool,
+    #[cfg_attr(flux, flux::field(i128[running_hours]))]
+    pub running_hours: i128,
+    #[cfg_attr(flux, flux::field(bool[extended]))]
+    pub extended: bool,
+    #[cfg_attr(flux, flux::field(u8[generation]))]
+    pub generation: u8,
+    #[cfg_attr(flux, flux::field(bool[has_base]))]
+    pub has_base: bool,
+    #[cfg_attr(flux, flux::field(i128[base_rate]))]
+    pub base_rate: i128,
+    #[cfg_attr(flux, flux::field(bool[has_premium]))]
+    pub has_premium: bool,
+    #[cfg_attr(flux, flux::field(i128[premium_rate]))]
+    pub premium_rate: i128,
+    #[cfg_attr(flux, flux::field(bool[has_previous]))]
+    pub has_previous: bool,
+    #[cfg_attr(flux, flux::field(i128[previous_rate]))]
+    pub previous_rate: i128,
+    #[cfg_attr(flux, flux::field(bool[has_current]))]
+    pub has_current: bool,
+    #[cfg_attr(flux, flux::field(i128[current_rate]))]
+    pub current_rate: i128,
+    #[cfg_attr(flux, flux::field(i128[threshold]))]
+    pub threshold: i128,
+}
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> (
     u8[if delta > 0 && delta >= threshold { 0 } else { 1 }], i128[delta]
 )))]
@@ -326,105 +362,89 @@ pub fn checked_spread_product(hours: i128, previous: i128, current: i128) -> Opt
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(
-    check: u8,
-    has_lookback: bool,
-    lookback_hours: i128,
-    has_running: bool,
-    running_hours: i128,
-    extended: bool,
-    generation: u8,
-    has_base: bool,
-    base_rate: i128,
-    has_premium: bool,
-    premium_rate: i128,
-    has_previous: bool,
-    previous_rate: i128,
-    has_current: bool,
-    current_rate: i128,
-    threshold: i128,
-) -> (
-    u8[if (has_running && running_hours < 0) || (has_lookback && lookback_hours < 0) { 10 }
-    else if !has_lookback { 13 }
-    else if lookback_hours == 0 || (has_running && running_hours > lookback_hours) { 14 }
-    else if (has_base && base_rate < 0) || (has_premium && premium_rate < 0)
-        || (has_previous && previous_rate < 0) || (has_current && current_rate < 0) { 11 }
-    else if !has_running { 12 }
-    else if check == 0 {
-        if !extended { 2 } else if !has_base { 15 } else if !has_premium { 16 }
-        else if i128::MIN <= running_hours * premium_rate
-            && running_hours * premium_rate <= i128::MAX
-            && running_hours * premium_rate > 0 && running_hours * premium_rate >= threshold { 0 }
-        else if i128::MIN <= running_hours * premium_rate
-            && running_hours * premium_rate <= i128::MAX { 1 }
+#[cfg_attr(flux, flux::sig(fn(input: ClassificationInput[@check, @has_lookback, @lookback_hours, @has_running, @running_hours, @extended, @generation, @has_base, @base_rate, @has_premium, @premium_rate, @has_previous, @previous_rate, @has_current, @current_rate, @threshold]) -> (
+    u8[if (input.has_running && input.running_hours < 0) || (input.has_lookback && input.lookback_hours < 0) { 10 }
+    else if !input.has_lookback { 13 }
+    else if input.lookback_hours == 0 || (input.has_running && input.running_hours > input.lookback_hours) { 14 }
+    else if (input.has_base && input.base_rate < 0) || (input.has_premium && input.premium_rate < 0)
+        || (input.has_previous && input.previous_rate < 0) || (input.has_current && input.current_rate < 0) { 11 }
+    else if !input.has_running { 12 }
+    else if input.check == 0 {
+        if !input.extended { 2 } else if !input.has_base { 15 } else if !input.has_premium { 16 }
+        else if i128::MIN <= input.running_hours * input.premium_rate
+            && input.running_hours * input.premium_rate <= i128::MAX
+            && input.running_hours * input.premium_rate > 0 && input.running_hours * input.premium_rate >= input.threshold { 0 }
+        else if i128::MIN <= input.running_hours * input.premium_rate
+            && input.running_hours * input.premium_rate <= i128::MAX { 1 }
         else { 19 }
     } else {
-        if generation != 1 { 2 } else if !has_previous { 17 } else if !has_current { 18 }
-        else if i128::MIN <= previous_rate - current_rate
-            && previous_rate - current_rate <= i128::MAX
-            && i128::MIN <= running_hours * (previous_rate - current_rate)
-            && running_hours * (previous_rate - current_rate) <= i128::MAX
-            && running_hours * (previous_rate - current_rate) > 0
-            && running_hours * (previous_rate - current_rate) >= threshold { 0 }
-        else if i128::MIN <= previous_rate - current_rate
-            && previous_rate - current_rate <= i128::MAX
-            && i128::MIN <= running_hours * (previous_rate - current_rate)
-            && running_hours * (previous_rate - current_rate) <= i128::MAX { 1 }
+        if input.generation != 1 { 2 } else if !input.has_previous { 17 } else if !input.has_current { 18 }
+        else if i128::MIN <= input.previous_rate - input.current_rate
+            && input.previous_rate - input.current_rate <= i128::MAX
+            && i128::MIN <= input.running_hours * (input.previous_rate - input.current_rate)
+            && input.running_hours * (input.previous_rate - input.current_rate) <= i128::MAX
+            && input.running_hours * (input.previous_rate - input.current_rate) > 0
+            && input.running_hours * (input.previous_rate - input.current_rate) >= input.threshold { 0 }
+        else if i128::MIN <= input.previous_rate - input.current_rate
+            && input.previous_rate - input.current_rate <= i128::MAX
+            && i128::MIN <= input.running_hours * (input.previous_rate - input.current_rate)
+            && input.running_hours * (input.previous_rate - input.current_rate) <= i128::MAX { 1 }
         else { 19 }
     }],
-    i128[if check == 0 {
-        if extended && has_lookback && has_running && lookback_hours > 0
-            && 0 <= running_hours && running_hours <= lookback_hours
-            && (!has_base || base_rate >= 0) && (!has_premium || premium_rate >= 0)
-            && (!has_previous || previous_rate >= 0) && (!has_current || current_rate >= 0)
-            && has_base && has_premium && i128::MIN <= running_hours * premium_rate
-            && running_hours * premium_rate <= i128::MAX
-        { running_hours * premium_rate } else { 0 }
+    i128[if input.check == 0 {
+        if input.extended && input.has_lookback && input.has_running && input.lookback_hours > 0
+            && 0 <= input.running_hours && input.running_hours <= input.lookback_hours
+            && (!input.has_base || input.base_rate >= 0) && (!input.has_premium || input.premium_rate >= 0)
+            && (!input.has_previous || input.previous_rate >= 0) && (!input.has_current || input.current_rate >= 0)
+            && input.has_base && input.has_premium && i128::MIN <= input.running_hours * input.premium_rate
+            && input.running_hours * input.premium_rate <= i128::MAX
+        { input.running_hours * input.premium_rate } else { 0 }
     } else {
-        if generation == 1 && has_lookback && has_running && lookback_hours > 0
-            && 0 <= running_hours && running_hours <= lookback_hours
-            && (!has_base || base_rate >= 0) && (!has_premium || premium_rate >= 0)
-            && (!has_previous || previous_rate >= 0) && (!has_current || current_rate >= 0)
-            && has_previous && has_current && i128::MIN <= previous_rate - current_rate
-            && previous_rate - current_rate <= i128::MAX
-            && i128::MIN <= running_hours * (previous_rate - current_rate)
-            && running_hours * (previous_rate - current_rate) <= i128::MAX
-        { running_hours * (previous_rate - current_rate) } else { 0 }
+        if input.generation == 1 && input.has_lookback && input.has_running && input.lookback_hours > 0
+            && 0 <= input.running_hours && input.running_hours <= input.lookback_hours
+            && (!input.has_base || input.base_rate >= 0) && (!input.has_premium || input.premium_rate >= 0)
+            && (!input.has_previous || input.previous_rate >= 0) && (!input.has_current || input.current_rate >= 0)
+            && input.has_previous && input.has_current && i128::MIN <= input.previous_rate - input.current_rate
+            && input.previous_rate - input.current_rate <= i128::MAX
+            && i128::MIN <= input.running_hours * (input.previous_rate - input.current_rate)
+            && input.running_hours * (input.previous_rate - input.current_rate) <= i128::MAX
+        { input.running_hours * (input.previous_rate - input.current_rate) } else { 0 }
     }]
 )))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(
-        check,
-        if has_lookback { Some(lookback_hours) } else { None },
-        if has_running { Some(running_hours) } else { None },
-        extended,
-        generation,
-        if has_base { Some(base_rate) } else { None },
-        if has_premium { Some(premium_rate) } else { None },
-        if has_previous { Some(previous_rate) } else { None },
-        if has_current { Some(current_rate) } else { None },
-        threshold,
+        input.check,
+        if input.has_lookback { Some(input.lookback_hours) } else { None },
+        if input.has_running { Some(input.running_hours) } else { None },
+        input.extended,
+        input.generation,
+        if input.has_base { Some(input.base_rate) } else { None },
+        if input.has_premium { Some(input.premium_rate) } else { None },
+        if input.has_previous { Some(input.previous_rate) } else { None },
+        if input.has_current { Some(input.current_rate) } else { None },
+        input.threshold,
     ),
 ))]
-pub fn classify_values(
-    check: u8,
-    has_lookback: bool,
-    lookback_hours: i128,
-    has_running: bool,
-    running_hours: i128,
-    extended: bool,
-    generation: u8,
-    has_base: bool,
-    base_rate: i128,
-    has_premium: bool,
-    premium_rate: i128,
-    has_previous: bool,
-    previous_rate: i128,
-    has_current: bool,
-    current_rate: i128,
-    threshold: i128,
-) -> (u8, i128) {
+pub fn classify_values(input: ClassificationInput) -> (u8, i128) {
+    let ClassificationInput {
+        check,
+        has_lookback,
+        lookback_hours,
+        has_running,
+        running_hours,
+        extended,
+        generation,
+        has_base,
+        base_rate,
+        has_premium,
+        premium_rate,
+        has_previous,
+        previous_rate,
+        has_current,
+        current_rate,
+        threshold,
+    } = input;
     if (has_running && running_hours < 0) || (has_lookback && lookback_hours < 0) {
         return (10, 0);
     }
@@ -469,39 +489,21 @@ pub fn classify_values(
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, lookback, running, extended, generation,
-        base, premium, previous, current, threshold),
+    result == classify_spec(
+        input.check,
+        if input.has_lookback { Some(input.lookback_hours) } else { None },
+        if input.has_running { Some(input.running_hours) } else { None },
+        input.extended,
+        input.generation,
+        if input.has_base { Some(input.base_rate) } else { None },
+        if input.has_premium { Some(input.premium_rate) } else { None },
+        if input.has_previous { Some(input.previous_rate) } else { None },
+        if input.has_current { Some(input.current_rate) } else { None },
+        input.threshold,
+    ),
 ))]
-pub fn classify(
-    check: u8,
-    lookback: Option<i128>,
-    running: Option<i128>,
-    extended: bool,
-    generation: u8,
-    base: Option<i128>,
-    premium: Option<i128>,
-    previous: Option<i128>,
-    current: Option<i128>,
-    threshold: i128,
-) -> (u8, i128) {
-    classify_values(
-        check,
-        lookback.is_some(),
-        lookback.unwrap_or(0),
-        running.is_some(),
-        running.unwrap_or(0),
-        extended,
-        generation,
-        base.is_some(),
-        base.unwrap_or(0),
-        premium.is_some(),
-        premium.unwrap_or(0),
-        previous.is_some(),
-        previous.unwrap_or(0),
-        current.is_some(),
-        current.unwrap_or(0),
-        threshold,
-    )
+pub fn classify(input: ClassificationInput) -> (u8, i128) {
+    classify_values(input)
 }
 #[cfg(test)]
 mod tests {
@@ -516,38 +518,67 @@ mod tests {
     #[test]
     fn missing_lookback_precedes_resolved_rates() {
         assert_eq!(
-            classify(
-                1,
-                None,
-                Some(10),
-                false,
-                1,
-                Some(2),
-                Some(3),
-                Some(4),
-                Some(1),
-                1
-            ),
+            classify(ClassificationInput {
+                check: 1,
+                has_lookback: false,
+                lookback_hours: 0,
+                has_running: true,
+                running_hours: 10,
+                extended: false,
+                generation: 1,
+                has_base: true,
+                base_rate: 2,
+                has_premium: true,
+                premium_rate: 3,
+                has_previous: true,
+                previous_rate: 4,
+                has_current: true,
+                current_rate: 1,
+                threshold: 1,
+            }),
             (13, 0)
         );
     }
 
     #[test]
     fn zero_lookback_precedes_missing_rates_and_recovery_prices() {
-        let absent = classify(1, Some(0), Some(0), false, 1, None, None, None, None, 1);
+        let absent = classify(ClassificationInput {
+            check: 1,
+            has_lookback: true,
+            lookback_hours: 0,
+            has_running: true,
+            running_hours: 0,
+            extended: false,
+            generation: 1,
+            has_base: false,
+            base_rate: 0,
+            has_premium: false,
+            premium_rate: 0,
+            has_previous: false,
+            previous_rate: 0,
+            has_current: false,
+            current_rate: 0,
+            threshold: 1,
+        });
         assert_eq!(absent, (14, 0));
-        let recovered = classify(
-            1,
-            Some(720),
-            Some(720),
-            false,
-            1,
-            None,
-            None,
-            Some(300),
-            Some(120),
-            100,
-        );
+        let recovered = classify(ClassificationInput {
+            check: 1,
+            has_lookback: true,
+            lookback_hours: 720,
+            has_running: true,
+            running_hours: 720,
+            extended: false,
+            generation: 1,
+            has_base: false,
+            base_rate: 0,
+            has_premium: false,
+            premium_rate: 0,
+            has_previous: true,
+            previous_rate: 300,
+            has_current: true,
+            current_rate: 120,
+            threshold: 100,
+        });
         assert_eq!(recovered, (0, 129_600));
     }
 }

@@ -3,7 +3,7 @@ use super::super::consumer_tests::{evidence, fixture, fixture_with_peer, price_q
 use super::super::{CheckId, ClassRates, Classification, GenerationClass, NotAssessedReason};
 use super::BoundRdsEvidence;
 use super::{
-    SavingsProjectionError, SavingsProjectionRow, project_savings_batch,
+    SavingsProjectionError, SavingsProjectionInput, SavingsProjectionRow, project_savings_batch,
     project_savings_batch_outcome, project_savings_row,
 };
 use crate::evidence::fact::EvidenceReference;
@@ -97,6 +97,11 @@ fn deployed_rows_isolate_ids_evidence_and_priced_components()
             assert_eq!(outcome.csv, expected_csv(amount));
             assert_eq!(outcome.csv.matches("\r\n").count(), 2);
             assert_eq!(outcome.rows.len(), 1);
+            assert_eq!(outcome.rows[0].finding_id, finding.stable_id());
+            assert_eq!(
+                outcome.rows[0].resource_digest,
+                *finding.resource().digest().as_bytes()
+            );
             assert_eq!(
                 outcome.rows[0].classification,
                 Classification::Priced {
@@ -105,14 +110,16 @@ fn deployed_rows_isolate_ids_evidence_and_priced_components()
             );
 
             let wrong_id = project_savings_row(
-                other(check),
                 view,
                 safe,
-                finding,
-                bound,
+                SavingsProjectionInput::new((
+                    other(check),
+                    finding,
+                    bound,
+                    price_queries(other(check), queries),
+                    100,
+                )),
                 index,
-                price_queries(other(check), queries),
-                100,
             );
             assert!(matches!(
                 wrong_id,
@@ -409,8 +416,12 @@ fn mixed_quote_dates_are_rejected_then_valid_recovery() -> Result<(), Box<dyn st
                     mixed_queries.current.at = later;
                 }
             }
-            let aligned =
-                project_savings_row(check, view, safe, finding, bound, index, aligned_later, 100);
+            let aligned = project_savings_row(
+                view,
+                safe,
+                SavingsProjectionInput::new((check, finding, bound, aligned_later, 100)),
+                index,
+            );
             assert!(matches!(
                 aligned,
                 Err(SavingsProjectionError::InvalidPriceQuery)
@@ -458,7 +469,10 @@ fn public_projection_matches_bounded_independent_rds_pricing_oracle()
                         TestCaseError::fail("bounded RDS oracle multiplication overflowed")
                     })?;
                     let result = project_savings_row(
-                        check, view, safe, finding, observed, index, price, threshold,
+                        view,
+                        safe,
+                        SavingsProjectionInput::new((check, finding, observed, price, threshold)),
+                        index,
                     );
                     if expected_delta >= threshold {
                         let amount = format!(
@@ -506,8 +520,12 @@ fn exact_threshold_both_sides_and_duplicate_evidence() -> Result<(), Box<dyn std
                 }
             };
             for (threshold, expected) in thresholds {
-                let result =
-                    project_savings_row(check, view, safe, finding, bound, index, price, threshold);
+                let result = project_savings_row(
+                    view,
+                    safe,
+                    SavingsProjectionInput::new((check, finding, bound, price, threshold)),
+                    index,
+                );
                 if expected {
                     assert_eq!(result?, expected_csv(amount));
                 } else {

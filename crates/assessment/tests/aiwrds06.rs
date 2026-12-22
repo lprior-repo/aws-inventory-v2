@@ -15,7 +15,8 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wrds06::consumer::{
     BoundRdsEvidence, CheckPriceEvidence, CheckPriceQueries, SavingsProjectionError,
-    SavingsProjectionRow, project_savings_batch_outcome,
+    SavingsProjectionInput, SavingsProjectionRow, project_savings_batch_outcome,
+    project_savings_row,
 };
 use inventory_assessment::waste::wrds06::{CheckId, GenerationClass, RdsEvidence};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -108,14 +109,14 @@ fn price_evidence_for<'a>(
     ])
 }
 
-fn row<'view>(
+fn row<'view, 'prices>(
     view: &inventory_assessment::evidence::view::AssessmentView<'view>,
     check: CheckId,
     finding: FindingView<'view>,
     evidence: RdsEvidence,
     index: &PriceIndex,
-    price_evidence: CheckPriceEvidence<'_>,
-) -> Result<SavingsProjectionRow<'_, 'view>, SavingsProjectionError> {
+    price_evidence: CheckPriceEvidence<'prices>,
+) -> Result<SavingsProjectionRow<'prices, 'view>, SavingsProjectionError> {
     let bound =
         BoundRdsEvidence::from_finding(view, check, finding, evidence, index, price_evidence)?;
     let queries = match check {
@@ -295,6 +296,7 @@ fn public_rds_intake_accepts_identity_bound_unpriced_findings() -> Result<(), Bo
     ] {
         assert_eq!(row.check, check);
         assert_eq!(row.finding_id, finding.stable_id());
+        assert_eq!(row.resource_digest, *finding.resource().digest().as_bytes());
         assert_eq!(
             row.classification,
             inventory_assessment::waste::wrds06::Classification::NotAssessed(
