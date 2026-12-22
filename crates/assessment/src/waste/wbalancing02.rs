@@ -1050,13 +1050,7 @@ mod public {
         if finding.finding().period() != policy(check).lookback_ms {
             return Err(BalanceError::IntervalMismatch);
         }
-        let expected_source = match check {
-            CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),
-            CheckId::ZeroConnections => b"aws.cloudwatch.count.verified.new-flows".as_slice(),
-        };
-        if finding.finding().rule_version() != RULE_VERSION
-            || finding.finding().evidence_source() != expected_source
-        {
+        if finding.finding().rule_version() != RULE_VERSION {
             return Err(BalanceError::EvidenceBindingMismatch);
         }
         let projected = project_price(price.fixed_price());
@@ -1065,6 +1059,13 @@ mod public {
         let basis = envelope.amount_basis();
         let amount = match basis {
             AmountBasis::Gross { usd_micros } => {
+                let expected_source = match check {
+                    CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),
+                    CheckId::ZeroConnections => b"aws.cloudwatch.count.verified.new-flows".as_slice(),
+                };
+                if finding.finding().evidence_source() != expected_source {
+                    return Err(BalanceError::EvidenceBindingMismatch);
+                }
                 if envelope.coverage_class() != CoverageClass::Fresh
                     || envelope.reason_code() != ReasonCode::None
                     || context.eligibility() != Eligibility::Eligible

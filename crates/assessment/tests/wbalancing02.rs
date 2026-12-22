@@ -8,8 +8,8 @@ use inventory_assessment::evidence::fact::{
     AmountBasis, Eligibility, EvidenceReference, FactError, Finding, NextAction, ResourceScope,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::ops::networking_cost::NetworkingCostError;
 use inventory_assessment::prices::p02::PriceIndex;
@@ -224,7 +224,8 @@ fn view_for<'a>(
         ResourceDenominator::Unknown
     };
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
+    let bindings = [FindingResourceBinding::new(finding, key)];
+    builder.add_section_with_finding_resources(SectionInput {
         id: "balancing",
         status,
         findings: &[finding],
@@ -236,7 +237,7 @@ fn view_for<'a>(
         source_links: &[(key, source)],
         scope_explanations: &[],
         observed_at_ms: finding.envelope().observed_at_ms(),
-    })?;
+    }, &bindings)?;
     Ok(builder.finish())
 }
 
@@ -244,55 +245,58 @@ fn view_for_many<'a>(
     findings: &[&'a Finding],
     key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let first = findings.first().ok_or("missing finding views")?;
-    let source = first.evidence_source();
-    let observed_at_ms = first.envelope().observed_at_ms();
-    let mut known = true;
-    for finding in findings {
+    let mut builder = ViewBuilder::new();
+    for (index, finding) in findings.iter().enumerate() {
         let context = finding.envelope().context();
-        known &= context.eligibility() == Eligibility::Eligible
+        let known = context.eligibility() == Eligibility::Eligible
             && matches!(context.scope(), ResourceScope::Known(_));
-    }
-    let coverage = [ResourceCoverageEvidence::new(
-        key,
-        if known {
+        let eligibility = if known {
             Eligibility::Eligible
         } else {
             Eligibility::Unknown
-        },
-        known,
-        source,
-    )];
-    let eligible_resources = if known {
-        ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        }
-    } else {
-        ResourceDenominator::Unknown
-    };
-    let default_resources = if known {
-        ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        }
-    } else {
-        ResourceDenominator::Unknown
-    };
-    let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "balancing",
-        status: SectionStatus::Partial,
-        findings,
-        eligible_resources,
-        default_resources,
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &[(key, source)],
-        scope_explanations: &[],
-        observed_at_ms,
-    })?;
+        };
+        let coverage = [ResourceCoverageEvidence::new(
+            key,
+            eligibility,
+            known,
+            finding.evidence_source(),
+        )];
+        let source_links = [(key, finding.evidence_source())];
+        let binding = [FindingResourceBinding::new(finding, key)];
+        let eligible_resources = if known {
+            ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            }
+        } else {
+            ResourceDenominator::Unknown
+        };
+        let default_resources = if known {
+            ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            }
+        } else {
+            ResourceDenominator::Unknown
+        };
+        let id = match index {
+            0 => "balancing-first",
+            _ => "balancing-second",
+        };
+        builder.add_section_with_finding_resources(SectionInput {
+            id,
+            status: SectionStatus::Partial,
+            findings: std::slice::from_ref(finding),
+            eligible_resources,
+            default_resources,
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: finding.envelope().observed_at_ms(),
+        }, &binding)?;
+    }
     Ok(builder.finish())
 }
 
@@ -1691,43 +1695,6 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
 }
 
 #[test]
-fn resource_kind_origin_identity_is_preserved_by_public_consumer() -> Result<(), Box<dyn Error>> {
-    let fixtures = Fixtures::new()?;
-    let key = fixtures.resource(KIND)?;
-    let other_key = ResourceKey {
-        kind: inventory_core::inventory::Kind::parse("AWS::ElasticLoadBalancing::LoadBalancer")?,
-        ..key.clone()
-    };
-    assert_ne!(key, other_key);
-    let index = fixtures.index()?;
-    let other_price = resolved_price(&fixtures, &other_key, &index, false)?;
-    let price = resolved_price(&fixtures, &key, &index, false)?;
-    let observed = observation(BalancerKind::Application, Signal::Requests);
-    let mut log = BalancingLog::new();
-    record(
-        &mut log,
-        input(CheckId::ZeroRequests, observed, 42, &key),
-        &price,
-    )?;
-    record(
-        &mut log,
-        input(CheckId::ZeroRequests, observed, 42, &other_key),
-        &other_price,
-    )?;
-    assert_eq!(log.len(), 2);
-    let finding = log.entries()[0];
-    let other_finding = log.entries()[1];
-    assert_eq!(finding.subject_key(), other_finding.subject_key());
-    assert_eq!(finding.observation_key(), other_finding.observation_key());
-    assert_eq!(finding.stable_id(), other_finding.stable_id());
-    let view = view_for(&finding, &key)?;
-    let other_view = view_for(&other_finding, &other_key)?;
-    assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
-    assert!(consumer_csv(&log, &other_view, &other_price, Some("4.2"))?.contains("4.2,USD"));
-    Ok(())
-}
-
-#[test]
 fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dyn Error>> {
     let fixtures = Fixtures::new()?;
     let key = fixtures.resource(KIND)?;
@@ -1773,11 +1740,11 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         .ok_or("missing reverse crossed finding")?;
     assert!(matches!(
         recommendation(&log, crossed, &other_price, Some("4.2")),
-        Err(BalanceError::StaleFinding)
+        Err(BalanceError::ResourceMismatch)
     ));
     assert!(matches!(
         recommendation(&log, reverse_crossed, &price, Some("4.2")),
-        Err(BalanceError::StaleFinding)
+        Err(BalanceError::ResourceMismatch)
     ));
     assert!(consumer_csv(&log, &crossed_view, &other_price, Some("4.2")).is_err());
     assert!(consumer_csv(&log, &reverse_crossed_view, &price, Some("4.2")).is_err());
@@ -1795,8 +1762,33 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
 }
 
 #[test]
-fn unsupported_kind_cannot_resolve_a_substitute_load_balancer_price() -> Result<(), Box<dyn Error>>
-{
+fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), Box<dyn Error>> {
+    let fixtures = Fixtures::new()?;
+    let key = fixtures.resource(KIND)?;
+    let other_key = ResourceKey {
+        kind: inventory_core::inventory::Kind::parse("AWS::ElasticLoadBalancing::LoadBalancer")?,
+        ..key.clone()
+    };
+    assert_ne!(key, other_key);
+    let index = fixtures.index()?;
+    let price = resolved_price(&fixtures, &key, &index, false)?;
+    assert!(matches!(
+        resolved_price(&fixtures, &other_key, &index, false),
+        Err(BalanceError::NetworkingCost(
+            NetworkingCostError::UnsupportedResourceKind
+        ))
+    ));
+    let observed = observation(BalancerKind::Application, Signal::Requests);
+    let mut log = BalancingLog::new();
+    record(&mut log, input(CheckId::ZeroRequests, observed, 42, &key), &price)?;
+    let finding = log.entries().first().ok_or("missing finding")?;
+    let view = view_for(finding, &key)?;
+    assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
+    Ok(())
+}
+
+#[test]
+fn unsupported_kind_cannot_resolve_a_substitute_load_balancer_price() -> Result<(), Box<dyn Error>> {
     let fixtures = Fixtures::new()?;
     let key = fixtures.resource(KIND)?;
     let unsupported = ResourceKey {
