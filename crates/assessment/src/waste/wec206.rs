@@ -621,23 +621,29 @@ pub fn valid_evidence_binding(
             version_in_use_age_days,
             ..
         } => {
-            let (Some(version_id), Some(created_at)) = (
-                binding.version_in_use_id.as_deref(),
-                binding.version_created_at_ms,
-            ) else {
+            let Some(version_id) = binding.version_in_use_id.as_deref() else {
                 return false;
             };
-            let Some(elapsed) = i128::from(observed_at).checked_sub(i128::from(created_at)) else {
+            if version_id.is_empty()
+                || version_id != binding.deployed_version_id
+                || binding.metric_name.is_some()
+                || !binding.samples.is_empty()
+            {
                 return false;
-            };
-            !version_id.is_empty()
-                && version_id == binding.deployed_version_id
-                && created_at >= 0
-                && version_in_use_age_days
-                    .as_ref()
-                    .is_none_or(|age_days| flux_core::elapsed_days_match(elapsed, *age_days))
-                && binding.metric_name.is_none()
-                && binding.samples.is_empty()
+            }
+            match (version_in_use_age_days, binding.version_created_at_ms) {
+                (None, None) => true,
+                (None, Some(created_at)) => created_at >= 0 && created_at <= observed_at,
+                (Some(_), None) => false,
+                (Some(age_days), Some(created_at)) => {
+                    let Some(elapsed) =
+                        i128::from(observed_at).checked_sub(i128::from(created_at))
+                    else {
+                        return false;
+                    };
+                    created_at >= 0 && flux_core::elapsed_days_match(elapsed, *age_days)
+                }
+            }
         }
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: evidence_peak_milli,
