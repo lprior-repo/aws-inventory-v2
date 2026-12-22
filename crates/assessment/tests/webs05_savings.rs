@@ -18,8 +18,8 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
-    Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
-    priced_monthly_micros, savings_amount_text,
+    Assessment, Observation, ProjectionError, assess_observations, priced_monthly_micros,
+    savings_amount_text,
 };
 use inventory_assessment::waste::webs05::{
     AttachmentObservation, BoundSignal, ClaimObservation, MonthlyRateEvidence,

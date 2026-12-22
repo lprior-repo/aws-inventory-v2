@@ -22,7 +22,8 @@ use inventory_assessment::waste::webs05::savings::{
 };
 use inventory_assessment::waste::webs05::{
     AttachmentObservation, BoundSignal, CheckId, ClaimObservation, ClaimState, Component, Evidence,
-    Exclusion, InstanceState, MonthlyRateEvidence,
+    Exclusion, InstanceState, MonthlyRateEvidence, Outcome, ResourceKind, Unknown, Unpriced,
+    VolumeApiName,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
