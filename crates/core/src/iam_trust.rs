@@ -109,7 +109,14 @@ fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<String>>, Trus
         Some(Value::Object(values)) => ["AWS", "Service", "Federated", "CanonicalUser"]
             .into_iter()
             .try_fold(BTreeMap::new(), |mut result, kind| {
-                let references = string_values(values.get(kind), MAX_PRINCIPALS)?;
+                let value = values.get(kind);
+                if value
+                    .and_then(Value::as_array)
+                    .is_some_and(|values| values.len() > MAX_PRINCIPALS)
+                {
+                    return Err(TrustSummaryError::Principals);
+                }
+                let references = string_values(value, MAX_PRINCIPALS)?;
                 if !references.is_empty() {
                     result.insert(kind, references);
                 }

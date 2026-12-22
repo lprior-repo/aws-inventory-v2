@@ -19,7 +19,12 @@ impl Observation {
         exclusions: &Exclusions,
         name: Option<Arc<str>>,
     ) -> Result<Self, InventoryError> {
-        if name.as_ref().is_some_and(|name| name.len() > 4096) {
+        // PostgreSQL text cannot hold NUL, so such a name would fail the
+        // whole page commit later.
+        if name
+            .as_ref()
+            .is_some_and(|name| name.len() > 4096 || name.contains('\0'))
+        {
             return Err(InventoryError::Name);
         }
         let content_hash = record.content_hash(exclusions)?;

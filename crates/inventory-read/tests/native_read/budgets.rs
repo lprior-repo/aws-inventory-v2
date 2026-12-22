@@ -157,6 +157,28 @@ async fn native_detail_budget_is_checked_before_large_tags_are_loaded() -> TestR
 }
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn native_detail_budget_rejection_keeps_the_snapshot_usable() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'large',$1 FROM inventory.resources WHERE region='global'")
+        .bind("x".repeat(65_536)).execute(&fixture.pool).await?;
+    let reader = reader(&fixture).await?;
+    let query = reader.prepare(all())?;
+    let key = support::key("111111111111", "global", 0, "shared")?;
+    let cancel = CancellationToken::new();
+    let mut snapshot = reader.snapshot(&query, &cancel).await?;
+    assert!(matches!(
+        snapshot.detail(&key, 1024, &cancel).await,
+        Err(ReadError::Native(
+            inventory_read::native::NativeReadError::ResourceBudget
+        ))
+    ));
+    assert!(snapshot.detail(&key, 1_048_576, &cancel).await?.is_some());
+    snapshot.finish(&cancel).await?;
+    reader.close().await;
+    fixture.finish().await
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
 async fn native_reads_reject_drifted_over_limit_tag_lists() -> TestResult {
     let fixture = support::Fixture::new().await?;
     sqlx::query(

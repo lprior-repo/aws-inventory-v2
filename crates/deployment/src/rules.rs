@@ -101,6 +101,18 @@ pub(crate) enum Rule {
     KmsKey,
 }
 
+/// AWS-owned managed policies live under the `aws` account of every partition.
+const AWS_MANAGED_POLICY_PREFIXES: &[&str] = &[
+    "arn:aws:iam::aws:",
+    "arn:aws-cn:iam::aws:",
+    "arn:aws-us-gov:iam::aws:",
+    "arn:aws-iso:iam::aws:",
+    "arn:aws-iso-b:iam::aws:",
+    "arn:aws-iso-e:iam::aws:",
+    "arn:aws-iso-f:iam::aws:",
+    "arn:aws-eusc:iam::aws:",
+];
+
 const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
     Rule::Text {
         path,
@@ -293,7 +305,7 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             aws_default(&["logGroupName"], Test::In(&["/aws/apigateway/welcome"]))
         }
         "AWS::IAM::RolePolicy" => Rule::RolePolicy,
-        "AWS::IAM::ManagedPolicy" => aws_default(&["Arn"], Test::Prefix(&["arn:aws:iam::aws:"])),
+        "AWS::IAM::ManagedPolicy" => aws_default(&["Arn"], Test::Prefix(AWS_MANAGED_POLICY_PREFIXES)),
         "AWS::SSM::Document" => Rule::Text {
             path: &["Owner"],
             test: Test::Account,

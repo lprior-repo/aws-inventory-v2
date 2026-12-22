@@ -485,11 +485,11 @@ fn hash_count(hash: &mut Sha256, count: usize) -> Result<(), StoreError> {
     Ok(())
 }
 fn canonicalize<T: Ord>(values: &mut Vec<T>, maximum: usize) -> Result<(), StoreError> {
+    values.sort_unstable();
+    values.dedup();
     if values.len() > maximum {
         return Err(StoreError::Invalid("sweep selection exceeds bounds"));
     }
-    values.sort_unstable();
-    values.dedup();
     Ok(())
 }
 
@@ -518,6 +518,35 @@ mod tests {
             OperationId::parse("DescribeInstances")?,
             None,
         )?)
+    }
+
+    #[test]
+    fn repeated_selectors_and_regions_are_deduplicated_before_bounds() -> Result<(), StoreError> {
+        let account = AccountId::parse("123456789012")?;
+        let selectors = (0..300)
+            .map(|index| format!("ec2:DescribeThing{index}"))
+            .collect::<Vec<_>>();
+        let selection = SweepSelection::from_dimensions(
+            SweepSelectionMode::Selected,
+            account.clone(),
+            SweepPartition::Aws,
+            Vec::new(),
+            &selectors,
+        )?;
+        assert_eq!(selection.selected_services().len(), 1);
+        assert_eq!(selection.selected_operations().len(), 300);
+        let regions = (0..200)
+            .map(|_| Region::parse("us-east-1"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let selection = SweepSelection::from_dimensions(
+            SweepSelectionMode::Selected,
+            account,
+            SweepPartition::Aws,
+            regions,
+            &[],
+        )?;
+        assert_eq!(selection.selected_regions().len(), 1);
+        Ok(())
     }
 
     #[test]

@@ -193,11 +193,12 @@ fn reject_control_identifier(sql: &[u8], index: usize) -> Result<(), SqlError> {
 /// dollar-quoted bodies and quoted identifiers are skipped by the lexer), so a
 /// prefix of SELECT/WITH/EXPLAIN cannot smuggle a data-modifying CTE
 /// (`WITH x AS (DELETE ... RETURNING *)`), `EXPLAIN ANALYZE <write>` or
-/// `SELECT ... FOR UPDATE` past the gate. The read-only role and transaction
-/// remain the primary control; this is defence in depth.
+/// `SELECT ... FOR UPDATE` / `FOR [KEY] SHARE` row locks past the gate. The
+/// read-only role and transaction remain the primary control; this is defence
+/// in depth.
 const WRITE_KEYWORDS: &[&str] = &[
     "insert", "update", "delete", "merge", "create", "drop", "alter", "truncate", "copy", "grant",
-    "revoke", "call", "do",
+    "revoke", "call", "do", "share",
 ];
 
 fn reject_write_keyword(identifier: &[u8]) -> Result<(), SqlError> {

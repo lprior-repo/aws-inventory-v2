@@ -91,8 +91,13 @@ fn real(value: ValueRef<'_>) -> Result<f64, StoreError> {
     }
 }
 
+pub(super) fn nul_text() -> StoreError {
+    StoreError::Invalid("record text contains NUL, which PostgreSQL text cannot store")
+}
+
 fn text(value: ValueRef<'_>) -> Result<&str, StoreError> {
     match value {
+        ValueRef::Text(value) if value.contains('\0') => Err(nul_text()),
         ValueRef::Text(value) => Ok(value),
         _ => Err(mismatch()),
     }
@@ -121,4 +126,15 @@ fn timestamp(value: ValueRef<'_>) -> Result<PgInterval, StoreError> {
         days: 0,
         microseconds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_with_nul_is_rejected_before_postgres() {
+        assert!(matches!(text(ValueRef::Text("plain")), Ok("plain")));
+        assert!(text(ValueRef::Text("a\0b")).is_err());
+    }
 }

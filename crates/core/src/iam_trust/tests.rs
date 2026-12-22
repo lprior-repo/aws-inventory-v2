@@ -126,6 +126,16 @@ fn given_total_principal_limit_when_summarized_then_it_spans_all_statements() ->
 }
 
 #[test]
+fn given_one_statement_over_the_principal_limit_when_summarized_then_principals_are_rejected() {
+    let document = json!({"Statement": {"Principal": {"AWS": vec!["123456789012"; 257]}}});
+    let result = summarize(Some(&document.to_string()));
+    assert!(
+        matches!(result, Err(TrustSummaryError::Principals)),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn given_condition_operator_limit_when_summarized_then_it_counts_before_collecting() -> TestResult {
     let accepted = condition_document(4_096)?;
     assert!(accepted.len() <= MAX_DOCUMENT_BYTES);

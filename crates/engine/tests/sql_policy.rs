@@ -450,6 +450,9 @@ fn given_writes_behind_read_prefixes_when_validating_then_write_keywords_are_den
         "EXPLAIN ANALYZE CREATE TABLE x AS SELECT 1",
         "SELECT * FROM resources FOR UPDATE",
         "SELECT * FROM resources FOR NO KEY UPDATE",
+        "SELECT * FROM resources FOR SHARE",
+        "SELECT * FROM resources FOR KEY SHARE",
+        "select * from resources for share of resources nowait",
         "WITH x AS (SELECT 1) TRUNCATE resources",
         "SELECT 1 FROM t WHERE (Delete)",
     ] {

@@ -23,7 +23,7 @@ pub enum InventoryError {
     ParentAccount,
     #[error("negative observation time")]
     Time,
-    #[error("display name exceeds 4096 bytes")]
+    #[error("display name exceeds 4096 bytes or contains NUL")]
     Name,
     #[error("field path must contain one to eight field IDs")]
     Path,

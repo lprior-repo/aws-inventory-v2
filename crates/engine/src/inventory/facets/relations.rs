@@ -171,12 +171,30 @@ fn owns_dependencies(
     }
 }
 
+/// A dependency is owned when the facet owns the dependency path and every
+/// surviving descendant; a container owned by another facet above it does not
+/// take the path away. Only when nothing at or below the path survives (a
+/// scalar shadowed it) does the nearest owned ancestor decide.
 fn owns_path(dependency: &[Key], facet: usize, owners: &BTreeMap<Path, usize>) -> bool {
-    let mut matching = owners
-        .iter()
-        .filter(|(path, _)| path.starts_with(dependency) || dependency.starts_with(path));
-    matching.next().is_some_and(|(_, owner)| *owner == facet)
-        && matching.all(|(_, owner)| *owner == facet)
+    // Lexicographic path ordering keeps every descendant in one contiguous range.
+    let mut covered = owners
+        .range::<[Key], _>((
+            std::ops::Bound::Included(dependency),
+            std::ops::Bound::Unbounded,
+        ))
+        .take_while(|(path, _)| path.starts_with(dependency))
+        .peekable();
+    if covered.peek().is_some() {
+        return covered.all(|(_, owner)| *owner == facet);
+    }
+    (0..dependency.len())
+        .rev()
+        .find_map(|length| {
+            dependency
+                .get(..length)
+                .and_then(|prefix| owners.get(prefix))
+        })
+        .is_some_and(|owner| *owner == facet)
 }
 
 fn list(record: &Record, field: u32) -> Result<inventory_core::record::ListRef<'_>, StoreError> {
@@ -220,6 +238,26 @@ fn source(values: &[ValueRef<'_>]) -> Result<inventory_core::inventory::EdgeSour
 mod tests {
     use super::*;
     use inventory_core::inventory::{AccountId, Kind, Region};
+
+    fn path(parts: &[&str]) -> Path {
+        parts
+            .iter()
+            .map(|part| Key::Name((*part).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn lower_facet_owns_its_child_under_a_higher_facet_container() {
+        let owners = BTreeMap::from([(path(&["a"]), 1), (path(&["a", "b"]), 0)]);
+        assert!(owns_path(&path(&["a", "b"]), 0, &owners));
+        assert!(!owns_path(&path(&["a", "b"]), 1, &owners));
+        assert!(!owns_path(&path(&["a"]), 1, &owners));
+        assert!(!owns_path(&path(&["a"]), 0, &owners));
+        let shadowed = BTreeMap::from([(path(&["a"]), 1)]);
+        assert!(owns_path(&path(&["a", "b"]), 1, &shadowed));
+        assert!(!owns_path(&path(&["a", "b"]), 0, &shadowed));
+        assert!(!owns_path(&path(&["z"]), 0, &shadowed));
+    }
 
     #[test]
     fn given_a_shadowed_dependency_when_source_authority_is_missing_or_malformed_then_decode_rejects()

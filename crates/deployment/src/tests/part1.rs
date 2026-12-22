@@ -420,3 +420,44 @@ fn counts_real_child_resources_but_not_settings_quotas_or_log_streams() -> Resul
     );
     Ok(())
 }
+
+const AWS_MANAGED_POLICY_ARNS: [&str; 3] = [
+    "arn:aws:iam::aws:policy/ReadOnlyAccess",
+    "arn:aws-cn:iam::aws:policy/ReadOnlyAccess",
+    "arn:aws-us-gov:iam::aws:policy/ReadOnlyAccess",
+];
+
+#[test]
+fn aws_managed_policies_are_excluded_in_every_partition() -> Result<()> {
+    let rows = AWS_MANAGED_POLICY_ARNS
+        .iter()
+        .map(|arn| {
+            (
+                "AWS::IAM::ManagedPolicy",
+                *arn,
+                map(vec![("Arn", text_value(arn))]),
+            )
+        })
+        .collect::<Vec<_>>();
+    let (counts, _) = run(&rows)?;
+    assert_eq!(counts.excluded, 3);
+    assert_eq!(counts.deployed, 0);
+    Ok(())
+}
+
+#[test]
+fn managed_policy_rule_matches_aws_owned_arns_in_every_partition() -> Result<()> {
+    let Some(Rule::Text { test, .. }) = rule("AWS::IAM::ManagedPolicy") else {
+        return Err("managed policies use a text rule".into());
+    };
+    for arn in AWS_MANAGED_POLICY_ARNS.into_iter().chain([
+        "arn:aws-iso:iam::aws:policy/ReadOnlyAccess",
+        "arn:aws-iso-b:iam::aws:policy/ReadOnlyAccess",
+        "arn:aws-eusc:iam::aws:policy/ReadOnlyAccess",
+    ]) {
+        assert!(test.matches(arn, ACCOUNT), "{arn}");
+    }
+    assert!(!test.matches("arn:aws-us-gov:iam::000000000000:policy/Mine", ACCOUNT));
+    assert!(!test.matches("arn:aws:iam::000000000000:policy/aws:x", ACCOUNT));
+    Ok(())
+}

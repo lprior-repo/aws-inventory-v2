@@ -215,9 +215,8 @@ impl NativeSnapshot {
         let result = self
             .clock
             .bound(snapshot.native_detail(filter, key, max_bytes))
-            .await??;
-        self.inner = Some(snapshot);
-        Ok(result)
+            .await?;
+        self.finish_read(snapshot, result)
     }
 
     pub async fn finish(mut self) -> Result<(), NativeReadError> {

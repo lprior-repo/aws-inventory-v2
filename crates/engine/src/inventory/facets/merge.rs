@@ -68,8 +68,14 @@ pub(in crate::inventory) fn owned(
         return Err(StoreError::Invalid("facet ownership exceeds bounds"));
     }
     let next = paths.iter().skip(1).map(Some).chain(std::iter::once(None));
+    // Containers are not claimed, so a tombstone leaves other facets' children
+    // alone; a current scalar is claimed even when an older owned path sat
+    // below it, or a later tombstone would leave the scalar behind.
     encode_paths(paths.iter().zip(next).filter_map(|(path, next)| {
-        (!next.is_some_and(|next| next.starts_with(path))).then_some(path.as_slice())
+        let scalar = current
+            .get(path)
+            .is_some_and(|value| !matches!(value, Value::Map(_)));
+        (scalar || !next.is_some_and(|next| next.starts_with(path))).then_some(path.as_slice())
     }))
 }
 
@@ -313,6 +319,20 @@ mod tests {
         );
         assert_eq!(owners.get(&path(&["a", "c"])), Some(&0));
         assert!(merged.contains_key(&path(&["a"])));
+        assert!(merged.contains_key(&path(&["z"])));
+        Ok(())
+    }
+
+    #[test]
+    fn scalar_replacing_a_previous_container_stays_owned() -> Result<(), StoreError> {
+        let previous = encode_paths([path(&["a", "b"]).as_slice()])?;
+        let owned = owned(Some(&previous), &BTreeMap::from([field(&["a"], "s")]))?;
+        assert!(paths(&owned)?.contains(&path(&["a"])));
+        let mut merged = BTreeMap::from([field(&["a"], "s"), field(&["z"], "other")]);
+        let mut owners = BTreeMap::from([(path(&["a"]), 1), (path(&["z"]), 0)]);
+        overlay(&mut merged, &mut owners, &owned, Fields::new(), 1)?;
+        assert!(!merged.contains_key(&path(&["a"])));
+        assert!(!owners.contains_key(&path(&["a"])));
         assert!(merged.contains_key(&path(&["z"])));
         Ok(())
     }

@@ -57,16 +57,17 @@ impl ApiExecutor {
         }
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
-        if let Some(primary_error) = primary_error {
-            if matches!(retry_kind(&primary_error), Some(RetryKind::Throttled)) {
-                let primary_result: Result<(), ApiError> = Err(primary_error);
-                self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
-            }
+        if let Some(primary_error) = primary_error
+            && carries_pressure(&primary_error)
+        {
+            let primary_result: Result<(), ApiError> = Err(primary_error);
+            self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
         }
-        // A throttled hedge still tells the send gate that AWS pushed back, so
-        // its pressure is not hidden behind a primary that happened to succeed.
+        // A throttled hedge, or one carrying a server retry directive, still
+        // tells the send gate that AWS pushed back, so its pressure is not
+        // hidden behind a primary that happened to succeed.
         if let Some((hedge_result, hedge_permit)) = hedge
-            && matches!(hedge_result, Err(ApiError::Throttled(_)))
+            && hedge_result.as_ref().err().is_some_and(carries_pressure)
         {
             self.feedback(
                 bucket,
@@ -365,6 +366,88 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn throttled_retry_after_hedge_feeds_back_when_primary_succeeds() -> Result<(), ApiError>
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 1,
+            attempt_timeout_ms: 5_000,
+            max_backoff_ms: 1,
+        })?
+        .with_hedging();
+        let calls = AtomicUsize::new(0);
+        let result = executor
+            .execute("hedged-retry-after", || {
+                let call = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if call == 0 {
+                        sleep(Duration::from_millis(3_100)).await;
+                        Ok(7_u64)
+                    } else {
+                        Err(ApiError::RetryAfter {
+                            kind: RetryKind::Throttled,
+                            message: "slow down".into(),
+                            retry_after: RetryAfter::Delay(Duration::from_secs(2)),
+                        })
+                    }
+                }
+            })
+            .await?;
+        assert_eq!(result, 7);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(executor.stats().throttles, 1);
+        assert!(
+            executor
+                .bucket_limits()
+                .first()
+                .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
+        );
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn transient_retry_after_primary_keeps_cooldown_when_hedge_succeeds()
+    -> Result<(), ApiError> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 1,
+            attempt_timeout_ms: 5_000,
+            max_backoff_ms: 1,
+        })?
+        .with_hedging();
+        let calls = AtomicUsize::new(0);
+        let result = executor
+            .execute("hedged-transient-retry-after", || {
+                let call = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if call == 0 {
+                        sleep(Duration::from_millis(3_050)).await;
+                        Err::<u64, _>(ApiError::RetryAfter {
+                            kind: RetryKind::Transient,
+                            message: "busy".into(),
+                            retry_after: RetryAfter::Delay(Duration::from_secs(2)),
+                        })
+                    } else {
+                        sleep(Duration::from_millis(100)).await;
+                        Ok(7_u64)
+                    }
+                }
+            })
+            .await?;
+        assert_eq!(result, 7);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert!(
+            executor
+                .bucket_limits()
+                .first()
+                .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
+        );
+        Ok(())
+    }
+
     #[test]
     fn committed_hedge_reservations_obey_the_one_percent_cap() {
         let counters = Counters::default();
@@ -423,6 +506,13 @@ mod tests {
 
 pub(super) fn retryable(error: &ApiError) -> bool {
     retry_kind(error).is_some()
+}
+
+/// Errors whose feedback must reach the send gate even when another racer of
+/// the same attempt succeeded: throttles (plain or with a retry directive) and
+/// any server retry directive, whose cooldown must not be lost.
+fn carries_pressure(error: &ApiError) -> bool {
+    retry_kind(error) == Some(RetryKind::Throttled) || matches!(error, ApiError::RetryAfter { .. })
 }
 
 pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
