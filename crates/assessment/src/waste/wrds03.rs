@@ -1,0 +1,675 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(not(inventory_verus))]
+#[path = "wrds03/flux_core.rs"]
+mod flux_core;
+#[cfg(inventory_verus)]
+use crate::flux_core;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckId {
+    OverprovisionedProxyCapacity,
+    IdleAuroraCluster,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EligibleKind {
+    RdsProxy,
+    AuroraCluster,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RdsEvidence {
+    pub kind: EligibleKind,
+    pub proxy_capacity_units: Option<i128>,
+    pub observed_needed_capacity_units: Option<i128>,
+    pub connection_count: Option<i128>,
+    pub lookback_hours: Option<i128>,
+    pub backup_retention_days: Option<i128>,
+    pub deletion_protection: Option<bool>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComponentCost {
+    #[cfg(inventory_verus)]
+    pub usd_micros_per_month: Option<i128>,
+    #[cfg(not(inventory_verus))]
+    usd_micros_per_month: Option<i128>,
+    #[cfg(not(inventory_verus))]
+    pricing_binding: Option<consumer::PricingBinding>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+impl ComponentCost {
+    pub const fn unpriced() -> Self {
+        Self {
+            usd_micros_per_month: None,
+            #[cfg(not(inventory_verus))]
+            pricing_binding: None,
+        }
+    }
+
+    #[cfg(any(test, kani, inventory_verus))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.usd_micros_per_month == usd_micros_per_month,
+    ))]
+    pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
+        Self {
+            usd_micros_per_month,
+            #[cfg(not(inventory_verus))]
+            pricing_binding: None,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAssessedReason {
+    MissingProxyCapacity,
+    MissingObservedNeed,
+    MissingConnectionCount,
+    MissingLookbackHours,
+    InsufficientLookbackHours,
+    InvalidQuantity,
+    MissingComponentCost,
+    ArithmeticOverflow,
+    ExcludedProtected,
+    InvalidBinding,
+    IncompleteClusterPricingScope,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Classification {
+    Priced { monthly_savings: i128 },
+    BelowThreshold { delta: i128 },
+    NotAssessed(NotAssessedReason),
+    NotEligible,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+
+impl ComponentCost {
+    pub open spec fn unbound_spec(usd_micros_per_month: Option<i128>) -> Self {
+        Self { usd_micros_per_month }
+    }
+}
+
+pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
+}
+
+pub open spec fn quantities_valid_spec(e: RdsEvidence) -> bool {
+    opt_nonneg(e.proxy_capacity_units)
+        && opt_nonneg(e.observed_needed_capacity_units)
+        && opt_nonneg(e.connection_count)
+        && opt_nonneg(e.lookback_hours)
+        && opt_nonneg(e.backup_retention_days)
+        && match (e.proxy_capacity_units, e.observed_needed_capacity_units) {
+            (Some(capacity), Some(needed)) => {
+                capacity >= 0 && needed >= 0 && needed <= capacity
+            }
+            _ => true,
+        }
+}
+
+pub open spec fn excluded_by_protection_spec(e: RdsEvidence) -> bool {
+    e.deletion_protection != Some(false)
+        || match e.backup_retention_days {
+            Some(days) => days >= 30,
+            None => true,
+        }
+}
+
+pub open spec fn classify_bound_spec(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+    observation_binding_valid: bool,
+) -> Classification {
+    if observation_binding_valid {
+        classify_spec(check, e, cost, threshold)
+    } else {
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    }
+}
+pub open spec fn resolved_cost_spec(cost: ComponentCost) -> Option<i128> {
+    match cost.usd_micros_per_month {
+        Some(c) if c >= 0 => Some(c),
+        _ => None,
+    }
+}
+
+pub open spec fn proxy_delta_spec(capacity: i128, needed: i128, cost: i128) -> int {
+    (capacity - needed) * cost
+}
+
+
+pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
+    if delta > 0 && delta >= threshold {
+        Classification::Priced { monthly_savings: delta }
+    } else {
+        Classification::BelowThreshold { delta }
+    }
+}
+
+pub open spec fn either_side_spec(delta: i128, threshold: i128) -> bool {
+    match threshold_classification_spec(delta, threshold) {
+        Classification::Priced { monthly_savings } => {
+            monthly_savings == delta && delta > 0 && delta >= threshold
+        }
+        Classification::BelowThreshold { delta: d } => {
+            d == delta && (delta <= 0 || delta < threshold)
+        }
+        _ => false,
+    }
+}
+
+pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
+    if e.kind != EligibleKind::RdsProxy {
+        Classification::NotEligible
+    } else {
+        match e.proxy_capacity_units {
+            None => Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity),
+            Some(capacity) => match e.observed_needed_capacity_units {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservedNeed),
+                Some(needed) => match e.lookback_hours {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+                    Some(hours) if hours < 720 => Classification::NotAssessed(
+                        NotAssessedReason::InsufficientLookbackHours,
+                    ),
+                    Some(_) => {
+                        match capacity.checked_sub(needed) {
+                            None => Classification::NotAssessed(
+                                NotAssessedReason::ArithmeticOverflow,
+                            ),
+                            Some(excess_units) => match excess_units.checked_mul(cost) {
+                                None => Classification::NotAssessed(
+                                    NotAssessedReason::ArithmeticOverflow,
+                                ),
+                                Some(delta) => threshold_classification_spec(delta, threshold),
+                            },
+                        }
+                    }
+                },
+            },
+        }
+    }
+}
+
+pub open spec fn classify_idle_spec(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classification {
+    if e.kind != EligibleKind::AuroraCluster {
+        Classification::NotEligible
+    } else {
+        match e.connection_count {
+            None => Classification::NotAssessed(NotAssessedReason::MissingConnectionCount),
+            Some(connections) => match e.lookback_hours {
+                None => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+                Some(hours) if hours < 720 => Classification::NotAssessed(
+                    NotAssessedReason::InsufficientLookbackHours,
+                ),
+                Some(_) => {
+                    if connections > 0 {
+                        Classification::BelowThreshold { delta: 0 }
+                    } else {
+                        Classification::NotAssessed(
+                            NotAssessedReason::IncompleteClusterPricingScope,
+                        )
+                    }
+                }
+            },
+        }
+    }
+}
+
+pub open spec fn classify_spec(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+) -> Classification {
+    if !quantities_valid_spec(e) {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if excluded_by_protection_spec(e) {
+        Classification::NotAssessed(NotAssessedReason::ExcludedProtected)
+    } else {
+        match resolved_cost_spec(cost) {
+            None => Classification::NotAssessed(NotAssessedReason::MissingComponentCost),
+            Some(monthly) => match check {
+                CheckId::OverprovisionedProxyCapacity => {
+                    classify_proxy_spec(e, monthly, threshold)
+                }
+                CheckId::IdleAuroraCluster => classify_idle_spec(e, monthly, threshold),
+            },
+        }
+    }
+}
+
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_bound_spec(check, e, cost, threshold, observation_binding_valid),
+))]
+pub fn classify_bound(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+    observation_binding_valid: bool,
+) -> Classification {
+    if !observation_binding_valid {
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    } else {
+        classify(check, e, cost, threshold)
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl CheckId {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            CheckId::OverprovisionedProxyCapacity => "wrds03.overprovisioned_proxy_capacity",
+            CheckId::IdleAuroraCluster => "wrds03.idle_aurora_cluster",
+        }
+    }
+
+    pub const fn finding_rule_id(&self) -> &'static [u8] {
+        match self {
+            CheckId::OverprovisionedProxyCapacity => b"wrds03.overprovisioned_proxy_capacity",
+            CheckId::IdleAuroraCluster => b"wrds03.idle_aurora_cluster",
+        }
+    }
+
+    pub fn policy(&self) -> &'static RdsPolicy {
+        rds_policy(*self)
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RdsPolicy {
+    pub check: CheckId,
+    pub eligible_kind: EligibleKind,
+    pub aws_source: &'static str,
+    pub units: &'static str,
+    pub signal: &'static str,
+    pub threshold_usd_micros_per_month: i128,
+    pub lookback_hours: i128,
+    pub exclusions: &'static str,
+    pub remediation: &'static str,
+}
+
+#[cfg(not(inventory_verus))]
+pub const RDS_POLICY: [RdsPolicy; 2] = [
+    RdsPolicy {
+        check: CheckId::OverprovisionedProxyCapacity,
+        eligible_kind: EligibleKind::RdsProxy,
+        aws_source: "rds:DescribeDBProxies+CloudWatch",
+        units: "excess-capacity-unit-month",
+        signal: "provisioned proxy capacity units minus observed needed capacity units",
+        threshold_usd_micros_per_month: 100,
+        lookback_hours: 720,
+        exclusions: "deletion protection; backup retention of 30 days or more",
+        remediation: "Reduce proxy capacity toward observed need after workload validation; never remove a protected resource.",
+    },
+    RdsPolicy {
+        check: CheckId::IdleAuroraCluster,
+        eligible_kind: EligibleKind::AuroraCluster,
+        aws_source: "rds:DescribeDBClusters+CloudWatch",
+        units: "complete cluster-month",
+        signal: "zero observed connections throughout the required lookback interval; complete member-level pricing required",
+        threshold_usd_micros_per_month: 100,
+        lookback_hours: 720,
+        exclusions: "deletion protection; backup retention of 30 days or more",
+        remediation: "Stop or remove the idle Aurora cluster only after owner approval and retention checks.",
+    },
+];
+
+#[cfg(not(inventory_verus))]
+pub fn rds_policy(check: CheckId) -> &'static RdsPolicy {
+    RDS_POLICY
+        .iter()
+        .find(|policy| policy.check == check)
+        .expect("every RDS check has a policy row")
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == opt_nonneg(value),))]
+fn option_nonnegative(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == quantities_valid_spec(e),
+))]
+#[cfg_attr(flux, flux::sig(fn(e: RdsEvidence) -> bool[v: v == (
+    (e.proxy_capacity_units == None || e.proxy_capacity_units.get_Some_0() >= 0)
+    && (e.observed_needed_capacity_units == None || e.observed_needed_capacity_units.get_Some_0() >= 0)
+    && (e.connection_count == None || e.connection_count.get_Some_0() >= 0)
+    && (e.lookback_hours == None || e.lookback_hours.get_Some_0() >= 0)
+    && (e.backup_retention_days == None || e.backup_retention_days.get_Some_0() >= 0)
+    && (e.proxy_capacity_units == None || e.observed_needed_capacity_units == None
+        || flux_core::proxy_evidence_quantities_valid(e.proxy_capacity_units.get_Some_0(), e.observed_needed_capacity_units.get_Some_0()))
+)]))]
+pub fn quantities_valid(e: RdsEvidence) -> bool {
+    let proxy_valid = match (e.proxy_capacity_units, e.observed_needed_capacity_units) {
+        (Some(capacity), Some(needed)) => capacity >= 0 && needed >= 0 && needed <= capacity,
+        _ => true,
+    };
+    let result = option_nonnegative(e.proxy_capacity_units)
+        && option_nonnegative(e.observed_needed_capacity_units)
+        && option_nonnegative(e.connection_count)
+        && option_nonnegative(e.lookback_hours)
+        && option_nonnegative(e.backup_retention_days)
+        && proxy_valid;
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(quantities_valid_spec);
+        assert(result == quantities_valid_spec(e));
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == excluded_by_protection_spec(e),
+))]
+pub fn excluded_by_protection(e: RdsEvidence) -> bool {
+    e.deletion_protection != Some(false)
+        || match e.backup_retention_days {
+            Some(days) => days >= 30,
+            None => true,
+        }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == resolved_cost_spec(cost),
+))]
+#[cfg_attr(flux, flux::sig(fn(cost: ComponentCost) -> Option<i128{v: v >= 0}>))]
+pub fn resolved_cost(cost: ComponentCost) -> Option<i128> {
+    match cost.usd_micros_per_month {
+        Some(c) if flux_core::admissible_monthly_cost(true, c) => Some(c),
+        _ => None,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification{v:
+    (delta > 0 && delta >= threshold && v == Classification::Priced { monthly_savings: delta })
+    || (!(delta > 0 && delta >= threshold) && v == Classification::BelowThreshold { delta })
+}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == threshold_classification_spec(delta, threshold),
+))]
+pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
+    let meets = flux_core::meets_monthly_threshold(delta, threshold);
+    let result = if meets {
+        Classification::Priced {
+            monthly_savings: delta,
+        }
+    } else {
+        Classification::BelowThreshold { delta }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(meets == (delta > 0 && delta >= threshold));
+        assert(result == threshold_classification_spec(delta, threshold)) by {
+            reveal(threshold_classification_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, cost: i128, threshold: i128) -> Classification{v:
+    if e.kind != EligibleKind::RdsProxy { v == Classification::NotEligible }
+    else if e.proxy_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity) }
+    else if e.observed_needed_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed) }
+    else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
+    else if e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
+    else if i128::MIN > e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()
+        || e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX
+        || i128::MIN > (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost
+        || (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost > i128::MAX { v == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) }
+    else if flux_core::meets_monthly_threshold((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost, threshold) { v == Classification::Priced { monthly_savings: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
+    else { v == Classification::BelowThreshold { delta: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
+}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_proxy_spec(e, cost, threshold),
+))]
+pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(threshold_classification_spec);
+    }
+    match e.kind {
+        EligibleKind::AuroraCluster => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotEligible);
+            }
+            return Classification::NotEligible;
+        }
+        EligibleKind::RdsProxy => {}
+    }
+    let capacity = match e.proxy_capacity_units {
+        Some(v) => v,
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity);
+        }
+    };
+    let needed = match e.observed_needed_capacity_units {
+        Some(v) => v,
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(e.proxy_capacity_units == Some(capacity));
+                assert(e.observed_needed_capacity_units == None);
+                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingObservedNeed);
+        }
+    };
+    match e.lookback_hours {
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(e.proxy_capacity_units == Some(capacity));
+                assert(e.observed_needed_capacity_units == Some(needed));
+                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
+        }
+        Some(hours) if hours < 720 => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(e.proxy_capacity_units == Some(capacity));
+                assert(e.observed_needed_capacity_units == Some(needed));
+                assert(classify_proxy_spec(e, cost, threshold) == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours));
+            }
+            return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
+        }
+        Some(hours) => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(hours >= 720);
+            }
+        }
+    }
+    let excess = capacity.checked_sub(needed);
+    let result = match excess {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(units) => {
+            let savings = units.checked_mul(cost);
+            match savings {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(delta) => threshold_classification(delta, threshold),
+            }
+        }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(classify_proxy_spec);
+        assert(e.proxy_capacity_units == Some(capacity));
+        assert(e.observed_needed_capacity_units == Some(needed));
+        assert(match e.lookback_hours {
+            Some(hours) => hours >= 720,
+            None => false,
+        });
+        match excess {
+            None => assert(result == classify_proxy_spec(e, cost, threshold)),
+            Some(units) => {
+                assert(units == capacity - needed);
+                match units.checked_mul(cost) {
+                None => assert(result == classify_proxy_spec(e, cost, threshold)),
+                Some(delta) => {
+                    assert(result == threshold_classification_spec(delta, threshold));
+                    assert(result == classify_proxy_spec(e, cost, threshold));
+                }
+                }
+            }
+        }
+    }
+    result
+}
+
+#[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, cost: i128, threshold: i128) -> Classification{v:
+    if e.kind != EligibleKind::AuroraCluster { v == Classification::NotEligible }
+    else if e.connection_count == None { v == Classification::NotAssessed(NotAssessedReason::MissingConnectionCount) }
+    else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
+    else if e.lookback_hours != None && e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
+    else if e.connection_count.unwrap() > 0 { v == Classification::BelowThreshold { delta: 0 } }
+    else { v == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope) }
+}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_idle_spec(e, _cost, _threshold),
+))]
+pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classification {
+    match e.kind {
+        EligibleKind::RdsProxy => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_idle_spec);
+                assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotEligible);
+            }
+            return Classification::NotEligible;
+        }
+        EligibleKind::AuroraCluster => {}
+    }
+    let connections = match e.connection_count {
+        Some(v) => v,
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_idle_spec);
+                assert(e.connection_count == None);
+                assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::MissingConnectionCount));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingConnectionCount);
+        }
+    };
+    match e.lookback_hours {
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_idle_spec);
+                assert(e.connection_count == Some(connections));
+                assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
+        }
+        Some(hours) if hours < 720 => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_idle_spec);
+                assert(e.connection_count == Some(connections));
+                assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours));
+            }
+            return Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours);
+        }
+        Some(_) => {}
+    }
+    if connections > 0 {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(classify_idle_spec);
+            assert(e.connection_count == Some(connections));
+            assert(classify_idle_spec(e, _cost, _threshold) == Classification::BelowThreshold { delta: 0 });
+        }
+        return Classification::BelowThreshold { delta: 0 };
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(classify_idle_spec);
+        assert(e.connection_count == Some(connections));
+        assert(connections <= 0);
+        assert(classify_idle_spec(e, _cost, _threshold) == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
+    }
+    Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(check, e, cost, threshold),
+))]
+pub fn classify(
+    check: CheckId,
+    e: RdsEvidence,
+    cost: ComponentCost,
+    threshold: i128,
+) -> Classification {
+    if !quantities_valid(e) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if excluded_by_protection(e) {
+        return Classification::NotAssessed(NotAssessedReason::ExcludedProtected);
+    }
+    match resolved_cost(cost) {
+        None => Classification::NotAssessed(NotAssessedReason::MissingComponentCost),
+        Some(monthly) => match check {
+            CheckId::OverprovisionedProxyCapacity => classify_proxy(e, monthly, threshold),
+            CheckId::IdleAuroraCluster => classify_idle(e, monthly, threshold),
+        },
+    }
+}
+
+#[cfg(not(inventory_verus))]
+mod consumer;
+#[cfg(not(inventory_verus))]
+pub use consumer::*;
+
+#[cfg(all(test, not(inventory_verus)))]
+mod consumer_tests;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(kani)]
+mod kani_proofs;
