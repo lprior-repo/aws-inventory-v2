@@ -479,7 +479,8 @@ fn public_caller_projects_each_priced_id_through_existing_savings_csv() {
 fn duplicate_public_input_produces_one_csv_row() {
     let input = valid_input(CheckId::OverprovisionedProxyCapacity, "proxy-duplicate-csv");
     let duplicate = input.clone();
-    let csv = project_csv_request(std::slice::from_ref(&input), &[input, duplicate], true)
+    let caller_inputs = [input.clone(), duplicate];
+    let csv = project_csv_request(std::slice::from_ref(&input), &caller_inputs, true)
         .expect("duplicate input still has one authentic projection");
     assert_eq!(
         csv,

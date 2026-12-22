@@ -525,37 +525,48 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
             }
         }
     }
-    let excess = capacity.checked_sub(needed);
-    let savings = flux_core::proxy_candidate_savings(true, capacity, true, needed, true, cost)
-        .or_else(|| excess.and_then(|units| units.checked_mul(cost)));
-    let result = match savings {
-        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        Some(delta) => threshold_classification(delta, threshold),
-    };
+    let capacity_savings = capacity.checked_sub(needed);
     #[cfg(inventory_verus)]
     proof! {
-        reveal(classify_proxy_spec);
         assert(e.proxy_capacity_units == Some(capacity));
         assert(e.observed_needed_capacity_units == Some(needed));
-        assert(match e.lookback_hours {
-            Some(hours) => hours >= 720,
-            None => false,
-        });
-        match excess {
-            None => assert(result == classify_proxy_spec(e, cost, threshold)),
-            Some(units) => {
+    }
+    match capacity_savings {
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(classify_proxy_spec);
+                assert(Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) == classify_proxy_spec(e, cost, threshold));
+            }
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        }
+        Some(units) => {
+            #[cfg(inventory_verus)]
+            proof! {
                 assert(units == capacity - needed);
-                match units.checked_mul(cost) {
-                None => assert(result == classify_proxy_spec(e, cost, threshold)),
-                Some(delta) => {
-                    assert(result == threshold_classification_spec(delta, threshold));
-                    assert(result == classify_proxy_spec(e, cost, threshold));
+            }
+            match units.checked_mul(cost) {
+                None => {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        reveal(classify_proxy_spec);
+                        assert(Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) == classify_proxy_spec(e, cost, threshold));
+                    }
+                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                 }
+                Some(delta) => {
+                    let classification = threshold_classification(delta, threshold);
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        reveal(classify_proxy_spec);
+                        assert(classification == threshold_classification_spec(delta, threshold));
+                        assert(classification == classify_proxy_spec(e, cost, threshold));
+                    }
+                    classification
                 }
             }
         }
     }
-    result
 }
 
 #[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, cost: i128, threshold: i128) -> Classification{v:

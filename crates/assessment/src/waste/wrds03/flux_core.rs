@@ -12,37 +12,13 @@ macro_rules! flux_core_items {
 }
 
 flux_core_items! {
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(capacity_present: bool, capacity: i128, needed_present: bool, needed: i128, price_present: bool, monthly_cost_per_unit: i128) -> Option<i128>))]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) fn proxy_candidate_savings(
-    capacity_present: bool,
-    capacity: i128,
-    needed_present: bool,
-    needed: i128,
-    price_present: bool,
-    monthly_cost_per_unit: i128,
-) -> Option<i128> {
-        if !capacity_present || !needed_present || !price_present {
-        return None;
-    }
-    if !proxy_evidence_quantities_valid(capacity, needed)
-        || !admissible_monthly_cost(true, monthly_cost_per_unit)
-    {
-        return None;
-    }
-    capacity
-        .checked_sub(needed)
-        .and_then(|excess| excess.checked_mul(monthly_cost_per_unit))
-}
-
 #[cfg_attr(flux, flux::sig(fn(scaled: i128) -> bool{v: v == (scaled >= 0 && scaled % 10000 == 0)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) fn exact_usd_micros_scale(scaled: i128) -> bool {
     scaled >= 0 && scaled % 10_000 == 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> Option<i128>))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128{scaled >= 0 && scaled % 10_000 == 0}) -> Option<i128[scaled / 10_000]>[true]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) fn scaled_usd_to_micros(scaled: i128) -> Option<i128> {
     if !exact_usd_micros_scale(scaled) {
@@ -72,20 +48,11 @@ pub(crate) fn nonnegative_quantity(value: i128) -> bool {
     value >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(capacity: i128, needed: i128) -> bool[needed <= capacity]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (needed <= capacity)))]
-pub(crate) fn proxy_capacity_covers_need(capacity: i128, needed: i128) -> bool {
-    needed <= capacity
-}
-
 #[cfg_attr(flux, flux::sig(fn(capacity: i128, needed: i128) -> bool{v: v == (capacity >= 0 && needed >= 0 && needed <= capacity)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (capacity >= 0 && needed >= 0 && needed <= capacity)))]
 pub(crate) fn proxy_evidence_quantities_valid(capacity: i128, needed: i128) -> bool {
-    nonnegative_quantity(capacity)
-        && nonnegative_quantity(needed)
-        && proxy_capacity_covers_need(capacity, needed)
+    capacity >= 0 && needed >= 0 && needed <= capacity
 }
 
 #[cfg_attr(flux, flux::sig(fn(connections: i128) -> bool{v: v == (connections == 0)}))]
