@@ -1622,6 +1622,171 @@ fn batch_keeps_endpoint_and_address_policy_results_isolated() {
 }
 
 #[test]
+fn public_batch_deduplicates_mixed_order_by_full_subject_and_policy_key() {
+    let index = index(true);
+    let account = AccountId::parse("123456789012").expect("fixture account");
+    let region = Region::parse(REGION).expect("fixture region");
+    let endpoint_a = ResourceKey {
+        account: account.clone(),
+        region: region.clone(),
+        kind: Kind::parse("AWS::EC2::VPCEndpoint").expect("endpoint kind"),
+        id: ResourceId::parse("endpoint-a").expect("endpoint a"),
+    };
+    let endpoint_b = ResourceKey {
+        account: account.clone(),
+        region: region.clone(),
+        kind: Kind::parse("AWS::EC2::VPCEndpoint").expect("endpoint kind"),
+        id: ResourceId::parse("endpoint-b").expect("endpoint b"),
+    };
+    let address_a = ResourceKey {
+        account: account.clone(),
+        region: region.clone(),
+        kind: Kind::parse("AWS::EC2::EIP").expect("address kind"),
+        id: ResourceId::parse("address-a").expect("address a"),
+    };
+    let address_b = ResourceKey {
+        account,
+        region,
+        kind: Kind::parse("AWS::EC2::EIP").expect("address kind"),
+        id: ResourceId::parse("address-b").expect("address b"),
+    };
+    let endpoint_usage_a = [NetworkingResource {
+        component: NetworkingComponent::VpcEndpoint,
+        hours: DecimalScaled::from_scaled(720 * super::super::HOUR_SCALE),
+        shared_address: None,
+    }];
+    let endpoint_usage_b = endpoint_usage_a;
+    let address_usage_a = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: DecimalScaled::from_scaled(720 * super::super::HOUR_SCALE),
+        shared_address: None,
+    }];
+    let address_usage_b = address_usage_a;
+    let endpoint_scope_a = Scope {
+        resource: &endpoint_a,
+        region: &endpoint_a.region,
+        interval: ABSOLUTE_INTERVAL,
+    };
+    let endpoint_scope_b = Scope {
+        resource: &endpoint_b,
+        region: &endpoint_b.region,
+        interval: ABSOLUTE_INTERVAL,
+    };
+    let address_scope_a = Scope {
+        resource: &address_a,
+        region: &address_a.region,
+        interval: ABSOLUTE_INTERVAL,
+    };
+    let address_scope_b = Scope {
+        resource: &address_b,
+        region: &address_b.region,
+        interval: ABSOLUTE_INTERVAL,
+    };
+    let components = specs();
+    let endpoint_input_a = ConsumerInput {
+        id: PolicyId::UnreferencedEndpoint,
+        observation: observation(),
+        observation_scope: endpoint_scope_a,
+        usage_scope: endpoint_scope_a,
+        networking: NetworkingEvidence {
+            resource: &endpoint_a,
+            resources: &endpoint_usage_a,
+            components: &components,
+            bytes_spec: None,
+            variable_bytes: None,
+            ownership: AddressOwnership::Unattested,
+            at: PriceInstant::parse(AT).expect("fixture instant"),
+        },
+    };
+    let endpoint_input_b = ConsumerInput {
+        id: PolicyId::UnreferencedEndpoint,
+        observation: observation(),
+        observation_scope: endpoint_scope_b,
+        usage_scope: endpoint_scope_b,
+        networking: NetworkingEvidence {
+            resource: &endpoint_b,
+            resources: &endpoint_usage_b,
+            components: &components,
+            bytes_spec: None,
+            variable_bytes: None,
+            ownership: AddressOwnership::Unattested,
+            at: PriceInstant::parse(AT).expect("fixture instant"),
+        },
+    };
+    let address_input_a = ConsumerInput {
+        id: PolicyId::DisabledRegionRetainedAddress,
+        observation: observation(),
+        observation_scope: address_scope_a,
+        usage_scope: address_scope_a,
+        networking: NetworkingEvidence {
+            resource: &address_a,
+            resources: &address_usage_a,
+            components: &components,
+            bytes_spec: None,
+            variable_bytes: None,
+            ownership: AddressOwnership::Unattested,
+            at: PriceInstant::parse(AT).expect("fixture instant"),
+        },
+    };
+    let address_input_b = ConsumerInput {
+        id: PolicyId::DisabledRegionRetainedAddress,
+        observation: observation(),
+        observation_scope: address_scope_b,
+        usage_scope: address_scope_b,
+        networking: NetworkingEvidence {
+            resource: &address_b,
+            resources: &address_usage_b,
+            components: &components,
+            bytes_spec: None,
+            variable_bytes: None,
+            ownership: AddressOwnership::Unattested,
+            at: PriceInstant::parse(AT).expect("fixture instant"),
+        },
+    };
+    let report = assess_batch(
+        &index,
+        &[
+            endpoint_input_a,
+            address_input_a,
+            endpoint_input_b,
+            address_input_b,
+            endpoint_input_b,
+            endpoint_input_a,
+            address_input_b,
+            address_input_a,
+        ],
+    )
+    .expect("mixed duplicate subjects are assessed");
+    assert_eq!(report.assessments.len(), 4);
+    assert_eq!(report.total_savings_minor, 2_160);
+    for (subject, id, amount_minor) in [
+        (&endpoint_a, PolicyId::UnreferencedEndpoint, 720),
+        (&endpoint_b, PolicyId::UnreferencedEndpoint, 720),
+        (&address_a, PolicyId::DisabledRegionRetainedAddress, 360),
+        (&address_b, PolicyId::DisabledRegionRetainedAddress, 360),
+    ] {
+        let key = PublicationKey {
+            subject: subject.clone(),
+            id,
+        };
+        let matches = report
+            .assessments
+            .iter()
+            .filter(|item| item.key() == key)
+            .collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1);
+        let item = matches.first().expect("one result for complete key");
+        assert_eq!(item.subject, *subject);
+        assert_eq!(item.policy.id, id);
+        assert_eq!(item.assessment.id, id);
+        assert_eq!(item.assessment.decision, Decision::Priced { amount_minor });
+        assert_eq!(item.assessment.charge.amount_minor, Some(amount_minor));
+        assert!(item.amount.is_some());
+        assert!(item.provenance.is_some());
+    }
+}
+
+#[test]
 fn foreign_component_sku_is_explicitly_unpriced() {
     let index = index_with_endpoint_offer_service("AmazonEC2");
     let mut components = specs();
