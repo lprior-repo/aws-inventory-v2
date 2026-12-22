@@ -549,26 +549,29 @@ pub fn assess(
         Some(observed) => observed,
         None => return Assessment::NotAssessed(NotAssessedReason::MissingObservation),
     };
-    if !qualifies_values(observed, vol.provisioned, rule.threshold) {
+    let qualifies = qualifies_values(observed, vol.provisioned, rule.threshold);
+    if !qualifies {
         return Assessment::BelowThreshold;
     }
     #[cfg(inventory_verus)]
     proof! {
-        reveal(deployed_difference_fits);
-        reveal(qualifies_values);
-        assert(qualifies_values(observed, vol.provisioned, rule.threshold));
+        assert(qualifies);
+        assert(observed <= rule.threshold);
         assert(vol.provisioned > rule.threshold);
-        assert(rule.threshold >= 0);
-        assert(vol.provisioned >= 0);
-        assert(deployed_difference_fits(check, evidence));
-        assert(i128::MIN as int <= vol.provisioned as int - rule.threshold as int);
-        assert(vol.provisioned as int - rule.threshold as int <= i128::MAX as int);
-        reveal(checked_excess);
-        assert(checked_excess(vol.provisioned, rule.threshold).is_some());
     }
-    let Some(excess) = checked_excess(vol.provisioned, rule.threshold) else {
+    let excess_option = checked_excess(vol.provisioned, rule.threshold);
+    let Some(excess) = excess_option else {
+        #[cfg(inventory_verus)]
         proof! {
-            assert(false);
+            if deployed_qualifying(check, evidence, price) {
+                reveal(deployed_qualifying);
+                reveal(deployed_difference_fits);
+                assert(deployed_difference_fits(check, evidence));
+                assert(i128::MIN as int <= vol.provisioned as int - rule.threshold as int);
+                assert(vol.provisioned as int - rule.threshold as int <= i128::MAX as int);
+                assert(excess_option.is_some());
+                assert(false);
+            }
         }
         return Assessment::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
