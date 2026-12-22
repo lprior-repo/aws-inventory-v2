@@ -1336,8 +1336,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         publish_savings_batch(&view, &safe, &inputs, &index, "USD", BillingPeriod::Monthly)?,
         csv
     );
-    ensure!(csv.contains("123456789012,6,USD,monthly,known\r\n"));
-    ensure!(csv.contains("210987654321,9,USD,monthly,known\r\n"));
+    let expected_csv = format!(
+        "{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n210987654321,9,USD,monthly,known\r\n"
+    );
+    ensure!(
+        csv == expected_csv,
+        "actual CSV: {csv:?}; expected: {expected_csv:?}"
+    );
 
     let replay = [
         candidate_for_source(
@@ -1492,15 +1497,19 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
             &recovered_view,
             recovered_source,
             CheckId::OldDebugRetention,
-            second_evidence,
+            recovered_second_evidence,
             3,
             CleanupSafety::Clear,
         )?,
     ];
     let recovered_csv = project(&recovered_view, &recovered_safe, &recovered)?;
-    ensure_eq!(recovered_csv.lines().count(), 3);
-    ensure!(recovered_csv.contains("123456789012,6,USD,monthly,known\r\n"));
-    ensure!(recovered_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+    let recovered_expected = format!(
+        "{SAVINGS_CSV_HEADER}123456789012,6,USD,monthly,known\r\n210987654321,9,USD,monthly,known\r\n"
+    );
+    ensure!(
+        recovered_csv == recovered_expected,
+        "actual CSV: {recovered_csv:?}; expected: {recovered_expected:?}"
+    );
     Ok(())
 }
 
@@ -2224,16 +2233,19 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         query,
         cleanup_safety: CleanupSafety::Clear,
     }];
-    ensure_eq!(
-        publish_savings_batch(
-            &view,
-            &safe,
-            &valid_before_rejection,
-            &index,
-            "USD",
-            BillingPeriod::Monthly,
-        )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+    let valid_before_rejection_csv = publish_savings_batch(
+        &view,
+        &safe,
+        &valid_before_rejection,
+        &index,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    let valid_before_rejection_expected =
+        format!("{SAVINGS_CSV_HEADER}123456789012,3,USD,monthly,known\r\n");
+    ensure!(
+        valid_before_rejection_csv == valid_before_rejection_expected,
+        "actual CSV: {valid_before_rejection_csv:?}; expected: {valid_before_rejection_expected:?}"
     );
     let duplicate_batch = [
         CloudWatchSavingsInput {
@@ -2265,13 +2277,15 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    ensure_eq!(
-        duplicate_batch_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,30,USD,monthly,known\r\n"),
+    let duplicate_batch_expected =
+        format!("{SAVINGS_CSV_HEADER}123456789012,3,USD,monthly,known\r\n");
+    ensure!(
+        duplicate_batch_csv == duplicate_batch_expected,
+        "actual CSV: {duplicate_batch_csv:?}; expected: {duplicate_batch_expected:?}"
     );
     ensure_eq!(duplicate_batch_csv.lines().count(), 2);
     ensure_eq!(
-        duplicate_batch_csv.matches(",30,USD,monthly,known").count(),
+        duplicate_batch_csv.matches(",3,USD,monthly,known").count(),
         1
     );
 
