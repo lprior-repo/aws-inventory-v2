@@ -384,12 +384,32 @@ fn witness_stale_price_interval_not_assessed() -> (out: Classification)
             expired_at_ms: Some(20i64 * 86_400_000i64 + 1_000i64),
             evaluated_ms: 40i64 * 86_400_000i64 + 1_000i64,
             monthly_cost: Some(4_500),
-            price_observed_at_ms: Some(1_000),
+            price_observed_at_ms: Some(1_000i64),
             protected: Some(false),
         },
         7 * 86_400_000,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::StalePriceDate));
+    result
+}
+
+fn witness_expiry_32_days_old_with_fresh_price_is_outside_lookback() -> (out: Classification)
+    ensures
+        out == Classification::NotAssessed(NotAssessedReason::OutsideLookback),
+{
+    let result = wcontainers08::classify(
+        PreviewEvidence {
+            kind: PreviewKind::PreviewNamespace,
+            state: Some(PreviewState::Expired),
+            expired_at_ms: Some(8i64 * 86_400_000i64 + 1_000i64),
+            evaluated_ms: 40i64 * 86_400_000i64 + 1_000i64,
+            monthly_cost: Some(4_500),
+            price_observed_at_ms: Some(32i64 * 86_400_000i64 + 1_000i64),
+            protected: Some(false),
+        },
+        7 * 86_400_000,
+    );
+    assert(result == Classification::NotAssessed(NotAssessedReason::OutsideLookback));
     result
 }
 

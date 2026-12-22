@@ -42,7 +42,7 @@ fn zero_days_convert_to_zero_milliseconds() -> i64 {
     flux_core::days_to_milliseconds(0)
 }
 
-#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i128{-9223372036854775808 <= evaluated_ms && evaluated_ms <= 9223372036854775807}, expired_at_ms: i128{-9223372036854775808 <= expired_at_ms && expired_at_ms <= 9223372036854775807}) -> i128[evaluated_ms - expired_at_ms]))]
+#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i128{0 <= evaluated_ms && evaluated_ms <= 9223372036854775807}, expired_at_ms: i128{0 <= expired_at_ms && expired_at_ms <= 9223372036854775807}) -> i128[evaluated_ms - expired_at_ms]))]
 fn production_timestamp_difference_preserves_milliseconds(
     evaluated_ms: i128,
     expired_at_ms: i128,

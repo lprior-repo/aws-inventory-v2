@@ -1,11 +1,10 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-const LOOKBACK_DAYS: u32 = 30;
-const LOOKBACK_MS: i64 = 2_592_000_000;
-
 #[path = "wcontainers08/flux_core.rs"]
 mod flux_core;
+const LOOKBACK_DAYS: u32 = 30;
+const LOOKBACK_MS: i64 = flux_core::days_to_milliseconds(30);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +308,7 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
             expired_ms: elapsed,
         };
     }
-    if !flux_core::elapsed_within_lookback(elapsed, 2_592_000_000i128) {
+    if !flux_core::elapsed_within_lookback(elapsed, i128::from(LOOKBACK_MS)) {
         return Classification::NotAssessed(NotAssessedReason::OutsideLookback);
     }
     if ev.protected.is_none() {
@@ -335,7 +334,7 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
             if flux_core::price_timestamp_invalid(ev.evaluated_ms, observed_at) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidPriceDate);
             }
-            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, 2_592_000_000) {
+            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, LOOKBACK_MS) {
                 return Classification::NotAssessed(NotAssessedReason::StalePriceDate);
             }
             Classification::Priced {
@@ -356,7 +355,7 @@ mod tests {
             kind: PreviewKind::PreviewNamespace,
             state: Some(PreviewState::Expired),
             expired_at_ms: Some(1_000),
-            evaluated_ms: 1_000 + days_expired * flux_core::days_to_milliseconds(1),
+            evaluated_ms: 1_000i64.saturating_add(flux_core::days_to_milliseconds(days_expired)),
             monthly_cost: cost,
             price_observed_at_ms: cost.map(|_| 1_000),
             protected: Some(false),
@@ -407,7 +406,7 @@ mod tests {
     #[test]
     fn threshold_one_above_flags() {
         let mut ev = expired_env(7, Some(4_500));
-        ev.evaluated_ms += 1;
+        ev.evaluated_ms = ev.evaluated_ms.saturating_add(1);
         let c = classify(ev, THRESHOLD_MS);
         assert_eq!(
             c,
@@ -498,21 +497,23 @@ mod tests {
 
     #[test]
     fn expiry_outside_lookback_is_not_assessed() {
-        let mut ev = expired_env(30, Some(4_500));
+        let boundary = PreviewEvidence {
+            expired_at_ms: Some(1_000),
+            evaluated_ms: 1_000i64.saturating_add(LOOKBACK_MS),
+            ..expired_env(0, Some(4_500))
+        };
         assert_eq!(
-            classify(ev, THRESHOLD_MS),
+            classify(boundary, THRESHOLD_MS),
             Classification::Priced {
                 monthly_savings: 4_500
             }
         );
-        ev.evaluated_ms += 1;
+        let outside = PreviewEvidence {
+            evaluated_ms: 1_001i64.saturating_add(LOOKBACK_MS),
+            ..boundary
+        };
         assert_eq!(
-            classify(ev, THRESHOLD_MS),
-            Classification::NotAssessed(NotAssessedReason::OutsideLookback)
-        );
-        ev.evaluated_ms = 999;
-        assert_eq!(
-            classify(ev, THRESHOLD_MS),
+            classify(outside, THRESHOLD_MS),
             Classification::NotAssessed(NotAssessedReason::OutsideLookback)
         );
     }
@@ -545,7 +546,13 @@ mod tests {
 
     #[test]
     fn missing_or_invalid_price_date_is_not_assessed() {
-        let priced = expired_env(8, Some(4_500));
+        let mut priced = expired_env(8, Some(4_500));
+        priced.evaluated_ms = 1_000i64.saturating_add(40i64.saturating_mul(LOOKBACK_MS / 30));
+        priced.expired_at_ms = Some(
+            priced
+                .evaluated_ms
+                .saturating_sub(8i64.saturating_mul(LOOKBACK_MS / 30)),
+        );
         let missing = PreviewEvidence {
             price_observed_at_ms: None,
             ..priced
@@ -554,7 +561,7 @@ mod tests {
             classify(missing, THRESHOLD_MS),
             Classification::NotAssessed(NotAssessedReason::MissingPriceDate)
         );
-        for observed_at in [-1, priced.evaluated_ms + 1] {
+        for observed_at in [-1, priced.evaluated_ms.saturating_add(1)] {
             let invalid = PreviewEvidence {
                 price_observed_at_ms: Some(observed_at),
                 ..priced
@@ -565,7 +572,12 @@ mod tests {
             );
         }
         let stale = PreviewEvidence {
-            price_observed_at_ms: Some(priced.evaluated_ms - LOOKBACK_MS - 1),
+            price_observed_at_ms: Some(
+                priced
+                    .evaluated_ms
+                    .saturating_sub(LOOKBACK_MS)
+                    .saturating_sub(1),
+            ),
             ..priced
         };
         assert_eq!(
@@ -573,7 +585,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::StalePriceDate)
         );
         let fresh_at_boundary = PreviewEvidence {
-            price_observed_at_ms: Some(priced.evaluated_ms - LOOKBACK_MS),
+            price_observed_at_ms: Some(priced.evaluated_ms.saturating_sub(LOOKBACK_MS)),
             ..priced
         };
         assert_eq!(

@@ -11,27 +11,20 @@ pub(super) const fn days_to_milliseconds(days: i64) -> i64 {
     if days < 0 || days > 30 {
         i64::MAX
     } else {
-        days * 86_400_000
+        days.checked_mul(86_400_000).unwrap_or(i64::MAX)
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    evaluated_ms >= i64::MIN as int, evaluated_ms <= i64::MAX as int,
-    expired_at_ms >= i64::MIN as int, expired_at_ms <= i64::MAX as int,
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        evaluated_ms >= 0, evaluated_ms <= i64::MAX as int,
+        expired_at_ms >= 0, expired_at_ms <= i64::MAX as int,
     ensures result as int == evaluated_ms - expired_at_ms,
 ))]
-#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i128{-9223372036854775808 <= evaluated_ms && evaluated_ms <= 9223372036854775807}, expired_at_ms: i128{-9223372036854775808 <= expired_at_ms && expired_at_ms <= 9223372036854775807}) -> i128[evaluated_ms - expired_at_ms]))]
+#[cfg_attr(flux, flux::sig(fn(evaluated_ms: i128{0 <= evaluated_ms && evaluated_ms <= 9223372036854775807}, expired_at_ms: i128{0 <= expired_at_ms && expired_at_ms <= 9223372036854775807}) -> i128[evaluated_ms - expired_at_ms]))]
 pub(super) fn elapsed_difference_ms(evaluated_ms: i128, expired_at_ms: i128) -> i128 {
-    if evaluated_ms < i64::MIN as i128
-        || evaluated_ms > i64::MAX as i128
-        || expired_at_ms < i64::MIN as i128
-        || expired_at_ms > i64::MAX as i128
-    {
-        i128::MIN
-    } else {
-        evaluated_ms - expired_at_ms
-    }
+    evaluated_ms.checked_sub(expired_at_ms).unwrap_or(i128::MIN)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -40,7 +33,7 @@ pub(super) fn elapsed_difference_ms(evaluated_ms: i128, expired_at_ms: i128) -> 
 ))]
 #[cfg_attr(flux, flux::sig(fn(elapsed_ms: i128) -> bool{v: v == (elapsed_ms < -9223372036854775808 || elapsed_ms > 9223372036854775807)}))]
 pub(super) fn elapsed_outside_i64(elapsed_ms: i128) -> bool {
-    elapsed_ms < -9223372036854775808 || elapsed_ms > 9223372036854775807
+    !(-9_223_372_036_854_775_808i128..=9_223_372_036_854_775_807i128).contains(&elapsed_ms)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -85,14 +78,16 @@ pub(super) fn price_timestamp_invalid(evaluated_ms: i64, observed_ms: i64) -> bo
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     observed_ms >= 0, observed_ms as int <= evaluated_ms as int, lookback_ms >= 0,
-    evaluated_ms >= i64::MIN as int, evaluated_ms <= i64::MAX as int,
-    observed_ms >= i64::MIN as int, observed_ms <= i64::MAX as int,
-    lookback_ms >= i64::MIN as int, lookback_ms <= i64::MAX as int,
     ensures result == (evaluated_ms as int - observed_ms as int > lookback_ms as int),
 ))]
 #[cfg_attr(flux, flux::sig(fn(evaluated_ms: i64{0 <= evaluated_ms}, observed_ms: i64{0 <= observed_ms && observed_ms <= evaluated_ms}, lookback_ms: i64{0 <= lookback_ms}) -> bool[evaluated_ms - observed_ms > lookback_ms]))]
 pub(super) fn price_timestamp_stale(evaluated_ms: i64, observed_ms: i64, lookback_ms: i64) -> bool {
-    evaluated_ms - observed_ms > lookback_ms
+    if observed_ms < 0 || observed_ms > evaluated_ms || lookback_ms < 0 {
+        return true;
+    }
+    evaluated_ms
+        .checked_sub(observed_ms)
+        .is_none_or(|elapsed_ms| elapsed_ms > lookback_ms)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

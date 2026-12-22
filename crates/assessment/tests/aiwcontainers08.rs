@@ -10,8 +10,15 @@ use proptest::prelude::*;
 type TestResult = proptest::test_runner::TestCaseResult;
 
 const DAY_MS: i64 = 86_400_000;
-const THRESHOLD_MS: i64 = 7 * DAY_MS;
-const LOOKBACK_MS: i64 = 30 * DAY_MS;
+const THRESHOLD_MS: i64 = days_to_milliseconds(7);
+const LOOKBACK_MS: i64 = days_to_milliseconds(30);
+
+const fn days_to_milliseconds(days: i64) -> i64 {
+    match days.checked_mul(DAY_MS) {
+        Some(milliseconds) => milliseconds,
+        None => i64::MAX,
+    }
+}
 const CHECK_KEY: &str = "wcontainers08.expired_preview_environment";
 
 proptest! {
@@ -81,7 +88,7 @@ fn expired(elapsed_ms: i64, monthly_cost: Option<i128>) -> PreviewEvidence {
         kind: PreviewKind::PreviewNamespace,
         state: Some(PreviewState::Expired),
         expired_at_ms: Some(1_000),
-        evaluated_ms: 1_000 + elapsed_ms,
+        evaluated_ms: 1_000i64.saturating_add(elapsed_ms),
         monthly_cost,
         price_observed_at_ms: monthly_cost.map(|_| 1_000),
         protected: Some(false),
