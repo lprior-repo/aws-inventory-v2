@@ -13,8 +13,8 @@ verus! {
     }
 
     fn production_boundary_tick_is_preserved() {
-        let below = production_tier_numeric::tier_quantity(15_000_000_000, 0, true, 9_000_000_000);
-        let above = production_tier_numeric::tier_quantity(15_000_000_000, 9_000_000_000, false, 0);
+        let below = production_tier_numeric::tier_quantity(15_000_000_000, 0, Some(9_000_000_000));
+        let above = production_tier_numeric::tier_quantity(15_000_000_000, 9_000_000_000, None);
         assert(below == Some(9_000_000_000));
         assert(above == Some(6_000_000_000));
     }
@@ -41,8 +41,8 @@ verus! {
     fn production_two_tier_usage_is_partitioned_and_weighted_exactly() {
         let quantity: i128 = 1_500_000_000_000;
         let boundary: i128 = 1_000_000_000_000;
-        let lower_result = production_tier_numeric::tier_quantity(quantity, 0, true, boundary);
-        let upper_result = production_tier_numeric::tier_quantity(quantity, boundary, false, 0);
+        let lower_result = production_tier_numeric::tier_quantity(quantity, 0, Some(boundary));
+        let upper_result = production_tier_numeric::tier_quantity(quantity, boundary, None);
         assert(lower_result.is_some());
         assert(upper_result.is_some());
         let lower = match lower_result { Some(value) => value, None => return };
@@ -75,15 +75,15 @@ fn main() {
 
 #[cfg(not(inventory_verus))]
 fn main() -> std::process::ExitCode {
-    let bounds_valid = production_tier_numeric::tier_bounds_valid(0, true, 10);
-    let invalid_bounds_rejected = !production_tier_numeric::tier_bounds_valid(5, true, 5);
+    let bounds_valid = production_tier_numeric::tier_bounds_valid(0, Some(10));
+    let invalid_bounds_rejected = !production_tier_numeric::tier_bounds_valid(5, Some(5));
     let production_quantity = 1_500_000_000_000;
     let production_boundary = 1_000_000_000_000;
     let tier = production_tier_numeric::tier_quantity(
-        production_quantity, production_boundary, false, 0,
+        production_quantity, production_boundary, None,
     );
     let recovered_tier = production_tier_numeric::tier_quantity(
-        production_quantity, 0, true, production_boundary,
+        production_quantity, 0, Some(production_boundary),
     );
     let values = match (tier, recovered_tier) {
         (Some(upper), Some(lower)) => (upper, lower),
