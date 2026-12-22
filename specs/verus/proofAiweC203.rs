@@ -425,4 +425,4 @@ fn witness_invalid_quantities_not_priced() {
 fn main() {
 }
 
-}
+} // verus!

@@ -433,8 +433,8 @@ fn csv_for_check(
     let finding = finding_for_check(
         check,
         source,
-        outcome.subject_key.as_bytes(),
-        outcome.evidence_period,
+        outcome.subject_key().as_bytes(),
+        outcome.evidence_period(),
     )?;
     let (view, _) = view_of(&finding, key, source)?;
     let safe = safe_report_of(&view)?;
@@ -450,7 +450,7 @@ fn csv_for_check(
 fn cleanup_guidance(
     outcomes: &[wec203::AssessmentOutcome<'_>],
 ) -> Option<wec203::core::Remediation> {
-    outcomes.iter().find_map(|outcome| outcome.remediation)
+    outcomes.iter().find_map(|outcome| outcome.remediation())
 }
 
 #[test]
@@ -479,7 +479,7 @@ fn legacy_gap_prices_only_the_price_gap_id() -> Result<(), Box<dyn Error>> {
     ensure_eq!(priced.unit(), "hourly-cost");
     ensure_eq!(priced.source(), "inventory+price-index");
     let other = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
-    ensure_eq!(other.classification, Classification::NotEligible);
+    ensure_eq!(other.classification(), Classification::NotEligible);
     Ok(())
 }
 
@@ -495,17 +495,17 @@ fn burstable_without_subject_bound_cur_charge_stays_unpriced() -> Result<(), Box
     let evidence = full_burstable(&case, &key)?;
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     ensure_eq!(
-        outcome.classification,
+        outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
     ensure_eq!(outcome.savings_scaled(), None);
-    ensure_eq!(outcome.currency, None);
+    ensure_eq!(outcome.currency(), None);
     ensure_eq!(
         wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
         None
     );
     let other = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
-    ensure_eq!(other.classification, Classification::NotEligible);
+    ensure_eq!(other.classification(), Classification::NotEligible);
     Ok(())
 }
 
@@ -537,10 +537,10 @@ fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Resul
     )?;
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     ensure_eq!(
-        outcome.classification,
+        outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
-    ensure_eq!(outcome.currency, None);
+    ensure_eq!(outcome.currency(), None);
     ensure_eq!(
         wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
         None,
@@ -605,7 +605,7 @@ fn public_policy_ids_case(
         "legacy CSV did not carry the independently calculated amount: {legacy_csv}"
     );
     ensure_eq!(
-        wec203::assess_one(CheckId::BurstableCreditPremium, &legacy).classification,
+        wec203::assess_one(CheckId::BurstableCreditPremium, &legacy).classification(),
         Classification::NotEligible,
     );
 
@@ -637,11 +637,11 @@ fn public_policy_ids_case(
     )?;
     let burst_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burst);
     ensure_eq!(
-        burst_outcome.classification,
+        burst_outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
     ensure_eq!(burst_outcome.savings_scaled(), None);
-    ensure_eq!(burst_outcome.currency, None);
+    ensure_eq!(burst_outcome.currency(), None);
     ensure_eq!(
         wec203::priced_component(CheckId::BurstableCreditPremium, &burst),
         None
@@ -661,15 +661,15 @@ fn public_policy_ids_case(
     ensure!(
         all_outcomes
             .iter()
-            .any(|outcome| outcome.check_id == CheckId::LegacyGenerationPriceGap)
+            .any(|outcome| outcome.check_id() == CheckId::LegacyGenerationPriceGap)
     );
     ensure!(
         all_outcomes
             .iter()
-            .any(|outcome| outcome.check_id == CheckId::BurstableCreditPremium)
+            .any(|outcome| outcome.check_id() == CheckId::BurstableCreditPremium)
     );
     ensure_eq!(
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &burst).classification,
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &burst).classification(),
         Classification::NotEligible,
     );
     Ok(())
@@ -718,10 +718,10 @@ fn assess_one_carries_id_evidence_and_priced_component() -> Result<(), Box<dyn E
     };
     let evidence = full_legacy(&case, &key)?;
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
-    ensure_eq!(outcome.check_id, CheckId::LegacyGenerationPriceGap);
-    ensure_eq!(outcome.lookback_hours, Some(720));
+    ensure_eq!(outcome.check_id(), CheckId::LegacyGenerationPriceGap);
+    ensure_eq!(outcome.lookback_hours(), Some(720));
     ensure_eq!(savings_of(&outcome), Some(185_000_000_000));
-    ensure_eq!(outcome.currency, Some(Currency::USD));
+    ensure_eq!(outcome.currency(), Some(Currency::USD));
     ensure_eq!(outcome.unpriced(), None);
     Ok(())
 }
@@ -746,20 +746,23 @@ fn assess_all_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>>
     let [legacy_outcome, burstable_outcome] = outcomes.as_slice() else {
         return Err("expected one outcome per policy ID".into());
     };
-    ensure_eq!(legacy_outcome.check_id, CheckId::LegacyGenerationPriceGap);
+    ensure_eq!(legacy_outcome.check_id(), CheckId::LegacyGenerationPriceGap);
     ensure_eq!(savings_of(legacy_outcome), Some(185_000_000_000));
-    ensure_eq!(burstable_outcome.check_id, CheckId::BurstableCreditPremium);
+    ensure_eq!(
+        burstable_outcome.check_id(),
+        CheckId::BurstableCreditPremium
+    );
     ensure_eq!(savings_of(burstable_outcome), None);
     ensure_eq!(burstable_outcome.unpriced(), Some(Unpriced::NotEligible));
     let again = wec203::assess_all(&evidence);
     ensure_eq!(
         outcomes
             .iter()
-            .map(|outcome| outcome.check_id)
+            .map(|outcome| outcome.check_id())
             .collect::<Vec<_>>(),
         again
             .iter()
-            .map(|outcome| outcome.check_id)
+            .map(|outcome| outcome.check_id())
             .collect::<Vec<_>>(),
     );
     ensure_eq!(total(&outcomes), Some(185_000_000_000));
@@ -828,7 +831,7 @@ fn priced_legacy_gap(
         None,
         None,
     )?;
-    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification)
+    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification())
 }
 
 fn legacy_gap_classification(
@@ -849,7 +852,7 @@ fn legacy_gap_classification(
         None,
         None,
     )?;
-    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification)
+    Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification())
 }
 
 #[test]
@@ -1003,7 +1006,7 @@ fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn
         None,
     )?;
     let classification =
-        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification;
+        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification();
     ensure_eq!(
         classification,
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
@@ -1039,7 +1042,7 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         None,
     )?;
     ensure_eq!(
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy).classification,
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let burstable = case.evidence(
@@ -1059,7 +1062,7 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         None,
     )?;
     ensure_eq!(
-        wec203::assess_one(CheckId::BurstableCreditPremium, &burstable).classification,
+        wec203::assess_one(CheckId::BurstableCreditPremium, &burstable).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     Ok(())
@@ -1096,7 +1099,7 @@ fn short_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         None,
     )?;
     ensure_eq!(
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification,
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification(),
         Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
     );
     Ok(())
@@ -1129,7 +1132,7 @@ fn legacy_pricing_must_match_deployed_resource_region() -> Result<(), Box<dyn Er
     ensure_eq!(key.region, resource_region);
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     ensure_eq!(
-        outcome.classification,
+        outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingSourcePrice),
     );
     ensure_eq!(outcome.savings_scaled(), None);
@@ -1175,7 +1178,7 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
         None,
     )?;
     ensure!(matches!(
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_target).classification,
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_target).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingTargetPrice)
             | Classification::NotAssessed(NotAssessedReason::MissingTargetType)
     ));
@@ -1191,7 +1194,7 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
         None,
     )?;
     ensure!(matches!(
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_hours).classification,
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &no_hours).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingBilledHours)
             | Classification::NotAssessed(NotAssessedReason::MissingSourcePrice)
             | Classification::NotAssessed(NotAssessedReason::MissingTargetPrice)
@@ -1208,7 +1211,7 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
         None,
     )?;
     ensure_eq!(
-        wec203::assess_one(CheckId::BurstableCreditPremium, &no_cost).classification,
+        wec203::assess_one(CheckId::BurstableCreditPremium, &no_cost).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
     Ok(())
@@ -1317,7 +1320,7 @@ fn inventory_type_mismatch_cannot_price_another_resource_as_legacy() -> Result<(
     };
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &mismatched);
     ensure_eq!(
-        outcome.classification,
+        outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::InvalidObservation),
     );
     ensure_eq!(outcome.savings_scaled(), None);
@@ -1371,21 +1374,21 @@ fn priced_legacy_subject_gets_guidance_but_burstable_stays_unpriced() -> Result<
     );
     let legacy_outcome = burstable_outcomes
         .iter()
-        .find(|outcome| outcome.check_id == CheckId::LegacyGenerationPriceGap)
+        .find(|outcome| outcome.check_id() == CheckId::LegacyGenerationPriceGap)
         .ok_or("legacy outcome is missing")?;
-    ensure_eq!(legacy_outcome.classification, Classification::NotEligible);
+    ensure_eq!(legacy_outcome.classification(), Classification::NotEligible);
     let burstable_outcome = burstable_outcomes
         .iter()
-        .find(|outcome| outcome.check_id == CheckId::BurstableCreditPremium)
+        .find(|outcome| outcome.check_id() == CheckId::BurstableCreditPremium)
         .ok_or("burstable outcome is missing")?;
-    ensure_eq!(burstable_outcome.lookback_hours, Some(720));
+    ensure_eq!(burstable_outcome.lookback_hours(), Some(720));
     ensure_eq!(
-        burstable_outcome.classification,
+        burstable_outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     );
-    ensure_eq!(burstable_outcome.remediation, None);
+    ensure_eq!(burstable_outcome.remediation(), None);
     ensure_eq!(burstable_outcome.savings_scaled(), None);
-    ensure_eq!(burstable_outcome.currency, None);
+    ensure_eq!(burstable_outcome.currency(), None);
     ensure_eq!(cleanup_guidance(&burstable_outcomes), None);
     Ok(())
 }
@@ -1424,7 +1427,7 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
         None,
     )?;
     ensure_eq!(
-        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification,
+        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     );
     Ok(())
@@ -1556,7 +1559,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
         ensure_eq!(
             legacy_outcomes
                 .iter()
-                .filter(|outcome| outcome.check_id == check)
+                .filter(|outcome| outcome.check_id() == check)
                 .count(),
             1,
         );
@@ -1573,7 +1576,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
         ensure_eq!(
             burstable_outcomes
                 .iter()
-                .filter(|outcome| outcome.check_id == check)
+                .filter(|outcome| outcome.check_id() == check)
                 .count(),
             1,
         );
@@ -1583,7 +1586,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
         .get(1)
         .ok_or("missing burstable outcome")?;
     ensure_eq!(
-        burstable_outcome.classification,
+        burstable_outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
     Ok(())
@@ -1664,17 +1667,17 @@ fn burstable_consumer_preserves_provenance_without_unverified_savings() -> Resul
     ensure_eq!(bound.finding().selected_provenance().source(), source);
     ensure_eq!(
         bound.finding().selected_provenance().evidence_reference(),
-        outcome.evidence_reference,
+        outcome.evidence_reference(),
     );
     let projection =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
     ensure_eq!(projection.check_id, CheckId::BurstableCreditPremium);
     ensure_eq!(projection.amount, None);
-    ensure_eq!(projection.evidence_reference, outcome.evidence_reference);
+    ensure_eq!(projection.evidence_reference, outcome.evidence_reference());
     let safe = safe_report_of(&view)?;
     let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
     ensure_eq!(
-        outcome.classification,
+        outcome.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     );
     ensure!(
@@ -1707,7 +1710,7 @@ fn recommendation_projection_binds_finding_and_projects_csv() -> Result<(), Box<
     ensure_eq!(bound.finding().selected_provenance().source(), source);
     ensure_eq!(
         bound.finding().selected_provenance().evidence_reference(),
-        outcome.evidence_reference,
+        outcome.evidence_reference(),
     );
     let projection =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
@@ -1745,7 +1748,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
 
     let legacy = full_legacy(&case, &key)?;
     let legacy_outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy);
-    ensure_eq!(legacy_outcome.lookback_hours, Some(720));
+    ensure_eq!(legacy_outcome.lookback_hours(), Some(720));
     ensure!(matches!(
         wec203::recommendation_projection(
             &legacy_outcome,
@@ -1773,7 +1776,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         17,
     )?;
     let (burstable_view, burstable_bound) = view_of(&burstable_finding, &key, burstable_source)?;
-    ensure_eq!(burstable_outcome.lookback_hours, Some(720));
+    ensure_eq!(burstable_outcome.lookback_hours(), Some(720));
     let burstable_projection = wec203::recommendation_projection(
         &burstable_outcome,
         burstable_bound,
@@ -1834,7 +1837,8 @@ fn recommendation_projection_rejects_unrelated_rule_with_matching_evidence()
 }
 
 #[test]
-fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error>> {
+fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
+-> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(
         &region,
@@ -1852,14 +1856,20 @@ fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
     let finding = finding(source, b"i-0abc1234", 17)?;
-    let (_view, bound) = view_of(&finding, &key, source)?;
-    let mismatched_outcome = wec203::AssessmentOutcome {
-        subject_key: "i-other-subject",
-        ..outcome
-    };
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    let safe = safe_report_of(&view)?;
+    let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    ensure!(
+        csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"),
+        "validated outcome should publish its proven amount before mismatch attempt: {csv}"
+    );
+    let mismatched = finding(source, b"i-other-subject", 17)?;
+    let (_mismatched_view, mismatched_bound) = view_of(&mismatched, &key, source)?;
     let bound = wec203::recommendation_projection(
-        &mismatched_outcome,
-        bound,
+        &outcome,
+        mismatched_bound,
         "USD",
         Wec203BillingPeriod::Monthly,
     );
@@ -1974,7 +1984,7 @@ fn unpriced_outcome_binds_without_amount() -> Result<(), Box<dyn Error>> {
     ensure_eq!(bound.finding().selected_provenance().source(), source);
     ensure_eq!(
         bound.finding().selected_provenance().evidence_reference(),
-        outcome.evidence_reference,
+        outcome.evidence_reference(),
     );
     let projection =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;

@@ -80,18 +80,54 @@ impl PartialEq for Ec2Evidence<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AssessmentOutcome<'a> {
-    pub check_id: CheckId,
-    pub resource: &'a ResourceKey,
-    pub subject_key: &'a str,
-    pub evidence_reference: EvidenceReference,
-    pub evidence_period: u64,
-    pub currency: Option<Currency>,
-    pub classification: Classification,
-    pub lookback_hours: Option<i128>,
-    pub remediation: Option<Remediation>,
+    check_id: CheckId,
+    resource: &'a ResourceKey,
+    subject_key: &'a str,
+    evidence_reference: EvidenceReference,
+    evidence_period: u64,
+    currency: Option<Currency>,
+    classification: Classification,
+    lookback_hours: Option<i128>,
+    remediation: Option<Remediation>,
 }
 
 impl<'a> AssessmentOutcome<'a> {
+    pub const fn check_id(&self) -> CheckId {
+        self.check_id
+    }
+
+    pub const fn resource(&self) -> &'a ResourceKey {
+        self.resource
+    }
+
+    pub const fn subject_key(&self) -> &'a str {
+        self.subject_key
+    }
+
+    pub const fn evidence_reference(&self) -> EvidenceReference {
+        self.evidence_reference
+    }
+
+    pub const fn evidence_period(&self) -> u64 {
+        self.evidence_period
+    }
+
+    pub const fn currency(&self) -> Option<Currency> {
+        self.currency
+    }
+
+    pub const fn classification(&self) -> Classification {
+        self.classification
+    }
+
+    pub const fn lookback_hours(&self) -> Option<i128> {
+        self.lookback_hours
+    }
+
+    pub const fn remediation(&self) -> Option<Remediation> {
+        self.remediation
+    }
+
     pub fn savings_scaled(&self) -> Option<i128> {
         match self.classification {
             Classification::Priced { savings_scaled } => Some(savings_scaled),

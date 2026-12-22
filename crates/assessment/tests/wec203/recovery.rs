@@ -18,13 +18,13 @@ fn publish_batch(
     let outcomes = wec203::assess_many(evidence)?;
     let outcome = outcomes
         .iter()
-        .find(|outcome| outcome.check_id == check)
+        .find(|outcome| outcome.check_id() == check)
         .ok_or("assessment did not return the requested check")?;
     let finding = finding_for_check(
         check,
         source,
-        outcome.subject_key.as_bytes(),
-        outcome.evidence_period,
+        outcome.subject_key().as_bytes(),
+        outcome.evidence_period(),
     )?;
     let (view, _) = view_of(&finding, key, source)?;
     let safe = safe_report_of(&view)?;
@@ -35,7 +35,7 @@ fn publish_batch(
         "USD",
         Wec203BillingPeriod::Monthly,
     )?;
-    Ok((outcome.classification, csv))
+    Ok((outcome.classification(), csv))
 }
 
 fn assert_valid_adverse_counterexample_and_recovery(
@@ -237,7 +237,7 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         )?;
         let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
         ensure_eq!(
-            outcome.classification,
+            outcome.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
         );
         ensure_eq!(outcome.savings_scaled(), None);
