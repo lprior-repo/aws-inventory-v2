@@ -642,9 +642,9 @@ fn run_duplicate_subject_assessment_is_published_once_and_conflict_rejected()
         config(),
     );
     let key = ecr_key()?;
-    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let initial_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
-        &finding,
+        &initial_finding,
         &key,
         b"aws.containers.scan",
         SectionStatus::Partial,
