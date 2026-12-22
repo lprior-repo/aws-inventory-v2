@@ -84,6 +84,7 @@ proptest! {
         peak_cpu in 0i128..=10,
         peak_memory in 0i128..=60,
         observation_window in 1i128..=1000,
+        current_cost in 1i128..=10_000,
         target_cost in 0i128..=10_000,
     ) {
         let stopped_evidence = Ec2Evidence {

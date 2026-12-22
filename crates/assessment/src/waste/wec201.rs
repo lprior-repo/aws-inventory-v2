@@ -106,7 +106,7 @@ verus! {
         )
     }
 
-    pub open spec fn low_peak_cpu_status_for_evidence_spec(
+    pub(crate) open spec fn low_peak_cpu_status_for_evidence_spec(
         ev: &Ec2Evidence,
         t: &Thresholds,
     ) -> i32 {

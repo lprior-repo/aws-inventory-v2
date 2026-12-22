@@ -94,7 +94,7 @@ pub(crate) const TARGET_NOT_CHEAPER: i32 = 16;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (0 <= value && value <= 100)))]
 pub(crate) fn valid_percent(value: i128) -> bool {
-    value >= 0 && value <= 100
+    matches!(value, 0..=100)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu: i128, memory: i128, cpu_limit: i128, memory_limit: i128) -> bool[cpu <= cpu_limit && memory <= memory_limit]))]
