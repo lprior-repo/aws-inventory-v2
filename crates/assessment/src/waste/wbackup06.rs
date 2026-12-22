@@ -348,6 +348,7 @@ pub fn classify(
         CheckId::TemporaryMigrationBackup => TEMPORARY_MIGRATION_POLICY,
         CheckId::ExpiredAmiArchive => EXPIRED_AMI_ARCHIVE_POLICY,
     };
+    #[cfg(inventory_verus)]
     let required_kind = match check {
         CheckId::TemporaryMigrationBackup => BackupKind::EbsSnapshot,
         CheckId::ExpiredAmiArchive => BackupKind::AmiArchive,
@@ -482,6 +483,7 @@ pub fn classify(
         }
     };
     let kind_eligible = check_kind_matches(check, ev.kind);
+    #[cfg(inventory_verus)]
     let eligible = kind_eligible && age_eligible && signal_eligible;
     #[cfg(inventory_verus)]
     proof! {
