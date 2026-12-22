@@ -35,7 +35,7 @@ const MEMORY_PRICE: VcpuHourPrice = VcpuHourPrice {
     micro_usd_per_unit_hour: 1_000_000,
 };
 
-fn orphan_task() -> Observation {
+fn orphan_task() -> Observation<'static> {
     Observation::FargateTask(FargateTask {
         subject: "task/one",
         region: "us-east-1",
@@ -51,7 +51,7 @@ fn orphan_task() -> Observation {
     })
 }
 
-fn service() -> Observation {
+fn service() -> Observation<'static> {
     Observation::EcsServiceCpu(EcsServiceCpu {
         subject: "service/api",
         fargate: Some(true),
@@ -69,7 +69,7 @@ fn service() -> Observation {
     })
 }
 
-fn checked_one(result: &[Assessment]) -> Result<&Assessment, String> {
+fn checked_one<'a, 'obs>(result: &'a [Assessment<'obs>]) -> Result<&'a Assessment<'obs>, String> {
     if result.len() != 1 {
         return Err(format!("expected one assessment, got {}", result.len()));
     }
@@ -572,9 +572,13 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() -> Res
     };
     changed_service.mean_cpu_percent = Some(18);
     let changed_service = Observation::EcsServiceCpu(changed_service);
-    for observations in [[service(), changed_service], [changed_service, service()]] {
+    let observation_permutations: [[Observation<'static>; 2]; 2] = [
+        [service(), changed_service],
+        [changed_service, service()],
+    ];
+    for observations in &observation_permutations {
         let conflict =
-            assess_report(&observations, &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
+            assess_report(observations, &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;
         assert_eq!(conflict.items.len(), 1);
         assert_eq!(
             conflict
@@ -660,11 +664,12 @@ fn same_service_name_in_distinct_regions_keeps_scoped_report_identity() -> Resul
     };
     changed_east.mean_cpu_percent = Some(18);
     let changed_east = Observation::EcsServiceCpu(changed_east);
-    for observations in [
+    let observation_permutations: [[Observation<'static>; 3]; 2] = [
         [service(), changed_east, west],
         [changed_east, service(), west],
-    ] {
-        let adverse = assess_report(&observations, &[PRICE, west_price], NOW)
+    ];
+    for observations in &observation_permutations {
+        let adverse = assess_report(observations, &[PRICE, west_price], NOW)
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(adverse.items.len(), 2);
         assert_eq!(adverse.total_projected_savings_micro_usd, 720_000_000);

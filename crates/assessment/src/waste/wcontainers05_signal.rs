@@ -39,25 +39,25 @@ pub enum SignalClassification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(scope_present: bool, scope: int, running_present: bool, running: bool, fargate_present: bool, fargate: bool, attached_present: bool, attached: bool, start_present: bool, started_at: int, vcpu_present: bool, vcpu: int, memory_present: bool, memory: int, protected_present: bool, protected: bool, observed_at: int, now: int))]
+#[cfg_attr(flux, flux::refined_by(scope_present: bool, running_present: bool, fargate_present: bool, attached_present: bool, start_present: bool, vcpu_present: bool, memory_present: bool, protected_present: bool, observed_at: int, now: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrphanTaskSignalInput {
-    #[cfg_attr(flux, flux::field(Option<ScopeEvidence[@scope]>[@scope_present]))]
-    pub scope: Option<ScopeEvidence>,
-    #[cfg_attr(flux, flux::field(Option<bool[running]>[@running_present]))]
-    pub running: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[fargate]>[@fargate_present]))]
-    pub fargate: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[attached]>[@attached_present]))]
-    pub service_attached: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<u64[started_at]>[@start_present]))]
-    pub started_at: Option<u64>,
-    #[cfg_attr(flux, flux::field(Option<u32[vcpu]>[@vcpu_present]))]
-    pub allocated_vcpu_milli: Option<u32>,
-    #[cfg_attr(flux, flux::field(Option<u32[memory]>[@memory_present]))]
-    pub allocated_memory_milli_mib: Option<u32>,
-    #[cfg_attr(flux, flux::field(Option<bool[protected]>[@protected_present]))]
-    pub protected: Option<bool>,
+    #[cfg_attr(flux, flux::field(Option<ScopeEvidence>[scope_present]))]
+    pub scope: Option<ScopeEvidence>[scope_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[running_present]))]
+    pub running: Option<bool>[running_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[fargate_present]))]
+    pub fargate: Option<bool>[fargate_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[attached_present]))]
+    pub service_attached: Option<bool>[attached_present],
+    #[cfg_attr(flux, flux::field(Option<u64>[start_present]))]
+    pub started_at: Option<u64>[start_present],
+    #[cfg_attr(flux, flux::field(Option<u32>[vcpu_present]))]
+    pub allocated_vcpu_milli: Option<u32>[vcpu_present],
+    #[cfg_attr(flux, flux::field(Option<u32>[memory_present]))]
+    pub allocated_memory_milli_mib: Option<u32>[memory_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[protected_present]))]
+    pub protected: Option<bool>[protected_present],
     #[cfg_attr(flux, flux::field(u64[observed_at]))]
     pub observed_at: u64,
     #[cfg_attr(flux, flux::field(u64[now]))]
@@ -130,29 +130,29 @@ pub struct ServiceSignalValues {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(scope_present: bool, scope: int, fargate_present: bool, fargate: bool, active_present: bool, active: bool, protected_present: bool, protected: bool, guardrails_present: bool, guardrails: bool, cpu_present: bool, cpu: int, window_present: bool, window: int, allocated_present: bool, allocated: int, target_present: bool, target: int, minimum_present: bool, minimum: int, observed_at: int, now: int))]
+#[cfg_attr(flux, flux::refined_by(scope_present: bool, fargate_present: bool, active_present: bool, protected_present: bool, guardrails_present: bool, cpu_present: bool, window_present: bool, allocated_present: bool, target_present: bool, minimum_present: bool, observed_at: int, now: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnderutilizedServiceSignalInput {
-    #[cfg_attr(flux, flux::field(Option<ScopeEvidence[@scope]>[@scope_present]))]
-    pub scope: Option<ScopeEvidence>,
-    #[cfg_attr(flux, flux::field(Option<bool[fargate]>[@fargate_present]))]
-    pub fargate: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[active]>[@active_present]))]
-    pub active_deployment: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[protected]>[@protected_present]))]
-    pub protected: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[guardrails]>[@guardrails_present]))]
-    pub guardrails_clear: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<u8[cpu]>[@cpu_present]))]
-    pub mean_cpu_percent: Option<u8>,
-    #[cfg_attr(flux, flux::field(Option<u64[window]>[@window_present]))]
-    pub metric_window_seconds: Option<u64>,
-    #[cfg_attr(flux, flux::field(Option<u32[allocated]>[@allocated_present]))]
-    pub allocated_vcpu_milli: Option<u32>,
-    #[cfg_attr(flux, flux::field(Option<u32[target]>[@target_present]))]
-    pub target_vcpu_milli: Option<u32>,
-    #[cfg_attr(flux, flux::field(Option<u32[minimum]>[@minimum_present]))]
-    pub minimum_safe_vcpu_milli: Option<u32>,
+    #[cfg_attr(flux, flux::field(Option<ScopeEvidence>[scope_present]))]
+    pub scope: Option<ScopeEvidence>[scope_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[fargate_present]))]
+    pub fargate: Option<bool>[fargate_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[active_present]))]
+    pub active_deployment: Option<bool>[active_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[protected_present]))]
+    pub protected: Option<bool>[protected_present],
+    #[cfg_attr(flux, flux::field(Option<bool>[guardrails_present]))]
+    pub guardrails_clear: Option<bool>[guardrails_present],
+    #[cfg_attr(flux, flux::field(Option<u8>[cpu_present]))]
+    pub mean_cpu_percent: Option<u8>[cpu_present],
+    #[cfg_attr(flux, flux::field(Option<u64>[window_present]))]
+    pub metric_window_seconds: Option<u64>[window_present],
+    #[cfg_attr(flux, flux::field(Option<u32>[allocated_present]))]
+    pub allocated_vcpu_milli: Option<u32>[allocated_present],
+    #[cfg_attr(flux, flux::field(Option<u32>[target_present]))]
+    pub target_vcpu_milli: Option<u32>[target_present],
+    #[cfg_attr(flux, flux::field(Option<u32>[minimum_present]))]
+    pub minimum_safe_vcpu_milli: Option<u32>[minimum_present],
     #[cfg_attr(flux, flux::field(u64[observed_at]))]
     pub observed_at: u64,
     #[cfg_attr(flux, flux::field(u64[now]))]
@@ -191,7 +191,7 @@ pub closed spec fn orphan_classification_spec(
         && input.service_attached == Some(false)
         && input.protected == Some(false)
         && input.now >= input.started_at->Some_0
-        && input.now - input.started_at->Some_0 < ORPHAN_LOOKBACK_SECONDS
+        && input.now.checked_sub(input.started_at->Some_0)->Some_0 < ORPHAN_LOOKBACK_SECONDS
     {
         SignalClassification::NoMatch
     } else if input.running == Some(true)
@@ -296,53 +296,27 @@ fn service_interval_is_valid(cpu: u8, window: u64) -> bool {
     cpu <= 100 && window > 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(age: u64, vcpu: u32, memory: u32) -> bool[age >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0]))]
-pub(super) fn orphan_task_quantity_is_eligible(age: u64, vcpu: u32, memory: u32) -> bool {
-    flux_core::orphan_quantity_is_eligible(age, ORPHAN_LOOKBACK_SECONDS, vcpu, memory)
-}
 
-#[cfg_attr(flux, flux::sig(fn(cpu: u8, window: u64, allocated: u32, target: u32, minimum: u32) -> bool[cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum]))]
-pub(super) fn service_capacity_is_eligible(
-    cpu: u8,
-    window: u64,
-    allocated: u32,
-    target: u32,
-    minimum: u32,
-) -> bool {
-    flux_core::service_capacity_is_eligible(
-        cpu,
-        CPU_UTILIZATION_THRESHOLD_PERCENT,
-        window,
-        CPU_LOOKBACK_SECONDS,
-        allocated,
-        target,
-        minimum,
-    )
-}
 
-#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> bool[now >= started_at && running && fargate && !attached && !protected && now - started_at >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (input.now >= input.started_at && input.running && input.fargate && !input.attached && !input.protected && input.now - input.started_at >= ORPHAN_LOOKBACK_SECONDS && input.vcpu > 0 && input.memory > 0)))]
+#[cfg(flux)]
+#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> bool[running && fargate && !attached && !protected && now >= started_at && now - started_at >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0]))]
 pub(super) fn orphan_values_are_eligible(input: OrphanTaskValues) -> bool {
-    input.running
-        && input.fargate
-        && !input.attached
-        && !input.protected
-        && input.now >= input.started_at
-        && input.now - input.started_at >= ORPHAN_LOOKBACK_SECONDS
-        && input.vcpu > 0
-        && input.memory > 0
+    matches!(classify_orphan_values(input), SignalClassification::Eligible { .. })
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> SignalClassification[if !running || !fargate || attached || protected { 3 } else if now < started_at { 2 } else if now - started_at < ORPHAN_LOOKBACK_SECONDS || vcpu == 0 || memory == 0 { 3 } else { 4 }, if running && fargate && !attached && !protected && now >= started_at && now - started_at >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0 { vcpu } else { 0 }]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !input.running || !input.fargate || input.attached || input.protected { SignalClassification::NoMatch } else if input.now < input.started_at { SignalClassification::InvalidInterval } else if input.now - input.started_at < ORPHAN_LOOKBACK_SECONDS || input.vcpu == 0 || input.memory == 0 { SignalClassification::NoMatch } else { SignalClassification::Eligible { vcpu_milli: input.vcpu, memory_milli_mib: Some(input.memory) } }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !input.running || !input.fargate || input.attached || input.protected { SignalClassification::NoMatch } else if input.now < input.started_at { SignalClassification::InvalidInterval } else if flux_core::elapsed_since(input.started_at, input.now)->Some_0 < ORPHAN_LOOKBACK_SECONDS || input.vcpu == 0 || input.memory == 0 { SignalClassification::NoMatch } else { SignalClassification::Eligible { vcpu_milli: input.vcpu, memory_milli_mib: Some(input.memory) } }))]
+#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> SignalClassification[if !running || !fargate || attached || protected { 3 } else if now < started_at { 2 } else if !elapsed_meets_lookback(started_at, now, ORPHAN_LOOKBACK_SECONDS) || vcpu == 0 || memory == 0 { 3 } else { 4 }, if running && fargate && !attached && !protected && elapsed_meets_lookback(started_at, now, ORPHAN_LOOKBACK_SECONDS) && vcpu > 0 && memory > 0 { vcpu } else { 0 }]))]
 pub(super) fn classify_orphan_values(input: OrphanTaskValues) -> SignalClassification {
     if !input.running || !input.fargate || input.attached || input.protected {
         SignalClassification::NoMatch
     } else if input.now < input.started_at {
         SignalClassification::InvalidInterval
-    } else if input.now - input.started_at < ORPHAN_LOOKBACK_SECONDS
+    } else if !flux_core::elapsed_meets_lookback(
+        input.started_at,
+        input.now,
+        ORPHAN_LOOKBACK_SECONDS,
+    )
         || input.vcpu == 0
         || input.memory == 0
     {
@@ -353,6 +327,28 @@ pub(super) fn classify_orphan_values(input: OrphanTaskValues) -> SignalClassific
             memory_milli_mib: Some(input.memory),
         }
     }
+}
+
+#[cfg(flux)]
+#[cfg_attr(flux, flux::sig(fn(cpu: u8, window: u64, allocated: u32, target: u32, minimum: u32) -> bool[cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum]))]
+pub(super) fn service_capacity_is_eligible(
+    cpu: u8,
+    window: u64,
+    allocated: u32,
+    target: u32,
+    minimum: u32,
+) -> bool {
+    service_values_are_eligible(ServiceSignalValues {
+        cpu,
+        window,
+        allocated,
+        target,
+        minimum,
+        active: false,
+        protected: false,
+        fargate: true,
+        guardrails: true,
+    })
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: ServiceSignalValues[@cpu, @window, @allocated, @target, @minimum, @active, @protected, @fargate, @guardrails]) -> bool[fargate && !active && !protected && guardrails && cpu < CPU_UTILIZATION_THRESHOLD_PERCENT && window >= CPU_LOOKBACK_SECONDS && allocated > 0 && target > 0 && target < allocated && target >= minimum]))]
@@ -378,9 +374,12 @@ pub(super) fn classify_service_values(input: ServiceSignalValues) -> SignalClass
     if !service_values_are_eligible(input) {
         SignalClassification::NoMatch
     } else {
-        SignalClassification::Eligible {
-            vcpu_milli: input.allocated - input.target,
-            memory_milli_mib: None,
+        match flux_core::reducible_vcpu_milli(input.allocated, input.target) {
+            Some(vcpu_milli) => SignalClassification::Eligible {
+                vcpu_milli,
+                memory_milli_mib: None,
+            },
+            None => SignalClassification::NoMatch,
         }
     }
 }
