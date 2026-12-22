@@ -871,6 +871,23 @@ proptest! {
     }
 }
 
+fn assert_batch_decision(index: &PriceIndex, input: ConsumerInput<'_>, expected: Decision) {
+    let report = assess_batch(index, &[input]).expect("consumer batch is assessed");
+    assert_eq!(report.assessments.len(), 1);
+    assert_eq!(report.total_savings_minor, 0);
+    let Some(result) = report.assessments.first() else {
+        panic!("one consumer assessment is returned");
+    };
+    assert_eq!(result.policy.id, input.id);
+    assert_eq!(result.assessment.id, input.id);
+    assert_eq!(result.observation, input.observation);
+    assert_eq!(result.assessment.evidence, input.observation);
+    assert_eq!(result.assessment.decision, expected);
+    assert!(result.assessment.charge.amount_minor.is_none());
+    assert!(result.amount.is_none());
+    assert!(result.provenance.is_none());
+}
+
 fn deployed_finding(input: ConsumerInput<'_>, source: &[u8], period: u64) -> Finding {
     let resource = input.networking.resource;
     let envelope = Envelope::new(
@@ -888,7 +905,9 @@ fn deployed_finding(input: ConsumerInput<'_>, source: &[u8], period: u64) -> Fin
         b"1",
         resource.id.as_str().as_bytes(),
         source,
-        input.evidence_reference(source),
+        input
+            .evidence_reference(source)
+            .expect("fixture component has a stable evidence identifier"),
         period,
         envelope,
     )

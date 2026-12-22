@@ -39,20 +39,20 @@ pub struct ConsumerInput<'a> {
 }
 
 impl ConsumerInput<'_> {
-    pub fn evidence_reference(&self, source: &[u8]) -> EvidenceReference {
+    pub fn evidence_reference(&self, source: &[u8]) -> Result<EvidenceReference, ConsumerError> {
         let mut hash = Sha256::new();
-        hash.update(b"aws-inventory/wnetwork07-observation/v1\0");
-        hash_part(&mut hash, source);
+        hash.update(b"aws-inventory/wnetwork07-observation/v2\0");
+        hash_part(&mut hash, source)?;
         hash.update(self.id.indexed().to_le_bytes());
-        hash_resource(&mut hash, self.networking.resource);
-        hash_scope(&mut hash, self.observation_scope);
-        hash_scope(&mut hash, self.usage_scope);
+        hash_resource(&mut hash, self.networking.resource)?;
+        hash_scope(&mut hash, self.observation_scope)?;
+        hash_scope(&mut hash, self.usage_scope)?;
         hash_evidence(&mut hash, self.observation);
-        hash.update((self.networking.resources.len() as u64).to_le_bytes());
+        hash_length(&mut hash, self.networking.resources.len())?;
         for resource in self.networking.resources {
-            hash.update([component_code(resource.component)]);
+            hash_component(&mut hash, resource.component)?;
             hash.update(resource.hours.scaled_units().to_le_bytes());
-            hash_optional_bytes(&mut hash, resource.shared_address.map(str::as_bytes));
+            hash_optional_bytes(&mut hash, resource.shared_address.map(str::as_bytes))?;
         }
         match self.networking.ownership {
             AddressOwnership::Unattested => {
@@ -60,21 +60,21 @@ impl ConsumerInput<'_> {
             }
             AddressOwnership::Complete { owned } => {
                 hash.update([1]);
-                hash.update((owned.len() as u64).to_le_bytes());
+                hash_length(&mut hash, owned.len())?;
                 for address in owned {
-                    hash_part(&mut hash, address.as_bytes());
+                    hash_part(&mut hash, address.as_bytes())?;
                 }
             }
         }
         hash_optional_i128(&mut hash, self.networking.variable_bytes);
-        hash.update((self.networking.components.len() as u64).to_le_bytes());
+        hash_length(&mut hash, self.networking.components.len())?;
         for spec in self.networking.components {
-            hash_rate_spec(&mut hash, spec);
+            hash_rate_spec(&mut hash, spec)?;
         }
         match self.networking.bytes_spec {
             Some(spec) => {
                 hash.update([1]);
-                hash_bytes_rate_spec(&mut hash, &spec);
+                hash_bytes_rate_spec(&mut hash, &spec)?;
             }
             None => hash.update([0]),
         }
@@ -85,24 +85,32 @@ impl ConsumerInput<'_> {
         hash_part(
             &mut hash,
             self.networking.resource.region.as_str().as_bytes(),
-        );
-        EvidenceReference::from_bytes(hash.finalize().into())
+        )?;
+        Ok(EvidenceReference::from_bytes(hash.finalize().into()))
     }
 }
 
-fn hash_part(hash: &mut Sha256, value: &[u8]) {
-    hash.update((value.len() as u64).to_le_bytes());
-    hash.update(value);
+fn hash_length(hash: &mut Sha256, value: usize) -> Result<(), ConsumerError> {
+    let length = u64::try_from(value).map_err(|_| ConsumerError::LengthOverflow)?;
+    hash.update(length.to_le_bytes());
+    Ok(())
 }
 
-fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) {
+fn hash_part(hash: &mut Sha256, value: &[u8]) -> Result<(), ConsumerError> {
+    hash_length(hash, value.len())?;
+    hash.update(value);
+    Ok(())
+}
+
+fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) -> Result<(), ConsumerError> {
     match value {
         Some(value) => {
             hash.update([1]);
-            hash_part(hash, value);
+            hash_part(hash, value)?;
         }
         None => hash.update([0]),
     }
+    Ok(())
 }
 
 fn hash_optional_i128(hash: &mut Sha256, value: Option<i128>) {
@@ -115,66 +123,72 @@ fn hash_optional_i128(hash: &mut Sha256, value: Option<i128>) {
     }
 }
 
-fn hash_str_pairs(hash: &mut Sha256, values: &[(&str, &str)]) {
-    hash.update((values.len() as u64).to_le_bytes());
+fn hash_str_pairs(hash: &mut Sha256, values: &[(&str, &str)]) -> Result<(), ConsumerError> {
+    hash_length(hash, values.len())?;
     for (key, value) in values {
-        hash_part(hash, key.as_bytes());
-        hash_part(hash, value.as_bytes());
+        hash_part(hash, key.as_bytes())?;
+        hash_part(hash, value.as_bytes())?;
     }
+    Ok(())
 }
 
-fn hash_strs(hash: &mut Sha256, values: &[&str]) {
-    hash.update((values.len() as u64).to_le_bytes());
+fn hash_strs(hash: &mut Sha256, values: &[&str]) -> Result<(), ConsumerError> {
+    hash_length(hash, values.len())?;
     for value in values {
-        hash_part(hash, value.as_bytes());
+        hash_part(hash, value.as_bytes())?;
     }
+    Ok(())
 }
 
-fn hash_rate_spec(hash: &mut Sha256, spec: &ComponentRateSpec<'_>) {
-    hash.update([component_code(spec.component)]);
+fn hash_rate_spec(hash: &mut Sha256, spec: &ComponentRateSpec<'_>) -> Result<(), ConsumerError> {
+    hash_component(hash, spec.component)?;
     for value in [
         spec.sku,
         spec.service_code,
         spec.dimension_code,
         spec.term_type,
     ] {
-        hash_part(hash, value.as_bytes());
+        hash_part(hash, value.as_bytes())?;
     }
-    hash_str_pairs(hash, spec.dimensions);
-    hash_str_pairs(hash, spec.term_attributes);
-    hash_strs(hash, spec.applicable_to);
+    hash_str_pairs(hash, spec.dimensions)?;
+    hash_str_pairs(hash, spec.term_attributes)?;
+    hash_strs(hash, spec.applicable_to)?;
+    Ok(())
 }
 
-fn hash_bytes_rate_spec(hash: &mut Sha256, spec: &BytesRateSpec<'_>) {
+fn hash_bytes_rate_spec(hash: &mut Sha256, spec: &BytesRateSpec<'_>) -> Result<(), ConsumerError> {
     for value in [
         spec.sku,
         spec.service_code,
         spec.dimension_code,
         spec.term_type,
     ] {
-        hash_part(hash, value.as_bytes());
+        hash_part(hash, value.as_bytes())?;
     }
-    hash_str_pairs(hash, spec.dimensions);
-    hash_str_pairs(hash, spec.term_attributes);
-    hash_strs(hash, spec.applicable_to);
+    hash_str_pairs(hash, spec.dimensions)?;
+    hash_str_pairs(hash, spec.term_attributes)?;
+    hash_strs(hash, spec.applicable_to)?;
+    Ok(())
 }
 
-fn hash_resource(hash: &mut Sha256, resource: &ResourceKey) {
+fn hash_resource(hash: &mut Sha256, resource: &ResourceKey) -> Result<(), ConsumerError> {
     for value in [
         resource.account.as_str(),
         resource.region.as_str(),
         resource.kind.as_str(),
         resource.id.as_str(),
     ] {
-        hash_part(hash, value.as_bytes());
+        hash_part(hash, value.as_bytes())?;
     }
+    Ok(())
 }
 
-fn hash_scope(hash: &mut Sha256, scope: Scope<'_>) {
-    hash_resource(hash, scope.resource);
-    hash_part(hash, scope.region.as_str().as_bytes());
+fn hash_scope(hash: &mut Sha256, scope: Scope<'_>) -> Result<(), ConsumerError> {
+    hash_resource(hash, scope.resource)?;
+    hash_part(hash, scope.region.as_str().as_bytes())?;
     hash.update(scope.interval.start_hour.to_le_bytes());
     hash.update(scope.interval.end_hour.to_le_bytes());
+    Ok(())
 }
 
 fn hash_evidence(hash: &mut Sha256, evidence: Evidence) {
@@ -210,13 +224,16 @@ fn hash_evidence(hash: &mut Sha256, evidence: Evidence) {
     ]);
 }
 
-fn component_code(component: NetworkingComponent) -> u8 {
-    match component {
+fn hash_component(hash: &mut Sha256, component: NetworkingComponent) -> Result<(), ConsumerError> {
+    let code = match component {
         NetworkingComponent::PublicIpv4 => 0,
         NetworkingComponent::NatGateway => 1,
         NetworkingComponent::VpcEndpoint => 2,
         NetworkingComponent::LoadBalancer => 3,
-    }
+        _ => return Err(ConsumerError::UnsupportedComponent),
+    };
+    hash.update([code]);
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,6 +297,10 @@ pub enum ConsumerError {
     Pricing(#[from] NetworkingCostError),
     #[error("a subject must have exactly one component usage record")]
     AmbiguousSubjectComponents,
+    #[error("a networking component has no stable evidence identifier")]
+    UnsupportedComponent,
+    #[error("an evidence field length exceeds the reference encoding")]
+    LengthOverflow,
     #[error("the requested networking policy has no metadata")]
     MissingPolicyMetadata,
     #[error("the production pricer returned no charge for a requested component")]
@@ -357,7 +378,9 @@ pub fn assess_and_publish_batch<'view>(
             || finding.finding().subject_key() != input.networking.resource.id.as_str().as_bytes()
             || finding.finding().period() != period
             || finding.finding().selected_provenance().evidence_reference()
-                != input.evidence_reference(source)
+                != input
+                    .evidence_reference(source)
+                    .map_err(|_| ReportPublicationError::FindingBinding)?
             || !linked_observation
             || !view.findings().any(|candidate| candidate == *finding)
         {

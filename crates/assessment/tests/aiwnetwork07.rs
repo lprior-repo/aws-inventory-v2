@@ -306,7 +306,7 @@ fn deployed_finding(input: ConsumerInput<'_>) -> Result<Finding, Box<dyn Error>>
         1000,
         AmountBasis::Gross { usd_micros: 1 },
     )?;
-    let reference = input.evidence_reference(SOURCE);
+    let reference = input.evidence_reference(SOURCE)?;
     Ok(Finding::new(
         id.as_str().as_bytes(),
         b"1",
@@ -441,20 +441,27 @@ fn check_publication_cycle(
         .findings()
         .find(|candidate| candidate.finding() == &adverse_finding)
         .ok_or("adverse deployed finding is present in the assessment view")?;
-    let mut substituted_input = adverse_input;
-    if let Some(region) = adverse_region.as_ref() {
-        substituted_input.observation_scope = Scope {
-            region,
-            ..substituted_input.observation_scope
-        };
+    let (substituted_input, substituted_finding) = if let Some(region) = adverse_region.as_ref() {
+        (
+            ConsumerInput {
+                observation_scope: Scope {
+                    region,
+                    ..valid_input.observation_scope
+                },
+                ..valid_input
+            },
+            finding_view,
+        )
     } else {
-        substituted_input.observation.protected = !substituted_input.observation.protected;
-    }
+        let mut input = adverse_input;
+        input.observation.protected = !input.observation.protected;
+        (input, adverse_finding_view)
+    };
     let rejected = assess_and_publish_batch(
         &index,
         &view,
         &safe_report,
-        &[(substituted_input, adverse_finding_view)],
+        &[(substituted_input, substituted_finding)],
     );
     let recovered = assess_and_publish_batch(
         &index,
