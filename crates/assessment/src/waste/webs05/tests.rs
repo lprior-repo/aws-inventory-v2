@@ -162,7 +162,7 @@ fn public_classifier_rejects_rate_from_another_region() {
     let evidence = stopped_evidence(30);
     let region = Region::parse("us-west-2").expect("valid fixture region");
     assert_eq!(
-        super::classify(STOPPED, evidence, &region),
+        super::classify_for_resource(STOPPED, evidence, &region),
         Outcome::NotAssessed(Unknown::PriceRegionMismatch)
     );
 }

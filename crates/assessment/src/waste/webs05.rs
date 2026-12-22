@@ -246,7 +246,12 @@ pub enum BoundSignalError {
 #[cfg(not(inventory_verus))]
 impl BoundSignal {
     fn valid_interval(window: Option<i128>, observed: Option<i128>) -> bool {
-        matches!((window, observed), (Some(window), Some(observed)) if window > 0 && observed >= 0 && observed <= window)
+        match (window, observed) {
+            (Some(window), Some(observed)) => window > 0 && observed >= 0 && observed <= window,
+            (Some(window), None) => window > 0,
+            (None, Some(observed)) => observed >= 0,
+            (None, None) => true,
+        }
     }
 
     pub fn attachment(

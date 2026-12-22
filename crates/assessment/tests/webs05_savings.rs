@@ -1011,7 +1011,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
             SUBJECT_KEY,
             &key,
             PERIOD,
-            UNCLAIMED,
+            STOPPED,
         )
         .is_ok()
     );

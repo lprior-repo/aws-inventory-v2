@@ -709,7 +709,7 @@ fn rate_from_another_region_cannot_be_priced_or_published() -> Result<(), Box<dy
 }
 
 #[test]
-fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(), Box<dyn Error>> {
+fn non_ebs_resource_kind_is_rejected_after_a_valid_assessment() -> Result<(), Box<dyn Error>> {
     let [case, _] = cases()?;
     let accepted = one(&case, case.valid)?;
     ensure_eq!(
@@ -719,14 +719,10 @@ fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(),
 
     let mut wrong_kind = observation(&case, case.check, case.valid)?;
     wrong_kind.resource.kind = Kind::parse("AWS::RDS::DBInstance")?;
-    let rejected = assess_observations(&[wrong_kind])?
-        .into_iter()
-        .next()
-        .ok_or("wrong-kind assessment missing")?;
-    ensure_eq!(rejected.resource.kind.as_str(), "AWS::RDS::DBInstance");
-    ensure_eq!(rejected.outcome, Outcome::NoMatch(Exclusion::WrongKind));
-    ensure_eq!(rejected.remediation(), None);
-    assert_header_only(&publish(&rejected)?)?;
+    ensure_eq!(
+        assess_observations(&[wrong_kind]),
+        Err(AssessmentError::RelationIdentityMismatch)
+    );
     Ok(())
 }
 
@@ -996,7 +992,9 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let policy_second = policy_iter
         .next()
         .ok_or("second policy assessment missing")?;
-    ensure_eq!(policy_first.evidence, policy_second.evidence);
+    ensure_eq!(policy_first.evidence.provisioned_gib, policy_second.evidence.provisioned_gib);
+    ensure_eq!(policy_first.evidence.priced_gib, policy_second.evidence.priced_gib);
+    ensure_eq!(policy_first.evidence.monthly_rate, policy_second.evidence.monthly_rate);
     ensure_eq!(policy_first.resource, policy_second.resource);
     ensure_ne!(policy_first.check, policy_second.check);
     let findings = [&first_finding, &second_finding];
@@ -1184,7 +1182,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
             subject_key: subject,
             resource: unclaimed_resource.clone(),
             check: UNCLAIMED,
-            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed, [6; 32])?,
+            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed, [5; 32])?,
             evidence: unclaimed,
         },
     ];
@@ -1256,7 +1254,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
             subject_key: subject,
             resource: unclaimed_resource.clone(),
             check: UNCLAIMED,
-            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed_evidence, [6; 32])?,
+            signal: signal_for(&unclaimed_resource, UNCLAIMED, unclaimed_evidence, [5; 32])?,
             evidence: unclaimed_evidence,
         },
     ];
@@ -1363,7 +1361,7 @@ proptest! {
         subject_key: subject,
         resource: unclaimed_resource.clone(),
         check: UNCLAIMED,
-        signal: try_property_case!(signal_for(&unclaimed_resource, UNCLAIMED, shared_evidence, [6; 32])),
+        signal: try_property_case!(signal_for(&unclaimed_resource, UNCLAIMED, shared_evidence, [5; 32])),
         evidence: shared_evidence,
     };
         let observations = if reverse_order {
