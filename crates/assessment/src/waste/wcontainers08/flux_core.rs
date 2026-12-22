@@ -11,8 +11,18 @@ pub(super) const fn days_to_milliseconds(days: i64) -> i64 {
     if days < 0 || days > 30 {
         i64::MAX
     } else {
-        days.checked_mul(86_400_000).unwrap_or(i64::MAX)
+        match days.checked_mul(86_400_000) {
+            Some(milliseconds) => milliseconds,
+            None => i64::MAX,
+        }
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == 2_592_000_000))]
+#[cfg_attr(flux, flux::sig(fn() -> i64[2592000000]))]
+pub(super) const fn lookback_milliseconds() -> i64 {
+    days_to_milliseconds(30)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -85,9 +95,10 @@ pub(super) fn price_timestamp_stale(evaluated_ms: i64, observed_ms: i64, lookbac
     if observed_ms < 0 || observed_ms > evaluated_ms || lookback_ms < 0 {
         return true;
     }
-    evaluated_ms
-        .checked_sub(observed_ms)
-        .is_none_or(|elapsed_ms| elapsed_ms > lookback_ms)
+    match evaluated_ms.checked_sub(observed_ms) {
+        Some(elapsed_ms) => elapsed_ms > lookback_ms,
+        None => true,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

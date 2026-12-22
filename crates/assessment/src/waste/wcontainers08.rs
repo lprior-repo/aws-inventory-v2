@@ -4,7 +4,6 @@ use vstd::prelude::*;
 #[path = "wcontainers08/flux_core.rs"]
 mod flux_core;
 const LOOKBACK_DAYS: u32 = 30;
-const LOOKBACK_MS: i64 = flux_core::days_to_milliseconds(30);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,7 +307,8 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
             expired_ms: elapsed,
         };
     }
-    if !flux_core::elapsed_within_lookback(elapsed, i128::from(LOOKBACK_MS)) {
+    if !flux_core::elapsed_within_lookback(elapsed, i128::from(flux_core::lookback_milliseconds()))
+    {
         return Classification::NotAssessed(NotAssessedReason::OutsideLookback);
     }
     if ev.protected.is_none() {
@@ -334,7 +334,11 @@ pub(crate) fn classify(ev: PreviewEvidence, threshold_ms: i64) -> Classification
             if flux_core::price_timestamp_invalid(ev.evaluated_ms, observed_at) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidPriceDate);
             }
-            if flux_core::price_timestamp_stale(ev.evaluated_ms, observed_at, LOOKBACK_MS) {
+            if flux_core::price_timestamp_stale(
+                ev.evaluated_ms,
+                observed_at,
+                flux_core::lookback_milliseconds(),
+            ) {
                 return Classification::NotAssessed(NotAssessedReason::StalePriceDate);
             }
             Classification::Priced {
@@ -349,6 +353,7 @@ mod tests {
     use super::*;
 
     const THRESHOLD_MS: i64 = flux_core::days_to_milliseconds(7);
+    const LOOKBACK_MS: i64 = flux_core::lookback_milliseconds();
 
     fn expired_env(days_expired: i64, cost: Option<i128>) -> PreviewEvidence {
         PreviewEvidence {
