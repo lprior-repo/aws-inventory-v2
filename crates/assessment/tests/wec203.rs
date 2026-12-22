@@ -1855,8 +1855,8 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
     let evidence = full_legacy(&case, &key)?;
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
-    let finding = finding(source, b"i-0abc1234", 17)?;
-    let (view, bound) = view_of(&finding, &key, source)?;
+    let valid_finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&valid_finding, &key, source)?;
     let projection =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
     let safe = safe_report_of(&view)?;
