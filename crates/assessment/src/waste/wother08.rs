@@ -809,9 +809,115 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
+    use crate::prices::p02::{PriceInstant, ingest_offer_file};
+    use inventory_core::inventory::Region;
+    use inventory_fleet_core::Partition;
+    use serde_json::{Map, json};
+    use std::sync::LazyLock;
 
     const AGE: i128 = 120;
     const COST: i128 = 2500;
+    const REGION: &str = "us-east-1";
+    const SERVICE: &str = "AWSLambda";
+    const SKU: &str = "SYNTHETIC-LAMBDA-REQUESTS";
+    const DIMENSION: &str = "SYNTHETIC-LAMBDA-REQUESTS.RATE.SharedRate";
+    const QUOTE_AT: &str = "2026-12-02T00:00:00Z";
+    const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
+    const APPLICABLE_TO: [&str; 0] = [];
+    const RESOURCE_DIMENSIONS: [(&str, &str); 3] = [
+        ("location", "US East (N. Virginia)"),
+        ("regionCode", REGION),
+        ("servicecode", SERVICE),
+    ];
+
+    static PRICE_FIXTURE: LazyLock<(crate::prices::p02::PriceIndex, Region)> =
+        LazyLock::new(|| {
+            let mut currencies = Map::new();
+            currencies.insert("USD".to_owned(), json!("0.000001"));
+            let offer = fixture(serde_json::to_vec(&json!({
+                "formatVersion": "v1.0",
+                "publicationDate": "2026-12-01T00:00:00Z",
+                "products": {
+                    (SKU): {
+                        "sku": SKU,
+                        "attributes": {
+                            "location": "US East (N. Virginia)",
+                            "regionCode": REGION,
+                            "servicecode": SERVICE
+                        }
+                    }
+                },
+                "terms": {"OnDemand": {
+                    (SKU): {
+                        "SYNTHETIC-LAMBDA-REQUESTS.RATE": {
+                            "sku": SKU,
+                            "offerTermCode": "RATE",
+                            "effectiveDate": "2026-12-01T00:00:00Z",
+                            "termAttributes": {},
+                            "priceDimensions": {
+                                (DIMENSION): {
+                                    "rateCode": DIMENSION,
+                                    "description": "Synthetic fixture only: Lambda request rate",
+                                    "unit": "Requests",
+                                    "beginRange": "0",
+                                    "endRange": "Inf",
+                                    "appliesTo": [],
+                                    "pricePerUnit": currencies
+                                }
+                            }
+                        }
+                    }
+                }}
+            })));
+            let region = fixture(Region::parse(REGION));
+            let index = fixture(ingest_offer_file(Partition::Aws, region.clone(), &offer));
+            (index, region)
+        });
+
+    fn fixture<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        assert!(
+            result.is_ok(),
+            "fixture creation failed: {:?}",
+            result.as_ref().err()
+        );
+        match result {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        }
+    }
+
+    fn price_fixture() -> (&'static crate::prices::p02::PriceIndex, &'static Region) {
+        (&PRICE_FIXTURE.0, &PRICE_FIXTURE.1)
+    }
+
+    fn priced_evidence() -> StackPriceEvidence<'static> {
+        let (index, region) = price_fixture();
+        StackPriceEvidence {
+            stack_id: "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-001",
+            resource_id: "arn:aws:lambda:us-east-1:123456789012:function:sandbox-handler",
+            resource_service: "lambda",
+            resource_service_code: SERVICE,
+            index,
+            region,
+            service_code: SERVICE,
+            sku: SKU,
+            dimension_code: DIMENSION,
+            dimensions: &RESOURCE_DIMENSIONS,
+            term_attributes: &TERM_ATTRIBUTES,
+            applicable_to: &APPLICABLE_TO,
+            monthly_usage: Some(fixture(MonthlyUsage::new(
+                fixture(UsageQuantity::new(
+                    Unit::Requests,
+                    fixture(DecimalScaled::parse("25000000")),
+                )),
+                fixture(PriceInstant::parse("2026-11-01T00:00:00Z")),
+                fixture(PriceInstant::parse("2026-12-01T00:00:00Z")),
+            ))),
+            assessment_at: fixture(PriceInstant::parse(QUOTE_AT)),
+            currency: fixture(Currency::parse("USD")),
+        }
+    }
 
     fn sandbox_expired(protected: Option<bool>, cost: Option<i128>) -> StackEvidence {
         StackEvidence {
@@ -846,13 +952,13 @@ mod tests {
             resource_service_code: "AWSLambda",
             resource_sku: "SYNTHETIC-LAMBDA-REQUESTS",
             resource_dimension_code: "SYNTHETIC-LAMBDA-REQUESTS.RATE.SharedRate",
-            resource_dimensions: &[
-                ("location", "US East (N. Virginia)"),
-                ("regionCode", "us-east-1"),
-                ("servicecode", "AWSLambda"),
-            ],
+            resource_dimensions: &RESOURCE_DIMENSIONS,
             evidence,
-            price: None,
+            price: if evidence.monthly_cost_cents.is_some() {
+                Some(priced_evidence())
+            } else {
+                None
+            },
         }
     }
 
@@ -881,13 +987,13 @@ mod tests {
     }
 
     #[test]
-    fn expired_unpriced_carries_explicit_reason() {
+    fn expired_without_quote_is_not_assessed() {
         let rec = record(1, sandbox_expired(Some(false), None));
         let items = assess_table(&[rec], &PolicyRow::TABLE);
         assert_eq!(items.len(), 1);
         assert_eq!(
             first(&items).classification,
-            Classification::Unpriced(NotAssessedReason::MissingCost)
+            Classification::NotAssessed(NotAssessedReason::QuoteUnavailable)
         );
     }
 
