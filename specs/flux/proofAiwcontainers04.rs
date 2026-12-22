@@ -83,96 +83,6 @@ pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
     threshold_classification(0, 0)
 }
 
-#[flux::sig(fn() -> Classification[2, 0])]
-pub fn production_idle_kernel_signal_is_hygiene_only_without_rate() -> Classification {
-    wcontainers04::classify_idle_fargate_kernel(
-        200,
-        0,
-        30,
-        true,
-        true,
-        false,
-        0,
-        Some(wcontainers04::ObservationInterval {
-            start_days_ago: 365,
-            end_days_ago: 0,
-            complete: true,
-        }),
-    )
-}
-
-#[flux::sig(fn() -> Classification[4, 0])]
-pub fn production_idle_kernel_rejects_active_profile() -> Classification {
-    wcontainers04::classify_idle_fargate_kernel(
-        200,
-        1,
-        30,
-        true,
-        true,
-        false,
-        0,
-        Some(wcontainers04::ObservationInterval {
-            start_days_ago: 365,
-            end_days_ago: 0,
-            complete: true,
-        }),
-    )
-}
-
-#[flux::sig(fn() -> Classification[3, 0])]
-pub fn production_idle_kernel_rejects_incomplete_dependency_scope() -> Classification {
-    wcontainers04::classify_idle_fargate_kernel(
-        200,
-        0,
-        30,
-        true,
-        false,
-        false,
-        0,
-        Some(wcontainers04::ObservationInterval {
-            start_days_ago: 365,
-            end_days_ago: 0,
-            complete: true,
-        }),
-    )
-}
-
-#[flux::sig(fn() -> Classification[3, 0])]
-pub fn production_idle_kernel_rejects_invalid_running_task_count() -> Classification {
-    wcontainers04::classify_idle_fargate_kernel(
-        200,
-        -1,
-        30,
-        true,
-        true,
-        false,
-        0,
-        Some(wcontainers04::ObservationInterval {
-            start_days_ago: 365,
-            end_days_ago: 0,
-            complete: true,
-        }),
-    )
-}
-
-#[flux::sig(fn() -> Classification[3, 0])]
-pub fn production_idle_kernel_requires_observed_running_tasks() -> Classification {
-    wcontainers04::classify_idle_fargate_kernel(
-        200,
-        0,
-        30,
-        false,
-        true,
-        false,
-        0,
-        Some(wcontainers04::ObservationInterval {
-            start_days_ago: 365,
-            end_days_ago: 0,
-            complete: true,
-        }),
-    )
-}
-
 #[flux::sig(fn(start: i128, end: i128, complete: bool) -> bool[complete && end == 0 && start > end])]
 pub fn current_complete_nonempty_interval_is_required(
     start: i128,
@@ -180,6 +90,251 @@ pub fn current_complete_nonempty_interval_is_required(
     complete: bool,
 ) -> bool {
     complete && end == 0 && start > end
+}
+
+#[flux::sig(fn(scope_complete: bool, protected: bool, retention_days: i128) -> wcontainers04::ContainerEvidence{v: v.resource_kind == wcontainers04::ResourceKind::FargateProfile && v.dependency_scope_complete == scope_complete && v.deletion_protected == protected && v.retention_days == retention_days && v.last_task_days_ago == Some(200) && v.running_tasks == Some(0) && v.observation_interval == Some(wcontainers04::ObservationInterval { start_days_ago: 365, end_days_ago: 0, complete: true })})]
+fn idle_profile_evidence(
+    scope_complete: bool,
+    protected: bool,
+    retention_days: i128,
+) -> wcontainers04::ContainerEvidence {
+    wcontainers04::ContainerEvidence {
+        resource_kind: wcontainers04::ResourceKind::FargateProfile,
+        account_id: *b"123456789012",
+        subject_id: 1,
+        standard_support_ended_days_ago: None,
+        extended_support_hours: None,
+        last_task_days_ago: Some(200),
+        running_tasks: Some(0),
+        dependency_scope_complete: scope_complete,
+        deletion_protected: protected,
+        retention_days,
+        observation_interval: Some(wcontainers04::ObservationInterval {
+            start_days_ago: 365,
+            end_days_ago: 0,
+            complete: true,
+        }),
+    }
+}
+
+#[flux::sig(fn() -> Classification[2, 0])]
+pub fn production_idle_signal_is_hygiene_only_without_rate() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        idle_profile_evidence(true, false, 0),
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[4, 0])]
+pub fn production_idle_rejects_active_profile() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(1),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 0,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_negative_idle_age() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(-1),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 0,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_missing_running_task_count() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: None,
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 0,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_negative_running_task_count() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(-1),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 0,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_missing_interval() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: None,
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_incomplete_interval() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 0,
+                complete: false,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_stale_interval() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 365,
+                end_days_ago: 1,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_interval_shorter_than_idle_age() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 1,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+            observation_interval: Some(wcontainers04::ObservationInterval {
+                start_days_ago: 199,
+                end_days_ago: 0,
+                complete: true,
+            }),
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_incomplete_dependency_scope() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        idle_profile_evidence(false, false, 0),
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_protected_profile() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        idle_profile_evidence(true, true, 0),
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_rejects_retained_profile() -> Classification {
+    wcontainers04::classify_idle_fargate(
+        idle_profile_evidence(true, false, 1),
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
 }
 
 pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classification {

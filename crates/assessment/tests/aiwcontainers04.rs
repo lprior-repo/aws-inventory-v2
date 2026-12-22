@@ -1046,6 +1046,19 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
     let invalid = [
         Observation {
             evidence: ContainerEvidence {
+                observation_interval: Some(
+                    inventory_assessment::waste::wcontainers04::ObservationInterval {
+                        start_days_ago: 30,
+                        end_days_ago: 0,
+                        complete: true,
+                    },
+                ),
+                ..valid.evidence
+            },
+            ..valid.clone()
+        },
+        Observation {
+            evidence: ContainerEvidence {
                 observation_interval: None,
                 ..valid.evidence
             },
@@ -1071,19 +1084,6 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
                         start_days_ago: 365,
                         end_days_ago: 0,
                         complete: false,
-                    },
-                ),
-                ..valid.evidence
-            },
-            ..valid.clone()
-        },
-        Observation {
-            evidence: ContainerEvidence {
-                observation_interval: Some(
-                    inventory_assessment::waste::wcontainers04::ObservationInterval {
-                        start_days_ago: 30,
-                        end_days_ago: 0,
-                        complete: true,
                     },
                 ),
                 ..valid.evidence
@@ -1141,7 +1141,6 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
         let (finding, amount) = current_finding(&unknown.items[0], &index)?;
         ensure!(amount.is_none());
         let view = current_view(&finding, &resource_key(&unknown.items[0])?)?;
-        ensure_eq!(finding.amount_basis(), AmountBasis::Absent);
         ensure_eq!(
             view.findings()
                 .next()

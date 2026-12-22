@@ -102,11 +102,11 @@ exec fn witness_missing_profile_interval_blocks_cleanup_then_recovers() {
         idle_lookback_days: 30,
     };
     let rates = ContainerRates { extended_support_premium_usd_scaled_per_hour: None };
-    assert(classify(CheckId::IdleFargateProfile, evidence, policy, rates)
-        == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    let missing_interval = classify(CheckId::IdleFargateProfile, evidence, policy, rates);
+    assert(missing_interval == Classification::NotAssessed(NotAssessedReason::MissingObservation));
     let valid = profile_evidence(Some(200), Some(0), true, false, 0);
-    assert(classify(CheckId::IdleFargateProfile, valid, policy, rates)
-        == Classification::HygieneOnly);
+    let recovered = classify(CheckId::IdleFargateProfile, valid, policy, rates);
+    assert(recovered == Classification::HygieneOnly);
 }
 
 exec fn witness_profile_hygiene_only() {
@@ -179,11 +179,11 @@ exec fn witness_missing_interval_not_assessed_then_recovers() {
     let rates = ContainerRates {
         extended_support_premium_usd_scaled_per_hour: Some(5_000_000_000),
     };
-    assert(classify(CheckId::ExtendedSupportPremium, evidence, policy, rates)
-        == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    let missing_interval = classify(CheckId::ExtendedSupportPremium, evidence, policy, rates);
+    assert(missing_interval == Classification::NotAssessed(NotAssessedReason::MissingObservation));
     let valid = cluster_evidence(Some(45), Some(200), false, 0);
-    assert(classify(CheckId::ExtendedSupportPremium, valid, policy, rates)
-        == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
+    let recovered = classify(CheckId::ExtendedSupportPremium, valid, policy, rates);
+    assert(recovered == Classification::Priced { monthly_savings_usd_scaled: 1_000_000_000_000 });
 }
 
 exec fn witness_missing_quantity_not_assessed() {
