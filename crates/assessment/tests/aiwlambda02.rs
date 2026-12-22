@@ -611,8 +611,8 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         },
         ..input(check, &key, false)
     };
-    let finding = finding(&accepted, &key, AmountBasis::KnownZero)?;
-    let view = view_for(&finding, &key)?;
+    let accepted_finding = finding(&accepted, &key, AmountBasis::KnownZero)?;
+    let view = view_for(&accepted_finding, &key)?;
     let safe = safe_report(&view)?;
 
     let success = assess_view_and_project(&view, &safe, &[accepted, accepted], 30, 100)?;

@@ -254,22 +254,22 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
         reveal(quantities_valid_spec);
     } };
     (match e.invocations_over_lookback {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::quantity_is_nonnegative(value),
         None => true,
     }) && (match e.lookback_days {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::quantity_is_nonnegative(value),
         None => true,
     }) && (match e.alias_references {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::quantity_is_nonnegative(value),
         None => true,
     }) && (match e.invocation_targets {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::quantity_is_nonnegative(value),
         None => true,
     }) && (match e.version_size_kib {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::version_size_is_admissible(value),
         None => true,
     }) && (match e.storage_rate_per_gib_month {
-        Some(value) => value >= 0,
+        Some(value) => flux_core::quantity_is_nonnegative(value),
         None => true,
     })
 }
@@ -460,10 +460,14 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
     }
     let result = match e.invocation_targets {
         None => Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets),
-        Some(targets) if targets > 0 => Classification::NotEligible,
+        Some(targets) if !flux_core::version_has_no_invocation_targets(targets) => {
+            Classification::NotEligible
+        }
         Some(_) => match e.alias_references {
             None => Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-            Some(references) if references > 0 => Classification::NotEligible,
+            Some(references) if !flux_core::version_has_no_references(references) => {
+                Classification::NotEligible
+            }
             Some(_) if e.storage_rate_per_gib_month.is_none() => {
                 Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
             }

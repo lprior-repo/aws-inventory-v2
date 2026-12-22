@@ -142,7 +142,8 @@ pub fn assess(
         let mut conflicted = false;
         for other in inputs
             .iter()
-            .skip(index + 1)
+            .skip(index)
+            .skip(1)
             .filter(|other| other.check == input.check && other.subject == input.subject)
         {
             if !conflicted && other == input {
