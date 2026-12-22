@@ -1,8 +1,16 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 pub const PROJECTION_SECONDS: u64 = 30 * 24 * 60 * 60;
 pub const VCPU_PROJECTION_DENOMINATOR: u128 = 1000 * 3600;
 pub const MEMORY_PROJECTION_DENOMINATOR: u128 = 1000 * 1024 * 3600;
 
 #[cfg_attr(flux, flux::sig(fn(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> Option<u32[allocated_vcpu_milli - target_vcpu_milli]>[allocated_vcpu_milli > target_vcpu_milli]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (target_vcpu_milli as int <= allocated_vcpu_milli as int),
+    result is Some ==> result->Some_0 as int == allocated_vcpu_milli as int - target_vcpu_milli as int,
+))]
 pub(super) fn reducible_vcpu_milli(
     allocated_vcpu_milli: u32,
     target_vcpu_milli: u32,
@@ -59,11 +67,21 @@ pub(super) fn checked_amount_sum(left: u128, right: u128) -> Option<u128> {
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(started_at: u64, now: u64) -> Option<u64[now - started_at]>[now >= started_at]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (started_at as int <= now as int),
+    result is Some ==> result->Some_0 as int == now as int - started_at as int,
+))]
 pub(super) fn elapsed_since(started_at: u64, now: u64) -> Option<u64> {
     now.checked_sub(started_at)
 }
 
 #[cfg_attr(flux, flux::sig(fn(started_at: u64, now: u64, lookback_seconds: u64) -> bool[now >= started_at && now - started_at >= lookback_seconds]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (started_at as int <= now as int
+        && now as int - started_at as int >= lookback_seconds as int),
+))]
 pub(super) fn elapsed_meets_lookback(started_at: u64, now: u64, lookback_seconds: u64) -> bool {
     match elapsed_since(started_at, now) {
         Some(age) => age >= lookback_seconds,

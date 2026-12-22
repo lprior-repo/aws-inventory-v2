@@ -304,7 +304,7 @@ pub(super) fn orphan_values_are_eligible(input: OrphanTaskValues) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if !input.running || !input.fargate || input.attached || input.protected { SignalClassification::NoMatch } else if input.now < input.started_at { SignalClassification::InvalidInterval } else if flux_core::elapsed_since(input.started_at, input.now)->Some_0 < ORPHAN_LOOKBACK_SECONDS || input.vcpu == 0 || input.memory == 0 { SignalClassification::NoMatch } else { SignalClassification::Eligible { vcpu_milli: input.vcpu, memory_milli_mib: Some(input.memory) } }))]
-#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> SignalClassification[if !running || !fargate || attached || protected { 3 } else if now < started_at { 2 } else if !elapsed_meets_lookback(started_at, now, ORPHAN_LOOKBACK_SECONDS) || vcpu == 0 || memory == 0 { 3 } else { 4 }, if running && fargate && !attached && !protected && elapsed_meets_lookback(started_at, now, ORPHAN_LOOKBACK_SECONDS) && vcpu > 0 && memory > 0 { vcpu } else { 0 }]))]
+#[cfg_attr(flux, flux::sig(fn(input: OrphanTaskValues[@running, @fargate, @attached, @started_at, @vcpu, @memory, @protected, @now]) -> SignalClassification[if !running || !fargate || attached || protected { 3 } else if now < started_at { 2 } else if now - started_at < ORPHAN_LOOKBACK_SECONDS || vcpu == 0 || memory == 0 { 3 } else { 4 }, if running && fargate && !attached && !protected && now >= started_at && now - started_at >= ORPHAN_LOOKBACK_SECONDS && vcpu > 0 && memory > 0 { vcpu } else { 0 }]))]
 pub(super) fn classify_orphan_values(input: OrphanTaskValues) -> SignalClassification {
     if !input.running || !input.fargate || input.attached || input.protected {
         SignalClassification::NoMatch
@@ -314,8 +314,7 @@ pub(super) fn classify_orphan_values(input: OrphanTaskValues) -> SignalClassific
         input.started_at,
         input.now,
         ORPHAN_LOOKBACK_SECONDS,
-    )
-        || input.vcpu == 0
+    ) || input.vcpu == 0
         || input.memory == 0
     {
         SignalClassification::NoMatch
