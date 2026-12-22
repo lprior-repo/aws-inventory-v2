@@ -275,8 +275,8 @@ proptest! {
                 prop_assert_eq!(finding.evidence, "evidence-policy-rule-property");
                 prop_assert_eq!(finding.observation.has_abort_rule, Some(false));
                 prop_assert_eq!(
-                    finding.billing,
-                    BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+                    &finding.billing,
+                    &BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
                 );
             }
             None => {
@@ -288,8 +288,8 @@ proptest! {
                 prop_assert_eq!(finding.evidence, "evidence-policy-rule-property");
                 prop_assert_eq!(finding.observation.has_abort_rule, None);
                 prop_assert_eq!(
-                    finding.billing,
-                    BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+                    &finding.billing,
+                    &BillingTreatment::NoBilling(NoBillingReason::Unassessed(
                         NotAssessedReason::MissingPolicyEvidence
                     ))
                 );
@@ -732,12 +732,17 @@ fn public_intake_overflowing_monthly_savings_are_not_a_fabricated_amount() {
 fn wrong_currency_and_expired_offer_are_not_assessed() {
     let mut wrong_currency = test_price_context();
     wrong_currency.currency = Currency::EUR;
-    let input = PolicyInput {
+    let wrong_currency_input = PolicyInput {
         price: Some(wrong_currency),
         ..input("evidence-wrong-currency", abandoned_bucket())
     };
     let outputs = fixture_ok(
-        assess_all(&[input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        assess_all(
+            &[wrong_currency_input],
+            CURRENT_PERIOD,
+            LOOKBACK_DAYS,
+            THRESHOLD,
+        ),
         "wrong currency is an explicit unpriced result",
     );
     assert_eq!(
