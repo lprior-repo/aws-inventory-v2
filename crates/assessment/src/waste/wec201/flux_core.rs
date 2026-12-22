@@ -1,36 +1,55 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg_attr(flux, flux::refined_by(running: bool, cpu_present: bool, cpu: int, memory_present: bool, memory: int, window_present: bool, window: int, current_present: bool, current: int, target_present: bool, target: int, target_type_present: bool, cpu_limit: int, memory_limit: int))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LowPeakCpuInputs {
+    #[cfg_attr(flux, flux::field(bool[running]))]
+    pub(crate) running: bool,
+    #[cfg_attr(flux, flux::field(bool[cpu_present]))]
+    pub(crate) cpu_present: bool,
+    #[cfg_attr(flux, flux::field(i128[cpu]))]
+    pub(crate) cpu: i128,
+    #[cfg_attr(flux, flux::field(bool[memory_present]))]
+    pub(crate) memory_present: bool,
+    #[cfg_attr(flux, flux::field(i128[memory]))]
+    pub(crate) memory: i128,
+    #[cfg_attr(flux, flux::field(bool[window_present]))]
+    pub(crate) window_present: bool,
+    #[cfg_attr(flux, flux::field(i128[window]))]
+    pub(crate) window: i128,
+    #[cfg_attr(flux, flux::field(bool[current_present]))]
+    pub(crate) current_present: bool,
+    #[cfg_attr(flux, flux::field(i128[current]))]
+    pub(crate) current: i128,
+    #[cfg_attr(flux, flux::field(bool[target_present]))]
+    pub(crate) target_present: bool,
+    #[cfg_attr(flux, flux::field(i128[target]))]
+    pub(crate) target: i128,
+    #[cfg_attr(flux, flux::field(bool[target_type_present]))]
+    pub(crate) target_type_present: bool,
+    #[cfg_attr(flux, flux::field(i128[cpu_limit]))]
+    pub(crate) cpu_limit: i128,
+    #[cfg_attr(flux, flux::field(i128[memory_limit]))]
+    pub(crate) memory_limit: i128,
+}
+
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn low_peak_cpu_status_spec(
-        running: bool,
-        cpu_present: bool,
-        cpu: i128,
-        memory_present: bool,
-        memory: i128,
-        window_present: bool,
-        window: i128,
-        current_present: bool,
-        current: i128,
-        target_present: bool,
-        target: i128,
-        target_type_present: bool,
-        cpu_limit: i128,
-        memory_limit: i128,
-    ) -> i32 {
-        if !running { 11 }
-        else if !cpu_present { 4 }
-        else if !memory_present { 5 }
-        else if !window_present { 6 }
-        else if !current_present { 12 }
-        else if !target_present { 13 }
-        else if !target_type_present { 14 }
-        else if cpu < 0 || cpu > 100 || memory < 0 || memory > 100 || window <= 0 { 7 }
-        else if current < 0 || target < 0 { 15 }
-        else if cpu_limit < 0 || cpu_limit > 100 || memory_limit < 0 || memory_limit > 100 { 8 }
-        else if cpu > cpu_limit || memory > memory_limit { 9 }
-        else if target >= current { 16 }
+    pub open spec fn low_peak_cpu_status_spec(input: LowPeakCpuInputs) -> i32 {
+        if !input.running { 11 }
+        else if !input.cpu_present { 4 }
+        else if !input.memory_present { 5 }
+        else if !input.window_present { 6 }
+        else if !input.current_present { 12 }
+        else if !input.target_present { 13 }
+        else if !input.target_type_present { 14 }
+        else if input.cpu < 0 || input.cpu > 100 || input.memory < 0 || input.memory > 100 || input.window <= 0 { 7 }
+        else if input.current < 0 || input.target < 0 { 15 }
+        else if input.cpu_limit < 0 || input.cpu_limit > 100 || input.memory_limit < 0 || input.memory_limit > 100 { 8 }
+        else if input.cpu > input.cpu_limit || input.memory > input.memory_limit { 9 }
+        else if input.target >= input.current { 16 }
         else { 10 }
     }
 
@@ -75,7 +94,7 @@ pub(crate) const TARGET_NOT_CHEAPER: i32 = 16;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (0 <= value && value <= 100)))]
 pub(crate) fn valid_percent(value: i128) -> bool {
-    value >= 0 && value <= 100
+    (0..=100).contains(&value)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu: i128, memory: i128, cpu_limit: i128, memory_limit: i128) -> bool[cpu <= cpu_limit && memory <= memory_limit]))]
@@ -90,26 +109,27 @@ pub(crate) fn utilization_within_limits(
     cpu <= cpu_limit && memory <= memory_limit
 }
 
-#[cfg_attr(flux, flux::sig(fn(running: bool, cpu_present: bool, cpu: i128, memory_present: bool, memory: i128, window_present: bool, window: i128, current_present: bool, current: i128, target_present: bool, target: i128, target_type_present: bool, cpu_limit: i128, memory_limit: i128) -> i32[if !running { 11 } else if !cpu_present { 4 } else if !memory_present { 5 } else if !window_present { 6 } else if !current_present { 12 } else if !target_present { 13 } else if !target_type_present { 14 } else if cpu < 0 || cpu > 100 || memory < 0 || memory > 100 || window <= 0 { 7 } else if current < 0 || target < 0 { 15 } else if cpu_limit < 0 || cpu_limit > 100 || memory_limit < 0 || memory_limit > 100 { 8 } else if cpu > cpu_limit || memory > memory_limit { 9 } else if target >= current { 16 } else { 10 }]))]
+#[cfg_attr(flux, flux::sig(fn(input: LowPeakCpuInputs[@running, @cpu_present, @cpu, @memory_present, @memory, @window_present, @window, @current_present, @current, @target_present, @target, @target_type_present, @cpu_limit, @memory_limit]) -> i32[if !running { 11 } else if !cpu_present { 4 } else if !memory_present { 5 } else if !window_present { 6 } else if !current_present { 12 } else if !target_present { 13 } else if !target_type_present { 14 } else if cpu < 0 || cpu > 100 || memory < 0 || memory > 100 || window <= 0 { 7 } else if current < 0 || target < 0 { 15 } else if cpu_limit < 0 || cpu_limit > 100 || memory_limit < 0 || memory_limit > 100 { 8 } else if cpu > cpu_limit || memory > memory_limit { 9 } else if target >= current { 16 } else { 10 }]))]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(low_peak_cpu_status_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == low_peak_cpu_status_spec(running, cpu_present, cpu, memory_present, memory, window_present, window, current_present, current, target_present, target, target_type_present, cpu_limit, memory_limit)))]
-pub(crate) fn low_peak_cpu_status(
-    running: bool,
-    cpu_present: bool,
-    cpu: i128,
-    memory_present: bool,
-    memory: i128,
-    window_present: bool,
-    window: i128,
-    current_present: bool,
-    current: i128,
-    target_present: bool,
-    target: i128,
-    target_type_present: bool,
-    cpu_limit: i128,
-    memory_limit: i128,
-) -> i32 {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == low_peak_cpu_status_spec(input)))]
+pub(crate) fn low_peak_cpu_status(input: LowPeakCpuInputs) -> i32 {
+    let LowPeakCpuInputs {
+        running,
+        cpu_present,
+        cpu,
+        memory_present,
+        memory,
+        window_present,
+        window,
+        current_present,
+        current,
+        target_present,
+        target,
+        target_type_present,
+        cpu_limit,
+        memory_limit,
+    } = input;
     if !running {
         NOT_ELIGIBLE
     } else if !cpu_present {

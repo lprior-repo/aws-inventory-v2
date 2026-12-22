@@ -110,22 +110,22 @@ verus! {
         ev: &Ec2Evidence,
         t: &Thresholds,
     ) -> i32 {
-        flux_core::low_peak_cpu_status_spec(
-            ev.state == InstanceState::Running,
-            match ev.peak_cpu_percent { Some(_) => true, None => false },
-            match ev.peak_cpu_percent { Some(value) => value, None => 0 },
-            match ev.peak_memory_percent { Some(_) => true, None => false },
-            match ev.peak_memory_percent { Some(value) => value, None => 0 },
-            match ev.observation_window_hours { Some(_) => true, None => false },
-            match ev.observation_window_hours { Some(value) => value, None => 0 },
-            match ev.current_instance_monthly { Some(_) => true, None => false },
-            match ev.current_instance_monthly { Some(value) => value, None => 0 },
-            match ev.target_instance_monthly { Some(_) => true, None => false },
-            match ev.target_instance_monthly { Some(value) => value, None => 0 },
-            match proven_target_type_spec(ev) { Some(_) => true, None => false },
-            t.peak_cpu_max_percent,
-            t.memory_headroom_max_percent,
-        )
+        flux_core::low_peak_cpu_status_spec(flux_core::LowPeakCpuInputs {
+            running: ev.state == InstanceState::Running,
+            cpu_present: ev.peak_cpu_percent.is_some(),
+            cpu: ev.peak_cpu_percent.unwrap_or_default(),
+            memory_present: ev.peak_memory_percent.is_some(),
+            memory: ev.peak_memory_percent.unwrap_or_default(),
+            window_present: ev.observation_window_hours.is_some(),
+            window: ev.observation_window_hours.unwrap_or_default(),
+            current_present: ev.current_instance_monthly.is_some(),
+            current: ev.current_instance_monthly.unwrap_or_default(),
+            target_present: ev.target_instance_monthly.is_some(),
+            target: ev.target_instance_monthly.unwrap_or_default(),
+            target_type_present: proven_target_type_spec(ev).is_some(),
+            cpu_limit: t.peak_cpu_max_percent,
+            memory_limit: t.memory_headroom_max_percent,
+        })
     }
 
     pub open spec fn wec201_byte_at_spec(bytes: Seq<u8>, index: int) -> u8 {
@@ -491,30 +491,12 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 InstanceState::Stopped => true,
                 InstanceState::Running => false,
             };
-            let ebs_present = match ev.attached_ebs_gib {
-                Some(_) => true,
-                None => false,
-            };
-            let gib = match ev.attached_ebs_gib {
-                Some(value) => value,
-                None => 0,
-            };
-            let rate_present = match ev.attached_ebs_rate_per_gib_month {
-                Some(_) => true,
-                None => false,
-            };
-            let rate = match ev.attached_ebs_rate_per_gib_month {
-                Some(value) => value,
-                None => 0,
-            };
-            let eip_present = match ev.attached_eip_monthly {
-                Some(_) => true,
-                None => false,
-            };
-            let eip = match ev.attached_eip_monthly {
-                Some(value) => value,
-                None => 0,
-            };
+            let ebs_present = ev.attached_ebs_gib.is_some();
+            let gib = ev.attached_ebs_gib.unwrap_or_default();
+            let rate_present = ev.attached_ebs_rate_per_gib_month.is_some();
+            let rate = ev.attached_ebs_rate_per_gib_month.unwrap_or_default();
+            let eip_present = ev.attached_eip_monthly.is_some();
+            let eip = ev.attached_eip_monthly.unwrap_or_default();
             let result = flux_core::stopped_charge_status(
                 stopped,
                 ebs_present,
@@ -556,53 +538,20 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 InstanceState::Running => true,
                 InstanceState::Stopped => false,
             };
-            let target_type_present = match proven_target_type(ev) {
-                Some(_) => true,
-                None => false,
-            };
-            let cpu_present = match ev.peak_cpu_percent {
-                Some(_) => true,
-                None => false,
-            };
-            let cpu = match ev.peak_cpu_percent {
-                Some(value) => value,
-                None => 0,
-            };
-            let memory_present = match ev.peak_memory_percent {
-                Some(_) => true,
-                None => false,
-            };
-            let memory = match ev.peak_memory_percent {
-                Some(value) => value,
-                None => 0,
-            };
-            let window_present = match ev.observation_window_hours {
-                Some(_) => true,
-                None => false,
-            };
-            let window = match ev.observation_window_hours {
-                Some(value) => value,
-                None => 0,
-            };
-            let current_present = match ev.current_instance_monthly {
-                Some(_) => true,
-                None => false,
-            };
-            let current = match ev.current_instance_monthly {
-                Some(value) => value,
-                None => 0,
-            };
-            let target_present = match ev.target_instance_monthly {
-                Some(_) => true,
-                None => false,
-            };
-            let target = match ev.target_instance_monthly {
-                Some(value) => value,
-                None => 0,
-            };
+            let target_type_present = proven_target_type(ev).is_some();
+            let cpu_present = ev.peak_cpu_percent.is_some();
+            let cpu = ev.peak_cpu_percent.unwrap_or_default();
+            let memory_present = ev.peak_memory_percent.is_some();
+            let memory = ev.peak_memory_percent.unwrap_or_default();
+            let window_present = ev.observation_window_hours.is_some();
+            let window = ev.observation_window_hours.unwrap_or_default();
+            let current_present = ev.current_instance_monthly.is_some();
+            let current = ev.current_instance_monthly.unwrap_or_default();
+            let target_present = ev.target_instance_monthly.is_some();
+            let target = ev.target_instance_monthly.unwrap_or_default();
             let cpu_limit = t.peak_cpu_max_percent;
             let memory_limit = t.memory_headroom_max_percent;
-            let result = flux_core::low_peak_cpu_status(
+            let inputs = flux_core::LowPeakCpuInputs {
                 running,
                 cpu_present,
                 cpu,
@@ -617,7 +566,8 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 target_type_present,
                 cpu_limit,
                 memory_limit,
-            );
+            };
+            let result = flux_core::low_peak_cpu_status(inputs);
             #[cfg(inventory_verus)]
             proof! {
                 assert(running == (ev.state == InstanceState::Running));
@@ -639,22 +589,7 @@ pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classificat
                 }
                 assert(cpu_limit == t.peak_cpu_max_percent);
                 assert(memory_limit == t.memory_headroom_max_percent);
-                assert(result == flux_core::low_peak_cpu_status_spec(
-                    running,
-                    cpu_present,
-                    cpu,
-                    memory_present,
-                    memory,
-                    window_present,
-                    window,
-                    current_present,
-                    current,
-                    target_present,
-                    target,
-                    target_type_present,
-                    cpu_limit,
-                    memory_limit,
-                )) by {
+                assert(result == flux_core::low_peak_cpu_status_spec(inputs)) by {
                     reveal(flux_core::low_peak_cpu_status_spec);
                 }
                 assert(result == low_peak_cpu_status_for_evidence_spec(ev, t)) by {

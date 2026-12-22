@@ -1,7 +1,6 @@
 use inventory_assessment::waste::wec201::{
     CheckId, Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity,
-    InstanceState, NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds,
-    run_slice,
+    InstanceState, NotAssessedReason, Protection, SubjectEvidence, Thresholds, run_slice,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
@@ -74,7 +73,7 @@ fn first<'a, T>(items: &'a [T]) -> Result<&'a T, Box<dyn Error>> {
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
-        rng_seed: RngSeed::Fixed(0xEC20_201),
+        rng_seed: RngSeed::Fixed(0x0EC2_0201),
         ..ProptestConfig::default()
     })]
 
@@ -87,7 +86,7 @@ proptest! {
         peak_memory in 0i128..=60,
         observation_window in 1i128..=1000,
         current_cost in 1i128..=10_000,
-        target_cost in 0i128..current_cost,
+        target_cost in 0i128..=10_000,
     ) {
         let stopped_evidence = Ec2Evidence {
             attached_ebs_gib: Some(stopped_gib),
@@ -100,7 +99,7 @@ proptest! {
             peak_memory_percent: Some(peak_memory),
             observation_window_hours: Some(observation_window),
             current_instance_monthly: Some(current_cost),
-            target_instance_monthly: Some(target_cost),
+            target_instance_monthly: Some(target_cost.min(current_cost - 1)),
             target_instance_type: Some("m6i.large"),
             ..running()
         };
@@ -112,9 +111,9 @@ proptest! {
             [stopped_subject, running_subject],
             [running_subject, stopped_subject],
         ] {
-            let items = consumer.consume(&snapshot, &THRESHOLDS);
+            let items = consumer.consume(&snapshot, &THRESHOLDS).to_vec();
             prop_assert_eq!(items.len(), 2);
-            prop_assert_eq!(consumer.current(), items);
+            prop_assert_eq!(consumer.current(), items.as_slice());
 
             let stopped_result = items.iter()
                 .find(|item| item.identity.resource_id == "i-stopped");
@@ -163,8 +162,8 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     let valid = subject(identity("i-running"), "run-valid", running());
     let mut consumer = Ec2AssessmentConsumer::new();
 
-    let success = first(consumer.consume(&[valid], &THRESHOLDS))?;
-    assert_eq!(consumer.current(), &[success]);
+    let success = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), [success].as_slice());
     assert_eq!(success.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(success.identity, identity("i-running"));
     assert_eq!(success.evidence_id, "run-valid");
@@ -186,10 +185,10 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
             ..running()
         },
     );
-    let memory_rejected_items = consumer.consume(&[missing_memory], &THRESHOLDS);
+    let memory_rejected_items = consumer.consume(&[missing_memory], &THRESHOLDS).to_vec();
     assert_eq!(memory_rejected_items.len(), 1);
-    assert_eq!(consumer.current(), memory_rejected_items);
-    let memory_rejected = first(memory_rejected_items)?;
+    assert_eq!(consumer.current(), memory_rejected_items.as_slice());
+    let memory_rejected = first(&memory_rejected_items)?;
     assert_eq!(
         memory_rejected.check_id,
         "wec201.low_peak_cpu_memory_headroom"
@@ -216,8 +215,8 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(memory_rejected.priced_component, None);
     assert_eq!(memory_rejected.guidance, None);
 
-    let recovered_after_memory = first(consumer.consume(&[valid], &THRESHOLDS))?;
-    assert_eq!(consumer.current(), &[recovered_after_memory]);
+    let recovered_after_memory = *first(consumer.consume(&[valid], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), [recovered_after_memory].as_slice());
     assert_eq!(recovered_after_memory.identity, identity("i-running"));
     assert_eq!(recovered_after_memory.evidence_id, "run-valid");
     assert_eq!(
@@ -276,7 +275,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
         billing_period: "",
         ..valid
     };
-    let rejected = first(consumer.consume(&[valid, ambiguous], &THRESHOLDS))?;
+    let rejected = *first(consumer.consume(&[valid, ambiguous], &THRESHOLDS))?;
     assert_eq!(rejected.identity, identity("i-running"));
     assert_eq!(rejected.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(rejected.evidence_id, "run-valid");
@@ -305,9 +304,9 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(recovered.priced_component, None);
     assert_eq!(recovered.guidance, None);
 
-    let stopped = subject(identity("i-stopped"), "stop-consumer", stopped());
-    let stopped_result = first(consumer.consume(&[stopped], &THRESHOLDS))?;
-    assert_eq!(consumer.current(), &[stopped_result]);
+    let stopped_subject = subject(identity("i-stopped"), "stop-consumer", stopped());
+    let stopped_result = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), [stopped_result].as_slice());
     assert_eq!(
         stopped_result.check_id,
         "wec201.stopped_with_attached_charges"
@@ -336,8 +335,8 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
             ..stopped()
         },
     );
-    let rejected = first(consumer.consume(&[stopped_missing_rate], &THRESHOLDS))?;
-    assert_eq!(consumer.current(), &[rejected]);
+    let rejected = *first(consumer.consume(&[stopped_missing_rate], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), [rejected].as_slice());
     assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(rejected.identity, identity("i-stopped"));
     assert_eq!(rejected.evidence_id, "stop-missing-rate");
@@ -361,7 +360,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(rejected.savings, None);
     assert_eq!(rejected.guidance, None);
 
-    let recovered = first(consumer.consume(&[stopped], &THRESHOLDS))?;
+    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
     assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(recovered.identity, identity("i-stopped"));
     assert_eq!(recovered.evidence_id, "stop-consumer");
@@ -380,8 +379,8 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(recovered.guidance, None);
 
     let duplicate = subject(identity("i-stopped"), "stop-other-evidence", stopped());
-    let rejected = first(consumer.consume(&[stopped, duplicate], &THRESHOLDS))?;
-    assert_eq!(consumer.current(), &[rejected]);
+    let rejected = *first(consumer.consume(&[stopped_subject, duplicate], &THRESHOLDS))?;
+    assert_eq!(consumer.current().first(), Some(&rejected));
     assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(rejected.identity, identity("i-stopped"));
     assert_eq!(rejected.evidence_id, "stop-consumer");
@@ -394,7 +393,7 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(rejected.savings, None);
     assert_eq!(rejected.guidance, None);
 
-    let recovered = first(consumer.consume(&[stopped], &THRESHOLDS))?;
+    let recovered = *first(consumer.consume(&[stopped_subject], &THRESHOLDS))?;
     assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
     assert_eq!(recovered.identity, identity("i-stopped"));
     assert_eq!(recovered.evidence_id, "stop-consumer");
@@ -428,9 +427,11 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
     let stopped_subject = subject(identity("i-stopped"), "stop-evidence", stopped_evidence);
     let running_subject = subject(identity("i-running"), "run-evidence", running_evidence);
     let mut consumer = Ec2AssessmentConsumer::new();
-    let items = consumer.consume(&[stopped_subject, running_subject], &THRESHOLDS);
+    let items = consumer
+        .consume(&[stopped_subject, running_subject], &THRESHOLDS)
+        .to_vec();
     assert_eq!(items.len(), 2);
-    assert_eq!(consumer.current(), items);
+    assert_eq!(consumer.current(), items.as_slice());
 
     let stopped_item = items
         .iter()
@@ -492,14 +493,15 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
 
 #[test]
 fn public_scalar_price_inputs_never_publish_savings_or_components() -> Result<(), Box<dyn Error>> {
-    let stopped_item = first(&run_slice(
+    let stopped_items = run_slice(
         &[subject(
             identity("i-unbound-stopped"),
             "stop-scalars",
             stopped(),
         )],
         &THRESHOLDS,
-    ))?;
+    );
+    let stopped_item = first(&stopped_items)?;
     assert_eq!(stopped_item.check, CheckId::StoppedWithAttachedCharges);
     assert_eq!(
         stopped_item.classification,
@@ -508,14 +510,15 @@ fn public_scalar_price_inputs_never_publish_savings_or_components() -> Result<()
     assert_eq!(stopped_item.priced_component, None);
     assert_eq!(stopped_item.guidance, None);
 
-    let running_item = first(&run_slice(
+    let running_items = run_slice(
         &[subject(
             identity("i-unbound-running"),
             "run-scalars",
             running(),
         )],
         &THRESHOLDS,
-    ))?;
+    );
+    let running_item = first(&running_items)?;
     assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
     assert_eq!(
         running_item.classification,
@@ -537,14 +540,15 @@ fn public_cost_delta_without_currency_binding_is_not_savings() -> Result<(), Box
         target_instance_monthly: Some(600),
         ..running()
     };
-    let item = first(&run_slice(
+    let items = run_slice(
         &[subject(
             identity("i-unbound-currency"),
             "run-unbound-currency",
             evidence,
         )],
         &THRESHOLDS,
-    ))?;
+    );
+    let item = first(&items)?;
     assert_eq!(item.check, CheckId::LowPeakCpuMemoryHeadroom);
     assert_eq!(item.evidence, evidence);
     assert_eq!(
@@ -947,27 +951,27 @@ fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<
 
     let valid = subject(identity("i-duplicate"), "duplicate-evidence", running());
     let mut consumer = Ec2AssessmentConsumer::new();
-    let duplicates = consumer.consume(&[valid, valid], &THRESHOLDS);
-    assert_eq!(consumer.current(), duplicates);
+    let duplicates = consumer.consume(&[valid, valid], &THRESHOLDS).to_vec();
+    assert_eq!(consumer.current(), duplicates.as_slice());
     assert_eq!(duplicates.len(), 1);
     assert_eq!(
-        first(duplicates)?.check_id,
+        first(&duplicates)?.check_id,
         "wec201.low_peak_cpu_memory_headroom"
     );
-    assert_eq!(first(duplicates)?.identity, identity("i-duplicate"));
-    assert_eq!(first(duplicates)?.evidence_id, "duplicate-evidence");
-    assert_eq!(first(duplicates)?.billing_period, "2026-12");
-    assert_eq!(first(duplicates)?.evidence, running());
+    assert_eq!(first(&duplicates)?.identity, identity("i-duplicate"));
+    assert_eq!(first(&duplicates)?.evidence_id, "duplicate-evidence");
+    assert_eq!(first(&duplicates)?.billing_period, "2026-12");
+    assert_eq!(first(&duplicates)?.evidence, running());
     assert_eq!(
-        first(duplicates)?.classification,
+        first(&duplicates)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(
-        first(duplicates)?.reason,
+        first(&duplicates)?.reason,
         Some(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(duplicates)?.priced_component, None);
-    assert_eq!(first(duplicates)?.savings, None);
+    assert_eq!(first(&duplicates)?.priced_component, None);
+    assert_eq!(first(&duplicates)?.savings, None);
     assert_eq!(first(&duplicates)?.guidance, None);
 
     for protection in [Protection::Protected, Protection::Retained] {
@@ -1086,9 +1090,9 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
         "stop-exact-witness-other-evidence",
         evidence,
     );
-    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS);
+    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS).to_vec();
     assert_eq!(duplicates.len(), 1);
-    let duplicate_item = first(duplicates)?;
+    let duplicate_item = *first(&duplicates)?;
     assert_eq!(duplicate_item.identity, accepted.identity);
     assert_eq!(duplicate_item.evidence_id, "stop-exact-witness");
     assert_eq!(duplicate_item.evidence, evidence);
@@ -1099,7 +1103,7 @@ fn public_consumer_repeats_exact_stopped_charge_witness_then_rejects_and_recover
     assert_eq!(duplicate_item.priced_component, None);
     assert_eq!(duplicate_item.savings, None);
     assert_eq!(duplicate_item.guidance, None);
-    assert_eq!(consumer.current(), duplicates);
+    assert_eq!(consumer.current(), duplicates.as_slice());
 
     let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
@@ -1252,9 +1256,9 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
         "run-exact-witness-other-evidence",
         evidence,
     );
-    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS);
+    let duplicates = consumer.consume(&[valid, duplicate], &THRESHOLDS).to_vec();
     assert_eq!(duplicates.len(), 1);
-    let duplicate_item = first(duplicates)?;
+    let duplicate_item = *first(&duplicates)?;
     assert_eq!(duplicate_item.identity, accepted.identity);
     assert_eq!(duplicate_item.evidence_id, "run-exact-witness");
     assert_eq!(duplicate_item.evidence, evidence);
@@ -1265,7 +1269,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     assert_eq!(duplicate_item.priced_component, None);
     assert_eq!(duplicate_item.savings, None);
     assert_eq!(duplicate_item.guidance, None);
-    assert_eq!(consumer.current(), duplicates);
+    assert_eq!(consumer.current(), duplicates.as_slice());
 
     let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);

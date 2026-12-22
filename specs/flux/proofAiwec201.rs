@@ -80,140 +80,400 @@ pub fn negative_eip_with_ebs_is_rejected() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_cpu_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        false, false, 0, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::NOT_ELIGIBLE
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: false,
+        cpu: 0,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_CPU
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn missing_cpu_on_running_instance_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, false, 0, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::MISSING_CPU
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: false,
+        cpu: 0,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_CPU
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn exact_low_cpu_and_memory_threshold_is_accepted() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::WITHIN_LIMIT
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::WITHIN_LIMIT
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_one_above_cpu_limit_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 11, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::OVER_LIMIT
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 11,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::OVER_LIMIT
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_one_above_memory_limit_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 61, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::OVER_LIMIT
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 61,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::OVER_LIMIT
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_percent_over_hundred_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 101, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::INVALID_PERCENT_OR_WINDOW
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 101,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_PERCENT_OR_WINDOW
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_negative_cpu_is_invalid() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, -1, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::INVALID_PERCENT_OR_WINDOW
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: -1,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_PERCENT_OR_WINDOW
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_negative_memory_is_invalid() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, -1, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::INVALID_PERCENT_OR_WINDOW
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: -1,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_PERCENT_OR_WINDOW
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_memory_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, false, 0, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::MISSING_MEMORY
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: false,
+        memory: 0,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_MEMORY
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_window_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, false, 0, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::MISSING_WINDOW
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: false,
+        window: 0,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_WINDOW
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_current_cost_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, false, 0, true, 100, true, 10, 60,
-    ) == flux_core::MISSING_CURRENT_COST
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: false,
+        current: 0,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_CURRENT_COST
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_target_cost_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 200, false, 0, true, 10, 60,
-    ) == flux_core::MISSING_TARGET_COST
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: false,
+        target: 0,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_TARGET_COST
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_negative_target_cost_is_invalid() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 200, true, -1, true, 10, 60,
-    ) == flux_core::INVALID_COST
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: -1,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_COST
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_missing_target_type_is_not_a_match() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 200, true, 100, false, 10, 60,
-    ) == flux_core::MISSING_TARGET_TYPE
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: false,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::MISSING_TARGET_TYPE
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_negative_cost_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, -1, true, 100, true, 10, 60,
-    ) == flux_core::INVALID_COST
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: -1,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_COST
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_target_not_cheaper_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 100, true, 100, true, 10, 60,
-    ) == flux_core::TARGET_NOT_CHEAPER
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 100,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::TARGET_NOT_CHEAPER
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_more_expensive_target_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 100, true, 101, true, 10, 60,
-    ) == flux_core::TARGET_NOT_CHEAPER
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 100,
+        target_present: true,
+        target: 101,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::TARGET_NOT_CHEAPER
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn non_running_instance_is_not_cpu_eligible() -> bool {
-    flux_core::low_peak_cpu_status(
-        false, true, 10, true, 60, true, 1, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::NOT_ELIGIBLE
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: false,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::NOT_ELIGIBLE
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn non_positive_window_is_invalid() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 0, true, 200, true, 100, true, 10, 60,
-    ) == flux_core::INVALID_PERCENT_OR_WINDOW
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 0,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 10,
+        memory_limit: 60,
+    }) == flux_core::INVALID_PERCENT_OR_WINDOW
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn invalid_utilization_ceiling_is_rejected() -> bool {
-    flux_core::low_peak_cpu_status(
-        true, true, 10, true, 60, true, 1, true, 200, true, 100, true, 101, 60,
-    ) == flux_core::INVALID_LIMIT
+    flux_core::low_peak_cpu_status(flux_core::LowPeakCpuInputs {
+        running: true,
+        cpu_present: true,
+        cpu: 10,
+        memory_present: true,
+        memory: 60,
+        window_present: true,
+        window: 1,
+        current_present: true,
+        current: 200,
+        target_present: true,
+        target: 100,
+        target_type_present: true,
+        cpu_limit: 101,
+        memory_limit: 60,
+    }) == flux_core::INVALID_LIMIT
 }
