@@ -1596,7 +1596,7 @@ mod tests {
     const THRESHOLD: i128 = 100;
     const LOOKBACK_DAYS: i128 = 30;
     const GIB: i128 = BYTES_PER_GIB;
-    const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+    const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
 
     fn test_price_context<'a>(
         index: &'a crate::prices::p02::PriceIndex,
@@ -1730,7 +1730,7 @@ mod tests {
         );
         assert_eq!(output[0].price, None);
 
-        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
         let expired_index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
@@ -1757,7 +1757,7 @@ mod tests {
     #[test]
     fn price_instant_must_match_current_period_label() {
         let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
-        let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARD.MONTHLY":{"offerTermCode":"MONTHLY","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARD.MONTHLY.MONTH":{"rateCode":"S3STANDARD.MONTHLY.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
         let index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), january_offer)
                 .unwrap();
@@ -1774,7 +1774,7 @@ mod tests {
                 index: &index,
                 region: &region,
                 sku: "S3STANDARD",
-                dimension_code: "S3STANDARDTERM.MONTH",
+                dimension_code: "S3STANDARD.MONTHLY.MONTH",
                 dimensions: &[
                     ("regionCode", "us-east-1"),
                     ("servicecode", "AmazonS3"),
