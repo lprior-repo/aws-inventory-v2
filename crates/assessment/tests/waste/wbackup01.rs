@@ -42,7 +42,7 @@ fn align_observation_days(
                 Observed::Known(created) => {
                     let age = match window_end.checked_sub(created) {
                         Some(age) => age,
-                        None => return (created, Observed::Known(window_end)),
+                        None => return (Observed::Known(created), Observed::Known(window_end)),
                     };
                     SNAPSHOT_OBSERVED_AT_EPOCH_DAY
                         .checked_sub(age)
@@ -144,30 +144,36 @@ fn item<T>(items: &[T], index: usize) -> Result<&T, std::io::Error> {
         .get(index)
         .ok_or_else(|| std::io::Error::other("missing expected test item"))
 }
+#[macro_export]
+macro_rules! assert_result_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let (left, right) = (&$left, &$right);
+        if left != right {
+            return Err(::std::io::Error::other(format!(
+                "assertion failed: left = {left:?}, right = {right:?}"
+            ))
+            .into());
+        }
+    }};
+}
+
+#[macro_export]
+macro_rules! assert_result {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(::std::io::Error::other(concat!(
+                "assertion failed: ",
+                stringify!($condition)
+            ))
+            .into());
+        }
+    }};
+}
+
 macro_rules! fallible_test_assertions {
     () => {
-        macro_rules! assert_eq {
-            ($left:expr, $right:expr $(,)?) => {{
-                let (left, right) = (&$left, &$right);
-                if left != right {
-                    return Err(::std::io::Error::other(format!(
-                        "assertion failed: left = {left:?}, right = {right:?}"
-                    ))
-                    .into());
-                }
-            }};
-        }
-        macro_rules! assert {
-            ($condition:expr $(,)?) => {{
-                if !$condition {
-                    return Err(::std::io::Error::other(concat!(
-                        "assertion failed: ",
-                        stringify!($condition)
-                    ))
-                    .into());
-                }
-            }};
-        }
+        use crate::assert_result as assert;
+        use crate::assert_result_eq as assert_eq;
     };
 }
 
@@ -744,9 +750,8 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     fallible_test_assertions!();
     let mut evidence = old_manual_p_evidence();
     evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30);
-    evidence.created_at_epoch_day = Observed::Known(
-        SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30 - OLD_SNAPSHOT_AGE_DAYS,
-    );
+    evidence.created_at_epoch_day =
+        Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30 - OLD_SNAPSHOT_AGE_DAYS);
     let boundary = evaluate_wbackup01(&evidence);
     assert!(matches!(
         boundary.disposition,
@@ -1291,7 +1296,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     builder.add_section(SectionInput {
         id: "backup-current",
         status: SectionStatus::Complete,
-        findings: &[finding],
+        findings: std::slice::from_ref(&finding),
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,

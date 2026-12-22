@@ -87,7 +87,11 @@ pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> b
     flux::sig(fn(created: i128{created >= -9223372036854775808 && created <= 9223372036854775807}, window_end: i128{window_end >= -9223372036854775808 && window_end <= 9223372036854775807}) -> i128{v: v == window_end - created})
 )]
 pub(super) fn age_days(created: i128, window_end: i128) -> i128 {
-    window_end - created
+    match window_end.checked_sub(created) {
+        Some(age) => age,
+        None if window_end > created => i128::MAX,
+        None => i128::MIN,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -154,17 +158,17 @@ pub(super) fn interval_days_valid(
     observed_at_day: i128,
     evidence_period: i128,
 ) -> bool {
-    let minimum = i128::from(i64::MIN);
-    let maximum = i128::from(i64::MAX);
-    if window_end_day < minimum
-        || window_end_day > maximum
-        || observed_at_day < minimum
-        || observed_at_day > maximum
+    if window_end_day < -9223372036854775808
+        || window_end_day > 9223372036854775807
+        || observed_at_day < -9223372036854775808
+        || observed_at_day > 9223372036854775807
         || evidence_period < 0
-        || evidence_period > i128::from(u64::MAX)
+        || evidence_period > 18446744073709551615
     {
         return false;
     }
-    observed_at_day >= window_end_day
-        && observed_at_day - window_end_day <= evidence_period
+    match observed_at_day.checked_sub(window_end_day) {
+        Some(age) => age >= 0 && age <= evidence_period,
+        None => false,
+    }
 }
