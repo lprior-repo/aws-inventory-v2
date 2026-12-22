@@ -29,7 +29,8 @@ pub(crate) fn meets_threshold(cost: i128, threshold: i128, scale: i128) -> bool 
     if scale <= 0 {
         return false;
     }
-    cost / scale >= threshold
+    cost.checked_div(scale)
+        .is_some_and(|quotient| quotient >= threshold)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

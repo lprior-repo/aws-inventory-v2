@@ -502,7 +502,7 @@ pub(crate) fn checked_monthly_cost(
         return Err(NotAssessedReason::InvalidRate);
     }
 
-    let result = ev.storage_gib.checked_mul(rate);
+    let result = flux_core::checked_monthly_cost(ev.storage_gib, rate);
     match result {
         Some(cost) => Ok(cost),
         None => Err(NotAssessedReason::ArithmeticOverflow),
@@ -626,12 +626,8 @@ fn stale_classification(result: flux_core::StalePricing) -> Classification {
             remediation,
         } => Classification::Priced {
             monthly_savings,
-            remediation: match remediation {
-                Some(flux_core::StaleRemediation::DeleteStaleGroup) => {
-                    Some(Remediation::DeleteStaleGroup)
-                }
-                None => None,
-            },
+            remediation: remediation
+                .map(|flux_core::StaleRemediation::DeleteStaleGroup| Remediation::DeleteStaleGroup),
         },
     }
 }
@@ -992,6 +988,13 @@ pub fn project_savings<'a>(
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloudWatchAssessmentPeriods {
+    pub storage_rate: u64,
+    pub projection: u64,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn assess_and_project_log_groups<'a>(
     rows: &[RegionalLogGroupEvidence<'a>],
     policy: CloudWatchPolicy,
@@ -999,8 +1002,7 @@ pub fn assess_and_project_log_groups<'a>(
     query: ItemRateQuery<'_>,
     unit_quantity: UsageQuantity,
     expected_region: &'a Region,
-    storage_rate_period: u64,
-    projection_period: u64,
+    periods: CloudWatchAssessmentPeriods,
 ) -> Result<Vec<RegionalSavingsItem<'a>>, CloudWatchAssessmentError> {
     if rows.len() > MAX_EVIDENCE_ROWS {
         return Err(CloudWatchAssessmentError::Consumer(
@@ -1012,8 +1014,8 @@ pub fn assess_and_project_log_groups<'a>(
     }
     if rows
         .iter()
-        .any(|row| row.evidence.observed_period != storage_rate_period)
-        || storage_rate_period != projection_period
+        .any(|row| row.evidence.observed_period != periods.storage_rate)
+        || periods.storage_rate != periods.projection
     {
         return Err(CloudWatchAssessmentError::EvidencePeriodMismatch);
     }
@@ -1054,7 +1056,7 @@ pub fn assess_and_project_log_groups<'a>(
     }
     let quote = price_item_quantity(price_index, query, unit_quantity)
         .map_err(|_| CloudWatchAssessmentError::QuoteUnavailable)?;
-    let rates = LogRates::from_quote(quote, unit_quantity, expected_region, storage_rate_period)
+    let rates = LogRates::from_quote(quote, unit_quantity, expected_region, periods.storage_rate)
         .map_err(CloudWatchAssessmentError::InvalidQuote)?;
     let selected = quote.selected();
     let priced = quote.priced();
@@ -1070,7 +1072,7 @@ pub fn assess_and_project_log_groups<'a>(
         rate_per_gib_month: rates.storage_per_gib_month.ok_or(
             CloudWatchAssessmentError::InvalidQuote(LogRateResolutionError::InvalidQuoteAuthority),
         )?,
-        evidence_period: storage_rate_period,
+        evidence_period: periods.storage_rate,
     };
     let mut evidence_rows = Vec::new();
     evidence_rows
@@ -1079,7 +1081,7 @@ pub fn assess_and_project_log_groups<'a>(
     evidence_rows.extend(rows.iter().map(|row| (row.subject, row.evidence)));
     let assessments = assess_log_groups(&evidence_rows, policy, rates)
         .map_err(CloudWatchAssessmentError::Consumer)?;
-    let projected = project_savings(&assessments, projection_period)
+    let projected = project_savings(&assessments, periods.projection)
         .map_err(CloudWatchAssessmentError::Projection)?;
     let mut regional = Vec::new();
     regional.try_reserve(projected.len()).map_err(|_| {

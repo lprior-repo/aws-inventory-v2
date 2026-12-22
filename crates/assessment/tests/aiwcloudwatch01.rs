@@ -3,9 +3,10 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
 use inventory_assessment::waste::wcloudwatch01::{
     CHECK_TABLE_LEN, CLOUDWATCH_MONEY_SCALE, CheckId, Classification, CloudWatchAssessmentError,
-    CloudWatchPolicy, FIXTURE_PERIOD, LogGroupEvidence, LogRateResolutionError, LogRates,
-    RegionalLogGroupEvidence, RegionalSavingsItem, Remediation, ResourceKind, SavingsItem,
-    SavingsOutcome, assess_and_project_log_groups, assess_log_groups, project_savings,
+    CloudWatchAssessmentPeriods, CloudWatchPolicy, FIXTURE_PERIOD, LogGroupEvidence,
+    LogRateResolutionError, LogRates, NotAssessedReason, RegionalLogGroupEvidence,
+    RegionalSavingsItem, Remediation, ResourceKind, SavingsItem, SavingsOutcome,
+    assess_and_project_log_groups, assess_log_groups, project_savings,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -85,8 +86,10 @@ fn combined_projection<'a>(
         query(region, currency),
         quantity(),
         region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
 }
 

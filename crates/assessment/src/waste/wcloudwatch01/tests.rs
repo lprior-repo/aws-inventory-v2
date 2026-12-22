@@ -219,8 +219,10 @@ fn fractional_cloudwatch_rate_survives_quote_assessment_and_report() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("fractional indexed quote remains valid authority");
 
@@ -307,8 +309,10 @@ fn public_infinite_retention_call_recovers_after_quote_rejection() {
         query(),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("public caller accepts the indexed quote");
     assert_eq!(accepted.len(), 2);
@@ -345,8 +349,10 @@ fn public_infinite_retention_call_recovers_after_quote_rejection() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(
         rejected,
@@ -362,8 +368,10 @@ fn public_infinite_retention_call_recovers_after_quote_rejection() {
         query(),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("public caller recovers after rejected quote");
     assert_eq!(recovered, accepted);
@@ -1387,8 +1395,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
             ),
             quantity,
             &region,
-            FIXTURE_PERIOD,
-            FIXTURE_PERIOD,
+            CloudWatchAssessmentPeriods {
+                storage_rate: FIXTURE_PERIOD,
+                projection: FIXTURE_PERIOD
+            },
         ),
         Err(CloudWatchAssessmentError::InvalidQuote(
             LogRateResolutionError::InvalidQuoteAuthority
@@ -1413,8 +1423,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
             },
             quantity,
             &region,
-            FIXTURE_PERIOD,
-            FIXTURE_PERIOD,
+            CloudWatchAssessmentPeriods {
+                storage_rate: FIXTURE_PERIOD,
+                projection: FIXTURE_PERIOD
+            },
         ),
         Err(CloudWatchAssessmentError::InvalidQuote(
             LogRateResolutionError::InvalidQuoteAuthority
@@ -1433,8 +1445,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
             ),
             quantity,
             &region,
-            FIXTURE_PERIOD,
-            FIXTURE_PERIOD,
+            CloudWatchAssessmentPeriods {
+                storage_rate: FIXTURE_PERIOD,
+                projection: FIXTURE_PERIOD
+            },
         ),
         Err(CloudWatchAssessmentError::RegionMismatch),
     );
@@ -1450,8 +1464,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("complete consumer projection");
     assert_eq!(recovered.len(), 2);
@@ -1493,8 +1509,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("independent subject projections");
     assert_eq!(separate.len(), 4);
@@ -1560,8 +1578,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(
         unavailable_currency,
@@ -1580,8 +1600,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(expired, Err(CloudWatchAssessmentError::QuoteUnavailable));
     let stale_evidence = [RegionalLogGroupEvidence {
@@ -1603,8 +1625,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(
         stale_period,
@@ -1621,8 +1645,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD + 1,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD + 1,
+        },
     );
     assert_eq!(
         wrong_projection_period,
@@ -1639,8 +1665,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &other_region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(
         quote_region_missing,
@@ -1657,8 +1685,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     );
     assert_eq!(
         no_rows,
@@ -1677,8 +1707,10 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         ),
         quantity,
         &region,
-        FIXTURE_PERIOD,
-        FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods {
+            storage_rate: FIXTURE_PERIOD,
+            projection: FIXTURE_PERIOD,
+        },
     )
     .require("valid quote recovers after rejected calls");
     assert_eq!(
@@ -1904,8 +1936,7 @@ proptest! {
                 ),
                 quantity,
                 &region,
-                FIXTURE_PERIOD,
-                FIXTURE_PERIOD,
+        CloudWatchAssessmentPeriods { storage_rate: FIXTURE_PERIOD, projection: FIXTURE_PERIOD },
             );
             let projected = prop_try!(projected);
 
