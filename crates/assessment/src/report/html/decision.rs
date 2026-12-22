@@ -27,7 +27,7 @@ verus! {
 
 #[cfg_attr(flux, flux::sig(fn(code: u32) -> u8[if code == 38 { 1 } else if code == 60 { 2 } else if code == 62 { 3 } else if code == 34 { 4 } else if code == 39 { 5 } else { 0 }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == escape_code_spec(code as int),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == escape_code_spec(code),))]
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn escape_code(code: u32) -> u8 {
     match code {
@@ -42,7 +42,7 @@ pub(crate) fn escape_code(code: u32) -> u8 {
 
 #[cfg_attr(flux, flux::sig(fn(actual: usize, limit: usize) -> bool[actual <= limit]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(within => ensures within == within_render_limit_spec(actual as int, limit as int),))]
+#[cfg_attr(inventory_verus, verus_spec(within => ensures within == within_render_limit_spec(actual, limit),))]
 pub(crate) fn within_render_limit(actual: usize, limit: usize) -> bool {
     actual <= limit
 }

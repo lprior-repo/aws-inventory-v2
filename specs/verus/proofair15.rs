@@ -12,7 +12,7 @@ verus! {
 
 fn markup_escape_code_matches_every_html_significant_character(code: u32) -> (result: u8)
     ensures
-        result == production_standalone_html_decision::escape_code_spec(code as int),
+        result == production_standalone_html_decision::escape_code_spec(code),
 {
     production_standalone_html_decision::escape_code(code)
 }
