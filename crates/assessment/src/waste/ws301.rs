@@ -1416,6 +1416,7 @@ fn resolve_s3_price<'a>(
             ItemPricingError::Tiered(_) | ItemPricingError::Calculation(_) => {
                 NotAssessedReason::PriceCalculation
             }
+            _ => NotAssessedReason::PriceCalculation,
         })?;
     let selected = quote.selected();
     let selected_rate = selected.rate();
