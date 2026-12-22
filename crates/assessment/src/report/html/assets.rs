@@ -2,14 +2,19 @@ use super::decision::external_assets_absent;
 
 pub fn external_assets_absent_in(document: &str) -> bool {
     let bytes = document.as_bytes();
-    let tags = bytes
+    let no_src = bytes
         .split(|byte| *byte == b'<')
         .skip(1)
-        .map(|tag| tag.split(|byte| *byte == b'>').next().unwrap_or_default());
-    let no_src = tags.clone().all(|tag| {
-        !attribute_is_external(tag, b"src", false) && !attribute_is_external(tag, b"srcset", false)
-    });
-    let no_href_network = tags.all(|tag| !attribute_is_external(tag, b"href", true));
+        .map(|tag| tag.split(|byte| *byte == b'>').next().unwrap_or_default())
+        .all(|tag| {
+            !attribute_is_external(tag, b"src", false)
+                && !attribute_is_external(tag, b"srcset", false)
+        });
+    let no_href_network = bytes
+        .split(|byte| *byte == b'<')
+        .skip(1)
+        .map(|tag| tag.split(|byte| *byte == b'>').next().unwrap_or_default())
+        .all(|tag| !attribute_is_external(tag, b"href", true));
     external_assets_absent(!no_src, !no_href_network)
         && !contains_ascii_case_insensitive(bytes, b"url(")
         && !contains_ascii_case_insensitive(bytes, b"@import")

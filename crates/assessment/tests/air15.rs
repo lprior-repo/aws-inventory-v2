@@ -276,9 +276,10 @@ fn offline_asset_check_distinguishes_local_anchors_from_network_references() {
     ));
     for external in [
         "<a href = 'https://example.invalid'>link</a>",
+        "<img src='https://example.invalid/photo'>",
         "<img SRC=//example.invalid/photo>",
         "<script src = '/bundle.js'></script>",
-        "<img srcset='small.png 1x, large.png 2x'>",
+        "<img srcset='small.png 1x, https://example.invalid/large.png 2x, data:image/png;base64,AAAA 3x'>",
         "<style>div{background:url(https://example.invalid/a)}</style>",
         "<style>@import 'https://example.invalid/a.css';</style>",
         "<base href='https://example.invalid/'>",
