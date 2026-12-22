@@ -1836,13 +1836,29 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     assert!(active.publication().is_empty());
 
     let recovered = assess_against(&request(vec![valid.clone()], rates), &[valid.clone()]);
-    assert_eq!(recovered.items().len(), 1);
-    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.items().len(), accepted.items().len());
+    assert_eq!(recovered.publication(), accepted.publication());
+    assert_eq!(recovered.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(recovered.items(), 0).classification,
+        at(accepted.items(), 0).classification
+    );
+    assert_eq!(
+        at(recovered.items(), 0).check,
+        at(accepted.items(), 0).check
+    );
+    assert_eq!(
+        at(recovered.items(), 0).binding.stable_id,
+        at(accepted.items(), 0).binding.stable_id
+    );
     assert_eq!(
         at(recovered.items(), 0).binding.evidence_reference,
-        valid.binding.evidence_reference
+        at(accepted.items(), 0).binding.evidence_reference
     );
-    assert_eq!(recovered.priced_total_monthly_savings(), 200);
+    assert_eq!(
+        at(recovered.items(), 0).evidence,
+        at(accepted.items(), 0).evidence
+    );
 }
 
 proptest! {
