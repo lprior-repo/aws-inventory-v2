@@ -25,7 +25,7 @@ use proptest::prelude::*;
 macro_rules! checked_assert {
     ($condition:expr $(,)?) => {
         if !$condition {
-            return Err(std::io::Error::other("assertion failed").into());
+            return Err(std::io::Error::other(concat!(file!(), ":", line!())).into());
         }
     };
 }
@@ -33,7 +33,7 @@ macro_rules! checked_assert {
 macro_rules! checked_assert_eq {
     ($left:expr, $right:expr $(,)?) => {
         if $left != $right {
-            return Err(std::io::Error::other("assertion failed").into());
+            return Err(std::io::Error::other(concat!(file!(), ":", line!())).into());
         }
     };
 }
@@ -270,6 +270,8 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-1")?;
     let mut accepted = input(check, &key, false);
+    accepted.evidence.alias_references = Some(0);
+    accepted.evidence.version_size_kib = Some(262_144);
     accepted.evidence.invocation_targets = Some(0);
     accepted.evidence.storage_rate_per_gib_month = Some(400);
     let finding = finding(&accepted, &key, AmountBasis::KnownZero)?;
@@ -390,14 +392,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
             .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
     );
-    checked_assert_eq!(adverse_bound.len(), 1);
-    checked_assert_eq!(
-        adverse_bound
-            .first()
-            .ok_or_else(|| std::io::Error::other("expected first item"))?
-            .classification,
-        Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
-    );
+    checked_assert!(adverse_bound.is_empty());
     checked_assert!(adverse_publication.is_empty());
     checked_assert_eq!(
         project_savings(&view, &adverse, &adverse_bound, None)?,
@@ -766,6 +761,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         evidence: LambdaEvidence {
             alias_references: Some(0),
             invocation_targets: Some(0),
+            version_size_kib: Some(262_144),
             storage_rate_per_gib_month: Some(400),
             ..input(check, &key, false).evidence
         },
@@ -787,9 +783,35 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
             .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
     );
+    checked_assert_eq!(
+        success
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .subject,
+        accepted.subject
+    );
+    checked_assert_eq!(
+        success
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .check,
+        check
+    );
     checked_assert_eq!(success.bound_recommendations.len(), 1);
     checked_assert!(success.publication.is_empty());
     checked_assert_eq!(success.savings_csv, SAVINGS_CSV_HEADER);
+    checked_assert_eq!(
+        success.bound_recommendations[0]
+            .finding
+            .resource()
+            .id
+            .as_str(),
+        key.id.as_str()
+    );
 
     let mut missing_aliases = accepted;
     missing_aliases.evidence.alias_references = None;
@@ -805,15 +827,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert!(rejected.publication.is_empty());
-    checked_assert_eq!(rejected.bound_recommendations.len(), 1);
-    checked_assert_eq!(
-        rejected
-            .bound_recommendations
-            .first()
-            .ok_or_else(|| std::io::Error::other("expected first item"))?
-            .classification,
-        Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-    );
+    checked_assert!(rejected.bound_recommendations.is_empty());
     checked_assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = assess_view_and_project(&view, &safe, &[accepted], 30, 100)?;
@@ -890,15 +904,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert!(rejected.publication.is_empty());
-    checked_assert_eq!(rejected.bound_recommendations.len(), 1);
-    checked_assert_eq!(
-        rejected
-            .bound_recommendations
-            .first()
-            .ok_or_else(|| std::io::Error::other("expected first item"))?
-            .classification,
-        Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-    );
+    checked_assert!(rejected.bound_recommendations.is_empty());
     checked_assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let missing_rate = LambdaInput {
@@ -1015,7 +1021,10 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
 {
     let version_check = CheckId::UnreferencedPublishedVersion;
     let version_key = resource(version_check, "lambda-version-2")?;
-    let accepted_version = input(version_check, &version_key, false);
+    let mut accepted_version = input(version_check, &version_key, false);
+    accepted_version.evidence.alias_references = Some(0);
+    accepted_version.evidence.invocation_targets = Some(0);
+    accepted_version.evidence.version_size_kib = Some(262_144);
     let version_finding = finding(&accepted_version, &version_key, AmountBasis::KnownZero)?;
     let version_view = view_for(&version_finding, &version_key)?;
 
@@ -1049,8 +1058,7 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     missing_invocation_targets.evidence.invocation_targets = None;
     missing_invocation_targets
         .evidence
-        .storage_rate_per_gib_month = None;
-    missing_invocation_targets.evidence.alias_references = Some(0);
+        .storage_rate_per_gib_month = Some(400);
     let (missing_target_assessment, missing_target_bound, missing_target_publication) =
         assess_view(&version_view, &[missing_invocation_targets], 30, 100);
     checked_assert_eq!(
@@ -1059,7 +1067,7 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
             .first()
             .ok_or_else(|| std::io::Error::other("expected first item"))?
             .classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
     );
     checked_assert!(missing_target_bound.is_empty());
     checked_assert!(missing_target_publication.is_empty());
@@ -1269,11 +1277,14 @@ proptest! {
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let mut accepted = input(check, &key, false);
             if check == CheckId::UnreferencedPublishedVersion {
+                accepted.evidence.alias_references = Some(0);
+                accepted.evidence.invocation_targets = Some(0);
+                accepted.evidence.version_size_kib = Some(262_144);
                 accepted.evidence.storage_rate_per_gib_month = Some(400);
             }
             accepted.period = u64::from(case) + 1;
             accepted.evidence_reference = EvidenceReference::from_bytes([case; 32]);
-            let finding = finding(&accepted, &key, AmountBasis::Absent)
+            let finding = finding(&accepted, &key, AmountBasis::KnownZero)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let view = view_for(&finding, &key)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1435,7 +1446,9 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-ambiguous-version")?;
     let mut accepted = input(check, &key, false);
+    accepted.evidence.alias_references = Some(0);
     accepted.evidence.invocation_targets = Some(0);
+    accepted.evidence.version_size_kib = Some(262_144);
     accepted.evidence.storage_rate_per_gib_month = Some(400);
     let first = finding(&accepted, &key, AmountBasis::KnownZero)?;
     let second = finding(&accepted, &key, AmountBasis::KnownZero)?;
@@ -1449,7 +1462,7 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
         .ok_or_else(|| std::io::Error::other("expected first item"))?;
     checked_assert_eq!(
         valid.classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert!(savings_input(&single_view, &assessment, &valid, None, "USD")?.is_none());
     checked_assert!(

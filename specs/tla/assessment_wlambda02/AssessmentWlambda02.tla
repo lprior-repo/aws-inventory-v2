@@ -195,7 +195,8 @@ Calls ==
                                     WrongFindingSource, WrongFindingReference,
                                     WrongFindingPeriod, WrongFindingSubject,
                                     WrongFindingCheck, WrongFindingKind, WrongEvidenceSource,
-                                    AmbiguousFinding, MissingCoverageFinding, MissingMeasurementFinding, UnusedFn>>
+                                    AmbiguousFinding, MissingCoverageFinding, MissingMeasurementFinding,
+                                    NoRateMissingTargetsVersion, UnusedFn>>
       [] Scenario = "edge" -> <<InvokedFn, UnusedFn, JustBelowUnpricedVersion, UnrefVersion>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -328,8 +329,10 @@ NoClaimWithoutAssessment ==
 
 VersionPricingUnavailable ==
     /\ Savings(UnrefVersion) = 0
-    /\ Classify(NoRateVersion) = "not-assessed"
-    /\ Savings(NoRateVersion) = 0
+     /\ Classify(NoRateVersion) = "not-assessed"
+     /\ Savings(NoRateVersion) = 0
+     /\ Classify(NoRateMissingTargetsVersion) = "not-assessed"
+     /\ Savings(NoRateMissingTargetsVersion) = 0
     /\ Classify(JustBelowUnpricedVersion) = "not-assessed"
     /\ Savings(JustBelowUnpricedVersion) = 0
 
@@ -409,7 +412,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 23
+     /\ Len(history) = 24
     /\ history[1] = Result(NoRateVersion)
     /\ history[1].classification = "not-assessed"
     /\ history[1].savings = 0
@@ -467,9 +470,16 @@ FailureWitness ==
     /\ history[20] = Result(AmbiguousFinding)
     /\ history[21] = Result(MissingCoverageFinding)
     /\ history[22] = Result(MissingMeasurementFinding)
-    /\ history[23] = Result(UnusedFn)
-    /\ public_result = history[23]
-    /\ consumer_result = ConsumerResult(UnusedFn)
+     /\ history[23] = Result(NoRateMissingTargetsVersion)
+     /\ history[23].classification = "not-assessed"
+     /\ history[23].savings = 0
+    /\ consumer_history[23].input = NoRateMissingTargetsVersion
+    /\ consumer_history[23].classification = "not-assessed"
+    /\ consumer_history[23].savings = 0
+    /\ consumer_history[23].bound = FALSE
+    /\ history[24] = Result(UnusedFn)
+     /\ public_result = history[24]
+     /\ consumer_result = ConsumerResult(UnusedFn)
     /\ consumer_history[1].bound = TRUE
     /\ consumer_history[1].classification = "not-assessed"
     /\ consumer_history[1].savings = 0
@@ -493,7 +503,8 @@ FailureWitness ==
     /\ consumer_history[19].bound = FALSE
     /\ consumer_history[20].bound = FALSE
     /\ consumer_history[21].bound = FALSE
-    /\ consumer_history[22].bound = FALSE
+     /\ consumer_history[22].bound = FALSE
+     /\ consumer_history[23].bound = FALSE
     /\ consumer_history[1].bound = TRUE
     /\ consumer_history[1].classification = "not-assessed"
     /\ consumer_history[1].savings = 0
@@ -524,9 +535,11 @@ FailureWitness ==
     /\ consumer_history[19].classification = "not-assessed"
     /\ consumer_history[20].classification = "not-assessed"
     /\ consumer_history[21].classification = "not-assessed"
-    /\ consumer_history[22].classification = "not-assessed"
-    /\ consumer_history[23].classification = "flagged"
-    /\ consumer_history[23].subject = UnusedFn.subject
+     /\ consumer_history[22].classification = "not-assessed"
+     /\ consumer_history[23].classification = "not-assessed"
+     /\ consumer_history[23].savings = 0
+     /\ consumer_history[24].classification = "flagged"
+     /\ consumer_history[24].subject = UnusedFn.subject
     /\ publication = <<>>
 
 EdgeWitness ==
