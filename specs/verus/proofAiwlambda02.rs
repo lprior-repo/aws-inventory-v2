@@ -280,7 +280,7 @@ exec fn witness_missing_references_not_assessed() {
         reveal(quantities_valid_spec);
         reveal(opt_nonnegative_spec);
     }
-    let evidence = ver_evidence(None, Some(262_144), None);
+    let evidence = ver_evidence(None, Some(262_144), Some(400));
     let result = classify(CheckId::UnreferencedPublishedVersion, evidence, 30, 100);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
 }
@@ -496,7 +496,7 @@ exec fn proves_missing_references_fail_closed_executable() {
         reveal(quantities_valid_spec);
         reveal(opt_nonnegative_spec);
     }
-    let evidence = ver_evidence(None, Some(262_144), None);
+    let evidence = ver_evidence(None, Some(262_144), Some(400));
     let result = classify(CheckId::UnreferencedPublishedVersion, evidence, 30, 100);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
 }

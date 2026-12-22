@@ -472,9 +472,9 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
         }
         (None, _) => Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets),
         (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
-        (Some(_), Some(_)) => Classification::NotAssessed(
-            NotAssessedReason::MissingBilledStorageEvidence,
-        ),
+        (Some(_), Some(_)) => {
+            Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
+        }
     };
     #[cfg(inventory_verus)]
     verus_exec_expr! { proof {

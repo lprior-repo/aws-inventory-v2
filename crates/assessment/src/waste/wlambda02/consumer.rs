@@ -461,7 +461,10 @@ mod tests {
         let assessment = assess(&[valid, active], 30, 100);
         assert_eq!(assessment.results().len(), 1);
         assert_eq!(
-            assessment.results().first().map(|result| result.classification),
+            assessment
+                .results()
+                .first()
+                .map(|result| result.classification),
             Some(Classification::NotEligible)
         );
         assert!(assessment.publication().is_empty());
@@ -474,8 +477,13 @@ mod tests {
         assert_eq!(success.results().len(), 1);
         assert!(success.publication().is_empty());
         assert_eq!(
-            success.results().first().map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
+            success
+                .results()
+                .first()
+                .map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingBilledStorageEvidence
+            ))
         );
         let mut missing = accepted;
         missing.evidence.alias_references = None;
@@ -483,14 +491,24 @@ mod tests {
         assert!(failure.publication().is_empty());
         assert_eq!(failure.recommendations().len(), 1);
         assert_eq!(
-            failure.results().first().map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingAliasReferences))
+            failure
+                .results()
+                .first()
+                .map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingAliasReferences
+            ))
         );
         let recovered = assess(&[accepted], 30, 100);
         assert!(recovered.publication().is_empty());
         assert_eq!(
-            recovered.results().first().map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
+            recovered
+                .results()
+                .first()
+                .map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingBilledStorageEvidence
+            ))
         );
     }
 
@@ -506,7 +524,9 @@ mod tests {
         );
         assert_eq!(
             mixed.results().get(1).map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingBilledStorageEvidence
+            ))
         );
         assert!(mixed.publication().is_empty());
 
@@ -521,23 +541,38 @@ mod tests {
         let failure = assess(&[function, missing_function, version], 30, 100);
         assert_eq!(failure.results().len(), 2);
         assert_eq!(
-            failure.results().first().map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
+            failure
+                .results()
+                .first()
+                .map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::InvalidQuantity
+            ))
         );
         assert_eq!(
             failure.results().get(1).map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingBilledStorageEvidence
+            ))
         );
 
         let recovered = assess(&[function, version], 30, 100);
         assert_eq!(recovered.results().len(), 2);
         assert_eq!(
-            recovered.results().first().map(|result| result.classification),
+            recovered
+                .results()
+                .first()
+                .map(|result| result.classification),
             Some(Classification::Flagged)
         );
         assert_eq!(
-            recovered.results().get(1).map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence))
+            recovered
+                .results()
+                .get(1)
+                .map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingBilledStorageEvidence
+            ))
         );
         assert!(recovered.publication().is_empty());
     }
@@ -550,7 +585,10 @@ mod tests {
             100,
         );
         assert_eq!(
-            flagged.recommendations().first().map(|recommendation| recommendation.classification),
+            flagged
+                .recommendations()
+                .first()
+                .map(|recommendation| recommendation.classification),
             Some(Classification::Flagged)
         );
         assert!(flagged.publication().is_empty());
@@ -572,7 +610,10 @@ mod tests {
         };
         for active in [active_function, active_version] {
             assert_eq!(
-                assess(&[active], 30, 100).results().first().map(|result| result.classification),
+                assess(&[active], 30, 100)
+                    .results()
+                    .first()
+                    .map(|result| result.classification),
                 Some(Classification::NotEligible)
             );
         }
@@ -581,7 +622,9 @@ mod tests {
         let result = assess(&[unknown], 30, 100);
         assert_eq!(
             result.results().first().map(|result| result.classification),
-            Some(Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity))
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingDeployedIdentity
+            ))
         );
         assert!(result.publication().is_empty());
     }

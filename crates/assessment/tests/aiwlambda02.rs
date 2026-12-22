@@ -279,18 +279,41 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     checked_assert_eq!(success.results().len(), 1);
     checked_assert_eq!(bound.len(), 1);
     checked_assert!(publication.is_empty());
-    checked_assert_eq!(success.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.subject, accepted.subject);
-    checked_assert_eq!(success.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.check, check);
     checked_assert_eq!(
-        success.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        success
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .subject,
+        accepted.subject
+    );
+    checked_assert_eq!(
+        success
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .check,
+        check
+    );
+    checked_assert_eq!(
+        success
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert_eq!(
-        bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     assert_projection(
-        bound.first().ok_or_else(|| std::io::Error::other("bound recommendation missing"))?,
+        bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("bound recommendation missing"))?,
         &accepted,
         &key,
     )?;
@@ -305,17 +328,26 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let (unpriced, unpriced_bound, unpriced_publication) =
         assess_view(&view, &[missing_rate], 30, 100);
     checked_assert_eq!(
-        unpriced.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unpriced
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert_eq!(unpriced_bound.len(), 1);
     checked_assert_eq!(
-        unpriced_bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unpriced_bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert!(unpriced_publication.is_empty());
     assert_projection(
-        unpriced_bound.first().ok_or_else(|| std::io::Error::other("unpriced recommendation missing"))?,
+        unpriced_bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("unpriced recommendation missing"))?,
         &missing_rate,
         &key,
     )?;
@@ -332,7 +364,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let (unattested, unattested_bound, unattested_publication) =
         assess_view(&absent_inventory_view, &[accepted], 30, 100);
     checked_assert_eq!(
-        unattested.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unattested
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert!(unattested_bound.is_empty());
@@ -347,12 +383,19 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     missing.evidence.invocation_targets = Some(0);
     let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30, 100);
     checked_assert_eq!(
-        adverse.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        adverse
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
     );
     checked_assert_eq!(adverse_bound.len(), 1);
     checked_assert_eq!(
-        adverse_bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        adverse_bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
     );
     checked_assert!(adverse_publication.is_empty());
@@ -364,7 +407,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let active = input(check, &key, true);
     let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30, 100);
     checked_assert_eq!(
-        counterexample.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        counterexample
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(active_bound.is_empty());
@@ -381,7 +428,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     for adverse in [negative_references, negative_size] {
         let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
         checked_assert_eq!(
-            assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+            assessment
+                .results()
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?
+                .classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         checked_assert!(publication.is_empty());
@@ -396,7 +447,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let (digest_rejected, digest_bound, digest_publication) =
         assess_view(&view, &[wrong_digest], 30, 100);
     checked_assert_eq!(
-        digest_rejected.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        digest_rejected
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
     checked_assert!(digest_bound.is_empty());
@@ -411,7 +466,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let (size_missing, size_missing_bound, size_missing_publication) =
         assess_view(&view, &[missing_size], 30, 100);
     checked_assert_eq!(
-        size_missing.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        size_missing
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingVersionSize)
     );
     checked_assert!(size_missing_bound.is_empty());
@@ -424,7 +483,11 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
     checked_assert_eq!(
-        recovered.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert_eq!(recovered_bound.len(), 1);
@@ -455,9 +518,17 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     checked_assert_eq!(success.results().len(), 1);
     checked_assert_eq!(bound.len(), 1);
     checked_assert!(publication.is_empty());
-    checked_assert_eq!(bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification, Classification::Flagged);
+    checked_assert_eq!(
+        bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
+        Classification::Flagged
+    );
     assert_projection(
-        bound.first().ok_or_else(|| std::io::Error::other("bound recommendation missing"))?,
+        bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("bound recommendation missing"))?,
         &accepted,
         &key,
     )?;
@@ -475,7 +546,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (no_coverage, no_coverage_bound, no_coverage_publication) =
         assess_view(&absent_view, &[no_admitted_measurement], 30, 100);
     checked_assert_eq!(
-        no_coverage.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        no_coverage
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingInvocations)
     );
     checked_assert!(no_coverage_bound.is_empty());
@@ -498,7 +573,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (source_assessment, source_bound, source_publication) =
         assess_view(&unrelated_source_view, &[accepted], 30, 100);
     checked_assert_eq!(
-        source_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        source_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert!(source_bound.is_empty());
@@ -518,7 +597,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (period_assessment, period_bound, period_publication) =
         assess_view(&different_period_view, &[accepted], 30, 100);
     checked_assert_eq!(
-        period_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        period_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert!(period_bound.is_empty());
@@ -538,17 +621,37 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (reference_assessment, reference_bound, reference_publication) =
         assess_view(&different_reference_view, &[accepted], 30, 100);
     checked_assert_eq!(
-        reference_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        reference_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert!(reference_bound.is_empty());
     checked_assert!(reference_publication.is_empty());
     checked_assert_eq!(
-        savings_input(&view, &success, &bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?, Some("0.000100"), "USD"),
+        savings_input(
+            &view,
+            &success,
+            bound
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?,
+            Some("0.000100"),
+            "USD"
+        ),
         Err(SavingsInputError::InvalidAmount)
     );
     checked_assert_eq!(
-        savings_input(&view, &success, &bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?, Some("0.000100"), "US"),
+        savings_input(
+            &view,
+            &success,
+            bound
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?,
+            Some("0.000100"),
+            "US"
+        ),
         Err(SavingsInputError::InvalidAmount)
     );
 
@@ -556,7 +659,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     missing.evidence.lookback_days = None;
     let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30, 100);
     checked_assert_eq!(
-        adverse.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        adverse
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     );
     checked_assert!(adverse_publication.is_empty());
@@ -568,7 +675,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let active = input(check, &key, true);
     let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30, 100);
     checked_assert_eq!(
-        counterexample.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        counterexample
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(active_bound.is_empty());
@@ -581,7 +692,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     for adverse in [negative_invocations, negative_lookback] {
         let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
         checked_assert_eq!(
-            assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+            assessment
+                .results()
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?
+                .classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         checked_assert!(publication.is_empty());
@@ -596,7 +711,11 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (digest_rejected, digest_bound, digest_publication) =
         assess_view(&view, &[wrong_digest], 30, 100);
     checked_assert_eq!(
-        digest_rejected.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        digest_rejected
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
     checked_assert!(digest_bound.is_empty());
@@ -609,12 +728,19 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let (recovered, recovered_bound, recovered_publication) =
         assess_view(&view, &[accepted], 30, 100);
     checked_assert_eq!(
-        recovered.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert_eq!(recovered_bound.len(), 1);
     checked_assert_eq!(
-        recovered_bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered_bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     assert_projection(
@@ -653,7 +779,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     checked_assert_eq!(success.assessment.results().len(), 1);
     checked_assert_eq!(success.bound_recommendations.len(), 1);
     checked_assert_eq!(
-        success.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        success
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
     );
     checked_assert_eq!(success.bound_recommendations.len(), 1);
@@ -665,20 +796,34 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     missing_aliases.evidence.storage_rate_per_gib_month = Some(400);
     let rejected = assess_view_and_project(&view, &safe, &[missing_aliases], 30, 100)?;
     checked_assert_eq!(
-        rejected.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        rejected
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert!(rejected.publication.is_empty());
     checked_assert_eq!(rejected.bound_recommendations.len(), 1);
     checked_assert_eq!(
-        rejected.bound_recommendations.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        rejected
+            .bound_recommendations
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let recovered = assess_view_and_project(&view, &safe, &[accepted], 30, 100)?;
     checked_assert_eq!(
-        recovered.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
     );
     checked_assert!(recovered.publication.is_empty());
@@ -718,7 +863,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         let rejected_binding =
             assess_view_and_project(&mismatch_view, &mismatch_safe, &[accepted], 30, 100)?;
         checked_assert_eq!(
-            rejected_binding.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+            rejected_binding
+                .assessment
+                .results()
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?
+                .classification,
             Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
         );
         checked_assert!(rejected_binding.bound_recommendations.is_empty());
@@ -731,13 +881,22 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     adverse.evidence.storage_rate_per_gib_month = Some(400);
     let rejected = assess_view_and_project(&view, &safe, &[adverse], 30, 100)?;
     checked_assert_eq!(
-        rejected.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        rejected
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert!(rejected.publication.is_empty());
     checked_assert_eq!(rejected.bound_recommendations.len(), 1);
     checked_assert_eq!(
-        rejected.bound_recommendations.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        rejected
+            .bound_recommendations
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     );
     checked_assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
@@ -751,13 +910,22 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     };
     let unpriced = assess_view_and_project(&view, &safe, &[missing_rate], 30, 100)?;
     checked_assert_eq!(
-        unpriced.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unpriced
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
     );
     checked_assert!(unpriced.publication.is_empty());
     checked_assert_eq!(unpriced.bound_recommendations.len(), 1);
     checked_assert_eq!(
-        unpriced.bound_recommendations.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unpriced
+            .bound_recommendations
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
     );
     checked_assert_eq!(unpriced.savings_csv, SAVINGS_CSV_HEADER);
@@ -766,7 +934,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     mismatched_identity.evidence.deployed_resource_digest = Some([99; 32]);
     let identity_rejected = assess_view_and_project(&view, &safe, &[mismatched_identity], 30, 100)?;
     checked_assert_eq!(
-        identity_rejected.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        identity_rejected
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
     );
     checked_assert!(identity_rejected.bound_recommendations.is_empty());
@@ -777,7 +950,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     checked_assert_eq!(recovered.assessment.results().len(), 1);
     checked_assert_eq!(recovered.bound_recommendations.len(), 1);
     checked_assert_eq!(
-        recovered.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence),
     );
     checked_assert!(recovered.publication.is_empty());
@@ -786,11 +964,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let hygiene_check = CheckId::UnusedFunctionHygiene;
     let function_key = resource(hygiene_check, "lambda-function-report")?;
     let unused_function = input(hygiene_check, &function_key, false);
-    let function_finding = finding(
-        &unused_function,
-        &function_key,
-        AmountBasis::KnownZero,
-    )?;
+    let function_finding = finding(&unused_function, &function_key, AmountBasis::KnownZero)?;
     let function_view = view_for(&function_finding, &function_key)?;
     let function_safe = safe_report(&function_view)?;
     let hygiene_success = assess_view_and_project(
@@ -802,7 +976,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     )?;
     checked_assert_eq!(hygiene_success.assessment.results().len(), 1);
     checked_assert_eq!(
-        hygiene_success.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        hygiene_success
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::Flagged
     );
     checked_assert!(hygiene_success.publication.is_empty());
@@ -813,7 +992,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let hygiene_rejected =
         assess_view_and_project(&function_view, &function_safe, &[active_function], 30, 100)?;
     checked_assert_eq!(
-        hygiene_rejected.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        hygiene_rejected
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible,
     );
     checked_assert!(hygiene_rejected.publication.is_empty());
@@ -840,12 +1024,19 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (below_assessment, below_bound, below_publication) =
         assess_view(&version_view, &[below], 30, 100);
     checked_assert_eq!(
-        below_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        below_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert_eq!(below_bound.len(), 1);
     checked_assert_eq!(
-        below_bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        below_bound
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingBilledStorageEvidence)
     );
     checked_assert!(below_publication.is_empty());
@@ -856,12 +1047,18 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
 
     let mut missing_invocation_targets = accepted_version;
     missing_invocation_targets.evidence.invocation_targets = None;
-    missing_invocation_targets.evidence.storage_rate_per_gib_month = None;
+    missing_invocation_targets
+        .evidence
+        .storage_rate_per_gib_month = None;
     missing_invocation_targets.evidence.alias_references = Some(0);
     let (missing_target_assessment, missing_target_bound, missing_target_publication) =
         assess_view(&version_view, &[missing_invocation_targets], 30, 100);
     checked_assert_eq!(
-        missing_target_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        missing_target_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert!(missing_target_bound.is_empty());
@@ -878,12 +1075,21 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
 
     let recovered_version = assess_view(&version_view, &[accepted_version], 30, 100);
     checked_assert_eq!(
-        recovered_version.0.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered_version
+            .0
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert_eq!(recovered_version.1.len(), 1);
     checked_assert_eq!(
-        recovered_version.1.first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered_version
+            .1
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert!(recovered_version.2.is_empty());
@@ -898,7 +1104,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (unverified_target_assessment, unverified_target_bound, unverified_target_publication) =
         assess_view(&version_view, &[unverified_target_count], 30, 100);
     checked_assert_eq!(
-        unverified_target_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        unverified_target_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(unverified_target_bound.is_empty());
@@ -916,7 +1126,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (conflict_assessment, conflict_bound, conflict_publication) =
         assess_view(&version_view, &[accepted_version, active_version], 30, 100);
     checked_assert_eq!(
-        conflict_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        conflict_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(conflict_bound.is_empty());
@@ -929,7 +1143,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (recovered_assessment, recovered_bound, recovered_publication) =
         assess_view(&version_view, &[accepted_version], 30, 100);
     checked_assert_eq!(
-        recovered_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        recovered_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert!(recovered_publication.is_empty());
@@ -943,7 +1161,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (protected_assessment, protected_bound, protected_publication) =
         assess_view(&version_view, &[protected], 30, 100);
     checked_assert_eq!(
-        protected_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        protected_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(protected_bound.is_empty());
@@ -954,7 +1176,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (scope_assessment, scope_bound, scope_publication) =
         assess_view(&version_view, &[missing_scope], 30, 100);
     checked_assert_eq!(
-        scope_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        scope_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
     checked_assert!(scope_bound.is_empty());
@@ -974,7 +1200,12 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
         100,
     )?;
     checked_assert_eq!(
-        digest_rejected.assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        digest_rejected
+            .assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
     );
     checked_assert!(digest_rejected.bound_recommendations.is_empty());
@@ -991,7 +1222,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (short_assessment, short_bound, short_publication) =
         assess_view(&function_view, &[short_lookback], 30, 100);
     checked_assert_eq!(
-        short_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        short_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(short_bound.is_empty());
@@ -1002,7 +1237,11 @@ fn public_boundary_unpriced_versions_scope_and_protection_fail_closed() -> Resul
     let (protected_assessment, protected_bound, protected_publication) =
         assess_view(&function_view, &[protected_function], 30, 100);
     checked_assert_eq!(
-        protected_assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+        protected_assessment
+            .results()
+            .first()
+            .ok_or_else(|| std::io::Error::other("expected first item"))?
+            .classification,
         Classification::NotEligible
     );
     checked_assert!(protected_bound.is_empty());
@@ -1098,7 +1337,8 @@ proptest! {
 }
 
 #[test]
-fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Result<(), Box<dyn Error>> {
+fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Result<(), Box<dyn Error>>
+{
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-conflict")?;
     let accepted = LambdaInput {
@@ -1162,7 +1402,11 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
         let (assessment, bound, publication) = assess_view(&view, &inputs, 30, 100);
         checked_assert_eq!(assessment.results().len(), 1);
         checked_assert_eq!(
-            assessment.results().first().ok_or_else(|| std::io::Error::other("expected first item"))?.classification,
+            assessment
+                .results()
+                .first()
+                .ok_or_else(|| std::io::Error::other("expected first item"))?
+                .classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         checked_assert!(assessment.publication().is_empty());
@@ -1186,7 +1430,8 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     Ok(())
 }
 #[test]
-fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers() -> Result<(), Box<dyn Error>> {
+fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
+-> Result<(), Box<dyn Error>> {
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-ambiguous-version")?;
     let mut accepted = input(check, &key, false);
@@ -1199,13 +1444,17 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers() -> 
     let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30, 100);
     checked_assert_eq!(bound.len(), 1);
     checked_assert!(publication.is_empty());
-    let valid = *bound.first().ok_or_else(|| std::io::Error::other("expected first item"))?;
+    let valid = *bound
+        .first()
+        .ok_or_else(|| std::io::Error::other("expected first item"))?;
     checked_assert_eq!(
         valid.classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     checked_assert!(savings_input(&single_view, &assessment, &valid, None, "USD")?.is_none());
-    checked_assert!(savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD").is_err());
+    checked_assert!(
+        savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD").is_err()
+    );
 
     let wrong_classification = BoundLambdaRecommendation {
         finding: valid.finding,
