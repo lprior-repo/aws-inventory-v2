@@ -286,8 +286,8 @@ fn scoped_view_pair<'a>(
         ResourceCoverageEvidence::new(second_resource, Eligibility::Eligible, true, second_source),
     ];
     let source_links = [
-        (first_resource, first_source),
-        (second_resource, second_source),
+        (*first_resource, *first_source),
+        (*second_resource, *second_source),
     ];
     let first_scoped_subject =
         first_finding.subject_key() == scoped_resource_subject_key(first_resource).as_slice();
@@ -2499,7 +2499,8 @@ proptest! {
             sku: CW_SKU,
             dimension_code: CW_DIMENSION,
         }];
-        let query = quote_query(&region, &rate_candidates, Currency::USD)?;
+        let query = quote_query(&region, &rate_candidates, Currency::USD)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let primary_group_id = destinations
             .iter()
             .find(|destination| {
@@ -2529,7 +2530,7 @@ proptest! {
                         bound_debug.finding().evidence_source(),
                     ),
                 )
-                .ok_or("matching evidence")?,
+                .ok_or_else(|| TestCaseError::fail("missing matching debug evidence"))?,
                 finding_stable_id: *bound_debug.stable_id().as_bytes(),
                 subject_key: bound_debug.finding().subject_key(),
                 evidence_source: bound_debug.finding().evidence_source(),
@@ -2538,7 +2539,8 @@ proptest! {
             },
             CloudWatchSavingsInput {
                 check: CheckId::DuplicateIngestion,
-                evidence: evidence_binding(bound_duplicate, duplicate_case_evidence).ok_or("matching evidence")?,
+                evidence: evidence_binding(bound_duplicate, duplicate_case_evidence)
+                    .ok_or_else(|| TestCaseError::fail("missing matching duplicate evidence"))?,
                 finding_stable_id: *bound_duplicate.stable_id().as_bytes(),
                 subject_key: bound_duplicate.finding().subject_key(),
                 evidence_source: bound_duplicate.finding().evidence_source(),
@@ -2563,7 +2565,7 @@ proptest! {
             "USD",
             BillingPeriod::Monthly,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_ensure_eq!(csv, expected_csv);
+        prop_assert_eq!(csv, expected_csv);
     }
 }
 
