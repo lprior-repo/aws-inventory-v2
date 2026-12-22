@@ -98,7 +98,14 @@ fn legacy_archive_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(checked(&items, 1)?.subject_id, 7);
-    let outside_lookback = evaluate_ws304(&[archive_object(500, 120)], &policy, &rates)?;
+    let outside_lookback = evaluate_ws304(
+        &[ObjectEvidence {
+            last_accessed_days_ago: Some(89),
+            ..archive_object(500, 120)
+        }],
+        &policy,
+        &rates,
+    )?;
     assert_eq!(
         checked(&outside_lookback, 1)?.classification,
         Classification::NotEligible
@@ -713,6 +720,10 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
     let ia_key = resource_key()?;
     let archive_key = archive_resource_key()?;
     let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    assert_eq!(
+        project_ws304_savings(&view, &safe, &items, 9)?,
+        SAVINGS_CSV_HEADER
+    );
     let report = project_ws304_report(&view, &safe, &items, 9)?;
     assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
     assert_eq!(report.items.len(), items.len());
@@ -742,17 +753,13 @@ fn unbound_scalar_rates_do_not_create_currency_evidence() -> Result<(), Box<dyn 
         project_ws304_report(&view, &other_safe, &items, 9).is_err()
     };
     assert!(wrong_report);
-    let wrong_resource = {
-        let wrong_ia_key = ResourceKey {
-            account: AccountId::parse("123456789012")?,
-            region: Region::parse("us-east-1")?,
-            kind: Kind::parse("AWS::S3::Object")?,
-            id: ResourceId::parse("s3-obj-43")?,
-        };
-        let (wrong_view, wrong_safe) = ws304_view(&log, &wrong_ia_key, &archive_key)?;
-        project_ws304_report(&wrong_view, &wrong_safe, &items, 9).is_err()
+    let wrong_ia_key = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::S3::Object")?,
+        id: ResourceId::parse("s3-obj-43")?,
     };
-    assert!(wrong_resource);
+    assert!(ws304_view(&log, &wrong_ia_key, &archive_key).is_err());
     let wrong_subject = [super::consumer::Ws304Item::test_item(
         43,
         CheckId::ColdIaObjects,
