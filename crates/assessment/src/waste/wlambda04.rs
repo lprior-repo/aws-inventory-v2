@@ -1,5 +1,11 @@
 mod decision;
 
+#[cfg(not(inventory_verus))]
+use crate::evidence::meter::{
+    MetricUnit, ResourceEligibility, ResourceScope, SampleOrigin, SeriesProvenance,
+    SourceCompleteness,
+};
+
 pub use decision::{
     CheckId, Classification, FunctionClass, LambdaEvidence, LambdaEvidenceBindingError,
     LambdaPolicy, LambdaRates, NotAssessedReason, POLICY_TABLE, PolicyDescriptor, classify,
@@ -7,7 +13,375 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
+pub use self::{
+    LambdaDailyTelemetrySample, LambdaRetryAttempt, LambdaTelemetryError, LambdaTelemetryMetric,
+    LambdaTelemetryObservation, LambdaTelemetrySource,
+};
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LambdaTelemetrySource {
+    CorrelatedInvocationRecords,
+    CloudWatchMetrics,
+}
+
+#[cfg(not(inventory_verus))]
+impl LambdaTelemetrySource {
+    const fn evidence_source(self) -> &'static [u8] {
+        match self {
+            Self::CorrelatedInvocationRecords => b"aws/lambda/correlated-invocation-records",
+            Self::CloudWatchMetrics => b"aws/cloudwatch",
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LambdaTelemetryMetric {
+    RetryAttemptCount,
+    RecursiveInvocationsDropped,
+}
+
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaRetryAttempt {
+    pub invocation_id: String,
+    pub attempt_number: u32,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaDailyTelemetrySample {
+    pub day_start_ms: u64,
+    pub retry_attempts: Vec<LambdaRetryAttempt>,
+    pub metric_count: Option<i128>,
+    pub invocation_denominator: i128,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaTelemetryObservation {
+    pub source: LambdaTelemetrySource,
+    pub resource: ResourceKey,
+    pub metric: LambdaTelemetryMetric,
+    pub window_start_ms: u64,
+    pub observed_at_ms: u64,
+    pub provenance: SeriesProvenance,
+    pub samples: Vec<LambdaDailyTelemetrySample>,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, thiserror::Error, PartialEq, Eq)]
+pub enum LambdaTelemetryError {
+    #[error("finding rule or subject does not match the telemetry check")]
+    WrongFinding,
+    #[error("telemetry source does not match the finding")]
+    WrongSource,
+    #[error("telemetry resource does not match the finding")]
+    WrongResource,
+    #[error("telemetry metric does not match the check")]
+    WrongMetric,
+    #[error("telemetry unit does not match the metric")]
+    WrongUnit,
+    #[error("telemetry interval does not match the recorded finding period")]
+    InvalidWindow,
+    #[error("telemetry samples are partial or do not cover the whole period")]
+    IncompleteSamples,
+    #[error("telemetry event counts are invalid")]
+    InvalidCounts,
+    #[error("telemetry provenance does not match the finding")]
+    MissingProvenance,
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_series_provenance(hasher: &mut blake3::Hasher, provenance: &SeriesProvenance) {
+    hasher.update(&(provenance.source_id.len() as u64).to_le_bytes());
+    hasher.update(provenance.source_id.as_bytes());
+    hasher.update(&(provenance.source_evidence_id.len() as u64).to_le_bytes());
+    hasher.update(provenance.source_evidence_id.as_bytes());
+    hasher.update(&[match provenance.metric_unit {
+        MetricUnit::Count => 0,
+        MetricUnit::Bytes => 1,
+        MetricUnit::Milliseconds => 2,
+        MetricUnit::Seconds => 3,
+        MetricUnit::Percent => 4,
+        MetricUnit::Microseconds => 5,
+        MetricUnit::Kilobytes => 6,
+        MetricUnit::Megabytes => 7,
+        MetricUnit::Gigabytes => 8,
+        MetricUnit::Terabytes => 9,
+        MetricUnit::Bits => 10,
+        MetricUnit::Kilobits => 11,
+        MetricUnit::Megabits => 12,
+        MetricUnit::Gigabits => 13,
+        MetricUnit::Terabits => 14,
+        MetricUnit::BytesPerSecond => 15,
+        MetricUnit::KilobytesPerSecond => 16,
+        MetricUnit::MegabytesPerSecond => 17,
+        MetricUnit::GigabytesPerSecond => 18,
+        MetricUnit::TerabytesPerSecond => 19,
+        MetricUnit::BitsPerSecond => 20,
+        MetricUnit::KilobitsPerSecond => 21,
+        MetricUnit::MegabitsPerSecond => 22,
+        MetricUnit::GigabitsPerSecond => 23,
+        MetricUnit::TerabitsPerSecond => 24,
+        MetricUnit::CountPerSecond => 25,
+        MetricUnit::None => 26,
+    }]);
+    match provenance.origin {
+        SampleOrigin::Observed => {
+            hasher.update(&[0]);
+        }
+        SampleOrigin::Derived => {
+            hasher.update(&[1]);
+        }
+        SampleOrigin::Unknown => {
+            hasher.update(&[2]);
+        }
+        SampleOrigin::CloudWatchMetric { requested_start_ms, requested_at_ms } => {
+            hasher.update(&[3]);
+            hasher.update(&requested_start_ms.to_le_bytes());
+            hasher.update(&requested_at_ms.to_le_bytes());
+        }
+    };
+    match &provenance.scope {
+        ResourceScope::Known { id } => {
+            hasher.update(&[0]);
+            hasher.update(&(id.len() as u64).to_le_bytes());
+            hasher.update(id.as_bytes());
+        }
+        ResourceScope::Unknown { explanation, evidence_id } => {
+            hasher.update(&[1]);
+            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hasher.update(explanation.as_bytes());
+            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hasher.update(evidence_id.as_bytes());
+        }
+    }
+    hasher.update(&[match &provenance.eligibility {
+        ResourceEligibility::Eligible => 0,
+        ResourceEligibility::Default => 1,
+        ResourceEligibility::Ineligible { .. } => 2,
+        ResourceEligibility::Unknown { .. } => 3,
+    }]);
+    match &provenance.completeness {
+        SourceCompleteness::Complete => {
+            hasher.update(&[0]);
+        }
+        SourceCompleteness::Partial { explanation, evidence_id } => {
+            hasher.update(&[1]);
+            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hasher.update(explanation.as_bytes());
+            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hasher.update(evidence_id.as_bytes());
+        }
+        SourceCompleteness::Unknown { explanation, evidence_id } => {
+            hasher.update(&[2]);
+            hasher.update(&(explanation.len() as u64).to_le_bytes());
+            hasher.update(explanation.as_bytes());
+            hasher.update(&(evidence_id.len() as u64).to_le_bytes());
+            hasher.update(evidence_id.as_bytes());
+        }
+    };
+}
+
+#[cfg(not(inventory_verus))]
+impl LambdaTelemetryObservation {
+    pub fn evidence_reference(
+        &self,
+        check: CheckId,
+    ) -> Result<crate::evidence::fact::EvidenceReference, LambdaTelemetryError> {
+        if self.samples.len() > 30 || self.provenance.source_evidence_id.len() > 256 {
+            return Err(LambdaTelemetryError::IncompleteSamples);
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"aws-inventory/wlambda04/telemetry/v1\0");
+        hasher.update(self.resource.digest().as_bytes());
+        hasher.update(check.as_str().as_bytes());
+        hasher.update(self.source.evidence_source());
+        hash_series_provenance(&mut hasher, &self.provenance);
+        hasher.update(&[match self.metric {
+            LambdaTelemetryMetric::RetryAttemptCount => 0,
+            LambdaTelemetryMetric::RecursiveInvocationsDropped => 1,
+        }]);
+        hasher.update(&self.window_start_ms.to_le_bytes());
+        hasher.update(&self.observed_at_ms.to_le_bytes());
+        hasher.update(&(self.samples.len() as u64).to_le_bytes());
+        for sample in &self.samples {
+            hasher.update(&sample.day_start_ms.to_le_bytes());
+            hasher.update(&sample.invocation_denominator.to_le_bytes());
+            match sample.metric_count {
+                Some(count) => {
+                    hasher.update(&[1]);
+                    hasher.update(&count.to_le_bytes());
+                }
+                None => {
+                    hasher.update(&[0]);
+                }
+            }
+            hasher.update(&(sample.retry_attempts.len() as u64).to_le_bytes());
+            for attempt in &sample.retry_attempts {
+                hasher.update(&(attempt.invocation_id.len() as u64).to_le_bytes());
+                hasher.update(attempt.invocation_id.as_bytes());
+                hasher.update(&attempt.attempt_number.to_le_bytes());
+            }
+        }
+        Ok(crate::evidence::fact::EvidenceReference::from_bytes(
+            *hasher.finalize().as_bytes(),
+        ))
+    }
+
+    pub fn into_evidence(
+        self,
+        check: CheckId,
+        finding: FindingView<'_>,
+    ) -> Result<LambdaEvidence, LambdaTelemetryError> {
+        let record = finding.finding();
+        if record.rule_id() != check.as_str().as_bytes()
+            || record.subject_key() != finding.resource().id.as_str().as_bytes()
+        {
+            return Err(LambdaTelemetryError::WrongFinding);
+        }
+        if self.resource != *finding.resource() {
+            return Err(LambdaTelemetryError::WrongResource);
+        }
+        let (expected_source_id, expected_source) = match check {
+            CheckId::HighRetrySpend => (
+                "correlated-invocation-records:RetryAttemptCount",
+                LambdaTelemetrySource::CorrelatedInvocationRecords,
+            ),
+            CheckId::RecursiveInvocationCost => (
+                "cloudwatch:AWS/Lambda:RecursiveInvocationsDropped:Sum",
+                LambdaTelemetrySource::CloudWatchMetrics,
+            ),
+        };
+        if record.evidence_source() != self.source.evidence_source() || self.source != expected_source {
+            return Err(LambdaTelemetryError::WrongSource);
+        }
+        let expected_metric = match check {
+            CheckId::HighRetrySpend => LambdaTelemetryMetric::RetryAttemptCount,
+            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RecursiveInvocationsDropped,
+        };
+        if self.metric != expected_metric {
+            return Err(LambdaTelemetryError::WrongMetric);
+        }
+        if self.provenance.metric_unit != MetricUnit::Count {
+            return Err(LambdaTelemetryError::WrongUnit);
+        }
+        let expected_scope = format!(
+            "{}/{}/{}",
+            self.resource.account.as_str(),
+            self.resource.region.as_str(),
+            self.resource.id.as_str()
+        );
+        if self.provenance.source_id != expected_source_id
+            || !matches!(self.provenance.scope, ResourceScope::Known { ref id } if id == &expected_scope)
+            || self.provenance.eligibility != ResourceEligibility::Eligible
+            || self.provenance.completeness != SourceCompleteness::Complete
+            || match (check, self.provenance.origin) {
+                (CheckId::HighRetrySpend, SampleOrigin::Observed | SampleOrigin::Derived) => false,
+                (CheckId::RecursiveInvocationCost, SampleOrigin::CloudWatchMetric { requested_start_ms, requested_at_ms }) => {
+                    requested_start_ms < 0
+                        || requested_at_ms < 0
+                        || u64::try_from(requested_start_ms).ok() != Some(self.window_start_ms)
+                        || u64::try_from(requested_at_ms).ok() != Some(self.observed_at_ms)
+                }
+                _ => true,
+            }
+        {
+            return Err(LambdaTelemetryError::MissingProvenance);
+        }
+        let period_ms = record.period().checked_mul(86_400_000);
+        let expected_start = period_ms.and_then(|span| self.observed_at_ms.checked_sub(span));
+        if self.observed_at_ms != record.envelope().observed_at_ms()
+            || expected_start != Some(self.window_start_ms)
+            || record.period() < 7
+            || record.period() > 30
+        {
+            return Err(LambdaTelemetryError::InvalidWindow);
+        }
+        if self.provenance.completeness != SourceCompleteness::Complete
+            || u64::try_from(self.samples.len()).ok() != Some(record.period())
+        {
+            return Err(LambdaTelemetryError::IncompleteSamples);
+        }
+        if self.provenance.source_evidence_id.trim().is_empty()
+            || self.provenance.source_evidence_id.len() > 256
+            || self.provenance.source_evidence_id.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return Err(LambdaTelemetryError::MissingProvenance);
+        }
+        let mut event_count = 0_i128;
+        let mut retry_identities = std::collections::BTreeSet::new();
+        for (index, sample) in self.samples.iter().enumerate() {
+            let offset = u64::try_from(index)
+                .ok()
+                .and_then(|day| day.checked_mul(86_400_000));
+            if offset.and_then(|day| self.window_start_ms.checked_add(day))
+                != Some(sample.day_start_ms)
+                || (check == CheckId::HighRetrySpend && sample.invocation_denominator <= 0)
+                || (check == CheckId::RecursiveInvocationCost
+                    && (sample.invocation_denominator != 0 || !sample.retry_attempts.is_empty()))
+            {
+                return Err(LambdaTelemetryError::InvalidCounts);
+            }
+            if (check == CheckId::HighRetrySpend && sample.metric_count.is_some())
+                || (check == CheckId::RecursiveInvocationCost
+                    && (match sample.metric_count {
+                        None => true,
+                        Some(count) => count < 0,
+                    } || !sample.retry_attempts.is_empty()))
+            {
+                return Err(LambdaTelemetryError::InvalidCounts);
+            }
+            for attempt in &sample.retry_attempts {
+                if attempt.invocation_id.trim().is_empty()
+                    || attempt.invocation_id.len() > 256
+                    || attempt.invocation_id.bytes().any(|byte| byte.is_ascii_control())
+                    || attempt.attempt_number < 2
+                    || !retry_identities.insert((attempt.invocation_id.as_str(), attempt.attempt_number))
+                {
+                    return Err(LambdaTelemetryError::InvalidCounts);
+                }
+            }
+            let sample_count = match check {
+                CheckId::HighRetrySpend => i128::try_from(sample.retry_attempts.len())
+                    .map_err(|_| LambdaTelemetryError::InvalidCounts)?,
+                CheckId::RecursiveInvocationCost => sample.metric_count
+                    .ok_or(LambdaTelemetryError::InvalidCounts)?,
+            };
+            event_count = event_count
+                .checked_add(sample_count)
+                .ok_or(LambdaTelemetryError::InvalidCounts)?;
+        }
+        if record.selected_provenance().evidence_reference()
+            != self.evidence_reference(check)?
+        {
+            return Err(LambdaTelemetryError::MissingProvenance);
+        }
+        let mut evidence = LambdaEvidence::from_finding(check, finding)
+            .map_err(|_| LambdaTelemetryError::WrongFinding)?;
+        match check {
+            CheckId::HighRetrySpend => {
+                evidence.retries_observed = Some(event_count > 0);
+                evidence.retry_count = event_count;
+                evidence.retry_gb_seconds = None;
+            }
+            CheckId::RecursiveInvocationCost => {
+                evidence.recursion_observed = None;
+                evidence.recursive_cycles = 0;
+                evidence.recursive_gb_seconds = None;
+            }
+        }
+        evidence.lookback_days = Some(i128::from(record.period()));
+        Ok(evidence)
+    }
+}
+
+#[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -15,7 +389,6 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
-use inventory_core::inventory::ResourceKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaInput {

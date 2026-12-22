@@ -161,7 +161,10 @@ fn check_sources_and_units_are_stable() {
     );
     assert_eq!(
         CheckId::RecursiveInvocationCost.source_unit(),
-        ("lambda:GetFunctionRecursionConfig+CloudWatch", "GB-second")
+        (
+            "lambda:GetFunctionRecursionConfig+CloudWatch AWS/Lambda RecursiveInvocationsDropped",
+            "Count (dropped; not billed)"
+        )
     );
 }
 

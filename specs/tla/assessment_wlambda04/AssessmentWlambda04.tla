@@ -214,8 +214,11 @@ SameAssessmentKey(first, second) ==
 
 SelectDuplicate(first, second) ==
     IF SameAssessmentKey(first, second)
-       /\ ~ObservationBindingValid(first)
        /\ ObservationBindingValid(second)
+       /\ (~ObservationBindingValid(first)
+          \/ (Classify(first) # "priced" /\ Classify(second) = "priced")
+          \/ (Classify(first) = "priced"
+              /\ (Classify(second) = "not-assessed" \/ Classify(second) = "not-eligible")))
     THEN second
     ELSE first
 
@@ -228,10 +231,12 @@ SameBatchDedupSemantics ==
     /\ RetryPriced.resource # RetryOtherAccount.resource
     /\ BatchResults(RetryPriced, RetryOtherAccount)
        = <<Result(RetryPriced), Result(RetryOtherAccount)>>
-    /\ BatchResults(RetryPriced, NoLookback) = <<Result(RetryPriced)>>
-    /\ BatchResults(NoLookback, RetryPriced) = <<Result(NoLookback)>>
-    /\ BatchResults(RetryPriced, RetriesUnknown) = <<Result(RetryPriced)>>
-    /\ BatchResults(RetriesUnknown, RetryPriced) = <<Result(RetriesUnknown)>>
+    /\ BatchResults(RetryPriced, NoLookback) = <<Result(NoLookback)>>
+    /\ BatchResults(NoLookback, RetryPriced) = <<Result(RetryPriced)>>
+    /\ BatchResults(RetryPriced, RetriesUnknown) = <<Result(RetriesUnknown)>>
+    /\ BatchResults(RetriesUnknown, RetryPriced) = <<Result(RetryPriced)>>
+    /\ BatchResults(RecursionPriced, RecursionUnknown) = <<Result(RecursionUnknown)>>
+    /\ BatchResults(RecursionUnknown, RecursionPriced) = <<Result(RecursionPriced)>>
     /\ BatchResults(RetryTampered, RetryPriced) = <<Result(RetryPriced)>>
     /\ BatchResults(RetryPriced, RetryTampered) = <<Result(RetryPriced)>>
     /\ BatchResults(RetryPriced, RecursionPriced)

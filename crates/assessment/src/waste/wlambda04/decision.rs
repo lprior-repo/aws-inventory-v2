@@ -30,9 +30,10 @@ impl CheckId {
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::HighRetrySpend => ("lambda:GetFunctionConfiguration+CloudWatch", "GB-second"),
-            CheckId::RecursiveInvocationCost => {
-                ("lambda:GetFunctionRecursionConfig+CloudWatch", "GB-second")
-            }
+            CheckId::RecursiveInvocationCost => (
+                "lambda:GetFunctionRecursionConfig+CloudWatch AWS/Lambda RecursiveInvocationsDropped",
+                "Count (dropped; not billed)",
+            ),
         }
     }
 }
@@ -182,12 +183,12 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
     PolicyDescriptor {
         id: CheckId::RecursiveInvocationCost,
         eligible_kind: "AWS::Lambda::Function (deployed)",
-        aws_source: "Lambda recursion configuration and CloudWatch recursive-cycle telemetry",
-        units: "recursion-attributable GB-seconds per month; USD micros per GB-second",
-        signal: "Observed recursive cycles with evidenced monthly GB-second quantity priced at the bound rate",
-        threshold: "Positive monthly priced quantity >= USD 10 per month",
-        lookback: "At least 7 evidenced days; quantity normalized to monthly GB-seconds",
-        exclusions: "Missing function identity, recursion observation, quantity, interval or resolved rate; non-deployed function",
+        aws_source: "Lambda recursion configuration and CloudWatch AWS/Lambda RecursiveInvocationsDropped",
+        units: "Dropped recursive invocation events (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing",
+        signal: "Observed dropped recursive invocation events indicate recursion hygiene risk, not billed invocations or savings",
+        threshold: "Positive monthly priced quantity >= USD 10 per month; dropped-event count alone is never priced",
+        lookback: "At least 7 evidenced days of metric and separately evidenced billed-quantity intervals",
+        exclusions: "Dropped events are not billed invocations; missing function identity, billed quantity, interval or resolved rate; non-deployed function",
         remediation: "Review recursive triggers and invocation depth; protect data before changing triggers",
     },
 ];
