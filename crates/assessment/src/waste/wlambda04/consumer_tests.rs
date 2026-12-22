@@ -450,11 +450,13 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     ));
     let adverse_recommendations = lambda_recommendations(&view, &rejected);
     assert_eq!(adverse_recommendations.len(), 1);
-    assert!(matches!(
+    assert_eq!(
         adverse_recommendations[0].outcome,
-        super::SavingsOutcome::NotPriced { .. }
-    ));
-    assert!(
+        super::SavingsOutcome::NotPriced {
+            reason: super::NotAssessedReason::InvalidBinding,
+        }
+    );
+    assert!(matches!(
         lambda_savings_input(
             &view,
             &rejected,
@@ -462,10 +464,20 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
             None,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("unpriced projection")
-        .is_none()
-    );
+        ),
+        Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+    ));
+    assert!(matches!(
+        lambda_savings_input(
+            &view,
+            &rejected,
+            &recommendations[0],
+            Some(&amount),
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+    ));
 
     let mut missing_lookback = valid.clone();
     missing_lookback.evidence.lookback_days = None;
@@ -481,6 +493,37 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
         super::Classification::NotAssessed(super::NotAssessedReason::MissingLookback)
     ));
     assert_eq!(missing_period.priced_total_monthly_savings(), 0);
+    let missing_recommendations = lambda_recommendations(&view, &missing_period);
+    assert_eq!(missing_recommendations.len(), 1);
+    assert_eq!(
+        missing_recommendations[0].outcome,
+        super::SavingsOutcome::NotPriced {
+            reason: super::NotAssessedReason::MissingLookback,
+        }
+    );
+    assert_eq!(missing_recommendations[0].finding.resource(), &key);
+    assert!(matches!(
+        lambda_savings_input(
+            &view,
+            &missing_period,
+            &missing_recommendations[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Ok(None)
+    ));
+    assert!(matches!(
+        lambda_savings_input(
+            &view,
+            &missing_period,
+            &missing_recommendations[0],
+            Some(&amount),
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+    ));
 
     let recovered = assess_lambda_bound(
         &view,
@@ -903,6 +946,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
         );
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.priced_total_monthly_savings(), expected_micros);
+        assert_eq!(assessment.publication()[0].input.resource, key);
         let csv = project_single_priced_csv(&view, &assessment, check, expected_amount);
         assert_eq!(
             csv,
@@ -930,27 +974,69 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 Some(10_000)
             );
 
-            let mut adverse_duplicate = assessment.items()[0].input.clone();
-            adverse_duplicate.evidence.retries_observed = None;
-            adverse_duplicate.evidence.retry_count = 0;
-            adverse_duplicate.evidence.retry_gb_seconds = None;
-            let retained_priced = assess_lambda_bound(
+            let mut lower_priced_duplicate = assessment.items()[0].input.clone();
+            lower_priced_duplicate.evidence.retry_gb_seconds = Some(9_999);
+            let first_priced_wins = assess_lambda_bound(
                 &view,
-                &[assessment.items()[0].input.clone(), adverse_duplicate],
+                &[assessment.items()[0].input.clone(), lower_priced_duplicate],
                 LambdaPolicy::default_policy(),
                 LambdaRates::resolved(1_000),
             );
             assert_eq!(
-                retained_priced.priced_total_monthly_savings(),
+                first_priced_wins.priced_total_monthly_savings(),
                 expected_micros
             );
-            assert_eq!(retained_priced.publication().len(), 1);
+            assert_eq!(first_priced_wins.publication().len(), 1);
             assert_eq!(
-                retained_priced.publication()[0]
+                first_priced_wins.publication()[0]
                     .input
                     .evidence
                     .retry_gb_seconds,
                 Some(10_000)
+            );
+
+            let mut adverse_duplicate = assessment.items()[0].input.clone();
+            adverse_duplicate.evidence.retries_observed = None;
+            adverse_duplicate.evidence.retry_count = 0;
+            adverse_duplicate.evidence.retry_gb_seconds = None;
+            let rejected_duplicate = assess_lambda_bound(
+                &view,
+                &[
+                    assessment.items()[0].input.clone(),
+                    adverse_duplicate.clone(),
+                ],
+                LambdaPolicy::default_policy(),
+                LambdaRates::resolved(1_000),
+            );
+            assert_eq!(rejected_duplicate.priced_total_monthly_savings(), 0);
+            assert!(rejected_duplicate.publication().is_empty());
+            assert_eq!(
+                rejected_duplicate.items()[0].classification,
+                super::Classification::NotAssessed(super::NotAssessedReason::MissingObservation)
+            );
+            assert_eq!(
+                rejected_duplicate.items()[0]
+                    .input
+                    .evidence
+                    .retries_observed,
+                None
+            );
+            assert_eq!(rejected_duplicate.items()[0].input.resource, key);
+            let recovered_duplicate = assess_lambda_bound(
+                &view,
+                &[adverse_duplicate, assessment.items()[0].input.clone()],
+                LambdaPolicy::default_policy(),
+                LambdaRates::resolved(1_000),
+            );
+            assert_eq!(
+                recovered_duplicate.priced_total_monthly_savings(),
+                expected_micros
+            );
+            assert_eq!(recovered_duplicate.publication().len(), 1);
+            assert_eq!(recovered_duplicate.publication()[0].input.resource, key);
+            assert_eq!(
+                recovered_duplicate.publication()[0].input.evidence,
+                assessment.items()[0].input.evidence
             );
         }
     }
