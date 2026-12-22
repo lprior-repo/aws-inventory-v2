@@ -1057,7 +1057,7 @@ mod public {
             .get(..version_len)
             .ok_or(BalanceError::EvidenceBindingMismatch)?;
         if finding.finding().rule_version() != version {
-            return Err(BalanceError::EvidenceBindingMismatch);
+            return Err(BalanceError::ResourceMismatch);
         }
         let check_source = match check {
             CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),

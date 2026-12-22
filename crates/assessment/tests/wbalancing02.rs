@@ -1750,14 +1750,36 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
     )?;
     let added = record(
         &mut log,
-        input(CheckId::ZeroRequests, observed, 42, &other_key),
+        input(CheckId::ZeroRequests, observed, 43, &other_key),
         &other_price,
     )?;
     assert_eq!(added.outcome, Some(RecordOutcome::Added));
     assert_eq!(log.len(), 2);
 
-    let finding = log.entries()[0];
-    let other_finding = log.entries()[1];
+    let finding = log
+        .entries()
+        .iter()
+        .find(|finding| {
+            finding
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes()
+                == &[42; 32]
+        })
+        .copied()
+        .ok_or("missing first-origin finding")?;
+    let other_finding = log
+        .entries()
+        .iter()
+        .find(|finding| {
+            finding
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes()
+                == &[43; 32]
+        })
+        .copied()
+        .ok_or("missing second-origin finding")?;
     assert_eq!(finding.subject_key(), other_finding.subject_key());
     assert_eq!(finding.envelope(), other_finding.envelope());
     assert_ne!(finding.rule_version(), other_finding.rule_version());
