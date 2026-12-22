@@ -704,8 +704,10 @@ fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
     mismatched_product_row.bedrock_model = Some("amazon.titan-text-express-v1");
     assert_eq!(
         adapt_cur2_row(&mismatched_product_row),
-        Err(inventory_assessment::finance::cur2_adapter::Cur2AdapterError::InvalidProductModel {
-            row_number: 32,
-        }),
+        Err(
+            inventory_assessment::finance::cur2_adapter::Cur2AdapterError::InvalidProductModel {
+                row_number: 32,
+            }
+        ),
     );
 }
