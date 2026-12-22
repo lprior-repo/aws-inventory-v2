@@ -410,7 +410,7 @@ pub open spec fn publication_evidence_spec(facts: EvidenceFacts) -> PublicationE
     let age_days = match (facts.created_at_epoch_day, facts.window_end_epoch_day) {
         (Observed::Known(created), Observed::Known(window_end)) => {
             let age = window_end as int - created as int;
-            if age >= 0 && age <= i64::MAX as int {
+            if matches!(age, 0..=9223372036854775807) {
                 Some(age as i64)
             } else {
                 None
@@ -740,7 +740,7 @@ pub open spec fn threshold_exact_created(c: i64, w: i64) -> bool {
         Observed::Known(true),
         Observed::Known(ProtectionState::Unprotected),
     );
-    if age >= 0 && age <= i64::MAX as int {
+    if matches!(age, 0..=9223372036854775807) {
         (r == CoreOutcome::Waste { age_days: age as i64 }) == (age >= OLD_SNAPSHOT_AGE_DAYS as int)
             && (r == CoreOutcome::BelowAgeThreshold { observed_age_days: age as i64 })
                 == (age < OLD_SNAPSHOT_AGE_DAYS as int)
@@ -761,7 +761,7 @@ pub open spec fn threshold_exact_ebs(c: i64, w: i64) -> bool {
         Observed::Known(false),
         Observed::Known(false),
     );
-    if age >= 0 && age <= i64::MAX as int {
+    if matches!(age, 0..=9223372036854775807) {
         (r == CoreOutcome::Waste { age_days: age as i64 }) == (age >= OLD_SNAPSHOT_AGE_DAYS as int)
             && (r == CoreOutcome::BelowAgeThreshold { observed_age_days: age as i64 })
                 == (age < OLD_SNAPSHOT_AGE_DAYS as int)

@@ -158,12 +158,9 @@ pub(super) fn interval_days_valid(
     observed_at_day: i128,
     evidence_period: i128,
 ) -> bool {
-    if window_end_day < -9223372036854775808
-        || window_end_day > 9223372036854775807
-        || observed_at_day < -9223372036854775808
-        || observed_at_day > 9223372036854775807
-        || evidence_period < 0
-        || evidence_period > 18446744073709551615
+    if !matches!(window_end_day, -9223372036854775808..=9223372036854775807)
+        || !matches!(observed_at_day, -9223372036854775808..=9223372036854775807)
+        || !matches!(evidence_period, 0..=18446744073709551615)
     {
         return false;
     }
