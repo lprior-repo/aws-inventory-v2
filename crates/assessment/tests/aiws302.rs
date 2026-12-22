@@ -244,7 +244,7 @@ fn publish_unpriced_with_context(
         .selected_provenance()
         .evidence_reference();
     let recommendation =
-        SavingsRecommendationInput::new(finding_view, None, "USD", BillingPeriod::Monthly)?;
+        SavingsRecommendationInput::new(*finding_view, None, "USD", BillingPeriod::Monthly)?;
     assert_eq!(recommendation.finding_id(), finding_view.stable_id());
     assert_eq!(recommendation.evidence_reference(), evidence_reference);
     assert_eq!(recommendation.evidence_period(), period);
@@ -1095,7 +1095,8 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         &view,
         &RedactionPolicy::new(&accounts, &resources, &contacts),
     )?;
-    let adverse_projection = project_policy_findings(&view, &safe, &[adverse_result])?;
+    let adverse_policy_findings = [adverse_result];
+    let adverse_projection = project_policy_findings(&view, &safe, &adverse_policy_findings)?;
     let current_sections = safe
         .safe_view()
         .get("sections")
@@ -1135,7 +1136,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         accepted_rows[0]
             .rule_id()
             .and_then(serde_json::Value::as_str),
-        Some(accepted_result.assessment().id.as_str())
+        Some(accepted_result.assessment().id)
     );
     assert_eq!(accepted_rows[0].amount_basis(), Some("none"));
     assert_eq!(accepted_rows[0].amount_micros(), None);
