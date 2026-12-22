@@ -33,7 +33,6 @@ use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
 mod fallible_assertions {
-    use std::error::Error;
     macro_rules! fallible_assert {
         ($condition:expr $(,)?) => {
         if !$condition {
@@ -87,19 +86,14 @@ mod fallible_assertions {
     pub(crate) use {fallible_assert, fallible_assert_eq, fallible_assert_ne};
 }
 
-fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(error) => panic!("test fixture operation failed: {error:?}"),
-    }
+fn test_some<T>(value: Option<T>) -> Result<T, std::io::Error> {
+    value.ok_or_else(|| std::io::Error::other("expected a valid test subject"))
 }
 
-fn test_some<T>(value: Option<T>) -> T {
-    value.expect("expected a valid test subject")
-}
-
-fn test_first<T>(values: &[T]) -> &T {
-    values.first().expect("expected at least one value")
+fn test_first<T>(values: &[T]) -> Result<&T, std::io::Error> {
+    values
+        .first()
+        .ok_or_else(|| std::io::Error::other("expected at least one value"))
 }
 
 fn metric_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn Error>> {
@@ -120,7 +114,10 @@ fn alarm_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn
     )?)
 }
 
-fn catalog_quote(check: CheckId, alarm_kind: Option<AlarmKind>) -> CloudWatchRateQuote {
+fn catalog_quote(
+    check: CheckId,
+    alarm_kind: Option<AlarmKind>,
+) -> Result<CloudWatchRateQuote, Box<dyn Error>> {
     catalog_quote_for_region(check, alarm_kind, "us-east-1")
 }
 
@@ -128,7 +125,7 @@ fn catalog_quote_for_region(
     check: CheckId,
     alarm_kind: Option<AlarmKind>,
     region: &str,
-) -> CloudWatchRateQuote {
+) -> Result<CloudWatchRateQuote, Box<dyn Error>> {
     let (sku, unit, amount) = match check {
         CheckId::UnusedCustomMetrics => ("CW-METRIC-SKU", "Metrics", "2"),
         CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms", "10"),
@@ -149,7 +146,7 @@ fn catalog_quote_for_region(
             })
         });
     }
-    let source = test_ok(serde_json::to_vec(&serde_json::json!({
+    let source = serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2025-01-01T00:00:00Z",
         "products": {
@@ -172,9 +169,9 @@ fn catalog_quote_for_region(
                 }}
             }
         }}}
-    })));
-    let region = test_ok(inventory_core::inventory::Region::parse(region));
-    let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
+    }))?;
+    let region = inventory_core::inventory::Region::parse(region)?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &source)?;
     let candidates = [RateCandidate {
         sku,
         dimension_code: &dimension,
@@ -204,17 +201,17 @@ fn catalog_quote_for_region(
         term_attributes: &term_attributes,
         applicable_to: &applicable_to,
         term_type: "OnDemand",
-        currency: test_ok(Currency::parse("USD")),
-        at: test_ok(PriceInstant::parse("2025-01-01T00:00:00Z")),
+        currency: Currency::parse("USD")?,
+        at: PriceInstant::parse("2025-01-01T00:00:00Z")?,
         tier: 0,
     };
-    test_ok(CloudWatchRateQuote::resolve(
+    Ok(CloudWatchRateQuote::resolve(
         check, alarm_kind, &index, query,
-    ))
+    )?)
 }
 
-fn metric_evidence(count: i128) -> CloudWatchEvidence {
-    CloudWatchEvidence {
+fn metric_evidence(count: i128) -> Result<CloudWatchEvidence, Box<dyn Error>> {
+    Ok(CloudWatchEvidence {
         resource_kind: ResourceKind::CustomMetric,
         namespace_class: NamespaceClass::CustomNamespace,
         unused_metric_count: count,
@@ -224,15 +221,15 @@ fn metric_evidence(count: i128) -> CloudWatchEvidence {
         alarm_metric_present: None,
         orphaned_alarm_count: None,
         lookback_days: Some(30),
-        rate_quote: Some(catalog_quote(CheckId::UnusedCustomMetrics, None)),
+        rate_quote: Some(catalog_quote(CheckId::UnusedCustomMetrics, None)?),
         rate_failure: None,
         protection: Some(false),
         retention_days: Some(1),
-    }
+    })
 }
 
-fn alarm_evidence(count: i128) -> CloudWatchEvidence {
-    CloudWatchEvidence {
+fn alarm_evidence(count: i128) -> Result<CloudWatchEvidence, Box<dyn Error>> {
+    Ok(CloudWatchEvidence {
         resource_kind: ResourceKind::Alarm,
         namespace_class: NamespaceClass::CustomNamespace,
         unused_metric_count: 0,
@@ -245,11 +242,11 @@ fn alarm_evidence(count: i128) -> CloudWatchEvidence {
         rate_quote: Some(catalog_quote(
             CheckId::OrphanedPaidAlarms,
             Some(AlarmKind::StandardResolution),
-        )),
+        )?),
         rate_failure: None,
         protection: Some(false),
         retention_days: None,
-    }
+    })
 }
 
 fn observation<'a>(
@@ -304,10 +301,10 @@ fn safe_report<'data>(
 }
 
 #[test]
-fn observation_amount_requires_matching_region_and_date_context() {
+fn observation_amount_requires_matching_region_and_date_context() -> Result<(), Box<dyn Error>> {
     let policy = CloudWatchPolicy::default_policy();
-    let key = test_ok(alarm_key("alarm/context"));
-    let evidence = alarm_evidence(3);
+    let key = alarm_key("alarm/context")?;
+    let evidence = alarm_evidence(3)?;
     assert_eq!(
         observation_amount(
             CheckId::OrphanedPaidAlarms,
@@ -358,6 +355,7 @@ fn observation_amount_requires_matching_region_and_date_context() {
         ),
         Some(30_000_000),
     );
+    Ok(())
 }
 
 #[test]
@@ -365,23 +363,21 @@ fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
     use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
-    let amount = test_ok(
-        observation_amount(
-            CheckId::OrphanedPaidAlarms,
-            alarm_evidence(3),
-            policy,
-            key.region.as_str(),
-            Some((2025, 1, 1)),
-        )
-        .ok_or("priced observation required"),
-    );
+    let amount = observation_amount(
+        CheckId::OrphanedPaidAlarms,
+        alarm_evidence(3)?,
+        policy,
+        key.region.as_str(),
+        Some((2025, 1, 1)),
+    )
+    .ok_or("priced observation required")?;
     assert_eq!(amount, 30_000_000, "3 alarms × $10, in USD micros");
 
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
     let mut amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let obs = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let obs = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -421,7 +417,7 @@ fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
     let mut recovered_snapshot = Vec::new();
     let mut amount = String::new();
     let mut builder = ViewBuilder::new();
-    let eligible_evidence = metric_evidence(40);
+    let eligible_evidence = metric_evidence(40)?;
     assert_eq!(eligible_evidence.resource_kind, ResourceKind::CustomMetric);
     assert_eq!(
         eligible_evidence.namespace_class,
@@ -498,11 +494,11 @@ fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
     let current = cloudwatch_subject_findings(&log, &resource);
     assert_eq!(current.len(), 1);
     assert_eq!(
-        test_first(&current).envelope().coverage_class(),
+        test_first(&current)?.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
     assert_eq!(
-        test_first(&current).envelope().amount_basis(),
+        test_first(&current)?.envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert!(matches!(
@@ -559,26 +555,22 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     let metric_res = metric_key("metric/app/latency")?;
     let alarm_res = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
-    let metric_amount = test_ok(
-        observation_amount(
-            CheckId::UnusedCustomMetrics,
-            metric_evidence(40),
-            policy,
-            metric_res.region.as_str(),
-            Some((2025, 1, 1)),
-        )
-        .ok_or("priced observation required"),
-    );
-    let alarm_amount = test_ok(
-        observation_amount(
-            CheckId::OrphanedPaidAlarms,
-            alarm_evidence(3),
-            policy,
-            alarm_res.region.as_str(),
-            Some((2025, 1, 1)),
-        )
-        .ok_or("priced observation required"),
-    );
+    let metric_amount = observation_amount(
+        CheckId::UnusedCustomMetrics,
+        metric_evidence(40)?,
+        policy,
+        metric_res.region.as_str(),
+        Some((2025, 1, 1)),
+    )
+    .ok_or("priced observation required")?;
+    let alarm_amount = observation_amount(
+        CheckId::OrphanedPaidAlarms,
+        alarm_evidence(3)?,
+        policy,
+        alarm_res.region.as_str(),
+        Some((2025, 1, 1)),
+    )
+    .ok_or("priced observation required")?;
     assert_eq!(metric_amount, 80_000_000, "40 metrics × $2, in USD micros");
     assert_eq!(alarm_amount, 30_000_000);
 
@@ -589,13 +581,13 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     let mut builder = ViewBuilder::new();
     let metric_obs = observation(
         CheckId::UnusedCustomMetrics,
-        metric_evidence(40),
+        metric_evidence(40)?,
         &metric_res,
         1,
     );
     let alarm_obs = observation(
         CheckId::OrphanedPaidAlarms,
-        alarm_evidence(3),
+        alarm_evidence(3)?,
         &alarm_res,
         1,
     );
@@ -631,9 +623,9 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                         "us-east-1",
                         "metric/app/latency",
                     ),
-                ),
+                )?,
                 observed_at_ms: metric_obs.observed_at_ms,
-                evidence: metric_evidence(40),
+                evidence: metric_evidence(40)?,
             },
             PackInput {
                 check: CheckId::OrphanedPaidAlarms,
@@ -643,9 +635,9 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                         "us-east-1",
                         "alarm/orphaned",
                     ),
-                ),
+                )?,
                 observed_at_ms: alarm_obs.observed_at_ms,
-                evidence: alarm_evidence(3),
+                evidence: alarm_evidence(3)?,
             },
         ],
         policy,
@@ -688,7 +680,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     let mut prior_buffer = String::new();
     let mut recovered_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -702,14 +694,14 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
 
     let invalid = CloudWatchObservation {
         evidence: {
-            let mut evidence = alarm_evidence(4);
+            let mut evidence = alarm_evidence(4)?;
             evidence.rate_quote = None;
             evidence.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
             evidence
         },
         evidence_reference: EvidenceReference::from_bytes([12u8; 32]),
         observed_at_ms: 1_735_689_600_001,
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 2)
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 2)
     };
     assert_eq!(
         turn(
@@ -726,13 +718,13 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     let unavailable_findings = cloudwatch_subject_findings(&log, &key);
     assert_eq!(unavailable_findings.len(), 1);
     assert_eq!(
-        test_first(&unavailable_findings)
+        test_first(&unavailable_findings)?
             .envelope()
             .coverage_class(),
         CoverageClass::NoCoverage
     );
     assert_eq!(
-        test_first(&unavailable_findings).envelope().amount_basis(),
+        test_first(&unavailable_findings)?.envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert!(matches!(
@@ -762,7 +754,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         ))
     ));
 
-    let recovered = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &key, 3);
+    let recovered = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1)?, &key, 3);
     assert_eq!(
         turn(
             &mut log,
@@ -802,7 +794,7 @@ fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Erro
     let mut snapshot = Vec::new();
     let mut amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -813,7 +805,7 @@ fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Erro
         ),
         Ok(CloudWatchIntakeOutcome::Published)
     );
-    let stale = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 9);
+    let stale = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 9);
     assert_eq!(
         current_savings_recommendation(
             &builder,
@@ -837,7 +829,7 @@ fn monthly_cloudwatch_amount_rejects_annual_period_without_csv_claim() -> Result
     let mut snapshot = Vec::new();
     let mut amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let observation = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &key, 1);
+    let observation = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -879,7 +871,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
     let mut snapshot = Vec::new();
     let mut amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -891,7 +883,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
         Ok(CloudWatchIntakeOutcome::Published)
     );
     let conflicting = CloudWatchObservation {
-        evidence: alarm_evidence(4),
+        evidence: alarm_evidence(4)?,
         evidence_reference: EvidenceReference::from_bytes([15u8; 32]),
         ..valid
     };
@@ -932,7 +924,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
         Ok(CloudWatchIntakeOutcome::Published)
     );
     let back = CloudWatchObservation {
-        evidence: alarm_evidence(3),
+        evidence: alarm_evidence(3)?,
         evidence_reference: EvidenceReference::from_bytes([16u8; 32]),
         ..valid
     };
@@ -967,7 +959,7 @@ fn same_value_replay_is_idempotent_across_intake() -> Result<(), Box<dyn Error>>
     let mut snapshot = Vec::new();
     let mut amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let first = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let first = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -1026,7 +1018,7 @@ fn active_metric_signal_revokes_current_price_then_recovery_republishes()
     let resource = metric_key("metric/active-counterexample")?;
     let priced = observation(
         CheckId::UnusedCustomMetrics,
-        metric_evidence(40),
+        metric_evidence(40)?,
         &resource,
         1,
     );
@@ -1120,7 +1112,12 @@ fn active_alarm_metric_revokes_current_price_then_recovery_republishes()
 -> Result<(), Box<dyn Error>> {
     use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let resource = alarm_key("alarm/active-counterexample")?;
-    let priced = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
+    let priced = observation(
+        CheckId::OrphanedPaidAlarms,
+        alarm_evidence(3)?,
+        &resource,
+        1,
+    );
     let mut log = FindingLog::new();
     let mut priced_snapshot = Vec::new();
     let mut active_snapshot = Vec::new();
@@ -1224,10 +1221,20 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
     let mut builder = ViewBuilder::new();
     let metric_obs = CloudWatchObservation {
         check: CheckId::UnusedCustomMetrics,
-        evidence: metric_evidence(40),
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1)
+        evidence: metric_evidence(40)?,
+        ..observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(3)?,
+            &resource,
+            1,
+        )
     };
-    let alarm_obs = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
+    let alarm_obs = observation(
+        CheckId::OrphanedPaidAlarms,
+        alarm_evidence(3)?,
+        &resource,
+        1,
+    );
     assert_eq!(
         turn(
             &mut log,
@@ -1267,7 +1274,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         .map(|r| r.amount().map(|a| a.as_str()))
         .collect();
     assert_eq!(amounts, vec![Some("80"), Some("30")]);
-    let mut missing_rate_metric = metric_evidence(40);
+    let mut missing_rate_metric = metric_evidence(40)?;
     missing_rate_metric.rate_quote = None;
     missing_rate_metric.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
     let missing_metric = CloudWatchObservation {
@@ -1323,7 +1330,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         observed_at_ms: 1_735_689_600_002,
         ..observation(
             CheckId::UnusedCustomMetrics,
-            metric_evidence(50),
+            metric_evidence(50)?,
             &resource,
             2,
         )
@@ -1362,6 +1369,78 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
 }
 
 #[test]
+fn priced_metric_survives_unassessed_alarm_in_shared_section() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::fallible_assert_eq as assert_eq;
+    let key = alarm_key("alarm/partial-metric")?;
+    let mut log = FindingLog::new();
+    let mut snapshot = Vec::new();
+    let mut builder = ViewBuilder::new();
+    let metric = observation(CheckId::UnusedCustomMetrics, metric_evidence(40)?, &key, 1);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut snapshot,
+            metric,
+            "cloudwatch-mixed"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    let mut unavailable_evidence = alarm_evidence(3)?;
+    unavailable_evidence.rate_quote = None;
+    unavailable_evidence.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
+    let alarm = observation(CheckId::OrphanedPaidAlarms, unavailable_evidence, &key, 1);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut snapshot,
+            alarm,
+            "cloudwatch-mixed"
+        ),
+        Ok(CloudWatchIntakeOutcome::NotAssessed(
+            NotAssessedReason::PriceUnavailable(CloudWatchPriceFailure::CurrencyAbsent)
+        ))
+    );
+    assert_eq!(
+        builder
+            .section("cloudwatch-mixed")
+            .map(|section| section.status()),
+        Some(SectionStatus::Partial)
+    );
+    let mut metric_amount = String::new();
+    let recommendation = current_savings_recommendation(
+        &builder,
+        &metric,
+        "cloudwatch-mixed",
+        &mut metric_amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(
+        recommendation.amount().map(|amount| amount.as_str()),
+        Some("80")
+    );
+    let mut alarm_amount = String::new();
+    assert!(matches!(
+        current_savings_recommendation(
+            &builder,
+            &alarm,
+            "cloudwatch-mixed",
+            &mut alarm_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchProjectionError::Intake(
+            CloudWatchIntakeError::NotAssessed(NotAssessedReason::PriceUnavailable(
+                CloudWatchPriceFailure::CurrencyAbsent
+            ))
+        ))
+    ));
+    Ok(())
+}
+
+#[test]
 fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<dyn Error>> {
     use fallible_assertions::fallible_assert_eq as assert_eq;
     let key = alarm_key("alarm/partial")?;
@@ -1370,7 +1449,7 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
     let mut metric_amount_buffer = String::new();
     let mut alarm_amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
-    let alarm_obs = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1);
+    let alarm_obs = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1);
     assert_eq!(
         turn(
             &mut log,
@@ -1381,7 +1460,7 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
         ),
         Ok(CloudWatchIntakeOutcome::Published)
     );
-    let metric_obs = observation(CheckId::UnusedCustomMetrics, metric_evidence(40), &key, 1);
+    let metric_obs = observation(CheckId::UnusedCustomMetrics, metric_evidence(40)?, &key, 1);
     assert_eq!(
         current_savings_recommendations(
             &builder,
@@ -1408,7 +1487,7 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
         policy,
         ..observation(
             CheckId::OrphanedPaidAlarms,
-            alarm_evidence(1),
+            alarm_evidence(1)?,
             &resource,
             11,
         )
@@ -1428,9 +1507,9 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
     );
     let findings = cloudwatch_subject_findings(&log, &resource);
     assert_eq!(findings.len(), 1);
-    assert_eq!(test_first(&findings).period(), 11);
+    assert_eq!(test_first(&findings)?.period(), 11);
     assert_eq!(
-        test_first(&findings).envelope().amount_basis(),
+        test_first(&findings)?.envelope().amount_basis(),
         AmountBasis::KnownZero
     );
     let mut amount = String::new();
@@ -1459,7 +1538,12 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     let mut missing_dependency_snapshot = Vec::new();
     let mut dependency_recovery_snapshot = Vec::new();
     let mut builder = ViewBuilder::new();
-    let valid = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
+    let valid = observation(
+        CheckId::OrphanedPaidAlarms,
+        alarm_evidence(3)?,
+        &resource,
+        1,
+    );
     assert_eq!(
         turn(
             &mut log,
@@ -1487,7 +1571,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
         );
     }
 
-    let mut missing_signal = alarm_evidence(3);
+    let mut missing_signal = alarm_evidence(3)?;
     missing_signal.alarm_metric_present = None;
     let missing_observation = CloudWatchObservation {
         observed_at_ms: 1_735_689_600_001,
@@ -1522,7 +1606,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     ));
     assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
     assert_eq!(
-        test_first(&cloudwatch_subject_findings(&log, &resource))
+        test_first(&cloudwatch_subject_findings(&log, &resource))?
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1530,7 +1614,12 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
 
     let observation_recovery = CloudWatchObservation {
         observed_at_ms: 1_735_689_600_002,
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 3)
+        ..observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(3)?,
+            &resource,
+            3,
+        )
     };
     assert_eq!(
         turn(
@@ -1558,7 +1647,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
         );
     }
 
-    let mut missing_scope = alarm_evidence(3);
+    let mut missing_scope = alarm_evidence(3)?;
     missing_scope.dependency_references = None;
     let missing_dependency = CloudWatchObservation {
         observed_at_ms: 1_735_689_600_003,
@@ -1591,7 +1680,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     ));
     assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
     assert_eq!(
-        test_first(&cloudwatch_subject_findings(&log, &resource))
+        test_first(&cloudwatch_subject_findings(&log, &resource))?
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1599,7 +1688,12 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
 
     let dependency_recovery = CloudWatchObservation {
         observed_at_ms: 1_735_689_600_004,
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &resource, 5)
+        ..observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(1)?,
+            &resource,
+            5,
+        )
     };
     assert_eq!(
         turn(
@@ -1679,8 +1773,8 @@ fn assert_unavailable_then_recovered<'a>(
         );
     }
     let mut missing = match check {
-        CheckId::UnusedCustomMetrics => metric_evidence(40),
-        CheckId::OrphanedPaidAlarms => alarm_evidence(3),
+        CheckId::UnusedCustomMetrics => metric_evidence(40)?,
+        CheckId::OrphanedPaidAlarms => alarm_evidence(3)?,
     };
     missing.rate_quote = None;
     missing.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
@@ -1712,7 +1806,7 @@ fn assert_unavailable_then_recovered<'a>(
     ));
     assert_eq!(cloudwatch_subject_findings(log, key).len(), 1);
     assert_eq!(
-        test_first(&cloudwatch_subject_findings(log, key))
+        test_first(&cloudwatch_subject_findings(log, key))?
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1723,14 +1817,14 @@ fn assert_unavailable_then_recovered<'a>(
         Ok(CloudWatchIntakeOutcome::Replaced)
     );
     {
-        let current = test_ok(current_savings_recommendation(
+        let current = current_savings_recommendation(
             builder,
             &recovered,
             id,
             amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        ));
+        )?;
         assert_eq!(
             current.amount().map(|value| value.as_str()),
             Some(match check {
@@ -1742,8 +1836,8 @@ fn assert_unavailable_then_recovered<'a>(
     assert_eq!(cloudwatch_subject_findings(log, key).len(), 1);
 
     let mut excluded_evidence = match check {
-        CheckId::UnusedCustomMetrics => metric_evidence(50),
-        CheckId::OrphanedPaidAlarms => alarm_evidence(1),
+        CheckId::UnusedCustomMetrics => metric_evidence(50)?,
+        CheckId::OrphanedPaidAlarms => alarm_evidence(1)?,
     };
     excluded_evidence.protection = Some(true);
     let excluded = self::observation(check, excluded_evidence, key, 4);
@@ -1754,11 +1848,11 @@ fn assert_unavailable_then_recovered<'a>(
     let current_findings = cloudwatch_subject_findings(log, key);
     assert_eq!(current_findings.len(), 1);
     assert_eq!(
-        test_first(&current_findings).envelope().amount_basis(),
+        test_first(&current_findings)?.envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        test_first(&current_findings).envelope().reason_code(),
+        test_first(&current_findings)?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     assert!(matches!(
@@ -1775,8 +1869,8 @@ fn assert_unavailable_then_recovered<'a>(
         ))
     ));
     let recovered_evidence = match check {
-        CheckId::UnusedCustomMetrics => metric_evidence(50),
-        CheckId::OrphanedPaidAlarms => alarm_evidence(1),
+        CheckId::UnusedCustomMetrics => metric_evidence(50)?,
+        CheckId::OrphanedPaidAlarms => alarm_evidence(1)?,
     };
     let recovered = self::observation(check, recovered_evidence, key, 5);
     assert_eq!(
@@ -1840,8 +1934,8 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
             check: CheckId::UnusedCustomMetrics,
             resource: &metric_resource,
             section_id: "metric-recovery",
-            priced: metric_evidence(40),
-            recovered: metric_evidence(50),
+            priced: metric_evidence(40)?,
+            recovered: metric_evidence(50)?,
         },
     )?;
     assert_unavailable_then_recovered(
@@ -1859,8 +1953,8 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
             check: CheckId::OrphanedPaidAlarms,
             resource: &alarm_resource,
             section_id: "alarm-recovery",
-            priced: alarm_evidence(3),
-            recovered: alarm_evidence(1),
+            priced: alarm_evidence(3)?,
+            recovered: alarm_evidence(1)?,
         },
     )?;
     assert_eq!(log.entries().len(), 10);
@@ -1869,13 +1963,13 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
     }));
     let metric_recovered = observation(
         CheckId::UnusedCustomMetrics,
-        metric_evidence(50),
+        metric_evidence(50)?,
         &metric_resource,
         5,
     );
     let alarm_recovered = observation(
         CheckId::OrphanedPaidAlarms,
-        alarm_evidence(1),
+        alarm_evidence(1)?,
         &alarm_resource,
         5,
     );
@@ -1926,11 +2020,11 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
     let mut builder = ViewBuilder::new();
     let unpriced = CloudWatchObservation {
         evidence: {
-            let mut evidence = alarm_evidence(3);
+            let mut evidence = alarm_evidence(3)?;
             evidence.rate_quote = None;
             evidence
         },
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1)
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1)
     };
     assert_eq!(
         turn(&mut log, &mut builder, &mut snapshot, unpriced, "unpriced"),
@@ -1946,11 +2040,11 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
     );
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
-        test_first(log.entries()).envelope().amount_basis(),
+        test_first(log.entries())?.envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        test_first(log.entries()).envelope().reason_code(),
+        test_first(log.entries())?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     let view = builder.finish();
@@ -1984,9 +2078,9 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
     assert_ne!(cloudwatch_subject_key(&east), cloudwatch_subject_key(&west));
 
     let mut east_observation =
-        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &east, 7);
+        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &east, 7);
     let mut west_observation =
-        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(4), &west, 7);
+        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(4)?, &west, 7);
     west_observation.evidence.rate_quote = Some(west_rate);
     east_observation.evidence_reference = EvidenceReference::from_bytes([21u8; 32]);
     west_observation.evidence_reference = EvidenceReference::from_bytes([22u8; 32]);
@@ -2148,11 +2242,11 @@ fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(),
     let mut builder = ViewBuilder::new();
     let protected = CloudWatchObservation {
         evidence: {
-            let mut evidence = alarm_evidence(3);
+            let mut evidence = alarm_evidence(3)?;
             evidence.protection = Some(true);
             evidence
         },
-        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &key, 1)
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3)?, &key, 1)
     };
     assert_eq!(
         turn(
@@ -2166,11 +2260,11 @@ fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(),
     );
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
-        test_first(log.entries()).envelope().amount_basis(),
+        test_first(log.entries())?.envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        test_first(log.entries()).envelope().reason_code(),
+        test_first(log.entries())?.envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     let view = builder.finish();

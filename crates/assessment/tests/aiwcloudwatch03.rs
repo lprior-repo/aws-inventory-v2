@@ -154,7 +154,7 @@ fn metric_evidence(count: i128) -> CloudWatchEvidence {
         resource_kind: ResourceKind::CustomMetric,
         namespace_class: NamespaceClass::CustomNamespace,
         unused_metric_count: count,
-        datapoints: Some(80),
+        datapoints: Some(0),
         dependency_references: Some(0),
         alarm_kind: None,
         alarm_metric_present: None,

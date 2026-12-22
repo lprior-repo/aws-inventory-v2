@@ -77,8 +77,10 @@ fn finding_matches_observation(finding: &Finding, observation: &CloudWatchObserv
         && finding.rule_version() == RULE_VERSION
         && finding.subject_key() == cloudwatch_subject_key(observation.resource).as_slice()
         && finding.period() == observation.period
+        && finding.evidence_source() == observation.evidence_source
+        && finding.selected_provenance().evidence_reference() == observation.evidence_reference
+        && finding.envelope().observed_at_ms() == observation.observed_at_ms
 }
-
 fn classification_amount_basis(
     classification: Classification,
 ) -> Result<AmountBasis, CloudWatchIntakeError> {
@@ -317,7 +319,13 @@ pub fn publish_cloudwatch_section<'view>(
         return Err(CloudWatchIntakeError::ObservationMismatch);
     }
     let findings: Vec<&Finding> = snapshot.iter().collect();
-    let is_assessed = expected.coverage_class == CoverageClass::Fresh;
+    let is_assessed = expected.coverage_class == CoverageClass::Fresh
+        || findings.iter().any(|finding| {
+            finding.rule_id() != rule_id_for(observation.check)
+                && finding.envelope().coverage_class() == CoverageClass::Fresh
+                && finding.envelope().reason_code() == ReasonCode::None
+                && finding.envelope().amount_basis() != AmountBasis::Absent
+        });
     let resource_coverage = [ResourceCoverageEvidence::new(
         observation.resource,
         Eligibility::Eligible,
@@ -331,7 +339,12 @@ pub fn publish_cloudwatch_section<'view>(
         .iter()
         .map(|finding| FindingResourceBinding::new_scoped(finding, observation.resource))
         .collect();
-    let status = if expected.coverage_class == CoverageClass::Fresh {
+    let status = if is_assessed
+        && findings.iter().all(|finding| {
+            finding.envelope().coverage_class() == CoverageClass::Fresh
+                && finding.envelope().reason_code() == ReasonCode::None
+                && finding.envelope().amount_basis() != AmountBasis::Absent
+        }) {
         SectionStatus::Complete
     } else {
         SectionStatus::Partial
@@ -383,16 +396,21 @@ where
     if billing_period != BillingPeriod::Monthly {
         return Err(CloudWatchProjectionError::UnsupportedBillingPeriod);
     }
+    let expected = classified_amount_basis(observation)?;
     let section = builder
         .section(section_id)
-        .filter(|section| section.status() == SectionStatus::Complete)
+        .filter(|section| {
+            !matches!(
+                section.status(),
+                SectionStatus::Unavailable | SectionStatus::Unknown
+            )
+        })
         .ok_or(CloudWatchProjectionError::SectionNotCurrent)?;
     let finding: FindingView<'a> = *section
         .findings()
         .iter()
         .find(|finding| finding_matches_observation(finding.finding(), observation))
         .ok_or(CloudWatchProjectionError::FindingNotFound)?;
-    let expected = classified_amount_basis(observation)?;
     if finding.finding().envelope().amount_basis() != expected {
         return Err(CloudWatchProjectionError::ObservationMismatch);
     }
@@ -1108,7 +1126,8 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
 
-        let recovered = observation(&key, 2, 3);
+        let mut recovered_snapshot = Vec::new();
+        let recovery = observation(&key, 2, 3);
         assert_eq!(
             turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Published),
@@ -1266,7 +1285,7 @@ mod tests {
     fn conflicting_amounts_for_same_identity_are_rejected_atomically() {
         let key = key();
         let mut log = FindingLog::new();
-        let mut snapshot = Vec::new();
+        let mut priced_snapshot = Vec::new();
         let mut amount_buffer = String::new();
         let mut builder = ViewBuilder::new();
         let priced = observation(&key, 1, 3);
