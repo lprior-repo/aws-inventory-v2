@@ -300,30 +300,18 @@ pub fn classify(
             CheckId::ExpiredAmiArchive => assert(ev.archive_expired.is_some()),
         }
     }
-    let age = match ev.age_days {
-        Some(value) => value,
-        None => 0,
-    };
+    let age = ev.age_days.unwrap_or_default();
     #[cfg(inventory_verus)]
     proof! {
         assert(ev.age_days == Some(age));
     }
-    let gib = match ev.stored_gib {
-        Some(value) => value,
-        None => 0,
-    };
-    let days = match ev.observed_days {
-        Some(value) => value,
-        None => 0,
-    };
+    let gib = ev.stored_gib.unwrap_or_default();
+    let days = ev.observed_days.unwrap_or_default();
     #[cfg(inventory_verus)]
     proof! {
         assert(ev.observed_days == Some(days));
     }
-    let rate = match ev.rate_per_gib_month {
-        Some(value) => value,
-        None => 0,
-    };
+    let rate = ev.rate_per_gib_month.unwrap_or_default();
     if !flux_core::quantities_are_admissible(age, gib, days) {
         #[cfg(inventory_verus)]
         proof! {
@@ -767,18 +755,35 @@ pub struct ProjectedUnpricedFinding {
 }
 
 #[cfg(not(inventory_verus))]
+pub struct UnpricedFindingProjection<'a> {
+    pub check: CheckId,
+    pub assessment: Finding,
+    pub evidence: BackupEvidence,
+    pub threshold: i128,
+    pub lookback: i128,
+    pub resource: &'a inventory_core::inventory::ResourceKey,
+    pub evidence_source: &'a [u8],
+    pub evidence_reference: crate::evidence::fact::EvidenceReference,
+    pub period: u64,
+    pub observed_at_ms: u64,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn project_unpriced_finding(
-    check: CheckId,
-    assessment: Finding,
-    evidence: BackupEvidence,
-    threshold: i128,
-    lookback: i128,
-    resource: &inventory_core::inventory::ResourceKey,
-    evidence_source: &[u8],
-    evidence_reference: crate::evidence::fact::EvidenceReference,
-    period: u64,
-    observed_at_ms: u64,
+    input: UnpricedFindingProjection<'_>,
 ) -> Result<Option<ProjectedUnpricedFinding>, crate::evidence::fact::FactError> {
+    let UnpricedFindingProjection {
+        check,
+        assessment,
+        evidence,
+        threshold,
+        lookback,
+        resource,
+        evidence_source,
+        evidence_reference,
+        period,
+        observed_at_ms,
+    } = input;
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding as FactFinding,
         ReasonCode,
@@ -943,19 +948,32 @@ fn priced_from_evidence(
 }
 
 #[cfg(not(inventory_verus))]
+pub struct BackupPricingContext<'a> {
+    pub check: CheckId,
+    pub evidence: BackupEvidence,
+    pub threshold: i128,
+    pub lookback: i128,
+    pub currency: &'a str,
+    pub period: crate::report::csv::savings::BillingPeriod,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn priced_recommendation<'a>(
-    check: CheckId,
-    ev: BackupEvidence,
-    threshold: i128,
-    lookback: i128,
+    pricing: BackupPricingContext<'a>,
     finding_view: crate::evidence::view::FindingView<'a>,
-    currency: &'a str,
-    period: crate::report::csv::savings::BillingPeriod,
     amount_out: &'a mut String,
 ) -> Result<
     Option<crate::report::csv::savings::SavingsRecommendationInput<'a>>,
     crate::report::csv::savings::SavingsInputError,
 > {
+    let BackupPricingContext {
+        check,
+        evidence: ev,
+        threshold,
+        lookback,
+        currency,
+        period,
+    } = pricing;
     use crate::evidence::fact::{AmountBasis, NextAction};
     use crate::report::csv::savings::BillingPeriod;
     use crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES;
@@ -1015,9 +1033,9 @@ pub fn priced_recommendation<'a>(
     let mut dollar_digits = 1;
     while remaining_dollars >= 10 {
         remaining_dollars /= 10;
-        dollar_digits += 1;
+        dollar_digits = dollar_digits.saturating_add(1);
     }
-    let rendered_len = dollar_digits + 3;
+    let rendered_len = dollar_digits.saturating_add(3);
     if rendered_len > MAX_SAVINGS_AMOUNT_BYTES {
         return Ok(None);
     }
@@ -1119,13 +1137,15 @@ pub fn consume_savings_csv<'a>(
             let record = {
                 let mut amount = String::new();
                 let Some(recommendation) = priced_recommendation(
-                    check,
-                    evidence,
-                    threshold,
-                    lookback,
+                    BackupPricingContext {
+                        check,
+                        evidence,
+                        threshold,
+                        lookback,
+                        currency,
+                        period: BillingPeriod::Monthly,
+                    },
                     finding_view,
-                    currency,
-                    BillingPeriod::Monthly,
                     &mut amount,
                 )?
                 else {
@@ -1145,7 +1165,7 @@ pub fn consume_savings_csv<'a>(
                 })
                 .ok_or(crate::report::csv::savings::SavingsProjectionError::OutputTooLarge)?;
             output
-                .try_reserve(next_len - output.len())
+                .try_reserve(row.len())
                 .map_err(|_| BatchSavingsError::Allocation)?;
             output.push_str(row);
         }

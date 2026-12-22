@@ -165,21 +165,25 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             recovery_point_id: Some(id),
             scope_id: Some(7),
             reason: NotAssessedReason::MissingPrice,
-        } if check_id == check.as_str() && id == expected_id));
+            resource_key_digest: Some(digest),
+        } if check_id == check.as_str() && id == expected_id && digest == *key.digest().as_bytes()));
         assert_eq!(priced_component(&finding), None);
         let bound_assessment = finding;
         let bound_evidence = evidence;
         let projected = inventory_assessment::waste::wbackup06::project_unpriced_finding(
-            check,
-            bound_assessment,
-            bound_evidence,
-            THRESHOLD,
-            LOOKBACK,
-            &key,
-            b"aws-backup/recovery-points",
-            inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
-            1,
-            1_735_689_600_000,
+            inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
+                check,
+                assessment: bound_assessment,
+                evidence: bound_evidence,
+                threshold: THRESHOLD,
+                lookback: LOOKBACK,
+                resource: &key,
+                evidence_source: b"aws-backup/recovery-points",
+                evidence_reference:
+                    inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
+                period: 1,
+                observed_at_ms: 1_735_689_600_000,
+            },
         )?
         .ok_or("valid unpriced assessment projects to a report finding")?;
         let report_finding = projected.finding;
@@ -221,29 +225,35 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             ..evidence
         };
         let wrong_resource = inventory_assessment::waste::wbackup06::project_unpriced_finding(
-            check,
-            bound_assessment,
-            west_evidence,
-            THRESHOLD,
-            LOOKBACK,
-            &key,
-            b"aws-backup/recovery-points",
-            inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
-            1,
-            1_735_689_600_000,
+            inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
+                check,
+                assessment: bound_assessment,
+                evidence: west_evidence,
+                threshold: THRESHOLD,
+                lookback: LOOKBACK,
+                resource: &key,
+                evidence_source: b"aws-backup/recovery-points",
+                evidence_reference:
+                    inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
+                period: 1,
+                observed_at_ms: 1_735_689_600_000,
+            },
         )?;
         assert!(wrong_resource.is_none());
         let reassociated = inventory_assessment::waste::wbackup06::project_unpriced_finding(
-            check,
-            bound_assessment,
-            bound_evidence,
-            THRESHOLD,
-            LOOKBACK,
-            &other_region,
-            b"aws-backup/recovery-points",
-            inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
-            1,
-            1_735_689_600_000,
+            inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
+                check,
+                assessment: bound_assessment,
+                evidence: bound_evidence,
+                threshold: THRESHOLD,
+                lookback: LOOKBACK,
+                resource: &other_region,
+                evidence_source: b"aws-backup/recovery-points",
+                evidence_reference:
+                    inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
+                period: 1,
+                observed_at_ms: 1_735_689_600_000,
+            },
         )?;
         assert!(reassociated.is_none());
         let distinct_resources =
@@ -281,16 +291,18 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         };
         assert!(
             inventory_assessment::waste::wbackup06::project_unpriced_finding(
-                check,
-                bound_assessment,
-                bound_evidence,
-                THRESHOLD,
-                LOOKBACK,
-                &other_account,
-                b"aws-backup/recovery-points",
-                inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
-                1,
-                1_735_689_600_000,
+                inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
+                    check,
+                    assessment: bound_assessment,
+                    evidence: bound_evidence,
+                    threshold: THRESHOLD,
+                    lookback: LOOKBACK,
+                    resource: &other_account,
+                    evidence_source: b"aws-backup/recovery-points",
+                    evidence_reference: inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
+                    period: 1,
+                    observed_at_ms: 1_735_689_600_000,
+                },
             )?
             .is_none()
         );
@@ -709,7 +721,8 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
                 recovery_point_id: Some(id),
                 scope_id: Some(7),
                 reason: NotAssessedReason::MissingPrice,
-            } if check_id == check.as_str() && id == expected_id
+                resource_key_digest: Some(digest),
+            } if check_id == check.as_str() && id == expected_id && digest == *key.digest().as_bytes()
         ));
 
         let mut adverse = evidence;
@@ -884,7 +897,8 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
                 recovery_point_id: Some(id),
                 scope_id: Some(7),
                 reason: NotAssessedReason::MissingPrice,
-            } if check_id == check.as_str() && id == expected_id
+                resource_key_digest: Some(digest),
+            } if check_id == check.as_str() && id == expected_id && digest == *key.digest().as_bytes()
         ));
         assert_eq!(priced_component(&recovered_finding), None);
         assert!(matches!(recovered_other, Finding::NoMatch { .. }));
