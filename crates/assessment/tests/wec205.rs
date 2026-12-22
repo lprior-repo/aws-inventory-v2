@@ -1068,7 +1068,7 @@ proptest::proptest! {
         left in -64_i128..=64,
         right in -64_i128..=64,
     ) {
-        let reservation_outcome = |reserved, used| {
+        let reservation_outcome = |reserved: i128, used: i128| {
             if reserved <= 0 || used < 0 || used > reserved {
                 Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if used != 0 {
