@@ -315,27 +315,9 @@ fn publish_unpriced_with_context(
         policy_for(check).aws_source.as_bytes(),
         "published finding evidence source",
     )?;
-    let (expected_coverage, expected_reason, expected_basis) = match published_assessment.outcome {
-        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
-            NotAssessedReason::MissingStaleRate | NotAssessedReason::MissingMarkerRate,
-        )) if context.eligibility() == Eligibility::Eligible
-            && matches!(
-                context.scope(),
-                inventory_assessment::evidence::fact::ResourceScope::Known(_)
-            ) =>
-        {
-            (
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                AmountBasis::Uncertain { usd_micros: 0 },
-            )
-        }
-        _ => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
-        ),
-    };
+    let expected_coverage = CoverageClass::NoCoverage;
+    let expected_reason = ReasonCode::FieldAbsent;
+    let expected_basis = AmountBasis::Absent;
     if finding_view.finding().envelope().amount_basis() != expected_basis {
         return Err(Box::new(TestAssertionError(format!(
             "published envelope basis mismatch: actual {:?}, expected {expected_basis:?}",
@@ -828,7 +810,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     result_assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Uncertain { usd_micros: 0 }
+        AmountBasis::Absent
     );
     result_assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
     result_assert_eq!(recommendation_id, finding_id);
@@ -932,7 +914,7 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     result_assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Uncertain { usd_micros: 0 }
+        AmountBasis::Absent
     );
     result_assert_eq!(evidence_reference, EvidenceReference::from_bytes([18; 32]));
     result_assert_eq!(recommendation_id, finding_id);
@@ -1438,7 +1420,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
             |rule_id| rule_id == &serde_json::json!(b"ws302.stale_noncurrent_versions")
         )
     );
-    result_assert_eq!(accepted_row.amount_basis(), Some("uncertain"));
+    result_assert_eq!(accepted_row.amount_basis(), Some("absent"));
     result_assert_eq!(accepted_row.amount_micros(), None);
     let mut current_rows = safe
         .findings()
@@ -1450,7 +1432,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         current_rows.next().is_none(),
         "current finding row must be unique",
     )?;
-    result_assert_eq!(current_row.amount_basis(), Some("uncertain"));
+    result_assert_eq!(current_row.amount_basis(), Some("absent"));
     result_assert_eq!(current_row.amount_micros(), None);
     result_assert!(
         current_row.rule_id().is_some_and(
