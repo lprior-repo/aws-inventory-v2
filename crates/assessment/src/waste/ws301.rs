@@ -1148,12 +1148,11 @@ fn inspect_price_contract(
             continue;
         }
         matching_contract = true;
+        if rate.amount().currency() != context.currency {
+            continue;
+        }
+        matching_currency = true;
         if rate.effective_interval().contains_instant(at) {
-            let is_requested_currency = rate.amount().currency() == context.currency;
-            if !is_requested_currency {
-                continue;
-            }
-            matching_currency = true;
             match rate.as_rate() {
                 Some(rate) if rate.unit() == Unit::GBMonth => {
                     matching_date_and_unit = true;

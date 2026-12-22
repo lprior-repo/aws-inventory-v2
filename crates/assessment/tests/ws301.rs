@@ -939,7 +939,7 @@ fn public_intake_threshold_and_lookback_are_exact_on_both_sides() {
             &[input("evidence-at-threshold", abandoned_bucket())],
             CURRENT_PERIOD,
             LOOKBACK_DAYS,
-            115,
+            1_150_000_000,
         ),
         "threshold fixture must be accepted",
     );
@@ -949,12 +949,13 @@ fn public_intake_threshold_and_lookback_are_exact_on_both_sides() {
             monthly_savings: 1_150_000_000
         }
     );
+
     let below_threshold = fixture_ok(
         assess_all(
             &[input("evidence-below-threshold", abandoned_bucket())],
             CURRENT_PERIOD,
             LOOKBACK_DAYS,
-            116,
+            1_150_000_001,
         ),
         "threshold fixture must be accepted",
     );
@@ -1034,6 +1035,7 @@ fn public_intake_adverse_fields_never_fabricate_a_match() {
     );
     let mut zero = abandoned_bucket();
     zero.incomplete_part_bytes = 0;
+    zero.age_qualified_bytes = Some(qualified_bytes(0));
     assert!(assess_one("evidence-zero", zero).is_empty());
 }
 
