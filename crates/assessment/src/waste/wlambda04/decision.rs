@@ -674,10 +674,7 @@ fn classify_recursion(
                         Classification::NotEligible
                     }
                     Classification::Priced { monthly_savings } => {
-                        threshold_classification(
-                            monthly_savings,
-                            policy.recursion_threshold,
-                        )
+                        threshold_classification(monthly_savings, policy.recursion_threshold)
                     }
                     other => other,
                 }

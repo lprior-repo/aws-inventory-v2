@@ -84,11 +84,12 @@ fn view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
 ) -> crate::evidence::view::AssessmentView<'a> {
-    view_with_findings(std::slice::from_ref(&finding), key)
+    let findings = [finding];
+    view_with_findings(&findings, key)
 }
 
 fn view_with_findings<'a>(
-    findings: &'a [&Finding],
+    findings: &[&'a Finding],
     key: &'a ResourceKey,
 ) -> crate::evidence::view::AssessmentView<'a> {
     let coverage = [ResourceCoverageEvidence::new(

@@ -392,8 +392,7 @@ pub fn assess_lambda_savings_csv(
         let body = row
             .strip_prefix(SAVINGS_CSV_HEADER)
             .ok_or(SavingsProjectionError::UnboundEvidence)?;
-        let next_len = csv
-            .len()
+        csv.len()
             .checked_add(body.len())
             .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
             .ok_or(SavingsProjectionError::OutputTooLarge)?;
@@ -451,11 +450,11 @@ mod consumer_tests;
 
 #[cfg(test)]
 mod boundary_tests {
+    use super::LambdaInput;
     use super::assess_lambda;
     use super::decision::{
         CheckId, Classification, FunctionClass, LambdaEvidence, LambdaPolicy, LambdaRates,
     };
-    use super::{LambdaInput, POLICY_TABLE};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
     fn key(id: &str) -> ResourceKey {

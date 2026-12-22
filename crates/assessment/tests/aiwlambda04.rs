@@ -144,7 +144,7 @@ fn public_csv(view: &AssessmentView<'_>, inputs: &[LambdaInput]) -> Result<Strin
     )?)
 }
 
-fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Error>> {
+fn exercise_unobserved_binding_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Error>> {
     let key = deployed_resource(id)?;
     let finding = finding_for(check, &key, 7)?;
     let adverse_finding = finding_for(check, &key, 8)?;
@@ -154,11 +154,11 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
         .findings()
         .next()
         .ok_or("current finding missing")?;
-    let valid = input_for(check, &key, finding_view)?;
+    let bound_unobserved = input_for(check, &key, finding_view)?;
     let adverse = LambdaInput {
         check,
         resource: key.clone(),
-        evidence: valid.evidence,
+        evidence: bound_unobserved.evidence,
         binding: LambdaBinding::from_finding(
             adverse_view
                 .findings()
@@ -167,45 +167,48 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
         ),
     };
     let rates = LambdaRates::unresolved();
-    let expected_missing_observation = Classification::NotAssessed(
-        NotAssessedReason::MissingObservation,
-    );
-    let accepted = assess_lambda_bound(
+    let expected_missing_observation =
+        Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    let initially_unpriced = assess_lambda_bound(
         &current_view,
-        std::slice::from_ref(&valid),
+        std::slice::from_ref(&bound_unobserved),
         LambdaPolicy::default_policy(),
         rates,
     );
     assert_unpriced_result(
-        &accepted,
+        &initially_unpriced,
         check,
         &key,
-        valid.evidence,
+        bound_unobserved.evidence,
         &expected_missing_observation,
     )?;
     let repeated = assess_lambda_bound(
         &current_view,
-        &[valid.clone(), valid.clone()],
+        &[bound_unobserved.clone(), bound_unobserved.clone()],
         LambdaPolicy::default_policy(),
         rates,
     );
-    if repeated != accepted {
+    if repeated != initially_unpriced {
         return Err("duplicate evidence changed the assessment result".into());
     }
     assert_unpriced_result(
         &repeated,
         check,
         &key,
-        valid.evidence,
+        bound_unobserved.evidence,
         &expected_missing_observation,
     )?;
-    if public_csv(&current_view, &[valid.clone(), valid.clone()])? != SAVINGS_CSV_HEADER {
+    if public_csv(
+        &current_view,
+        &[bound_unobserved.clone(), bound_unobserved.clone()],
+    )? != SAVINGS_CSV_HEADER
+    {
         return Err("duplicate unobserved evidence produced public CSV rows".into());
     }
 
     let rejected = assess_lambda_bound(
         &current_view,
-        &[adverse.clone()],
+        std::slice::from_ref(&adverse),
         LambdaPolicy::default_policy(),
         rates,
     );
@@ -213,44 +216,48 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
         &rejected,
         check,
         &key,
-        valid.evidence,
+        bound_unobserved.evidence,
         &Classification::NotAssessed(NotAssessedReason::InvalidBinding),
     )?;
     if public_csv(&current_view, std::slice::from_ref(&adverse))? != SAVINGS_CSV_HEADER {
         return Err("invalid binding produced public CSV rows".into());
     }
-    if public_csv(&current_view, &[valid.clone(), adverse.clone()])? != SAVINGS_CSV_HEADER {
+    if public_csv(&current_view, &[bound_unobserved.clone(), adverse.clone()])?
+        != SAVINGS_CSV_HEADER
+    {
         return Err("adverse binding produced public CSV rows".into());
     }
 
     let recovery = assess_lambda_bound(
         &current_view,
-        std::slice::from_ref(&valid),
+        std::slice::from_ref(&bound_unobserved),
         LambdaPolicy::default_policy(),
         rates,
     );
-    if recovery != accepted {
+    if recovery != initially_unpriced {
         return Err("assessment failed to recover after adverse binding".into());
     }
     assert_unpriced_result(
         &recovery,
         check,
         &key,
-        valid.evidence,
+        bound_unobserved.evidence,
         &expected_missing_observation,
     )?;
-    if public_csv(&current_view, std::slice::from_ref(&valid))? != SAVINGS_CSV_HEADER {
+    if public_csv(&current_view, std::slice::from_ref(&bound_unobserved))? != SAVINGS_CSV_HEADER {
         return Err("recovered unobserved evidence produced public CSV rows".into());
     }
     Ok(())
 }
 
 #[test]
-fn high_retry_public_consumers_preserve_fail_closed_sequence() -> Result<(), Box<dyn Error>> {
-    exercise_public_sequence(CheckId::HighRetrySpend, "retry-fn")
+fn high_retry_public_consumers_preserve_unobserved_fail_closed_sequence()
+-> Result<(), Box<dyn Error>> {
+    exercise_unobserved_binding_sequence(CheckId::HighRetrySpend, "retry-fn")
 }
 
 #[test]
-fn recursive_public_consumers_preserve_fail_closed_sequence() -> Result<(), Box<dyn Error>> {
-    exercise_public_sequence(CheckId::RecursiveInvocationCost, "recursive-fn")
+fn recursive_public_consumers_preserve_unobserved_fail_closed_sequence()
+-> Result<(), Box<dyn Error>> {
+    exercise_unobserved_binding_sequence(CheckId::RecursiveInvocationCost, "recursive-fn")
 }
