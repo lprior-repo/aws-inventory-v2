@@ -314,4 +314,4 @@ exec fn deployed_billing_dependency_witnesses() {
     assert(unspecified_publication);
 }
 
-}
+} // verus!

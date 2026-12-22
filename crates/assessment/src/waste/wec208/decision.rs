@@ -523,7 +523,7 @@ pub(crate) fn classify_coverage_values(
             CoverageScope::Unscoped if lookback_value < required_lookback => {
                 CoverageDecision::NotAssessed(CoverageFailure::IncompleteLookback)
             }
-            CoverageScope::Unscoped if coverage_value >= 0 && coverage_value < threshold => {
+            CoverageScope::Unscoped if is_below_threshold(coverage_value, threshold) => {
                 CoverageDecision::Flagged
             }
             CoverageScope::Unscoped => CoverageDecision::BelowThreshold,

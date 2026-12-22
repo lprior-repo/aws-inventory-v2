@@ -130,6 +130,10 @@ fn resource_subject_key(resource: &ResourceKey) -> String {
     key
 }
 
+fn check_id_text(id: CheckId) -> Result<&'static str, Box<dyn std::error::Error>> {
+    Ok(std::str::from_utf8(id.finding_rule_id())?)
+}
+
 fn entry_for<'a>(
     log: &'a FindingLog,
     id: CheckId,
@@ -173,7 +177,7 @@ fn assert_priced(
     resource: &ResourceKey,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let observed = observed_at_ms.to_string();
-    assert_eq!(csv_field(csv, 0)?, id.as_str());
+    assert_eq!(csv_field(csv, 0)?, check_id_text(id)?);
     assert_eq!(csv_field(csv, 2)?, "i-0abc1234");
     assert_eq!(csv_field(csv, 4)?, observed.as_str());
     assert_eq!(csv_field(csv, 7)?, "gross");
@@ -186,7 +190,7 @@ fn assert_priced(
 }
 
 fn assert_adverse(id: CheckId, csv: &str) -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(csv_field(csv, 0)?, id.as_str());
+    assert_eq!(csv_field(csv, 0)?, check_id_text(id)?);
     assert_eq!(csv_field(csv, 7)?, "absent");
     assert_eq!(csv_field(csv, 8)?, "0");
     assert_eq!(csv_field(csv, 10)?, "not_assessed");
@@ -197,7 +201,7 @@ fn assert_adverse(id: CheckId, csv: &str) -> Result<(), Box<dyn std::error::Erro
 }
 
 fn assert_threshold(id: CheckId, csv: &str) -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(csv_field(csv, 0)?, id.as_str());
+    assert_eq!(csv_field(csv, 0)?, check_id_text(id)?);
     assert_eq!(csv_field(csv, 7)?, "known_zero");
     assert_eq!(csv_field(csv, 8)?, "0");
     assert_eq!(csv_field(csv, 10)?, "below_threshold");
@@ -298,7 +302,7 @@ fn exercise_publication(id: CheckId, evidence: &Evidence<'_>, log: &mut FindingL
         Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
     );
     let missing_usage = publish_csv(id, &current, 5, 5, log)?;
-    assert_eq!(csv_field(&missing_usage, 0)?, id.as_str());
+    assert_eq!(csv_field(&missing_usage, 0)?, check_id_text(id)?);
     assert_eq!(csv_field(&missing_usage, 7)?, "absent");
     assert_eq!(csv_field(&missing_usage, 8)?, "0");
     assert_eq!(csv_field(&missing_usage, 10)?, "not_assessed");
@@ -394,7 +398,7 @@ fn public_assessment_isolates_ids_and_handles_native_boundaries() -> TestResult 
         assert_eq!(assess(id, &other_evidence).outcome, Outcome::NotEligible);
         let mut other_log = FindingLog::new();
         let other_csv = publish_csv(id, &other_evidence, 9, 9, &mut other_log)?;
-        assert_eq!(csv_field(&other_csv, 0)?, id.as_str());
+        assert_eq!(csv_field(&other_csv, 0)?, check_id_text(id)?);
         assert_eq!(csv_field(&other_csv, 7)?, "uncertain");
         assert_eq!(csv_field(&other_csv, 8)?, "0");
         assert_eq!(csv_field(&other_csv, 10)?, "not_eligible");

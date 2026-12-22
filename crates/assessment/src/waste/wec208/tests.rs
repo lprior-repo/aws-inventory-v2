@@ -28,13 +28,10 @@ fn checked<T>(values: &[T], index: usize) -> &T {
     }
 }
 
-fn csv_field(csv: &str, index: usize) -> Option<&str> {
-    csv.lines().nth(1)?.split(',').nth(index)
-}
-
-fn csv_checked(values: &[&str], index: usize) -> &str {
+fn csv_checked<'a>(values: &'a [&'a str], index: usize) -> &'a str {
     *checked(values, index)
 }
+
 fn check_id_text(id: CheckId) -> &'static str {
     std::str::from_utf8(id.finding_rule_id()).test_value()
 }
@@ -1260,9 +1257,13 @@ proptest! {
                 prop_assert_eq!(csv_checked(&fields, 8), expected_cost_micros.as_str());
                 prop_assert_eq!(csv_checked(&fields, 9), "observed_on_demand_cost");
                 prop_assert_eq!(csv_checked(&fields, 10), "flagged_priced");
-                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Gross {
-                    usd_micros: cost_micros,
-                });
+                prop_assert_eq!(
+                    checked(log.entries(), 0).envelope().amount_basis(),
+                    AmountBasis::Gross {
+                        usd_micros: cost_micros,
+                    },
+                    "flagged coverage must price the observed hourly cost",
+                );
             } else {
                 prop_assert_eq!(csv_checked(&fields, 7), "known_zero");
                 prop_assert_eq!(csv_checked(&fields, 8), "0");
@@ -1292,9 +1293,13 @@ proptest! {
             if coverage < 950 {
                 prop_assert_eq!(csv_checked(&fields, 8), expected_cost_micros.as_str());
                 prop_assert_eq!(csv_checked(&fields, 10), "flagged_priced");
-                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Gross {
-                    usd_micros: cost_micros,
-                });
+                prop_assert_eq!(
+                    checked(log.entries(), 0).envelope().amount_basis(),
+                    AmountBasis::Gross {
+                        usd_micros: cost_micros,
+                    },
+                    "flagged coverage must price the observed hourly cost",
+                );
             } else {
                 prop_assert_eq!(csv_checked(&fields, 8), "0");
                 prop_assert_eq!(csv_checked(&fields, 10), "below_threshold");
@@ -1311,9 +1316,11 @@ proptest! {
             prop_assert_eq!(csv_checked(&fields, 15), "review_eligibility");
             prop_assert!(!scoped.contains("flagged_priced"), "scoped coverage must not be priced");
             prop_assert_eq!(log.len(), 1);
-            prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Uncertain {
-                usd_micros: 0,
-            });
+            prop_assert_eq!(
+                checked(log.entries(), 0).envelope().amount_basis(),
+                AmountBasis::Uncertain { usd_micros: 0 },
+                "subject-scoped coverage must not publish a priced amount",
+            );
             prop_assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 4);
         }
     }
@@ -1640,12 +1647,7 @@ fn ec2_id_protection_and_retention_exclusions_publish_unknown_without_cleanup() 
                 .test_value();
             assert_eq!(log.len(), 1);
             let finding = checked(log.entries(), 0);
-            assert_eq!(
-                finding.rule_id().as_bytes(),
-                std::str::from_utf8(id.finding_rule_id())
-                    .test_value()
-                    .as_bytes()
-            );
+            assert_eq!(finding.rule_id(), id.finding_rule_id());
             assert_eq!(
                 finding.envelope().amount_basis(),
                 AmountBasis::Uncertain { usd_micros: 0 }
