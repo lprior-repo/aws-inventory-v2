@@ -628,23 +628,17 @@ fn policy_valid_native(policy: DynamoDbPolicy) -> bool {
         && policy.savings_threshold >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold]))]
+#[cfg_attr(flux, flux::sig(fn(evidence_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[evidence_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (evidence_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && observed_reads >= 0 && idle_read_threshold >= 0 && observed_reads <= idle_read_threshold),))]
 pub(crate) const fn idle_table_candidate_admitted(
-    provisioned_table: bool,
-    observations_available: bool,
-    lookback_complete: bool,
-    reads_available: bool,
+    evidence_available: bool,
     lookback_hours: i128,
     minimum_lookback_hours: i128,
     observed_reads: i128,
     idle_read_threshold: i128,
 ) -> bool {
-    provisioned_table
-        && observations_available
-        && lookback_complete
-        && reads_available
+    evidence_available
         && lookback_hours >= 0
         && minimum_lookback_hours >= 0
         && lookback_hours >= minimum_lookback_hours
@@ -653,26 +647,18 @@ pub(crate) const fn idle_table_candidate_admitted(
         && observed_reads <= idle_read_threshold
 }
 
-#[cfg_attr(flux, flux::sig(fn(provisioned_index: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, table_reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && table_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads != 0]))]
+#[cfg_attr(flux, flux::sig(fn(evidence_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[evidence_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && table_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads != 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && table_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads != 0),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (evidence_available && lookback_hours >= 0 && minimum_lookback_hours >= 0 && lookback_hours >= minimum_lookback_hours && index_reads >= 0 && table_reads >= 0 && idle_read_threshold >= 0 && index_reads <= idle_read_threshold && table_reads != 0),))]
 pub(crate) const fn unused_index_candidate_admitted(
-    provisioned_index: bool,
-    observations_available: bool,
-    lookback_complete: bool,
-    reads_available: bool,
-    table_reads_available: bool,
+    evidence_available: bool,
     lookback_hours: i128,
     minimum_lookback_hours: i128,
     index_reads: i128,
     table_reads: i128,
     idle_read_threshold: i128,
 ) -> bool {
-    provisioned_index
-        && observations_available
-        && lookback_complete
-        && reads_available
-        && table_reads_available
+    evidence_available
         && lookback_hours >= 0
         && minimum_lookback_hours >= 0
         && lookback_hours >= minimum_lookback_hours
@@ -709,10 +695,9 @@ fn classify_idle_table(
             } {
                 Classification::NotAssessed(NotAssessedReason::InvalidObservation)
             } else if !idle_table_candidate_admitted(
-                true,
-                ev.observations_available,
-                ev.lookback_hours.is_some(),
-                ev.observed_read_units.is_some(),
+                ev.observations_available
+                    && ev.lookback_hours.is_some()
+                    && ev.observed_read_units.is_some(),
                 ev.lookback_hours.unwrap_or(0),
                 policy.min_lookback_hours,
                 ev.observed_read_units.unwrap_or(0),
@@ -770,11 +755,10 @@ fn classify_unused_index(
             } {
                 Classification::NotAssessed(NotAssessedReason::InvalidObservation)
             } else if !unused_index_candidate_admitted(
-                true,
-                ev.observations_available,
-                ev.lookback_hours.is_some(),
-                ev.observed_read_units.is_some(),
-                ev.table_read_units.is_some(),
+                ev.observations_available
+                    && ev.lookback_hours.is_some()
+                    && ev.observed_read_units.is_some()
+                    && ev.table_read_units.is_some(),
                 ev.lookback_hours.unwrap_or(0),
                 policy.min_lookback_hours,
                 ev.observed_read_units.unwrap_or(0),

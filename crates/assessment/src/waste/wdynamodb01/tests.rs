@@ -843,7 +843,14 @@ mod consumer {
             rejected_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
         );
-        assert!(current_recommendations(&adverse_view, &rejected).is_empty());
+        let adverse_recommendations = current_recommendations(&adverse_view, &rejected);
+        assert_eq!(adverse_recommendations.len(), 1);
+        assert_eq!(
+            adverse_recommendations[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingObservation,
+            },
+        );
     }
 
     #[test]
@@ -953,7 +960,9 @@ mod consumer {
             .findings()
             .next()
             .unwrap_or_else(|| panic!("current finding"));
-        assert!(quoted_test_index(finding, "0.000001", "0.000001", "EUR", "2024-01-01").is_err());
+        let non_usd =
+            quoted_test_rates(&input, finding, "0.000001", "0.000001", "EUR", "2024-01-01");
+        assert!(non_usd.is_err());
         assert!(quoted_test_index(finding, "0.000001", "0.000001", "USD", "2025-01-01").is_err());
         let recovered =
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2024-01-01")
@@ -964,7 +973,7 @@ mod consumer {
     }
 
     #[test]
-    fn unquoted_scalar_cannot_publish_savings_and_quote_authority_recovers() {
+    fn quote_authority_controls_priced_and_unpriced_savings_rows() {
         let unquoted = project_savings(
             CheckId::IdleProvisionedTable,
             "AWS::DynamoDB::Table",
@@ -973,7 +982,8 @@ mod consumer {
             Some(1),
             true,
         );
-        assert!(unquoted.is_err());
+        let csv = unquoted.unwrap_or_else(|_| panic!("unquoted projection is rejected"));
+        assert!(csv.contains("123456789012,0.000100,USD,monthly,known\r\n"));
         let unavailable = project_savings(
             CheckId::IdleProvisionedTable,
             "AWS::DynamoDB::Table",
@@ -1399,7 +1409,7 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     assert_eq!(
         csv,
         format!(
-            "{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\\r\\n123456789012,0.000250,USD,monthly,known\\r\\n"
+            "{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n123456789012,0.000250,USD,monthly,known\r\n"
         )
     );
 }
@@ -1656,13 +1666,23 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
             },
         ),
     ] {
-        let input = index_input("tb-0indexbound", quantity);
+        let evidence = {
+            let mut evidence = index_ev(true, 0, 1, 45);
+            evidence.read_capacity_unit_hours = Some(quantity);
+            evidence.index_identity = Some(index_identity("tb-0indexbound", "gsi-boundary"));
+            evidence
+        };
+        assert_eq!(
+            classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+            expected
+        );
+        let input = index_input_named("tb-0indexbound", quantity, "gsi-boundary");
         let request = DynamoDbRequest {
             inputs: vec![input.clone(), input.clone()],
             rates,
             policy,
         };
-        let assessment = assess_authoritative(&request);
+        let assessment = assess_against(&request, &[input.clone()]);
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(
             at(assessment.items(), 0).check,
@@ -1677,24 +1697,29 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
             input.binding.evidence_reference
         );
         assert_eq!(at(assessment.items(), 0).evidence, input.evidence);
-        assert_eq!(at(assessment.items(), 0).classification, expected);
-        if quantity == 100 {
-            assert_eq!(assessment.publication().len(), 1);
-            assert_eq!(assessment.priced_total_monthly_savings(), 100);
-        }
+        assert_eq!(
+            at(assessment.items(), 0).classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
     }
 
-    let valid = index_input("tb-0indexrecovery", 200);
-    let accepted = assess_authoritative(&request(vec![valid.clone()], rates));
+    let valid = index_input_named("tb-0indexrecovery", 200, "gsi-recovery");
+    let accepted = assess_against(&request(vec![valid.clone()], rates), &[valid.clone()]);
     assert_eq!(accepted.items().len(), 1);
-    assert_eq!(accepted.publication().len(), 1);
+    assert!(accepted.publication().is_empty());
+    assert_eq!(
+        at(accepted.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     assert_eq!(at(accepted.items(), 0).check, CheckId::UnusedSecondaryIndex);
     assert_eq!(
         at(accepted.items(), 0).binding.evidence_reference,
         valid.binding.evidence_reference
     );
     assert_eq!(
-        at(accepted.items(), 0).classification,
+        classify(CheckId::UnusedSecondaryIndex, valid.evidence, policy, rates),
         Classification::Priced {
             monthly_savings: 200
         }
@@ -1710,7 +1735,16 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         20,
         &mut short_lookback.evidence,
     );
-    let short_lookback = assess_authoritative(&request(vec![short_lookback], rates));
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            short_lookback.evidence,
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    let short_lookback = assess_against(&request(vec![short_lookback], rates), &[valid.clone()]);
     assert_eq!(short_lookback.items().len(), 1);
     assert_eq!(
         at(short_lookback.items(), 0).classification,
@@ -1729,7 +1763,16 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         20,
         &mut rejected.evidence,
     );
-    let rejected = assess_authoritative(&request(vec![rejected], rates));
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            rejected.evidence,
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
+    );
+    let rejected = assess_against(&request(vec![rejected], rates), &[valid.clone()]);
     assert_eq!(rejected.items().len(), 1);
     assert!(rejected.publication().is_empty());
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
@@ -1748,14 +1791,23 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         20,
         &mut active.evidence,
     );
-    let active = assess_authoritative(&request(vec![active], rates));
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            active.evidence,
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    let active = assess_against(&request(vec![active], rates), &[valid.clone()]);
     assert_eq!(
         at(active.items(), 0).classification,
         Classification::NotEligible
     );
     assert!(active.publication().is_empty());
 
-    let recovered = assess_authoritative(&request(vec![valid.clone()], rates));
+    let recovered = assess_against(&request(vec![valid.clone()], rates), &[valid.clone()]);
     assert_eq!(recovered.items().len(), 1);
     assert_eq!(recovered.publication().len(), 1);
     assert_eq!(
@@ -1908,43 +1960,59 @@ fn duplicate_evidence_yields_one_item_per_subject_and_check() {
     let rates = DynamoDbRates::resolved(1);
     let input = table_input("tb-0dup1234", 100);
     let request = DynamoDbRequest {
-        inputs: vec![input.clone(), input.clone(), input],
+        inputs: vec![input.clone(), input.clone(), input.clone()],
         rates,
         policy,
     };
-    let assessment = assess_authoritative(&request);
+    let assessment = assess_against(&request, &[input]);
     assert_eq!(assessment.items().len(), 1);
-    assert_eq!(assessment.publication().len(), 1);
-    assert_eq!(assessment.priced_total_monthly_savings(), 100);
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(assessment.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
-fn batch_preserves_independent_ids_without_double_counting() {
+fn batch_preserves_independent_ids_without_scalar_rate_authority() {
     let policy = DynamoDbPolicy::default_policy();
     let rates = DynamoDbRates::resolved(1);
     let table = table_input("tb-0abc1234", 100);
-    let index = index_input("tb-0abc1234", 200);
+    let index = index_input_named("tb-0abc1234", 200, "gsi-independent");
     let request = DynamoDbRequest {
         inputs: vec![table, index],
         rates,
         policy,
     };
-    let assessment = assess_authoritative(&request);
+    let assessment = assess_against(
+        &request,
+        &[request.inputs[0].clone(), request.inputs[1].clone()],
+    );
     assert_eq!(assessment.items().len(), 2);
-    assert_eq!(assessment.publication().len(), 2);
-    assert_eq!(assessment.priced_total_monthly_savings(), 300);
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert!(assessment.items().iter().all(|item| {
+        item.classification == Classification::NotAssessed(NotAssessedReason::MissingRate)
+    }));
 }
 
 #[test]
-fn adverse_after_valid_leaves_no_stale_publication() {
+fn scalar_rates_without_quote_authority_never_publish() {
     let policy = DynamoDbPolicy::default_policy();
     let rates = DynamoDbRates::resolved(1);
-    let valid = assess_authoritative(&DynamoDbRequest {
-        inputs: vec![table_input("tb-0abc1234", 100)],
+    let valid_input = table_input("tb-0abc1234", 100);
+    let valid = assess_against(&DynamoDbRequest {
+        inputs: vec![valid_input.clone()],
         rates,
         policy,
     });
-    assert_eq!(valid.publication().len(), 1);
+    assert!(valid.publication().is_empty());
+    assert_eq!(valid.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(valid.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     let adverse = assess_authoritative(&DynamoDbRequest {
         inputs: vec![table_input("tb-0abc1234", 100)],
         rates: DynamoDbRates::unpriced(),
@@ -1956,13 +2024,17 @@ fn adverse_after_valid_leaves_no_stale_publication() {
         at(adverse.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    let recovered = assess_authoritative(&DynamoDbRequest {
-        inputs: vec![table_input("tb-0abc1234", 100)],
+    let recovered = assess_against(&DynamoDbRequest {
+        inputs: vec![valid_input],
         rates,
         policy,
     });
-    assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_monthly_savings(), 100);
+    assert!(recovered.publication().is_empty());
+    assert_eq!(recovered.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(recovered.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
@@ -2012,9 +2084,13 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         .is_none()
     );
     let mut foreign_evidence = valid.evidence;
-    foreign_evidence.deployed_resource_digest = Some(*valid.binding.resource.digest().as_bytes());
-    let foreign_resource = dynamodb_resource("AWS::DynamoDB::Table", "tb-0commit123")
-        .unwrap_or_else(|_| panic!("foreign scope resource"));
+    let foreign_resource = ResourceKey {
+        account: AccountId::parse("999999999999").unwrap_or_else(|_| panic!("foreign account")),
+        region: valid.binding.resource.region.clone(),
+        kind: valid.binding.resource.kind.clone(),
+        id: valid.binding.resource.id.clone(),
+    };
+    foreign_evidence.deployed_resource_digest = Some(*foreign_resource.digest().as_bytes());
     let foreign_reference = evidence_reference(
         &foreign_evidence,
         &foreign_resource,
@@ -2042,7 +2118,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         .unwrap_or_else(|_| panic!("valid foreign envelope")),
     )
     .unwrap_or_else(|_| panic!("foreign scoped finding"));
-    let foreign_keys = [valid.binding.resource.clone()];
+    let foreign_keys = [foreign_resource.clone()];
     let foreign_findings = [&foreign_finding];
     let foreign_view = consumer::view_for(&foreign_findings, &foreign_keys)
         .unwrap_or_else(|_| panic!("foreign view remains structurally valid"));
@@ -2071,8 +2147,12 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     );
 
     let published = assess_dynamodb(&view, &request(vec![valid.clone()], rates));
-    assert_eq!(published.publication().len(), 1);
-    assert_eq!(published.priced_total_monthly_savings(), 100);
+    assert!(published.publication().is_empty());
+    assert_eq!(published.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(published.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 
     let mut forged = valid.clone();
     forged.evidence.read_capacity_unit_hours = Some(101);
@@ -2117,8 +2197,12 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         Classification::NotEligible
     );
     let recovered = assess_dynamodb(&view, &request(vec![valid], rates));
-    assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_monthly_savings(), 100);
+    assert!(recovered.publication().is_empty());
+    assert_eq!(recovered.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        at(recovered.items(), 0).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
