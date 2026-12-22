@@ -122,6 +122,10 @@ name = "assessment_ailib19_flux"
 path = "../flux/checkAssessmentAilib19.rs"
 
 [[bin]]
+name = "assessment_ailib19_verus"
+path = "../verus/checkAssessmentAilib19.rs"
+
+[[bin]]
 name = "aiv11-ownership-verus"
 path = "../verus/aiv11/check_verus.rs"
 
