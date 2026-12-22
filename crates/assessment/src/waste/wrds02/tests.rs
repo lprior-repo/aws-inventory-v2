@@ -1103,18 +1103,30 @@ fn report_view<'a>(
     let source = b"wrds02-test";
     let coverage: Vec<_> = resources
         .iter()
-        .map(|resource| {
+        .enumerate()
+        .filter(|(index, resource)| !resources[..*index].contains(*resource))
+        .map(|(_, resource)| {
             ResourceCoverageEvidence::new(resource, Eligibility::Eligible, true, source)
         })
         .collect();
     let links: Vec<_> = resources
         .iter()
-        .map(|resource| (resource, source.as_slice()))
+        .enumerate()
+        .filter(|(index, resource)| !resources[..*index].contains(*resource))
+        .map(|(_, resource)| (resource, source.as_slice()))
         .collect();
     let bindings: Vec<_> = findings
         .iter()
         .zip(resources)
-        .map(|(finding, resource)| FindingResourceBinding::new(finding, resource))
+        .enumerate()
+        .filter(|(index, (finding, resource))| {
+            !findings[..*index].iter().zip(&resources[..*index]).any(
+                |(prior_finding, prior_resource)| {
+                    prior_finding.stable_id() == finding.stable_id() && prior_resource == *resource
+                },
+            )
+        })
+        .map(|(_, (finding, resource))| FindingResourceBinding::new(finding, resource))
         .collect();
     let count = u32::try_from(resources.len()).expect("fixture count fits");
     let mut builder = ViewBuilder::new();
