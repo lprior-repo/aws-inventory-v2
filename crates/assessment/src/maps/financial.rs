@@ -242,7 +242,7 @@ impl<'data> FinancialView<'data> {
                         ));
                     }
                     (
-                        FinancialTarget::Resource(*resource),
+                        FinancialTarget::Resource(resource),
                         CurLineAttribution::Matched,
                     )
                 }
