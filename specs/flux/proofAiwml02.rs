@@ -30,20 +30,19 @@ pub fn bedrock_priced_gate(
     hours: i128,
     threshold: i128,
 ) -> bool {
-    wml02_flux_core::eligible_for_savings(
-        1,
-        1,
-        identity_present,
-        retention_guard,
-        spend_known,
+    wml02_flux_core::eligible_for_savings(wml02_flux_core::EligibilityInput {
+        check_kind: 1,
+        identity_retention_valid: identity_present
+            && !retention_guard
+            && spend_known
+            && usage_known
+            && usage_binding_matches
+            && hours_known,
         spend,
-        usage_known,
-        usage,
-        usage_binding_matches,
-        hours_known,
-        hours,
+        usage_binding_is_zero: usage == 0,
+        lookback_hours: hours,
         threshold,
-    )
+    })
 }
 
 #[flux::sig(fn(
@@ -73,20 +72,19 @@ pub fn notebook_priced_gate(
     hours: i128,
     threshold: i128,
 ) -> bool {
-    wml02_flux_core::eligible_for_savings(
-        2,
-        2,
-        identity_present,
-        retention_guard,
-        spend_known,
+    wml02_flux_core::eligible_for_savings(wml02_flux_core::EligibilityInput {
+        check_kind: 2,
+        identity_retention_valid: identity_present
+            && !retention_guard
+            && spend_known
+            && usage_known
+            && usage_binding_matches
+            && hours_known,
         spend,
-        usage_known,
-        usage,
-        usage_binding_matches,
-        hours_known,
-        hours,
+        usage_binding_is_zero: usage == 0,
+        lookback_hours: hours,
         threshold,
-    )
+    })
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -144,9 +142,14 @@ pub fn bedrock_rejects_every_inadmissible_evidence_boundary() -> bool {
         && !bedrock_priced_gate(true, false, true, 100, true, 0, true, true, 0, 100)
         && !bedrock_priced_gate(true, false, true, 0, true, 0, true, true, 1, 0)
         && !bedrock_priced_gate(true, false, true, -1, true, 0, true, true, 1, -1)
-        && !wml02_flux_core::eligible_for_savings(
-            1, 2, true, false, true, 100, true, 0, false, true, 1, 100,
-        )
+        && !wml02_flux_core::eligible_for_savings(wml02_flux_core::EligibilityInput {
+            check_kind: 0,
+            identity_retention_valid: false,
+            spend: 100,
+            usage_binding_is_zero: false,
+            lookback_hours: 1,
+            threshold: 100,
+        })
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -160,9 +163,14 @@ pub fn notebook_rejects_every_inadmissible_evidence_boundary() -> bool {
         && !notebook_priced_gate(true, false, true, 100, true, 0, true, true, 0, 100)
         && !notebook_priced_gate(true, false, true, 0, true, 0, true, true, 1, 0)
         && !notebook_priced_gate(true, false, true, -1, true, 0, true, true, 1, -1)
-        && !wml02_flux_core::eligible_for_savings(
-            2, 1, true, false, true, 100, true, 0, false, true, 1, 100,
-        )
+        && !wml02_flux_core::eligible_for_savings(wml02_flux_core::EligibilityInput {
+            check_kind: 0,
+            identity_retention_valid: false,
+            spend: 100,
+            usage_binding_is_zero: false,
+            lookback_hours: 1,
+            threshold: 100,
+        })
 }
 
 #[flux::sig(fn(check: u8, kind: u8) -> bool[(check == 1 && kind == 1) || (check == 2 && kind == 2)])]
@@ -227,5 +235,5 @@ pub fn production_rate_accepts_integral_scale() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn production_rate_rejects_overflowing_scale() -> bool {
-    !wml02_flux_core::rate_product_fits(i128::MAX)
+    wml02_flux_core::usage_rate_usd_micros(i128::MAX, 1).is_none()
 }

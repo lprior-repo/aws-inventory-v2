@@ -8,7 +8,6 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::finance::bill::BillFile;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
-use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wml02::consumer::{
     MlSignal, MonthlyEvidence, SavingsProjectionError, project_savings_batch, project_savings_row,
@@ -236,7 +235,7 @@ fn ml_signal<'view>(
         },
         monthly_evidence: Some(monthly),
         source: SOURCE,
-        period: finding.finding().period(),
+        period,
         evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
     })
 }
@@ -828,7 +827,7 @@ fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookbac
             kind,
             subject,
             spend,
-            spend,
+            i128::from(spend),
             Some(0),
             202601,
             evidence_byte,
@@ -1047,19 +1046,18 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         Err(SavingsProjectionError::EvidenceBindingMismatch),
     );
 
-    let hourly = monthly_evidence(
-        check,
-        finding_view,
-        one(&keys),
-        12_340_000,
-        "1",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T01:00:00Z",
-    )?;
-    assert_eq!(
-        hourly,
+    assert!(matches!(
+        monthly_evidence(
+            check,
+            finding_view,
+            one(&keys),
+            12_340_000,
+            "1",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:00:00Z",
+        ),
         Err(SavingsProjectionError::MonthlyQuantityNotEstablished)
-    );
+    ));
 
     assert_eq!(
         project_savings_batch(&view, &safe, &[valid, valid], 100),

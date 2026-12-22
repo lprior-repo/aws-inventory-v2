@@ -275,14 +275,21 @@ macro_rules! wml02_loop {
 fn digest_equal(left: [u8; 32], right: [u8; 32]) -> bool {
     let mut index = 0usize;
     wml02_loop!((index < 32), [index <= 32, forall|i: int| 0 <= i < index ==> left[i] == right[i]], [32 - index], {
-        if left[index] != right[index] {
-            return false;
+        match (left.get(index), right.get(index)) {
+            (Some(left_byte), Some(right_byte)) if left_byte == right_byte => {}
+            (None, _) | (_, None) => return false,
+            (Some(left_byte), Some(right_byte)) if left_byte != right_byte => return false,
+            (Some(_), Some(_)) => {}
         }
-        index += 1;
+        index = match index.checked_add(1) {
+            Some(next) => next,
+            None => return false,
+        };
     });
     true
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == option_digest_equal_spec(left, right),
@@ -302,8 +309,8 @@ fn quantities_are_invalid(e: MlEvidence) -> bool {
         || matches!(e.observed_usage_events, Some(v) if v < 0)
         || matches!(e.lookback_hours, Some(v) if v <= 0)
         || matches!(e.usage_lookback_hours, Some(v) if v <= 0)
-        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
-        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
+        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end.checked_sub(start).is_none_or(|duration| i128::from(duration) != hours))
+        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end.checked_sub(start).is_none_or(|duration| i128::from(duration) != hours))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -413,20 +420,24 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
                 CheckId::UnusedProvisionedBedrockThroughput => 1,
                 CheckId::InactiveNotebook => 2,
             };
-            if flux_core::eligible_for_savings(
-                check,
-                kind,
-                identity_present,
-                e.retention_guard,
-                spend_known,
+            let eligibility_kind = if check == 1 && kind == 1 || check == 2 && kind == 2 {
+                check
+            } else {
+                0
+            };
+            if flux_core::eligible_for_savings(flux_core::EligibilityInput {
+                check_kind: eligibility_kind,
+                identity_retention_valid: identity_present
+                    && !e.retention_guard
+                    && spend_known
+                    && usage_known
+                    && usage_binding_matches
+                    && hours_known,
                 spend,
-                usage_known,
-                usage,
-                usage_binding_matches,
-                hours_known,
-                hours,
+                usage_binding_is_zero: usage == 0,
+                lookback_hours: hours,
                 threshold,
-            ) {
+            }) {
                 Classification::Candidate {
                     lookback_spend_usd_micros: spend,
                 }

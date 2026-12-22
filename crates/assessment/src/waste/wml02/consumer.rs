@@ -3,8 +3,6 @@ use super::{Classification, MlEvidence};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-const ZERO_DIGEST_32: [u8; 32] = [0; 32];
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthlyBoundary {
@@ -445,15 +443,22 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
         index <= 32,
         forall|i: int| 0 <= i < index ==> digest[i] == 0,
     ], [32 - index], {
-        if digest[index] != 0 {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(0 <= index < 32);
-                assert(exists|i: int| 0 <= i < 32 && digest[i] != 0);
+        match digest.get(index) {
+            Some(byte) if *byte != 0 => {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(0 <= index < 32);
+                    assert(exists|i: int| 0 <= i < 32 && digest[i] != 0);
+                }
+                return true;
             }
-            return true;
+            Some(_) => {}
+            None => return false,
         }
-        index += 1;
+        index = match index.checked_add(1) {
+            Some(next) => next,
+            None => return false,
+        };
     });
     #[cfg(inventory_verus)]
     proof! {
@@ -469,27 +474,49 @@ fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     year > 0
         && year <= 9999
         && (1..=12).contains(&month)
-        && u64::from(year) * 100 + u64::from(month) == finding_period
+        && u64::from(year)
+            .checked_mul(100)
+            .and_then(|base| base.checked_add(u64::from(month)))
+            == Some(finding_period)
 }
 
 #[cfg(not(inventory_verus))]
-fn source_row_digest(
+struct SourceRowDigestInput<'a> {
     checksum: [u8; 32],
     row_number: usize,
-    line_item_type: &str,
-    reservation_arn: Option<&str>,
-    usage_start: &str,
-    usage_end: &str,
+    line_item_type: &'a str,
+    reservation_arn: Option<&'a str>,
+    usage_start: &'a str,
+    usage_end: &'a str,
     usage_amount: i128,
-    payer_account: &str,
-    usage_account: Option<&str>,
-    region: &str,
-    service: &str,
-    usage: &str,
-    period: &str,
+    payer_account: &'a str,
+    usage_account: Option<&'a str>,
+    region: &'a str,
+    service: &'a str,
+    usage: &'a str,
+    period: &'a str,
     amount: i128,
-    resource_id: Option<&str>,
-) -> Result<[u8; 32], SavingsProjectionError> {
+    resource_id: Option<&'a str>,
+}
+
+fn source_row_digest(input: SourceRowDigestInput<'_>) -> Result<[u8; 32], SavingsProjectionError> {
+    let SourceRowDigestInput {
+        checksum,
+        row_number,
+        line_item_type,
+        reservation_arn,
+        usage_start,
+        usage_end,
+        usage_amount,
+        payer_account,
+        usage_account,
+        region,
+        service,
+        usage,
+        period,
+        amount,
+        resource_id,
+    } = input;
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-wml02-cur-row-v1");
     hasher.update(checksum);
@@ -528,9 +555,13 @@ fn source_row_digest(
 #[cfg(not(inventory_verus))]
 fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
     if month == 12 {
-        (year < 9999).then_some((year + 1, 1))
+        if year < 9999 {
+            year.checked_add(1).map(|next_year| (next_year, 1))
+        } else {
+            None
+        }
     } else if (1..=11).contains(&month) {
-        Some((year, month + 1))
+        month.checked_add(1).map(|next_month| (year, next_month))
     } else {
         None
     }
@@ -564,10 +595,10 @@ fn monthly_range_valid(monthly: MonthlyEvidence) -> bool {
     }
     if monthly.range_start.month < 12 {
         monthly.range_end.year == monthly.range_start.year
-            && monthly.range_end.month == monthly.range_start.month + 1
+            && monthly.range_start.month.checked_add(1) == Some(monthly.range_end.month)
     } else {
         monthly.range_start.year < 9999
-            && monthly.range_end.year == monthly.range_start.year + 1
+            && monthly.range_start.year.checked_add(1) == Some(monthly.range_end.year)
             && monthly.range_end.month == 1
     }
 }
@@ -592,23 +623,23 @@ impl MonthlyEvidence {
             .usage_account()
             .unwrap_or_else(|| normalized.payer_account());
         let subject = finding.resource().id.as_str();
-        let row_digest = source_row_digest(
-            file.content_checksum(),
-            line.row_number(),
-            line.line_item_type(),
-            line.reservation_arn(),
-            line.usage_interval().start(),
-            line.usage_interval().end(),
-            line.usage_amount().scaled_units(),
-            normalized.payer_account(),
-            normalized.usage_account(),
-            normalized.region(),
-            normalized.service(),
-            normalized.usage(),
-            normalized.period(),
-            line.amount().scaled_units(),
-            line.resource_id(),
-        )?;
+        let row_digest = source_row_digest(SourceRowDigestInput {
+            checksum: file.content_checksum(),
+            row_number: line.row_number(),
+            line_item_type: line.line_item_type(),
+            reservation_arn: line.reservation_arn(),
+            usage_start: line.usage_interval().start(),
+            usage_end: line.usage_interval().end(),
+            usage_amount: line.usage_amount().scaled_units(),
+            payer_account: normalized.payer_account(),
+            usage_account: normalized.usage_account(),
+            region: normalized.region(),
+            service: normalized.service(),
+            usage: normalized.usage(),
+            period: normalized.period(),
+            amount: line.amount().scaled_units(),
+            resource_id: line.resource_id(),
+        })?;
         if finding.finding().subject_key() != subject.as_bytes()
             || line.resource_id() != Some(subject)
             || normalized.region() != finding.resource().region.as_str()
@@ -878,12 +909,7 @@ fn validate_finding(
     let section = view
         .sections()
         .iter()
-        .find(|section| {
-            section
-                .findings()
-                .iter()
-                .any(|candidate| *candidate == finding)
-        })
+        .find(|section| section.findings().contains(&finding))
         .ok_or(SavingsProjectionError::NotCurrentFinding)?;
     if !source_link_matches(section, &finding, signal.source)
         || !safe_report.finding_matches(
