@@ -16,15 +16,18 @@ Checks == {"extended-support-premium", "idle-fargate-profile"}
 Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "hygiene-only"}
 PriceItems == {"eks-premium"}
-MissingRate == -1
+MissingRate == -3
 
 
 MissingQty == -1
 
-USDScaledPerDollar == 10000000000
+USDScaledPerDollar == 10000
 HalfDollarRate == USDScaledPerDollar \div 2
-RateDomain == {MissingRate, HalfDollarRate}
+RateDomain == {MissingRate, -1, HalfDollarRate}
+USDMinorUnitsPerDollar == 100
 Threshold == 100 * USDScaledPerDollar
+ThresholdInCents == 100 * USDMinorUnitsPerDollar
+ThresholdInMinorUnitsNumerator == Threshold * USDMinorUnitsPerDollar
 LookbackDays == 30
 
 EligibleKind(check) == IF check = "extended-support-premium" THEN "eks-cluster" ELSE "fargate-profile"
@@ -76,10 +79,15 @@ InvalidTierInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), 
                            "123456789012", 1) EXCEPT !.tierValid = FALSE]
 FractionalRateInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), PriceIndex(HalfDollarRate),
                             "123456789012", 1)
+FractionalBelowInput == Input("extended-support-premium", ClusterEvid(45, 199, 0), PriceIndex(HalfDollarRate),
+                              "123456789012", 1)
+NegativeSubunitRateInput == Input("extended-support-premium", ClusterEvid(45, 1, 0), PriceIndex(-1),
+                                  "123456789012", 1)
 MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
 AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
               ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
-              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput}
+              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput,
+              FractionalBelowInput, NegativeSubunitRateInput}
 
 
 
@@ -120,6 +128,7 @@ SignalReady(input) ==
     \/ IdleBeyondLookback(input)
 
 Delta(input) == Quantity(input) * Rate(input)
+DeltaInMinorUnitsNumerator(input) == Delta(input) * USDMinorUnitsPerDollar
 
 
 
@@ -236,8 +245,8 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..1000000000000} \cup {<<>>}
-    /\ publication_history \in Seq({<<n>> : n \in 0..1000000000000} \cup {<<>>})
+    /\ publication \in {<<n>> : n \in 0..Threshold} \cup {<<>>}
+    /\ publication_history \in Seq({<<n>> : n \in 0..Threshold} \cup {<<>>})
     /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
@@ -296,9 +305,10 @@ ThresholdEitherSide ==
         (Eligible(input) /\ SignalReady(input) /\ DependencyScopeComplete(input) /\ input.check = "extended-support-premium" /\ ~QuantityMissing(input) /\ ~RateMissing(input) /\ Rate(input) > 0 /\ input.unitValid /\ input.currencyValid /\ input.tierValid =>
             (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
-    /\ Delta(ClusterInput) = 1000000000000
-    /\ Delta(FractionalRateInput) = 1000000000000
-    /\ Delta(BoundaryInput) = 1000000000000
+    /\ Delta(ClusterInput) = Threshold
+    /\ Delta(FractionalRateInput) = Threshold
+    /\ Delta(BoundaryInput) = Threshold
+    /\ Delta(ClusterInput) * USDMinorUnitsPerModelUnit = ThresholdInMinorUnits
     /\ Classify(BoundaryInput) = "priced"
 
 FractionalPriceIsKnownAndPriced ==
@@ -306,6 +316,15 @@ FractionalPriceIsKnownAndPriced ==
     /\ PricedSavings(FractionalRateInput) = Delta(FractionalRateInput)
     /\ Delta(FractionalRateInput) = Threshold
     /\ Rate(FractionalRateInput) = HalfDollarRate
+    /\ DeltaInMinorUnitsNumerator(FractionalRateInput) = ThresholdInMinorUnitsNumerator
+    /\ DeltaInMinorUnitsNumerator(FractionalRateInput) \div USDScaledPerDollar = ThresholdInCents
+    /\ DeltaInMinorUnitsNumerator(FractionalRateInput) % USDScaledPerDollar = 0
+    /\ Delta(FractionalBelowInput) = 995000
+    /\ Classify(FractionalBelowInput) = "below-threshold"
+    /\ DeltaInMinorUnitsNumerator(FractionalBelowInput) = 99500000
+    /\ DeltaInMinorUnitsNumerator(FractionalBelowInput) % USDScaledPerDollar = 0
+    /\ DeltaInMinorUnitsNumerator(FractionalBelowInput) \div USDScaledPerDollar = 9950
+    /\ Threshold - Delta(FractionalBelowInput) = 5000
 
 PriceMisalignedRatesNeverEarnSavings ==
     /\ ~InvalidUnitInput.unitValid
@@ -333,6 +352,13 @@ NotAssessedHasNoSavings ==
     /\ Classify(NoProfileScopeInput) = "not-assessed"
     /\ Classify(NoProfileScopeInput) # "below-threshold"
     /\ PricedSavings(NoProfileScopeInput) = 0
+    /\ Rate(NegativeSubunitRateInput) = -1
+    /\ Classify(NegativeSubunitRateInput) = "not-assessed"
+    /\ PricedSavings(NegativeSubunitRateInput) = 0
+    /\ Delta(NegativeSubunitRateInput) = -1
+    /\ DeltaInMinorUnitsNumerator(NegativeSubunitRateInput) = -100
+    /\ DeltaInMinorUnitsNumerator(NegativeSubunitRateInput) < 0
+    /\ -DeltaInMinorUnitsNumerator(NegativeSubunitRateInput) < USDScaledPerDollar
 
 ProfileScopeIsUnknown ==
     /\ ~DependencyScopeComplete(NoProfileScopeInput)
@@ -381,10 +407,10 @@ HappyWitness ==
     /\ history[2] = Result(ClusterInput)
     /\ history[1] = history[2]
     /\ history[1].classification = "priced"
-    /\ history[2].savings = 1000000000000
+    /\ history[2].savings = Threshold
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = <<1000000000000>>
+    /\ publication = <<Threshold>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -392,7 +418,7 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 3
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1000000000000
+    /\ history[1].savings = Threshold
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ QuantityMissing(history[2].input)
@@ -431,11 +457,11 @@ EdgeWitness ==
     /\ Len(history) = 1
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1000000000000
+    /\ history[1].savings = Threshold
     /\ Delta(BoundaryInput) = Threshold
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<1000000000000>>
+    /\ publication = <<Threshold>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
@@ -533,12 +559,12 @@ PremiumFractionWitness ==
     /\ Len(history) = 1
     /\ history[1] = Result(FractionalRateInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 1000000000000
+    /\ history[1].savings = Threshold
     /\ history[1].input.rates["eks-premium"] = HalfDollarRate
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<1000000000000>>
-    /\ publication_history = <<<<1000000000000>>>>
+    /\ publication = <<Threshold>>
+    /\ publication_history = <<<<Threshold>>>>
 
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness
