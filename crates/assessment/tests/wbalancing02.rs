@@ -795,14 +795,23 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
     let charge = support::charge_for(&fixed, support::NetworkingComponent::LoadBalancer)?;
     match charge {
         support::ComponentCharge::Priced(charge) => {
-            assert_eq!(charge.amount(), Money::new(42_000_000_000, Currency::USD));
-            assert_eq!(charge.amount().currency(), Currency::USD);
+            assert_eq!(
+                charge.amount(),
+                support::Money::new(42_000_000_000, support::Currency::USD)
+            );
+            assert_eq!(
+                charge.amount().currency(),
+                support::Currency::USD
+            );
         }
         support::ComponentCharge::Unpriced { .. } => {
             return Err("known LoadBalancer rate was not priced".into());
         }
     }
-    assert!(matches!(fixed.variable(), VariableTraffic::Unknown));
+    assert!(matches!(
+        fixed.variable(),
+        support::VariableTraffic::Unknown
+    ));
     Ok(())
 }
 
