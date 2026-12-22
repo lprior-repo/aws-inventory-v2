@@ -1796,7 +1796,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidPriceContext)
         );
         assert_eq!(outputs[0].price, None);
-        assert_eq!(outputs[1].check_id, CheckId::MultipartAbortPolicyGap);
+        assert_eq!(outputs[1].check_id, CheckId::IncompleteMultipartPolicyGap);
         assert_eq!(outputs[1].classification, Classification::PolicyGap);
         assert_eq!(outputs[1].price, None);
     }
