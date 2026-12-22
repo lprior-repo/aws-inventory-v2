@@ -15,7 +15,6 @@ use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
-use inventory_assessment::waste::wcloudwatch03::CloudWatchRateQuote;
 use inventory_assessment::waste::wcloudwatch03::intake::{
     ALARM_RULE_ID, CloudWatchIntakeError, CloudWatchIntakeOutcome, CloudWatchObservation,
     CloudWatchProjectionError, METRIC_RULE_ID, cloudwatch_resource_key,
@@ -26,6 +25,9 @@ use inventory_assessment::waste::wcloudwatch03::intake::{
 use inventory_assessment::waste::wcloudwatch03::pack::{PackInput, evaluate_pack};
 use inventory_assessment::waste::wcloudwatch03::{
     AlarmKind, CheckId, CloudWatchEvidence, CloudWatchPolicy, NamespaceClass, ResourceKind,
+};
+use inventory_assessment::waste::wcloudwatch03::{
+    CloudWatchPriceFailure, CloudWatchRateQuote, NotAssessedReason,
 };
 use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
@@ -647,9 +649,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         evidence: {
             let mut evidence = alarm_evidence(4);
             evidence.rate_quote = None;
-            evidence.rate_failure = Some(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            );
+            evidence.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
             evidence
         },
         evidence_reference: EvidenceReference::from_bytes([12u8; 32]),
@@ -665,9 +665,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
             "cloudwatch-alarm"
         ),
         Ok(CloudWatchIntakeOutcome::NotAssessed(
-            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent
-            )
+            NotAssessedReason::PriceUnavailable(CloudWatchPriceFailure::CurrencyAbsent)
         ))
     );
     let unavailable_findings = cloudwatch_subject_findings(&log, &key);
@@ -703,11 +701,9 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
             BillingPeriod::Monthly,
         ),
         Err(CloudWatchProjectionError::Intake(
-            CloudWatchIntakeError::NotAssessed(
-                inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                    inventory_assessment::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent
-                )
-            )
+            CloudWatchIntakeError::NotAssessed(NotAssessedReason::PriceUnavailable(
+                CloudWatchPriceFailure::CurrencyAbsent
+            ))
         ))
     ));
 
@@ -1211,8 +1207,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
     assert_eq!(amounts, vec![Some("80"), Some("30")]);
     let mut missing_rate_metric = metric_evidence(40);
     missing_rate_metric.rate_quote = None;
-    missing_rate_metric.rate_failure =
-        Some(inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent);
+    missing_rate_metric.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
     let missing_metric = CloudWatchObservation {
         evidence: missing_rate_metric,
         evidence_reference: EvidenceReference::from_bytes([21u8; 32]),
@@ -1228,9 +1223,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
             "cloudwatch-both"
         ),
         Ok(CloudWatchIntakeOutcome::NotAssessed(
-            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            )
+            NotAssessedReason::PriceUnavailable(CloudWatchPriceFailure::CurrencyAbsent,)
         ))
     );
     assert!(matches!(
@@ -1611,15 +1604,12 @@ fn assert_unavailable_then_recovered<'a>(
         CheckId::OrphanedPaidAlarms => alarm_evidence(3),
     };
     missing.rate_quote = None;
-    missing.rate_failure =
-        Some(inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent);
+    missing.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
     let absent = observation(check, missing, key, 2);
     assert_eq!(
         turn(log, builder, absent_snapshot, absent, id),
         Ok(CloudWatchIntakeOutcome::NotAssessed(
-            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            )
+            NotAssessedReason::PriceUnavailable(CloudWatchPriceFailure::CurrencyAbsent,)
         ))
     );
     assert_eq!(
@@ -1628,13 +1618,18 @@ fn assert_unavailable_then_recovered<'a>(
     );
     assert!(matches!(
         current_savings_recommendation(
-            builder, &absent, id, amount_buffer, "USD", BillingPeriod::Monthly,
+            builder,
+            &absent,
+            id,
+            amount_buffer,
+            "USD",
+            BillingPeriod::Monthly,
         ),
-        Err(CloudWatchProjectionError::Intake(CloudWatchIntakeError::NotAssessed(
-            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            )
-        )))
+        Err(CloudWatchProjectionError::Intake(
+            CloudWatchIntakeError::NotAssessed(NotAssessedReason::PriceUnavailable(
+                CloudWatchPriceFailure::CurrencyAbsent,
+            ))
+        ))
     ));
     assert_eq!(cloudwatch_subject_findings(log, key).len(), 1);
     assert_eq!(
@@ -1700,7 +1695,11 @@ fn assert_unavailable_then_recovered<'a>(
             CloudWatchIntakeError::NoMatch
         ))
     ));
-    let recovered = observation(check, recovered, key, 5);
+    let recovered_evidence = match check {
+        CheckId::UnusedCustomMetrics => metric_evidence(50),
+        CheckId::OrphanedPaidAlarms => alarm_evidence(1),
+    };
+    let recovered = observation(check, recovered_evidence, key, 5);
     assert_eq!(
         turn(log, builder, final_snapshot, recovered, id),
         Ok(CloudWatchIntakeOutcome::Replaced)

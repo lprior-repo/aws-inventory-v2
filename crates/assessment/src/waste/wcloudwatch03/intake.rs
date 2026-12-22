@@ -495,13 +495,17 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
         .map_err(|_| CloudWatchProjectionError::Allocation)?;
     let whole = usd_micros / MICROS_PER_UNIT;
     let fraction = usd_micros % MICROS_PER_UNIT;
-    push_digits(text, whole);
+    push_digits(text, whole)?;
     if fraction != 0 {
         text.push('.');
         let mut digits = [0u32; FRACTION_DIGITS];
         let mut remaining = fraction;
-        for slot in digits.iter_mut().rev() {
-            *slot = u32::from((remaining % 10) as u8);
+        for slot in digits.iter_mut() {
+            let Ok(digit) = u32::try_from(remaining % 10) else {
+                text.clear();
+                return Err(CloudWatchProjectionError::ObservationMismatch);
+            };
+            *slot = digit;
             remaining /= 10;
         }
         for digit in digits.iter().rev().skip_while(|digit| **digit == 0) {
@@ -513,26 +517,33 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
     Ok(())
 }
 
-fn push_digits(text: &mut String, value: u64) {
+fn push_digits(text: &mut String, value: u64) -> Result<(), CloudWatchProjectionError> {
     if value == 0 {
         text.push('0');
-        return;
+        return Ok(());
     }
     let mut reversed = [0u32; MAX_DIGITS];
-    let mut len = 0usize;
+    let mut digits = reversed.iter_mut();
     let mut remaining = value;
+    let mut len = 0usize;
     while remaining > 0 {
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = u32::from((remaining % 10) as u8);
-        }
-        len += 1;
+        let Some(slot) = digits.next_back() else {
+            return Err(CloudWatchProjectionError::ObservationMismatch);
+        };
+        let digit = u32::try_from(remaining % 10)
+            .map_err(|_| CloudWatchProjectionError::ObservationMismatch)?;
+        *slot = digit;
+        len = len
+            .checked_add(1)
+            .ok_or(CloudWatchProjectionError::ObservationMismatch)?;
         remaining /= 10;
     }
-    for byte in reversed.iter().take(len).rev() {
-        if let Some(character) = char::from_digit(*byte, 10) {
-            text.push(character);
-        }
+    for byte in reversed.iter().rev().take(len).rev() {
+        let character =
+            char::from_digit(*byte, 10).ok_or(CloudWatchProjectionError::ObservationMismatch)?;
+        text.push(character);
     }
+    Ok(())
 }
 
 pub fn cloudwatch_resource_key(

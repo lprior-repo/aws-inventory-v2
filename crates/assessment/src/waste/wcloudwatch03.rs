@@ -85,13 +85,19 @@ pub enum AlarmKind {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alarm_kinds_equal_spec(left, right)))]
 fn alarm_kinds_equal(left: Option<AlarmKind>, right: Option<AlarmKind>) -> bool {
-    match (left, right) {
+    matches!(
+        (left, right),
         (None, None)
-        | (Some(AlarmKind::StandardResolution), Some(AlarmKind::StandardResolution))
-        | (Some(AlarmKind::HighResolution), Some(AlarmKind::HighResolution))
-        | (Some(AlarmKind::Composite), Some(AlarmKind::Composite)) => true,
-        _ => false,
-    }
+            | (
+                Some(AlarmKind::StandardResolution),
+                Some(AlarmKind::StandardResolution)
+            )
+            | (
+                Some(AlarmKind::HighResolution),
+                Some(AlarmKind::HighResolution)
+            )
+            | (Some(AlarmKind::Composite), Some(AlarmKind::Composite))
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -524,13 +530,17 @@ impl CloudWatchRateQuote {
         let resolved_date_valid = valid_price_date_exec(resolved);
         let effective_before_resolved = price_date_at_or_before_exec(effective, resolved);
         let catalog_before_resolved = price_date_at_or_before_exec(catalog, resolved);
-        let service_bytes = &self.service_code[..usize::from(self.service_len)];
-        let unit_bytes = &self.unit[..usize::from(self.unit_len)];
-        let check_matches = match (check, self.check) {
-            (CheckId::UnusedCustomMetrics, CheckId::UnusedCustomMetrics)
-            | (CheckId::OrphanedPaidAlarms, CheckId::OrphanedPaidAlarms) => true,
-            _ => false,
+        let Some(service_bytes) = self.service_code.get(..usize::from(self.service_len)) else {
+            return false;
         };
+        let Some(unit_bytes) = self.unit.get(..usize::from(self.unit_len)) else {
+            return false;
+        };
+        let check_matches = matches!(
+            (check, self.check),
+            (CheckId::UnusedCustomMetrics, CheckId::UnusedCustomMetrics)
+                | (CheckId::OrphanedPaidAlarms, CheckId::OrphanedPaidAlarms)
+        );
         let unit_matches = byte_slices_equal(unit_bytes, expected_unit);
         let service_matches = byte_slices_equal(service_bytes, b"AmazonCloudWatch");
         let currency_matches = byte_slices_equal(&self.currency, b"USD");
@@ -618,12 +628,15 @@ impl CloudWatchRateQuote {
             && self.region_len > 0
             && self.sku_len > 0
             && self.dimension_len > 0
-            && match (check, self.alarm_kind) {
+            && matches!(
+                (check, self.alarm_kind),
                 (CheckId::UnusedCustomMetrics, None)
-                | (CheckId::OrphanedPaidAlarms, Some(AlarmKind::StandardResolution))
-                | (CheckId::OrphanedPaidAlarms, Some(AlarmKind::HighResolution)) => true,
-                _ => false,
-            }
+                    | (
+                        CheckId::OrphanedPaidAlarms,
+                        Some(AlarmKind::StandardResolution)
+                    )
+                    | (CheckId::OrphanedPaidAlarms, Some(AlarmKind::HighResolution))
+            )
             && effective_date_valid
             && catalog_date_valid
             && resolved_date_valid
@@ -811,7 +824,12 @@ impl CloudWatchRateQuote {
             decreases region_len - index,
         ))]
         while index < region_len {
-            if self.region[index] != bytes[index] {
+            let (Some(&stored_byte), Some(&region_byte)) =
+                (self.region.get(index), bytes.get(index))
+            else {
+                return false;
+            };
+            if stored_byte != region_byte {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(0 <= index as int);
@@ -824,7 +842,10 @@ impl CloudWatchRateQuote {
                 }
                 return false;
             }
-            index += 1;
+            let Some(next_index) = index.checked_add(1) else {
+                return false;
+            };
+            index = next_index;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -842,17 +863,25 @@ pub(crate) fn observed_at_price_date(observed_at_ms: u64) -> Option<(u16, u8, u8
     let days = observed_at_ms / 86_400_000;
     let shifted = days.checked_add(719_468)?;
     let era = shifted / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_era = shifted.checked_sub(era.checked_mul(146_097)?)?;
+    let year_of_era = day_of_era
+        .checked_sub(day_of_era / 1_460)?
+        .checked_add(day_of_era / 36_524)?
+        .checked_sub(day_of_era / 146_096)?
+        / 365;
     let year = year_of_era.checked_add(era.checked_mul(400)?)?;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let year_days = 365u64
+        .checked_mul(year_of_era)?
+        .checked_add(year_of_era / 4)?
+        .checked_sub(year_of_era / 100)?;
+    let day_of_year = day_of_era.checked_sub(year_days)?;
+    let month_prime = day_of_year.checked_mul(5)?.checked_add(2)? / 153;
+    let month_days = 153u64.checked_mul(month_prime)?.checked_add(2)? / 5;
+    let day = day_of_year.checked_sub(month_days)?.checked_add(1)?;
     let month = if month_prime < 10 {
-        month_prime + 3
+        month_prime.checked_add(3)?
     } else {
-        month_prime - 9
+        month_prime.checked_sub(9)?
     };
     let year = year.checked_add(u64::from(month <= 2))?;
     Some((
@@ -1453,7 +1482,7 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
         reveal(price_date_at_or_before);
         reveal(checked_mul_spec);
     }
-    let classification = match ev.lookback_days {
+    match ev.lookback_days {
         None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => {
             if days < 0 {
@@ -1543,13 +1572,16 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
                 }
             }
         }
-    };
-    classification
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_alarm_spec(ev, policy)))]
 fn classify_alarm(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(alarm_cost_spec);
+    }
     if !matches!(ev.resource_kind, ResourceKind::Alarm) {
         return Classification::NotEligible;
     }
@@ -1602,7 +1634,7 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
         reveal(price_date_at_or_before);
         reveal(checked_mul_spec);
     }
-    let classification = match ev.lookback_days {
+    match ev.lookback_days {
         None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => {
             if days < 0 {
@@ -1692,8 +1724,7 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
                 }
             }
         }
-    };
-    classification
+    }
 }
 
 #[cfg(all(not(inventory_verus), test))]

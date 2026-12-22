@@ -1208,8 +1208,19 @@ const SCOPED_RESOURCE_SUBJECT_PREFIX: &[u8] = b"\0aws-resource-key/v1\0";
 
 pub fn scoped_resource_subject_key(resource: &ResourceKey) -> [u8; 53] {
     let mut subject = [0; 53];
-    subject[..SCOPED_RESOURCE_SUBJECT_PREFIX.len()].copy_from_slice(SCOPED_RESOURCE_SUBJECT_PREFIX);
-    subject[SCOPED_RESOURCE_SUBJECT_PREFIX.len()..].copy_from_slice(resource.digest().as_bytes());
+    for (destination, source) in subject
+        .iter_mut()
+        .zip(SCOPED_RESOURCE_SUBJECT_PREFIX.iter().copied())
+    {
+        *destination = source;
+    }
+    for (destination, source) in subject
+        .iter_mut()
+        .skip(SCOPED_RESOURCE_SUBJECT_PREFIX.len())
+        .zip(resource.digest().as_bytes().iter().copied())
+    {
+        *destination = source;
+    }
     subject
 }
 

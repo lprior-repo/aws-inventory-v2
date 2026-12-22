@@ -76,11 +76,16 @@ fn catalog_quote_with_product_tier(
         "servicecode": "AmazonCloudWatch"
     });
     if let Some(kind) = product_alarm_kind {
-        product_attributes["alarmType"] = serde_json::json!(match kind {
-            AlarmKind::StandardResolution => "Standard Resolution",
-            AlarmKind::HighResolution => "High Resolution",
-            AlarmKind::Composite => "Composite",
-        });
+        if let Some(attributes) = product_attributes.as_object_mut() {
+            attributes.insert(
+                "alarmType".to_owned(),
+                serde_json::json!(match kind {
+                    AlarmKind::StandardResolution => "Standard Resolution",
+                    AlarmKind::HighResolution => "High Resolution",
+                    AlarmKind::Composite => "Composite",
+                }),
+            );
+        }
     }
     let source = test_ok(serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
@@ -472,7 +477,7 @@ fn removed_observation_interval_is_affected_id_unknown() {
     let mut m = metric_evidence(40);
     m.datapoints = None;
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, m.clone(), policy()),
+        classify(CheckId::UnusedCustomMetrics, m, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let valid_sibling = PackInput {
@@ -504,7 +509,7 @@ fn removed_observation_interval_is_affected_id_unknown() {
     let mut a = alarm_evidence(3);
     a.lookback_days = None;
     assert_eq!(
-        classify(CheckId::OrphanedPaidAlarms, a.clone(), policy()),
+        classify(CheckId::OrphanedPaidAlarms, a, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let valid_metric_sibling = PackInput {
@@ -558,7 +563,7 @@ fn removed_dependency_scope_is_affected_id_unknown() {
     let mut m = metric_evidence(40);
     m.dependency_references = None;
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, m.clone(), policy()),
+        classify(CheckId::UnusedCustomMetrics, m, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
     let valid_alarm_sibling = PackInput {
@@ -590,7 +595,7 @@ fn removed_dependency_scope_is_affected_id_unknown() {
     let mut a = alarm_evidence(3);
     a.dependency_references = None;
     assert_eq!(
-        classify(CheckId::OrphanedPaidAlarms, a.clone(), policy()),
+        classify(CheckId::OrphanedPaidAlarms, a, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
     let valid_metric_sibling = PackInput {
@@ -760,8 +765,16 @@ proptest::proptest! {
             },
         ];
         let mut expected = Vec::new();
-        let metric_cost = metric_count * 2_000_000;
-        let alarm_cost = alarm_count * 10_000_000;
+        let Some(metric_cost) = metric_count.checked_mul(2_000_000) else {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "bounded metric quantity must not overflow",
+            ));
+        };
+        let Some(alarm_cost) = alarm_count.checked_mul(10_000_000) else {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "bounded alarm quantity must not overflow",
+            ));
+        };
         if alarm_cost > 0 && alarm_cost >= alarm_threshold {
             expected.push((
                 "wcloudwatch03.orphaned_paid_alarms",
