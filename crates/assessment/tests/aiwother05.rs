@@ -251,7 +251,7 @@ fn resource_key(kind: &str, subject: &str) -> TestResult<ResourceKey> {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse(subject)?,
+        id: ResourceId::parse(resource)?,
     })
 }
 
@@ -404,6 +404,9 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
     )?;
 
     let valid_key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
+    ensure_eq!(valid_key.account.as_str(), "123456789012");
+    ensure_eq!(valid_key.region.as_str(), "us-east-1");
+    ensure_eq!(valid_key.id.as_str(), "rep:i-stale");
     let valid_finding = other_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [1; 32], Some(1))?;
     let valid_view = savings_view(
         &valid_finding,
@@ -634,6 +637,9 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
     );
 
     let pipeline_key = resource_key(PIPELINE_SOURCE, PIPELINE_SUBJECT)?;
+    ensure_eq!(pipeline_key.account.as_str(), "123456789012");
+    ensure_eq!(pipeline_key.region.as_str(), "us-east-1");
+    ensure_eq!(pipeline_key.id.as_str(), "stale-pipeline");
     let pipeline_finding = other_finding(
         CheckId::StaleCodepipeline,
         PIPELINE_SUBJECT,
@@ -757,7 +763,7 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         Some(1)
     );
 
-    let below_evidence = dms_evidence(Some(0), Some(31), 99);
+    let below_evidence = dms_evidence(Some(0), Some(31), 999);
     let below_input = quoted(
         DMS_SUBJECT,
         CheckId::UnusedDmsInstance,
@@ -770,10 +776,10 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         below_evidence,
-        Classification::BelowThreshold { monthly_cost: 99 },
+        Classification::BelowThreshold { monthly_cost: 999 },
     )?;
 
-    let exact_evidence = dms_evidence(Some(0), Some(31), 100);
+    let exact_evidence = dms_evidence(Some(0), Some(31), 1000);
     let exact_input = quoted(
         DMS_SUBJECT,
         CheckId::UnusedDmsInstance,
@@ -786,10 +792,10 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         exact_evidence,
-        100,
+        1000,
     )?;
 
-    let above_evidence = dms_evidence(Some(0), Some(31), 101);
+    let above_evidence = dms_evidence(Some(0), Some(31), 1001);
     let above_input = quoted(
         DMS_SUBJECT,
         CheckId::UnusedDmsInstance,
@@ -802,7 +808,7 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         above_evidence,
-        101,
+        1001,
     )?;
 
     let duplicated = evaluate_quoted(&[exact_input, exact_input], &index)?;
@@ -811,7 +817,7 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         CheckId::UnusedDmsInstance,
         DMS_SUBJECT,
         exact_evidence,
-        100,
+        1000,
     )?;
     let conflicting = QuotedAssessmentInput {
         evidence: dms_evidence(Some(1), Some(31), 100),

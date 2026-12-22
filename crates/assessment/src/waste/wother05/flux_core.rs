@@ -17,7 +17,7 @@ verus! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(inventory_verus), derive(Hash))]
 pub enum CheckId {
-    #[cfg_attr(flux, flux::variant(CheckId[0, 100, 30]))]
+    #[cfg_attr(flux, flux::variant(CheckId[0, 1000, 30]))]
     UnusedDmsInstance,
     #[cfg_attr(flux, flux::variant(CheckId[1, 100, 90]))]
     StaleCodepipeline,

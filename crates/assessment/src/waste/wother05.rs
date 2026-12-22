@@ -110,7 +110,6 @@ verus! {
         match check {
             CheckId::UnusedDmsInstance => 1000,
             CheckId::StaleCodepipeline => 100,
-@@
         }
     }
 
@@ -537,8 +536,8 @@ macro_rules! classify_core {
         && lookback_value_spec(check) == 30
         && rate.check == CheckId::UnusedDmsInstance
         && rate.quote_valid
-        && rate.per_unit == Some(50)
-        ==> result == (Classification::Priced { monthly_savings: 1200 }),
+        && rate.per_unit == Some(100)
+        ==> result == (Classification::Priced { monthly_savings: 2400 }),
     check == CheckId::UnusedDmsInstance
         && ev.resource_kind == ResourceKind::DmsReplicationInstance
         && ev.dependents == Some(0)
@@ -557,8 +556,8 @@ macro_rules! classify_core {
         && ev.protection == Protection::None
         && rate.check == CheckId::UnusedDmsInstance
         && rate.quote_valid
-        && rate.per_unit == Some(50)
-        ==> result == (Classification::Priced { monthly_savings: 1200 }),
+        && rate.per_unit == Some(100)
+        ==> result == (Classification::Priced { monthly_savings: 2400 }),
     check == CheckId::StaleCodepipeline
         && ev.resource_kind == ResourceKind::CodepipelinePipeline
         && ev.executions_in_lookback == Some(1)
@@ -628,7 +627,11 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures (result as int) == threshold_value_spec(check), result == 1000))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result as int) == threshold_value_spec(check),
+    check == CheckId::UnusedDmsInstance ==> result == 1000,
+    check == CheckId::StaleCodepipeline ==> result == 100,
+))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[threshold]))]
 pub const fn threshold_value(check: CheckId) -> i128 {
     flux_core::threshold_value(check)

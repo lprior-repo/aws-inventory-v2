@@ -214,7 +214,7 @@ fn pipeline_rate_for_other_id_does_not_match() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[2400]>))]
 fn dms_monthly_cost_is_exact() -> Option<i128> {
-    flux_core::monthly_cost(24, flux_core::threshold_value(CheckId::UnusedDmsInstance))
+    flux_core::monthly_cost(24, 100)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

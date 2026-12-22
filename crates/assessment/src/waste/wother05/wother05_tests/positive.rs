@@ -305,9 +305,9 @@ fn p027_pipeline_idle_days_large_prices() -> TestResult {
 #[test]
 fn p028_dms_minimal_complete_evidence_prices() -> TestResult {
     assert_class(
-        dms_input("dms-pos-28", dms_evidence(0, 31, 9)),
+        dms_input("dms-pos-28", dms_evidence(0, 31, 10)),
         Classification::Priced {
-            monthly_savings: 9 * DMS_RATE,
+            monthly_savings: 10 * DMS_RATE,
         },
     )
 }

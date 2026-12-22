@@ -48,7 +48,7 @@ fn resource_key(kind: &str, subject: &str) -> Result<ResourceKey, Box<dyn std::e
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse(subject)?,
+        id: ResourceId::parse(resource)?,
     })
 }
 
