@@ -94,9 +94,10 @@ verified_core_items! {
         Some(numerator / 100i128)
     }
 
+    #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
     #[cfg_attr(
         flux,
-        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>[true])
+        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>[i128::MIN <= provisioned - target && provisioned - target <= i128::MAX])
     )]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => requires
@@ -105,7 +106,7 @@ verified_core_items! {
     ))]
     pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> Option<i128> {
         if provisioned > target {
-            Some(provisioned - target)
+            provisioned.checked_sub(target)
         } else {
             Some(0)
         }
