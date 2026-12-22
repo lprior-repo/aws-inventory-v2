@@ -82,3 +82,14 @@ pub fn low_cpu_memory_proven_cost_threshold(cost: i128) -> bool {
 pub fn both_ids_reject_zero_charge_even_at_zero_threshold() -> bool {
     !rds_core::positive_cost_meets_threshold(0, 0)
 }
+
+#[flux::sig(fn() -> bool[true])]
+pub fn one_instance_month_is_accepted() -> bool {
+    rds_core::single_instance_month_quantity(1)
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn multiple_instance_months_are_rejected_for_one_resource() -> bool {
+    !rds_core::single_instance_month_quantity(2)
+}
+

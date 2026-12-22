@@ -157,7 +157,7 @@ verus! {
     ) -> Classification {
         if ev.age_days < 0 {
             Classification::NotAssessed(NotAssessedReason::InvalidAge)
-        } else if ev.quantity <= 0 {
+        } else if ev.quantity != 1 {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         } else if policy.retention_days < 0 || threshold < 0 {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -328,7 +328,7 @@ pub fn classify(
 ) -> Classification {
     #[cfg(not(inventory_verus))]
     if rates.authority.is_some() {
-        return Classification::NotAssessed(NotAssessedReason::MissingRate);
+        return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }
     classify_impl(check, ev, policy, rates)
 }
@@ -341,15 +341,17 @@ fn classify_for_resource(
     rates: RdsRates,
     resource: &ResourceKey,
 ) -> Classification {
-    if !rates.applies_to(resource) {
-        let reason = if rates.authority.is_some() {
-            NotAssessedReason::InvalidBinding
-        } else {
-            NotAssessedReason::MissingRate
-        };
-        return Classification::NotAssessed(reason);
+    let classification = classify_impl(check, ev, policy, rates.clone());
+    if rates.authority.is_some()
+        && !rates.applies_to(resource)
+        && matches!(
+            classification,
+            Classification::Priced { .. } | Classification::BelowThreshold { .. }
+        )
+    {
+        return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }
-    classify_impl(check, ev, policy, rates)
+    classification
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -494,7 +496,7 @@ fn priced_gate(
 ) -> Classification {
     let result = if ev.age_days < 0 {
         Classification::NotAssessed(NotAssessedReason::InvalidAge)
-    } else if ev.quantity <= 0 {
+    } else if !flux_core::single_instance_month_quantity(ev.quantity) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if policy.retention_days < 0 || threshold < 0 {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -618,8 +620,7 @@ pub fn classify_batch(
         let binding_valid = is_instance && finding_for_result(view, &result).is_some();
         if !is_instance
             || (rates.authority.is_some() && !rate_scope_valid)
-            || (rate_scope_valid
-                && !binding_valid
+            || (!binding_valid
                 && matches!(
                     result.classification,
                     Classification::Priced { .. } | Classification::BelowThreshold { .. }
@@ -790,13 +791,13 @@ fn finding_for_result<'view>(
 ) -> Option<FindingView<'view>> {
     let mut matches = view.sections().iter().flat_map(|section| {
         section.findings().iter().copied().filter(move |finding| {
-            result_identity_matches(result, finding)
+            result_evidence_matches(result, finding)
                 && source_link_matches(section, finding, result.binding.source.as_bytes())
                 && !is_historical(view, finding)
         })
     });
     let finding = matches.next()?;
-    if matches.next().is_some() || !result_evidence_matches(result, &finding) {
+    if matches.next().is_some() {
         return None;
     }
     Some(finding)

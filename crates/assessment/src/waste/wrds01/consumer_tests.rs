@@ -54,7 +54,7 @@ pub(crate) mod consumer {
             b"1",
             input.binding.resource.id.as_str(),
             input.binding.source.as_bytes(),
-            AmountBasis::Gross { usd_micros: 1 },
+            rds_test_basis(input.check),
             input.binding.evidence_reference,
             input.binding.period,
         )
@@ -104,15 +104,19 @@ pub(crate) mod consumer {
         keys: &'a [ResourceKey],
         replace: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let coverage: Vec<ResourceCoverageEvidence> = keys
+        let unique_keys: Vec<_> = keys
             .iter()
-            .map(|key| {
-                ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds")
-            })
+            .enumerate()
+            .filter(|(index, key)| !keys[..*index].contains(key))
+            .map(|(_, key)| key)
             .collect();
-        let source_links: Vec<_> = keys
+        let coverage: Vec<ResourceCoverageEvidence> = unique_keys
             .iter()
-            .map(|key| (key, b"cur://rds" as &[u8]))
+            .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds"))
+            .collect();
+        let source_links: Vec<_> = unique_keys
+            .iter()
+            .map(|key| (*key, b"cur://rds" as &[u8]))
             .collect();
         let finding_resources: Vec<_> = findings
             .iter()
@@ -125,8 +129,8 @@ pub(crate) mod consumer {
             status: SectionStatus::Complete,
             findings,
             eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-                observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+                eligible: u32::try_from(unique_keys.len()).map_err(|_| FactError::AllocationFailed)?,
+                observed: u32::try_from(unique_keys.len()).map_err(|_| FactError::AllocationFailed)?,
             },
             default_resources: ResourceDenominator::Known {
                 eligible: 0,
@@ -241,9 +245,7 @@ pub(crate) mod consumer {
             check.as_str().as_bytes(),
             subject,
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
+            rds_test_basis(check),
             23,
             17,
         )
@@ -258,14 +260,12 @@ pub(crate) mod consumer {
         input.binding = rds_binding(check, kind, subject, "cur://rds", 23, 17);
         let rates = priced_rates(subject, rate);
         let assessment = assess_rds(&view, &request(vec![input], rates));
-        assert_eq!(
-            assessment.priced_total_monthly_savings(),
-            if rate.is_some() {
-                quantity * 70_080_000
-            } else {
-                0
-            }
-        );
+        let expected_savings = if rate.is_some() && quantity == 1 {
+            70_080_000
+        } else {
+            0
+        };
+        assert_eq!(assessment.priced_total_monthly_savings(), expected_savings);
         let recommendations = recommendations(&view, &assessment);
         if recommendations.len() != 1 {
             return Err("expected exactly one current recommendation".to_string());
@@ -274,12 +274,21 @@ pub(crate) mod consumer {
         if recommendation.check != check || recommendation.subject_id() != subject {
             return Err("recommendation identity did not match evidence".to_string());
         }
-        if recommendation.outcome
-            != (SavingsOutcome::Priced {
-                monthly_savings_micros: quantity * 70_080_000,
-            })
-        {
-            return Err("recommendation lacked the proven priced amount".to_string());
+        let expected_outcome = if expected_savings > 0 {
+            SavingsOutcome::Priced {
+                monthly_savings_micros: expected_savings,
+            }
+        } else {
+            SavingsOutcome::NotPriced {
+                reason: if quantity != 1 {
+                    NotAssessedReason::InvalidQuantity
+                } else {
+                    NotAssessedReason::MissingRate
+                },
+            }
+        };
+        if recommendation.outcome != expected_outcome {
+            return Err("recommendation outcome did not match pricing evidence".to_string());
         }
         consume_assessment(&view, &assessment, cost_consent)
     }
@@ -381,9 +390,7 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance.as_str().as_bytes(),
             subject,
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
+            rds_test_basis(CheckId::ZeroConnectionInstance),
             23,
             17,
         )
@@ -399,7 +406,7 @@ pub(crate) mod consumer {
 
         let mut active_input = input.clone();
         active_input.evidence.connections = 3;
-        let active = assess_rds(&view, &request(vec![active_input], RdsRates::unresolved()));
+        let active = assess_rds(&view, &request(vec![active_input], priced.clone()));
         assert!(current_recommendations(&view, &active).is_empty());
         let rejected_csv = consume_assessment(&view, &active, true).expect("rejected consumer");
         assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
@@ -417,9 +424,7 @@ pub(crate) mod consumer {
             CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
             subject,
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 24_000_000,
-            },
+            rds_test_basis(CheckId::LowCpuMemoryHeadroom),
             24,
             18,
         )
@@ -476,7 +481,7 @@ pub(crate) mod consumer {
         })]
 
         #[test]
-        fn generated_monthly_quantity_is_preserved_for_both_rds_ids(quantity in 10i128..100i128) {
+        fn only_one_instance_month_is_published_for_both_rds_ids(quantity in 0i128..=2) {
             for (check, expected_id) in [
                 (CheckId::ZeroConnectionInstance, "wrds01.zero_connection_instance"),
                 (CheckId::LowCpuMemoryHeadroom, "wrds01.low_cpu_memory_headroom"),
@@ -494,17 +499,12 @@ pub(crate) mod consumer {
                     Some(1),
                     true,
                 ).map_err(proptest::test_runner::TestCaseError::fail)?;
-                let monthly_micros = quantity * 70_080_000;
-                let fractional = monthly_micros % 1_000_000;
-                let expected_amount = if fractional == 0 {
-                    format!("{}.00", monthly_micros / 1_000_000)
+                let expected = if quantity == 1 {
+                    format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
                 } else {
-                    format!("{}.{:06}", monthly_micros / 1_000_000, fractional)
+                    SAVINGS_CSV_HEADER.to_owned()
                 };
-                prop_assert_eq!(
-                    csv,
-                    format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
-                );
+                prop_assert_eq!(csv, expected);
             }
         }
     }
@@ -517,9 +517,7 @@ pub(crate) mod consumer {
             CheckId::ZeroConnectionInstance.as_str().as_bytes(),
             "db-0abc1234",
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
+            rds_test_basis(CheckId::ZeroConnectionInstance),
             23,
             17,
         )
@@ -540,7 +538,7 @@ pub(crate) mod consumer {
                         17,
                     ),
                     check: CheckId::ZeroConnectionInstance,
-                    evidence: zero_connection_ev(0, 10, 0),
+                    evidence: unobserved_zero_connection_ev(10, 0),
                 }],
                 RdsRates::unresolved(),
             ),
@@ -558,7 +556,7 @@ pub(crate) mod consumer {
         assert_eq!(
             volume.outcome,
             SavingsOutcome::NotPriced {
-                reason: NotAssessedReason::MissingRate,
+                reason: NotAssessedReason::MissingObservation,
             }
         );
         assert_eq!(volume.priced_monthly_savings_micros(), None);
@@ -581,9 +579,7 @@ pub(crate) mod consumer {
             CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
             "db-0abc1234",
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 24_000_000,
-            },
+            rds_test_basis(CheckId::LowCpuMemoryHeadroom),
             24,
             18,
         )

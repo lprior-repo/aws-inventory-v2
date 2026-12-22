@@ -117,8 +117,8 @@ RequiredPresent(input) ==
     /\ input.rate >= 0
     /\ input.rate_unit = "USD-micros-per-db-instance-month"
     /\ LookbackPresent(input)
-     /\ input.quantity > 0
-     /\ input.quantity_unit = "db instance-month"
+    /\ input.quantity = 1
+    /\ input.quantity_unit = "db instance-month"
     /\ input.age_days >= 0
     /\ input.retention_days >= 0
     /\ IF input.check = "wrds01.zero_connection_instance"
@@ -152,7 +152,11 @@ Classify(input) ==
     THEN "not-assessed" ELSE SignalClassification(input)
 Savings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 ResultReason(input) ==
-    IF SignalClassification(input) \in {"priced", "below-threshold"}
+    IF SignalClassification(input) = "not-assessed"
+       /\ input.quantity # 1
+       /\ RequiredPresent([input EXCEPT !.quantity = 1])
+    THEN "InvalidQuantity"
+    ELSE IF SignalClassification(input) \in {"priced", "below-threshold"}
        /\ (~input.finding_matches \/ ~input.consumer_evidence_matches)
     THEN "InvalidBinding" ELSE "none"
 Result(input) == [classification |-> Classify(input), reason |-> ResultReason(input),
@@ -165,7 +169,7 @@ ConsumerPriceAccepted(input) ==
     /\ input.stable_id \in StableIdDomain
     /\ input.finding_matches
     /\ input.consumer_evidence_matches
-    /\ input.quantity > 0
+    /\ input.quantity = 1
     /\ PriceAuthorityValid(input)
     /\ RequiredPresent(input)
     /\ Delta(input) > 0
@@ -440,6 +444,10 @@ EligibilityIsolatesCheck ==
     /\ Classify(NoScope) = "not-assessed"
     /\ Classify(ZeroQuantity) = "not-assessed"
     /\ Classify(NegativeQuantity) = "not-assessed"
+    /\ Classify(InflatedQuantity) = "not-assessed"
+    /\ ResultReason(InflatedQuantity) = "InvalidQuantity"
+    /\ Savings(InflatedQuantity) = 0
+    /\ Classify([Counterexample EXCEPT !.quantity = 2]) = "not-eligible"
     /\ \A input \in AllInputs:
            Classify(input) = "priced" =>
                Eligible(input) /\ ~ActiveCounterexample(input)
@@ -466,7 +474,7 @@ NotAssessedHasNoSavings ==
     /\ Result(NoMatchingFinding).reason = "InvalidBinding"
     /\ Classify(NoConsumerEvidence) = "not-assessed"
     /\ Result(NoConsumerEvidence).reason = "InvalidBinding"
-    /\ Classify(InflatedQuantity) = "priced"
+    /\ Classify(InflatedQuantity) = "not-assessed"
     /\ Classify(ZeroQuantity) = "not-assessed"
     /\ Classify(NegativeQuantity) = "not-assessed"
     /\ Classify(ZeroDigest) = "not-assessed"
@@ -559,7 +567,7 @@ EvidenceValid(evidence) == RequiredPresent(evidence)
 SavingsPublished(evidence, authority) ==
     EvidenceValid(evidence)
     /\ PriceAuthorityValid(authority)
-    /\ evidence.quantity > 0
+    /\ evidence.quantity = 1
     /\ evidence.quantity_unit = "db instance-month"
     /\ evidence.price_unit = "Hrs"
     /\ PriceAuthorityValidForInput(evidence)

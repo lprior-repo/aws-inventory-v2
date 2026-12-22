@@ -282,9 +282,6 @@ fn exercise_public_consumer(
         CheckId::LowCpuMemoryHeadroom => low_cpu_evidence(5, true, 1),
     };
     let expected_cost = MONTHLY_MICROS;
-    let multiple_expected_cost = expected_cost
-        .checked_mul(2)
-        .ok_or_else(|| std::io::Error::other("multiple quantity cost overflow"))?;
     let threshold = expected_cost
         .checked_add(1)
         .ok_or_else(|| std::io::Error::other("assessment threshold overflow"))?;
@@ -429,23 +426,7 @@ fn exercise_public_consumer(
         );
     }
 
-    let mut multiple_quantity = valid;
-    multiple_quantity.quantity = 2;
-    let multiple = assess(vec![input(check, &key, &finding, multiple_quantity)]);
-    let multiple_cost = multiple_expected_cost;
-    check_eq!(multiple.priced_total_monthly_savings(), multiple_cost);
-    check_eq!(
-        consume(
-            &view,
-            &multiple,
-            Classification::Priced {
-                monthly_savings: multiple_cost,
-            },
-            1,
-        )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,140.160000,USD,monthly,known\r\n")
-    );
-    for quantity in [0, -1] {
+    for quantity in [0, -1, 2] {
         let mut invalid_quantity = valid;
         invalid_quantity.quantity = quantity;
         let invalid = assess(vec![input(check, &key, &finding, invalid_quantity)]);
@@ -453,6 +434,7 @@ fn exercise_public_consumer(
             .items()
             .first()
             .ok_or_else(|| std::io::Error::other("invalid assessment item missing"))?;
+        check_eq!(invalid_item.binding.resource, key);
         check_eq!(
             invalid_item.classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)

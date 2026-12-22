@@ -39,9 +39,7 @@ fn historical_finding_never_prices_even_when_still_current()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -49,9 +47,7 @@ fn historical_finding_never_prices_even_when_still_current()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         24,
         18,
     )?;
@@ -60,9 +56,7 @@ fn historical_finding_never_prices_even_when_still_current()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc0001",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         25,
         19,
     )?;
@@ -85,6 +79,7 @@ fn historical_finding_never_prices_even_when_still_current()
     let mut input = zero_connection_input("db-0abc1234", 10);
     input.binding.evidence_reference = EvidenceReference::from_bytes([24; 32]);
     input.binding.period = 18;
+    input.binding.stable_id = new.stable_id();
     let assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(1)));
 
     let current = current_recommendations(&view, &assessment);
@@ -176,9 +171,7 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -256,9 +249,7 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -324,9 +315,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() -> Result<(), Box<dyn 
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -394,9 +383,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -418,9 +405,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://other",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )
@@ -444,9 +429,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -463,7 +446,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
 
     let mut cross_kind_input = zero_connection_input("db-0abc1234", 10);
     cross_kind_input.binding.resource.kind =
-        Kind::parse("AWS::RDS::DBInstance").expect("other resource kind");
+        Kind::parse("AWS::RDS::DBCluster").expect("other resource kind");
     let cross_kind = assess_rds(
         &view,
         &request(vec![cross_kind_input], RdsRates::resolved(1)),
@@ -482,9 +465,7 @@ fn same_id_different_stable_evidence_cannot_transfer_finding()
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )?;
@@ -512,9 +493,7 @@ fn same_id_different_stable_evidence_cannot_transfer_finding()
         b"2",
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        rds_test_basis(CheckId::ZeroConnectionInstance),
         23,
         17,
     )
@@ -611,7 +590,7 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
             ReasonCode::None,
             1_735_689_600_000,
             1000,
-            AmountBasis::Gross { usd_micros: 1 },
+            rds_test_basis(CheckId::ZeroConnectionInstance),
         )?,
     )?;
     let first_finding = rds_finding_for_input(&first)?;
@@ -621,6 +600,7 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
 
     let mut second = first.clone();
     second.binding.resource = second_key.clone();
+    second.binding.stable_id = second_finding.stable_id();
     assert_eq!(first.binding.stable_id, second.binding.stable_id);
     let assessment = assess_rds(
         &view,
@@ -722,9 +702,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
             check.as_str().as_bytes(),
             subject,
             b"cur://rds",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
+            rds_test_basis(check),
             evidence_byte,
             period,
         )
@@ -752,9 +730,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                         b"2",
                         subject,
                         b"cur://rds",
-                        AmountBasis::Gross {
-                            usd_micros: 10_000_000,
-                        },
+                        rds_test_basis(check),
                         evidence_byte,
                         period,
                     )

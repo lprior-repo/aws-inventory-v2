@@ -255,19 +255,18 @@ exec fn witness_active_counterexamples_and_boundaries() {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-exec fn witness_positive_multi_unit_quantity_is_priced() {
+exec fn witness_multi_unit_quantity_is_rejected() {
     proof {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
-        reveal(threshold_classification_spec);
     }
     let evidence = zero_connections(0, 2, 45);
     let rates = RdsRates { rate_per_unit: Some(5) };
     let policy = policy();
     let result = classify(CheckId::ZeroConnectionInstance, evidence, policy, rates);
-    assert(result == Classification::Priced { monthly_savings: 10 });
+    assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 fn main() {

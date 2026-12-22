@@ -53,6 +53,12 @@ pub(crate) fn cpu_memory_is_active(
     cpu_pct >= cpu_limit || memory_pct > memory_limit
 }
 
+#[cfg_attr(flux, flux::sig(fn(quantity: i128) -> bool[quantity == 1]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity == 1),))]
+pub(crate) fn single_instance_month_quantity(quantity: i128) -> bool {
+    quantity == 1
+}
+
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cost > 0 && cost >= threshold),))]
 pub(crate) fn positive_cost_meets_threshold(cost: i128, threshold: i128) -> bool {
