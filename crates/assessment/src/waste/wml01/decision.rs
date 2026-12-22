@@ -1,5 +1,3 @@
-#[cfg(flux)]
-use flux_core::num::*;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
