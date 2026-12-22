@@ -124,3 +124,11 @@ path = "../verus/aiv11/check_verus.rs"
 [[bin]]
 name = "aiv11-ownership-flux"
 path = "../verus/aiv11/check_flux.rs"
+
+[[bin]]
+name = "aiv10-financial-verus"
+path = "../verus/aiv10/check_verus.rs"
+
+[[bin]]
+name = "aiv10-financial-flux"
+path = "../verus/aiv10/check_flux.rs"
