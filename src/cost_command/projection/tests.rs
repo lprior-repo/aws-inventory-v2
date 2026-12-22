@@ -68,6 +68,10 @@ fn microsecond_and_legacy_converted_timestamps_are_accepted() -> Result<(), Reas
                 "OPTIONAL INT64 line_item_usage_end_date (TIMESTAMP_MILLIS)",
             ),
             (
+                "bill_billing_period_start_date",
+                "OPTIONAL INT64 bill_billing_period_start_date (TIMESTAMP_MICROS)",
+            ),
+            (
                 "line_item_currency_code",
                 "REQUIRED BYTE_ARRAY line_item_currency_code (UTF8)",
             ),
@@ -88,6 +92,10 @@ fn microsecond_and_legacy_converted_timestamps_are_accepted() -> Result<(), Reas
     assert_eq!(
         kind("line_item_usage_end_date"),
         Some(Kind::Timestamp(TimeUnit::Millis))
+    );
+    assert_eq!(
+        kind("bill_billing_period_start_date"),
+        Some(Kind::Timestamp(TimeUnit::Micros))
     );
     assert_eq!(kind("line_item_currency_code"), Some(Kind::String));
     Ok(())
@@ -379,4 +387,52 @@ fn the_period_check_compares_the_start_month_only() {
             "{start}"
         );
     }
+}
+
+#[test]
+fn values_must_carry_the_unit_their_column_declares() -> Result<(), Reason> {
+    let micros = [
+        "bill_billing_period_start_date",
+        "line_item_usage_start_date",
+        "line_item_usage_end_date",
+    ]
+    .map(|name| {
+        (
+            name,
+            format!("OPTIONAL INT64 {name} (TIMESTAMP(MICROS,true))"),
+        )
+    });
+    let overrides: Vec<(&str, &str)> = micros
+        .iter()
+        .map(|(name, declared)| (*name, declared.as_str()))
+        .collect();
+    let projection = plan(&overrides, &[])?;
+    let row = |start: Field| {
+        row_with(&[
+            (Slot::PeriodStart, Field::TimestampMicros(JAN * 1000)),
+            (Slot::UsageStart, start),
+            (
+                Slot::UsageEnd,
+                Field::TimestampMicros((JAN + 3_600_000) * 1000 + 1),
+            ),
+        ])
+    };
+    let read = |row: Row| {
+        project_row(&row, &projection, "2026-01", 1, "p").map_err(|refusal| refusal.reason)
+    };
+    let owned = read(row(Field::TimestampMicros(JAN * 1000 + 7)))?;
+    assert_eq!(owned.period_start.as_deref(), Some("2026-01-01T00:00:00Z"));
+    assert_eq!(
+        owned.usage_start.as_deref(),
+        Some("2026-01-01T00:00:00.000007Z")
+    );
+    assert_eq!(
+        owned.usage_end.as_deref(),
+        Some("2026-01-01T01:00:00.000001Z")
+    );
+    assert_eq!(
+        read(row(Field::TimestampMillis(JAN))).map(|_| ()),
+        Err(Reason::UnreadablePart)
+    );
+    Ok(())
 }

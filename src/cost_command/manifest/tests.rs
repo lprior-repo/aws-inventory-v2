@@ -236,3 +236,8 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn the_manifest_size_bound_is_sixteen_mebibytes() {
+    assert_eq!(MAX_MANIFEST_BYTES, 16_777_216);
+}

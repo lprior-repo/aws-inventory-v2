@@ -223,11 +223,8 @@ pub fn column_kind(field: &Type, expected: Expected) -> Result<Kind, String> {
         {
             Some(Kind::String)
         }
-        (Expected::Double, PhysicalType::DOUBLE)
-            if converted == ConvertedType::NONE && logical.is_none() =>
-        {
-            Some(Kind::Double)
-        }
+        // Parquet allows no converted or logical type on DOUBLE.
+        (Expected::Double, PhysicalType::DOUBLE) => Some(Kind::Double),
         (Expected::Timestamp, PhysicalType::INT64) => {
             timestamp_unit(logical, converted).map(Kind::Timestamp)
         }

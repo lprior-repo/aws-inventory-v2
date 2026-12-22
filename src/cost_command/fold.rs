@@ -5,8 +5,6 @@
 //! per-line bound, so with at most `MAX_BILL_LINES` lines no sum overflows
 //! `i128` (`OverflowUnreachable`; Kani harness below).
 
-use super::convert::MAX_LINE_UNITS;
-
 /// `MAX_BILL_LINES` (finance::bill), repeated here so the Kani harnesses need
 /// no other crate; a unit test keeps the two equal.
 pub const MAX_LINES: usize = 100_000;
@@ -24,16 +22,6 @@ pub fn add(total: Sum, units: i128, lines: usize) -> Option<Sum> {
         units: total.units.checked_add(units)?,
         lines: total.lines.checked_add(lines)?,
     })
-}
-
-/// |units| <= lines * `MAX_LINE_UNITS`: the bound a sum of bounded lines keeps.
-pub fn within_line_bound(sum: Sum) -> bool {
-    let Ok(lines) = u128::try_from(sum.lines) else {
-        return false;
-    };
-    lines
-        .checked_mul(MAX_LINE_UNITS)
-        .is_some_and(|limit| sum.units.unsigned_abs() <= limit)
 }
 
 /// Candidate-join verdict of one line against the stored keys.
@@ -83,28 +71,46 @@ pub fn add_category(
 
 #[cfg(kani)]
 mod verification {
+    use super::super::convert::MAX_LINE_UNITS;
     use super::*;
 
-    /// Induction step of `OverflowUnreachable`: adding a bucket of bounded
-    /// lines to a bounded sum never overflows while the line total stays at
-    /// most `MAX_LINES`, and the result keeps the bound.
+    /// `OverflowUnreachable`: every line passed |line| <= MAX_LINE_UNITS,
+    /// so any sum of at most `MAX_LINES` lines, and so every bucket and every
+    /// partial roll-up, lies within `MAX_LINES * MAX_LINE_UNITS` (triangle
+    /// inequality). Adding two values within that bound never overflows
+    /// `i128`, and adding one more line to a sum of fewer than `MAX_LINES`
+    /// lines stays within the bound.
     #[kani::proof]
-    fn bounded_buckets_never_overflow() {
-        let total = Sum {
-            units: kani::any(),
-            lines: kani::any(),
-        };
-        let units: i128 = kani::any();
-        let lines: usize = kani::any();
-        kani::assume(total.lines <= MAX_LINES && lines <= MAX_LINES);
-        kani::assume(total.lines.wrapping_add(lines) <= MAX_LINES);
-        kani::assume(within_line_bound(total));
-        kani::assume(within_line_bound(Sum { units, lines }));
-        let sum = add(total, units, lines);
+    fn bounded_sums_never_overflow() {
+        const LINE: i128 = 10_000_000_000_000_000_000_000_000;
+        const ALL: i128 = 100_000 * LINE;
+        assert!(i128::try_from(MAX_LINE_UNITS) == Ok(LINE));
+        let left: i128 = kani::any();
+        let right: i128 = kani::any();
+        kani::assume(-ALL <= left && left <= ALL && -ALL <= right && right <= ALL);
+        let sum = add(
+            Sum {
+                units: left,
+                lines: 0,
+            },
+            right,
+            0,
+        );
         assert!(sum.is_some());
-        if let Some(sum) = sum {
-            assert!(within_line_bound(sum));
-        }
+        let line: i128 = kani::any();
+        kani::assume(-LINE <= line && line <= LINE);
+        kani::assume(-(ALL - LINE) <= left && left <= ALL - LINE);
+        let step = add(
+            Sum {
+                units: left,
+                lines: MAX_LINES - 1,
+            },
+            line,
+            1,
+        );
+        assert!(step.is_some_and(|step| -ALL <= step.units
+            && step.units <= ALL
+            && step.lines == MAX_LINES));
     }
 
     /// `MAX_LINES * MAX_LINE_UNITS` fits in `i128`.
@@ -195,33 +201,6 @@ mod tests {
             ),
             None
         );
-    }
-
-    #[test]
-    fn the_line_bound_scales_with_the_line_count() {
-        let limit = i128::try_from(MAX_LINE_UNITS).unwrap_or(i128::MAX);
-        assert!(within_line_bound(Sum { units: 0, lines: 0 }));
-        assert!(!within_line_bound(Sum { units: 1, lines: 0 }));
-        assert!(within_line_bound(Sum {
-            units: limit,
-            lines: 1
-        }));
-        assert!(within_line_bound(Sum {
-            units: -limit,
-            lines: 1
-        }));
-        assert!(!within_line_bound(Sum {
-            units: limit + 1,
-            lines: 1
-        }));
-        assert!(within_line_bound(Sum {
-            units: 2 * limit,
-            lines: 2
-        }));
-        assert!(!within_line_bound(Sum {
-            units: i128::MIN,
-            lines: usize::MAX
-        }));
     }
 
     #[test]

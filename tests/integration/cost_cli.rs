@@ -223,6 +223,20 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     check_eq!(refusal(&dir).await, Some(Reason::BadManifest));
 
     let dir = ExportDir::new()?;
+    let manifest = dir.path().join(format!(
+        "metadata/BILLING_PERIOD={PERIOD}/cost-export-Manifest.json"
+    ));
+    let mut padded = br#"{"dataFiles":[],"additionalInfo":{"rowCount":0},"pad":""#.to_vec();
+    padded.resize(16 * 1024 * 1024 - 2, b' ');
+    padded.extend_from_slice(b"\"}");
+    std::fs::write(&manifest, &padded)?;
+    // Exactly at the bound the manifest is read (and lists no rows).
+    check_eq!(refusal(&dir).await, Some(Reason::EmptyPeriod));
+    padded.insert(padded.len() - 2, b' ');
+    std::fs::write(&manifest, &padded)?;
+    check_eq!(refusal(&dir).await, Some(Reason::BadManifest));
+
+    let dir = ExportDir::new()?;
     dir.manifest(&[ExportDir::uri("cost-export-00001.csv.gz")], 1)?;
     check_eq!(refusal(&dir).await, Some(Reason::UnsupportedFormat));
 
@@ -550,7 +564,15 @@ fn write_fuzz_seeds() -> Result {
     let rows = [usage(ACCOUNT_A, 2.0), credit];
     write_part(&dir.join("documented.parquet"), &rows, Variant::Documented)?;
     write_part(&dir.join("micros.parquet"), &rows, Variant::Micros)?;
-    write_part(&dir.join("no-optional.parquet"), &rows[..1], Variant::NoOptional)?;
-    write_part(&dir.join("string-cost.parquet"), &rows[..1], Variant::StringCost)?;
+    write_part(
+        &dir.join("no-optional.parquet"),
+        &rows[..1],
+        Variant::NoOptional,
+    )?;
+    write_part(
+        &dir.join("string-cost.parquet"),
+        &rows[..1],
+        Variant::StringCost,
+    )?;
     Ok(())
 }

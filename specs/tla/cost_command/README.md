@@ -20,8 +20,9 @@ stored resource keys from PostgreSQL in one read-only snapshot. It reports a
 is not attested attribution. The report is rendered into a buffer and written
 once. Every refusal exits non-zero and writes nothing to stdout.
 
-The model specifies behaviour for phase 2. No Rust exists yet. The source
-locations below are the planned ones.
+The model specifies the behaviour the Rust in `src/cost_command.rs` (shell)
+and `src/cost_command/` (pure modules) implements; the table below names
+where each transition lives.
 
 ## AWS layout assumed
 
@@ -62,7 +63,7 @@ reference, CUR 2.0 table dictionary):
 - Data Exports also delivers gzip CSV (`.csv.gz`). The command refuses it
   (`unsupported_format`) rather than misreading it.
 
-Assumed, to be confirmed against a real export in phase 2:
+Assumed, still to be confirmed against a real export:
 
 - Parquet physical types: string is `BYTE_ARRAY` with `STRING`/UTF8. Double
   is `DOUBLE`. Timestamp is `INT64` with a `TIMESTAMP` logical type (UTC,
@@ -128,12 +129,12 @@ refusal. `out` is `[written |-> FALSE]` until `Emit`.
 
 | Action | Meaning | Planned source |
 |---|---|---|
-| `ReadManifest` | Find exactly one `*Manifest.json` directly under `metadata/BILLING_PERIOD=P/` (none: `no_manifest`; more than one: `ambiguous_manifest`). Parse `dataFiles` and `additionalInfo.rowCount`; malformed JSON or a missing or non-integer field is `bad_manifest`. A data file that is not `.parquet` is `unsupported_format`. Each `dataFiles` URI must contain `/data/BILLING_PERIOD=P/` and maps to the local path after it; a different period, an empty, absolute or `..` component is `bad_data_file`. A URI listed twice is `duplicate_part`. More than `MAX_BILL_FILES` parts is `too_many_parts`; `rowCount > MAX_BILL_LINES` is `too_many_rows`. | `src/cost_command.rs` (`read_manifest`, shell); `src/cost_command/decision.rs` (`manifest_plan`, pure) |
-| `OpenPart` | Open the next listed part in manifest order. A missing file is `part_missing`; a file that is not valid Parquet (truncated sync, bad footer, unsupported codec) is `unreadable_part`. A required projected column that is absent is `missing_column`, and one with an unexpected physical or logical type is `bad_column_type`. Unlisted files in the directory are never opened. | `crates/assessment/src/finance/cur2_export.rs` (Parquet I/O); `cur2_export/schema.rs` (`check_schema`, pure) |
-| `ReadRow` | Project one row. In order, refuse `too_many_rows` (the bounded read stops at row `MAX_BILL_LINES + 1`), `wrong_period` (start date month is not `P`), then the `Conv` refusals. Rows are numbered 1..n across parts in manifest order (`GlobalRowNumbers`). | `cur2_export.rs` (`read_part`); `cur2_export/convert.rs` (`double_to_decimal`, `timestamp_text`, pure) |
-| `Validate` | Rows read must equal `rowCount` (`row_count_mismatch`). Zero rows is `empty_period`. Then `reconcile_bill_exports` over one `BillExport` per non-empty listed part: any `Cur2AdapterError` or `BillError` is `invalid_line` (with the library's message). | `src/cost_command/decision.rs` (`validate_export`, pure); `finance::bill` |
-| `ReadSnapshot` | `--database-env` only: one `READ ONLY, REPEATABLE READ` transaction. It reads the stored keys matching the bill's distinct candidate keys (at most `MAX_BILL_LINES`). Failure is `db_unavailable`. | `src/cost_command.rs` (`read_stored_keys`, shell) |
-| `Fold` | `allocate_accounts`, `allocate_bill_regions`, `classify_cur_line` and the candidate join, then a pure roll-up of account, region and category totals and the rounded-line counts. Any order gives the same totals. | `finance::account_allocation`, `region_allocation`, `charge_category`, `resource_identity`; `src/cost_command/report.rs` (`build_report`, pure) |
+| `ReadManifest` | Find exactly one `*Manifest.json` directly under `metadata/BILLING_PERIOD=P/` (none: `no_manifest`; more than one: `ambiguous_manifest`). Parse `dataFiles` and `additionalInfo.rowCount`; malformed JSON or a missing or non-integer field is `bad_manifest`. A data file that is not `.parquet` is `unsupported_format`. Each `dataFiles` URI must contain `/data/BILLING_PERIOD=P/` and maps to the local path after it; a different period, an empty, absolute or `..` component is `bad_data_file`. A URI listed twice is `duplicate_part`. More than `MAX_BILL_FILES` parts is `too_many_parts`; `rowCount > MAX_BILL_LINES` is `too_many_rows`. | `src/cost_command.rs` (`read_manifest`, shell); `src/cost_command/manifest.rs` (`select_manifest`, `plan_manifest`, `local_part`, pure) |
+| `OpenPart` | Open the next listed part in manifest order. A missing file is `part_missing`; a file that is not valid Parquet (truncated sync, bad footer, unsupported codec) is `unreadable_part`. A required projected column that is absent is `missing_column`, and one with an unexpected physical or logical type is `bad_column_type`. Unlisted files in the directory are never opened. | `src/cost_command.rs` (`read_export`, `read_part`, Parquet I/O); `src/cost_command/projection.rs` (`plan_projection`, `column_kind`, pure) |
+| `ReadRow` | Project one row. In order, refuse `too_many_rows` (the bounded read stops at row `MAX_BILL_LINES + 1`), `wrong_period` (start date month is not `P`), then the `Conv` refusals. Rows are numbered 1..n across parts in manifest order (`GlobalRowNumbers`). | `src/cost_command.rs` (`read_part`: row bound and global numbering); `src/cost_command/projection.rs` (`project_row`, `check_period`); `src/cost_command/convert.rs` (`cost_to_decimal`, `double_to_decimal`, `timestamp_text`, pure) |
+| `Validate` | Rows read must equal `rowCount` (`row_count_mismatch`). Zero rows is `empty_period`. Then `reconcile_bill_exports` over one `BillExport` per non-empty listed part: any `Cur2AdapterError` or `BillError` is `invalid_line` (with the library's message). | `src/cost_command/report.rs` (`validate_counts`, `reconcile`, pure); `finance::bill`, `account_allocation`, `region_allocation` |
+| `ReadSnapshot` | `--database-env` only: one `READ ONLY, REPEATABLE READ` transaction. It reads the stored keys matching the bill's distinct candidate keys (at most `MAX_BILL_LINES`). Failure is `db_unavailable`. | `src/cost_command.rs` (`read_stored_keys`, shell); `inventory_read::pg::Snapshot::stored_resource_ids` |
+| `Fold` | `allocate_accounts`, `allocate_bill_regions`, `classify_cur_line` and the candidate join, then a pure roll-up of account, region and category totals and the rounded-line counts. Any order gives the same totals. | `finance::account_allocation`, `region_allocation`, `charge_category`, `resource_identity`; `src/cost_command/report.rs` (`candidate_keys`, `verdicts`, `build_report`, pure); `src/cost_command/fold.rs` (`add`, `add_category`, `count_verdicts`) |
 | `Emit` | Render JSON or CSV with deterministic ordering (currency, then bucket key, bytewise), into a buffer, with one write to stdout. | `src/cost_command/report.rs` (`render_json`, `render_csv`, pure); `src/cost_command.rs` (write) |
 | `DbChanges` | Other writers change the inventory concurrently. | environment |
 
@@ -156,6 +157,29 @@ refusal. `out` is `[written |-> FALSE]` until `Emit`.
 | `OverflowUnreachable` | With bounded lines, no bucket overflows. |
 | `OutputOnlyWhenDone` | stdout is written if and only if the run completes. A refused run writes nothing. |
 | `AcceptanceExact` | A refusal carries exactly the reason that a manifest-order scan of the input gives (`ExpectedReason`). A report requires that no reason applies, and equals `Expected`, computed directly from the listed rows and the snapshot. So the output is a pure function of the input and the stored keys, independent of fold order and later database changes. |
+
+### Where the Rust checks each invariant
+
+Unit tests live beside each module (`src/cost_command/*/tests.rs`,
+`convert.rs`, `fold.rs`), the end-to-end tests in
+`tests/integration/cost_cli.rs`, the Kani harnesses in `convert.rs` and
+`fold.rs` (run with `cargo kani` in `verification/cost_command`), and the
+fuzz targets in `fuzz/`.
+
+| Invariant | Rust checks |
+|---|---|
+| `OnlyTargetPeriod` | `projection::check_period`; `row_refusals_follow_the_spec_order`, `the_period_check_compares_the_start_month_only`; e2e `wrong_period` |
+| `ExactAmounts`, `RoundingBounded` | `convert::round_shortest`; Kani `rounding_matches_round_half_even`; proptests `every_finite_double_rounds_half_to_even_from_its_shortest_decimal`, `rounding_is_exact_on_generated_decimals`; fuzz `cost_decimal` |
+| `OnlyListedParts` | `manifest::plan_manifest`, `read_export`; e2e leftover part never read; fuzz `cost_manifest` |
+| `GlobalRowNumbers` | `read_part`; `rows_are_numbered_across_parts_in_manifest_order`, `identical_rows_in_two_parts_do_not_collide_with_global_row_numbers`; fuzz `cost_part` |
+| `*Conservation`, `CategoryPartition` | `report::build_report`, `fold::add_category`; proptest `every_bucket_family_conserves_the_lines_and_order_does_not_matter`; Kani `categories_partition_lines` |
+| `RoundingDisclosed` | `rounded_lines` per currency; same proptest; e2e `rounded_lines` |
+| `CandidatePartition` | `fold::count_verdicts`; Kani `verdicts_partition_lines`; proptest above; Postgres e2e |
+| `OneSnapshot` | `read_stored_keys` (one repeatable-read snapshot, distinct keys read once) |
+| `NoTruncation`, `ManifestRowCountAgrees` | `read_part` row bound, `report::validate_counts`; `more_rows_than_the_bound_are_refused_not_truncated` |
+| `OverflowUnreachable` | `convert::cost_to_decimal` line bound; Kani `bounded_buckets_never_overflow`, `line_bound_product_fits`, `line_bound_constant_is_ten_to_the_twenty_five` |
+| `OutputOnlyWhenDone` | one `String` returned, written once by `main`; e2e checks empty stdout and exit 1 on refusal |
+| `AcceptanceExact` | each refusal reason in `every_export_fault_refuses_with_its_reason`; deterministic output checked byte for byte |
 
 Region buckets follow `classify_bill_region_mapping`: `global`, empty
 (`unknown`), a valid region code, or a non-empty code `RegionId` rejects
@@ -218,7 +242,7 @@ changed (`snapshot-isolation`), and a report without `--database-env`
   Multiple environment faults in one run are not modelled; a single fault
   is explored per run.
 
-## Library facts that phase 2 must handle
+## Library facts the implementation handles
 
 - `allocate_accounts` refuses any line with an empty region
   (`valid_grouping_identity`, `account_allocation.rs:393` calling `:434`),
