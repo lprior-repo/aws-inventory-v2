@@ -1019,6 +1019,57 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 Some(10_000)
             );
 
+            let default_policy = LambdaPolicy::default_policy();
+            let lower_default = assess_lambda_bound(
+                &view,
+                &[lower_standalone.items()[0].input.clone()],
+                default_policy,
+                LambdaRates::resolved(1_000),
+            );
+            assert_eq!(
+                lower_default.items()[0].classification,
+                super::Classification::BelowThreshold {
+                    monthly_cost: 9_999_000,
+                }
+            );
+            assert!(lower_default.publication().is_empty());
+            for ordered_inputs in [
+                [
+                    assessment.items()[0].input.clone(),
+                    lower_standalone.items()[0].input.clone(),
+                ],
+                [
+                    lower_standalone.items()[0].input.clone(),
+                    assessment.items()[0].input.clone(),
+                ],
+            ] {
+                let order_independent = assess_lambda_bound(
+                    &view,
+                    &ordered_inputs,
+                    default_policy,
+                    LambdaRates::resolved(1_000),
+                );
+                assert_eq!(
+                    order_independent.priced_total_monthly_savings(),
+                    expected_micros
+                );
+                assert_eq!(order_independent.publication().len(), 1);
+                assert_eq!(order_independent.publication()[0].input.resource, key);
+                assert_eq!(
+                    order_independent.publication()[0].classification,
+                    super::Classification::Priced {
+                        monthly_savings: expected_micros,
+                    }
+                );
+                assert_eq!(
+                    order_independent.publication()[0]
+                        .input
+                        .evidence
+                        .retry_gb_seconds,
+                    Some(10_000)
+                );
+            }
+
             let mut adverse_duplicate = assessment.items()[0].input.clone();
             adverse_duplicate.evidence.retries_observed = None;
             adverse_duplicate.evidence.retry_count = 0;
