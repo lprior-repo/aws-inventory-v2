@@ -1030,7 +1030,7 @@ pub fn priced_recommendation<'a>(
     let cents = amount % 100;
     use std::fmt::Write as _;
     let mut remaining_dollars = dollars;
-    let mut dollar_digits = 1;
+    let mut dollar_digits: usize = 1;
     while remaining_dollars >= 10 {
         remaining_dollars /= 10;
         dollar_digits = dollar_digits.saturating_add(1);
@@ -1157,7 +1157,7 @@ pub fn consume_savings_csv<'a>(
             let Some(row) = record.get(SAVINGS_CSV_HEADER.len()..) else {
                 continue;
             };
-            let next_len = output
+            output
                 .len()
                 .checked_add(row.len())
                 .filter(|length| {
