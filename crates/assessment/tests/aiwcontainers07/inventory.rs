@@ -1303,7 +1303,7 @@ fn run_inventory_both_checks_missing_scope_recover_through_savings_consumer()
     let ecr_adverse_record = record(vec![
         (1, Value::Bool(false)),
         (5, Value::Int(20 * 1_073_741_824_i64)),
-        (6, Value::Bool(true)),
+        (6, Value::Int(i64::try_from(LOOKBACK_MS)?)),
         (7, Value::Bool(false)),
         (8, Value::Bool(false)),
     ])?;
