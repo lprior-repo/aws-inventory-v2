@@ -50,6 +50,7 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    pub mod wbackup01;
     pub mod wbackup04;
     pub mod wbalancing02;
     pub mod wcloudwatch04;
