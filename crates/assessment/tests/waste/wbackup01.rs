@@ -1301,7 +1301,7 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     builder.add_section(SectionInput {
         id: "backup-current",
         status: SectionStatus::Complete,
-        findings: &[finding],
+        findings: &[&finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
