@@ -1,21 +1,23 @@
 use super::{
-    Assessment, ChargeEvidence, Currency as WasteCurrency, Decision, Evidence, Guidance,
+    Assessment, ChargeEvidence, Currency as WasteCurrency, Decision, DependencyScope, Evidence,
     HOUR_SCALE, Interval, LOOKBACK_HOURS, NetworkKind, POLICIES, Policy, PolicyId, PriceSource,
     UnknownReason, UnpricedReason, assess, interval_valid, policy_kind, scaled_to_minor,
 };
+use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::ops::networking_cost::{
-    NetworkingCostError, NetworkingEvidence, resolve_networking_price,
+    AddressOwnership, NetworkingCostError, NetworkingEvidence, resolve_networking_price,
 };
 use crate::prices::p01::{Currency, Money};
 use crate::prices::p02::PriceIndex;
-use crate::prices::p06::{ComponentCharge, NetworkingComponent};
+use crate::prices::p06::{BytesRateSpec, ComponentCharge, ComponentRateSpec, NetworkingComponent};
 use crate::prices::quote::UnpricedReason as QuoteUnpricedReason;
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
 use inventory_core::inventory::{Region, ResourceKey};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -33,6 +35,187 @@ pub struct ConsumerInput<'a> {
     pub observation_scope: Scope<'a>,
     pub usage_scope: Scope<'a>,
     pub networking: NetworkingEvidence<'a>,
+}
+
+impl ConsumerInput<'_> {
+    pub fn evidence_reference(&self, source: &[u8]) -> EvidenceReference {
+        let mut hash = Sha256::new();
+        hash.update(b"aws-inventory/wnetwork07-observation/v1\0");
+        hash_part(&mut hash, source);
+        hash.update(self.id.indexed().to_le_bytes());
+        hash_resource(&mut hash, self.networking.resource);
+        hash_scope(&mut hash, self.observation_scope);
+        hash_scope(&mut hash, self.usage_scope);
+        hash_evidence(&mut hash, self.observation);
+        hash.update((self.networking.resources.len() as u64).to_le_bytes());
+        for resource in self.networking.resources {
+            hash.update([component_code(resource.component)]);
+            hash.update(resource.hours.scaled_units().to_le_bytes());
+            hash_optional_bytes(&mut hash, resource.shared_address.map(str::as_bytes));
+        }
+        match self.networking.ownership {
+            AddressOwnership::Unattested => {
+                hash.update([0]);
+            }
+            AddressOwnership::Complete { owned } => {
+                hash.update([1]);
+                hash.update((owned.len() as u64).to_le_bytes());
+                for address in owned {
+                    hash_part(&mut hash, address.as_bytes());
+                }
+            }
+        }
+        hash_optional_i128(&mut hash, self.networking.variable_bytes);
+        hash.update((self.networking.components.len() as u64).to_le_bytes());
+        for spec in self.networking.components {
+            hash_rate_spec(&mut hash, &spec);
+        }
+        match self.networking.bytes_spec {
+            Some(spec) => {
+                hash.update([1]);
+                hash_bytes_rate_spec(&mut hash, &spec);
+            }
+            None => hash.update([0]),
+        }
+        let price_date = self.networking.at.date();
+        hash.update(price_date.year().to_le_bytes());
+        hash.update([price_date.month(), price_date.day()]);
+        hash.update(self.networking.at.second_of_day().to_le_bytes());
+        hash_part(
+            &mut hash,
+            self.networking.resource.region.as_str().as_bytes(),
+        );
+        EvidenceReference::from_bytes(hash.finalize().into())
+    }
+}
+
+fn hash_part(hash: &mut Sha256, value: &[u8]) {
+    hash.update((value.len() as u64).to_le_bytes());
+    hash.update(value);
+}
+
+fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) {
+    match value {
+        Some(value) => {
+            hash.update([1]);
+            hash_part(hash, value);
+        }
+        None => hash.update([0]),
+    }
+}
+
+fn hash_optional_i128(hash: &mut Sha256, value: Option<i128>) {
+    match value {
+        Some(value) => {
+            hash.update([1]);
+            hash.update(value.to_le_bytes());
+        }
+        None => hash.update([0]),
+    }
+}
+
+fn hash_str_pairs(hash: &mut Sha256, values: &[(&str, &str)]) {
+    hash.update((values.len() as u64).to_le_bytes());
+    for (key, value) in values {
+        hash_part(hash, key.as_bytes());
+        hash_part(hash, value.as_bytes());
+    }
+}
+
+fn hash_strs(hash: &mut Sha256, values: &[&str]) {
+    hash.update((values.len() as u64).to_le_bytes());
+    for value in values {
+        hash_part(hash, value.as_bytes());
+    }
+}
+
+fn hash_rate_spec(hash: &mut Sha256, spec: &ComponentRateSpec<'_>) {
+    hash.update([component_code(spec.component)]);
+    for value in [
+        spec.sku,
+        spec.service_code,
+        spec.dimension_code,
+        spec.term_type,
+    ] {
+        hash_part(hash, value.as_bytes());
+    }
+    hash_str_pairs(hash, spec.dimensions);
+    hash_str_pairs(hash, spec.term_attributes);
+    hash_strs(hash, spec.applicable_to);
+}
+
+fn hash_bytes_rate_spec(hash: &mut Sha256, spec: &BytesRateSpec<'_>) {
+    for value in [
+        spec.sku,
+        spec.service_code,
+        spec.dimension_code,
+        spec.term_type,
+    ] {
+        hash_part(hash, value.as_bytes());
+    }
+    hash_str_pairs(hash, spec.dimensions);
+    hash_str_pairs(hash, spec.term_attributes);
+    hash_strs(hash, spec.applicable_to);
+}
+
+fn hash_resource(hash: &mut Sha256, resource: &ResourceKey) {
+    for value in [
+        resource.account.as_str(),
+        resource.region.as_str(),
+        resource.kind.as_str(),
+        resource.id.as_str(),
+    ] {
+        hash_part(hash, value.as_bytes());
+    }
+}
+
+fn hash_scope(hash: &mut Sha256, scope: Scope<'_>) {
+    hash_resource(hash, scope.resource);
+    hash_part(hash, scope.region.as_str().as_bytes());
+    hash.update(scope.interval.start_hour.to_le_bytes());
+    hash.update(scope.interval.end_hour.to_le_bytes());
+}
+
+fn hash_evidence(hash: &mut Sha256, evidence: Evidence) {
+    for value in [
+        evidence.deployed,
+        evidence.region_enabled,
+        evidence.address_retained,
+    ] {
+        hash.update([match value {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        }]);
+    }
+    match evidence.interval {
+        Some(interval) => {
+            hash.update([1]);
+            hash.update(interval.start_hour.to_le_bytes());
+            hash.update(interval.end_hour.to_le_bytes());
+        }
+        None => hash.update([0]),
+    }
+    match evidence.dependency_scope {
+        Some(DependencyScope::Complete { active_references }) => {
+            hash.update([1]);
+            hash.update(active_references.to_le_bytes());
+        }
+        None => hash.update([0]),
+    }
+    hash.update([
+        u8::from(evidence.protected),
+        u8::from(evidence.retention_required),
+    ]);
+}
+
+fn component_code(component: NetworkingComponent) -> u8 {
+    match component {
+        NetworkingComponent::PublicIpv4 => 0,
+        NetworkingComponent::NatGateway => 1,
+        NetworkingComponent::VpcEndpoint => 2,
+        NetworkingComponent::LoadBalancer => 3,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,10 +334,30 @@ pub fn assess_and_publish_batch<'view>(
         let Some(period) = u64::try_from(input.observation_scope.interval.end_hour).ok() else {
             return Err(ReportPublicationError::FindingBinding);
         };
+        let source = finding.finding().evidence_source();
+        let linked_observation = view.sections().iter().any(|section| {
+            section
+                .findings()
+                .iter()
+                .any(|candidate| candidate == finding)
+                && section.source_links().iter().any(|link| {
+                    link.resource() == input.networking.resource && link.evidence_source() == source
+                })
+                && section.resource_coverage().iter().any(|coverage| {
+                    coverage.resource() == input.networking.resource
+                        && coverage.eligibility() == crate::evidence::fact::Eligibility::Eligible
+                        && coverage.observed()
+                        && coverage.evidence_source() == source
+                })
+        });
         if finding.resource() != input.networking.resource
             || finding.finding().rule_id() != input.id.as_str().as_bytes()
+            || finding.finding().rule_version() != b"1"
             || finding.finding().subject_key() != input.networking.resource.id.as_str().as_bytes()
             || finding.finding().period() != period
+            || finding.finding().selected_provenance().evidence_reference()
+                != input.evidence_reference(source)
+            || !linked_observation
             || !view.findings().any(|candidate| candidate == *finding)
         {
             return Err(ReportPublicationError::FindingBinding);
@@ -192,10 +395,21 @@ pub fn assess_and_publish_batch<'view>(
         for (_, candidate) in rows.iter().filter(|(input, _)| {
             input.id == result.policy.id && input.networking.resource == &result.subject
         }) {
-            if finding.is_some_and(|existing| existing != *candidate) {
-                return Err(ReportPublicationError::FindingBinding);
+            let replace = finding.is_some_and(|existing: FindingView<'_>| {
+                candidate
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
+                    .as_bytes()
+                    < existing
+                        .finding()
+                        .selected_provenance()
+                        .evidence_reference()
+                        .as_bytes()
+            });
+            if finding.is_none() || replace {
+                finding = Some(*candidate);
             }
-            finding = Some(*candidate);
         }
         let finding = finding.ok_or(ReportPublicationError::FindingBinding)?;
         recommendations.push(

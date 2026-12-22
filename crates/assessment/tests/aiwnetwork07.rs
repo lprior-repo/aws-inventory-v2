@@ -1,8 +1,7 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -296,7 +295,9 @@ fn valid_evidence() -> Evidence {
     }
 }
 
-fn deployed_finding(id: PolicyId, resource: &ResourceKey) -> Result<Finding, Box<dyn Error>> {
+fn deployed_finding(input: ConsumerInput<'_>) -> Result<Finding, Box<dyn Error>> {
+    let id = input.id;
+    let resource = input.networking.resource;
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         CoverageClass::Fresh,
@@ -305,16 +306,13 @@ fn deployed_finding(id: PolicyId, resource: &ResourceKey) -> Result<Finding, Box
         1000,
         AmountBasis::Gross { usd_micros: 1 },
     )?;
-    let reference = match id {
-        PolicyId::UnreferencedEndpoint => [1; 32],
-        PolicyId::DisabledRegionRetainedAddress => [2; 32],
-    };
+    let reference = input.evidence_reference(SOURCE);
     Ok(Finding::new(
         id.as_str().as_bytes(),
         b"1",
         resource.id.as_str().as_bytes(),
         SOURCE,
-        EvidenceReference::from_bytes(reference),
+        reference,
         u64::try_from(INTERVAL.end_hour)?,
         envelope,
     )?)
@@ -374,8 +372,14 @@ fn check_publication_cycle(
     let fixture = Fixture::new()?;
     let valid = valid_evidence();
     let valid_input = fixture.input(id, valid);
-    let mut adverse_input = fixture.input(id, adverse);
+    let mut adverse_evidence = adverse;
+    if adverse_evidence == valid {
+        adverse_evidence.protected = true;
+    } else if adverse_observation_region.is_some() {
+        adverse_evidence.protected = !valid.protected;
+    }
     let adverse_region = adverse_observation_region.map(Region::parse).transpose()?;
+    let mut adverse_input = fixture.input(id, adverse_evidence);
     if let Some(region) = adverse_region.as_ref() {
         adverse_input.observation_scope = Scope {
             region,
@@ -386,15 +390,19 @@ fn check_publication_cycle(
         PolicyId::UnreferencedEndpoint => &fixture.endpoint,
         PolicyId::DisabledRegionRetainedAddress => &fixture.address,
     };
-    let finding = deployed_finding(id, resource)?;
-    let findings = [&finding];
+    let finding = deployed_finding(valid_input)?;
+    let adverse_finding = deployed_finding(adverse_input)?;
+    let findings = [&finding, &adverse_finding];
     let coverage = [ResourceCoverageEvidence::new(
         resource,
         Eligibility::Eligible,
         true,
         SOURCE,
     )];
-    let bindings = [FindingResourceBinding::new(&finding, resource)];
+    let bindings = [
+        FindingResourceBinding::new(&finding, resource),
+        FindingResourceBinding::new(&adverse_finding, resource),
+    ];
     let source_links: [(&ResourceKey, &[u8]); 1] = [(resource, SOURCE)];
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
@@ -427,9 +435,27 @@ fn check_publication_cycle(
     let safe_report = share_view(&view, &policy)?;
     let finding_view = view
         .findings()
-        .next()
-        .ok_or("deployed finding is present in the assessment view")?;
-
+        .find(|candidate| candidate.finding() == &finding)
+        .ok_or("valid deployed finding is present in the assessment view")?;
+    let adverse_finding_view = view
+        .findings()
+        .find(|candidate| candidate.finding() == &adverse_finding)
+        .ok_or("adverse deployed finding is present in the assessment view")?;
+    let mut substituted_input = adverse_input;
+    if let Some(region) = adverse_region.as_ref() {
+        substituted_input.observation_scope = Scope {
+            region,
+            ..substituted_input.observation_scope
+        };
+    } else {
+        substituted_input.observation.protected = !substituted_input.observation.protected;
+    }
+    let rejected = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[(substituted_input, adverse_finding_view)],
+    );
     let recovered = assess_and_publish_batch(
         &index,
         &view,
@@ -437,7 +463,7 @@ fn check_publication_cycle(
         &[
             (valid_input, finding_view),
             (valid_input, finding_view),
-            (adverse_input, finding_view),
+            (adverse_input, adverse_finding_view),
             (valid_input, finding_view),
         ],
     )?;
@@ -454,27 +480,37 @@ fn check_publication_cycle(
         && recovered_item.amount.is_some()
         && recovered_item.provenance.is_some();
     let known_row = format!("123456789012,{expected_csv},USD,monthly,known\r\n");
+    let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
     let known_row_count = recovered.savings_csv.matches(known_row.as_str()).count();
-
     let adverse_report = assess_and_publish_batch(
         &index,
         &view,
         &safe_report,
-        &[(valid_input, finding_view), (adverse_input, finding_view)],
+        &[
+            (valid_input, finding_view),
+            (adverse_input, adverse_finding_view),
+        ],
     )?;
     let adverse_item = only_assessment(&adverse_report.network)?;
     let adverse_matches = adverse_report.network.total_savings_minor == 0
         && no_savings_matches(
             adverse_item,
             Decision::Unknown(UnknownReason::ConflictingEvidence),
-            adverse,
-        );
-    let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
-    Ok(recovered_matches
+            adverse_input.observation,
+        )
+        && adverse_report.savings_csv.contains(unknown_row.as_str())
+        && !adverse_report.savings_csv.contains(known_row.as_str());
+    let recovered_again =
+        assess_and_publish_batch(&index, &view, &safe_report, &[(valid_input, finding_view)])?;
+    Ok(matches!(rejected, Err(inventory_assessment::waste::wnetwork07::consumer::ReportPublicationError::FindingBinding))
+        && recovered_matches
         && known_row_count == 1
         && adverse_matches
         && adverse_report.savings_csv.contains(unknown_row.as_str())
-        && !adverse_report.savings_csv.contains(known_row.as_str()))
+        && !adverse_report.savings_csv.contains(known_row.as_str())
+        && recovered_again.network.total_savings_minor == expected_minor
+        && recovered_again.savings_csv.contains(known_row.as_str())
+        && !recovered_again.savings_csv.contains(unknown_row.as_str()))
 }
 
 #[test]
