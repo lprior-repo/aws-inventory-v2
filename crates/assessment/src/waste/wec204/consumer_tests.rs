@@ -582,6 +582,23 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         end_days_away: Some(31),
         ..reserved()
     };
+    let contradictory = ClassifiedResource::new_for_resource(
+        &resource,
+        period,
+        check,
+        adverse_evidence,
+        reference,
+        cfg(),
+    );
+    if !matches!(
+        consume_batch(&report, &safe_report, &[valid, contradictory]),
+        Err(ConsumerError::Intake(IntakeError::ConflictingPublication)),
+    ) {
+        return Err(std::io::Error::other(
+            "conflicting measurements with the same identity must be rejected",
+        )
+        .into());
+    }
     let adverse = ClassifiedResource::new_for_resource(
         &resource,
         period,

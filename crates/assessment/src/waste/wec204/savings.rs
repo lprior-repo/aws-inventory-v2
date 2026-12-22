@@ -289,14 +289,17 @@ pub fn consume_publications<'a>(
         if matches!(publication, Publication::Priced(_)) {
             return Err(ConsumerError::MissingPriceAuthority);
         }
-        if publications[..index].iter().any(|previous| {
-            super::same_recommendation_key(previous, &publication) && *previous != publication
-        }) {
-            return Err(ConsumerError::Intake(IntakeError::ConflictingPublication));
-        }
         let Publication::Unpriced(row) = publication else {
             unreachable!();
         };
+        if publications.iter().take(index).any(|previous| {
+            matches!(previous, Publication::Unpriced(previous_row)
+                if super::same_recommendation_key(previous, &publication)
+                    && previous_row.evidence_reference() == row.evidence_reference()
+                    && *previous != publication)
+        }) {
+            return Err(ConsumerError::Intake(IntakeError::ConflictingPublication));
+        }
         if row.reason() == super::UnpricedReason::NotEligible {
             continue;
         }
