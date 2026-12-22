@@ -1,0 +1,13 @@
+AssessmentBalancing04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentBalancing04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentBalancing04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentBalancing04.missing.expect-violation.cfg	12	Invariant NotReachedMissing is violated.
+AssessmentBalancing04.scope-provenance-kind.expect-violation.cfg	12	Invariant NotReachedScopeProvenanceKind is violated.
+AssessmentBalancing04.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.
+AssessmentBalancing04.identity-nomatch-forward.expect-violation.cfg	12	Invariant NotReachedIdentityNoMatchForward is violated.
+AssessmentBalancing04.identity-nomatch-reverse.expect-violation.cfg	12	Invariant NotReachedIdentityNoMatchReverse is violated.
+AssessmentBalancing04.identity-unknown-forward.expect-violation.cfg	12	Invariant NotReachedIdentityUnknownForward is violated.
+AssessmentBalancing04.identity-unknown-reverse.expect-violation.cfg	12	Invariant NotReachedIdentityUnknownReverse is violated.
+AssessmentBalancing04.identity-conflict-request.expect-violation.cfg	12	Invariant NotReachedIdentityConflictRequest is violated.
+AssessmentBalancing04.failure-adjacent.expect-violation.cfg	12	Invariant NotReachedFailureAdjacent is violated.
+AssessmentBalancing04.interval-buckets.expect-violation.cfg	12	Invariant NotReachedIntervalBuckets is violated.
