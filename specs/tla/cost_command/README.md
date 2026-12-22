@@ -57,7 +57,7 @@ reference, CUR 2.0 table dictionary):
   `SavingsPlanUpfrontFee`, `SavingsPlanRecurringFee`, `RIFee`, `Fee`,
   `Credit`, `Refund`, `Tax`, `Discount`, `BundledDiscount` and
   `FlateRateSubscription` (sic: the dictionary spells it with "Flate"; the
-  library matches only `FlatRateSubscription`). The dictionary says nothing
+  library matches both spellings as `fee`). The dictionary says nothing
   about precision or rounding of any double column.
 - Data Exports also delivers gzip CSV (`.csv.gz`). The command refuses it
   (`unsupported_format`) rather than misreading it.
@@ -161,9 +161,8 @@ Region buckets follow `classify_bill_region_mapping`: `global`, empty
 (`unknown`), a valid region code, or a non-empty code `RegionId` rejects
 (`unallocated`). A null usage account is the `unallocated` account and
 always an `unnormalized` candidate. Unlisted parts, negative credits,
-negative zero, rounding ties, a reservation `Fee` (`commitment`) and the
-unknown type `FlateRateSubscription` (`unclassified`) are all in the
-conservation pool.
+negative zero, rounding ties, a reservation `Fee` (`commitment`) and an
+unknown line item type (`unclassified`) are all in the conservation pool.
 
 ## Configurations and TLC result
 
@@ -233,9 +232,9 @@ changed (`snapshot-isolation`), and a report without `--database-env`
   (searched `crates/assessment/src` and `tests`), and the snapshot copies an
   empty region as-is. The account report renders the empty region as
   `unknown`, the same name the region report uses.
-- `charge_category` matches `FlatRateSubscription`, but the AWS table
-  dictionary documents `FlateRateSubscription`. Such lines land in
-  `unclassified` (reported, not refused) unless the library adds the alias.
+- `charge_category` matched only `FlatRateSubscription`, but the AWS table
+  dictionary documents `FlateRateSubscription`. Phase 2 added the AWS
+  spelling as an alias (`fee`), and `Classify` above models both.
 - `reconcile_bill_exports` refuses an empty part
   (`UnauthenticatedEmptyFile`) and duplicate content checksums across
   parts. Phase 2 passes one `BillExport` per non-empty listed part, with

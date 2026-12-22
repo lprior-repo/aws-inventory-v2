@@ -107,15 +107,15 @@ Row(period, cur, acct, region, lit, res, cost, key, bad) ==
 \* unallocated account, an empty region, a region RegionId rejects, a
 \* negative credit that rounds away from zero, two exact ties (one rounds
 \* down to even, one up to even), negative zero, a reservation fee
-\* (commitment), the documented AWS spelling FlateRateSubscription (which
-\* the library does not know: unclassified), and lines sharing a key.
+\* (commitment), a line item type the library does not know (unclassified),
+\* and lines sharing a key.
 RowsConservation == {
     Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(2, 0), "k1", FALSE),
     Row("2026-01", "EUR", "222", "", "Tax", FALSE, Dbl(-5, 1), "none", FALSE),
     Row("2026-01", "USD", "222", "us-east-1", "Credit", FALSE, Dbl(-17, 2), "k1", FALSE),
     Row("2026-01", "USD", "", "global", "SavingsPlanNegation", FALSE, Dbl(0, 0), "none", FALSE),
     Row("2026-01", "USD", "111", "edge", "Fee", TRUE, Dbl(25, 2), "none", FALSE),
-    Row("2026-01", "EUR", "111", "us-east-1", "FlateRateSubscription", FALSE, Dbl(35, 2), "k1", FALSE)}
+    Row("2026-01", "EUR", "111", "us-east-1", "NewLineItemType", FALSE, Dbl(35, 2), "k1", FALSE)}
 
 \* Row-level refusal model: one valid row and one row per row-level refusal.
 RowsRefusal == {
@@ -181,7 +181,7 @@ Classify(lit, res) ==
       [] lit = "Refund" -> "refund"
       [] lit = "Tax"    -> "tax"
       [] lit = "Fee" /\ res -> "commitment"
-      [] lit \in {"Fee", "FlatRateSubscription"} -> "fee"
+      [] lit \in {"Fee", "FlatRateSubscription", "FlateRateSubscription"} -> "fee"
       [] lit \in {"Discount", "EdpDiscount", "PrivateRateDiscount",
                   "BundledDiscount", "SavingsPlanNegation"} -> "discount"
       [] lit \in {"RIFee", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee",
