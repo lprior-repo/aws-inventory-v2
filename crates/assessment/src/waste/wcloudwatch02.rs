@@ -17,6 +17,8 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 #[cfg(not(inventory_verus))]
+use std::convert::TryFrom;
+#[cfg(not(inventory_verus))]
 use std::string::ToString;
 
 #[cfg(inventory_verus)]
@@ -189,7 +191,10 @@ pub fn cloudwatch_evidence_reference(
         CheckId::OldDebugRetention => 0,
         CheckId::DuplicateIngestion => 1,
     }]);
-    hasher.update(&(source.len() as u64).to_le_bytes());
+    let Ok(source_len) = u64::try_from(source.len()) else {
+        return EvidenceReference::from_bytes(*hasher.finalize().as_bytes());
+    };
+    hasher.update(&source_len.to_le_bytes());
     hasher.update(source);
     match evidence {
         CloudWatchEvidence::DebugLog(debug) => {
@@ -221,7 +226,10 @@ pub fn cloudwatch_evidence_reference(
                 ReplicationStatus::Unknown => 2,
             }]);
             hash_option_i128(&mut hasher, ingestion.observation_period_day);
-            hasher.update(&(ingestion.destinations.len() as u64).to_le_bytes());
+            let Ok(destination_count) = u64::try_from(ingestion.destinations.len()) else {
+                return EvidenceReference::from_bytes(*hasher.finalize().as_bytes());
+            };
+            hasher.update(&destination_count.to_le_bytes());
             for destination in &ingestion.destinations {
                 hasher.update(b"destination\0");
                 hasher.update(&destination.group_id.to_le_bytes());
@@ -647,10 +655,23 @@ fn count_matching(evidence: &DuplicateIngestionEvidence, fingerprint: i128, peri
         proof! {
             assert(index < evidence.destinations.len());
         }
-        if matches_matching(&evidence.destinations[index], fingerprint, period) {
-            count = count + 1;
+        let destination = {
+            #[cfg(inventory_verus)]
+            {
+                evidence.destinations[index]
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                let Some(destination) = evidence.destinations.get(index).copied() else {
+                    break;
+                };
+                destination
+            }
+        };
+        if matches_matching(&destination, fingerprint, period) {
+            count = count.saturating_add(1);
         }
-        index = index + 1;
+        index = index.saturating_add(1);
     }
     count
 }
@@ -708,11 +729,23 @@ fn duplicate_group_seen_before(
         proof! {
             assert(index < end);
         }
-        let d = evidence.destinations[index];
+        let d = {
+            #[cfg(inventory_verus)]
+            {
+                evidence.destinations[index]
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                let Some(d) = evidence.destinations.get(index).copied() else {
+                    break;
+                };
+                d
+            }
+        };
         if d.group_id == group_id && matches_matching(&d, fingerprint, period) {
             seen = true;
         }
-        index = index + 1;
+        index = index.saturating_add(1);
     }
     seen
 }
@@ -749,7 +782,19 @@ fn validate_duplicate_matching(
         proof! {
             assert(index < evidence.destinations.len());
         }
-        let d = evidence.destinations[index];
+        let d = {
+            #[cfg(inventory_verus)]
+            {
+                evidence.destinations[index]
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                let Some(d) = evidence.destinations.get(index).copied() else {
+                    break;
+                };
+                d
+            }
+        };
         if result.is_ok() && matches_matching(&d, fingerprint, period) {
             result =
                 if duplicate_group_seen_before(evidence, index, fingerprint, period, d.group_id) {
@@ -758,7 +803,7 @@ fn validate_duplicate_matching(
                     validate_destination(&d)
                 };
         }
-        index = index + 1;
+        index = index.saturating_add(1);
     }
     result
 }
@@ -800,7 +845,19 @@ fn duplicate_incremental_gb(
         proof! {
             assert(index < evidence.destinations.len());
         }
-        let d = evidence.destinations[index];
+        let d = {
+            #[cfg(inventory_verus)]
+            {
+                evidence.destinations[index]
+            }
+            #[cfg(not(inventory_verus))]
+            {
+                let Some(d) = evidence.destinations.get(index).copied() else {
+                    break;
+                };
+                d
+            }
+        };
         if result.is_ok()
             && matches_matching(&d, fingerprint, period)
             && d.group_id != primary_group
@@ -816,7 +873,7 @@ fn duplicate_incremental_gb(
                 },
             };
         }
-        index = index + 1;
+        index = index.saturating_add(1);
     }
     result
 }
@@ -866,6 +923,19 @@ fn debug_classify(evidence: DebugLogEvidence, rate: Option<i128>) -> Classificat
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == value as int,))]
+fn usize_to_i128(value: usize) -> i128 {
+    #[cfg(inventory_verus)]
+    {
+        value as i128
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        i128::try_from(value).unwrap_or(i128::MAX)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == duplicate_classify_spec(evidence, rate),
 ))]
@@ -908,8 +978,8 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
     }
     if !flux_core::duplicate_destination_threshold_met(count) {
         return Classification::BelowThreshold {
-            observed: count as i128,
-            threshold: DUPLICATE_MIN_DESTINATIONS as i128,
+            observed: usize_to_i128(count),
+            threshold: usize_to_i128(DUPLICATE_MIN_DESTINATIONS),
         };
     }
     if let Err(reason) = validate_duplicate_matching(evidence, evidence.primary_fingerprint, period)

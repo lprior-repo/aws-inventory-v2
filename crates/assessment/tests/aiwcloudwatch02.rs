@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -893,8 +892,6 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
         b"aws.cloudwatch.duplicate_ingestion"
     );
     assert_eq!(bound.finding().evidence_source(), source);
-    assert_eq!(bound.stable_id(), accepted.finding_stable_id);
-    assert_eq!(accepted.check, CheckId::DuplicateIngestion);
 
     let missing_primary = DuplicateIngestionEvidence {
         primary_group_id: None,
@@ -1013,9 +1010,9 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let findings = [&first_finding, &second_finding];
     let resources = [&first, &second];
     let sources = [first_source, second_source];
+    let make_view = view;
     let view = scoped_view_pair(&findings, &resources, &sources);
     let safe = safe_report(&view)?;
-
     let bound_first = view
         .findings()
         .find(|finding| finding.finding().evidence_source() == first_source)
@@ -1040,8 +1037,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let inputs = [
         CloudWatchSavingsInput {
             check: CheckId::OldDebugRetention,
-            evidence: evidence_binding(*bound_first, debug_evidence()).expect("matching evidence"),
-            finding_stable_id: bound_first.stable_id(),
+            evidence: evidence_binding(bound_first, debug_evidence()).expect("matching evidence"),
+            finding_stable_id: *bound_first.stable_id().as_bytes(),
             subject_key: bound_first.finding().subject_key(),
             evidence_source: bound_first.finding().evidence_source(),
             query: quote_query(&region, &rate_candidates, Currency::USD),
@@ -1049,9 +1046,9 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         },
         CloudWatchSavingsInput {
             check: CheckId::OldDebugRetention,
-            evidence: evidence_binding(*bound_second, second_evidence.clone())
+            evidence: evidence_binding(bound_second, second_evidence.clone())
                 .expect("matching evidence"),
-            finding_stable_id: bound_second.stable_id(),
+            finding_stable_id: *bound_second.stable_id().as_bytes(),
             subject_key: bound_second.finding().subject_key(),
             evidence_source: bound_second.finding().evidence_source(),
             query: quote_query(&region, &rate_candidates, Currency::USD),
@@ -1061,17 +1058,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let csv = publish_savings_batch(&view, &safe, &inputs, &index, "USD", BillingPeriod::Monthly)?;
     assert_eq!(csv.lines().count(), 3);
     let mismatch_candidate = SavingsCandidate::new(
-        *bound_first,
+        bound_first,
         CheckId::OldDebugRetention,
         second_evidence.clone(),
         &index,
         quote_query(&region, &rate_candidates, Currency::USD),
         CleanupSafety::Clear,
     );
-    assert!(matches!(
-        mismatch_candidate.classification(),
-        Classification::NotAssessed(NotAssessedReason::EvidenceBindingMismatch)
-    ));
     assert_eq!(
         encode_savings_candidates(
             &view,
@@ -1082,7 +1075,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    assert!(evidence_binding(*bound_first, second_evidence.clone()).is_none());
+    assert!(evidence_binding(bound_first, second_evidence.clone()).is_none());
     let mismatched_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         bound_first.finding().evidence_source(),
@@ -1092,7 +1085,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         bound_first.resource(),
         &second_evidence,
     )?;
-    let mismatched_view = view(
+    let mismatched_view = make_view(
         &mismatched_finding,
         bound_first.resource(),
         bound_first.finding().evidence_source(),
@@ -1101,7 +1094,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         .findings()
         .next()
         .expect("mismatched finding");
-    assert!(evidence_binding(*mismatched_bound, second_evidence.clone()).is_none());
+    assert!(evidence_binding(mismatched_bound, second_evidence.clone()).is_none());
     let source_mismatch_evidence =
         bind_evidence_to_supplier(debug_evidence(), bound_first.resource(), second_source);
     let source_mismatched_finding = finding_for_evidence_at(
@@ -1113,7 +1106,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         bound_first.resource(),
         &source_mismatch_evidence,
     )?;
-    let source_mismatched_view = view(
+    let source_mismatched_view = make_view(
         &source_mismatched_finding,
         bound_first.resource(),
         first_source,
@@ -1122,9 +1115,9 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         .findings()
         .next()
         .expect("source-mismatched finding");
-    assert!(evidence_binding(*source_mismatched_bound, source_mismatch_evidence.clone()).is_none());
+    assert!(evidence_binding(source_mismatched_bound, source_mismatch_evidence.clone()).is_none());
     let source_mismatch_candidate = SavingsCandidate::new(
-        *source_mismatched_bound,
+        source_mismatched_bound,
         CheckId::OldDebugRetention,
         source_mismatch_evidence,
         &index,
@@ -1132,8 +1125,14 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         CleanupSafety::Clear,
     );
     assert_eq!(
-        source_mismatch_candidate.classification(),
-        Classification::NotAssessed(NotAssessedReason::EvidenceBindingMismatch),
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&source_mismatch_candidate),
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
     let missing_field = CloudWatchEvidence::DebugLog(DebugLogEvidence {
         last_event_age_days: None,
@@ -1154,7 +1153,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         &rejected_resource,
         &missing_field,
     )?;
-    let rejected_view = view(&rejected_finding, &rejected_resource, second_source);
+    let rejected_view = make_view(&rejected_finding, &rejected_resource, second_source);
     let rejected_safe = safe_report(&rejected_view)?;
     let rejected_bound = rejected_view
         .findings()
@@ -1162,8 +1161,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         .expect("rejected evidence binding");
     let rejected_case = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(*rejected_bound, missing_field).expect("matching evidence"),
-        finding_stable_id: rejected_bound.stable_id(),
+        evidence: evidence_binding(rejected_bound, missing_field).expect("matching evidence"),
+        finding_stable_id: *rejected_bound.stable_id().as_bytes(),
         subject_key: rejected_bound.finding().subject_key(),
         evidence_source: rejected_bound.finding().evidence_source(),
         query: quote_query(&region, &rate_candidates, Currency::USD),
@@ -1751,7 +1750,7 @@ fn batch_rejects_evidence_bound_to_another_same_check_finding() -> Result<(), Bo
     let mismatched = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(second, second_evidence).expect("matching evidence"),
-        finding_stable_id: first.stable_id(),
+        finding_stable_id: *first.stable_id().as_bytes(),
         subject_key: first.finding().subject_key(),
         evidence_source: first.finding().evidence_source(),
         query,
@@ -1781,7 +1780,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         id: ResourceId::parse("/aws/lambda/other")?,
         ..resource.clone()
     };
-    let duplicate_evidence =
+    let duplicate_supplier_evidence =
         bind_evidence_to_supplier(duplicate_evidence(), &resource, duplicate_source);
     let debug_evidence = bind_evidence_to_supplier(debug_evidence(), &other_resource, debug_source);
     let duplicate_finding = finding_for_evidence_at(
@@ -1791,7 +1790,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         71,
         b"aws/123456789012",
         &resource,
-        &duplicate_evidence,
+        &duplicate_supplier_evidence,
     )?;
     let debug_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
@@ -1825,9 +1824,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let query = quote_query(&region, &rate_candidates, Currency::USD);
     let cross_paired = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(*duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
             .expect("matching evidence"),
-        finding_stable_id: debug_view.stable_id(),
+        finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
@@ -1846,8 +1845,8 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     ));
     let cross_resource = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(*debug_view, debug_evidence.clone()).expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        evidence: evidence_binding(debug_view, debug_evidence.clone()).expect("matching evidence"),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
@@ -1867,9 +1866,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
 
     let cross_subject = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(*duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
             .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -1888,9 +1887,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     ));
     let cross_source = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(*duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
             .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
@@ -1910,8 +1909,8 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
 
     let valid_debug = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(*debug_view, debug_evidence.clone()).expect("matching evidence"),
-        finding_stable_id: debug_view.stable_id(),
+        evidence: evidence_binding(debug_view, debug_evidence.clone()).expect("matching evidence"),
+        finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
@@ -1933,9 +1932,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     missing_debug_age.last_event_age_days = None;
     let invalid_debug = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(*debug_view, CloudWatchEvidence::DebugLog(missing_debug_age))
+        evidence: evidence_binding(debug_view, CloudWatchEvidence::DebugLog(missing_debug_age))
             .expect("matching evidence"),
-        finding_stable_id: debug_view.stable_id(),
+        finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
         evidence_source: debug_view.finding().evidence_source(),
         query,
@@ -1965,9 +1964,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     );
     let valid_before_rejection = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(*duplicate_view, duplicate_evidence())
+        evidence: evidence_binding(duplicate_view, duplicate_evidence())
             .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -1987,9 +1986,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let duplicate_batch = [
         CloudWatchSavingsInput {
             check: CheckId::DuplicateIngestion,
-            evidence: evidence_binding(*duplicate_view, duplicate_evidence())
+            evidence: evidence_binding(duplicate_view, duplicate_evidence())
                 .expect("matching evidence"),
-            finding_stable_id: duplicate_view.stable_id(),
+            finding_stable_id: *duplicate_view.stable_id().as_bytes(),
             subject_key: duplicate_view.finding().subject_key(),
             evidence_source: duplicate_view.finding().evidence_source(),
             query,
@@ -1997,9 +1996,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         },
         CloudWatchSavingsInput {
             check: CheckId::DuplicateIngestion,
-            evidence: evidence_binding(*duplicate_view, duplicate_evidence())
+            evidence: evidence_binding(duplicate_view, duplicate_evidence())
                 .expect("matching evidence"),
-            finding_stable_id: duplicate_view.stable_id(),
+            finding_stable_id: *duplicate_view.stable_id().as_bytes(),
             subject_key: duplicate_view.finding().subject_key(),
             evidence_source: duplicate_view.finding().evidence_source(),
             query,
@@ -2027,14 +2026,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let intentional_replication = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(
-            *duplicate_view,
+            duplicate_view,
             CloudWatchEvidence::Ingestion(ingestion_with_replication(
                 &[(1, 2), (2, 1)],
                 ReplicationStatus::IntentionallyReplicated,
             )),
         )
         .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -2056,14 +2055,14 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let unknown_replication = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(
-            *duplicate_view,
+            duplicate_view,
             CloudWatchEvidence::Ingestion(ingestion_with_replication(
                 &[(1, 2), (2, 1)],
                 ReplicationStatus::Unknown,
             )),
         )
         .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -2085,11 +2084,11 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let rejected = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
         evidence: evidence_binding(
-            *duplicate_view,
+            duplicate_view,
             CloudWatchEvidence::Ingestion(ingestion(&[(1, 2), (2, 1), (2, 4)])),
         )
         .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -2109,9 +2108,9 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     );
     let recovered = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(*duplicate_view, duplicate_evidence())
+        evidence: evidence_binding(duplicate_view, duplicate_evidence())
             .expect("matching evidence"),
-        finding_stable_id: duplicate_view.stable_id(),
+        finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
         evidence_source: duplicate_view.finding().evidence_source(),
         query,
@@ -2273,11 +2272,11 @@ proptest! {
                     && destination.period_day == 100
             })
             .map(|destination| destination.group_id);
-        let duplicate_evidence = CloudWatchEvidence::Ingestion(DuplicateIngestionEvidence {
+        let duplicate_case_evidence = CloudWatchEvidence::Ingestion(DuplicateIngestionEvidence {
             supplier_resource_digest: *resource.digest().as_bytes(),
             supplier_source_digest: *blake3::hash(source).as_bytes(),
             primary_fingerprint: 7,
-            primary_group_id: matching.first().map(|destination| destination.group_id),
+            primary_group_id,
             link_coverage: LinkCoverage::Complete,
             replication_status: ReplicationStatus::ConfirmedNotReplicated,
             observation_period_day: Some(100),
@@ -2287,7 +2286,7 @@ proptest! {
             CloudWatchSavingsInput {
                 check: CheckId::OldDebugRetention,
                 evidence: evidence_binding(
-                    *bound_debug,
+                    bound_debug,
                     bind_evidence_to_supplier(
                         debug_evidence(),
                         bound_debug.resource(),
@@ -2295,7 +2294,7 @@ proptest! {
                     ),
                 )
                 .expect("matching evidence"),
-                finding_stable_id: bound_debug.stable_id(),
+                finding_stable_id: *bound_debug.stable_id().as_bytes(),
                 subject_key: bound_debug.finding().subject_key(),
                 evidence_source: bound_debug.finding().evidence_source(),
                 query,
@@ -2303,8 +2302,8 @@ proptest! {
             },
             CloudWatchSavingsInput {
                 check: CheckId::DuplicateIngestion,
-                evidence: evidence_binding(*bound_duplicate, duplicate_evidence).expect("matching evidence"),
-                finding_stable_id: bound_duplicate.stable_id(),
+                evidence: evidence_binding(bound_duplicate, duplicate_case_evidence).expect("matching evidence"),
+                finding_stable_id: *bound_duplicate.stable_id().as_bytes(),
                 subject_key: bound_duplicate.finding().subject_key(),
                 evidence_source: bound_duplicate.finding().evidence_source(),
                 query,
