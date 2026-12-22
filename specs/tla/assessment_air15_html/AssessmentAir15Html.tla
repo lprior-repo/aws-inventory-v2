@@ -63,31 +63,41 @@ TypeOK ==
     /\ recovered \in BOOLEAN
 
 Render ==
+    \E selected_next \in SUBSET Sections:
+    /\ IF Mode = "edge"
+          THEN selected_next = {}
+          ELSE IF Mode = "near-miss" /\ attempts = 0
+              THEN selected_next = Sections
+              ELSE TRUE
     /\ phase = "render"
     /\ attempts < Attempts
     /\ attempts' = attempts + 1
-    /\ IF Mode = "edge"
-          THEN selected' = {}
-          ELSE IF Mode = "near-miss" /\ attempts' = 1
-              THEN selected' = Sections
-              ELSE selected' \in SUBSET Sections
+    /\ selected' = selected_next
     /\ IF Mode = "terminal-failure"
           THEN payload' = HostilePayload /\ escaped' = FALSE
-          ELSE IF (Mode = "failure" \/ Mode = "recovery") /\ attempts' = 1
+          ELSE IF (Mode = "failure" \/ Mode = "recovery") /\ attempts = 0
               THEN payload' = HostilePayload /\ escaped' = FALSE
               ELSE payload' \in Payloads /\ escaped' = TRUE
-    /\ external' = IF Mode = "near-miss" /\ attempts' = 1 THEN FALSE ELSE external' \in BOOLEAN
-    /\ linked' = IF Mode = "near-miss" /\ attempts' = 1 THEN 3 ELSE linked' \in 0..3
-    /\ anchored' = IF Mode = "near-miss" /\ attempts' = 1 THEN 3 ELSE anchored' \in 0..3
-    /\ expected_actions' = IF selected' = {} THEN 0 ELSE 3
-    /\ rendered_actions' = IF Mode = "near-miss" /\ attempts' = 1 THEN 3 ELSE rendered_actions' \in 0..3
-    /\ windows' = IF selected' = {} THEN 0 ELSE 3
+    /\ IF Mode = "near-miss" /\ attempts = 0
+          THEN external' = FALSE
+          ELSE external' \in BOOLEAN
+    /\ IF Mode = "near-miss" /\ attempts = 0
+          THEN linked' = 3
+          ELSE linked' \in 0..3
+    /\ IF Mode = "near-miss" /\ attempts = 0
+          THEN anchored' = 3
+          ELSE anchored' \in 0..3
+    /\ expected_actions' = IF selected_next = {} THEN 0 ELSE 3
+    /\ IF Mode = "near-miss" /\ attempts = 0
+          THEN rendered_actions' = 3
+          ELSE rendered_actions' \in 0..3
+    /\ windows' = IF selected_next = {} THEN 0 ELSE 3
     /\ controls' =
-        IF Mode = "near-miss" /\ attempts' = 1
+        IF Mode = "near-miss" /\ attempts = 0
             THEN {"account", "region", "service"}
             ELSE ControlDimensions
     /\ document' =
-        IF selected' = {}
+        IF selected_next = {}
             THEN {"doctype", "styles", "empty-state", "tail", "script"}
             ELSE {"doctype", "styles", "sections", "anchors", "windows",
                 "controls", "tail", "script"}
