@@ -27,7 +27,7 @@ const RULE_VERSION: &[u8] = b"1";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 #[derive(Debug)]
-struct TestAssertionError(String);
+pub struct TestAssertionError(String);
 
 impl std::fmt::Display for TestAssertionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -51,58 +51,61 @@ type PublishedUnpriced = (
 
 type PublishResult = Result<PublishedUnpriced, Box<dyn Error>>;
 
-impl From<TestAssertionError> for Box<dyn Error> {
-    fn from(error: TestAssertionError) -> Self {
-        Box::new(error)
-    }
+#[macro_export]
+macro_rules! result_assert_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(Box::new($crate::TestAssertionError(format!(
+                "assertion failed: left = {left:?}, right = {right:?}"
+            ))));
+        }
+    }};
+    ($left:expr, $right:expr, $($arg:tt)+) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(Box::new($crate::TestAssertionError(format!($($arg)+))));
+        }
+    }};
+}
+
+#[macro_export]
+macro_rules! result_assert_ne {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left == right {
+            return Err(Box::new($crate::TestAssertionError(format!(
+                "assertion unexpectedly equal: {left:?}"
+            ))));
+        }
+    }};
+}
+
+#[macro_export]
+macro_rules! result_assert {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(Box::new($crate::TestAssertionError(concat!(
+                "assertion failed: ",
+                stringify!($condition)
+            ).to_owned())));
+        }
+    };
+    ($condition:expr, $($arg:tt)+) => {
+        if !$condition {
+            return Err(Box::new($crate::TestAssertionError(format!($($arg)+))));
+        }
+    };
 }
 
 macro_rules! result_test_assertions {
     () => {
-        macro_rules! assert_eq {
-            ($left:expr, $right:expr $(,)?) => {{
-                let left = &$left;
-                let right = &$right;
-                if left != right {
-                    return Err(Box::new(TestAssertionError(format!(
-                        "assertion failed: left = {left:?}, right = {right:?}"
-                    ))));
-                }
-            }};
-            ($left:expr, $right:expr, $($arg:tt)+) => {{
-                let left = &$left;
-                let right = &$right;
-                if left != right {
-                    return Err(Box::new(TestAssertionError(format!($($arg)+))));
-                }
-            }};
-        }
-        macro_rules! assert_ne {
-            ($left:expr, $right:expr $(,)?) => {{
-                let left = &$left;
-                let right = &$right;
-                if left == right {
-                    return Err(Box::new(TestAssertionError(format!(
-                        "assertion unexpectedly equal: {left:?}"
-                    ))));
-                }
-            }};
-        }
-        macro_rules! assert {
-            ($condition:expr $(,)?) => {
-                if !$condition {
-                    return Err(Box::new(TestAssertionError(concat!(
-                        "assertion failed: ",
-                        stringify!($condition)
-                    ).to_owned())));
-                }
-            };
-            ($condition:expr, $($arg:tt)+) => {
-                if !$condition {
-                    return Err(Box::new(TestAssertionError(format!($($arg)+))));
-                }
-            };
-        }
+        use crate::result_assert as assert;
+        use crate::result_assert_eq as assert_eq;
+        use crate::result_assert_ne as assert_ne;
     };
 }
 
@@ -456,7 +459,7 @@ fn publish_unpriced_with_context(
         .selected_provenance()
         .evidence_reference();
     let recommendation =
-        SavingsRecommendationInput::new(finding_view, None, "USD", BillingPeriod::Monthly)?;
+        SavingsRecommendationInput::new(*finding_view, None, "USD", BillingPeriod::Monthly)?;
     ensure_equal(
         recommendation.finding_id(),
         finding_view.stable_id(),
@@ -1271,7 +1274,7 @@ fn same_subject_period_keeps_both_ws302_check_ids() -> Result<(), Box<dyn Error>
 fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), Box<dyn Error>> {
     result_test_assertions!();
     let resource = resource_key()?;
-    let accepted_period = 50;
+    let accepted_period: u64 = 50;
     let adverse_period = accepted_period
         .checked_add(1)
         .ok_or_else(|| std::io::Error::other("adverse period overflow"))?;
@@ -1349,7 +1352,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     );
 
     let mut log = FindingLog::new();
-    assert_eq!(log.record(prior_priced_finding)?, DedupOutcome::Added);
+    assert_eq!(log.record(&prior_priced_finding)?, DedupOutcome::Added);
     assert_eq!(log.record(accepted_result.finding())?, DedupOutcome::Added);
     assert_eq!(log.record(adverse_result.finding())?, DedupOutcome::Added);
     assert_eq!(log.entries().len(), 3);
@@ -1364,7 +1367,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         source,
     )];
     let mut builder = ViewBuilder::new();
-    let accepted_findings = [prior_priced_finding, accepted_result.finding()];
+    let accepted_findings = [&prior_priced_finding, accepted_result.finding()];
     let accepted_bindings = accepted_findings
         .iter()
         .map(|finding| FindingResourceBinding::new(finding, &resource))
@@ -1744,7 +1747,7 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
                 period,
                 observed_at_ms: OBSERVED_AT_MS,
                 confidence_permille: 1000,
-                rule_version: 1,
+                rule_version: RULE_VERSION,
             })?;
             ensure_equal(
                 policy_result.assessment().outcome,
@@ -1872,7 +1875,7 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
             period,
             observed_at_ms: OBSERVED_AT_MS,
             confidence_permille: 1000,
-            rule_version: 1,
+            rule_version: RULE_VERSION,
         })?;
         assert_eq!(result.assessment().outcome, expected);
     }
