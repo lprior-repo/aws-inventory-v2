@@ -614,11 +614,11 @@ pub fn recommendation_projection<'a>(
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<SavingsProjection<'a>, ProjectionError> {
-    if finding.resource() != outcome.resource {
-        return Err(ProjectionError::UnboundEvidence);
-    }
     if finding.finding().subject_key() != outcome.subject_key.as_bytes() {
         return Err(ProjectionError::SubjectKeyMismatch);
+    }
+    if finding.resource() != outcome.resource {
+        return Err(ProjectionError::UnboundEvidence);
     }
     if finding.finding().period() != outcome.evidence_period {
         return Err(ProjectionError::EvidencePeriodMismatch);

@@ -1871,14 +1871,7 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         kind: key.kind.clone(),
         id: ResourceId::parse("i-other-subject")?,
     };
-    let mismatched_evidence = full_legacy(&case, &mismatched_key)?;
-    let mismatched_outcome =
-        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &mismatched_evidence);
-    let mismatched = finding(
-        source,
-        mismatched_outcome.subject_key().as_bytes(),
-        mismatched_outcome.evidence_period(),
-    )?;
+    let mismatched = finding(source, b"i-other-subject", 17)?;
     let (_mismatched_view, mismatched_bound) = view_of(&mismatched, &mismatched_key, source)?;
     let bound = wec203::recommendation_projection(
         &outcome,
@@ -1889,6 +1882,26 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
     ensure!(
         matches!(bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
         "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
+    );
+    let unbound = finding(source, b"i-0abc1234", 17)?;
+    let other_key = ResourceKey {
+        account: AccountId::parse("999999999999")?,
+        region: key.region.clone(),
+        kind: key.kind.clone(),
+        id: key.id.clone(),
+    };
+    let (_, unbound) = view_of(&unbound, &other_key, source)?;
+    ensure!(
+        matches!(
+            wec203::recommendation_projection(
+                &outcome,
+                unbound,
+                "USD",
+                Wec203BillingPeriod::Monthly,
+            ),
+            Err(wec203::ProjectionError::UnboundEvidence)
+        ),
+        "unbound resource must be rejected before subject comparison"
     );
     Ok(())
 }
