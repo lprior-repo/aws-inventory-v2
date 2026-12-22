@@ -318,6 +318,7 @@ fn price_evidence_requires_a_complete_past_calendar_month() {
             Some(assessment_boundary)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidUsagePeriod),
@@ -345,6 +346,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(mismatched_sku),
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
@@ -358,6 +360,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(mismatched_dimension),
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
@@ -369,6 +372,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(wrong_resource_service_quote)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongService)
@@ -401,6 +405,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(quote(&stale_index, &stale_region, Currency::USD))
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
@@ -457,6 +462,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(quote(&future_index, &future_region, Currency::USD))
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
@@ -471,6 +477,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(before_effective)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
@@ -484,6 +491,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(quote(&foreign_index, &foreign_region, Currency::USD))
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
@@ -495,6 +503,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(quote(&index, &region, Currency::EUR))
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
@@ -508,6 +517,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(quote(&no_usd_index, &no_usd_region, Currency::USD))
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongCurrency)
@@ -527,6 +537,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(wrong_scope_dimensions)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
@@ -575,6 +586,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(fractional_cent)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::FractionalCentQuote)
@@ -599,6 +611,7 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
             Some(wrong_dimension)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
@@ -927,10 +940,12 @@ proptest! {
         }
         expected.sort_by_key(|item| (item.subject, item.check.as_str()));
 
-        let mut forward = consume(&[first, second, first, second]);
+        let forward_records = [first, second, first, second];
+        let mut forward = consume(&forward_records);
         forward.sort_by_key(|item| (item.subject, item.check.as_str()));
         prop_assert_eq!(&forward, &expected);
-        let mut reverse = consume(&[second, first, second, first]);
+        let reverse_records = [second, first, second, first];
+        let mut reverse = consume(&reverse_records);
         reverse.sort_by_key(|item| (item.subject, item.check.as_str()));
         prop_assert_eq!(reverse, expected);
     }
@@ -1017,6 +1032,7 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
             Some(unrelated_resource_quote)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
@@ -1037,6 +1053,7 @@ fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
             Some(unrelated_stack_quote)
         )])
         .first()
+        .ok_or_else(|| "expected nonempty assessment results")
         .fixture("expected nonempty assessment results")
         .classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)
