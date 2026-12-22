@@ -479,11 +479,16 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     let reference = reserved().evidence_reference(check);
     let wrong_scope_fact = finding(check, subject, 87, reference, b"service/global")?;
     let resource = key(check, subject)?;
-    if view(&wrong_scope_fact, &resource).is_ok() {
-        return Err(std::io::Error::other("wrong account scope must be rejected").into());
-    }
+    let wrong_scope_view = view(&wrong_scope_fact, &resource)?;
+    let safe_wrong_scope_view = safe(&wrong_scope_view)?;
     let classified =
         ClassifiedResource::new_for_resource(&resource, 87, check, reserved(), reference, cfg());
+    if !matches!(
+        consume_batch(&wrong_scope_view, &safe_wrong_scope_view, &[classified]),
+        Err(ConsumerError::UnboundFinding),
+    ) {
+        return Err(std::io::Error::other("wrong account scope must be rejected").into());
+    }
 
     let wrong_source_fact = Finding::new(
         check.as_str().as_bytes(),

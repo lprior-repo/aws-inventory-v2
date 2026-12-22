@@ -285,9 +285,14 @@ pub fn consume_publications<'a>(
     bound
         .try_reserve_exact(publications.len())
         .map_err(|_| ConsumerError::Intake(IntakeError::AllocationFailed))?;
-    for &publication in publications {
+    for (index, &publication) in publications.iter().enumerate() {
         if matches!(publication, Publication::Priced(_)) {
             return Err(ConsumerError::MissingPriceAuthority);
+        }
+        if publications[..index].iter().any(|previous| {
+            super::same_recommendation_key(previous, &publication) && *previous != publication
+        }) {
+            return Err(ConsumerError::Intake(IntakeError::ConflictingPublication));
         }
         let Publication::Unpriced(row) = publication else {
             unreachable!();
@@ -295,8 +300,17 @@ pub fn consume_publications<'a>(
         if row.reason() == super::UnpricedReason::NotEligible {
             continue;
         }
-        let finding =
-            current_finding(view, safe, &publication).ok_or(ConsumerError::UnboundFinding)?;
+        let Some(finding) = current_finding(view, safe, &publication) else {
+            if matches!(
+                row.reason(),
+                super::UnpricedReason::NotAssessed(reason)
+                    if reason != super::NotAssessedReason::UnpricedCost
+            ) && row.evidence().evidence_reference(row.check()) != row.evidence_reference()
+            {
+                continue;
+            }
+            return Err(ConsumerError::UnboundFinding);
+        };
         bound.push(publication.with_resource(finding.resource()));
     }
     let accepted = intake_publications(&bound)?;
