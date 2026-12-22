@@ -1413,9 +1413,6 @@ fn resolve_s3_price<'a>(
             ItemPricingError::Selection(_) => NotAssessedReason::InvalidPriceContext,
             ItemPricingError::ProgressiveTierTotalRequired => NotAssessedReason::UnpricedTier,
             ItemPricingError::UnsupportedRate => NotAssessedReason::UnsupportedRate,
-            ItemPricingError::Tiered(_) | ItemPricingError::Calculation(_) => {
-                NotAssessedReason::PriceCalculation
-            }
             _ => NotAssessedReason::PriceCalculation,
         })?;
     let selected = quote.selected();
@@ -1599,7 +1596,7 @@ mod tests {
     const THRESHOLD: i128 = 100;
     const LOOKBACK_DAYS: i128 = 30;
     const GIB: i128 = BYTES_PER_GIB;
-    const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+    const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
 
     fn test_price_context<'a>(
         index: &'a crate::prices::p02::PriceIndex,
@@ -1733,7 +1730,7 @@ mod tests {
         );
         assert_eq!(output[0].price, None);
 
-        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let expired = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
         let expired_index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), expired).unwrap();
         let mut context = test_price_context(&expired_index, &region);
@@ -1760,7 +1757,7 @@ mod tests {
     #[test]
     fn price_instant_must_match_current_period_label() {
         let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
-        let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
+        let january_offer = br#"{"formatVersion":"v1.0","publicationDate":"2027-01-15T23:10:41Z","products":{"S3STANDARD":{"sku":"S3STANDARD","productFamily":"Storage","attributes":{"servicecode":"AmazonS3","regionCode":"us-east-1","storageClass":"General Purpose"}}},"terms":{"OnDemand":{"S3STANDARD":{"S3STANDARDTERM":{"offerTermCode":"S3STANDARDTERM","sku":"S3STANDARD","effectiveDate":"2027-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3STANDARDTERM.MONTH":{"rateCode":"S3STANDARDTERM.MONTH","description":"Standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.023"}}}}}}}}"#;
         let index =
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), january_offer)
                 .unwrap();
@@ -2079,17 +2076,16 @@ mod tests {
 
     #[test]
     fn negative_age_is_invalid_quantity() {
-        let c = classify(
-            CheckId::AbandonedMultipartBytes,
-            ev(5 * GIB, Some(-1), Some(false), None),
-            MultipartRates::test_rate(23),
+        let result = AgeQualifiedBytes::from_uploads(
+            &[MultipartUploadEvidence {
+                upload_id: String::from("negative-age"),
+                incomplete_part_bytes: 5 * GIB,
+                age_days: -1,
+            }],
+            5 * GIB,
             LOOKBACK_DAYS,
-            THRESHOLD,
         );
-        assert_eq!(
-            c,
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
+        assert_eq!(result, Err(NotAssessedReason::InvalidQuantity));
     }
 
     #[test]
