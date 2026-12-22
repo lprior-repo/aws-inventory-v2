@@ -12,8 +12,21 @@ resolver = "3"
 
 [dependencies]
 aws-inventory = { path = ".." }
+base16ct = { version = "1.0.0", features = ["alloc"] }
 bytes = "1"
+inventory-assessment = { path = "../crates/assessment" }
+inventory-core = { path = "../crates/core" }
+inventory-fleet-core = { path = "../crates/fleet-core" }
 libfuzzer-sys = "0.4.13"
+minicbor = { version = "2.3.1", features = ["std"] }
+sha2 = "0.11.1"
+
+[[bin]]
+name = "snapshot_plan"
+path = "fuzz_targets/snapshot_plan.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "cost_manifest"

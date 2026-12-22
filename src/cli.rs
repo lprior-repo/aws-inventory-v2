@@ -95,6 +95,10 @@ pub enum Command {
         about = "Total a local AWS CUR 2.0 export per currency, account, region and charge category, with no AWS calls"
     )]
     Cost(CostArgs),
+    #[command(
+        about = "Write the stored inventory as one new .snap file for local as-of queries, with no AWS calls"
+    )]
+    Snapshot(SnapshotArgs),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -127,6 +131,24 @@ fn parse_period(value: &str) -> Result<String, String> {
     inventory_assessment::finance::cur_line::BillingPeriod::parse(value)
         .map(|period| period.as_str().to_owned())
         .map_err(|error| error.to_string())
+}
+
+#[derive(Args, Debug)]
+pub struct SnapshotArgs {
+    #[arg(
+        long,
+        default_value = "INVENTORY_READER_DATABASE_URL",
+        help = "Environment variable holding the PostgreSQL reader URL"
+    )]
+    pub database_env: String,
+    #[arg(
+        long,
+        default_value = "catalog/aws-api.catalog",
+        help = "Catalog file; must equal the inventory's reviewed catalog"
+    )]
+    pub catalog: PathBuf,
+    #[arg(long, help = "Directory of .snap files that sql --local-history reads")]
+    pub history_dir: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
