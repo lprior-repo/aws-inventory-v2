@@ -21,9 +21,10 @@ pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128
 #[cfg_attr(inventory_verus, verus_spec(result => requires cost >= 0, scale > 0, ensures result as int == cost as int / scale as int))]
 #[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> i128{result: result == cost / scale}))]
 fn divide_nonnegative(cost: i128, scale: i128) -> i128 {
-    match cost.checked_div(scale) {
-        Some(quotient) => quotient,
-        None => 0,
+    let divisor = std::num::NonZeroI128::new(scale);
+    match divisor {
+        Some(divisor) => cost / divisor,
+        None => cost,
     }
 }
 
