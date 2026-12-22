@@ -694,6 +694,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy(check, kind));
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -701,6 +702,11 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                     interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
                 ));
                 assert(evidence.dependency_scope == None);
+                assert(check == CheckId::UnassociatedElasticIp);
+                assert(kind == NetworkKind::ElasticIp);
+                assert(check != CheckId::NatWithoutRouteReferences);
+                assert(!(check == CheckId::NatWithoutRouteReferences
+                    && evidence.active_counterexample == Some(true)));
                 assert(classify_spec(check, evidence, price)
                     == Decision::Unknown { check, reason: UnknownReason::MissingDependencyScope });
             }
@@ -714,6 +720,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy(check, kind));
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -757,6 +764,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy(check, kind));
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
@@ -765,6 +773,11 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 ));
                 assert(evidence.dependency_scope == Some(scope));
                 assert(!dependency_scope_complete_spec(scope));
+                assert(check == CheckId::UnassociatedElasticIp);
+                assert(kind == NetworkKind::ElasticIp);
+                assert(check != CheckId::NatWithoutRouteReferences);
+                assert(!(check == CheckId::NatWithoutRouteReferences
+                    && evidence.active_counterexample == Some(true)));
                 assert(classify_spec(check, evidence, price)
                     == Decision::Unknown { check, reason: UnknownReason::IncompleteDependencyScope });
             }
@@ -778,6 +791,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 assert(policy == policy_spec(check));
                 assert(evidence.subject == Some(subject));
                 assert(evidence.kind == Some(kind));
+                assert(kind_matches_policy(check, kind));
                 assert(kind_matches_policy_spec(check, kind));
                 assert(evidence.interval == Some(interval));
                 assert(evidence.observed_at_ms == Some(observed_at_ms));
