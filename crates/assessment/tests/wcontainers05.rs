@@ -572,10 +572,8 @@ fn service_duplicates_and_conflicts_are_resolved_by_the_report_consumer() -> Res
     };
     changed_service.mean_cpu_percent = Some(18);
     let changed_service = Observation::EcsServiceCpu(changed_service);
-    let observation_permutations: [[Observation<'static>; 2]; 2] = [
-        [service(), changed_service],
-        [changed_service, service()],
-    ];
+    let observation_permutations: [[Observation<'static>; 2]; 2] =
+        [[service(), changed_service], [changed_service, service()]];
     for observations in &observation_permutations {
         let conflict =
             assess_report(observations, &[PRICE], NOW).map_err(|error| format!("{error:?}"))?;

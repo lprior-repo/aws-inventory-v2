@@ -41,11 +41,7 @@ fn service_one_percent_below_threshold_and_exact_window_is_accepted(
 }
 
 #[cfg_attr(flux, flux::sig(fn(allocated: u32{allocated > target}, target: u32{target > 0}, minimum: u32{target >= minimum}) -> bool[true]))]
-fn service_at_cpu_threshold_is_rejected(
-    allocated: u32,
-    target: u32,
-    minimum: u32,
-) -> bool {
+fn service_at_cpu_threshold_is_rejected(allocated: u32, target: u32, minimum: u32) -> bool {
     !signal::service_capacity_is_eligible(
         CPU_UTILIZATION_THRESHOLD_PERCENT,
         CPU_LOOKBACK_SECONDS,
@@ -62,22 +58,11 @@ fn service_one_second_short_of_window_is_rejected(
     target: u32,
     minimum: u32,
 ) -> bool {
-    !signal::service_capacity_is_eligible(
-        cpu,
-        CPU_LOOKBACK_SECONDS - 1,
-        allocated,
-        target,
-        minimum,
-    )
+    !signal::service_capacity_is_eligible(cpu, CPU_LOOKBACK_SECONDS - 1, allocated, target, minimum)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu: u8{cpu < CPU_UTILIZATION_THRESHOLD_PERCENT}, window: u64{window >= CPU_LOOKBACK_SECONDS}, allocated: u32{allocated > 0}, minimum: u32) -> bool[true]))]
-fn service_zero_target_is_rejected(
-    cpu: u8,
-    window: u64,
-    allocated: u32,
-    minimum: u32,
-) -> bool {
+fn service_zero_target_is_rejected(cpu: u8, window: u64, allocated: u32, minimum: u32) -> bool {
     !signal::service_capacity_is_eligible(cpu, window, allocated, 0, minimum)
 }
 
@@ -192,6 +177,23 @@ fn production_future_started_task_is_invalid(start: u64, now: u64, vcpu: u32, me
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64{start > now}, now: u64) -> bool[true]))]
+fn orphan_start_after_observation_has_no_elapsed_duration(start: u64, now: u64) -> bool {
+    matches!(
+        signal::classify_orphan_task_signal(signal::OrphanTaskSignalInput {
+            scope: Some(signal::ScopeEvidence::Complete),
+            running: Some(true),
+            fargate: Some(true),
+            service_attached: Some(false),
+            started_at: Some(start),
+            allocated_vcpu_milli: Some(1000),
+            allocated_memory_milli_mib: Some(1_024_000),
+            protected: Some(false),
+            observed_at: now,
+            now,
+        }),
+        signal::SignalClassification::InvalidInterval
+    )
+}
 
 #[cfg_attr(flux, flux::sig(fn(age: u64, vcpu: u32, memory: u32) -> bool))]
 fn missing_orphan_scope_is_not_eligible(age: u64, vcpu: u32, memory: u32) -> bool {

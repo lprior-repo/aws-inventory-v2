@@ -43,21 +43,21 @@ pub enum SignalClassification {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrphanTaskSignalInput {
     #[cfg_attr(flux, flux::field(Option<ScopeEvidence>[scope_present]))]
-    pub scope: Option<ScopeEvidence>[scope_present],
+    pub scope: Option<ScopeEvidence>,
     #[cfg_attr(flux, flux::field(Option<bool>[running_present]))]
-    pub running: Option<bool>[running_present],
+    pub running: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[fargate_present]))]
-    pub fargate: Option<bool>[fargate_present],
+    pub fargate: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[attached_present]))]
-    pub service_attached: Option<bool>[attached_present],
+    pub service_attached: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<u64>[start_present]))]
-    pub started_at: Option<u64>[start_present],
+    pub started_at: Option<u64>,
     #[cfg_attr(flux, flux::field(Option<u32>[vcpu_present]))]
-    pub allocated_vcpu_milli: Option<u32>[vcpu_present],
+    pub allocated_vcpu_milli: Option<u32>,
     #[cfg_attr(flux, flux::field(Option<u32>[memory_present]))]
-    pub allocated_memory_milli_mib: Option<u32>[memory_present],
+    pub allocated_memory_milli_mib: Option<u32>,
     #[cfg_attr(flux, flux::field(Option<bool>[protected_present]))]
-    pub protected: Option<bool>[protected_present],
+    pub protected: Option<bool>,
     #[cfg_attr(flux, flux::field(u64[observed_at]))]
     pub observed_at: u64,
     #[cfg_attr(flux, flux::field(u64[now]))]
@@ -134,25 +134,25 @@ pub struct ServiceSignalValues {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnderutilizedServiceSignalInput {
     #[cfg_attr(flux, flux::field(Option<ScopeEvidence>[scope_present]))]
-    pub scope: Option<ScopeEvidence>[scope_present],
+    pub scope: Option<ScopeEvidence>,
     #[cfg_attr(flux, flux::field(Option<bool>[fargate_present]))]
-    pub fargate: Option<bool>[fargate_present],
+    pub fargate: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[active_present]))]
-    pub active_deployment: Option<bool>[active_present],
+    pub active_deployment: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[protected_present]))]
-    pub protected: Option<bool>[protected_present],
+    pub protected: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[guardrails_present]))]
-    pub guardrails_clear: Option<bool>[guardrails_present],
+    pub guardrails_clear: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<u8>[cpu_present]))]
-    pub mean_cpu_percent: Option<u8>[cpu_present],
+    pub mean_cpu_percent: Option<u8>,
     #[cfg_attr(flux, flux::field(Option<u64>[window_present]))]
-    pub metric_window_seconds: Option<u64>[window_present],
+    pub metric_window_seconds: Option<u64>,
     #[cfg_attr(flux, flux::field(Option<u32>[allocated_present]))]
-    pub allocated_vcpu_milli: Option<u32>[allocated_present],
+    pub allocated_vcpu_milli: Option<u32>,
     #[cfg_attr(flux, flux::field(Option<u32>[target_present]))]
-    pub target_vcpu_milli: Option<u32>[target_present],
+    pub target_vcpu_milli: Option<u32>,
     #[cfg_attr(flux, flux::field(Option<u32>[minimum_present]))]
-    pub minimum_safe_vcpu_milli: Option<u32>[minimum_present],
+    pub minimum_safe_vcpu_milli: Option<u32>,
     #[cfg_attr(flux, flux::field(u64[observed_at]))]
     pub observed_at: u64,
     #[cfg_attr(flux, flux::field(u64[now]))]
@@ -295,8 +295,6 @@ fn scope_evidence_is_missing(scope: Option<ScopeEvidence>) -> bool {
 fn service_interval_is_valid(cpu: u8, window: u64) -> bool {
     cpu <= 100 && window > 0
 }
-
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(flux)]

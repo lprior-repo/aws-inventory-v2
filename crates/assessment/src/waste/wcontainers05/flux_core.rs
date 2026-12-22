@@ -10,7 +10,6 @@ pub(super) fn reducible_vcpu_milli(
     allocated_vcpu_milli.checked_sub(target_vcpu_milli)
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(quantity_milli: u32, micro_usd_per_hour: u64) -> Option<u128[quantity_milli * PROJECTION_SECONDS * micro_usd_per_hour]>))]
 pub(super) fn vcpu_projection_numerator(
     quantity_milli: u32,
@@ -65,11 +64,7 @@ pub(super) fn elapsed_since(started_at: u64, now: u64) -> Option<u64> {
 }
 
 #[cfg_attr(flux, flux::sig(fn(started_at: u64, now: u64, lookback_seconds: u64) -> bool[now >= started_at && now - started_at >= lookback_seconds]))]
-pub(super) fn elapsed_meets_lookback(
-    started_at: u64,
-    now: u64,
-    lookback_seconds: u64,
-) -> bool {
+pub(super) fn elapsed_meets_lookback(started_at: u64, now: u64, lookback_seconds: u64) -> bool {
     match elapsed_since(started_at, now) {
         Some(age) => age >= lookback_seconds,
         None => false,
