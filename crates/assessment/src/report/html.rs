@@ -382,15 +382,15 @@ fn write_section(
             .safe_finding(row)
             .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
         append(writer, "<tr data-finding=\"true\" data-filter-row=\"true\"")?;
-        if let Some(resource) = finding.get("resource") {
-            if let Some(projected) = section.resources().iter().find_map(|row| {
+        if let Some(resource) = finding.get("resource")
+            && let Some(projected) = section.resources().iter().find_map(|row| {
                 section
                     .safe_resource(row)
                     .and_then(|value| value.get("resource"))
                     .filter(|value| *value == resource)
-            }) {
-                write_filter_dimensions(writer, projected)?;
-            }
+            })
+        {
+            write_filter_dimensions(writer, projected)?;
         }
         append(writer, "><td>")?;
         let rule = safe_bytes_text(finding.get("rule_id"), "finding.rule_id")?;
@@ -849,10 +849,13 @@ fn report_local_id(
         .ok_or(StandaloneHtmlError::MalformedField { field: "stable_id" })?;
     let mut bytes = [0u8; crate::evidence::fact::STABLE_ID_BYTES];
     for (index, value) in stable.iter().enumerate() {
-        bytes[index] = value
+        let byte = value
             .as_u64()
             .and_then(|value| u8::try_from(value).ok())
             .ok_or(StandaloneHtmlError::MalformedField { field: "stable_id" })?;
+        *bytes
+            .get_mut(index)
+            .ok_or(StandaloneHtmlError::MalformedField { field: "stable_id" })? = byte;
     }
     let mut matched = identities
         .iter()
@@ -910,15 +913,25 @@ fn write_day(writer: &mut BoundedHtmlWriter, day: u64) -> Result<(), StandaloneH
     let mut cursor = buffer.len();
     let mut value = day;
     loop {
-        cursor -= 1;
-        buffer[cursor] = b'0' + (value % 10) as u8;
+        cursor = cursor
+            .checked_sub(1)
+            .ok_or(StandaloneHtmlError::Allocation)?;
+        let digit = u8::try_from(value % 10).map_err(|_| StandaloneHtmlError::Allocation)?;
+        let encoded_digit = b'0'
+            .checked_add(digit)
+            .ok_or(StandaloneHtmlError::Allocation)?;
+        *buffer
+            .get_mut(cursor)
+            .ok_or(StandaloneHtmlError::Allocation)? = encoded_digit;
         value /= 10;
         if value == 0 {
             break;
         }
     }
-    let digits =
-        std::str::from_utf8(&buffer[cursor..]).map_err(|_| StandaloneHtmlError::Allocation)?;
+    let digit_bytes = buffer
+        .get(cursor..)
+        .ok_or(StandaloneHtmlError::Allocation)?;
+    let digits = std::str::from_utf8(digit_bytes).map_err(|_| StandaloneHtmlError::Allocation)?;
     append(writer, digits)
 }
 

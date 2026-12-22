@@ -2,85 +2,77 @@ use super::decision::external_assets_absent;
 
 pub fn external_assets_absent_in(document: &str) -> bool {
     let bytes = document.as_bytes();
-    let mut cursor = 0usize;
-    let mut no_src = true;
-    let mut no_href_external = true;
-    let mut in_tag = false;
-    while cursor < bytes.len() {
-        let remaining = &bytes[cursor..];
-        if bytes[cursor] == b'<' {
-            in_tag = true;
-        }
-        if bytes[cursor] == b'>' {
-            in_tag = false;
-        }
-        if in_tag {
-            for (name, length) in [(b"src".as_slice(), 3usize), (b"srcset", 6)] {
-                if remaining.len() >= length
-                    && remaining[..length].eq_ignore_ascii_case(name)
-                    && cursor > 0
-                    && (bytes[cursor - 1].is_ascii_whitespace() || bytes[cursor - 1] == b'<')
-                {
-                    let mut value = cursor + length;
-                    while value < bytes.len() && bytes[value].is_ascii_whitespace() {
-                        value += 1;
-                    }
-                    if bytes.get(value) == Some(&b'=') {
-                        no_src = false;
-                    }
-                }
-            }
-            let is_href = remaining.len() >= 4
-                && remaining[..4].eq_ignore_ascii_case(b"href")
-                && cursor > 0
-                && (bytes[cursor - 1].is_ascii_whitespace() || bytes[cursor - 1] == b'<');
-            if is_href {
-                let mut value = cursor + 4;
-                while value < bytes.len() && bytes[value].is_ascii_whitespace() {
-                    value += 1;
-                }
-                if bytes.get(value) == Some(&b'=') {
-                    value += 1;
-                    while value < bytes.len() && bytes[value].is_ascii_whitespace() {
-                        value += 1;
-                    }
-                    let Some(&quote) = bytes.get(value) else {
-                        return false;
-                    };
-                    let start = if quote == b'\'' || quote == b'"' {
-                        value + 1
-                    } else {
-                        value
-                    };
-                    let end = if quote == b'\'' || quote == b'"' {
-                        bytes[start..]
-                            .iter()
-                            .position(|byte| *byte == quote)
-                            .map_or(bytes.len(), |offset| start + offset)
-                    } else {
-                        bytes[start..]
-                            .iter()
-                            .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
-                            .map_or(bytes.len(), |offset| start + offset)
-                    };
-                    let target = &bytes[start..end];
-                    let local_anchor = target.first() == Some(&b'#')
-                        && target.len() > 1
-                        && target[1..].iter().all(|byte| {
-                            byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_'
-                        });
-                    if !local_anchor {
-                        no_href_external = false;
-                    }
-                }
-            }
-        }
-        cursor += 1;
-    }
-    external_assets_absent(!no_src, !no_href_external)
+    let tags = bytes
+        .split(|byte| *byte == b'<')
+        .skip(1)
+        .map(|tag| tag.split(|byte| *byte == b'>').next().unwrap_or_default());
+    let no_src = tags.clone().all(|tag| {
+        !attribute_is_external(tag, b"src", false) && !attribute_is_external(tag, b"srcset", false)
+    });
+    let no_href_network = tags.all(|tag| !attribute_is_external(tag, b"href", true));
+    external_assets_absent(!no_src, !no_href_network)
         && !contains_ascii_case_insensitive(bytes, b"url(")
         && !contains_ascii_case_insensitive(bytes, b"@import")
         && !contains_ascii_case_insensitive(bytes, b"<base")
+}
+
+fn attribute_is_external(tag: &[u8], name: &[u8], allow_anchor: bool) -> bool {
+    tag.windows(name.len()).enumerate().any(|(index, window)| {
+        if !window.eq_ignore_ascii_case(name) || !is_attribute_start(tag, index) {
+            return false;
+        }
+        let Some(after_name) = index.checked_add(name.len()).and_then(|end| tag.get(end..)) else {
+            return true;
+        };
+        let Some(assignment) = after_name.trim_ascii_start().strip_prefix(b"=") else {
+            return false;
+        };
+        if !allow_anchor {
+            return true;
+        }
+        parse_attribute_value(assignment).is_none_or(|value| !is_local_anchor(value))
+    })
+}
+
+fn is_attribute_start(tag: &[u8], index: usize) -> bool {
+    if index == 0 {
+        return true;
+    }
+    index
+        .checked_sub(1)
+        .and_then(|prior| tag.get(prior))
+        .is_some_and(|byte| byte.is_ascii_whitespace())
+}
+
+fn parse_attribute_value(value: &[u8]) -> Option<&[u8]> {
+    let value = value.trim_ascii_start();
+    if let Some(quoted) = value.strip_prefix(b"'") {
+        return quoted
+            .iter()
+            .position(|byte| *byte == b'\'')
+            .and_then(|end| quoted.get(..end));
+    }
+    if let Some(quoted) = value.strip_prefix(b"\"") {
+        return quoted
+            .iter()
+            .position(|byte| *byte == b'\"')
+            .and_then(|end| quoted.get(..end));
+    }
+    let end = value
+        .iter()
+        .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
+        .unwrap_or(value.len());
+    value.get(..end)
+}
+
+fn is_local_anchor(value: &[u8]) -> bool {
+    value.split_first().is_some_and(|(first, rest)| {
+        *first == b'#'
+            && !rest.is_empty()
+            && rest
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
+    })
 }
 
 fn contains_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> bool {
