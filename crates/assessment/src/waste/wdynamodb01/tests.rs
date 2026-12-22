@@ -1051,6 +1051,7 @@ mod consumer {
             )
             .is_none()
         );
+        let table_evidence_reference = table_case.binding.evidence_reference;
         let table_assessment = assess_dynamodb(
             &table_view,
             &request(vec![table_case], DynamoDbRates::unpriced()),
@@ -1062,10 +1063,7 @@ mod consumer {
             .unwrap_or_else(|| panic!("table recommendation"));
         assert_eq!(table.subject_id(), "tb-0abc1234");
         assert_eq!(table.check, CheckId::IdleProvisionedTable);
-        assert_eq!(
-            table.evidence_reference(),
-            table_case.binding.evidence_reference
-        );
+        assert_eq!(table.evidence_reference(), table_evidence_reference);
         assert_eq!(table.evidence_period(), 19);
         assert_eq!(
             table.outcome,
@@ -1112,6 +1110,7 @@ mod consumer {
         let index_findings = [&index_finding];
         let index_view =
             view_for(&index_findings, &index_keys).unwrap_or_else(|_| panic!("index view"));
+        let index_evidence_reference = index_input.binding.evidence_reference;
         let index_assessment = assess_dynamodb(
             &index_view,
             &request(vec![index_input], DynamoDbRates::resolved(1)),
@@ -1123,10 +1122,7 @@ mod consumer {
             .unwrap_or_else(|| panic!("index recommendation"));
         assert_eq!(index.subject_id(), "ix-0abc1234");
         assert_eq!(index.check, CheckId::UnusedSecondaryIndex);
-        assert_eq!(
-            index.evidence_reference(),
-            index_input.binding.evidence_reference
-        );
+        assert_eq!(index.evidence_reference(), index_evidence_reference);
         assert_eq!(index.evidence_period(), 20);
         assert_eq!(
             index.outcome,
