@@ -151,7 +151,7 @@ pub fn resolve_storage_rate(
     let price_date = PriceDate::new(
         u16::try_from(date.year()).ok()?,
         u8::from(date.month()),
-        u8::try_from(date.day()).ok()?,
+        date.day(),
     )
     .ok()?;
     let expected = match id {
@@ -182,9 +182,7 @@ pub fn resolve_storage_rate(
             continue;
         }
         let mut locations = dimensions.iter().filter(|(key, _)| key == "location");
-        let Some((_, location)) = locations.next() else {
-            return None;
-        };
+        let (_, location) = locations.next()?;
         if locations.next().is_some() {
             return None;
         }
@@ -226,11 +224,9 @@ pub fn resolve_storage_rate(
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CostComponent<'a> {
+pub struct CostComponent<'e, 'a> {
     pub check_id: CheckId,
-    pub subject: &'a str,
-    pub evidence: DeleteEvidence<'a>,
-    pub assessment_period_day: i64,
+    pub evidence: &'e DeleteEvidence<'a>,
     pub days_short: u32,
     pub quantity: UsageQuantity,
     pub amount: PricedAmount,
@@ -238,8 +234,8 @@ pub struct CostComponent<'a> {
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Assessment<'a> {
-    Cost(CostComponent<'a>),
+pub enum Assessment<'e, 'a> {
+    Cost(CostComponent<'e, 'a>),
     NoMatch,
     NotAssessed(NotAssessedReason),
 }
@@ -249,24 +245,24 @@ pub const MAX_DELETE_EVIDENCE: usize = 4_096;
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BatchItem<'a> {
+pub struct BatchItem<'e, 'a> {
     pub check_id: Option<CheckId>,
-    pub result: Assessment<'a>,
+    pub result: Assessment<'e, 'a>,
 }
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReportItem<'a> {
+pub struct ReportItem<'e, 'a> {
     policy: &'static Policy,
     check_id: CheckId,
     subject: &'a str,
     evidence_reference: &'a str,
     assessment_period_day: Option<i64>,
-    result: Assessment<'a>,
+    result: Assessment<'e, 'a>,
 }
 
 #[cfg(not(inventory_verus))]
-impl<'a> ReportItem<'a> {
+impl<'e, 'a> ReportItem<'e, 'a> {
     pub const fn policy(&self) -> &'static Policy {
         self.policy
     }
@@ -287,7 +283,7 @@ impl<'a> ReportItem<'a> {
         self.assessment_period_day
     }
 
-    pub const fn result(&self) -> Assessment<'a> {
+    pub const fn result(&self) -> Assessment<'e, 'a> {
         self.result
     }
 
@@ -295,9 +291,9 @@ impl<'a> ReportItem<'a> {
         match self.result {
             Assessment::Cost(cost) => {
                 cost.check_id == self.check_id
-                    && cost.subject == self.subject
+                    && cost.evidence.subject == self.subject
                     && cost.evidence.evidence_reference == self.evidence_reference
-                    && self.assessment_period_day == Some(cost.assessment_period_day)
+                    && self.assessment_period_day == cost.evidence.deleted_at_day
                     && self.policy.id == self.check_id
             }
             Assessment::NoMatch | Assessment::NotAssessed(_) => self.policy.id == self.check_id,
@@ -313,17 +309,17 @@ pub enum BatchError {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess_batch<'a>(
-    evidence: &[DeleteEvidence<'a>],
+pub fn assess_batch<'e, 'a>(
+    evidence: &'e [DeleteEvidence<'a>],
     rates: [Option<StorageRate<'_>>; 5],
     currency: Currency,
-) -> Result<Vec<BatchItem<'a>>, BatchError> {
+) -> Result<Vec<BatchItem<'e, 'a>>, BatchError> {
     use std::collections::HashMap;
 
     if evidence.len() > MAX_DELETE_EVIDENCE {
         return Err(BatchError::TooManyEvidence);
     }
-    let mut items: Vec<BatchItem<'a>> = Vec::new();
+    let mut items: Vec<BatchItem<'e, 'a>> = Vec::new();
     items
         .try_reserve_exact(evidence.len())
         .map_err(|_| BatchError::AllocationFailed)?;
@@ -335,20 +331,20 @@ pub fn assess_batch<'a>(
             continue;
         };
         let key = (observed.subject, id);
-        if !observed.subject.is_empty() {
-            if let Some(position) = seen.get(&key).copied() {
-                let Some(item) = items.get_mut(position) else {
-                    return Err(BatchError::AllocationFailed);
-                };
-                item.result = Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
-                continue;
-            }
+        if !observed.subject.is_empty()
+            && let Some(position) = seen.get(&key).copied()
+        {
+            let Some(item) = items.get_mut(position) else {
+                return Err(BatchError::AllocationFailed);
+            };
+            item.result = Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
+            continue;
         }
         let position = items.len();
         let rate = rates.get(policy_index(id)).cloned().flatten();
         items.push(BatchItem {
             check_id: Some(id),
-            result: assess(id, *observed, rate, currency),
+            result: assess(id, observed, rate, currency),
         });
         if !observed.subject.is_empty() {
             seen.insert(key, position);
@@ -358,16 +354,16 @@ pub fn assess_batch<'a>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess_report<'a>(
-    evidence: &[DeleteEvidence<'a>],
+pub fn assess_report<'e, 'a>(
+    evidence: &'e [DeleteEvidence<'a>],
     index: &crate::prices::p02::PriceIndex,
     period_day: i64,
     currency: Currency,
-) -> Result<Vec<ReportItem<'a>>, BatchError> {
+) -> Result<Vec<ReportItem<'e, 'a>>, BatchError> {
     if evidence.len() > MAX_DELETE_EVIDENCE {
         return Err(BatchError::TooManyEvidence);
     }
-    let mut report: Vec<ReportItem<'a>> = Vec::new();
+    let mut report: Vec<ReportItem<'e, 'a>> = Vec::new();
     report
         .try_reserve_exact(evidence.len())
         .map_err(|_| BatchError::AllocationFailed)?;
@@ -380,18 +376,18 @@ pub fn assess_report<'a>(
         let Some(check_id) = observed.storage_kind.check_id() else {
             continue;
         };
-        if !observed.subject.is_empty() {
-            if let Some(position) = seen.get(&(observed.subject, check_id)).copied() {
-                let Some(item) = report.get_mut(position) else {
-                    return Err(BatchError::AllocationFailed);
-                };
-                item.result = Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
-                continue;
-            }
+        if !observed.subject.is_empty()
+            && let Some(position) = seen.get(&(observed.subject, check_id)).copied()
+        {
+            let Some(item) = report.get_mut(position) else {
+                return Err(BatchError::AllocationFailed);
+            };
+            item.result = Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence);
+            continue;
         }
         let assessment_day = observed.deleted_at_day.unwrap_or(period_day);
         let rate = resolve_storage_rate(index, check_id, assessment_day);
-        let result = assess(check_id, *observed, rate, currency);
+        let result = assess(check_id, observed, rate, currency);
         let position = report.len();
         report.push(ReportItem {
             policy: check_id.policy(),
@@ -420,13 +416,13 @@ const fn policy_index(id: CheckId) -> usize {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess<'a>(
+pub fn assess<'e, 'a>(
     id: CheckId,
-    evidence: DeleteEvidence<'a>,
+    evidence: &'e DeleteEvidence<'a>,
     rate: Option<StorageRate<'_>>,
     currency: Currency,
-) -> Assessment<'a> {
-    let eligibility = match core::classify(id, evidence) {
+) -> Assessment<'e, 'a> {
+    let eligibility = match core::classify(id, *evidence) {
         Decision::NoMatch => return Assessment::NoMatch,
         Decision::NotAssessed(reason) => {
             return Assessment::NotAssessed(match reason {
@@ -460,12 +456,8 @@ pub fn assess<'a>(
         rate.rate.unit() == Unit::GBMonth,
         rate.rate.amount().currency() == currency,
     ) {
-        return Assessment::NotAssessed(if rate.check_id != id {
-            NotAssessedReason::RateMismatch
-        } else if rate.period_day != deleted_at {
+        return Assessment::NotAssessed(if rate.period_day != deleted_at {
             NotAssessedReason::StaleRate
-        } else if rate.region != evidence.region {
-            NotAssessedReason::RateMismatch
         } else {
             NotAssessedReason::RateMismatch
         });
@@ -485,9 +477,7 @@ pub fn assess<'a>(
     match price_quantity(rate, quantity) {
         Ok(amount) => Assessment::Cost(CostComponent {
             check_id: id,
-            subject: evidence.subject,
             evidence,
-            assessment_period_day: deleted_at,
             days_short: match u32::try_from(days_short) {
                 Ok(days) => days,
                 Err(_) => return Assessment::NotAssessed(NotAssessedReason::InexactUsageQuantity),
@@ -633,17 +623,19 @@ mod tests {
                     evidence_reference: "s3-event-17", period_day: 20, days_short: expected })
                     if check_id == id && expected == id.minimum_days() - 10
             ));
+            let item = evidence(kind);
             assert!(matches!(
-                assess(id, evidence(kind), Some(rate()), currency()),
+                assess(id, &item, Some(rate()), currency()),
                 Assessment::Cost(CostComponent {
-                    check_id, subject: "bucket-a/key-1/version-7", assessment_period_day: 20,
-                    evidence: DeleteEvidence { evidence_reference: "s3-event-17", .. }, ..
+                    check_id,
+                    evidence: DeleteEvidence { subject: "bucket-a/key-1/version-7", deleted_at_day: Some(20), evidence_reference: "s3-event-17", .. },
+                    ..
                 }) if check_id == id
             ));
             for other in CheckId::ALL {
                 if other != id {
                     assert_eq!(
-                        assess(other, evidence(kind), Some(rate()), currency()),
+                        assess(other, &item, Some(rate()), currency()),
                         Assessment::NoMatch
                     );
                 }
@@ -678,7 +670,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                valid,
+                &valid,
                 Some(stale),
                 currency()
             ),
@@ -698,7 +690,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                valid,
+                &valid,
                 Some(wrong_policy),
                 currency()
             ),
@@ -713,7 +705,7 @@ mod tests {
         assert!(matches!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -728,7 +720,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -738,7 +730,7 @@ mod tests {
         assert!(matches!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -752,19 +744,19 @@ mod tests {
         let mut item = evidence(StorageKind::StandardIa);
         item.evidence_reference = "";
         assert_eq!(
-            assess(id, item, Some(rate()), currency()),
+            assess(id, &item, Some(rate()), currency()),
             Assessment::NotAssessed(NotAssessedReason::MissingEvidenceReference)
         );
         item = evidence(StorageKind::StandardIa);
         item.lookback_start_day = None;
         assert_eq!(
-            assess(id, item, Some(rate()), currency()),
+            assess(id, &item, Some(rate()), currency()),
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
         item = evidence(StorageKind::StandardIa);
         item.lookback_start_day = Some(-400);
         assert_eq!(
-            assess(id, item, Some(rate()), currency()),
+            assess(id, &item, Some(rate()), currency()),
             Assessment::NotAssessed(NotAssessedReason::OutsideLookback)
         );
     }
@@ -775,18 +767,18 @@ mod tests {
         let mut item = evidence(StorageKind::StandardIa);
         item.dependency_scope_complete = false;
         assert_eq!(
-            assess(id, item, Some(rate()), currency()),
+            assess(id, &item, Some(rate()), currency()),
             Assessment::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         item = evidence(StorageKind::StandardIa);
         item.stored_from_day = None;
         assert_eq!(
-            assess(id, item, Some(rate()), currency()),
+            assess(id, &item, Some(rate()), currency()),
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
         item = evidence(StorageKind::StandardIa);
         assert_eq!(
-            assess(id, item, None, currency()),
+            assess(id, &item, None, currency()),
             Assessment::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
@@ -798,7 +790,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -810,7 +802,8 @@ mod tests {
     fn duplicate_evidence_is_not_double_counted_and_result_is_subject_bound()
     -> Result<(), BatchError> {
         let item = evidence(StorageKind::StandardIa);
-        let items = assess_batch(&[item, item], [Some(rate()); 5], currency())?;
+        let inputs = [item, item];
+        let items = assess_batch(&inputs, [Some(rate()); 5], currency())?;
         assert_eq!(items.len(), 1);
         assert!(matches!(
             items.first(),
@@ -819,11 +812,14 @@ mod tests {
                 result: Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence),
             })
         ));
-        let one = assess_batch(&[item], [Some(rate()); 5], currency())?;
+        let one = assess_batch(core::slice::from_ref(&item), [Some(rate()); 5], currency())?;
         assert!(matches!(
             one.first().map(|item| item.result),
             Some(Assessment::Cost(CostComponent {
-                subject: "bucket-a/key-1/version-7",
+                evidence: DeleteEvidence {
+                    subject: "bucket-a/key-1/version-7",
+                    ..
+                },
                 ..
             }))
         ));
@@ -878,12 +874,12 @@ mod tests {
                     continue;
                 };
                 *rate_slot = Some(indexed_rate);
-                let Ok(batch) = assess_batch(&[item], rates, currency()) else {
+                let Ok(batch) = assess_batch(core::slice::from_ref(&item), rates, currency()) else {
                     return Err(proptest::test_runner::TestCaseError::fail(
                         "one bounded evidence item fits the public batch limit",
                     ));
                 };
-                let Ok(report) = assess_report(&[item], &price_index, deleted_at, currency()) else {
+                let Ok(report) = assess_report(core::slice::from_ref(&item), &price_index, deleted_at, currency()) else {
                     return Err(proptest::test_runner::TestCaseError::fail(
                         "one bounded evidence item fits the public report limit",
                     ));
@@ -958,7 +954,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -968,7 +964,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),
@@ -979,7 +975,7 @@ mod tests {
         assert_eq!(
             assess(
                 CheckId::StandardIaEarlyDelete,
-                item,
+                &item,
                 Some(rate()),
                 currency()
             ),

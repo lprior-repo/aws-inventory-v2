@@ -76,14 +76,23 @@ impl StorageKind {
 
     #[cfg_attr(flux, flux::sig(fn(self: StorageKind[@storage_code], id: CheckId[@check_code, @minimum]) -> bool{v: !v || storage_code == check_code}))]
     pub const fn matches_check(self, id: CheckId) -> bool {
-        match (self, id) {
+        matches!(
+            (self, id),
             (Self::StandardIa, CheckId::StandardIaEarlyDelete)
-            | (Self::OneZoneIa, CheckId::OneZoneIaEarlyDelete)
-            | (Self::GlacierInstantRetrieval, CheckId::GlacierInstantRetrievalEarlyDelete)
-            | (Self::GlacierFlexibleRetrieval, CheckId::GlacierFlexibleRetrievalEarlyDelete)
-            | (Self::GlacierDeepArchive, CheckId::GlacierDeepArchiveEarlyDelete) => true,
-            _ => false,
-        }
+                | (Self::OneZoneIa, CheckId::OneZoneIaEarlyDelete)
+                | (
+                    Self::GlacierInstantRetrieval,
+                    CheckId::GlacierInstantRetrievalEarlyDelete
+                )
+                | (
+                    Self::GlacierFlexibleRetrieval,
+                    CheckId::GlacierFlexibleRetrievalEarlyDelete
+                )
+                | (
+                    Self::GlacierDeepArchive,
+                    CheckId::GlacierDeepArchiveEarlyDelete
+                )
+        )
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -109,6 +118,7 @@ impl DeleteObservation {
     }
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value@ == expected@)))]
 fn text_matches(value: &str, expected: &str) -> bool {
@@ -409,7 +419,9 @@ pub fn before_minimum(minimum_days: i64, stored_days: i64) -> bool {
 #[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::sig(fn(minimum_days: i64, stored_days: i64{0 <= stored_days && stored_days < minimum_days}) -> i64[minimum_days - stored_days]))]
 pub fn shortfall_days(minimum_days: i64, stored_days: i64) -> i64 {
-    minimum_days - stored_days
+    minimum_days
+        .checked_sub(stored_days)
+        .expect("stored days are bounded by the minimum")
 }
 
 #[cfg(not(inventory_verus))]

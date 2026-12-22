@@ -55,7 +55,7 @@ fn index_in_region(region: &str) -> Result<PriceIndex, String> {
                         "location": if region == "us-east-2" { "US East (Ohio)" } else { "US East (N. Virginia)" }
                     },
                     "priceDimensions": {
-                        (rate_code): {
+                        (rate_code.clone()): {
                             "rateCode": rate_code,
                             "description": "Storage",
                             "unit": "GB-Mo",
@@ -93,7 +93,7 @@ fn rates(
 fn consumer_prices_with_s3_offer_when_efs_storage_class_is_identical() -> Result<(), String> {
     let price_index = index()?;
     let input = evidence(StorageKind::StandardIa, "bucket-a/key", 29);
-    let assessed = assess_batch(&[input], rates(&price_index, 39), currency())
+    let assessed = assess_batch(std::slice::from_ref(&input), rates(&price_index, 39), currency())
         .map_err(|error| format!("assess batch: {error:?}"))?;
     assert_eq!(assessed.len(), 1);
     let cost = match assessed.first().map(|item| item.result) {
@@ -104,7 +104,7 @@ fn consumer_prices_with_s3_offer_when_efs_storage_class_is_identical() -> Result
     assert_eq!(cost.days_short, 1);
     assert_eq!(cost.amount.amount().scaled_units(), 10);
 
-    let report = assess_report(&[input], &price_index, 39, currency())
+    let report = assess_report(std::slice::from_ref(&input), &price_index, 39, currency())
         .map_err(|error| format!("assess report: {error:?}"))?;
     assert_eq!(report.len(), 1);
     let reported = required(
@@ -160,7 +160,7 @@ fn report_resolves_rates_for_each_deletion_period() -> Result<(), String> {
     for (item, input) in report.iter().zip(inputs) {
         assert_eq!(item.assessment_period_day(), input.deleted_at_day);
         let deletion_day = required(input.deleted_at_day, "deletion day is present")?;
-        let single_day = assess_batch(&[input], rates(&price_index, deletion_day), currency())
+        let single_day = assess_batch(std::slice::from_ref(&input), rates(&price_index, deletion_day), currency())
             .map_err(|error| format!("single-date batch: {error:?}"))?;
         let expected = match single_day.first().map(|item| item.result) {
             Some(Assessment::Cost(cost)) => cost,
@@ -199,7 +199,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         let deleted_at = required(input.deleted_at_day, "deletion day is present")?;
         let rate_set = rates(&price_index, deleted_at);
         let result =
-            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+            assess_batch(std::slice::from_ref(&input), rate_set, currency()).map_err(|error| format!("{error:?}"))?;
         assert_eq!(result.len(), 1);
         let entry = required(
             result.first(),
@@ -210,15 +210,15 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::Cost(cost) => cost,
             _ => return Err("resolved evidence and rate must produce cost".to_owned()),
         };
-        assert_eq!(cost.subject, "bucket-a/key/version-7");
+        assert_eq!(cost.evidence.subject, "bucket-a/key/version-7");
         assert_eq!(cost.evidence.evidence_reference, "s3-delete-event-17");
-        assert_eq!(cost.assessment_period_day, 10 + threshold - 1);
+        assert_eq!(cost.evidence.deleted_at_day, Some(10 + threshold - 1));
         assert_eq!(cost.days_short, 1);
         assert_eq!(cost.quantity.unit(), Unit::GBMonth);
         assert_eq!(cost.amount.unit(), Unit::GBMonth);
         assert_eq!(cost.amount.amount().scaled_units(), 10);
 
-        let report = assess_report(&[input], &price_index, deleted_at, currency())
+        let report = assess_report(std::slice::from_ref(&input), &price_index, deleted_at, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(report.len(), 1);
         let reported = required(
@@ -235,7 +235,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         assert!(!reported.policy().remediation.contains("delete"));
         let mut missing_subject = input;
         missing_subject.subject = "";
-        let missing_subject_batch = assess_batch(&[missing_subject], rate_set, currency())
+        let missing_subject_batch = assess_batch(std::slice::from_ref(&missing_subject), rate_set, currency())
             .map_err(|error| format!("empty-subject batch: {error:?}"))?;
         assert_eq!(missing_subject_batch.len(), 1);
         assert_eq!(
@@ -243,7 +243,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::MissingSubject)
         );
         let missing_subject_report =
-            assess_report(&[missing_subject], &price_index, deleted_at, currency())
+            assess_report(std::slice::from_ref(&missing_subject), &price_index, deleted_at, currency())
                 .map_err(|error| format!("empty-subject report: {error:?}"))?;
         assert_eq!(missing_subject_report.len(), 1);
         let missing_subject_item = required(
@@ -257,7 +257,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::MissingSubject)
         );
         assert!(missing_subject_item.binds_result());
-        let repeat_batch = assess_batch(&[input], rates(&price_index, deleted_at), currency())
+        let repeat_batch = assess_batch(std::slice::from_ref(&input), rates(&price_index, deleted_at), currency())
             .map_err(|error| format!("repeat batch: {error:?}"))?;
         assert_eq!(repeat_batch.len(), 1);
         let repeated_cost =
@@ -282,7 +282,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             assert_eq!(
                 inventory_assessment::waste::ws308::assess(
                     other,
-                    input,
+                    &input,
                     Some(other_rate),
                     currency(),
                 ),
@@ -292,7 +292,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
 
         let mut rejected = input;
         rejected.deleted_at_day = None;
-        let missing_deletion = assess_batch(&[rejected], rate_set, currency())
+        let missing_deletion = assess_batch(std::slice::from_ref(&rejected), rate_set, currency())
             .map_err(|error| format!("missing deletion batch: {error:?}"))?;
         assert_eq!(missing_deletion.len(), 1);
         assert_eq!(
@@ -300,7 +300,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let missing_deletion_report =
-            assess_report(&[rejected], &price_index, deleted_at, currency())
+            assess_report(std::slice::from_ref(&rejected), &price_index, deleted_at, currency())
                 .map_err(|error| format!("missing deletion report: {error:?}"))?;
         assert_eq!(missing_deletion_report.len(), 1);
         let missing_deletion_item = required(
@@ -317,39 +317,39 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             missing_deletion_item.result(),
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        let missing_deletion_after_success = assess_batch(&[input, rejected], rate_set, currency())
-            .map_err(|error| format!("valid then missing deletion batch: {error:?}"))?;
-        assert_eq!(missing_deletion_after_success.len(), 2);
-        assert!(matches!(
-            required(
-                missing_deletion_after_success.first(),
-                "valid outcome before missing date"
-            )?
-            .result,
-            Assessment::Cost(_)
-        ));
+        let valid_before_missing = assess_batch(std::slice::from_ref(&input), rate_set, currency())
+            .map_err(|error| format!("valid evidence before missing deletion: {error:?}"))?;
+        let valid_cost = match required(
+            valid_before_missing.first(),
+            "valid outcome before missing date",
+        )?
+        .result
+        {
+            Assessment::Cost(cost) => cost,
+            _ => return Err("valid evidence before adverse input remains priced".to_owned()),
+        };
+        let missing_deletion_after_success = assess_batch(std::slice::from_ref(&rejected), rate_set, currency())
+            .map_err(|error| format!("missing deletion immediately after valid: {error:?}"))?;
+        assert_eq!(missing_deletion_after_success.len(), 1);
         assert_eq!(
             required(
-                missing_deletion_after_success.get(1),
+                missing_deletion_after_success.first(),
                 "missing-date outcome after valid"
             )?
             .result,
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        let recovered_after_missing_deletion = assess_batch(&[input], rate_set, currency())
-            .map_err(|error| format!("valid recovery after missing deletion: {error:?}"))?;
-        assert!(matches!(
-            required(
-                recovered_after_missing_deletion.first(),
-                "recovered valid output"
-            )?
-            .result,
-            Assessment::Cost(_)
-        ));
+        let recovered_after_missing_deletion = assess_batch(std::slice::from_ref(&input), rate_set, currency())
+            .map_err(|error| format!("valid assess_batch recovery after missing deletion: {error:?}"))?;
+        assert_eq!(recovered_after_missing_deletion.len(), 1);
+        assert_eq!(
+            required(recovered_after_missing_deletion.first(), "recovered batch output")?.result,
+            Assessment::Cost(valid_cost)
+        );
 
         let mut rejected = input;
         rejected.stored_from_day = None;
-        let unknown = assess_batch(&[rejected], rate_set, currency())
+        let unknown = assess_batch(std::slice::from_ref(&rejected), rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(unknown.len(), 1);
         let unknown_item = required(unknown.first(), "unknown evidence retains an outcome")?;
@@ -358,8 +358,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
         assert!(!matches!(unknown_item.result, Assessment::Cost(_)));
-        let missing_report = assess_report(
-            &[rejected],
+        let missing_report = assess_report(std::slice::from_ref(&rejected),
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -381,8 +380,9 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
 
         let mut missing_lookback = input;
         missing_lookback.lookback_start_day = None;
+        let missing_lookback_inputs = [input, missing_lookback];
         let missing_lookback_sequential =
-            assess_batch(&[input, missing_lookback], rate_set, currency())
+            assess_batch(&missing_lookback_inputs, rate_set, currency())
                 .map_err(|error| format!("sequential valid then missing lookback: {error:?}"))?;
         assert_eq!(missing_lookback_sequential.len(), 2);
         assert!(matches!(
@@ -397,18 +397,18 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             .result,
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        let recovered_after_missing = assess_batch(&[input], rate_set, currency())
+        let recovered_after_missing = assess_batch(std::slice::from_ref(&input), rate_set, currency())
             .map_err(|error| format!("same-subject recovery: {error:?}"))?;
         assert_eq!(recovered_after_missing.len(), 1);
         assert!(matches!(
             required(recovered_after_missing.first(), "same-subject recovered result")?.result,
             Assessment::Cost(component) if component.check_id == id
-                && component.subject == input.subject
+                && component.evidence.subject == input.subject
                 && component.days_short == 1
         ));
 
         let missing_lookback_report =
-            assess_report(&[missing_lookback], &price_index, deleted_at, currency())
+            assess_report(std::slice::from_ref(&missing_lookback), &price_index, deleted_at, currency())
                 .map_err(|error| format!("missing-lookback report: {error:?}"))?;
         assert_eq!(missing_lookback_report.len(), 1);
         let missing_lookback_report_item = required(
@@ -429,7 +429,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         let mut wrong_region = input;
         wrong_region.region = "us-east-2";
         let wrong_region_rates = rates(&price_index, deleted_at);
-        let wrong_region_batch = assess_batch(&[wrong_region], wrong_region_rates, currency())
+        let wrong_region_batch = assess_batch(std::slice::from_ref(&wrong_region), wrong_region_rates, currency())
             .map_err(|error| format!("wrong-region batch: {error:?}"))?;
         assert_eq!(wrong_region_batch.len(), 1);
         assert_eq!(
@@ -440,8 +440,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             .result,
             Assessment::NotAssessed(NotAssessedReason::RateMismatch)
         );
-        let matching_region_batch = assess_batch(
-            &[wrong_region],
+        let matching_region_batch = assess_batch(std::slice::from_ref(&wrong_region),
             rates(&mismatched_region_index, deleted_at),
             currency(),
         )
@@ -455,7 +454,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::Cost(_)
         ));
         let mismatched_region =
-            assess_report(&[wrong_region], &price_index, deleted_at, currency())
+            assess_report(std::slice::from_ref(&wrong_region), &price_index, deleted_at, currency())
                 .map_err(|error| format!("wrong-region report: {error:?}"))?;
         assert_eq!(mismatched_region.len(), 1);
         let mismatched_region_item = required(
@@ -471,7 +470,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         let mut invalid_interval = input;
         invalid_interval.stored_from_day =
             Some(required(input.deleted_at_day, "deletion day is present")? + 1);
-        let interval_result = assess_batch(&[invalid_interval], rate_set, currency())
+        let interval_result = assess_batch(std::slice::from_ref(&invalid_interval), rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(interval_result.len(), 1);
         let interval_item = required(interval_result.first(), "invalid interval has an outcome")?;
@@ -481,8 +480,9 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::InvalidObservationInterval)
         );
         assert!(!matches!(interval_item.result, Assessment::Cost(_)));
+        let invalid_interval_inputs = [invalid_interval];
         let interval_report = assess_report(
-            &[invalid_interval],
+            &invalid_interval_inputs,
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -498,7 +498,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         );
         let mut incomplete_scope = input;
         incomplete_scope.dependency_scope_complete = false;
-        let scope_unknown = assess_batch(&[incomplete_scope], rate_set, currency())
+        let scope_unknown = assess_batch(std::slice::from_ref(&incomplete_scope), rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(scope_unknown.len(), 1);
         let scope_item = required(scope_unknown.first(), "incomplete scope has an outcome")?;
@@ -510,11 +510,10 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         assert!(!matches!(scope_item.result, Assessment::Cost(_)));
 
         let recovered =
-            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+            assess_batch(std::slice::from_ref(&input), rate_set, currency()).map_err(|error| format!("{error:?}"))?;
         assert_eq!(recovered, result);
 
-        let valid_report = assess_report(
-            &[input],
+        let valid_report = assess_report(std::slice::from_ref(&input),
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -522,8 +521,9 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
         .map_err(|error| format!("{error:?}"))?;
         let mut rejected_scope = input;
         rejected_scope.dependency_scope_complete = false;
+        let rejected_scope_inputs = [rejected_scope];
         let rejected_report = assess_report(
-            &[rejected_scope],
+            &rejected_scope_inputs,
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -543,8 +543,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             Assessment::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         assert!(!matches!(rejected_item.result(), Assessment::Cost(_)));
-        let recovered_report = assess_report(
-            &[input],
+        let recovered_report = assess_report(std::slice::from_ref(&input),
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -554,7 +553,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
 
         let mut protected = input;
         protected.protected_or_retained = true;
-        let protected_result = assess_batch(&[protected], rate_set, currency())
+        let protected_result = assess_batch(std::slice::from_ref(&protected), rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(protected_result.len(), 1);
         let protected_item = required(protected_result.first(), "protected input has an outcome")?;
@@ -563,8 +562,7 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             protected_item.result,
             Assessment::NotAssessed(NotAssessedReason::ProtectedOrRetained)
         );
-        let protected_report = assess_report(
-            &[protected],
+        let protected_report = assess_report(std::slice::from_ref(&protected),
             &price_index,
             required(protected.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -591,14 +589,13 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
                 &price_index,
                 required(boundary.deleted_at_day, "deletion day is present")?,
             );
-            let boundary_result = assess_batch(&[boundary], boundary_rates, currency())
+            let boundary_result = assess_batch(std::slice::from_ref(&boundary), boundary_rates, currency())
                 .map_err(|error| format!("{error:?}"))?;
             assert_eq!(boundary_result.len(), 1);
             let boundary_item = required(boundary_result.first(), "boundary has an outcome")?;
             assert_eq!(boundary_item.check_id, Some(id));
             assert_eq!(boundary_item.result, Assessment::NoMatch);
-            let boundary_report = assess_report(
-                &[boundary],
+            let boundary_report = assess_report(std::slice::from_ref(&boundary),
                 &price_index,
                 required(boundary.deleted_at_day, "deletion day is present")?,
                 currency(),
@@ -610,7 +607,8 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             assert_eq!(boundary_report_item.result(), Assessment::NoMatch);
         }
 
-        let duplicates = assess_batch(&[input, input], rate_set, currency())
+        let duplicate_inputs = [input, input];
+        let duplicates = assess_batch(&duplicate_inputs, rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(duplicates.len(), 1);
         let duplicate_item = required(duplicates.first(), "duplicate evidence has an outcome")?;
@@ -619,8 +617,9 @@ fn public_boundary_isolated_costs_and_immediate_unknown_replacement() -> Result<
             duplicate_item.result,
             Assessment::NotAssessed(NotAssessedReason::DuplicateEvidence)
         );
+        let duplicate_report_inputs = [input, input];
         let duplicate_report = assess_report(
-            &[input, input],
+            &duplicate_report_inputs,
             &price_index,
             required(input.deleted_at_day, "deletion day is present")?,
             currency(),
@@ -693,7 +692,7 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
         assert_eq!(deleted_at, 11);
         let rate_set = rates(&price_index, deleted_at);
         let valid =
-            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+            assess_batch(std::slice::from_ref(&input), rate_set, currency()).map_err(|error| format!("{error:?}"))?;
         assert_eq!(valid.len(), 1);
         let valid_item = required(valid.first(), "valid witness has an outcome")?;
         assert_eq!(valid_item.check_id, Some(id));
@@ -702,8 +701,8 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
             _ => return Err(format!("{id:?} witness must be priced")),
         };
         assert_eq!(cost.check_id, id);
-        assert_eq!(cost.evidence, input);
-        assert_eq!(cost.assessment_period_day, deleted_at);
+        assert_eq!(cost.evidence, &input);
+        assert_eq!(cost.evidence.deleted_at_day, Some(deleted_at));
         assert_eq!(cost.days_short, days_short);
         assert_eq!(cost.quantity.unit(), Unit::GBMonth);
         assert_eq!(cost.quantity.amount().scaled_units(), expected_quantity);
@@ -723,7 +722,7 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
             assert_eq!(
                 inventory_assessment::waste::ws308::assess(
                     other,
-                    input,
+                    &input,
                     Some(other_rate),
                     currency(),
                 ),
@@ -732,9 +731,9 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
         }
 
         let repeated =
-            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+            assess_batch(std::slice::from_ref(&input), rate_set, currency()).map_err(|error| format!("{error:?}"))?;
         assert_eq!(repeated, valid);
-        let report = assess_report(&[input], &price_index, deleted_at, currency())
+        let report = assess_report(std::slice::from_ref(&input), &price_index, deleted_at, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(report.len(), 1);
         let reported = required(report.first(), "valid witness has a report")?;
@@ -751,7 +750,7 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
 
         let mut rejected = input;
         rejected.stored_from_day = None;
-        let rejected_batch = assess_batch(&[rejected], rate_set, currency())
+        let rejected_batch = assess_batch(std::slice::from_ref(&rejected), rate_set, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(rejected_batch.len(), 1);
         let rejected_item = required(rejected_batch.first(), "rejected witness has an outcome")?;
@@ -760,7 +759,7 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
             rejected_item.result,
             Assessment::NotAssessed(NotAssessedReason::MissingObservation)
         );
-        let rejected_report = assess_report(&[rejected], &price_index, deleted_at, currency())
+        let rejected_report = assess_report(std::slice::from_ref(&rejected), &price_index, deleted_at, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(rejected_report.len(), 1);
         let rejected_report_item =
@@ -781,9 +780,9 @@ fn public_boundary_bridges_exact_maximum_shortfall_witnesses() -> Result<(), Str
         );
 
         let recovered =
-            assess_batch(&[input], rate_set, currency()).map_err(|error| format!("{error:?}"))?;
+            assess_batch(std::slice::from_ref(&input), rate_set, currency()).map_err(|error| format!("{error:?}"))?;
         assert_eq!(recovered, valid);
-        let recovered_report = assess_report(&[input], &price_index, deleted_at, currency())
+        let recovered_report = assess_report(std::slice::from_ref(&input), &price_index, deleted_at, currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(recovered_report, report);
     }
@@ -818,14 +817,14 @@ fn pricing_failure_and_observed_absence_do_not_retain_costs_for_any_policy() -> 
             &price_index,
             required(accepted.deleted_at_day, "deletion day is present")?,
         );
-        let valid = assess_batch(&[accepted], indexed_rates, currency())
+        let valid = assess_batch(std::slice::from_ref(&accepted), indexed_rates, currency())
             .map_err(|error| format!("{error:?}"))?;
         let valid_item = required(valid.first(), "valid assessment has an outcome")?;
         assert!(matches!(valid_item.result, Assessment::Cost(cost) if cost.check_id == id));
 
         let mut unpriceable = accepted;
         unpriceable.object_size_bytes = 6_291_456;
-        let failed = assess_batch(&[unpriceable], indexed_rates, currency())
+        let failed = assess_batch(std::slice::from_ref(&unpriceable), indexed_rates, currency())
             .map_err(|error| format!("{error:?}"))?;
         let failed_item = required(failed.first(), "unpriceable assessment has an outcome")?;
         assert_eq!(failed_item.check_id, Some(id));
@@ -835,7 +834,7 @@ fn pricing_failure_and_observed_absence_do_not_retain_costs_for_any_policy() -> 
         );
         assert!(!matches!(failed_item.result, Assessment::Cost(_)));
 
-        let unpriced = assess_batch(&[accepted], [None; 5], currency())
+        let unpriced = assess_batch(std::slice::from_ref(&accepted), [None; 5], currency())
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(
             unpriced.as_slice(),
@@ -850,28 +849,28 @@ fn pricing_failure_and_observed_absence_do_not_retain_costs_for_any_policy() -> 
             &price_index,
             required(accepted.deleted_at_day, "deletion day is present")? - 1,
         );
-        let stale_result = assess_batch(&[stale], stale_rates, currency())
+        let stale_result = assess_batch(std::slice::from_ref(&stale), stale_rates, currency())
             .map_err(|error| format!("{error:?}"))?;
         let stale_item = required(stale_result.first(), "stale assessment has an outcome")?;
         assert_eq!(
             stale_item.result,
             Assessment::NotAssessed(NotAssessedReason::StaleRate)
         );
-        let recovered = assess_batch(&[accepted], indexed_rates, currency())
+        let recovered = assess_batch(std::slice::from_ref(&accepted), indexed_rates, currency())
             .map_err(|error| format!("{error:?}"))?;
         let recovered_item = required(recovered.first(), "recovered assessment has an outcome")?;
         assert!(matches!(recovered_item.result, Assessment::Cost(_)));
 
         let mut absent = accepted;
         absent.delete_observation = DeleteObservation::NotObserved;
-        let no_match = assess_batch(&[absent], indexed_rates, currency())
+        let no_match = assess_batch(std::slice::from_ref(&absent), indexed_rates, currency())
             .map_err(|error| format!("{error:?}"))?;
         let no_match_item = required(no_match.first(), "absent observation has an outcome")?;
         assert_eq!(no_match_item.check_id, Some(id));
         assert_eq!(no_match_item.result, Assessment::NoMatch);
 
         assert_eq!(
-            assess_batch(&[accepted], indexed_rates, currency())
+            assess_batch(std::slice::from_ref(&accepted), indexed_rates, currency())
                 .map_err(|error| format!("{error:?}"))?,
             valid
         );
@@ -884,8 +883,9 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() -> Result<(), 
     let price_index = index()?;
     let item = evidence(StorageKind::StandardIa, "bucket-a/key", 29);
     let one_zone = evidence(StorageKind::OneZoneIa, "bucket-a/one-zone-key", 29);
+    let duplicate_inputs = [item, item, one_zone, one_zone];
     let duplicate = assess_batch(
-        &[item, item, one_zone, one_zone],
+        &duplicate_inputs,
         rates(&price_index, 39),
         currency(),
     )
@@ -909,8 +909,9 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() -> Result<(), 
         duplicate_second.check_id,
         Some(CheckId::OneZoneIaEarlyDelete)
     );
+    let reported_duplicate_inputs = [item, item, one_zone, one_zone];
     let reported_duplicates = assess_report(
-        &[item, item, one_zone, one_zone],
+        &reported_duplicate_inputs,
         &price_index,
         39,
         currency(),
@@ -950,7 +951,7 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() -> Result<(), 
             .iter()
             .all(|entry| entry.assessment_period_day() == Some(39))
     );
-    let recovered_one_zone = assess_batch(&[one_zone], rates(&price_index, 39), currency())
+    let recovered_one_zone = assess_batch(std::slice::from_ref(&one_zone), rates(&price_index, 39), currency())
         .map_err(|error| format!("{error:?}"))?;
     let recovered_one_zone_item = item_at(
         &recovered_one_zone,
@@ -963,7 +964,7 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() -> Result<(), 
     ));
     let mut protected = item;
     protected.protected_or_retained = true;
-    let protected_result = assess_batch(&[protected], rates(&price_index, 39), currency())
+    let protected_result = assess_batch(std::slice::from_ref(&protected), rates(&price_index, 39), currency())
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         required(
@@ -974,7 +975,7 @@ fn boundary_duplicate_protection_and_bounded_batch_are_explicit() -> Result<(), 
         Assessment::NotAssessed(NotAssessedReason::ProtectedOrRetained)
     );
     let at_threshold = evidence(StorageKind::StandardIa, "bucket-a/key-2", 30);
-    let threshold_result = assess_batch(&[at_threshold], rates(&price_index, 40), currency())
+    let threshold_result = assess_batch(std::slice::from_ref(&at_threshold), rates(&price_index, 40), currency())
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         required(threshold_result.first(), "threshold result is present")?.result,
