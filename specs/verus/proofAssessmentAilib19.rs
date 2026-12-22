@@ -142,6 +142,9 @@ fn endpoint_kind_identity_is_exact() {
         110,
         116,
     ];
+    let subnet_kind = [
+        65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 83, 117, 98, 110, 101, 116,
+    ];
     let same_kind = production_query_core::native_kind_equality(
         endpoint_kind.as_slice(),
         same_endpoint_kind.as_slice(),
@@ -150,8 +153,58 @@ fn endpoint_kind_identity_is_exact() {
         endpoint_kind.as_slice(),
         lowercase_endpoint_kind.as_slice(),
     );
+    let subnet_is_not_endpoint = production_query_core::native_kind_equality(
+        endpoint_kind.as_slice(),
+        subnet_kind.as_slice(),
+    );
     assert(same_kind);
     assert(!different_kind);
+    assert(!subnet_is_not_endpoint);
+    let endpoint_scope = production_query_core::new_coverage_scope(
+        endpoint_kind.as_slice(),
+        b"111111111111",
+        b"us-east-1",
+    );
+    let subnet_scope = production_query_core::new_coverage_scope(
+        subnet_kind.as_slice(),
+        b"111111111111",
+        b"us-east-1",
+    );
+    let endpoint_matches = production_query_core::coverage_scope_matches_bytes(
+        endpoint_scope,
+        endpoint_kind.as_slice(),
+        Some(b"111111111111"),
+        Some(b"us-east-1"),
+    );
+    let subnet_matches = production_query_core::coverage_scope_matches_bytes(
+        subnet_scope,
+        endpoint_kind.as_slice(),
+        Some(b"111111111111"),
+        Some(b"us-east-1"),
+    );
+    let endpoint_step = production_query_core::coverage_scope_step_bytes(
+        false,
+        true,
+        endpoint_scope,
+        endpoint_kind.as_slice(),
+        Some(b"111111111111"),
+        Some(b"us-east-1"),
+        true,
+    );
+    let subnet_step = production_query_core::coverage_scope_step_bytes(
+        endpoint_step.0,
+        endpoint_step.1,
+        subnet_scope,
+        endpoint_kind.as_slice(),
+        Some(b"111111111111"),
+        Some(b"us-east-1"),
+        false,
+    );
+    assert(endpoint_matches);
+    assert(!subnet_matches);
+    assert(subnet_step.0);
+    assert(subnet_step.1);
+    assert(production_query_core::coverage_scope_result(subnet_step.0, subnet_step.1));
 }
 
 fn repeated_endpoint_identity_requires_equal_payload() {
@@ -201,7 +254,7 @@ fn endpoint_projection_requires_each_safety_condition() {
     assert(!unsupported_detail);
 }
 
-fn main() {
+pub fn main() {
 }
 
 } // verus!

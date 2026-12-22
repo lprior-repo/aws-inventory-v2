@@ -12,7 +12,9 @@ use inventory_assessment::query::{
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
-    inventory::{AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType},
+    inventory::{
+        AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType, SqlName,
+    },
     record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef},
 };
 use proptest::prelude::*;
@@ -109,6 +111,12 @@ fn resource(
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, state_path) = native_schema()?;
     let kind = schema.kind();
+    let subnet_kind = Kind::parse("AWS::EC2::Subnet")?;
+    let subnet_schema = Arc::new(KindSchema::new(
+        subnet_kind.clone(),
+        SqlName::parse("subnet")?,
+        vec![],
+    )?);
     let rows = vec![
         resource(
             ACCOUNT_A,
@@ -155,10 +163,32 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             &state_path,
             CapturedDetail::Complete,
         )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            "subnet-001",
+            Some("available"),
+            &subnet_kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
     ];
-    Ok(CapturedQuestionFixture::two_account(
+    assert!(
+        CapturedQuestionFixture::two_account(
+            Subject::Endpoints,
+            vec![schema.clone(), subnet_schema.clone()],
+            vec![SubjectFieldPath::new(
+                Subject::Endpoints,
+                state_path.clone()
+            )],
+            rows.clone(),
+            0xA11B_1919,
+        )
+        .is_err()
+    );
+    Ok(CapturedQuestionFixture::two_account_with_mixed_kinds(
         Subject::Endpoints,
-        vec![schema],
+        vec![schema, subnet_schema],
         vec![SubjectFieldPath::new(Subject::Endpoints, state_path)],
         rows,
         0xA11B_1919,
@@ -473,6 +503,21 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     Ok(())
 }
 
+fn assert_mixed_kind_projection(tables: &SnapshotTables) -> TestResult {
+    let relation = tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
+        .ok_or_else(|| std::io::Error::other("endpoint projection has no inventory relation"))?;
+    assert_eq!(relation.rows().len(), 5);
+    assert!(
+        relation.rows().iter().all(|row| {
+            row.get(2) == Some(&text(KIND)) && row.get(3) != Some(&text("subnet-001"))
+        })
+    );
+    Ok(())
+}
+
 fn assert_state_projection(tables: &SnapshotTables) -> TestResult {
     let relation = tables
         .tables()
@@ -497,6 +542,9 @@ async fn all_five_endpoint_questions_match_independent_native_fixture_answers() 
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let (tables, coverage) = fixture.project(Subject::Endpoints)?.into_parts();
+    assert_mixed_kind_projection(&tables)?;
+    let wrong_kind_scope = fixture.without_coverage_for_kind_at(ACCOUNT_A, EAST, "AWS::EC2::VPC");
+    assert!(wrong_kind_scope.is_err());
     let direct = ailib19::new(&schema)?;
     let registered = ailib19::register(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
@@ -583,6 +631,29 @@ async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_m
         .await,
         Err(LibraryRunError::CoverageIncomplete)
     ));
+
+    let wrong_region_scope =
+        fixture.without_coverage_for_kind_at(ACCOUNT_A, WEST, "AWS::EC2::Subnet");
+    assert!(wrong_region_scope.is_err());
+    let subnet_adverse = fixture
+        .without_coverage_for_kind_at(ACCOUNT_A, EAST, "AWS::EC2::Subnet")?
+        .project(Subject::Endpoints)?
+        .into_parts();
+    for question in Question::ALL {
+        assert_rows(
+            run_consumer(
+                &library,
+                question,
+                &subnet_adverse.0,
+                &subnet_adverse.1,
+                None,
+                None,
+            )
+            .await?,
+            question,
+            expected(question),
+        )?;
+    }
     assert_rows(
         run_consumer(
             &library,
