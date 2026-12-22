@@ -65,6 +65,7 @@ pub mod waste {
     pub mod wml04;
     pub mod wml05;
     pub mod wnetwork01;
+    pub mod wnetwork05;
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother06;
