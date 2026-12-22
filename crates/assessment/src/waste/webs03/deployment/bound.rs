@@ -291,19 +291,13 @@ pub fn evaluate_bound_storage<'a>(
         evidence: input.evidence,
         price,
     };
-    let assessment = assess(input.check, input.evidence, price);
-    let finding = finding_for(&deployment, assessment)?;
-    Ok(DeploymentOutput {
-        check: input.check,
+    let mut output = super::evaluate_deployed(deployment)?;
+    output.price_binding = Some(StoragePriceBinding {
         subject_key: input.resource.id.as_str().as_bytes(),
-        assessment,
-        finding,
-        price_binding: Some(StoragePriceBinding {
-            subject_key: input.resource.id.as_str().as_bytes(),
-            scope_id,
-            price: price_evidence,
-        }),
-    })
+        scope_id,
+        price: price_evidence,
+    });
+    Ok(output)
 }
 
 pub(crate) fn bound_storage_action_plan(

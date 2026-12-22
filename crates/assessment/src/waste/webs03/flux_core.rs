@@ -337,8 +337,6 @@ pub(crate) enum StoragePriceError {
     Negative,
     FractionalQuantity,
     FractionalMicros,
-    QuantityOverflow,
-    AmountOverflow,
 }
 
 #[cfg(not(inventory_verus))]
@@ -432,8 +430,5 @@ pub fn qualifies(vol: VolumeEvidence, threshold: i128) -> bool {
 
 #[cfg(not(inventory_verus))]
 pub fn excess_of(vol: VolumeEvidence, threshold: i128) -> i128 {
-    match checked_excess(vol.provisioned, threshold) {
-        Some(excess) => excess,
-        None => 0,
-    }
+    checked_excess(vol.provisioned, threshold).unwrap_or_default()
 }

@@ -556,7 +556,9 @@ pub fn assess(
         reveal(deployed_difference_fits);
         assert(deployed_difference_fits(check, evidence));
     }
-    let excess = vol.provisioned - rule.threshold;
+    let Some(excess) = checked_excess(vol.provisioned, rule.threshold) else {
+        return Assessment::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
     match price {
         Some(price) if price.priced_quantity == excess => Assessment::Priced {
             excess,

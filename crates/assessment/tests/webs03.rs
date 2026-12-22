@@ -100,14 +100,14 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers()
     let inclusions =
         StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
     fn quantity(unit: Unit, value: i128) -> Result<UsageQuantity, Box<dyn std::error::Error>> {
-        UsageQuantity::new(
+        Ok(UsageQuantity::new(
             unit,
             DecimalScaled::from_scaled(
                 value
                     .checked_mul(PRICE_SCALE)
                     .ok_or("public price quantity overflow")?,
             ),
-        )?
+        )?)
     }
     fn query<'a>(
         index: &'a PriceIndex,

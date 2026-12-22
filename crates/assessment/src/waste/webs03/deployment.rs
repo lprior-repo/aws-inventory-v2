@@ -303,11 +303,10 @@ fn component_price(
         StoragePriceError::Negative => DeploymentError::InvalidPricingAmount,
         StoragePriceError::FractionalQuantity => DeploymentError::PricingFractionalQuantity,
         StoragePriceError::FractionalMicros => DeploymentError::PricingFractionalMicros,
-        StoragePriceError::QuantityOverflow => DeploymentError::PricingQuantityOverflow,
-        StoragePriceError::AmountOverflow => DeploymentError::AmountOutOfRange,
     })
 }
 
+#[cfg(test)]
 pub(crate) fn evaluate_storage_deployed<'a>(
     mut input: DeploymentInput<'a>,
     storage: Option<&StoragePrice<'_>>,
@@ -332,6 +331,7 @@ pub(crate) fn evaluate_deployed<'a>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn evaluate_deployed_batch<'a>(
     inputs: &[DeploymentInput<'a>],
 ) -> Result<Vec<DeploymentOutput<'a>>, DeploymentError> {
