@@ -46,13 +46,11 @@ fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
         } else if let Some(rest) = line.strip_prefix("summary. ") {
             rest
         } else {
-            let bare_summary = line
-                .split_once(" functions processed:")
-                .or_else(|| line.split_once(" function processed:"))
-                .is_some_and(|(count, _)| {
-                    !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
-                });
-            if bare_summary || line.starts_with("summary.") || line.starts_with("\x1b[1msummary") {
+            if line.contains("summary.")
+                || line.contains(" functions processed:")
+                || line.contains(" function processed:")
+                || line.contains("\x1b[1msummary")
+            {
                 return false;
             }
             continue;
@@ -332,6 +330,17 @@ mod tests {
         assert!(!exact_positive_receipt(
             format!("note: {receipt}").as_bytes(),
             b""
+        ));
+        let quoted =
+            "note: expected summary. 1 functions processed: 1 checked; 0 trusted; 0 ignored";
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            quoted.as_bytes()
+        ));
+        let spliced = format!("note: {receipt}");
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            spliced.as_bytes()
         ));
         assert!(!exact_positive_receipt(
             b"summary. 2 functions processed: ",
