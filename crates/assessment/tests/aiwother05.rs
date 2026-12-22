@@ -8,8 +8,8 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use inventory_assessment::prices::p01::{Currency, PriceDate, PriceInstant, Unit};
-use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
+use inventory_assessment::prices::p01::{Currency, PriceDate, Unit};
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::RateQuery;
 use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
