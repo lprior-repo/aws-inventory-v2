@@ -61,6 +61,20 @@ fn assemble<'a>(signals: &'a [OperationalSignal<'a>]) -> DeadlineReport<'a> {
 }
 
 #[test]
+fn checked_day_subtraction_preserves_i64_boundaries_and_recovers() {
+    use super::decision::days_remaining;
+
+    assert_eq!(days_remaining(0, i64::MIN), Some(i64::MIN));
+    assert_eq!(days_remaining(0, i64::MIN + 1), Some(i64::MIN + 1));
+    assert_eq!(days_remaining(0, i64::MAX - 1), Some(i64::MAX - 1));
+    assert_eq!(days_remaining(0, i64::MAX), Some(i64::MAX));
+    assert_eq!(days_remaining(1, i64::MIN), None);
+    assert_eq!(days_remaining(-1, i64::MAX), None);
+    assert_eq!(days_remaining(1, i64::MIN + 1), Some(i64::MIN));
+    assert_eq!(days_remaining(-1, i64::MAX - 1), Some(i64::MAX));
+}
+
+#[test]
 fn pending_twelve_days_lands_first_window() {
     let signals = [signal(
         "deadline-12",
