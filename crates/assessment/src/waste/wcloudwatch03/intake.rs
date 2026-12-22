@@ -317,10 +317,11 @@ pub fn publish_cloudwatch_section<'view>(
         return Err(CloudWatchIntakeError::ObservationMismatch);
     }
     let findings: Vec<&Finding> = snapshot.iter().collect();
+    let is_assessed = expected.coverage_class == CoverageClass::Fresh;
     let resource_coverage = [ResourceCoverageEvidence::new(
         observation.resource,
         Eligibility::Eligible,
-        true,
+        is_assessed,
         observation.evidence_source,
     )];
     let resource_coverage = &resource_coverage;
@@ -330,13 +331,18 @@ pub fn publish_cloudwatch_section<'view>(
         .iter()
         .map(|finding| FindingResourceBinding::new_scoped(finding, observation.resource))
         .collect();
+    let status = if expected.coverage_class == CoverageClass::Fresh {
+        SectionStatus::Complete
+    } else {
+        SectionStatus::Partial
+    };
     let input = SectionInput {
         id: section_id,
-        status: SectionStatus::Complete,
+        status,
         findings: &findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
-            observed: 1,
+            observed: u32::from(is_assessed),
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
@@ -667,7 +673,7 @@ mod tests {
         let first = cloudwatch_subject_key(&key);
         let second = cloudwatch_subject_key(&key);
         assert_eq!(first, second);
-        assert_eq!(first.len(), CLOUDWATCH_SUBJECT_KEY_BYTES);
+        assert_eq!(first.len(), 53);
         assert!(first.starts_with(b"\0aws-resource-key/v1\0"));
         assert_eq!(first, scoped_resource_subject_key(&key));
         assert_ne!(first.as_slice(), key.id.as_str().as_bytes());
@@ -733,7 +739,6 @@ mod tests {
         let key = key();
         let mut log = FindingLog::new();
         let mut snapshot = Vec::new();
-        let mut missing_snapshot = Vec::new();
         let mut amount_buffer = String::new();
         let mut still_buffer = String::new();
         let mut builder = ViewBuilder::new();
@@ -768,7 +773,7 @@ mod tests {
                 NotAssessedReason::MissingRate
             ))
         );
-        missing_snapshot = cloudwatch_subject_findings(&log, &key);
+        let missing_snapshot = cloudwatch_subject_findings(&log, &key);
         must(publish_cloudwatch_section(
             &missing_snapshot,
             &mut builder,
@@ -884,12 +889,14 @@ mod tests {
     fn exclusion_revokes_prior_price_and_recovery_is_singular() {
         let key = key();
         let mut log = FindingLog::new();
-        let mut snapshot = Vec::new();
+        let mut priced_snapshot = Vec::new();
+        let mut excluded_snapshot = Vec::new();
+        let mut recovered_snapshot = Vec::new();
         let mut amount_buffer = String::new();
         let mut builder = ViewBuilder::new();
         let priced = observation(&key, 1, 3);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, priced),
+            turn(&mut log, &mut builder, &mut priced_snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
         let excluded = CloudWatchObservation {
@@ -900,7 +907,7 @@ mod tests {
             ..observation(&key, 2, 3)
         };
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, excluded),
+            turn(&mut log, &mut builder, &mut excluded_snapshot, excluded),
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);
@@ -919,7 +926,7 @@ mod tests {
         );
         let recovery = observation(&key, 3, 1);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, recovery),
+            turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Replaced)
         );
         let current = must(current_savings_recommendation(
@@ -1103,7 +1110,7 @@ mod tests {
 
         let recovered = observation(&key, 2, 3);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, recovered),
+            turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Published),
         );
         assert_eq!(log.entries().len(), 1);
@@ -1166,12 +1173,14 @@ mod tests {
     fn protection_exclusion_is_absent_not_a_zero_savings_finding() {
         let key = key();
         let mut log = FindingLog::new();
-        let mut snapshot = Vec::new();
+        let mut priced_snapshot = Vec::new();
+        let mut protected_snapshot = Vec::new();
+        let mut recovered_snapshot = Vec::new();
         let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
         let priced = observation(&key, 1, 3);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, priced),
+            turn(&mut log, &mut builder, &mut priced_snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
         evidence.protection = Some(true);
@@ -1180,7 +1189,7 @@ mod tests {
             ..observation(&key, 2, 3)
         };
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, protected),
+            turn(&mut log, &mut builder, &mut protected_snapshot, protected),
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);
@@ -1192,7 +1201,7 @@ mod tests {
         assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let recovery = observation(&key, 3, 1);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, recovery),
+            turn(&mut log, &mut builder, &mut recovered_snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Replaced)
         );
         let mut amount = String::new();
@@ -1262,7 +1271,7 @@ mod tests {
         let mut builder = ViewBuilder::new();
         let priced = observation(&key, 1, 3);
         assert_eq!(
-            turn(&mut log, &mut builder, &mut snapshot, priced),
+            turn(&mut log, &mut builder, &mut priced_snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
         let conflicting = CloudWatchObservation {
@@ -1370,6 +1379,7 @@ mod tests {
                 rate_quote: Some(
                     crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
                         CheckId::UnusedCustomMetrics,
+                        None,
                         "us-east-1",
                         2_000_000,
                     ),
@@ -1440,6 +1450,7 @@ mod tests {
                 rate_quote: Some(
                     crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
                         CheckId::UnusedCustomMetrics,
+                        None,
                         "us-east-1",
                         2_000_000,
                     ),

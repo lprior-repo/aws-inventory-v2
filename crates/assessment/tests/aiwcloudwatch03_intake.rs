@@ -32,35 +32,75 @@ use inventory_assessment::waste::wcloudwatch03::{
 use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
+mod fallible_assertions {
+    #[allow(unused_imports)]
+    use std::error::Error;
+    macro_rules! assert {
+        ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: {}",
+                stringify!($condition)
+            )).into());
+        }
+    };
+    ($condition:expr, $($argument:tt)+) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!($($argument)+)).into());
+        }
+    };
+}
+
+    macro_rules! assert_eq {
+    ($actual:expr, $expected:expr $(,)?) => {
+        let actual = &$actual;
+        let expected = &$expected;
+        if actual != expected {
+            return Err(std::io::Error::other(format!(
+                "assertion failed: actual `{:?}` did not equal expected `{:?}`",
+                actual, expected
+            )).into());
+        }
+    };
+    ($actual:expr, $expected:expr, $($argument:tt)+) => {
+        let actual = &$actual;
+        let expected = &$expected;
+        if actual != expected {
+            return Err(std::io::Error::other(format!($($argument)+)).into());
+        }
+    };
+}
+
+    macro_rules! assert_ne {
+        ($actual:expr, $expected:expr $(,)?) => {
+            let actual = &$actual;
+            let expected = &$expected;
+            if actual == expected {
+                return Err(std::io::Error::other(format!(
+                    "assertion failed: actual `{:?}` equaled unexpected `{:?}`",
+                    actual, expected
+                ))
+                .into());
+            }
+        };
+    }
+
+    pub(crate) use {assert, assert_eq, assert_ne};
+}
+
 fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
-    let is_ok = result.is_ok();
-    assert!(
-        is_ok,
-        "test fixture operation failed: {:?}",
-        result.as_ref().err()
-    );
     match result {
         Ok(value) => value,
-        Err(_) => std::process::abort(),
+        Err(error) => panic!("test fixture operation failed: {error:?}"),
     }
 }
 
 fn test_some<T>(value: Option<T>) -> T {
-    let is_some = value.is_some();
-    assert!(is_some, "expected a valid test subject");
-    match value {
-        Some(value) => value,
-        None => std::process::abort(),
-    }
+    value.expect("expected a valid test subject")
 }
 
 fn test_first<T>(values: &[T]) -> &T {
-    let first = values.first();
-    assert!(first.is_some(), "expected at least one value");
-    match first {
-        Some(value) => value,
-        None => std::process::abort(),
-    }
+    values.first().expect("expected at least one value")
 }
 
 fn metric_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn Error>> {
@@ -82,20 +122,32 @@ fn alarm_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn
 }
 
 fn catalog_quote(check: CheckId, alarm_kind: Option<AlarmKind>) -> CloudWatchRateQuote {
+    catalog_quote_for_region(check, alarm_kind, "us-east-1")
+}
+
+fn catalog_quote_for_region(
+    check: CheckId,
+    alarm_kind: Option<AlarmKind>,
+    region: &str,
+) -> CloudWatchRateQuote {
     let (sku, unit, amount) = match check {
         CheckId::UnusedCustomMetrics => ("CW-METRIC-SKU", "Metrics", "2"),
         CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms", "10"),
     };
     let dimension = format!("{sku}.CW-OD.SharedRate");
     let mut product_attributes = serde_json::json!({
-        "regionCode": "us-east-1",
+        "regionCode": region,
         "servicecode": "AmazonCloudWatch"
     });
-    if let Some(kind) = alarm_kind {
-        product_attributes["alarmType"] = serde_json::json!(match kind {
-            AlarmKind::StandardResolution => "Standard Resolution",
-            AlarmKind::HighResolution => "High Resolution",
-            AlarmKind::Composite => "Composite",
+    if let Some(kind) = alarm_kind
+        && let Some(attributes) = product_attributes.as_object_mut()
+    {
+        attributes.entry("alarmType".to_owned()).or_insert_with(|| {
+            serde_json::json!(match kind {
+                AlarmKind::StandardResolution => "Standard Resolution",
+                AlarmKind::HighResolution => "High Resolution",
+                AlarmKind::Composite => "Composite",
+            })
         });
     }
     let source = test_ok(serde_json::to_vec(&serde_json::json!({
@@ -122,14 +174,14 @@ fn catalog_quote(check: CheckId, alarm_kind: Option<AlarmKind>) -> CloudWatchRat
             }
         }}}
     })));
-    let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
+    let region = test_ok(inventory_core::inventory::Region::parse(region));
     let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
     let candidates = [RateCandidate {
         sku,
         dimension_code: &dimension,
     }];
     let mut dimensions = vec![
-        ("regionCode", "us-east-1"),
+        ("regionCode", region.as_str()),
         ("servicecode", "AmazonCloudWatch"),
     ];
     if let Some(kind) = alarm_kind {
@@ -242,8 +294,8 @@ fn turn<'a>(
     )
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view inventory_assessment::evidence::view::AssessmentView<'data>,
+fn safe_report<'data>(
+    view: &inventory_assessment::evidence::view::AssessmentView<'data>,
 ) -> Result<inventory_assessment::report::redaction::ShareSafeReport<'data>, Box<dyn Error>> {
     let accounts: [inventory_core::inventory::AccountId; 0] = [];
     let resources: [inventory_core::inventory::ResourceId; 0] = [];
@@ -311,6 +363,7 @@ fn observation_amount_requires_matching_region_and_date_context() {
 
 #[test]
 fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
     let amount = test_ok(
@@ -361,6 +414,7 @@ fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
 #[test]
 fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
 -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::{assert, assert_eq};
     let resource = metric_key("metric/app/retained")?;
     let mut log = FindingLog::new();
     let mut priced_snapshot = Vec::new();
@@ -502,6 +556,7 @@ fn metric_retention_exclusion_revokes_and_restores_current_recommendation()
 
 #[test]
 fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let metric_res = metric_key("metric/app/latency")?;
     let alarm_res = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
@@ -625,6 +680,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
 
 #[test]
 fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/recovery")?;
     let mut log = FindingLog::new();
     let mut valid_snapshot = Vec::new();
@@ -741,6 +797,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
 
 #[test]
 fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/stale")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -775,6 +832,7 @@ fn projection_refuses_period_not_in_current_section() -> Result<(), Box<dyn Erro
 #[test]
 fn monthly_cloudwatch_amount_rejects_annual_period_without_csv_claim() -> Result<(), Box<dyn Error>>
 {
+    use fallible_assertions::{assert, assert_eq};
     let key = alarm_key("alarm/monthly-only")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -816,6 +874,7 @@ fn rule_ids_stay_stable_per_check() {
 
 #[test]
 fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/conflict")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -903,6 +962,7 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
 
 #[test]
 fn same_value_replay_is_idempotent_across_intake() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/replay")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -963,6 +1023,7 @@ fn same_value_replay_is_idempotent_across_intake() -> Result<(), Box<dyn Error>>
 #[test]
 fn active_metric_signal_revokes_current_price_then_recovery_republishes()
 -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::{assert, assert_eq};
     let resource = metric_key("metric/active-counterexample")?;
     let priced = observation(
         CheckId::UnusedCustomMetrics,
@@ -1058,6 +1119,7 @@ fn active_metric_signal_revokes_current_price_then_recovery_republishes()
 #[test]
 fn active_alarm_metric_revokes_current_price_then_recovery_republishes()
 -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::{assert, assert_eq};
     let resource = alarm_key("alarm/active-counterexample")?;
     let priced = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 1);
     let mut log = FindingLog::new();
@@ -1146,6 +1208,7 @@ fn active_alarm_metric_revokes_current_price_then_recovery_republishes()
 }
 #[test]
 fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let resource = cloudwatch_resource_key(
         "123456789012",
         "us-east-1",
@@ -1301,6 +1364,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
 
 #[test]
 fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/partial")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -1335,6 +1399,7 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
 
 #[test]
 fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let resource = alarm_key("alarm/below-threshold")?;
     let policy = CloudWatchPolicy {
         alarms_flag_threshold: 10_000_001,
@@ -1386,6 +1451,7 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
 
 #[test]
 fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let resource = alarm_key("alarm/signal-recovery")?;
     let mut log = FindingLog::new();
     let mut initial_snapshot = Vec::new();
@@ -1562,22 +1628,36 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     Ok(())
 }
 
+struct RecoveryCase<'a> {
+    snapshots: [&'a mut Vec<Finding>; 5],
+    amount_buffer: &'a mut String,
+    check: CheckId,
+    resource: &'a ResourceKey,
+    section_id: &'a str,
+    priced: CloudWatchEvidence,
+    recovered: CloudWatchEvidence,
+}
+
 fn assert_unavailable_then_recovered<'a>(
     log: &mut FindingLog,
     builder: &mut ViewBuilder<'a>,
-    priced_snapshot: &'a mut Vec<Finding>,
-    absent_snapshot: &'a mut Vec<Finding>,
-    recovered_snapshot: &'a mut Vec<Finding>,
-    excluded_snapshot: &'a mut Vec<Finding>,
-    final_snapshot: &'a mut Vec<Finding>,
-    amount_buffer: &'a mut String,
-    check: CheckId,
-    key: &'a ResourceKey,
-    id: &'a str,
-    first: CloudWatchEvidence,
-    recovered: CloudWatchEvidence,
+    case: RecoveryCase<'a>,
 ) -> Result<(), Box<dyn Error>> {
-    let priced = observation(check, first, key, 1);
+    use fallible_assertions::*;
+    let [
+        priced_snapshot,
+        absent_snapshot,
+        recovered_snapshot,
+        excluded_snapshot,
+        final_snapshot,
+    ] = case.snapshots;
+    let amount_buffer = case.amount_buffer;
+    let check = case.check;
+    let key = case.resource;
+    let id = case.section_id;
+    let first = case.priced;
+    let recovered = case.recovered;
+    let priced = self::observation(check, first, key, 1);
     assert_eq!(
         turn(log, builder, priced_snapshot, priced, id),
         Ok(CloudWatchIntakeOutcome::Published)
@@ -1605,7 +1685,7 @@ fn assert_unavailable_then_recovered<'a>(
     };
     missing.rate_quote = None;
     missing.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
-    let absent = observation(check, missing, key, 2);
+    let absent = self::observation(check, missing, key, 2);
     assert_eq!(
         turn(log, builder, absent_snapshot, absent, id),
         Ok(CloudWatchIntakeOutcome::NotAssessed(
@@ -1638,7 +1718,7 @@ fn assert_unavailable_then_recovered<'a>(
             .amount_basis(),
         AmountBasis::Absent
     );
-    let recovered = observation(check, recovered, key, 3);
+    let recovered = self::observation(check, recovered, key, 3);
     assert_eq!(
         turn(log, builder, recovered_snapshot, recovered, id),
         Ok(CloudWatchIntakeOutcome::Replaced)
@@ -1667,7 +1747,7 @@ fn assert_unavailable_then_recovered<'a>(
         CheckId::OrphanedPaidAlarms => alarm_evidence(1),
     };
     excluded_evidence.protection = Some(true);
-    let excluded = observation(check, excluded_evidence, key, 4);
+    let excluded = self::observation(check, excluded_evidence, key, 4);
     assert_eq!(
         turn(log, builder, excluded_snapshot, excluded, id),
         Ok(CloudWatchIntakeOutcome::NoMatch)
@@ -1699,7 +1779,7 @@ fn assert_unavailable_then_recovered<'a>(
         CheckId::UnusedCustomMetrics => metric_evidence(50),
         CheckId::OrphanedPaidAlarms => alarm_evidence(1),
     };
-    let recovered = observation(check, recovered_evidence, key, 5);
+    let recovered = self::observation(check, recovered_evidence, key, 5);
     assert_eq!(
         turn(log, builder, final_snapshot, recovered, id),
         Ok(CloudWatchIntakeOutcome::Replaced)
@@ -1727,6 +1807,7 @@ fn assert_unavailable_then_recovered<'a>(
 
 #[test]
 fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let mut log = FindingLog::new();
     let mut metric_priced_snapshot = Vec::new();
     let mut metric_absent_snapshot = Vec::new();
@@ -1748,32 +1829,40 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
     assert_unavailable_then_recovered(
         &mut log,
         &mut builder,
-        &mut metric_priced_snapshot,
-        &mut metric_absent_snapshot,
-        &mut metric_recovered_snapshot,
-        &mut metric_excluded_snapshot,
-        &mut metric_final_snapshot,
-        &mut metric_helper_amount,
-        CheckId::UnusedCustomMetrics,
-        &metric_resource,
-        "metric-recovery",
-        metric_evidence(40),
-        metric_evidence(50),
+        RecoveryCase {
+            snapshots: [
+                &mut metric_priced_snapshot,
+                &mut metric_absent_snapshot,
+                &mut metric_recovered_snapshot,
+                &mut metric_excluded_snapshot,
+                &mut metric_final_snapshot,
+            ],
+            amount_buffer: &mut metric_helper_amount,
+            check: CheckId::UnusedCustomMetrics,
+            resource: &metric_resource,
+            section_id: "metric-recovery",
+            priced: metric_evidence(40),
+            recovered: metric_evidence(50),
+        },
     )?;
     assert_unavailable_then_recovered(
         &mut log,
         &mut builder,
-        &mut alarm_priced_snapshot,
-        &mut alarm_absent_snapshot,
-        &mut alarm_recovered_snapshot,
-        &mut alarm_excluded_snapshot,
-        &mut alarm_final_snapshot,
-        &mut alarm_helper_amount,
-        CheckId::OrphanedPaidAlarms,
-        &alarm_resource,
-        "alarm-recovery",
-        alarm_evidence(3),
-        alarm_evidence(1),
+        RecoveryCase {
+            snapshots: [
+                &mut alarm_priced_snapshot,
+                &mut alarm_absent_snapshot,
+                &mut alarm_recovered_snapshot,
+                &mut alarm_excluded_snapshot,
+                &mut alarm_final_snapshot,
+            ],
+            amount_buffer: &mut alarm_helper_amount,
+            check: CheckId::OrphanedPaidAlarms,
+            resource: &alarm_resource,
+            section_id: "alarm-recovery",
+            priced: alarm_evidence(3),
+            recovered: alarm_evidence(1),
+        },
     )?;
     assert_eq!(log.entries().len(), 10);
     assert!(log.entries().iter().all(|finding| {
@@ -1831,6 +1920,7 @@ fn missing_rate_revokes_both_rule_ids_until_current_quotes_recover() -> Result<(
 
 #[test]
 fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/unpriced")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -1872,6 +1962,7 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
 
 #[test]
 fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let east = cloudwatch_resource_key(
         "123456789012",
         "us-east-1",
@@ -1884,12 +1975,19 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         "AWS::CloudWatch::Alarm",
         "alarm/shared",
     )?;
+    let west_rate = CloudWatchRateQuote::test_fixture(
+        CheckId::OrphanedPaidAlarms,
+        Some(AlarmKind::StandardResolution),
+        "us-west-2",
+        10_000_000,
+    );
     assert_ne!(cloudwatch_subject_key(&east), cloudwatch_subject_key(&west));
 
     let mut east_observation =
         observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &east, 7);
     let mut west_observation =
         observation(CheckId::OrphanedPaidAlarms, alarm_evidence(4), &west, 7);
+    west_observation.evidence.rate_quote = Some(west_rate);
     east_observation.evidence_reference = EvidenceReference::from_bytes([21u8; 32]);
     west_observation.evidence_reference = EvidenceReference::from_bytes([22u8; 32]);
 
@@ -2043,6 +2141,7 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
 
 #[test]
 fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let key = alarm_key("alarm/protected")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -2147,6 +2246,7 @@ fn add_subject_finding<'a>(
 
 #[test]
 fn valid_legacy_id_binding_stays_supported() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let legacy_id = "alarm/legacy-id";
     let legacy = alarm_key(legacy_id)?;
     let finding = subject_finding(legacy_id.as_bytes())?;
@@ -2164,6 +2264,7 @@ fn valid_legacy_id_binding_stays_supported() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn scoped_subject_key_publishes_with_scoped_binding() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::*;
     let resource = alarm_key("alarm/canonical")?;
     let scoped = scoped_resource_subject_key(&resource);
     assert_eq!(cloudwatch_subject_key(&resource), scoped);

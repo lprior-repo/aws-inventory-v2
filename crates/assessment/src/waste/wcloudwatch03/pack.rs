@@ -170,6 +170,7 @@ mod tests {
             lookback_days: Some(30),
             rate_quote: Some(CloudWatchRateQuote::test_fixture(
                 CheckId::UnusedCustomMetrics,
+                None,
                 "us-east-1",
                 2_000_000,
             )),

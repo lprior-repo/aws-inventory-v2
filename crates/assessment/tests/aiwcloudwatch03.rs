@@ -75,17 +75,17 @@ fn catalog_quote_with_product_tier(
         "regionCode": "us-east-1",
         "servicecode": "AmazonCloudWatch"
     });
-    if let Some(kind) = product_alarm_kind {
-        if let Some(attributes) = product_attributes.as_object_mut() {
-            attributes.insert(
-                "alarmType".to_owned(),
-                serde_json::json!(match kind {
-                    AlarmKind::StandardResolution => "Standard Resolution",
-                    AlarmKind::HighResolution => "High Resolution",
-                    AlarmKind::Composite => "Composite",
-                }),
-            );
-        }
+    if let Some(kind) = product_alarm_kind
+        && let Some(attributes) = product_attributes.as_object_mut()
+    {
+        attributes.insert(
+            "alarmType".to_owned(),
+            serde_json::json!(match kind {
+                AlarmKind::StandardResolution => "Standard Resolution",
+                AlarmKind::HighResolution => "High Resolution",
+                AlarmKind::Composite => "Composite",
+            }),
+        );
     }
     let source = test_ok(serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
@@ -154,7 +154,7 @@ fn metric_evidence(count: i128) -> CloudWatchEvidence {
         resource_kind: ResourceKind::CustomMetric,
         namespace_class: NamespaceClass::CustomNamespace,
         unused_metric_count: count,
-        datapoints: Some(0),
+        datapoints: Some(80),
         dependency_references: Some(0),
         alarm_kind: None,
         alarm_metric_present: None,
@@ -236,7 +236,7 @@ fn unused_custom_metric_id_isolated_through_consumer() {
         "wcloudwatch03.unused_custom_metrics",
         f.monthly_savings
     ));
-    assert_eq!(f.monthly_savings, 80);
+    assert_eq!(f.monthly_savings, 80_000_000);
     assert_eq!(f.subject, subject("metric/app/latency"));
     assert_eq!(
         f.remediation,
@@ -257,7 +257,7 @@ fn orphaned_paid_alarm_id_isolated_through_consumer() {
     assert_eq!(findings.len(), 1);
     let f = test_first(&findings);
     assert_eq!(f.check_id, "wcloudwatch03.orphaned_paid_alarms");
-    assert_eq!(f.monthly_savings, 30);
+    assert_eq!(f.monthly_savings, 30_000_000);
     assert_eq!(
         f.remediation,
         "delete the orphaned alarm after confirming its backing metric is retired"
@@ -301,9 +301,13 @@ fn both_ids_in_one_pack_stay_isolated_and_sorted() {
     assert_eq!(
         ids,
         vec![
-            ("wcloudwatch03.orphaned_paid_alarms", "alarm/a", 20),
-            ("wcloudwatch03.unused_custom_metrics", "metric/a", 2),
-            ("wcloudwatch03.unused_custom_metrics", "metric/z", 20),
+            ("wcloudwatch03.orphaned_paid_alarms", "alarm/a", 20_000_000),
+            ("wcloudwatch03.unused_custom_metrics", "metric/a", 2_000_000),
+            (
+                "wcloudwatch03.unused_custom_metrics",
+                "metric/z",
+                20_000_000
+            ),
         ]
     );
 }
@@ -377,7 +381,7 @@ fn dated_quote_must_match_pack_observation_date() {
     }];
     let current = test_published(evaluate_pack(&current_observation, policy()));
     assert_eq!(current.len(), 1);
-    assert_eq!(test_first(&current).monthly_savings, 80);
+    assert_eq!(test_first(&current).monthly_savings, 80_000_000);
 
     let stale_quote_next_to_valid_item = [
         test_first(&current_observation).clone(),
@@ -414,7 +418,7 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
     }];
     let initial = test_published(evaluate_pack(&good, policy()));
     assert_eq!(initial.len(), 1);
-    assert_eq!(test_first(&initial).monthly_savings, 80);
+    assert_eq!(test_first(&initial).monthly_savings, 80_000_000);
 
     let mut no_rate = metric_evidence(40);
     no_rate.rate_quote = None;
@@ -450,7 +454,7 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
     }];
     let recovered = test_published(evaluate_pack(&recovered, policy()));
     assert_eq!(recovered.len(), 1);
-    assert_eq!(test_first(&recovered).monthly_savings, 100);
+    assert_eq!(test_first(&recovered).monthly_savings, 100_000_000);
 }
 
 #[test]
@@ -472,8 +476,8 @@ fn removed_observation_interval_is_affected_id_unknown() {
     let baseline = test_published(evaluate_pack(&valid_baseline, policy()));
     assert_eq!(baseline.len(), 2);
     let mut amounts = baseline.iter().map(|finding| finding.monthly_savings);
-    assert_eq!(amounts.next(), Some(30));
-    assert_eq!(amounts.next(), Some(80));
+    assert_eq!(amounts.next(), Some(30_000_000));
+    assert_eq!(amounts.next(), Some(80_000_000));
     let mut m = metric_evidence(40);
     m.datapoints = None;
     assert_eq!(
@@ -558,8 +562,8 @@ fn removed_dependency_scope_is_affected_id_unknown() {
     let baseline = test_published(evaluate_pack(&valid_baseline, policy()));
     assert_eq!(baseline.len(), 2);
     let mut amounts = baseline.iter().map(|finding| finding.monthly_savings);
-    assert_eq!(amounts.next(), Some(30));
-    assert_eq!(amounts.next(), Some(80));
+    assert_eq!(amounts.next(), Some(30_000_000));
+    assert_eq!(amounts.next(), Some(80_000_000));
     let mut m = metric_evidence(40);
     m.dependency_references = None;
     assert_eq!(
@@ -701,14 +705,14 @@ fn active_counterexample_after_valid_case_leaves_no_stale_result() {
     }];
     let second = test_published(evaluate_pack(&bad, policy()));
     assert!(second.is_empty());
-    assert_eq!(test_first(&first).monthly_savings, 30);
+    assert_eq!(test_first(&first).monthly_savings, 30_000_000);
 }
 
 #[test]
 fn threshold_exact_equality_flags_both_ids() {
     let mut p = policy();
-    p.metrics_flag_threshold = 100;
-    p.alarms_flag_threshold = 30;
+    p.metrics_flag_threshold = 100_000_000;
+    p.alarms_flag_threshold = 30_000_000;
     let inputs = [
         PackInput {
             check: CheckId::UnusedCustomMetrics,
@@ -727,8 +731,8 @@ fn threshold_exact_equality_flags_both_ids() {
     assert_eq!(findings.len(), 2);
     assert!(findings.iter().all(|f: &Finding| f.monthly_savings >= 1));
     let mut savings = findings.iter().map(|finding| finding.monthly_savings);
-    assert_eq!(savings.next(), Some(30));
-    assert_eq!(savings.next(), Some(100));
+    assert_eq!(savings.next(), Some(30_000_000));
+    assert_eq!(savings.next(), Some(100_000_000));
 }
 
 proptest::proptest! {
@@ -814,20 +818,20 @@ proptest::proptest! {
 #[test]
 fn threshold_one_below_publishes_no_finding_not_an_error() {
     let mut p = policy();
-    p.metrics_flag_threshold = 100;
-    p.alarms_flag_threshold = 30;
+    p.metrics_flag_threshold = 96_000_001;
+    p.alarms_flag_threshold = 20_000_001;
     let inputs = [
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/below"),
             observed_at_ms: OBSERVED_AT_MS,
-            evidence: metric_evidence(49),
+            evidence: metric_evidence(48),
         },
         PackInput {
             check: CheckId::OrphanedPaidAlarms,
             subject: subject("alarm/below"),
             observed_at_ms: OBSERVED_AT_MS,
-            evidence: alarm_evidence(2),
+            evidence: alarm_evidence(1),
         },
     ];
     let out = evaluate_pack(&inputs, p);
@@ -837,14 +841,16 @@ fn threshold_one_below_publishes_no_finding_not_an_error() {
 #[test]
 fn threshold_helpers_match_core_classification() {
     assert_eq!(
-        threshold_classification(100, 100),
+        threshold_classification(100_000_000, 100_000_000),
         Classification::Priced {
-            monthly_savings: 100
+            monthly_savings: 100_000_000
         }
     );
     assert_eq!(
-        threshold_classification(99, 100),
-        Classification::BelowThreshold { monthly_cost: 99 }
+        threshold_classification(9_999_999, 10_000_000),
+        Classification::BelowThreshold {
+            monthly_cost: 9_999_999
+        }
     );
     assert_eq!(
         threshold_classification(0, 1),
@@ -863,7 +869,7 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
     let inputs = [entry.clone(), entry.clone(), entry];
     let findings = test_published(evaluate_pack(&inputs, policy()));
     assert_eq!(findings.len(), 1);
-    assert_eq!(test_first(&findings).monthly_savings, 30);
+    assert_eq!(test_first(&findings).monthly_savings, 30_000_000);
 
     let entry = PackInput {
         check: CheckId::UnusedCustomMetrics,
@@ -876,7 +882,7 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
     assert_eq!(findings.len(), 1);
     let finding = test_first(&findings);
     assert_eq!(finding.check_id, CheckId::UnusedCustomMetrics.as_str());
-    assert_eq!(finding.monthly_savings, 80);
+    assert_eq!(finding.monthly_savings, 80_000_000);
 }
 
 #[test]
@@ -969,8 +975,16 @@ fn exclusions_drop_work_while_irrelevant_alarm_retention_stays_priced() {
     assert_eq!(
         published,
         vec![
-            (CheckId::OrphanedPaidAlarms.as_str(), "alarm/kept", 30),
-            (CheckId::OrphanedPaidAlarms.as_str(), "alarm/priced", 20),
+            (
+                CheckId::OrphanedPaidAlarms.as_str(),
+                "alarm/kept",
+                30_000_000
+            ),
+            (
+                CheckId::OrphanedPaidAlarms.as_str(),
+                "alarm/priced",
+                20_000_000
+            ),
         ]
     );
 }
