@@ -193,7 +193,9 @@ impl CloudWatchRateQuote {
                     | UnpricedReason::AmbiguousDimension
                     | UnpricedReason::AmbiguousRate => CloudWatchPriceFailure::Ambiguous,
                     UnpricedReason::NoMatchingRate => CloudWatchPriceFailure::UnsupportedRate,
+                    _ => CloudWatchPriceFailure::UnsupportedRate,
                 },
+                _ => CloudWatchPriceFailure::UnsupportedRate,
             }
         })?;
         Self::from_resolved(

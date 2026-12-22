@@ -72,12 +72,19 @@ pub enum CloudWatchIntakeError {
     ObservationMismatch,
 }
 
-fn finding_matches_observation(finding: &Finding, observation: &CloudWatchObservation<'_>) -> bool {
+fn finding_has_observation_identity(
+    finding: &Finding,
+    observation: &CloudWatchObservation<'_>,
+) -> bool {
     finding.rule_id() == rule_id_for(observation.check)
         && finding.rule_version() == RULE_VERSION
         && finding.subject_key() == cloudwatch_subject_key(observation.resource).as_slice()
         && finding.period() == observation.period
         && finding.evidence_source() == observation.evidence_source
+}
+
+fn finding_matches_observation(finding: &Finding, observation: &CloudWatchObservation<'_>) -> bool {
+    finding_has_observation_identity(finding, observation)
         && finding.selected_provenance().evidence_reference() == observation.evidence_reference
         && finding.envelope().observed_at_ms() == observation.observed_at_ms
 }
@@ -211,7 +218,7 @@ fn validated_duplicate_outcome(
     let Some(existing) = log
         .entries()
         .iter()
-        .find(|existing| finding_matches_observation(existing, observation))
+        .find(|existing| finding_has_observation_identity(existing, observation))
     else {
         return Ok(None);
     };
@@ -242,6 +249,12 @@ fn validated_duplicate_outcome(
             return Ok(None);
         }
         return Err(CloudWatchIntakeError::ConflictingObservation);
+    }
+    if existing.envelope().observed_at_ms() != input.observed_at_ms
+        || existing.envelope().coverage_class() != input.coverage_class
+        || existing.envelope().reason_code() != input.reason_code
+    {
+        return Ok(None);
     }
     Ok(Some(CloudWatchIntakeOutcome::Duplicate))
 }
@@ -318,10 +331,14 @@ pub fn publish_cloudwatch_section<'view>(
     {
         return Err(CloudWatchIntakeError::ObservationMismatch);
     }
+    if builder.section(section_id).is_none() && expected.coverage_class != CoverageClass::Fresh {
+        return Ok(());
+    }
     let findings: Vec<&Finding> = snapshot.iter().collect();
     let is_assessed = expected.coverage_class == CoverageClass::Fresh
         || findings.iter().any(|finding| {
-            finding.rule_id() != rule_id_for(observation.check)
+            matches!(finding.rule_id(), METRIC_RULE_ID | ALARM_RULE_ID)
+                && finding.rule_id() != rule_id_for(observation.check)
                 && finding.envelope().coverage_class() == CoverageClass::Fresh
                 && finding.envelope().reason_code() == ReasonCode::None
                 && finding.envelope().amount_basis() != AmountBasis::Absent
@@ -447,7 +464,6 @@ where
     if metric.check != CheckId::UnusedCustomMetrics
         || alarm.check != CheckId::OrphanedPaidAlarms
         || metric.resource != alarm.resource
-        || metric.period != alarm.period
     {
         return Err(CloudWatchProjectionError::ObservationMismatch);
     }
@@ -671,7 +687,13 @@ mod tests {
     ) -> Result<CloudWatchIntakeOutcome, CloudWatchIntakeError> {
         let replacing = builder.section("cloudwatch").is_some();
         let outcome = record_cloudwatch_observation(log, observation)?;
-        if matches!(outcome, CloudWatchIntakeOutcome::Duplicate) {
+        if matches!(outcome, CloudWatchIntakeOutcome::Duplicate)
+            || (!replacing
+                && matches!(
+                    outcome,
+                    CloudWatchIntakeOutcome::NotAssessed(_) | CloudWatchIntakeOutcome::NoMatch
+                ))
+        {
             return Ok(outcome);
         }
         *snapshot = cloudwatch_subject_findings(log, observation.resource);
@@ -1104,7 +1126,7 @@ mod tests {
     fn price_failure_reason_survives_intake_and_valid_quote_recovers() {
         let key = key();
         let mut log = FindingLog::new();
-        let mut snapshot = Vec::new();
+        let mut snapshot: Vec<Finding> = Vec::new();
         let mut builder = ViewBuilder::new();
         let mut evidence = alarm_evidence(3);
         evidence.rate_quote = None;

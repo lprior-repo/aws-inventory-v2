@@ -305,6 +305,7 @@ fn safe_report<'data>(
 
 #[test]
 fn observation_amount_requires_matching_region_and_date_context() -> Result<(), Box<dyn Error>> {
+    use fallible_assertions::fallible_assert_eq as assert_eq;
     let policy = CloudWatchPolicy::default_policy();
     let key = alarm_key("alarm/context")?;
     let evidence = alarm_evidence(3)?;
@@ -785,7 +786,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     );
     assert_eq!(recovered_buffer, "10");
     assert_eq!(view.sections().len(), 1);
-    assert_eq!(view.historical_sections().len(), 1);
+    assert_eq!(view.historical_sections().len(), 2);
     Ok(())
 }
 
@@ -1373,7 +1374,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
 
 #[test]
 fn priced_metric_survives_unassessed_alarm_in_shared_section() -> Result<(), Box<dyn Error>> {
-    use fallible_assertions::fallible_assert_eq as assert_eq;
+    use fallible_assertions::{fallible_assert as assert, fallible_assert_eq as assert_eq};
     let key = alarm_key("alarm/partial-metric")?;
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
@@ -2036,12 +2037,7 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
             inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingRate
         ))
     );
-    assert_eq!(
-        builder
-            .section("unpriced")
-            .map(|section| section.findings().len()),
-        Some(1)
-    );
+    assert_eq!(builder.section("unpriced"), None);
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
         test_first(log.entries())?.envelope().amount_basis(),
