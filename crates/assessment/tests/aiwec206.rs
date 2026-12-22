@@ -150,10 +150,13 @@ fn evidence_binding(
             version_in_use_age_days,
             ..
         } => {
-            let created_at = version_in_use_age_days
-                .and_then(|age| i64::try_from(age).ok())
-                .and_then(|age| age.checked_mul(86_400_000))
-                .and_then(|age_ms| OBSERVED_AT.checked_sub(age_ms));
+            let created_at = match version_in_use_age_days {
+                Some(age) => i64::try_from(age)
+                    .ok()
+                    .and_then(|age| age.checked_mul(86_400_000))
+                    .and_then(|age_ms| OBSERVED_AT.checked_sub(age_ms)),
+                None => Some(OBSERVED_AT),
+            };
             (Some("17".to_owned()), created_at, None, Vec::new())
         }
         Wec206Evidence::InstanceStorage { proven_windows, .. } => {
@@ -1408,14 +1411,12 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
     check_assert!(!rejected_csv.contains("0.000500"));
-    let mut rejected_observation = scoped_inputs(
+    let rejected_observation = scoped_inputs(
         &rejected_f,
         Wec206Check::StaleLaunchTemplate,
         evidence(None),
     )
     .0;
-    rejected_observation.binding.version_created_at_ms =
-        rejected_observation.binding.observed_at_ms;
     let rejected_safe = safe_report(&rejected_view, true)?;
     let rejected_report = build_report(
         &rejected_view,
@@ -1847,6 +1848,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
+    missing_observation.binding.version_created_at_ms = None;
     check_eq!(
         recommendation_for_finding(
             &priced_f,
