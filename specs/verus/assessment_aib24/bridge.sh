@@ -1,8 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${VERUS_BIN:?Point VERUS_BIN at the verus binary}"
-: "${FLUX_BIN:?Point FLUX_BIN at the pinned Flux executable}"
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
-"$root/specs/verus/assessment_aib24/run.sh"
-"$root/specs/flux/assessment_aib24/run.sh"
+out="$(timeout --kill-after=5s 240s "$VERUS_BIN" --edition=2024 --cfg inventory_verus "$root/proofID.rs" 2>&1)" || {
+    printf '%s\n' "$out"
+    echo "FAIL: Verus proof dispatcher did not verify"
+    exit 1
+}
+count="$(grep -o 'verification results:: [0-9]* verified' <<<"$out" | grep -o '[0-9]*' || true)"
+if [[ -z "$count" || "$out" != *"0 errors"* ]]; then
+    printf '%s\n' "$out"
+    echo "FAIL: Verus did not report verified obligations with 0 errors"
+    exit 1
+fi
+printf 'PASS AIB24 dispatcher proofs: %s verified, 0 errors\n' "$count"
+
+: "${FLUX_BIN:?Point at the pinned Flux executable}"
+flux_out="$(timeout --kill-after=5s 90s "$FLUX_BIN" --edition=2024 --crate-type=lib --crate-name inventory_assessment_aib24 "$root/proofID.rs" 2>&1)" || {
+    printf '%s\n' "$flux_out"
+    echo "FAIL: Flux proof dispatcher did not check"
+    exit 1
+}
+printf '%s\n' "$flux_out"

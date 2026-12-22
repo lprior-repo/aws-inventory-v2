@@ -100,6 +100,9 @@ mod pdf_proof_block;
 #[path = "crates/assessment/src/maps/aggregation/decision.rs"]
 mod aggregation_decision;
 
+#[path = "crates/assessment/src/finance/gpu_sagemaker_spend/decision.rs"]
+mod aib24_decision;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -221,8 +224,37 @@ fn verify_flux_threshold_boundaries() -> bool {
         && verify_production_projection_cases()
 }
 
-#[path = "specs/verus/assessment_aib24.rs"]
-mod assessment_aib24_proof;
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == aib24_decision::ProductClass::Ec2Gpu))]
+#[cfg_attr(flux, flux::sig(fn() -> aib24_decision::ProductClass[1]))]
+fn verify_aib24_ec2_gpu_classification() -> aib24_decision::ProductClass {
+    aib24_decision::classify_codes(1, 1)
+}
 
-#[path = "specs/flux/proofAib24.rs"]
-mod assessment_aib24_flux;
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == aib24_decision::ProductClass::SageMakerGpu))]
+#[cfg_attr(flux, flux::sig(fn() -> aib24_decision::ProductClass[2]))]
+fn verify_aib24_sagemaker_gpu_classification() -> aib24_decision::ProductClass {
+    aib24_decision::classify_codes(2, 1)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == aib24_decision::ProductClass::Unclassified))]
+#[cfg_attr(flux, flux::sig(fn() -> aib24_decision::ProductClass[0]))]
+fn verify_aib24_wrong_product_is_unclassified() -> aib24_decision::ProductClass {
+    aib24_decision::classify_codes(1, 2)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == aib24_decision::ProductClass::Unclassified))]
+#[cfg_attr(flux, flux::sig(fn() -> aib24_decision::ProductClass[0]))]
+fn verify_aib24_unknown_service_is_unclassified() -> aib24_decision::ProductClass {
+    aib24_decision::classify_codes(3, 1)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (service_code == 1 || service_code == 2)))]
+#[cfg_attr(flux, flux::sig(fn(service_code: u8) -> bool[service_code == 1 || service_code == 2]))]
+fn verify_aib24_service_code_boundary(service_code: u8) -> bool {
+    aib24_decision::known_compute_service_code(service_code)
+}
