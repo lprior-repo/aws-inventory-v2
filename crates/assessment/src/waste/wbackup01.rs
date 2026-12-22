@@ -284,6 +284,7 @@ pub open spec fn classify_unreferenced_ebs_spec(
     scope_complete: Observed<bool>,
     ami_referenced: Observed<bool>,
     volume_referenced: Observed<bool>,
+    protection: Observed<ProtectionState>,
 ) -> CoreOutcome {
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
@@ -305,13 +306,27 @@ pub open spec fn classify_unreferenced_ebs_spec(
                     Observed::Known(true) => match ami_referenced {
                         Observed::Missing | Observed::Partial => CoreOutcome::MissingAmIReference,
                         Observed::Known(true) => CoreOutcome::AmIReferenced,
-                        Observed::Known(false) => match volume_referenced {
-                            Observed::Missing | Observed::Partial => {
-                                CoreOutcome::MissingVolumeReference
-                            }
-                            Observed::Known(true) => CoreOutcome::VolumeReferenced,
-                            Observed::Known(false) => CoreOutcome::Waste { age_days: age as i64 },
-                        },
+                            Observed::Known(false) => match volume_referenced {
+                                Observed::Missing | Observed::Partial => {
+                                    CoreOutcome::MissingVolumeReference
+                                }
+                                Observed::Known(true) => CoreOutcome::VolumeReferenced,
+                                Observed::Known(false) => match protection {
+                                    Observed::Missing | Observed::Partial => {
+                                        CoreOutcome::MissingProtectionState
+                                    }
+                                    Observed::Known(state) => {
+                                        if flux_core::cleanup_authorized(
+                                            true,
+                                            matches!(state, ProtectionState::Unprotected),
+                                        ) {
+                                            CoreOutcome::Waste { age_days: age as i64 }
+                                        } else {
+                                            CoreOutcome::ExclusionProtected { state }
+                                        }
+                                    }
+                                },
+                            },
                     },
                 }
             }
@@ -336,6 +351,7 @@ pub open spec fn decide_spec(check: CheckId, facts: EvidenceFacts) -> CoreOutcom
             facts.scope_complete,
             facts.ami_referenced,
             facts.volume_referenced,
+            facts.protection,
         ),
     }
 }
@@ -760,6 +776,7 @@ pub open spec fn threshold_exact_ebs(c: i64, w: i64) -> bool {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     if age >= 0 && age <= i64::MAX as int {
         (r == CoreOutcome::Waste { age_days: age as i64 }) == (age >= OLD_SNAPSHOT_AGE_DAYS as int)
@@ -1208,14 +1225,16 @@ pub fn classify_old_manual(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unreferenced_ebs_spec(created, window_end, scope_complete, ami_referenced, volume_referenced)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unreferenced_ebs_spec(created, window_end, scope_complete, ami_referenced, volume_referenced, protection)))]
 pub fn classify_unreferenced_ebs(
     created: Observed<i64>,
     window_end: Observed<i64>,
     scope_complete: Observed<bool>,
     ami_referenced: Observed<bool>,
     volume_referenced: Observed<bool>,
+    protection: Observed<ProtectionState>,
 ) -> CoreOutcome {
+
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
             let age = flux_core::age_days(i128::from(c), i128::from(w));
@@ -1252,7 +1271,21 @@ pub fn classify_unreferenced_ebs(
                                     CoreOutcome::MissingVolumeReference
                                 }
                                 Observed::Known(true) => CoreOutcome::VolumeReferenced,
-                                Observed::Known(false) => CoreOutcome::Waste { age_days },
+                                Observed::Known(false) => match protection {
+                                    Observed::Missing | Observed::Partial => {
+                                        CoreOutcome::MissingProtectionState
+                                    }
+                                    Observed::Known(state) => {
+                                        if flux_core::cleanup_authorized(
+                                            true,
+                                            matches!(state, ProtectionState::Unprotected),
+                                        ) {
+                                            CoreOutcome::Waste { age_days }
+                                        } else {
+                                            CoreOutcome::ExclusionProtected { state }
+                                        }
+                                    }
+                                },
                             },
                         },
                     }
@@ -1281,6 +1314,7 @@ pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
             facts.scope_complete,
             facts.ami_referenced,
             facts.volume_referenced,
+            facts.protection,
         ),
     }
 }

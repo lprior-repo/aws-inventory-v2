@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "stale", "source"}
+Scenarios == {"happy", "failure", "edge", "stale", "source", "protection"}
 
 EbsScaledQuantity == 10
 ASSUME Scenario \in Scenarios
@@ -18,13 +18,14 @@ CreatedMissing == -1
 EndMissing == -2
 FlagMissing == "missing"
 ProtMissing == "missing"
+ProtPartial == "partial"
 ScopeMissing == "missing"
 
 OldManualIds == {CheckOldManual}
 EbsIds == {CheckEbs}
 Checks == OldManualIds \union EbsIds
 
-ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", ProtMissing}
+ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", ProtMissing, ProtPartial}
 BadRdsSource == "ec2:DescribeSnapshots"
 BadEbsSource == "rds:DescribeDBSnapshots"
 Classifications == {"waste", "below-threshold", "exclusion-protected", "no-finding-automated",
@@ -42,11 +43,11 @@ OldManualInput(created, end, manual, protection, snapshot_id) ==
      protection |-> protection, scope |-> "not-applicable",
      ami_ref |-> "not-applicable", vol_ref |-> "not-applicable", size |-> CreatedMissing]
 
-EbsInput(created, end, scope, ami_ref, vol_ref, size, snapshot_id) ==
+EbsInput(created, end, scope, ami_ref, vol_ref, protection, size, snapshot_id) ==
     [check |-> CheckEbs, kind |-> "ebs", source |-> "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
      snapshot_id |-> snapshot_id,
      created |-> created, end |-> end, observed_at |-> 120, period |-> 30, manual |-> FlagMissing,
-     protection |-> ProtMissing, scope |-> scope,
+     protection |-> protection, scope |-> scope,
      ami_ref |-> ami_ref, vol_ref |-> vol_ref, size |-> size]
 
 OldManualP == OldManualInput(0, Threshold, "true", "unprotected", "rds-T1")
@@ -61,15 +62,22 @@ OldManualNoProt == OldManualInput(0, 120, "true", ProtMissing, "rds-T7")
 OldManualNegative == OldManualInput(100, 90, "true", "unprotected", "rds-T8")
 OldManualWrongSource == [OldManualP EXCEPT !.source = "ec2:DescribeSnapshots"]
 
-EbsP == EbsInput(0, Threshold, "true", "false", "false", EbsScaledQuantity, "ebs-T1")
-EbsAt90 == EbsInput(1, Threshold, "true", "false", "false", EbsScaledQuantity, "ebs-T2")
-EbsAmiRef == EbsInput(0, 120, "true", "true", "false", EbsScaledQuantity, "ebs-T3")
-EbsVolRef == EbsInput(0, 120, "true", "false", "true", EbsScaledQuantity, "ebs-T4")
-EbsIncompleteScope == EbsInput(0, 120, "false", "false", "false", EbsScaledQuantity, "ebs-T5")
-EbsPartialScope == EbsInput(0, 120, "missing", "false", "false", EbsScaledQuantity, "ebs-T6")
-EbsNoAmiInv == EbsInput(0, 120, "true", "missing", "false", EbsScaledQuantity, "ebs-T7")
-EbsNoVolRefs == EbsInput(0, 120, "true", "false", "missing", EbsScaledQuantity, "ebs-T8")
-EbsNoCreated == EbsInput(CreatedMissing, 120, "true", "false", "false", EbsScaledQuantity, "ebs-T9")
+EbsP == EbsInput(0, Threshold, "true", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T1")
+EbsAt90 == EbsInput(1, Threshold, "true", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T2")
+EbsAmiRef == EbsInput(0, 120, "true", "true", "false", "unprotected", EbsScaledQuantity, "ebs-T3")
+EbsVolRef == EbsInput(0, 120, "true", "false", "true", "unprotected", EbsScaledQuantity, "ebs-T4")
+EbsIncompleteScope == EbsInput(0, 120, "false", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T5")
+EbsPartialScope == EbsInput(0, 120, "missing", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T6")
+EbsNoAmiInv == EbsInput(0, 120, "true", "missing", "false", "unprotected", EbsScaledQuantity, "ebs-T7")
+EbsNoVolRefs == EbsInput(0, 120, "true", "false", "missing", "unprotected", EbsScaledQuantity, "ebs-T8")
+EbsNoCreated == EbsInput(CreatedMissing, 120, "true", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T9")
+EbsNoEnd == EbsInput(0, EndMissing, "true", "false", "false", "unprotected", EbsScaledQuantity, "ebs-T14")
+EbsNoProtection == [EbsP EXCEPT !.protection = ProtMissing]
+EbsLegalHold == EbsInput(0, 120, "true", "false", "false", "legal-hold", EbsScaledQuantity, "ebs-T12")
+EbsVaultLock == [EbsP EXCEPT !.protection = "vault-lock"]
+EbsRetained == EbsInput(0, 120, "true", "false", "false", "retained-policy", EbsScaledQuantity, "ebs-T13")
+EbsNoScope == EbsInput(0, 120, ScopeMissing, "false", "false", "unprotected", EbsScaledQuantity, "ebs-T15")
+EbsPartialProtection == [EbsP EXCEPT !.protection = ProtPartial]
 EbsWrongSource == [EbsP EXCEPT !.source = "rds:DescribeDBSnapshots"]
 EbsSnapshotOnlySource == [EbsP EXCEPT !.source = "ec2:DescribeSnapshots"]
 
@@ -78,13 +86,12 @@ AllInputs == {OldManualP, OldManualAt90, OldManualProtected, OldManualAuto,
               OldManualNoCreated, OldManualNoEnd, OldManualNoProt, OldManualNegative,
               OldManualInvalidChronology, OldManualStaleInterval,
               EbsP, EbsAt90, EbsAmiRef, EbsVolRef, EbsIncompleteScope, EbsPartialScope,
-              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated, EbsWrongSource,
-              EbsSnapshotOnlySource}
+              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated, EbsNoEnd, EbsNoProtection, EbsLegalHold,
+              EbsRetained, EbsVaultLock, EbsNoScope, EbsPartialProtection, EbsWrongSource, EbsSnapshotOnlySource}
 
-Age(input) == IF (input.created = CreatedMissing)
-              THEN 0
-              ELSE IF (input.end = EndMissing)
-                   THEN 0 ELSE input.end - input.created
+Age(input) == IF (input.created = CreatedMissing) \/ (input.end = EndMissing)
+              THEN CreatedMissing
+              ELSE input.end - input.created
 
 MissingAge(input) == (input.created = CreatedMissing) \/ (input.end = EndMissing)
 
@@ -116,7 +123,7 @@ OldManualEligible(input) ==
     /\ input.created # CreatedMissing
     /\ input.end # EndMissing
     /\ input.manual # FlagMissing
-    /\ input.protection # ProtMissing
+    /\ input.protection \notin {ProtMissing, ProtPartial}
     /\ IntervalValid(input)
 
 EbsEligible(input) ==
@@ -124,6 +131,7 @@ EbsEligible(input) ==
     /\ SourceValid(input)
     /\ input.created # CreatedMissing
     /\ input.end # EndMissing
+    /\ input.protection \notin {ProtMissing, ProtPartial}
     /\ input.scope # ScopeMissing
     /\ input.ami_ref # "missing"
     /\ input.vol_ref # "missing"
@@ -141,6 +149,7 @@ EbsThresholdEligible(input) ==
     /\ input.scope = "true"
     /\ input.ami_ref = "false"
     /\ input.vol_ref = "false"
+    /\ input.protection = "unprotected"
     /\ AgeValid(input)
     /\ IntervalValid(input)
 
@@ -156,15 +165,15 @@ Classify(input) ==
                         THEN "observation-interval-mismatch"
                         ELSE IF input.manual = FlagMissing
                              THEN "not-assessed"
-                             ELSE IF input.manual = "false"
-                                  THEN "no-finding-automated"
-                                  ELSE IF Age(input) < Threshold
-                                       THEN "below-threshold"
-                             ELSE IF input.protection = ProtMissing
-                                  THEN "not-assessed"
-                                  ELSE IF input.protection # "unprotected"
-                                       THEN "exclusion-protected"
-                                       ELSE "waste"
+                        ELSE IF input.manual = "false"
+                             THEN "no-finding-automated"
+                             ELSE IF Age(input) < Threshold
+                                  THEN "below-threshold"
+                                  ELSE IF input.protection \in {ProtMissing, ProtPartial}
+                                       THEN "not-assessed"
+                                       ELSE IF input.protection # "unprotected"
+                                            THEN "exclusion-protected"
+                                            ELSE "waste"
     ELSE IF ((input.created = CreatedMissing) \/ (input.end = EndMissing))
          THEN "not-assessed"
          ELSE IF ~ChronologyValid(input)
@@ -173,8 +182,8 @@ Classify(input) ==
                    THEN "observation-interval-mismatch"
                    ELSE IF Age(input) < Threshold
                         THEN "below-threshold"
-                        ELSE IF input.scope = ScopeMissing
-                             THEN "not-assessed-deps"
+                    ELSE IF input.scope = ScopeMissing
+                         THEN "not-assessed-deps"
                         ELSE IF input.scope = "false"
                              THEN "not-assessed-scope"
                              ELSE IF input.ami_ref = "missing"
@@ -185,11 +194,15 @@ Classify(input) ==
                                             THEN "not-assessed-deps"
                                             ELSE IF input.vol_ref = "true"
                                                  THEN "no-finding-referenced"
-                                                 ELSE "waste"
+                                                 ELSE IF input.protection \in {ProtMissing, ProtPartial}
+                                                      THEN "not-assessed"
+                                                      ELSE IF input.protection # "unprotected"
+                                                           THEN "exclusion-protected"
+                                                           ELSE "waste"
 
 PublishedAge(input) ==
-    IF Classify(input) \in {"source-mismatch", "observation-interval-mismatch",
-                            "invalid-observation"}
+    IF MissingAge(input) \/ Classify(input) \in {"source-mismatch", "observation-interval-mismatch",
+                                                  "invalid-observation"}
     THEN CreatedMissing
     ELSE Age(input)
 
@@ -237,11 +250,14 @@ Calls ==
       [] Scenario = "edge" -> <<OldManualAt90, EbsAt90, OldManualP>>
       [] Scenario = "stale" -> <<OldManualP, OldManualP, OldManualP>>
       [] Scenario = "source" -> <<OldManualP, OldManualWrongSource, OldManualP, EbsWrongSource, EbsP>>
+      [] Scenario = "protection" -> <<EbsP, EbsNoProtection, EbsP>>
 CallLimit == Len(Calls)
 CallResult(index) ==
     IF Scenario = "stale" /\ index = 2
-    THEN StaleAdverseSameSubjectResult
-    ELSE Result(Calls[index])
+        THEN StaleAdverseSameSubjectResult
+        ELSE IF Scenario = "protection" /\ index = 2
+             THEN Result(EbsNoProtection)
+             ELSE Result(Calls[index])
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs} \cup {StaleAdverseSameSubjectResult}
 
 VARIABLES phase, call, public_result, consumer_result, history, consumer_history,
@@ -331,12 +347,13 @@ EvidenceTypes ==
                           "ec2:DescribeSnapshots", "ec2:DescribeVolumes", "ec2:DescribeImages"}
         /\ input.snapshot_id \in {"rds-T1", "rds-T2", "rds-T3", "rds-T4", "rds-T5", "rds-T6",
                                    "rds-T7", "rds-T8", "rds-T10", "ebs-T1", "ebs-T2", "ebs-T3", "ebs-T4",
-                                   "ebs-T5", "ebs-T6", "ebs-T7", "ebs-T8", "ebs-T9"}
+                                   "ebs-T5", "ebs-T6", "ebs-T7", "ebs-T8", "ebs-T9", "ebs-T11", "ebs-T12",
+                                   "ebs-T13", "ebs-T14", "ebs-T15", "ebs-T16"}
         /\ input.manual \in {"true", "false", FlagMissing}
         /\ input.scope \in {"true", "false", ScopeMissing, "not-applicable"}
         /\ input.ami_ref \in {"true", "false", "missing", "not-applicable"}
         /\ input.vol_ref \in {"true", "false", "missing", "not-applicable"}
-        /\ input.protection \in ProtectStates
+        /\         input.protection \in ProtectStates
         /\ input.size \in {CreatedMissing, EbsScaledQuantity}
 
 StableIdsAndPriceBinding ==
@@ -377,6 +394,44 @@ ProtectionExcludesGuidance ==
     Classify(OldManualProtected) = "exclusion-protected"
     /\ Remedy(OldManualProtected) = "none"
     /\ Effect(OldManualProtected) = "no-verified-opportunity"
+    /\ Classify(EbsNoProtection) = "not-assessed"
+    /\ Classify(EbsPartialProtection) = "not-assessed"
+    /\ PublishedAge(EbsNoProtection) = 120
+    /\ PublishedAge(EbsPartialProtection) = 120
+    /\ PublishedAge(EbsNoEnd) = CreatedMissing
+    /\ PublishedAge(EbsNoCreated) = CreatedMissing
+    /\ Classify(EbsNoEnd) = "not-assessed"
+    /\ Effect(EbsNoEnd) = "no-verified-opportunity"
+    /\ Savings(EbsNoEnd) = 0
+    /\ Remedy(EbsNoEnd) = "none"
+    /\ Effect(EbsNoProtection) = "no-verified-opportunity"
+    /\ Savings(EbsNoProtection) = 0
+    /\ Remedy(EbsNoProtection) = "none"
+    /\ Remedy(EbsPartialProtection) = "none"
+    /\ Effect(EbsPartialProtection) = "no-verified-opportunity"
+    /\ Savings(EbsPartialProtection) = 0
+    /\ Classify(EbsLegalHold) = "exclusion-protected"
+    /\ Effect(EbsLegalHold) = "no-verified-opportunity"
+    /\ Savings(EbsLegalHold) = 0
+    /\ Remedy(EbsLegalHold) = "none"
+    /\ Classify(EbsRetained) = "exclusion-protected"
+    /\ Effect(EbsRetained) = "no-verified-opportunity"
+    /\ Savings(EbsRetained) = 0
+    /\ Remedy(EbsRetained) = "none"
+    /\ Classify(EbsVaultLock) = "exclusion-protected"
+    /\ Effect(EbsVaultLock) = "no-verified-opportunity"
+    /\ Savings(EbsVaultLock) = 0
+    /\ Remedy(EbsVaultLock) = "none"
+    /\ Classify(EbsNoScope) = "not-assessed-deps"
+    /\ Classify(EbsNoScope) # "waste"
+    /\ Classify(EbsP) = "waste"
+    /\ Remedy(EbsP) = "owner-review-reference-closure"
+    /\ \A input \in AllInputs :
+          input.check = CheckEbs /\ input.protection \in {ProtMissing, ProtPartial}
+              => (Classify(input) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"}
+                  /\ Effect(input) = "no-verified-opportunity"
+                  /\ Savings(input) = 0
+                  /\ Remedy(input) = "none")
     /\ \A input \in AllInputs :
          input.protection \in {"legal-hold", "vault-lock", "retained-policy"}
              /\ input.check = CheckOldManual
@@ -384,6 +439,8 @@ ProtectionExcludesGuidance ==
 
 MissingCreationIsNotAssessed ==
     \A input \in AllInputs :
+        MissingAge(input) => PublishedAge(input) = CreatedMissing
+    /\ \A input \in AllInputs :
         input.created = CreatedMissing =>
             (Classify(input) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"})
             /\ Effect(input) = "no-verified-opportunity"
@@ -397,6 +454,7 @@ MissingCreationIsNotAssessed ==
     /\ Savings(OldManualStaleInterval) = 0
     /\ Remedy(OldManualStaleInterval) = "none"
     /\ Classify(EbsNoCreated) = "not-assessed"
+    /\ Classify(EbsNoEnd) = "not-assessed"
     /\ Classify(OldManualNoProt) = "not-assessed"
     /\ Classify(EbsPartialScope) = "not-assessed-deps"
     /\ Classify(EbsNoAmiInv) = "not-assessed-deps"
@@ -412,10 +470,11 @@ IsolatesCheck ==
     \A input \in AllInputs :
         (Classify(input) = "waste" <=>
             (SourceValid(input) /\ ((input.check = CheckOldManual
-              /\ input.manual = "true" /\ input.protection = "unprotected"
+              /\ input.manual = "true"               /\ input.protection = "unprotected"
               /\ AgeValid(input) /\ IntervalValid(input) /\ Age(input) >= Threshold)
              \/ (input.check = CheckEbs
                  /\ input.scope = "true" /\ input.ami_ref = "false" /\ input.vol_ref = "false"
+                 /\ input.protection = "unprotected"
                  /\ AgeValid(input) /\ IntervalValid(input) /\ Age(input) >= Threshold))))
     /\ Classify(OldManualAuto) = "no-finding-automated"
     /\ Classify(EbsAmiRef) = "no-finding-referenced"
@@ -462,6 +521,13 @@ SourceMismatchSafety ==
     /\ Remedy(EbsWrongSource) = "none"
 
 NoUnverifiedPublication ==
+    /\ (public_result.input.check = CheckEbs
+          /\ public_result.classification = "waste"
+          => public_result.input.protection = "unprotected")
+    /\ \A i \in 1..Len(history) :
+          history[i].input.check = CheckEbs
+              /\ history[i].classification = "waste"
+              => history[i].input.protection = "unprotected"
     /\ (public_result.classification = "waste" /\ EvidenceBindingMatches(public_result)
           /\ PublicationIntervalValid(public_result)
           => publication = <<public_result.remedy>>)
@@ -669,6 +735,31 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+ProtectionRecoverySafety ==
+    (Scenario = "protection" /\ phase = "done") => ProtectionRecoveryWitness
+
+ProtectionRecoveryWitness ==
+    /\ Scenario = "protection"
+    /\ phase = "done"
+    /\ Len(history) = 3
+    /\ history[1] = Result(EbsP)
+    /\ history[1].classification = "waste"
+    /\ publication_history[1] = <<Remedy(EbsP)>>
+    /\ history[2] = Result(EbsNoProtection)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].input.snapshot_id = history[1].input.snapshot_id
+    /\ history[2].age = 120
+    /\ history[2].effect = "no-verified-opportunity"
+    /\ history[2].remedy = "none"
+    /\ publication_history[2] = <<>>
+    /\ history[3] = Result(EbsP)
+    /\ history[3].classification = "waste"
+    /\ publication_history[3] = <<Remedy(EbsP)>>
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<Remedy(EbsP)>>
+
 NotReachedStale == ~StaleConsumerRejectsThenRecovers
+NotReachedProtection == ~ProtectionRecoveryWitness
 
 ============================================================================

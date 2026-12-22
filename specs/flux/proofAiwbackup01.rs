@@ -46,6 +46,25 @@ pub fn backup_observation_interval_gate(
     decision::interval_days_valid(window_end_day, observed_at_day, evidence_period)
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == true}))]
+pub fn explicit_unprotected_state_authorizes_cleanup() -> bool {
+    decision::cleanup_authorized(true, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]
+pub fn missing_protection_state_rejects_cleanup() -> bool {
+    decision::cleanup_authorized(false, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]
+pub fn protected_state_rejects_cleanup() -> bool {
+    decision::cleanup_authorized(true, false)
+}
+#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]
+pub fn partial_protection_state_rejects_cleanup() -> bool {
+    decision::cleanup_authorized(false, false)
+}
+
 #[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]
 pub fn old_manual_90_days_is_rejected() -> bool {
     decision::old_manual_age_meets_threshold(90)

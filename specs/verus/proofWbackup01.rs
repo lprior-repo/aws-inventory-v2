@@ -43,6 +43,7 @@ fn witness_ebs_exact_threshold_and_references() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert(at_threshold == CoreOutcome::Waste { age_days: 91 });
     let below_threshold = classify_unreferenced_ebs(
@@ -51,6 +52,7 @@ fn witness_ebs_exact_threshold_and_references() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert(below_threshold == CoreOutcome::BelowAgeThreshold { observed_age_days: 90 });
     let ami_referenced = classify_unreferenced_ebs(
@@ -59,6 +61,7 @@ fn witness_ebs_exact_threshold_and_references() {
         Observed::Known(true),
         Observed::Known(true),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert(ami_referenced == CoreOutcome::AmIReferenced);
     let volume_referenced = classify_unreferenced_ebs(
@@ -67,6 +70,7 @@ fn witness_ebs_exact_threshold_and_references() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert(volume_referenced == CoreOutcome::VolumeReferenced);
 }
@@ -101,6 +105,36 @@ fn witness_protection_is_exclusion() {
         Observed::Known(ProtectionState::VaultLock),
     );
     assert(vault_lock == CoreOutcome::ExclusionProtected { state: ProtectionState::VaultLock });
+}
+
+fn witness_ebs_missing_and_protected_never_authorize_cleanup() {
+    let missing = classify_unreferenced_ebs(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+        Observed::Missing,
+    );
+    assert(missing == CoreOutcome::MissingProtectionState);
+    let partial = classify_unreferenced_ebs(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+        Observed::Partial,
+    );
+    assert(partial == CoreOutcome::MissingProtectionState);
+    let protected = classify_unreferenced_ebs(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+        Observed::Known(ProtectionState::RetainedPolicy),
+    );
+    assert(protected == CoreOutcome::ExclusionProtected { state: ProtectionState::RetainedPolicy });
 }
 
 fn duplicate_facts(created: Observed<i64>, size: Observed<i128>) -> (result: EvidenceFacts)
@@ -178,6 +212,7 @@ fn witness_missing_creation_time_is_not_waste() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert(missing_ebs_creation == CoreOutcome::MissingCreationTime);
     let missing_window_end = classify_old_manual(

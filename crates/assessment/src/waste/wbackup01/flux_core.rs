@@ -6,6 +6,12 @@ use vstd::prelude::*;
 
 #[cfg(not(any(flux, inventory_verus)))]
 pub const OLD_SNAPSHOT_AGE_DAYS: i64 = 91;
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (protection_known && explicitly_unprotected)))]
+#[cfg_attr(flux, flux::sig(fn(protection_known: bool, explicitly_unprotected: bool) -> bool{v: v == (protection_known && explicitly_unprotected)}))]
+pub(super) fn cleanup_authorized(protection_known: bool, explicitly_unprotected: bool) -> bool {
+    protection_known && explicitly_unprotected
+}
 
 #[cfg(not(any(flux, inventory_verus)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
