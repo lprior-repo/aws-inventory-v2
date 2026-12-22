@@ -1,0 +1,168 @@
+#![feature(proc_macro_hygiene)]
+use vstd::prelude::*;
+
+#[path = "../../crates/assessment/src/waste/wcontainers05_signal.rs"]
+pub mod wcontainers05_signal;
+use wcontainers05_signal::{
+    ScopeEvidence, SignalClassification, CPU_LOOKBACK_SECONDS, ORPHAN_LOOKBACK_SECONDS,
+};
+
+verus! {
+
+const NOW: u64 = 2_000_000_000;
+
+fn witness_orphaned_task_positive() {
+    let scope = Some(ScopeEvidence::Complete);
+    let running = Some(true);
+    let fargate = Some(true);
+    let service_attached = Some(false);
+    let started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS);
+    let allocated_vcpu_milli = Some(1000);
+    let allocated_memory_milli_mib = Some(1_024_000);
+    let protected = Some(false);
+    let observed_at = NOW;
+    let now = NOW;
+    let result = wcontainers05_signal::classify_orphan_task_signal(
+        scope,
+        running,
+        fargate,
+        service_attached,
+        started_at,
+        allocated_vcpu_milli,
+        allocated_memory_milli_mib,
+        protected,
+        observed_at,
+        now,
+    );
+
+    assert(result == (SignalClassification::Eligible {
+        vcpu_milli: 1000,
+        memory_milli_mib: Some(1_024_000),
+    }));
+}
+
+fn witness_orphaned_task_attached_adverse() {
+    let scope = Some(ScopeEvidence::Complete);
+    let running = Some(true);
+    let fargate = Some(true);
+    let service_attached = Some(true);
+    let started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS);
+    let allocated_vcpu_milli = Some(1000);
+    let allocated_memory_milli_mib = Some(1_024_000);
+    let protected = Some(false);
+    let observed_at = NOW;
+    let now = NOW;
+    let result = wcontainers05_signal::classify_orphan_task_signal(
+        scope,
+        running,
+        fargate,
+        service_attached,
+        started_at,
+        allocated_vcpu_milli,
+        allocated_memory_milli_mib,
+        protected,
+        observed_at,
+        now,
+    );
+
+    assert(result == SignalClassification::NoMatch);
+}
+
+fn witness_underutilized_service_positive() {
+    let scope = Some(ScopeEvidence::Complete);
+    let fargate = Some(true);
+    let active_deployment = Some(false);
+    let protected = Some(false);
+    let guardrails_clear = Some(true);
+    let mean_cpu_percent = Some(19);
+    let metric_window_seconds = Some(CPU_LOOKBACK_SECONDS);
+    let allocated_vcpu_milli = Some(2000);
+    let target_vcpu_milli = Some(1000);
+    let minimum_safe_vcpu_milli = Some(1000);
+    let observed_at = NOW;
+    let now = NOW;
+    let result = wcontainers05_signal::classify_underutilized_service_signal(
+        scope,
+        fargate,
+        active_deployment,
+        protected,
+        guardrails_clear,
+        mean_cpu_percent,
+        metric_window_seconds,
+        allocated_vcpu_milli,
+        target_vcpu_milli,
+        minimum_safe_vcpu_milli,
+        observed_at,
+        now,
+    );
+
+    assert(result == (SignalClassification::Eligible { vcpu_milli: 1000, memory_milli_mib: None }));
+}
+
+fn witness_underutilized_service_active_adverse() {
+    let scope = Some(ScopeEvidence::Complete);
+    let fargate = Some(true);
+    let active_deployment = Some(true);
+    let protected = Some(false);
+    let guardrails_clear = Some(true);
+    let mean_cpu_percent = Some(19);
+    let metric_window_seconds = Some(CPU_LOOKBACK_SECONDS);
+    let allocated_vcpu_milli = Some(2000);
+    let target_vcpu_milli = Some(1000);
+    let minimum_safe_vcpu_milli = Some(1000);
+    let observed_at = NOW;
+    let now = NOW;
+    let result = wcontainers05_signal::classify_underutilized_service_signal(
+        scope,
+        fargate,
+        active_deployment,
+        protected,
+        guardrails_clear,
+        mean_cpu_percent,
+        metric_window_seconds,
+        allocated_vcpu_milli,
+        target_vcpu_milli,
+        minimum_safe_vcpu_milli,
+        observed_at,
+        now,
+    );
+
+    assert(result == SignalClassification::NoMatch);
+}
+
+fn witness_orphaned_missing_scope() {
+    let scope = Some(ScopeEvidence::Incomplete);
+    let running = Some(true);
+    let fargate = Some(true);
+    let service_attached = Some(false);
+    let started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS);
+    let allocated_vcpu_milli = Some(1000);
+    let allocated_memory_milli_mib = Some(1_024_000);
+    let protected = Some(false);
+    let observed_at = NOW;
+    let now = NOW;
+    let result = wcontainers05_signal::classify_orphan_task_signal(
+        scope,
+        running,
+        fargate,
+        service_attached,
+        started_at,
+        allocated_vcpu_milli,
+        allocated_memory_milli_mib,
+        protected,
+        observed_at,
+        now,
+    );
+
+    assert(result == SignalClassification::IncompleteScope);
+}
+
+fn main() {
+    witness_orphaned_task_positive();
+    witness_orphaned_task_attached_adverse();
+    witness_underutilized_service_positive();
+    witness_underutilized_service_active_adverse();
+    witness_orphaned_missing_scope();
+}
+
+}
