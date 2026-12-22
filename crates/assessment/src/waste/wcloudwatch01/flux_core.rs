@@ -18,7 +18,7 @@ pub(crate) fn checked_monthly_cost(storage_gib: i128, rate: i128) -> Option<i128
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> Option<i128[cost / scale][true]))]
+#[cfg_attr(flux, flux::sig(fn(cost: i128{cost >= 0}, scale: i128{scale > 0}) -> Option<i128[cost / scale]>[true]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires cost >= 0, scale > 0, ensures
     (result is Some) == (scale != 0 && !(cost == i128::MIN && scale == -1)),
