@@ -229,7 +229,7 @@ fn bind_proxy_price(
     input
         .clone()
         .with_proxy_item_price(quote, finding)
-        .map_err(Into::into)
+        .map_err(|error| std::io::Error::other(error.to_string()).into())
 }
 
 #[test]
