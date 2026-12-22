@@ -165,6 +165,14 @@ pub fn project_policy_findings<'a>(
         return Err(PolicyFindingReportError::IneligibleFinding);
     }
 
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(
+        policy_findings
+            .len()
+            .min(crate::evidence::view::MAX_FINDINGS),
+    )
+    .map_err(|_| PolicyFindingReportError::Allocation)?;
+
     for policy_finding in policy_findings {
         let assessment = policy_finding.assessment;
         let mut matched_view = None;
