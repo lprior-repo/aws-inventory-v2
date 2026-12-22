@@ -388,7 +388,7 @@ Calls ==
     CASE Scenario = "happy" -> <<DebugInput, DupInput>>
       [] Scenario = "failure" -> <<DebugInput, DebugMissingAgeInput, DebugUnpricedInput>>
       [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
-      [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupInput>>
+      [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupDuplicateGroupInput, DupInput>>
       [] Scenario = "debug-recovery" -> <<DebugInput, DebugMissingAgeInput, DebugInput>>
       [] Scenario = "scoped-batch" -> <<>>
 CallLimit == Len(Calls)
@@ -667,7 +667,7 @@ RecoveryWitness ==
     /\ Scenario = "recovery"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 5
     /\ history[1] = Result(DupInput)
     /\ history[1].classification = "priced"
     /\ history[1].component.quantity = 4
@@ -679,11 +679,15 @@ RecoveryWitness ==
     /\ history[3].classification = "not-assessed"
     /\ history[3].component.id = "cloudwatch.duplicate_ingestion"
     /\ history[3].component.quantity = 0
-    /\ history[4] = Result(DupInput)
-    /\ history[4].classification = "priced"
-    /\ history[4].component.quantity = 4
-    /\ consumer_result = history[4]
-    /\ public_result = history[4]
+    /\ history[4] = Result(DupDuplicateGroupInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].component.id = "cloudwatch.duplicate_ingestion"
+    /\ history[4].component.quantity = 0
+    /\ history[5] = Result(DupInput)
+    /\ history[5].classification = "priced"
+    /\ history[5].component.quantity = 4
+    /\ consumer_result = history[5]
+    /\ public_result = history[5]
     /\ publication = <<[id |-> "cloudwatch.duplicate_ingestion", quantity |-> 4,
                          currency |-> "USD", status |-> "known"]>>
 

@@ -5,8 +5,9 @@ use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+    ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+    scoped_resource_subject_key,
 };
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
@@ -88,7 +89,16 @@ fn finding_in_scope(
         kind: Kind::parse("AWS::Logs::LogGroup")?,
         id: ResourceId::parse(std::str::from_utf8(subject)?)?,
     };
-    finding_for_evidence_at(check, source, subject, period, scope, &resource, &evidence)
+    let scoped_subject = scoped_resource_subject_key(&resource);
+    finding_for_evidence_at(
+        check,
+        source,
+        &scoped_subject,
+        period,
+        scope,
+        &resource,
+        &evidence,
+    )
 }
 
 fn finding_for_evidence_at(
@@ -168,6 +178,28 @@ fn view<'a>(finding: &'a Finding, key: &'a ResourceKey, source: &'a [u8]) -> Ass
     view_for(std::slice::from_ref(&finding), key, source)
 }
 
+fn scoped_view<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+    source: &'a [u8],
+) -> AssessmentView<'a> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let source_links = [(key, source)];
+    let bindings = [FindingResourceBinding::new_scoped(finding, key)];
+    let mut builder = ViewBuilder::new();
+    let mut section = input(std::slice::from_ref(&finding), &source_links);
+    section.resource_coverage = &coverage;
+    builder
+        .add_section_with_finding_resources(section, &bindings)
+        .expect("valid scoped fixture section");
+    builder.finish()
+}
+
 fn scoped_view_pair<'a>(
     findings: &[&'a Finding],
     resources: &[&'a ResourceKey],
@@ -181,6 +213,12 @@ fn scoped_view_pair<'a>(
         ResourceCoverageEvidence::new(resources[1], Eligibility::Eligible, true, sources[1]),
     ];
     let source_links = [(resources[0], sources[0]), (resources[1], sources[1])];
+    let scoped_subjects = [
+        scoped_resource_subject_key(resources[0]),
+        scoped_resource_subject_key(resources[1]),
+    ];
+    assert_eq!(findings[0].subject_key(), scoped_subjects[0]);
+    assert_eq!(findings[1].subject_key(), scoped_subjects[1]);
     let mut builder = ViewBuilder::new();
     let mut section = input(findings, &source_links);
     section.resource_coverage = &coverage;
@@ -188,7 +226,13 @@ fn scoped_view_pair<'a>(
         eligible: 2,
         observed: 2,
     };
-    builder.add_section(section).expect("valid scoped fixture");
+    let bindings = [
+        FindingResourceBinding::new_scoped(findings[0], resources[0]),
+        FindingResourceBinding::new_scoped(findings[1], resources[1]),
+    ];
+    builder
+        .add_section_with_finding_resources(section, &bindings)
+        .expect("valid scoped fixture");
     builder.finish()
 }
 
@@ -628,7 +672,7 @@ fn current_candidate_projects_and_stale_candidate_is_rejected_then_recovery_proj
     let old_finding = finding(old_source, b"log-group-1", 17)?;
     let current_finding = finding(current_source, b"log-group-1", 18)?;
 
-    let old_view = view(&old_finding, &resource, old_source);
+    let old_view = view(&old_finding, &resource, old_source)?;
     let old_candidate = candidate(&old_view, debug_evidence(), CleanupSafety::Clear);
     let initial_safe = safe_report(&old_view)?;
     assert!(
@@ -747,7 +791,7 @@ fn public_policy_cases_price_adverse_and_recover_without_stale_rows() -> Result<
     for case in policy_cases() {
         let resource = key()?;
         let finding = finding_for(case.check, case.source, b"log-group-1", 40)?;
-        let view = view(&finding, &resource, case.source);
+        let view = view(&finding, &resource, case.source)?;
         let safe = safe_report(&view)?;
         let bound = view.findings().next().expect("one policy finding");
         let expected_rule: &[u8] = match case.check {
@@ -869,7 +913,7 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
         b"primary-identity-group",
         41,
     )?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
 
     let mut primary_is_group_nine = ingestion(&[(1, 2), (9, 8)]);
@@ -919,7 +963,7 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
     let duplicate_finding =
         finding_for(CheckId::DuplicateIngestion, source, b"shared-log-group", 41)?;
     let findings = [&debug_finding, &duplicate_finding];
-    let view = view_for(&findings, &resource, source);
+    let view = view_for(&findings, &resource, source)?;
     let safe = safe_report(&view)?;
     let mut bound = view.findings();
     let first = bound.next().expect("first policy finding");
@@ -972,7 +1016,6 @@ fn duplicate_evidence_collapses_per_subject_and_id_without_cross_policy_collapse
 #[test]
 fn same_named_scoped_resources_replay_conflict_and_recover_independently()
 -> Result<(), Box<dyn Error>> {
-    let subject: &[u8] = b"/aws/lambda/shared-log-group";
     let first = ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
@@ -985,12 +1028,15 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         kind: Kind::parse("AWS::Logs::LogGroup")?,
         id: ResourceId::parse("/aws/lambda/shared-log-group")?,
     };
+    let raw_subject: &[u8] = b"/aws/lambda/shared-log-group";
+    let subject_first = scoped_resource_subject_key(&first);
+    let subject_second = scoped_resource_subject_key(&second);
     let first_source: &[u8] = b"logs://account-123456789012";
     let second_source: &[u8] = b"logs://account-210987654321";
     let first_finding = finding_in_scope(
         CheckId::OldDebugRetention,
         first_source,
-        subject,
+        raw_subject,
         41,
         b"aws/123456789012",
     )?;
@@ -1001,7 +1047,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let second_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         second_source,
-        subject,
+        &subject_second,
         42,
         b"aws/210987654321",
         &second,
@@ -1010,8 +1056,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let findings = [&first_finding, &second_finding];
     let resources = [&first, &second];
     let sources = [first_source, second_source];
-    let make_view = view;
-    let view = scoped_view_pair(&findings, &resources, &sources);
+    let make_view = scoped_view;
+    let view = scoped_view_pair(&findings, &resources, &sources)?;
     let safe = safe_report(&view)?;
     let bound_first = view
         .findings()
@@ -1021,7 +1067,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         .findings()
         .find(|finding| finding.finding().evidence_source() == second_source)
         .expect("second scoped binding");
-    assert_eq!(
+    assert_ne!(
         bound_first.finding().subject_key(),
         bound_second.finding().subject_key()
     );
@@ -1059,8 +1105,8 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     assert_eq!(csv.lines().count(), 3);
     let mismatch_candidate = SavingsCandidate::new(
         bound_first,
-        CheckId::OldDebugRetention,
-        second_evidence.clone(),
+        CheckId::DuplicateIngestion,
+        duplicate_evidence(),
         &index,
         quote_query(&region, &rate_candidates, Currency::USD),
         CleanupSafety::Clear,
@@ -1079,7 +1125,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let mismatched_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         bound_first.finding().evidence_source(),
-        b"/aws/lambda/unrelated-log-group",
+        &subject_first,
         41,
         b"aws/123456789012",
         bound_first.resource(),
@@ -1089,7 +1135,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         &mismatched_finding,
         bound_first.resource(),
         bound_first.finding().evidence_source(),
-    );
+    )?;
     let mismatched_bound = mismatched_view
         .findings()
         .next()
@@ -1100,7 +1146,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let source_mismatched_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         first_source,
-        subject,
+        &subject_first,
         41,
         b"aws/123456789012",
         bound_first.resource(),
@@ -1110,7 +1156,7 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
         &source_mismatched_finding,
         bound_first.resource(),
         first_source,
-    );
+    )?;
     let source_mismatched_bound = source_mismatched_view
         .findings()
         .next()
@@ -1147,13 +1193,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let rejected_finding = finding_for_evidence_at(
         CheckId::OldDebugRetention,
         second_source,
-        subject,
+        &subject_second,
         42,
         b"aws/210987654321",
         &rejected_resource,
         &missing_field,
     )?;
-    let rejected_view = make_view(&rejected_finding, &rejected_resource, second_source);
+    let rejected_view = make_view(&rejected_finding, &rejected_resource, second_source)?;
     let rejected_safe = safe_report(&rejected_view)?;
     let rejected_bound = rejected_view
         .findings()
@@ -1289,13 +1335,13 @@ fn same_named_scoped_resources_replay_conflict_and_recover_independently()
     let recovered_second = finding_in_scope(
         CheckId::OldDebugRetention,
         recovered_source,
-        subject,
+        raw_subject,
         43,
         b"aws/210987654321",
     )?;
     let recovered_findings = [&first_finding, &recovered_second];
     let recovered_sources = [first_source, recovered_source];
-    let recovered_view = scoped_view_pair(&recovered_findings, &resources, &recovered_sources);
+    let recovered_view = scoped_view_pair(&recovered_findings, &resources, &recovered_sources)?;
     let recovered_safe = safe_report(&recovered_view)?;
     let stale_adverse = candidate_for_source(
         &view,
@@ -1395,6 +1441,15 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
         eur_quote.classification(),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     );
+    assert_eq!(
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &eur_index,
+            quote_query(&region, &candidates, Currency::EUR),
+        ),
+        Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
+    );
     let wrong_unit = price_index(30_000_000_000, "USD", "Requests")?;
     assert_eq!(
         classify_with_prices(
@@ -1411,6 +1466,15 @@ fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<d
             CheckId::OldDebugRetention,
             evidence.clone(),
             &usd_index,
+            wrong_currency
+        ),
+        Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
+    );
+    assert_eq!(
+        classify_with_prices(
+            CheckId::OldDebugRetention,
+            evidence.clone(),
+            &eur_index,
             wrong_currency
         ),
         Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
@@ -1535,7 +1599,7 @@ fn failed_quote_stays_explicitly_unpriced_in_candidate() -> Result<(), Box<dyn E
     let resource = key()?;
     let source = b"logs://unpriced-quote";
     let finding = finding(source, b"unpriced", 53)?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let bound = view.findings().next().expect("fixture finding");
     let eur_index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
@@ -1574,7 +1638,7 @@ fn quote_after_finding_observation_is_unpriced() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://future-quote";
     let finding = finding(source, b"future", 54)?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(30_000_000_000, "USD", "GB-Mo")?;
@@ -1618,7 +1682,7 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
     let resource = key()?;
     let source = b"logs://eur-quote";
     let finding = finding(source, b"eur", 52)?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(30_000_000_000, "EUR", "GB-Mo")?;
@@ -1657,7 +1721,7 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
     let resource = key()?;
     let source = b"logs://fractional-quote";
     let finding = finding(source, b"fractional", 53)?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let bound = view.findings().next().expect("fixture finding");
     let index = price_index(2_500_000_000, "USD", "GB-Mo")?;
@@ -1686,7 +1750,7 @@ fn failed_typed_quote_projects_unknown_instead_of_savings() -> Result<(), Box<dy
     let resource = key()?;
     let source = b"logs://currency-mismatch";
     let finding = finding(source, b"mismatch", 51)?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let unpriced = unpriced_candidate(
         &view,
@@ -1735,7 +1799,7 @@ fn batch_rejects_evidence_bound_to_another_same_check_finding() -> Result<(), Bo
     let findings = [&first_finding, &second_finding];
     let resources = [&first_resource, &second_resource];
     let sources = [&first_source[..], &second_source[..]];
-    let view = scoped_view_pair(&findings, &resources, &sources);
+    let view = scoped_view_pair(&findings, &resources, &sources)?;
     let safe = safe_report(&view)?;
     let mut bindings = view.findings();
     let first = bindings.next().expect("first duplicate finding");
@@ -1804,7 +1868,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let findings = [&duplicate_finding, &debug_finding];
     let resources = [&resource, &other_resource];
     let sources = [&duplicate_source[..], &debug_source[..]];
-    let view = scoped_view_pair(&findings, &resources, &sources);
+    let view = scoped_view_pair(&findings, &resources, &sources)?;
     let safe = safe_report(&view)?;
     let duplicate_view = view
         .findings()
@@ -1822,6 +1886,24 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
         dimension_code: CW_DIMENSION,
     }];
     let query = quote_query(&region, &rate_candidates, Currency::USD);
+    let crossed_candidate = SavingsCandidate::new(
+        duplicate_view,
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(debug_log(31)),
+        &index,
+        query,
+        CleanupSafety::Clear,
+    );
+    assert_eq!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&crossed_candidate),
+            "USD",
+            BillingPeriod::Monthly,
+        )?,
+        SAVINGS_CSV_HEADER,
+    );
     let cross_paired = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
         evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
@@ -2172,7 +2254,7 @@ proptest! {
             72,
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let findings = [&debug_finding, &duplicate_finding];
-        let view = view_for(&findings, &resource, source);
+        let view = view_for(&findings, &resource, source)?;
         let safe = safe_report(&view).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let bound_debug = view
             .findings()
@@ -2341,7 +2423,7 @@ fn duplicate_protection_and_retention_block_cleanup_guidance() -> Result<(), Box
         b"protected-log-group",
         42,
     )?;
-    let view = view(&finding, &resource, source);
+    let view = view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
     let evidence = duplicate_evidence();
     assert_eq!(
