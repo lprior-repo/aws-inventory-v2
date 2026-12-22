@@ -643,6 +643,7 @@ fn count_matching(evidence: &DuplicateIngestionEvidence, fingerprint: i128, peri
         decreases evidence.destinations.len() - index,
     ))]
     while index < evidence.destinations.len() {
+        #[cfg(inventory_verus)]
         proof! {
             assert(index < evidence.destinations.len());
         }
@@ -663,6 +664,8 @@ fn duplicate_primary_group(
     fingerprint: i128,
     period: i128,
 ) -> Option<i128> {
+    #[cfg(not(inventory_verus))]
+    let _ = (fingerprint, period);
     evidence.primary_group_id
 }
 
@@ -701,6 +704,7 @@ fn duplicate_group_seen_before(
         decreases end - index,
     ))]
     while index < end {
+        #[cfg(inventory_verus)]
         proof! {
             assert(index < end);
         }
@@ -741,6 +745,7 @@ fn validate_duplicate_matching(
         decreases evidence.destinations.len() - index,
     ))]
     while index < evidence.destinations.len() {
+        #[cfg(inventory_verus)]
         proof! {
             assert(index < evidence.destinations.len());
         }
@@ -791,6 +796,7 @@ fn duplicate_incremental_gb(
         decreases evidence.destinations.len() - index,
     ))]
     while index < evidence.destinations.len() {
+        #[cfg(inventory_verus)]
         proof! {
             assert(index < evidence.destinations.len());
         }
@@ -886,6 +892,7 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
         LinkCoverage::Complete => {}
     }
     let count = count_matching(evidence, evidence.primary_fingerprint, period);
+    #[cfg(inventory_verus)]
     proof! {
         assert(count as int == count_prefix_spec(
             evidence.destinations@,
