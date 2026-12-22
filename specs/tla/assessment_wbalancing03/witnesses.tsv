@@ -1,0 +1,3 @@
+AssessmentWbalancing03.target.expect-violation.cfg	12	Invariant NotReachedTarget is violated.
+AssessmentWbalancing03.capacity.expect-violation.cfg	12	Invariant NotReachedCapacity is violated.
+AssessmentWbalancing03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
