@@ -79,3 +79,4 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 | `pipeline_stages/` | E2E workflow / bench phases / child process | `crates/harness/src/e2e/`, `crates/cmdb-bench/src/` |
 | `resource_observation/` | Resource observation / missing-deletion lifecycle | `crates/engine/src/inventory/postgres/completion/` |
 | `projection_outbox/` | Projection outbox delivery to graph store | `crates/engine/src/inventory/postgres/projection_*.rs` |
+| [assessment_air15_html](assessment_air15_html/) | Self-contained offline report rendering, validation and recovery | `crates/assessment/src/report/html.rs` |

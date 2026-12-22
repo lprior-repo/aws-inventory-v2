@@ -230,3 +230,17 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, managed_db_proration_flux]
     options:
       cache: false
+  formal-air15-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, air15-verus]
+    options:
+      cache: false
+  formal-air15-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, air15-flux]
+    options:
+      cache: false
+  formal-air15-tla:
+    command: [scripts/verify-tla.sh, specs/tla/assessment_air15_html/AssessmentAir15Html.cfg]
+    env:
+      TLC_WORKERS: '1'
+    options:
+      cache: false
