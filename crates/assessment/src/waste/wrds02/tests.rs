@@ -751,11 +751,11 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
     let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
     let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
     let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
+    let reader_digest = *reader_resource.digest().as_bytes();
+    let proxy_digest = *proxy_resource.digest().as_bytes();
     let findings = [&reader_finding, &proxy_finding];
     let resources = [reader_resource, proxy_resource];
     let view = report_view(&findings, &resources);
-    let reader_digest = *reader_resource.digest().as_bytes();
-    let proxy_digest = *proxy_resource.digest().as_bytes();
     let mut valid_reader = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
     valid_reader.evidence.deployed_resource_digest = Some(reader_digest);
     valid_reader.pricing.resource_digest = reader_digest;
