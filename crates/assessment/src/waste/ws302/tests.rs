@@ -4,6 +4,7 @@ fn stale_ev(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
     BucketEvidence {
         versioning: VersioningState::Enabled,
         protection: BucketProtection::Unprotected,
+        version_listing_complete: Some(true),
         noncurrent_gib: gib,
         age_qualified_noncurrent_gib: gib,
         oldest_noncurrent_age_days: age,
@@ -28,6 +29,7 @@ fn marker_ev_with_conditions(
     BucketEvidence {
         versioning: VersioningState::Enabled,
         protection: BucketProtection::Unprotected,
+        version_listing_complete: Some(true),
         noncurrent_gib: None,
         age_qualified_noncurrent_gib: None,
         oldest_noncurrent_age_days: None,
@@ -41,6 +43,26 @@ fn marker_ev_with_conditions(
 
 fn rates() -> S3Rates {
     S3Rates::unresolved()
+}
+
+#[test]
+fn incomplete_version_listing_is_never_treated_as_empty_inventory() {
+    let stale = BucketEvidence {
+        version_listing_complete: Some(false),
+        ..stale_ev(Some(100), Some(95))
+    };
+    assert_eq!(
+        classify(CheckId::StaleNoncurrentVersions, stale, rates()),
+        Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing)
+    );
+    let markers = BucketEvidence {
+        version_listing_complete: None,
+        ..marker_ev(Some(1), Some(true))
+    };
+    assert_eq!(
+        classify(CheckId::ExpiredDeleteMarkers, markers, rates()),
+        Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing)
+    );
 }
 
 #[test]
@@ -107,7 +129,7 @@ fn expired_marker_evidence_is_not_assessed_without_authoritative_price() {
 fn marker_subset_count_requires_s3_expiry_conditions() {
     let evidence = BucketEvidence {
         expired_delete_marker_count: Some(2500),
-        individually_qualified_expired_delete_marker_count: Some(1000),
+        individually_qualified_expired_delete_marker_count: Some(1),
         expired_markers_are_current: Some(true),
         no_remaining_object_versions: Some(true),
         ..marker_ev(Some(2500), Some(true))
@@ -157,7 +179,7 @@ fn marker_subset_count_requires_s3_expiry_conditions() {
         Classification::NotAssessed(NotAssessedReason::MissingRemainingObjectVersions)
     );
     let insufficient = BucketEvidence {
-        individually_qualified_expired_delete_marker_count: Some(999),
+        individually_qualified_expired_delete_marker_count: Some(0),
         ..evidence
     };
     assert_eq!(
@@ -197,6 +219,39 @@ fn stale_negative_age_validation_respects_missing_age_precedence() {
             rates()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge)
+    );
+}
+
+#[test]
+fn invalid_secondary_quantities_precede_missing_primary_quantities() {
+    let stale = BucketEvidence {
+        age_qualified_noncurrent_gib: Some(-1),
+        ..stale_ev(None, Some(95))
+    };
+    assert_eq!(
+        classify(CheckId::StaleNoncurrentVersions, stale, rates()),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    assert_eq!(
+        assess(CheckId::StaleNoncurrentVersions, stale, rates()).outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+        ))
+    );
+
+    let markers = BucketEvidence {
+        individually_qualified_expired_delete_marker_count: Some(-1),
+        ..marker_ev(None, Some(true))
+    };
+    assert_eq!(
+        classify(CheckId::ExpiredDeleteMarkers, markers, rates()),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    assert_eq!(
+        assess(CheckId::ExpiredDeleteMarkers, markers, rates()).outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+        ))
     );
 }
 
@@ -314,7 +369,7 @@ fn active_counterexamples_are_not_eligible_and_never_have_guidance() {
 
     let unversioned = BucketEvidence {
         versioning: VersioningState::Unversioned,
-        ..marker_ev(Some(5000), Some(true))
+        ..marker_ev(Some(1), Some(true))
     };
     let result = assess(CheckId::ExpiredDeleteMarkers, unversioned, rates());
     assert_eq!(
@@ -382,18 +437,18 @@ fn enabled_expired_marker_lifecycle_and_count_gate_the_check() {
         classify(CheckId::ExpiredDeleteMarkers, no_markers, rates()),
         Classification::NotEligible
     );
-    let qualifying = marker_ev(Some(2500), Some(true));
+    let qualifying = marker_ev(Some(2), Some(true));
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, qualifying, rates()),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
     );
-    let exact_minimum = marker_ev(Some(1000), Some(true));
+    let exact_minimum = marker_ev(Some(1), Some(true));
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, exact_minimum, rates()),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
     );
 
-    let missing_lifecycle = marker_ev(Some(1000), None);
+    let missing_lifecycle = marker_ev(Some(1), None);
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, missing_lifecycle, rates()),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle)
@@ -412,7 +467,7 @@ fn enabled_expired_marker_lifecycle_and_count_gate_the_check() {
 
 #[test]
 fn minimum_quantity_rejections_keep_check_id_evidence_and_reason() {
-    let stale_evidence = stale_ev(Some(0), Some(90));
+    let stale_evidence = stale_ev(Some(0), Some(91));
     let stale = assess(CheckId::StaleNoncurrentVersions, stale_evidence, rates());
     assert_eq!(stale.id, "ws302.stale_noncurrent_versions");
     assert_eq!(stale.evidence, stale_evidence);
@@ -421,7 +476,7 @@ fn minimum_quantity_rejections_keep_check_id_evidence_and_reason() {
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
 
-    let marker_evidence = marker_ev(Some(999), Some(true));
+    let marker_evidence = marker_ev(Some(0), Some(true));
     let markers = assess(CheckId::ExpiredDeleteMarkers, marker_evidence, rates());
     assert_eq!(markers.id, "ws302.expired_delete_markers");
     assert_eq!(markers.evidence, marker_evidence);
@@ -435,7 +490,7 @@ fn minimum_billable_quantities_are_enforced_at_exact_boundaries() {
     assert_eq!(
         classify(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(Some(0), Some(90)),
+            stale_ev(Some(0), Some(91)),
             rates()
         ),
         Classification::NotEligible
@@ -443,15 +498,7 @@ fn minimum_billable_quantities_are_enforced_at_exact_boundaries() {
     assert_eq!(
         classify(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(Some(1), Some(90)),
-            rates()
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
-    );
-    assert_eq!(
-        classify(
-            CheckId::ExpiredDeleteMarkers,
-            marker_ev(Some(999), Some(true)),
+            stale_ev(Some(100), Some(90)),
             rates()
         ),
         Classification::NotEligible
@@ -459,7 +506,15 @@ fn minimum_billable_quantities_are_enforced_at_exact_boundaries() {
     assert_eq!(
         classify(
             CheckId::ExpiredDeleteMarkers,
-            marker_ev(Some(5000), Some(true)),
+            marker_ev(Some(0), Some(true)),
+            rates()
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::ExpiredDeleteMarkers,
+            marker_ev(Some(1), Some(true)),
             rates()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
@@ -470,7 +525,7 @@ fn minimum_billable_quantities_are_enforced_at_exact_boundaries() {
 fn active_policy_boundary_does_not_imply_pricing() {
     let stale = assess(
         CheckId::StaleNoncurrentVersions,
-        stale_ev(Some(100), Some(90)),
+        stale_ev(Some(100), Some(91)),
         rates(),
     );
     assert_eq!(
@@ -481,7 +536,7 @@ fn active_policy_boundary_does_not_imply_pricing() {
     );
     let markers = assess(
         CheckId::ExpiredDeleteMarkers,
-        marker_ev(Some(5000), Some(true)),
+        marker_ev(Some(0), Some(true)),
         rates(),
     );
     assert_eq!(
@@ -497,6 +552,7 @@ fn protection_and_hygiene_do_not_create_price_or_guidance() {
     for protection in [
         BucketProtection::ObjectLockEnabled,
         BucketProtection::LegalHoldActive,
+        BucketProtection::RestoreInProgress,
     ] {
         let evidence = BucketEvidence {
             protection,
@@ -505,11 +561,22 @@ fn protection_and_hygiene_do_not_create_price_or_guidance() {
         let result = assess(CheckId::StaleNoncurrentVersions, evidence, rates());
         assert_eq!(
             result.outcome,
-            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
-                NotAssessedReason::MissingStaleRate
-            ))
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
         );
         assert_eq!(result.remediation, None);
+        let markers = assess(
+            CheckId::ExpiredDeleteMarkers,
+            BucketEvidence {
+                protection,
+                ..marker_ev(Some(1), Some(true))
+            },
+            rates(),
+        );
+        assert_eq!(
+            markers.outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+        );
+        assert_eq!(markers.remediation, None);
     }
 }
 
@@ -555,7 +622,7 @@ fn priced_classifier_requires_resolved_authority_even_with_sufficient_hygiene() 
     );
     let markers = classify(
         CheckId::ExpiredDeleteMarkers,
-        marker_ev(Some(5000), Some(true)),
+        marker_ev(Some(0), Some(true)),
         rates(),
     );
     assert_eq!(
@@ -606,7 +673,7 @@ fn policy_boundaries_match_complete_published_units() {
     assert_eq!(
         classify(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(Some(1), Some(90)),
+            stale_ev(Some(1), Some(91)),
             rates(),
         ),
         Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
@@ -614,7 +681,7 @@ fn policy_boundaries_match_complete_published_units() {
     assert_eq!(
         classify(
             CheckId::ExpiredDeleteMarkers,
-            marker_ev(Some(999), Some(true)),
+            marker_ev(Some(0), Some(true)),
             rates(),
         ),
         Classification::NotEligible
@@ -622,7 +689,7 @@ fn policy_boundaries_match_complete_published_units() {
     assert_eq!(
         classify(
             CheckId::ExpiredDeleteMarkers,
-            marker_ev(Some(5000), Some(true)),
+            marker_ev(Some(0), Some(true)),
             rates(),
         ),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
@@ -660,7 +727,7 @@ fn policy_table_specifies_every_check_dimension_and_stable_id() {
             policy.minimum_billable_quantity,
             match policy.check {
                 CheckId::StaleNoncurrentVersions => 1,
-                CheckId::ExpiredDeleteMarkers => 1000,
+                CheckId::ExpiredDeleteMarkers => 1,
             }
         );
     }

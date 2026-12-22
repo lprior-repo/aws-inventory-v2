@@ -16,6 +16,7 @@ fn rates_all() -> S3Rates {
     result == (BucketEvidence {
         versioning,
         protection,
+        version_listing_complete: Some(true),
         noncurrent_gib: gib,
         age_qualified_noncurrent_gib: gib,
         oldest_noncurrent_age_days: age,
@@ -42,6 +43,7 @@ fn ev(
     result == (BucketEvidence {
         versioning,
         protection,
+        version_listing_complete: Some(true),
         noncurrent_gib: gib,
         age_qualified_noncurrent_gib: age_qualified_gib,
         oldest_noncurrent_age_days: age,
@@ -78,6 +80,7 @@ fn ev_with_qualified(
     result == (BucketEvidence {
         versioning,
         protection,
+        version_listing_complete: Some(true),
         noncurrent_gib: gib,
         age_qualified_noncurrent_gib: age_qualified_gib,
         oldest_noncurrent_age_days: age,
@@ -101,6 +104,7 @@ fn ev_with_qualified_markers(
     BucketEvidence {
         versioning,
         protection,
+        version_listing_complete: Some(true),
         noncurrent_gib: gib,
         age_qualified_noncurrent_gib: age_qualified_gib,
         oldest_noncurrent_age_days: age,
@@ -117,6 +121,7 @@ fn ev_with_qualified_markers(
     result == (BucketEvidence {
         versioning: evidence.versioning,
         protection: evidence.protection,
+        version_listing_complete: evidence.version_listing_complete,
         noncurrent_gib: evidence.noncurrent_gib,
         age_qualified_noncurrent_gib: evidence.age_qualified_noncurrent_gib,
         oldest_noncurrent_age_days: evidence.oldest_noncurrent_age_days,
@@ -135,6 +140,7 @@ fn with_marker_conditions(
     BucketEvidence {
         versioning: evidence.versioning,
         protection: evidence.protection,
+        version_listing_complete: evidence.version_listing_complete,
         noncurrent_gib: evidence.noncurrent_gib,
         age_qualified_noncurrent_gib: evidence.age_qualified_noncurrent_gib,
         oldest_noncurrent_age_days: evidence.oldest_noncurrent_age_days,
@@ -187,8 +193,8 @@ fn witness_stale_without_catalog_rate() {
     let e = ev_with_qualified(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
-        Some(100),
+            Some(1),
+            Some(1),
         Some(95),
         None,
         None,
@@ -236,11 +242,58 @@ fn witness_stale_without_catalog_rate() {
     }
 }
 
+fn witness_invalid_secondary_quantities_precede_missing_primary_quantities() {
+    let stale = ev_with_qualified(
+        VersioningState::Enabled,
+        BucketProtection::Unprotected,
+        None,
+        Some(-1),
+        Some(95),
+        None,
+        None,
+    );
+    assert_classification!(
+        CheckId::StaleNoncurrentVersions,
+        stale,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+    let stale_missing_age = ev_with_qualified(
+        VersioningState::Enabled,
+        BucketProtection::Unprotected,
+        None,
+        Some(-1),
+        None,
+        None,
+        None,
+    );
+    assert_classification!(
+        CheckId::StaleNoncurrentVersions,
+        stale_missing_age,
+        Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge),
+    );
+
+    let markers = ev_with_qualified_markers(
+        VersioningState::Enabled,
+        BucketProtection::Unprotected,
+        None,
+        None,
+        None,
+        None,
+        Some(-1),
+        Some(true),
+    );
+    assert_classification!(
+        CheckId::ExpiredDeleteMarkers,
+        markers,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+}
+
 fn witness_stale_aggregate_quantity_is_not_age_qualified() {
     let aggregate_only = ev_with_qualified(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         None,
         Some(95),
         None,
@@ -254,7 +307,7 @@ fn witness_stale_aggregate_quantity_is_not_age_qualified() {
     let only_half_gib_qualifies = ev_with_qualified(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(0),
         Some(95),
         None,
@@ -267,21 +320,115 @@ fn witness_stale_aggregate_quantity_is_not_age_qualified() {
     );
 }
 
+fn witness_incomplete_version_listings_are_not_assessed() {
+    let stale = BucketEvidence {
+        version_listing_complete: None,
+        ..ev(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            Some(1),
+            Some(91),
+            None,
+            None,
+        )
+    };
+    let object_lock = ev(
+        VersioningState::Enabled,
+        BucketProtection::ObjectLockEnabled,
+        Some(1),
+        Some(91),
+        None,
+        None,
+    );
+    let legal_hold = ev(
+        VersioningState::Enabled,
+        BucketProtection::LegalHoldActive,
+        Some(1),
+        Some(91),
+        None,
+        None,
+    );
+    assert_classification!(
+        CheckId::StaleNoncurrentVersions,
+        object_lock,
+        Classification::NotEligible,
+    );
+    assert_classification!(
+        CheckId::StaleNoncurrentVersions,
+        legal_hold,
+        Classification::NotEligible,
+    );
+    let markers = with_marker_conditions(
+        BucketEvidence {
+            version_listing_complete: Some(false),
+            ..ev_with_qualified_markers(
+                VersioningState::Enabled,
+                BucketProtection::Unprotected,
+                None,
+                None,
+                None,
+                Some(1),
+                Some(1),
+                Some(true),
+            )
+        },
+        Some(true),
+        Some(true),
+    );
+    assert_classification!(
+        CheckId::StaleNoncurrentVersions,
+        stale,
+        Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing),
+    );
+    assert_classification!(
+        CheckId::ExpiredDeleteMarkers,
+        markers,
+        Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing),
+    );
+    for protection in [
+        BucketProtection::ObjectLockEnabled,
+        BucketProtection::LegalHoldActive,
+        BucketProtection::RestoreInProgress,
+    ] {
+        let protected_markers = with_marker_conditions(
+            BucketEvidence {
+                protection,
+                ..ev_with_qualified_markers(
+                    VersioningState::Enabled,
+                    BucketProtection::Unprotected,
+                    None,
+                    None,
+                    None,
+                    Some(1),
+                    Some(1),
+                    Some(true),
+                )
+            },
+            Some(true),
+            Some(true),
+        );
+        assert_classification!(
+            CheckId::ExpiredDeleteMarkers,
+            protected_markers,
+            Classification::NotEligible,
+        );
+    }
+}
 fn witness_stale_interval_without_price_is_unassessed() {
     let at = ev_with_qualified(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(1),
-        Some(90),
+        Some(91),
         None,
         None,
     );
     let below = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
-        Some(89),
+        Some(1),
+        Some(90),
         None,
         None,
     );
@@ -295,7 +442,7 @@ fn witness_stale_interval_without_price_is_unassessed() {
         VersioningState::Enabled,
         BucketProtection::Unprotected,
         Some(0),
-        Some(90),
+        Some(91),
         None,
         None,
     );
@@ -303,7 +450,7 @@ fn witness_stale_interval_without_price_is_unassessed() {
         VersioningState::Enabled,
         BucketProtection::Unprotected,
         Some(1),
-        Some(90),
+        Some(91),
         None,
         None,
     );
@@ -324,13 +471,13 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
             None,
             None,
             Some(2500),
-            Some(1000),
+            Some(1),
             Some(true),
         ),
         Some(true),
         Some(true),
     );
-    let marker_facts_eligible = ws302::marker_evidence_eligible_exec(mixed, 1000);
+    let marker_facts_eligible = ws302::marker_evidence_eligible_exec(mixed, 1);
     assert(marker_facts_eligible);
     let valid_assessment = assess(CheckId::ExpiredDeleteMarkers, mixed, S3Rates::unresolved());
     assert(valid_assessment.outcome == AssessmentOutcome::Unpriced(
@@ -404,7 +551,7 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
             None,
             None,
             Some(2500),
-            Some(999),
+            Some(0),
             Some(true),
         ),
         Some(true),
@@ -436,7 +583,7 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
             BucketProtection::Unprotected,
             None,
             None,
-            Some(999),
+            Some(0),
             Some(true),
         ),
         Some(true),
@@ -449,7 +596,7 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
             BucketProtection::Unprotected,
             None,
             None,
-            Some(1000),
+            Some(1),
             Some(true),
         ),
         Some(true),
@@ -524,7 +671,7 @@ fn witness_adverse_inputs_never_price() {
     let missing_age = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         None,
         None,
         None,
@@ -537,7 +684,7 @@ fn witness_adverse_inputs_never_price() {
     let suspended = ev(
         VersioningState::Suspended,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(95),
         None,
         None,
@@ -546,7 +693,7 @@ fn witness_adverse_inputs_never_price() {
     let priced_e = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(95),
         None,
         None,
@@ -562,12 +709,13 @@ fn witness_protection_does_not_create_price() {
     let locked = ev(
         VersioningState::Enabled,
         BucketProtection::ObjectLockEnabled,
-        Some(100),
+            Some(1),
         Some(95),
         None,
         None,
     );
-    let priced = Classification::NotAssessed(NotAssessedReason::MissingStaleRate);
+    let priced = Classification::NotEligible;
+    assert_classification!(CheckId::StaleNoncurrentVersions, locked, priced);
     assert_no_guidance(priced, locked, CheckId::StaleNoncurrentVersions);
     let hold = with_marker_conditions(
         ev(
@@ -575,14 +723,19 @@ fn witness_protection_does_not_create_price() {
             BucketProtection::LegalHoldActive,
             None,
             None,
-            Some(5000),
+            Some(1),
             Some(true),
         ),
         Some(true),
         Some(true),
     );
+    assert_classification!(
+        CheckId::ExpiredDeleteMarkers,
+        hold,
+        Classification::NotEligible,
+    );
     assert_no_guidance(
-        Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
+        Classification::NotEligible,
         hold,
         CheckId::ExpiredDeleteMarkers,
     );
@@ -611,7 +764,7 @@ fn witness_minimum_billable_quantities() {
             BucketProtection::Unprotected,
             None,
             None,
-            Some(999),
+            Some(0),
             Some(true),
         ),
         Some(true),
@@ -623,7 +776,7 @@ fn witness_minimum_billable_quantities() {
             BucketProtection::Unprotected,
             None,
             None,
-            Some(1000),
+            Some(1),
             Some(true),
         ),
         Some(true),
@@ -655,7 +808,7 @@ fn witness_public_assessment_keeps_distinct_ids_unpriced() {
     let stale_evidence = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(95),
         None,
         None,
@@ -747,7 +900,7 @@ fn witness_custom_policy_cannot_override_stable_id() {
     let evidence = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-        Some(100),
+            Some(1),
         Some(95),
         None,
         None,
@@ -793,8 +946,10 @@ fn witness_policy_rows_are_distinct_and_complete() {
         assert(stale.pricing_currency@ == policy_for_spec(CheckId::StaleNoncurrentVersions).pricing_currency@);
         assert(markers.pricing_currency@ == policy_for_spec(CheckId::ExpiredDeleteMarkers).pricing_currency@);
     }
-    assert(stale.minimum_billable_quantity == 1 && stale.lookback_days == 90);
-    assert(markers.minimum_billable_quantity == 1000 && markers.lookback_days == 0);
+    assert(stale.minimum_billable_quantity == 1 && stale.lookback_days == 91);
+    assert(markers.minimum_billable_quantity == 1 && markers.lookback_days == 0);
+    let restore = ev(VersioningState::Enabled, BucketProtection::RestoreInProgress, Some(1), Some(91), None, None);
+    assert_classification!(CheckId::StaleNoncurrentVersions, restore, Classification::NotEligible);
     assert(stale.eligible_kind@ == "s3.bucket.versioning_enabled"@);
     assert(markers.eligible_kind@ == "s3.bucket.versioning_enabled"@);
 }
@@ -808,7 +963,7 @@ fn witness_marker_classifier_uses_supplied_evidence_only() {
             None,
             None,
             Some(2500),
-            Some(1000),
+            Some(1),
             Some(true),
         ),
         Some(true),
@@ -823,10 +978,10 @@ fn witness_marker_classifier_uses_supplied_evidence_only() {
 
 fn witness_stale_price_requires_catalog_resolution() {
     let mut gib: i128 = 1;
-    let mut age: i128 = 90;
+    let mut age: i128 = 91;
     while gib < 2
-        invariant
-            gib >= 1 && gib <= 2 && age == gib + 89,
+            invariant
+            gib >= 1 && gib <= 2 && age == gib + 90,
         decreases 2 - gib,
     {
         let e = ev(
@@ -851,11 +1006,11 @@ fn witness_stale_price_requires_catalog_resolution() {
 }
 
 fn witness_marker_quantity_requires_catalog_resolution() {
-    let mut count: i128 = 1000;
-    while count < 1002
+    let mut count: i128 = 1;
+    while count < 3
         invariant
-            count >= 1000 && count <= 1002,
-        decreases 1002 - count,
+            count >= 1 && count <= 3,
+        decreases 3 - count,
     {
         let e = with_marker_conditions(
             ev(

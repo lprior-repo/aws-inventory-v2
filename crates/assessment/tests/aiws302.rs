@@ -142,6 +142,7 @@ fn stale_evidence() -> BucketEvidence {
     BucketEvidence {
         versioning: VersioningState::Enabled,
         protection: BucketProtection::Unprotected,
+        version_listing_complete: Some(true),
         noncurrent_gib: Some(100),
         age_qualified_noncurrent_gib: None,
         oldest_noncurrent_age_days: Some(95),
@@ -157,11 +158,12 @@ fn marker_evidence() -> BucketEvidence {
     BucketEvidence {
         versioning: VersioningState::Enabled,
         protection: BucketProtection::Unprotected,
+        version_listing_complete: Some(true),
         noncurrent_gib: None,
         age_qualified_noncurrent_gib: None,
         oldest_noncurrent_age_days: None,
-        expired_delete_marker_count: Some(2500),
-        individually_qualified_expired_delete_marker_count: Some(2500),
+        expired_delete_marker_count: Some(1),
+        individually_qualified_expired_delete_marker_count: Some(1),
         expired_delete_marker_lifecycle_enabled: Some(true),
         expired_markers_are_current: Some(true),
         no_remaining_object_versions: Some(true),
@@ -621,7 +623,7 @@ proptest! {
         stale_age_present in any::<bool>(),
         stale_age in 88i128..=92,
         stale_gib in 0i128..=2,
-        marker_count in 998i128..=1002,
+        marker_count in 0i128..=2,
         marker_lifecycle in any::<Option<bool>>(),
     ) {
         let (check, evidence, expected) = if marker_check {
@@ -633,7 +635,7 @@ proptest! {
             let expected = match marker_lifecycle {
                 None => UnpricedReason::NotAssessed(NotAssessedReason::MissingMarkerLifecycle),
                 Some(false) => UnpricedReason::NotEligible,
-                Some(true) if marker_count < 1000 => UnpricedReason::NotEligible,
+                Some(true) if marker_count < 1 => UnpricedReason::NotEligible,
                 Some(true) => UnpricedReason::NotAssessed(NotAssessedReason::MissingMarkerRate),
             };
             (CheckId::ExpiredDeleteMarkers, evidence, expected)
@@ -644,7 +646,7 @@ proptest! {
             );
             let expected = if !stale_age_present {
                 UnpricedReason::NotAssessed(NotAssessedReason::MissingNoncurrentAge)
-            } else if stale_age < 90 || stale_gib < 1 {
+            } else if stale_age < 91 || stale_gib < 1 {
                 UnpricedReason::NotEligible
             } else {
                 UnpricedReason::NotAssessed(NotAssessedReason::MissingStaleRate)
@@ -766,6 +768,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     for protection in [
         BucketProtection::ObjectLockEnabled,
         BucketProtection::LegalHoldActive,
+        BucketProtection::RestoreInProgress,
     ] {
         let protected = assess(
             CheckId::StaleNoncurrentVersions,
@@ -777,7 +780,10 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
         );
         result_assert_eq!(protected.id, result.id);
         result_assert_eq!(protected.evidence.protection, protection);
-        result_assert_eq!(protected.outcome, result.outcome);
+        result_assert_eq!(
+            protected.outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+        );
         result_assert_eq!(protected.remediation, None);
     }
 
@@ -828,7 +834,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     result_assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Uncertain { usd_micros: 0 }
+        AmountBasis::Absent
     );
     result_assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
     result_assert_eq!(recommendation_id, finding_id);
@@ -846,7 +852,7 @@ fn marker_policy_uses_individually_qualified_count_not_bucket_flags() -> Result<
 {
     let evidence = BucketEvidence {
         expired_delete_marker_count: Some(2500),
-        individually_qualified_expired_delete_marker_count: Some(1000),
+        individually_qualified_expired_delete_marker_count: Some(1),
         expired_delete_marker_lifecycle_enabled: Some(true),
         expired_markers_are_current: Some(true),
         no_remaining_object_versions: Some(true),
@@ -861,7 +867,7 @@ fn marker_policy_uses_individually_qualified_count_not_bucket_flags() -> Result<
         ))
     );
     let insufficient = BucketEvidence {
-        individually_qualified_expired_delete_marker_count: Some(999),
+        individually_qualified_expired_delete_marker_count: Some(0),
         ..evidence
     };
     result_assert_eq!(
@@ -1439,7 +1445,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         )
     );
     result_assert_eq!(accepted_row.amount_basis(), Some("uncertain"));
-    result_assert_eq!(accepted_row.amount_micros(), None);
+    result_assert_eq!(accepted_row.amount_micros(), Some(0));
     let mut current_rows = safe
         .findings()
         .filter(|row| row.period() == Some(adverse_period) && row.resource_matches(&resource));
@@ -1450,7 +1456,7 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
         current_rows.next().is_none(),
         "current finding row must be unique",
     )?;
-    result_assert_eq!(current_row.amount_basis(), Some("uncertain"));
+    result_assert_eq!(current_row.amount_basis(), Some("absent"));
     result_assert_eq!(current_row.amount_micros(), None);
     result_assert!(
         current_row.rule_id().is_some_and(
@@ -1526,7 +1532,7 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
             BucketEvidence {
                 noncurrent_gib: Some(1),
                 age_qualified_noncurrent_gib: Some(1),
-                ..stale_at_age(Some(90), BucketProtection::Unprotected)
+                ..stale_at_age(Some(91), BucketProtection::Unprotected)
             },
             stale_at_age(None, BucketProtection::Unprotected),
             NotAssessedReason::MissingNoncurrentAge,
@@ -1534,7 +1540,7 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
         ),
         (
             CheckId::ExpiredDeleteMarkers,
-            markers_at_count(Some(1000), Some(true), BucketProtection::Unprotected),
+            markers_at_count(Some(1), Some(true), BucketProtection::Unprotected),
             markers_at_count(None, Some(true), BucketProtection::Unprotected),
             NotAssessedReason::MissingMarkerCount,
             "ws302.expired_delete_markers",
@@ -1639,10 +1645,46 @@ fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Bo
 }
 
 #[test]
+fn incomplete_version_listing_cannot_create_a_consumer_finding() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    for (check, evidence) in [
+        (
+            CheckId::StaleNoncurrentVersions,
+            BucketEvidence {
+                version_listing_complete: Some(false),
+                ..stale_at_age(Some(91), BucketProtection::Unprotected)
+            },
+        ),
+        (
+            CheckId::ExpiredDeleteMarkers,
+            BucketEvidence {
+                version_listing_complete: None,
+                ..markers_at_count(Some(1), Some(true), BucketProtection::Unprotected)
+            },
+        ),
+    ] {
+        let finding = assess(check, evidence, S3Rates::unresolved());
+        result_assert_eq!(
+            finding.outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+                NotAssessedReason::IncompleteVersionListing
+            ))
+        );
+        let (published, ..) = publish_unpriced(check, evidence, &resource, 94)?;
+        result_assert_eq!(
+            published.assessment().outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+                NotAssessedReason::IncompleteVersionListing
+            ))
+        );
+    }
+    Ok(())
+}
+
 fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result<(), Box<dyn Error>>
 {
     let resource = resource_key()?;
-    for age in [89, 90, 91] {
+    for age in [90, 91, 92] {
         let evidence = BucketEvidence {
             noncurrent_gib: Some(1),
             age_qualified_noncurrent_gib: Some(1),
@@ -1656,7 +1698,7 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
                 .checked_add(u64::try_from(age)?)
                 .ok_or_else(|| std::io::Error::other("age threshold period overflow"))?,
         );
-        if age == 89 {
+        if age == 90 {
             result_assert!(matches!(
                 report,
                 Err(error)
@@ -1675,13 +1717,13 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
         }
     }
 
-    for count in [999, 1000, 1001] {
+    for count in [0, 1, 2] {
         let evidence = markers_at_count(Some(count), Some(true), BucketProtection::Unprotected);
         let period = 70u64
             .checked_add(u64::try_from(count)?)
             .ok_or_else(|| std::io::Error::other("threshold evidence period overflow"))?;
         let report = publish_unpriced(CheckId::ExpiredDeleteMarkers, evidence, &resource, period);
-        if count == 999 {
+        if count == 0 {
             let report_error = report
                 .err()
                 .and_then(|error| error.downcast_ref::<PolicyFindingReportError>().copied());
@@ -1705,18 +1747,32 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
     for protection in [
         BucketProtection::ObjectLockEnabled,
         BucketProtection::LegalHoldActive,
+        BucketProtection::RestoreInProgress,
     ] {
         let stale = stale_at_age(Some(95), protection);
-        let (stale_result, ..) =
-            publish_unpriced(CheckId::StaleNoncurrentVersions, stale, &resource, 80)?;
-        result_assert_eq!(stale_result.assessment().evidence, stale);
-        result_assert_eq!(stale_result.assessment().remediation, None);
-
-        let markers = markers_at_count(Some(2500), Some(true), protection);
-        let (marker_result, ..) =
-            publish_unpriced(CheckId::ExpiredDeleteMarkers, markers, &resource, 81)?;
-        result_assert_eq!(marker_result.assessment().evidence, markers);
-        result_assert_eq!(marker_result.assessment().remediation, None);
+        for (check, evidence, period) in [
+            (
+                CheckId::StaleNoncurrentVersions,
+                stale_at_age(Some(95), protection),
+                80,
+            ),
+            (
+                CheckId::ExpiredDeleteMarkers,
+                markers_at_count(Some(1), Some(true), protection),
+                81,
+            ),
+        ] {
+            let report = publish_unpriced(check, evidence, &resource, period);
+            ensure(
+                matches!(
+                    report,
+                    Err(error)
+                        if error.downcast_ref::<PolicyFindingReportError>()
+                            == Some(&PolicyFindingReportError::IneligibleFinding)
+                ),
+                "protected or restoring evidence cannot produce a cleanup finding",
+            )?;
+        }
     }
     Ok(())
 }
@@ -1726,7 +1782,7 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
     let resource = resource_key()?;
     let mixed_qualifying_count = BucketEvidence {
         expired_delete_marker_count: Some(2500),
-        individually_qualified_expired_delete_marker_count: Some(1000),
+        individually_qualified_expired_delete_marker_count: Some(1),
         expired_delete_marker_lifecycle_enabled: Some(true),
         expired_markers_are_current: Some(true),
         no_remaining_object_versions: Some(true),
@@ -1765,7 +1821,7 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
     let insufficient_subset = BucketEvidence {
-        individually_qualified_expired_delete_marker_count: Some(999),
+        individually_qualified_expired_delete_marker_count: Some(0),
         ..mixed_qualifying_count
     };
     result_assert_eq!(

@@ -4,6 +4,10 @@ use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
 mod flux_core;
 
+#[macro_use]
+#[path = "ws302/classifier_body.rs"]
+mod classifier_body;
+
 #[cfg(not(inventory_verus))]
 mod native;
 #[cfg(not(inventory_verus))]
@@ -270,6 +274,7 @@ pub enum BucketProtection {
     Unprotected,
     ObjectLockEnabled,
     LegalHoldActive,
+    RestoreInProgress,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -278,6 +283,7 @@ pub enum BucketProtection {
 pub struct BucketEvidence {
     pub versioning: VersioningState,
     pub protection: BucketProtection,
+    pub version_listing_complete: Option<bool>,
     pub noncurrent_gib: Option<i128>,
     pub age_qualified_noncurrent_gib: Option<i128>,
     pub oldest_noncurrent_age_days: Option<i128>,
@@ -326,6 +332,7 @@ pub struct CheckPolicy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     InvalidQuantity,
+    IncompleteVersionListing,
     MissingNoncurrentGib,
     MissingNoncurrentAge,
     MissingAgeQualifiedNoncurrentGib,
@@ -394,7 +401,7 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
         minimum_billable_quantity: 1,
-        lookback_days: 90,
+        lookback_days: 91,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
         exclusions: "object-lock/legal-hold buckets block cleanup guidance",
         remediation: "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote",
@@ -404,15 +411,15 @@ pub const POLICY_TABLE: [CheckPolicy; 2] = [
         check: CheckId::ExpiredDeleteMarkers,
         eligible_kind: "s3.bucket.versioning_enabled",
         aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-        evidenced_signal: "at least 1,000 delete markers individually evidenced as current, with no remaining object versions and lifecycle action enabled",
-        priced_quantity_units: "1,000 delete markers-month",
+        evidenced_signal: "at least 1 expired delete marker individually evidenced as current, with no remaining object versions and lifecycle action enabled",
+        priced_quantity_units: "delete-marker-month",
         pricing_unit_authority: "unresolved: catalog unit not established",
         pricing_authority: "unresolved: no integrated S3 catalog resolver",
         pricing_source: "unresolved: no exact S3 offer resolved",
         pricing_effective_date: "unresolved",
         pricing_scope: "unresolved: region, offer and tier not bound",
         pricing_currency: "unresolved",
-        minimum_billable_quantity: 1000,
+        minimum_billable_quantity: 1,
         lookback_days: 0,
         threshold: "unresolved: no authoritative S3 quote to establish a cost threshold",
         exclusions: "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify",
@@ -549,7 +556,8 @@ pub open spec fn marker_quantities_valid(ev: BucketEvidence) -> bool {
 }
 
 pub open spec fn marker_evidence_eligible(ev: BucketEvidence, minimum: i128) -> bool {
-    ev.expired_delete_marker_lifecycle_enabled == Some(true)
+    ev.version_listing_complete == Some(true)
+        && ev.expired_delete_marker_lifecycle_enabled == Some(true)
         && ev.expired_markers_are_current == Some(true)
         && ev.no_remaining_object_versions == Some(true)
         && opt_nonneg(ev.expired_delete_marker_count)
@@ -572,8 +580,13 @@ pub open spec fn classify_with_policy_spec(
     ev: BucketEvidence,
     policy: CheckPolicy,
 ) -> Classification {
-    if !policy_matches_spec(policy, check) || ev.versioning != VersioningState::Enabled {
+    if !policy_matches_spec(policy, check)
+        || ev.versioning != VersioningState::Enabled
+        || ev.protection != BucketProtection::Unprotected
+    {
         Classification::NotEligible
+    } else if ev.version_listing_complete != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing)
     } else {
         match check {
             CheckId::StaleNoncurrentVersions => {
@@ -738,23 +751,13 @@ pub fn classify_with_policy(
     policy: CheckPolicy,
 ) -> Classification {
     let policy_matches = policy_matches_exec(policy, check);
-    let result = if !policy_matches {
-        Classification::NotEligible
-    } else if ev.versioning != VersioningState::Enabled {
-        proof! {
-            assert(policy_matches_spec(policy, check));
-        }
-        Classification::NotEligible
-    } else {
-        proof! {
-            assert(policy_matches_spec(policy, check));
-        }
-        match check {
-            CheckId::StaleNoncurrentVersions => classify_stale(ev, policy),
-            CheckId::ExpiredDeleteMarkers => classify_markers(ev, policy),
-        }
-    };
-    #[cfg(inventory_verus)]
+    let result = classify_body!(
+        policy_matches,
+        ev.protection == BucketProtection::Unprotected,
+        check,
+        ev,
+        policy
+    );
     proof! {
         assert(policy_matches == policy_matches_spec(policy, check));
         assert(result == if policy_matches {
@@ -764,6 +767,9 @@ pub fn classify_with_policy(
         }) by {
             reveal(classify_with_policy_spec);
             reveal(policy_for_spec);
+            reveal(stale_quantities_valid);
+            reveal(marker_quantities_valid);
+            reveal(marker_evidence_eligible);
         }
     }
     result
@@ -799,6 +805,7 @@ fn stale_quantities_valid_exec(ev: BucketEvidence) -> bool {
     result == marker_evidence_eligible(ev, minimum),
 ))]
 pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool {
+    let listing_complete = ev.version_listing_complete == Some(true);
     let lifecycle = ev.expired_delete_marker_lifecycle_enabled == Some(true);
     let current = ev.expired_markers_are_current == Some(true);
     let no_remaining = ev.no_remaining_object_versions == Some(true);
@@ -812,8 +819,9 @@ pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool 
             (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
             _ => false,
         };
-    let result = lifecycle && current && no_remaining && count_qualified;
+    let result = listing_complete && lifecycle && current && no_remaining && count_qualified;
     proof! {
+        assert(listing_complete == (ev.version_listing_complete == Some(true)));
         assert(lifecycle == (ev.expired_delete_marker_lifecycle_enabled == Some(true)));
         assert(current == (ev.expired_markers_are_current == Some(true)));
         assert(no_remaining == (ev.no_remaining_object_versions == Some(true)));
@@ -854,88 +862,6 @@ pub fn marker_quantities_valid_exec(ev: BucketEvidence) -> bool {
         reveal(marker_quantities_valid);
         assert(result == marker_quantities_valid(ev));
     }
-    result
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    policy_matches_spec(policy, CheckId::StaleNoncurrentVersions),
-    ev.versioning == VersioningState::Enabled,
-    ensures result == classify_with_policy_spec(CheckId::StaleNoncurrentVersions, ev, policy),
-))]
-fn classify_stale(ev: BucketEvidence, policy: CheckPolicy) -> Classification {
-    let age = ev.oldest_noncurrent_age_days;
-    let quantities_valid = stale_quantities_valid_exec(ev);
-    let result = match (age, ev.noncurrent_gib) {
-        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge),
-        (Some(_), _) if !quantities_valid => {
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        }
-        (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingNoncurrentGib),
-        (Some(age), Some(gib))
-            if age < policy.lookback_days || gib < policy.minimum_billable_quantity =>
-        {
-            Classification::NotEligible
-        }
-        (Some(_), Some(_)) => match ev.age_qualified_noncurrent_gib {
-            None => {
-                Classification::NotAssessed(NotAssessedReason::MissingAgeQualifiedNoncurrentGib)
-            }
-            Some(qualified) if qualified >= policy.minimum_billable_quantity => {
-                Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
-            }
-            Some(_) => Classification::NotEligible,
-        },
-    };
-    #[cfg(inventory_verus)]
-    result
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    policy_matches_spec(policy, CheckId::ExpiredDeleteMarkers),
-    ev.versioning == VersioningState::Enabled,
-    ensures result == classify_with_policy_spec(CheckId::ExpiredDeleteMarkers, ev, policy),
-))]
-fn classify_markers(ev: BucketEvidence, policy: CheckPolicy) -> Classification {
-    let quantities_valid = marker_quantities_valid_exec(ev);
-    let total = ev.expired_delete_marker_count;
-    let qualified = ev.individually_qualified_expired_delete_marker_count;
-    let source_eligible = marker_evidence_eligible_exec(ev, policy.minimum_billable_quantity);
-    let result = if !quantities_valid {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else {
-        match (total, qualified) {
-            (None, _) | (_, None) => {
-                Classification::NotAssessed(NotAssessedReason::MissingMarkerCount)
-            }
-            (Some(_), Some(qualified)) => match ev.expired_delete_marker_lifecycle_enabled {
-                None => Classification::NotAssessed(NotAssessedReason::MissingMarkerLifecycle),
-                Some(false) => Classification::NotEligible,
-                Some(true) => match ev.expired_markers_are_current {
-                    None => {
-                        Classification::NotAssessed(NotAssessedReason::MissingMarkerCurrentStatus)
-                    }
-                    Some(false) => Classification::NotEligible,
-                    Some(true) => match ev.no_remaining_object_versions {
-                        None => Classification::NotAssessed(
-                            NotAssessedReason::MissingRemainingObjectVersions,
-                        ),
-                        Some(false) => Classification::NotEligible,
-                        Some(true) if qualified < policy.minimum_billable_quantity => {
-                            Classification::NotEligible
-                        }
-                        Some(true) if source_eligible => {
-                            Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
-                        }
-                        Some(true) => Classification::NotEligible,
-                    },
-                },
-            },
-        }
-    };
     result
 }
 
