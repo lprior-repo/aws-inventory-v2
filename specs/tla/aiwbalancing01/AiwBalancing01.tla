@@ -3,11 +3,11 @@ EXTENDS Integers
 
 CONSTANT Scenario
 
-NoTargets == "aiwbalancing01.load_balancer.no_targets"
-EmptyListeners == "aiwbalancing01.load_balancer.empty_listeners"
+NoTargets == "balancing.lb_no_targets"
+EmptyListeners == "balancing.empty_listener_set"
 IDs == {NoTargets, EmptyListeners}
 NoAmount == -1
-LOOKBACK_MS == 604800000
+LOOKBACK_MS == 2592000000
 InitialClassification == [
     kind |-> "none", id |-> "", amount |-> NoAmount,
     decision |-> "not_assessed", unpricedReason |-> "none"
@@ -54,7 +54,7 @@ BaseEvidence(id) == [
     signalPresent |-> TRUE,
     signalUnit |-> ExpectedUnit(id),
     count |-> 0,
-    protection |-> "none"
+    roleEvidence |-> "applicable"
 ]
 
 RequiredEvidence(e) ==
@@ -89,11 +89,18 @@ IdentityBound(e, p) ==
     /\ p.evidenceRef = e.evidenceRef
     /\ p.provenanceRef = e.provenanceRef
 
+ValidRole(e) ==
+    \/ e.roleEvidence = "applicable"
+    \/ (e.id = NoTargets /\ e.roleEvidence \in {"failover", "warm_target"})
+    \/ (e.id = EmptyListeners /\ e.roleEvidence \in {"health_check_listener", "shared_listener"})
+
 DecisionFor(e, p) ==
-    IF ~Priced(p) THEN "not_assessed"
+    IF e.roleEvidence = "failover" THEN "excluded_failover"
+    ELSE IF e.roleEvidence = "warm_target" THEN "excluded_warm_target"
+    ELSE IF e.roleEvidence = "health_check_listener" THEN "excluded_health_check_listener"
+    ELSE IF e.roleEvidence = "shared_listener" THEN "excluded_shared_listener"
+    ELSE IF ~Priced(p) THEN "not_assessed"
     ELSE IF p.amount = 0 THEN "no_savings"
-    ELSE IF e.protection = "protected" THEN "protected"
-    ELSE IF e.protection = "retention" THEN "retention_blocked"
     ELSE "remediation_recommended"
 
 Classify(e, p) ==
@@ -109,6 +116,9 @@ Classify(e, p) ==
     ] ELSE IF ~e.signalPresent THEN [
         kind |-> "unknown", id |-> e.id, amount |-> NoAmount,
         decision |-> "not_assessed", unpricedReason |-> "missing_signal"
+    ] ELSE IF ~ValidRole(e) THEN [
+        kind |-> "unknown", id |-> e.id, amount |-> NoAmount,
+        decision |-> "not_assessed", unpricedReason |-> "invalid_exclusion"
     ] ELSE IF ~Eligible(e) \/ ~PolicySourcePair(e) \/ e.count # 0 THEN [
         kind |-> "no_match", id |-> "", amount |-> NoAmount,
         decision |-> "not_assessed", unpricedReason |-> "none"
@@ -337,6 +347,7 @@ TypeOK ==
     /\ evidence.source \in AllSources
     /\ evidence.dependencySource \in AllSources
     /\ evidence.sourcePresent \in BOOLEAN
+    /\ evidence.roleEvidence \in {"applicable", "failover", "warm_target", "health_check_listener", "shared_listener", "unknown"}
     /\ evidence.dependencySourcePresent \in BOOLEAN
     /\ evidence.registeredTargetsPresent \in BOOLEAN
     /\ evidence.signalPresent \in BOOLEAN
@@ -352,13 +363,13 @@ TypeOK ==
     /\ classification.kind \in {"none", "match", "unknown", "no_match"}
     /\ classification.id \in IDs \union {""}
     /\ (classification.amount = NoAmount \/ classification.amount >= 0)
-    /\ classification.decision \in {"not_assessed", "no_savings", "protected", "retention_blocked", "remediation_recommended"}
-    /\ classification.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal", "missing_interval", "incomplete_interval", "invalid_interval", "insufficient_lookback", "incomplete_scope"}
+    /\ classification.decision \in {"not_assessed", "no_savings", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "remediation_recommended"}
+    /\ classification.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal", "missing_interval", "incomplete_interval", "invalid_interval", "insufficient_lookback", "incomplete_scope", "invalid_exclusion"}
     /\ publication.kind \in {"none", "match", "unknown", "no_match"}
     /\ publication.id \in IDs \union {""}
     /\ (publication.amount = NoAmount \/ publication.amount >= 0)
-    /\ publication.decision \in {"not_assessed", "no_savings", "protected", "retention_blocked", "remediation_recommended"}
-    /\ publication.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal", "missing_interval", "incomplete_interval", "invalid_interval", "insufficient_lookback", "incomplete_scope"}
+    /\ publication.decision \in {"not_assessed", "no_savings", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "remediation_recommended"}
+    /\ publication.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal", "missing_interval", "incomplete_interval", "invalid_interval", "insufficient_lookback", "incomplete_scope", "invalid_exclusion"}
     /\ step \in 0..10
 
 PolicySourcePairSafety ==

@@ -22,7 +22,7 @@ pub use consumer::{
 pub use core::{
     Assessment, AwsSource, CheckId, Classification, Decision, EvidenceScope, Exclusion, Interval,
     Kind, LOOKBACK_MS, MONEY_SCALE, NotAssessedReason, Observation, PolicyCore, Price, PriceSource,
-    PriceUnit, Pricing, Protection, Provenance, Remediation, Signal, SignalUnit, UnpricedReason,
+    PriceUnit, Pricing, Provenance, Remediation, RoleEvidence, Signal, SignalUnit, UnpricedReason,
     classify,
 };
 #[cfg(not(inventory_verus))]

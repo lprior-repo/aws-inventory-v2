@@ -18,8 +18,9 @@ use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbalancing01::{
     Assessment, CheckId, Classification, Decision, DeployedBalancerEvidence, DeployedPolicyInput,
-    EvidenceScope, Interval, Item, LOOKBACK_MS, ListenerEvidence, MONEY_SCALE, NotAssessedReason,
-    PriceSource, Pricing, Protection, Provenance, ScopedPrice, TargetGroupEvidence, UnpricedReason,
+    EvidenceScope, Exclusion, Interval, Item, LOOKBACK_MS, ListenerEvidence, MONEY_SCALE,
+    NotAssessedReason, PriceSource, Pricing, Provenance, RoleEvidence, ScopedPrice,
+    TargetGroupEvidence, UnpricedReason,
     assess_deployed_batch, classify, encode_batch_scoped_savings, encode_deployed_scoped_savings,
     observation_from_deployed_evidence, proven_price,
 };
@@ -260,7 +261,7 @@ fn deployed() -> DeployedBalancerEvidence<'static> {
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     }
 }
 
@@ -569,65 +570,6 @@ fn assert_no_match<'data>(
     Ok(())
 }
 
-fn assert_protected<'data>(
-    fixture: &Fixture,
-    id: CheckId,
-    finding: &Finding,
-    view: &AssessmentView<'data>,
-    log: &FindingLog,
-    safe: &ShareSafeReport<'data>,
-    deployed: &DeployedBalancerEvidence<'static>,
-    scoped: &ScopedPrice<'_, '_>,
-    protection: Protection,
-    expected: Decision,
-) -> Result<(), Box<dyn Error>> {
-    let protected = DeployedBalancerEvidence {
-        protection,
-        ..*deployed
-    };
-    let input = DeployedPolicyInput {
-        id,
-        finding,
-        resource: &fixture.resource,
-        evidence: &protected,
-    };
-    let batch = assess_deployed_batch(&[input], &[scoped.price()])?;
-    assert_eq!(batch.items.len(), 1);
-    let item = batch
-        .items
-        .first()
-        .ok_or_else(|| std::io::Error::other("protected deployed item is missing"))?;
-    assert!(matches!(
-        item,
-        Item::Assessed(Assessment {
-            id: actual_id,
-            pricing: Pricing::Priced(price),
-            decision,
-            ..
-        }) if *actual_id == id
-            && *decision == expected
-            && price.amount_minor == 6 * MONEY_SCALE
-    ));
-    assert_eq!(item.amount_minor(), Some(6 * MONEY_SCALE));
-    assert_eq!(
-        encode_deployed_scoped_savings(
-            input,
-            view,
-            log,
-            &fixture.index,
-            fixture.evidence()?,
-            safe,
-            BillingPeriod::Hourly,
-        )?,
-        None
-    );
-    assert_eq!(
-        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Hourly,)?,
-        None
-    );
-    Ok(())
-}
-
 fn assert_boundaries<'data>(
     fixture: &Fixture,
     id: CheckId,
@@ -812,16 +754,6 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
         assert_boundaries(
             &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped,
         )?;
-
-        for (protection, expected) in [
-            (Protection::Protected, Decision::Protected),
-            (Protection::RetentionLocked, Decision::RetentionBlocked),
-        ] {
-            assert_protected(
-                &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped, protection,
-                expected,
-            )?;
-        }
 
         assert_valid(
             &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped,
