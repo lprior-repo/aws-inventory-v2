@@ -795,7 +795,7 @@ pub(crate) fn merge<C: Copy>(
 
 #[cfg(inventory_verus)]
 verus! {
-    spec fn ordinary_fresh_model<C>(evidence: Evidence<C>) -> bool {
+    pub open spec fn ordinary_fresh_model<C>(evidence: Evidence<C>) -> bool {
         evidence.coverage_class is Fresh && evidence.reason_code is None
             && !(evidence.amount_basis is Absent)
     }
