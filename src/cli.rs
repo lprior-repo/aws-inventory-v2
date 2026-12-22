@@ -91,6 +91,42 @@ pub enum Command {
         #[command(subcommand)]
         command: IacCommand,
     },
+    #[command(
+        about = "Total a local AWS CUR 2.0 export per currency, account, region and charge category, with no AWS calls"
+    )]
+    Cost(CostArgs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum CostFormat {
+    Json,
+    Csv,
+}
+
+#[derive(Args, Debug)]
+#[command(about = "One billing period of a CUR 2.0 Parquet export as a cost report on standard output")]
+pub struct CostArgs {
+    #[arg(
+        long,
+        help = "Export directory holding data/BILLING_PERIOD=... and metadata/BILLING_PERIOD=..."
+    )]
+    pub cur_dir: PathBuf,
+    #[arg(long, value_parser = parse_period, help = "Billing period, YYYY-MM")]
+    pub period: String,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Environment variable holding a PostgreSQL reader URL; adds a candidate match of bill lines against stored resources"
+    )]
+    pub database_env: Option<String>,
+    #[arg(long, value_enum, default_value_t = CostFormat::Json)]
+    pub format: CostFormat,
+}
+
+fn parse_period(value: &str) -> Result<String, String> {
+    inventory_assessment::finance::cur_line::BillingPeriod::parse(value)
+        .map(|period| period.as_str().to_owned())
+        .map_err(|error| error.to_string())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]

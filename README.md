@@ -250,6 +250,41 @@ aws-inventory iac pulumi --export stack.json
 
 CloudFormation templates must be JSON. Files over 64 MiB are refused.
 
+### Total a CUR 2.0 cost export
+
+`cost` reads one billing period of an AWS Data Exports CUR 2.0 Parquet export
+from local disk, with no AWS calls, and prints totals per currency, with each
+currency split by usage account, region and charge category:
+
+```sh
+aws s3 sync s3://billing-bucket/cur/cost-export ./cost-export
+aws-inventory cost --cur-dir ./cost-export --period 2026-01 > cost.json
+aws-inventory cost --cur-dir ./cost-export --period 2026-01 --format csv
+```
+
+`--cur-dir` is the export directory that holds `data/BILLING_PERIOD=...` and
+`metadata/BILLING_PERIOD=...`. The command reads the one `*Manifest.json`
+directly in the period's metadata directory and opens only the Parquet parts
+it lists, in order. Leftover files in the partition are ignored, and the row
+count must match the manifest's `rowCount`. Gzip CSV exports, parts outside
+the partition, more than 4,096 parts or more than 100,000 rows are refused
+rather than read in part. Currencies are never converted.
+
+Costs and usage amounts are doubles in the export. Each one is written as its
+shortest round-trip decimal and rounded half to even at the tenth fractional
+digit. The report counts the rounded cost lines per currency
+(`rounded_lines`). A NaN or infinite value, or a cost above 10^15, is refused.
+
+With `--database-env NAME`, the command also reads the stored resources once,
+in one read-only snapshot, from the PostgreSQL reader URL in `$NAME`. It then
+reports how many bill lines have a usage account, region and resource ID that
+match a stored resource (`candidate_match`). This is a candidate match, not
+attested attribution, and the source export is not authenticated.
+
+Every refusal prints `cost refused (<reason>): ...` on standard error, exits
+non-zero and writes nothing to standard output. The reasons and the
+behaviour are specified in `specs/tla/cost_command`.
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies

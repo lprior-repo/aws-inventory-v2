@@ -21,7 +21,7 @@ mod sql_command;
 mod sweep_command;
 
 use anyhow::Result;
-use aws_inventory::{catalog, deployed_command};
+use aws_inventory::{catalog, cost_command, deployed_command};
 use clap::Parser;
 use cli::Command;
 use std::process::ExitCode;
@@ -70,6 +70,18 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
         }
         Command::Iac { command } => iac_command::run(&command).map(CommandOutput::Text),
+        Command::Cost(options) => execute(async move {
+            let request = cost_command::Request {
+                cur_dir: options.cur_dir,
+                period: options.period,
+                database_env: options.database_env,
+                format: match options.format {
+                    cli::CostFormat::Json => cost_command::Format::Json,
+                    cli::CostFormat::Csv => cost_command::Format::Csv,
+                },
+            };
+            Ok(CommandOutput::Text(cost_command::run(&request).await?))
+        }),
         #[cfg(feature = "sweep")]
         Command::Catalog {
             cold_costs: true,

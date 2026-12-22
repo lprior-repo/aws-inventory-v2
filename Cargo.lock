@@ -316,6 +316,8 @@ dependencies = [
  "inventory-writer",
  "mimalloc",
  "minicbor",
+ "parquet",
+ "proptest",
  "rcgen",
  "rustls-pki-types",
  "self_cell",
