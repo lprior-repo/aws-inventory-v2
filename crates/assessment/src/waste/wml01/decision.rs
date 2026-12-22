@@ -552,7 +552,11 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
     if instances > 0 { instances - 1 } else { 0 }
 ]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
-    instances.checked_sub(1).unwrap_or_default()
+    if instances == 0 {
+        0
+    } else {
+        instances.checked_sub(1).unwrap_or_default()
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
