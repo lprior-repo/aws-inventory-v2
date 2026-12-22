@@ -19,7 +19,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_assessment::waste::wbalancing01::{
     Assessment, CheckId, Classification, Decision, DeployedBalancerEvidence, DeployedPolicyInput,
     EvidenceScope, Interval, Item, LOOKBACK_MS, ListenerEvidence, MONEY_SCALE, NotAssessedReason,
-    PriceSource, Pricing, Protection, Provenance, ScopedPrice, TargetGroupEvidence, UnpricedReason,
+    PriceSource, Pricing, Provenance, ScopedPrice, TargetGroupEvidence, UnpricedReason,
     assess_deployed_batch, classify, encode_batch_scoped_savings, encode_deployed_scoped_savings,
     observation_from_deployed_evidence, proven_price,
 };
@@ -260,7 +260,7 @@ fn deployed() -> DeployedBalancerEvidence<'static> {
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     }
 }
 
@@ -812,16 +812,6 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
         assert_boundaries(
             &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped,
         )?;
-
-        for (protection, expected) in [
-            (Protection::Protected, Decision::Protected),
-            (Protection::RetentionLocked, Decision::RetentionBlocked),
-        ] {
-            assert_protected(
-                &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped, protection,
-                expected,
-            )?;
-        }
 
         assert_valid(
             &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped,
