@@ -42,7 +42,7 @@ fn zero_connections_rejects_one_connection() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64) -> bool[
-    observed_at == end && end > start && end.checked_sub(start) == Some(604_800_000)
+    observed_at == end && end > start && end - start == 604_800_000
 ]))]
 fn zero_requests_window_contract_for_all_timestamps(
     start: u64,
@@ -78,7 +78,7 @@ fn zero_requests_rejects_non_increasing_window() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64) -> bool[
-    observed_at == end && end > start && end.checked_sub(start) == Some(604_800_000)
+    observed_at == end && end > start && end - start == 604_800_000
 ]))]
 fn zero_connections_window_contract_for_all_timestamps(
     start: u64,

@@ -799,10 +799,7 @@ fn fixed_price_adapter_preserves_charge_and_unknown_traffic() -> Result<(), Box<
                 charge.amount(),
                 support::Money::new(42_000_000_000, support::Currency::USD)
             );
-            assert_eq!(
-                charge.amount().currency(),
-                support::Currency::USD
-            );
+            assert_eq!(charge.amount().currency(), support::Currency::USD);
         }
         support::ComponentCharge::Unpriced { .. } => {
             return Err("known LoadBalancer rate was not priced".into());
@@ -1794,8 +1791,8 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         consumer_csv(&log, &other_view, &other_price, Some("4.2"))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
     );
-    assert_eq!(finding.observation_key(), other_finding.observation_key());
-    assert_eq!(finding.stable_id(), other_finding.stable_id());
+    assert_ne!(finding.observation_key(), other_finding.observation_key());
+    assert_ne!(finding.stable_id(), other_finding.stable_id());
     Ok(())
 }
 

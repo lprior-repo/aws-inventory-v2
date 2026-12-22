@@ -31,7 +31,7 @@ pub fn zero_connections_threshold_matches(value: u64) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, lookback: u64) -> bool[
-    lookback > 0 && end > start && end.checked_sub(start) == Some(lookback)
+    lookback > 0 && end > start && end - start == lookback
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback > 0 && end > start && (end as int) - (start as int) == lookback as int)))]
@@ -44,7 +44,7 @@ pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
 
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64, lookback: u64) -> bool[
-    observed_at == end && lookback > 0 && end > start && end.checked_sub(start) == Some(lookback)
+    observed_at == end && lookback > 0 && end > start && end - start == lookback
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed_at == end && lookback > 0 && end > start && (end as int) - (start as int) == lookback as int)))]
@@ -53,7 +53,7 @@ pub fn valid_window(start: u64, end: u64, observed_at: u64, lookback: u64) -> bo
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64) -> bool[
-    observed_at == end && end > start && end.checked_sub(start) == Some(604_800_000)
+    observed_at == end && end > start && end - start == 604_800_000
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed_at == end && end > start && (end as int) - (start as int) == 604_800_000)))]
@@ -62,7 +62,7 @@ pub fn zero_requests_window_matches(start: u64, end: u64, observed_at: u64) -> b
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64) -> bool[
-    observed_at == end && end > start && end.checked_sub(start) == Some(604_800_000)
+    observed_at == end && end > start && end - start == 604_800_000
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed_at == end && end > start && (end as int) - (start as int) == 604_800_000)))]

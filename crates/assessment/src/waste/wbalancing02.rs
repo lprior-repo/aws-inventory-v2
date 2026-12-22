@@ -19,6 +19,8 @@ mod batch;
 #[cfg(not(inventory_verus))]
 mod consumer;
 #[cfg(not(inventory_verus))]
+mod generation;
+#[cfg(not(inventory_verus))]
 mod log;
 #[cfg(not(inventory_verus))]
 mod metadata;
@@ -270,7 +272,7 @@ pub fn threshold_matches(value: u64, threshold: u64) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, lookback: u64) -> bool[
-        end > start && end - start == lookback
+        lookback > 0 && end > start && end - start == lookback
     ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(interval_spec))]
@@ -863,11 +865,13 @@ mod public {
                 AmountBasis::Absent,
             )?,
         };
+        let source_base = evidence_source(input.check, &input.observation);
+        let (source, source_len) = generation::resource_bound_source(source_base, input.resource)?;
         let finding = Finding::new(
             input.check.rule_id(),
             RULE_VERSION,
             input.resource.id.as_str().as_bytes(),
-            evidence_source(input.check, &input.observation),
+            &source[..source_len],
             input.evidence_reference,
             policy(input.check).lookback_ms,
             envelope,
@@ -1039,12 +1043,6 @@ mod public {
         {
             return Err(BalanceError::ResourceMismatch);
         }
-        let Some(index) = log.active_position(finding.finding(), finding.resource()) else {
-            return Err(BalanceError::StaleFinding);
-        };
-        if log.entries.get(index) != Some(finding.finding()) {
-            return Err(BalanceError::StaleFinding);
-        }
         let check = CheckId::from_rule_id(finding.finding().rule_id())
             .ok_or(BalanceError::UnsupportedRule)?;
         if finding.finding().period() != policy(check).lookback_ms {
@@ -1053,19 +1051,35 @@ mod public {
         if finding.finding().rule_version() != RULE_VERSION {
             return Err(BalanceError::EvidenceBindingMismatch);
         }
+        let check_source = match check {
+            CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),
+            CheckId::ZeroConnections => b"aws.cloudwatch.count.verified.new-flows".as_slice(),
+        };
+        let invalid_source = b"aws.balancing.invalid-source-unit-provenance".as_slice();
+        let actual_source = finding.finding().evidence_source();
+        let (bound_check_source, bound_check_source_len) =
+            generation::resource_bound_source(check_source, finding.resource())?;
+        let check_source_matches = actual_source == &bound_check_source[..bound_check_source_len];
+        let (bound_invalid_source, bound_invalid_source_len) =
+            generation::resource_bound_source(invalid_source, finding.resource())?;
+        let invalid_source_matches =
+            actual_source == &bound_invalid_source[..bound_invalid_source_len];
+        if !check_source_matches && !invalid_source_matches {
+            return Err(BalanceError::ResourceMismatch);
+        }
+        let Some(index) = log.active_position(finding.finding(), finding.resource()) else {
+            return Err(BalanceError::StaleFinding);
+        };
+        if log.entries.get(index) != Some(finding.finding()) {
+            return Err(BalanceError::StaleFinding);
+        }
         let projected = project_price(price.fixed_price());
         let envelope = finding.finding().envelope();
         let context = envelope.context();
         let basis = envelope.amount_basis();
         let amount = match basis {
             AmountBasis::Gross { usd_micros } => {
-                let expected_source = match check {
-                    CheckId::ZeroRequests => b"aws.cloudwatch.count.verified.requests".as_slice(),
-                    CheckId::ZeroConnections => {
-                        b"aws.cloudwatch.count.verified.new-flows".as_slice()
-                    }
-                };
-                if finding.finding().evidence_source() != expected_source {
+                if !check_source_matches {
                     return Err(BalanceError::EvidenceBindingMismatch);
                 }
                 if envelope.coverage_class() != CoverageClass::Fresh
