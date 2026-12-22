@@ -1824,7 +1824,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     let query = quote_query(&region, &rate_candidates, Currency::USD);
     let cross_paired = [CloudWatchSavingsInput {
         check: CheckId::OldDebugRetention,
-        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
             .expect("matching evidence"),
         finding_stable_id: *debug_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
@@ -1866,7 +1866,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
 
     let cross_subject = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
             .expect("matching evidence"),
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: debug_view.finding().subject_key(),
@@ -1887,7 +1887,7 @@ fn batch_rejects_cross_pairs_and_duplicate_copies_without_stale_savings()
     ));
     let cross_source = [CloudWatchSavingsInput {
         check: CheckId::DuplicateIngestion,
-        evidence: evidence_binding(duplicate_view, duplicate_evidence.clone())
+        evidence: evidence_binding(duplicate_view, duplicate_supplier_evidence.clone())
             .expect("matching evidence"),
         finding_stable_id: *duplicate_view.stable_id().as_bytes(),
         subject_key: duplicate_view.finding().subject_key(),
