@@ -242,7 +242,7 @@ fn zero_cost_is_below_threshold_not_priced() {
     let e = evidence(
         FunctionClass::DeployedFunction,
         true,
-        0,
+        1,
         false,
         0,
         Some(0),
@@ -289,13 +289,45 @@ fn invalid_policy_is_not_assessed_for_each_check() {
 fn policy_table_has_distinct_cost_signals_and_monthly_period() {
     assert_eq!(super::POLICY_TABLE[0].id, CheckId::HighRetrySpend);
     assert_eq!(super::POLICY_TABLE[1].id, CheckId::RecursiveInvocationCost);
-    assert!(super::POLICY_TABLE.iter().all(|entry| {
-        entry.eligible_kind.contains("Lambda::Function")
-            && entry.aws_source.contains("CloudWatch")
-            && entry.units.contains("GB-seconds per month")
-            && entry.threshold.contains("USD 10 per month")
-            && !entry.remediation.contains("automatic")
-    }));
+    for entry in super::POLICY_TABLE {
+        assert_eq!(entry.eligible_kind, "AWS::Lambda::Function (deployed)");
+        assert!(entry.aws_source.contains("CloudWatch"));
+        assert_eq!(
+            entry.threshold,
+            "Positive monthly priced quantity >= USD 10 per month"
+        );
+        assert!(entry.lookback.contains("7 evidenced days"));
+        match entry.id {
+            CheckId::HighRetrySpend => {
+                assert_eq!(
+                    entry.units,
+                    "retry-attributable GB-seconds per month; USD micros per GB-second"
+                );
+                assert_eq!(
+                    entry.signal,
+                    "Observed retries with evidenced monthly GB-second quantity priced at the bound rate"
+                );
+                assert_eq!(
+                    entry.remediation,
+                    "Review retry behavior, destinations and invocation fan-out; no automatic change"
+                );
+            }
+            CheckId::RecursiveInvocationCost => {
+                assert_eq!(
+                    entry.units,
+                    "recursion-attributable GB-seconds per month; USD micros per GB-second"
+                );
+                assert_eq!(
+                    entry.signal,
+                    "Observed recursive cycles with evidenced monthly GB-second quantity priced at the bound rate"
+                );
+                assert_eq!(
+                    entry.remediation,
+                    "Review recursive triggers and invocation depth; protect data before changing triggers"
+                );
+            }
+        }
+    }
 }
 
 #[test]

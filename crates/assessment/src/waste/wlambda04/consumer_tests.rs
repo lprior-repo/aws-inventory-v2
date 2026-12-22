@@ -96,7 +96,7 @@ fn view_with_findings<'a>(
         key,
         Eligibility::Eligible,
         true,
-        b"cur://lambda",
+        b"lambda:telemetry",
     )];
     let links = [(key, b"lambda:telemetry" as &[u8])];
     let finding_resources: Vec<_> = findings
@@ -407,6 +407,12 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     );
     assert_eq!(accepted.publication().len(), 1);
     assert_eq!(accepted.priced_total_monthly_savings(), 10_000_000);
+    assert_eq!(accepted.publication()[0].input.resource, key);
+    assert_eq!(
+        accepted.publication()[0].input.check,
+        CheckId::HighRetrySpend
+    );
+    assert_eq!(accepted.publication()[0].input.evidence, valid.evidence);
     let recommendations = lambda_recommendations(&view, &accepted);
     assert_eq!(recommendations.len(), 1);
     let amount = recommendations[0]
@@ -440,7 +446,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(matches!(
         rejected.items()[0].classification,
-        super::Classification::NotAssessed(_)
+        super::Classification::NotAssessed(super::NotAssessedReason::InvalidBinding)
     ));
     let adverse_recommendations = lambda_recommendations(&view, &rejected);
     assert_eq!(adverse_recommendations.len(), 1);
@@ -483,16 +489,22 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
         rates,
     );
     assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.publication()[0].input.resource, key);
+    assert_eq!(
+        recovered.publication()[0].input.check,
+        CheckId::HighRetrySpend
+    );
+    assert_eq!(recovered.publication()[0].input.evidence, valid.evidence);
     assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
-    let recovery_recommendations = lambda_recommendations(&view, &recovered);
-    assert_eq!(recovery_recommendations.len(), 1);
-    let recovered_amount = recovery_recommendations[0]
+    let recovered_recommendations = lambda_recommendations(&view, &recovered);
+    assert_eq!(recovered_recommendations.len(), 1);
+    let recovered_amount = recovered_recommendations[0]
         .monthly_amount_text()
         .expect("recovered amount");
     let recovered_savings = lambda_savings_input(
         &view,
         &recovered,
-        &recovery_recommendations[0],
+        &recovered_recommendations[0],
         Some(&recovered_amount),
         "USD",
         BillingPeriod::Monthly,
@@ -816,6 +828,11 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
     ));
     let rejected_recommendations = lambda_recommendations(&view, &rejected);
     assert_eq!(rejected_recommendations.len(), 1);
+    assert_eq!(
+        rejected_recommendations[0].check,
+        CheckId::RecursiveInvocationCost
+    );
+    assert_eq!(rejected_recommendations[0].resource, key);
     assert!(matches!(
         rejected_recommendations[0].outcome,
         super::SavingsOutcome::NotPriced {
@@ -1152,6 +1169,15 @@ fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
         }],
         policy,
         rates,
+    );
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert_eq!(rejected.items().len(), 1);
+    assert_eq!(rejected.items()[0].input.resource, key);
+    assert_eq!(rejected.items()[0].input.check, CheckId::HighRetrySpend);
+    assert_eq!(
+        rejected.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::MissingQuantity)
     );
     let amount = accepted_recommendation
         .monthly_amount_text()
