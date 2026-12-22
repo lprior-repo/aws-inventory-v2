@@ -161,6 +161,7 @@ RateOracleIsEksOnly ==
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 HygieneSavings(input) == IF Classify(input) = "hygiene-only" THEN 0 ELSE PricedSavings(input)
+PublishableAmounts == {<<PricedSavings(input)>> : input \in AllInputs}
 
 Result(input) ==
     [classification |-> Classify(input),
@@ -245,8 +246,8 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..Threshold} \cup {<<>>}
-    /\ publication_history \in Seq({<<n>> : n \in 0..Threshold} \cup {<<>>})
+    /\ publication \in {<<>>} \cup PublishableAmounts
+    /\ publication_history \in Seq({<<>>} \cup PublishableAmounts)
     /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
