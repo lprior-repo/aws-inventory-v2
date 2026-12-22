@@ -1,7 +1,8 @@
 use super::{
     Assessment, ChargeEvidence, Currency as WasteCurrency, Decision, DependencyScope, Evidence,
-    HOUR_SCALE, Interval, LOOKBACK_HOURS, NetworkKind, POLICIES, Policy, PolicyId, PriceSource,
-    UnknownReason, UnpricedReason, assess, interval_valid, policy_kind, scaled_to_minor,
+    Guidance, HOUR_SCALE, Interval, LOOKBACK_HOURS, NetworkKind, POLICIES, Policy, PolicyId,
+    PriceSource, UnknownReason, UnpricedReason, assess, interval_valid, policy_kind,
+    scaled_to_minor,
 };
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
@@ -68,12 +69,12 @@ impl ConsumerInput<'_> {
         hash_optional_i128(&mut hash, self.networking.variable_bytes);
         hash.update((self.networking.components.len() as u64).to_le_bytes());
         for spec in self.networking.components {
-            hash_rate_spec(&mut hash, &spec);
+            hash_rate_spec(&mut hash, spec);
         }
         match self.networking.bytes_spec {
             Some(spec) => {
                 hash.update([1]);
-                hash_bytes_rate_spec(&mut hash, &spec);
+                hash_bytes_rate_spec(&mut hash, spec);
             }
             None => hash.update([0]),
         }
