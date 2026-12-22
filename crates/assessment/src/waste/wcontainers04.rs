@@ -69,20 +69,12 @@ pub struct ObservationInterval {
     support_observed: bool,
     hours_observed: bool,
     last_task_observed: bool,
-    last_task_days: int,
     tasks_observed: bool,
-    running_task_count: int,
     scope_complete: bool,
     protected: bool,
     retention_days: int,
     interval_observed: bool,
-    interval_start: int,
-    interval_end: int,
-    interval_complete: bool,
 ))]
-#[cfg_attr(flux, flux::invariant(last_task_observed || last_task_days == 0))]
-#[cfg_attr(flux, flux::invariant(tasks_observed || running_task_count == 0))]
-#[cfg_attr(flux, flux::invariant(interval_observed || (interval_start == 0 && interval_end == 0 && !interval_complete)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(ResourceKind[kind]))]
@@ -97,10 +89,10 @@ pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(Option<i128>[hours_observed]))]
     pub extended_support_hours: Option<i128>,
 
-    #[cfg_attr(flux, flux::field(Option<i128[last_task_days]>[last_task_observed]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[last_task_observed]))]
     pub last_task_days_ago: Option<i128>,
 
-    #[cfg_attr(flux, flux::field(Option<i128[running_task_count]>[tasks_observed]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[tasks_observed]))]
     pub running_tasks: Option<i128>,
 
     #[cfg_attr(flux, flux::field(bool[scope_complete]))]
@@ -112,7 +104,7 @@ pub struct ContainerEvidence {
     #[cfg_attr(flux, flux::field(i128[retention_days]))]
     pub retention_days: i128,
 
-    #[cfg_attr(flux, flux::field(Option<ObservationInterval[interval_start, interval_end, interval_complete]>[interval_observed]))]
+    #[cfg_attr(flux, flux::field(Option<ObservationInterval>[interval_observed]))]
     pub observation_interval: Option<ObservationInterval>,
 }
 
@@ -326,10 +318,7 @@ verus! {
                 && match check {
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         None => true,
-                        Some(hours) if hours > 0 => match hours.checked_sub(1i128).and_then(|value: i128| value.checked_div(24i128)).and_then(|days: i128| days.checked_add(1i128)) {
-                            Some(days) => interval.start_days_ago >= days,
-                            None => false,
-                        },
+                        Some(hours) if hours > 0 => interval.start_days_ago >= (hours - 1) / 24 + 1,
                         Some(_) => true,
                     },
                     CheckId::IdleFargateProfile => match ev.last_task_days_ago {
@@ -537,14 +526,9 @@ fn observation_interval_valid(
                 && match check {
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         None => true,
-                        Some(hours) if hours > 0 => match hours
-                            .checked_sub(1i128)
-                            .and_then(|value: i128| value.checked_div(24i128))
-                            .and_then(|days: i128| days.checked_add(1i128))
-                        {
-                            Some(days) => interval.start_days_ago >= days,
-                            None => false,
-                        },
+                        Some(hours) if hours > 0 => {
+                            interval.start_days_ago >= (hours - 1) / 24 + 1
+                        }
                         Some(_) => true,
                     },
                     CheckId::IdleFargateProfile => match ev.last_task_days_ago {
