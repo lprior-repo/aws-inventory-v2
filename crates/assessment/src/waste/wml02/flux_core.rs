@@ -111,7 +111,10 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
         return None;
     }
     let numerator = scaled_product(scaled_amount)?;
-    if scaled_usage > numerator || numerator.checked_rem(scaled_usage) != Some(0) {
+    if scaled_usage > scaled_amount * 1_000_000 {
+        return None;
+    }
+    if (scaled_amount * 1_000_000) % scaled_usage != 0 {
         return None;
     }
     #[cfg(inventory_verus)]

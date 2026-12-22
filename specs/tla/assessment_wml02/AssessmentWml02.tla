@@ -45,7 +45,7 @@ Base(check, kind, spend, usage, lookback, guard) ==
      monthly_range_end |-> [year |-> 2026, month |-> 2, day |-> 1,
                             hour |-> 0, minute |-> 0, second |-> 0],
      monthly_usage_rate_usd_micros |-> 10,
-     monthly_quantity |-> IF spend <= 0 THEN 10 ELSE spend,
+     monthly_quantity |-> spend,
      monthly_source_checksum |-> 7, monthly_source_row_number |-> 1,
      finding_rule |-> check, finding_subject |-> "ml-0abc1234",
      finding_source |-> "cur://ml", finding_period |-> 202601,
@@ -126,6 +126,8 @@ RepeatAdverse == [AdverseNotebook EXCEPT !.period = 202604, !.finding_period = 2
                                          hour |-> 0, minute |-> 0, second |-> 0]]
 BedrockBelowThreshold == Base("bedrock-provisioned-throughput", "bedrock-throughput",
                               99, 0, 744, FALSE)
+ZeroDeltaWithValidUsage == Base("inactive-notebook", "notebook",
+                                0, 0, 744, FALSE)
 
 AllInputs == {Bedrock, BedrockAtThreshold, BedrockBelowThreshold, Notebook, NoSpend,
               NoUsageObs, NoLookback, ZeroLookback, NoIdentity, Guarded, ActiveBedrock,
@@ -135,7 +137,7 @@ AllInputs == {Bedrock, BedrockAtThreshold, BedrockBelowThreshold, Notebook, NoSp
               NoMonthlyNotebook, WrongMonthlySubjectNotebook, BadMonthlyRangeNotebook,
               ZeroMonthlyRateNotebook, RecoveredNotebook, NonIntegralRateNotebook,
               ForgedRecovery, RepeatAdverse,
-              BedrockNoUsageObs, BedrockNoMonthly}
+              BedrockNoUsageObs, BedrockNoMonthly, ZeroDeltaWithValidUsage}
 Calls == CASE Scenario = "happy" -> <<Bedrock, Notebook>>
          [] Scenario = "failure" ->
              <<Bedrock, MismatchedUsageDigest, NoUsageObs, NoSpend, NoLookback, ZeroLookback, NoIdentity,
@@ -250,6 +252,10 @@ Bound(input) ==
     /\ input.monthly_usage_rate_usd_micros > 0
     /\ input.monthly_quantity > 0
     /\ input.monthly_source_row_number > 0
+DeltaEstablished(input) ==
+    input.committed_spend_usd_micros >= 0
+    /\ input.observed_usage_events >= 0
+
 MonthlyRateConstructible(input) ==
     LET quantity == input.monthly_quantity
         rate == input.monthly_usage_rate_usd_micros
@@ -262,6 +268,7 @@ MonthlyRateConstructible(input) ==
 
 MonthlyRowAvailable(input) ==
     /\ Classify(input) = "candidate"
+    /\ DeltaEstablished(input)
     /\ Bound(input)
     /\ MonthlyRateConstructible(input)
 Publishable(input) == FALSE
@@ -320,6 +327,8 @@ TypeOK ==
         /\ input.check \in Checks
         /\ input.kind \in Kinds
         /\ input.committed_spend_usd_micros \in SpendDomain
+        /\ input.committed_spend_usd_micros = 0
+            => input.monthly_quantity = 0
         /\ input.observed_usage_events \in UsageDomain
         /\ input.usage_deployed_resource_digest \in {Missing, 7, 8}
         /\ input.usage_lookback_hours \in LookbackDomain
@@ -410,6 +419,10 @@ EligibilityIsolatesCheck ==
     /\ Bedrock.check # Notebook.check
 
 ThresholdEitherSide ==
+    /\ Classify(ZeroDeltaWithValidUsage) = "below-threshold"
+    /\ RequiredPresent(ZeroDeltaWithValidUsage)
+    /\ ZeroDeltaWithValidUsage.monthly_quantity = 0
+    /\ ~MonthlyRowAvailable(ZeroDeltaWithValidUsage)
     /\ Classify(BedrockAtThreshold) = "candidate"
     /\ Delta(BedrockAtThreshold) = Threshold
     /\ \A input \in AllInputs:

@@ -396,7 +396,10 @@ fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
                 .as_bytes()
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
-                && family.as_bytes().iter().all(u8::is_ascii_lowercase)
+                && family
+                    .as_bytes()
+                    .iter()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
                 && !size.is_empty()
                 && size.as_bytes().iter().all(u8::is_ascii_lowercase)
         }
@@ -481,7 +484,7 @@ fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
     let matches = year_valid && month_valid && period == Some(finding_period);
     #[cfg(inventory_verus)]
     proof! {
-        assert(year_value as int * 100 + month_value as int < u64::MAX as int);
+        assert(year_value as int * 100 + month_value as int < (u64::MAX as int));
         assert(period == Some((year_value as int * 100 + month_value as int) as u64));
         assert(matches == finding_period_matches_spec(finding_period, year, month)) by (bit_vector)
             requires
