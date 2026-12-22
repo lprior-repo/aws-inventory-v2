@@ -210,6 +210,10 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     std::fs::create_dir_all(dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/run-1/x-Manifest.json"
     )))?;
+    // Nor is a directory, even one whose own name ends in Manifest.json.
+    std::fs::create_dir_all(dir.path().join(format!(
+        "metadata/BILLING_PERIOD={PERIOD}/run-2-Manifest.json"
+    )))?;
     dir.manifest(&listed, 1)?;
     check_eq!(refusal(&dir).await, Some(Reason::PartMissing));
 
@@ -365,6 +369,30 @@ async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
         String::from_utf8(output.stderr)?.contains("cost refused (unreadable_part)"),
         "unreadable_part refusal"
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
+    // A dangling symbolic link named like a manifest is directly under the
+    // metadata directory: it must not be skipped in favour of another one.
+    let dir = ExportDir::new()?;
+    dir.manifest(&[ExportDir::uri("cost-export-00001.snappy.parquet")], 1)?;
+    std::os::unix::fs::symlink(
+        dir.path().join("nowhere"),
+        dir.path()
+            .join(format!("metadata/BILLING_PERIOD={PERIOD}/Manifest.json")),
+    )?;
+    check_eq!(refusal(&dir).await, Some(Reason::AmbiguousManifest));
+    let alone = ExportDir::new()?;
+    std::os::unix::fs::symlink(
+        alone.path().join("nowhere"),
+        alone
+            .path()
+            .join(format!("metadata/BILLING_PERIOD={PERIOD}/Manifest.json")),
+    )?;
+    check_eq!(refusal(&alone).await, Some(Reason::BadManifest));
     Ok(())
 }
 

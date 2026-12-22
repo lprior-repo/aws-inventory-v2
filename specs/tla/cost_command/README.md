@@ -129,7 +129,7 @@ refusal. `out` is `[written |-> FALSE]` until `Emit`.
 
 | Action | Meaning | Planned source |
 |---|---|---|
-| `ReadManifest` | Find exactly one `*Manifest.json` directly under `metadata/BILLING_PERIOD=P/` (none: `no_manifest`; more than one: `ambiguous_manifest`). Parse `dataFiles` and `additionalInfo.rowCount`; malformed JSON or a missing or non-integer field is `bad_manifest`. A data file that is not `.parquet` is `unsupported_format`. Each `dataFiles` URI must contain `/data/BILLING_PERIOD=P/` and maps to the local path after it; a different period, an empty, absolute or `..` component is `bad_data_file`. A URI listed twice is `duplicate_part`. More than `MAX_BILL_FILES` parts is `too_many_parts`; `rowCount > MAX_BILL_LINES` is `too_many_rows`. | `src/cost_command.rs` (`read_manifest`, shell); `src/cost_command/manifest.rs` (`select_manifest`, `plan_manifest`, `local_part`, pure) |
+| `ReadManifest` | Find exactly one `*Manifest.json` directly under `metadata/BILLING_PERIOD=P/` that is not a directory (an entry that cannot be inspected, such as a dangling link, counts; none: `no_manifest`; more than one: `ambiguous_manifest`). Parse `dataFiles` and `additionalInfo.rowCount`; malformed JSON or a missing or non-integer field is `bad_manifest`. A data file that is not `.parquet` is `unsupported_format`. Each `dataFiles` URI must contain `/data/BILLING_PERIOD=P/` and maps to the local path after it; a different period, an empty, absolute or `..` component is `bad_data_file`. A URI listed twice is `duplicate_part`. More than `MAX_BILL_FILES` parts is `too_many_parts`; `rowCount > MAX_BILL_LINES` is `too_many_rows`. | `src/cost_command.rs` (`read_manifest`, shell); `src/cost_command/manifest.rs` (`select_manifest`, `plan_manifest`, `local_part`, pure) |
 | `OpenPart` | Open the next listed part in manifest order. A missing file is `part_missing`; a file that is not valid Parquet (truncated sync, bad footer, unsupported codec) is `unreadable_part`. A required projected column that is absent is `missing_column`, and one with an unexpected physical or logical type is `bad_column_type`. Unlisted files in the directory are never opened. | `src/cost_command.rs` (`read_export`, `read_part`, Parquet I/O); `src/cost_command/projection.rs` (`plan_projection`, `column_kind`, pure) |
 | `ReadRow` | Project one row. In order, refuse `too_many_rows` (the bounded read stops at row `MAX_BILL_LINES + 1`), `wrong_period` (start date month is not `P`), then the `Conv` refusals. Rows are numbered 1..n across parts in manifest order (`GlobalRowNumbers`). | `src/cost_command.rs` (`read_part`: row bound and global numbering); `src/cost_command/projection.rs` (`project_row`, `check_period`); `src/cost_command/convert.rs` (`cost_to_decimal`, `double_to_decimal`, `timestamp_text`, pure) |
 | `Validate` | Rows read must equal `rowCount` (`row_count_mismatch`). Zero rows is `empty_period`. Then `reconcile_bill_exports` over one `BillExport` per non-empty listed part: any `Cur2AdapterError` or `BillError` is `invalid_line` (with the library's message). | `src/cost_command/report.rs` (`validate_counts`, `reconcile`, pure); `finance::bill`, `account_allocation`, `region_allocation` |
@@ -237,8 +237,13 @@ changed (`snapshot-isolation`), and a report without `--database-env`
 - A refresh that rewrites parts while the command reads them. `rowCount`
   catches a changed row count; same-count changes are undetectable because
   the manifest carries no per-file checksums.
-- Byte-level Parquet decoding, the bounds on file and row-group size, and
-  partial stdout writes after `Emit` starts (a write error exits non-zero).
+- Byte-level Parquet decoding and partial stdout writes after `Emit` starts
+  (a write error exits non-zero). The only bound on a part is the global
+  row bound: there is no bound on a part's file, row-group or page size,
+  so a corrupt part that declares a huge page can exhaust memory (an
+  allocation failure aborts; it is not caught as `unreadable_part`).
+  A listed part is opened through symbolic links like any file under
+  `--cur-dir`; only `..`, empty and absolute components are refused.
   Multiple environment faults in one run are not modelled; a single fault
   is explored per run.
 

@@ -147,9 +147,12 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        // Follows symbolic links; only regular files directly in the
-        // directory count, so per-execution copies in subdirectories do not.
-        let is_file = std::fs::metadata(entry.path()).is_ok_and(|metadata| metadata.is_file());
+        // Follows symbolic links; subdirectories (per-execution copies) do
+        // not count. An entry that cannot be inspected (a dangling link)
+        // counts, so it is refused rather than silently passed over.
+        let is_file = std::fs::metadata(entry.path())
+            .ok()
+            .is_none_or(|metadata| metadata.is_file());
         if let (true, Ok(name)) = (is_file, entry.file_name().into_string()) {
             names.push(name);
         }
