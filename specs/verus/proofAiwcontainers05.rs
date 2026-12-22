@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 use vstd::prelude::*;
 
+#[path = "../../crates/assessment/src/waste/wcontainers05/flux_core.rs"]
+mod flux_core;
 #[path = "../../crates/assessment/src/waste/wcontainers05_signal.rs"]
 pub mod wcontainers05_signal;
 use wcontainers05_signal::{
@@ -22,7 +24,7 @@ fn witness_orphaned_task_positive() {
     let protected = Some(false);
     let observed_at = NOW;
     let now = NOW;
-    let result = wcontainers05_signal::classify_orphan_task_signal(
+    let result = wcontainers05_signal::classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
         scope,
         running,
         fargate,
@@ -33,7 +35,7 @@ fn witness_orphaned_task_positive() {
         protected,
         observed_at,
         now,
-    );
+    });
 
     assert(result == (SignalClassification::Eligible {
         vcpu_milli: 1000,
@@ -52,7 +54,7 @@ fn witness_orphaned_task_attached_adverse() {
     let protected = Some(false);
     let observed_at = NOW;
     let now = NOW;
-    let result = wcontainers05_signal::classify_orphan_task_signal(
+    let result = wcontainers05_signal::classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
         scope,
         running,
         fargate,
@@ -63,7 +65,7 @@ fn witness_orphaned_task_attached_adverse() {
         protected,
         observed_at,
         now,
-    );
+    });
 
     assert(result == SignalClassification::NoMatch);
 }
@@ -81,7 +83,7 @@ fn witness_underutilized_service_positive() {
     let minimum_safe_vcpu_milli = Some(1000);
     let observed_at = NOW;
     let now = NOW;
-    let result = wcontainers05_signal::classify_underutilized_service_signal(
+    let result = wcontainers05_signal::classify_underutilized_service_signal(wcontainers05_signal::UnderutilizedServiceSignalInput {
         scope,
         fargate,
         active_deployment,
@@ -94,7 +96,7 @@ fn witness_underutilized_service_positive() {
         minimum_safe_vcpu_milli,
         observed_at,
         now,
-    );
+    });
 
     assert(result == (SignalClassification::Eligible { vcpu_milli: 1000, memory_milli_mib: None }));
 }
@@ -112,7 +114,7 @@ fn witness_underutilized_service_active_adverse() {
     let minimum_safe_vcpu_milli = Some(1000);
     let observed_at = NOW;
     let now = NOW;
-    let result = wcontainers05_signal::classify_underutilized_service_signal(
+    let result = wcontainers05_signal::classify_underutilized_service_signal(wcontainers05_signal::UnderutilizedServiceSignalInput {
         scope,
         fargate,
         active_deployment,
@@ -125,12 +127,26 @@ fn witness_underutilized_service_active_adverse() {
         minimum_safe_vcpu_milli,
         observed_at,
         now,
-    );
+    });
 
     assert(result == SignalClassification::NoMatch);
 }
 
 fn witness_orphaned_missing_scope() {
+    let incomplete_scope = Some(ScopeEvidence::Incomplete);
+    let incomplete_result = wcontainers05_signal::classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
+        scope: incomplete_scope,
+        running: Some(true),
+        fargate: Some(true),
+        service_attached: Some(false),
+        started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+        allocated_vcpu_milli: Some(1000),
+        allocated_memory_milli_mib: Some(1_024_000),
+        protected: Some(false),
+        observed_at: NOW,
+        now: NOW,
+    });
+    assert(incomplete_result == SignalClassification::IncompleteScope);
     let scope = Some(ScopeEvidence::Incomplete);
     let running = Some(true);
     let fargate = Some(true);
@@ -141,7 +157,7 @@ fn witness_orphaned_missing_scope() {
     let protected = Some(false);
     let observed_at = NOW;
     let now = NOW;
-    let result = wcontainers05_signal::classify_orphan_task_signal(
+    let result = wcontainers05_signal::classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
         scope,
         running,
         fargate,
@@ -152,7 +168,7 @@ fn witness_orphaned_missing_scope() {
         protected,
         observed_at,
         now,
-    );
+    });
 
     assert(result == SignalClassification::IncompleteScope);
 }

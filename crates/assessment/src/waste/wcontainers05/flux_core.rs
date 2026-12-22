@@ -40,22 +40,26 @@ pub(super) fn service_capacity_is_eligible(
         && target_vcpu_milli >= minimum_vcpu_milli
 }
 
-#[cfg_attr(flux, flux::sig(fn(allocated_vcpu_milli: u32, target_vcpu_milli: u32{target_vcpu_milli < allocated_vcpu_milli}) -> u32[allocated_vcpu_milli - target_vcpu_milli]))]
-pub(super) fn reducible_vcpu_milli(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> u32 {
-    allocated_vcpu_milli - target_vcpu_milli
+#[cfg_attr(flux, flux::sig(fn(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> Option<u32[allocated_vcpu_milli - target_vcpu_milli]>[allocated_vcpu_milli > target_vcpu_milli]))]
+pub(super) fn reducible_vcpu_milli(allocated_vcpu_milli: u32, target_vcpu_milli: u32) -> Option<u32> {
+    allocated_vcpu_milli.checked_sub(target_vcpu_milli)
 }
 
-#[cfg_attr(flux, flux::sig(fn(quantity_milli: u32, micro_usd_per_hour: u64) -> u128[quantity_milli * PROJECTION_SECONDS * micro_usd_per_hour]))]
-pub(super) fn vcpu_projection_numerator(quantity_milli: u32, micro_usd_per_hour: u64) -> u128 {
-    quantity_milli as u128 * PROJECTION_SECONDS as u128 * micro_usd_per_hour as u128
+#[cfg_attr(flux, flux::sig(fn(quantity_milli: u32, micro_usd_per_hour: u64) -> Option<u128[quantity_milli * PROJECTION_SECONDS * micro_usd_per_hour]>))]
+pub(super) fn vcpu_projection_numerator(quantity_milli: u32, micro_usd_per_hour: u64) -> Option<u128> {
+    u128::from(quantity_milli)
+        .checked_mul(u128::from(PROJECTION_SECONDS))
+        .and_then(|amount| amount.checked_mul(u128::from(micro_usd_per_hour)))
 }
 
-#[cfg_attr(flux, flux::sig(fn(quantity_milli_mib: u32, micro_usd_per_hour: u64) -> u128[quantity_milli_mib * PROJECTION_SECONDS * micro_usd_per_hour]))]
+#[cfg_attr(flux, flux::sig(fn(quantity_milli_mib: u32, micro_usd_per_hour: u64) -> Option<u128[quantity_milli_mib * PROJECTION_SECONDS * micro_usd_per_hour]>))]
 pub(super) fn memory_projection_numerator(
     quantity_milli_mib: u32,
     micro_usd_per_hour: u64,
-) -> u128 {
-    quantity_milli_mib as u128 * PROJECTION_SECONDS as u128 * micro_usd_per_hour as u128
+) -> Option<u128> {
+    u128::from(quantity_milli_mib)
+        .checked_mul(u128::from(PROJECTION_SECONDS))
+        .and_then(|amount| amount.checked_mul(u128::from(micro_usd_per_hour)))
 }
 
 #[cfg_attr(flux, flux::sig(fn(numerator: u128, denominator: u128) -> bool[denominator > 0 && numerator % denominator == 0]))]
@@ -67,7 +71,7 @@ pub(super) fn projection_is_exact(numerator: u128, denominator: u128) -> bool {
 #[cfg_attr(flux, flux::sig(fn(numerator: u128, denominator: u128) -> Option<u128[numerator / denominator]>[denominator > 0 && numerator % denominator == 0]))]
 pub(super) fn exact_projection_amount(numerator: u128, denominator: u128) -> Option<u128> {
     if projection_is_exact(numerator, denominator) {
-        Some(numerator / denominator)
+        numerator.checked_div(denominator)
     } else {
         None
     }

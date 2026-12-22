@@ -43,6 +43,7 @@ pub fn all_executable_witnesses_hold() -> bool {
         && production_valid_orphan_evidence_is_eligible(ORPHAN_LOOKBACK_SECONDS, 1u32, 1u32)
         && production_too_young_orphan_is_ineligible(0u64, 1u32, 1u32)
         && missing_orphan_scope_is_not_eligible(0u64, 1u32, 1u32)
+        && incomplete_scope_is_not_eligible(0u64, 1u32, 1u32)
         && service_attached_task_is_not_orphaned(ORPHAN_LOOKBACK_SECONDS, 1u32, 1u32)
         && production_valid_underutilized_service_is_eligible(
             19u8,
@@ -71,9 +72,11 @@ pub fn all_executable_witnesses_hold() -> bool {
         && zero_duration_service_metric_is_invalid()
         && missing_deployment_evidence_prevents_service_match()
         && exact_projection_is_u64_bounded(2u128, 1u128)
-        && production_vcpu_projection_numerator(1u32, 1u64) > 0u128
-        && production_memory_projection_numerator(1u32, 1u64) > 0u128
-        && production_service_reduction_amount(2u32, 1u32) == 1u32
+        && production_vcpu_projection_numerator(1u32, 1u64)
+            == Some(u128::from(flux_core::PROJECTION_SECONDS))
+        && production_memory_projection_numerator(1u32, 1u64)
+            == Some(u128::from(flux_core::PROJECTION_SECONDS))
+        && production_service_reduction_amount(2u32, 1u32) == Some(1u32)
         && vcpu_projection_exact_boundary_is_accepted()
         && vcpu_projection_adjacent_inexact_value_is_rejected()
         && memory_projection_exact_boundary_is_accepted()
@@ -99,18 +102,18 @@ fn production_orphan_quantity_gate(age: u64, vcpu: u32, memory: u32) -> bool {
 
 #[cfg_attr(flux, flux::sig(fn(start: u64{start > now}, now: u64, vcpu: u32, memory: u32) -> bool))]
 fn production_future_started_task_is_invalid(start: u64, now: u64, vcpu: u32, memory: u32) -> bool {
-    let result = signal::classify_orphan_task_signal(
-        Some(signal::ScopeEvidence::Complete),
-        Some(true),
-        Some(true),
-        Some(false),
-        Some(start),
-        Some(vcpu),
-        Some(memory),
-        Some(false),
+    let result = signal::classify_orphan_task_signal(signal::OrphanTaskSignalInput {
+        scope: Some(signal::ScopeEvidence::Complete),
+        running: Some(true),
+        fargate: Some(true),
+        service_attached: Some(false),
+        started_at: Some(start),
+        allocated_vcpu_milli: Some(vcpu),
+        allocated_memory_milli_mib: Some(memory),
+        protected: Some(false),
+        observed_at: now,
         now,
-        now,
-    );
+    });
     matches!(result, signal::SignalClassification::InvalidInterval)
 }
 
@@ -259,24 +262,50 @@ fn production_too_young_orphan_is_ineligible(age: u64, vcpu: u32, memory: u32) -
 
 #[cfg_attr(flux, flux::sig(fn(age: u64, vcpu: u32, memory: u32) -> bool))]
 fn missing_orphan_scope_is_not_eligible(age: u64, vcpu: u32, memory: u32) -> bool {
-    let result = signal::classify_orphan_task_signal(
-        None,
-        Some(true),
-        Some(true),
-        Some(false),
-        Some(0),
-        Some(vcpu),
-        Some(memory),
-        Some(false),
-        age,
-        age,
-    );
+    let result = signal::classify_orphan_task_signal(signal::OrphanTaskSignalInput {
+        scope: None,
+        running: Some(true),
+        fargate: Some(true),
+        service_attached: Some(false),
+        started_at: Some(0),
+        allocated_vcpu_milli: Some(vcpu),
+        allocated_memory_milli_mib: Some(memory),
+        protected: Some(false),
+        observed_at: age,
+        now: age,
+    });
     matches!(result, signal::SignalClassification::MissingEvidence)
+}
+
+#[cfg_attr(flux, flux::sig(fn(age: u64, vcpu: u32, memory: u32) -> bool))]
+fn incomplete_scope_is_not_eligible(age: u64, vcpu: u32, memory: u32) -> bool {
+    let result = signal::classify_orphan_task_signal(signal::OrphanTaskSignalInput {
+        scope: Some(signal::ScopeEvidence::Incomplete),
+        running: Some(true),
+        fargate: Some(true),
+        service_attached: Some(false),
+        started_at: Some(0),
+        allocated_vcpu_milli: Some(vcpu),
+        allocated_memory_milli_mib: Some(memory),
+        protected: Some(false),
+        observed_at: age,
+        now: age,
+    });
+    matches!(result, signal::SignalClassification::IncompleteScope)
 }
 
 #[cfg_attr(flux, flux::sig(fn(age: u64{age >= signal::ORPHAN_LOOKBACK_SECONDS}, vcpu: u32{vcpu > 0}, memory: u32{memory > 0}) -> bool[true]))]
 fn service_attached_task_is_not_orphaned(age: u64, vcpu: u32, memory: u32) -> bool {
-    signal::orphan_values_are_eligible(0, age, true, true, true, false, vcpu, memory) == false
+    !signal::orphan_values_are_eligible(signal::OrphanTaskValues {
+        running: true,
+        fargate: true,
+        attached: true,
+        started_at: 0,
+        vcpu,
+        memory,
+        protected: false,
+        now: age,
+    }, age)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cpu: u8{cpu < signal::CPU_UTILIZATION_THRESHOLD_PERCENT}, window: u64{window >= signal::CPU_LOOKBACK_SECONDS}, allocated: u32{allocated > target}, target: u32{target > 0 && target >= minimum}, minimum: u32, active_deployment: bool) -> bool[true]))]
@@ -288,35 +317,35 @@ fn production_valid_underutilized_service_is_eligible(
     minimum: u32,
     active_deployment: bool,
 ) -> bool {
-    signal::service_values_are_eligible(
+    signal::service_values_are_eligible(signal::ServiceSignalValues {
         cpu,
         window,
         allocated,
         target,
         minimum,
-        active_deployment,
-        false,
-        true,
-        true,
-    ) == !active_deployment
+        active: active_deployment,
+        protected: false,
+        fargate: true,
+        guardrails: true,
+    }) == !active_deployment
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn active_service_deployment_is_excluded() -> bool {
-    let result = signal::classify_underutilized_service_signal(
-        Some(signal::ScopeEvidence::Complete),
-        Some(true),
-        Some(true),
-        Some(false),
-        Some(true),
-        Some(19),
-        Some(signal::CPU_LOOKBACK_SECONDS),
-        Some(2000),
-        Some(1000),
-        Some(1000),
-        0,
-        0,
-    );
+    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+        scope: Some(signal::ScopeEvidence::Complete),
+        fargate: Some(true),
+        active_deployment: Some(true),
+        protected: Some(false),
+        guardrails_clear: Some(true),
+        mean_cpu_percent: Some(19),
+        metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
+        allocated_vcpu_milli: Some(2000),
+        target_vcpu_milli: Some(1000),
+        minimum_safe_vcpu_milli: Some(1000),
+        observed_at: 0,
+        now: 0,
+    });
     matches!(result, signal::SignalClassification::NoMatch)
 }
 
@@ -341,39 +370,39 @@ fn production_threshold_cpu_is_ineligible(
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn zero_duration_service_metric_is_invalid() -> bool {
-    let result = signal::classify_underutilized_service_signal(
-        Some(signal::ScopeEvidence::Complete),
-        Some(true),
-        Some(false),
-        Some(false),
-        Some(true),
-        Some(19),
-        Some(0),
-        Some(2000),
-        Some(1000),
-        Some(1000),
-        0,
-        0,
-    );
+    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+        scope: Some(signal::ScopeEvidence::Complete),
+        fargate: Some(true),
+        active_deployment: Some(false),
+        protected: Some(false),
+        guardrails_clear: Some(true),
+        mean_cpu_percent: Some(19),
+        metric_window_seconds: Some(0),
+        allocated_vcpu_milli: Some(2000),
+        target_vcpu_milli: Some(1000),
+        minimum_safe_vcpu_milli: Some(1000),
+        observed_at: 0,
+        now: 0,
+    });
     matches!(result, signal::SignalClassification::InvalidInterval)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool))]
 fn missing_deployment_evidence_prevents_service_match() -> bool {
-    let result = signal::classify_underutilized_service_signal(
-        Some(signal::ScopeEvidence::Complete),
-        Some(true),
-        None,
-        Some(false),
-        Some(true),
-        Some(19),
-        Some(signal::CPU_LOOKBACK_SECONDS),
-        Some(2000),
-        Some(1000),
-        Some(1000),
-        0,
-        0,
-    );
+    let result = signal::classify_underutilized_service_signal(signal::UnderutilizedServiceSignalInput {
+        scope: Some(signal::ScopeEvidence::Complete),
+        fargate: Some(true),
+        active_deployment: None,
+        protected: Some(false),
+        guardrails_clear: Some(true),
+        mean_cpu_percent: Some(19),
+        metric_window_seconds: Some(signal::CPU_LOOKBACK_SECONDS),
+        allocated_vcpu_milli: Some(2000),
+        target_vcpu_milli: Some(1000),
+        minimum_safe_vcpu_milli: Some(1000),
+        observed_at: 0,
+        now: 0,
+    });
     matches!(result, signal::SignalClassification::MissingEvidence)
 }
 
@@ -382,13 +411,13 @@ fn exact_projection_is_u64_bounded(numerator: u128, denominator: u128) -> bool {
     flux_core::exact_projection_amount(numerator, denominator).is_some()
 }
 
-#[cfg_attr(flux, flux::sig(fn(quantity: u32, rate: u64) -> u128))]
-fn production_vcpu_projection_numerator(quantity: u32, rate: u64) -> u128 {
+#[cfg_attr(flux, flux::sig(fn(quantity: u32, rate: u64) -> Option<u128>))]
+fn production_vcpu_projection_numerator(quantity: u32, rate: u64) -> Option<u128> {
     flux_core::vcpu_projection_numerator(quantity, rate)
 }
 
-#[cfg_attr(flux, flux::sig(fn(quantity: u32, rate: u64) -> u128))]
-fn production_memory_projection_numerator(quantity: u32, rate: u64) -> u128 {
+#[cfg_attr(flux, flux::sig(fn(quantity: u32, rate: u64) -> Option<u128>))]
+fn production_memory_projection_numerator(quantity: u32, rate: u64) -> Option<u128> {
     flux_core::memory_projection_numerator(quantity, rate)
 }
 
@@ -397,11 +426,10 @@ fn exact_projection_zero_denominator_is_rejected() -> bool {
     matches!(flux_core::exact_projection_amount(1u128, 0u128), None)
 }
 
-#[cfg_attr(flux, flux::sig(fn(allocated: u32{allocated > target}, target: u32) -> u32[allocated - target]))]
-fn production_service_reduction_amount(allocated: u32, target: u32) -> u32 {
+#[cfg_attr(flux, flux::sig(fn(allocated: u32{allocated > target}, target: u32) -> Option<u32[allocated - target]>))]
+fn production_service_reduction_amount(allocated: u32, target: u32) -> Option<u32> {
     flux_core::reducible_vcpu_milli(allocated, target)
 }
-
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn vcpu_projection_exact_boundary_is_accepted() -> bool {
     matches!(

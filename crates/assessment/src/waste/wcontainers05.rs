@@ -4,14 +4,15 @@ use vstd::prelude::*;
 
 pub const ORPHANED_FARGATE_TASK: &str = "wcontainers05.orphaned_fargate_task";
 pub const UNDERUTILIZED_ECS_CPU: &str = "wcontainers05.underutilized_ecs_cpu";
-pub const CURRENT_PROJECTION_SECONDS: u64 = 30 * 24 * 60 * 60;
+pub const CURRENT_PROJECTION_SECONDS: u64 = flux_core::PROJECTION_SECONDS;
 #[path = "wcontainers05/flux_core.rs"]
 mod flux_core;
 #[path = "wcontainers05_signal.rs"]
 mod signal;
 pub use signal::{
     CPU_LOOKBACK_SECONDS, CPU_UTILIZATION_THRESHOLD_PERCENT, ORPHAN_LOOKBACK_SECONDS,
-    ScopeEvidence, SignalClassification, classify_orphan_task_signal,
+    OrphanTaskSignalInput, ScopeEvidence, SignalClassification, UnderutilizedServiceSignalInput,
+    classify_orphan_task_signal,
     classify_underutilized_service_signal,
 };
 pub const MAX_OBSERVATIONS: usize = 4096;
@@ -322,18 +323,18 @@ fn assess_task<'a>(task: FargateTask<'a>, prices: &[VcpuHourPrice], now: u64) ->
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
-    match classify_orphan_task_signal(
-        task.scope,
-        task.running,
-        task.fargate,
-        task.service_attached,
-        task.started_at,
-        task.allocated_vcpu_milli,
-        task.allocated_memory_milli_mib,
-        task.protected,
-        task.observed_at,
+    match classify_orphan_task_signal(wcontainers05_signal::OrphanTaskSignalInput {
+        scope: task.scope,
+        running: task.running,
+        fargate: task.fargate,
+        service_attached: task.service_attached,
+        started_at: task.started_at,
+        allocated_vcpu_milli: task.allocated_vcpu_milli,
+        allocated_memory_milli_mib: task.allocated_memory_milli_mib,
+        protected: task.protected,
+        observed_at: task.observed_at,
         now,
-    ) {
+    }) {
         SignalClassification::MissingEvidence => result(
             Observation::FargateTask(task),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
@@ -394,20 +395,20 @@ fn assess_service<'a>(
             Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval),
         );
     }
-    match classify_underutilized_service_signal(
-        service.scope,
-        service.fargate,
-        service.active_deployment,
-        service.protected,
-        service.guardrails_clear,
-        service.mean_cpu_percent,
-        service.metric_window_seconds,
-        service.allocated_vcpu_milli,
-        service.target_vcpu_milli,
-        service.minimum_safe_vcpu_milli,
-        service.observed_at,
+    match classify_underutilized_service_signal(wcontainers05_signal::UnderutilizedServiceSignalInput {
+        scope: service.scope,
+        fargate: service.fargate,
+        active_deployment: service.active_deployment,
+        protected: service.protected,
+        guardrails_clear: service.guardrails_clear,
+        mean_cpu_percent: service.mean_cpu_percent,
+        metric_window_seconds: service.metric_window_seconds,
+        allocated_vcpu_milli: service.allocated_vcpu_milli,
+        target_vcpu_milli: service.target_vcpu_milli,
+        minimum_safe_vcpu_milli: service.minimum_safe_vcpu_milli,
+        observed_at: service.observed_at,
         now,
-    ) {
+    }) {
         SignalClassification::MissingEvidence => result(
             Observation::EcsServiceCpu(service),
             Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence),
@@ -465,10 +466,12 @@ fn project<'a>(
         Ok(price) => price,
         Err(reason) => return result(observation, Decision::NotAssessed(reason)),
     };
-    let cpu_numerator = flux_core::vcpu_projection_numerator(
+    let Some(cpu_numerator) = flux_core::vcpu_projection_numerator(
         reducible_vcpu_milli,
         cpu_price.micro_usd_per_unit_hour,
-    );
+    ) else {
+        return result(observation, Decision::NotAssessed(NotAssessedReason::ProjectionOverflow));
+    };
     let cpu_denominator = flux_core::VCPU_PROJECTION_DENOMINATOR;
     let cpu_amount = match flux_core::exact_projection_amount(cpu_numerator, cpu_denominator) {
         Some(amount) => amount,
@@ -490,10 +493,12 @@ fn project<'a>(
                 Ok(price) => price,
                 Err(reason) => return result(observation, Decision::NotAssessed(reason)),
             };
-            let numerator = flux_core::memory_projection_numerator(
+            let Some(numerator) = flux_core::memory_projection_numerator(
                 quantity,
                 memory_price.micro_usd_per_unit_hour,
-            );
+            ) else {
+                return result(observation, Decision::NotAssessed(NotAssessedReason::ProjectionOverflow));
+            };
             let denominator = flux_core::MEMORY_PROJECTION_DENOMINATOR;
             match flux_core::exact_projection_amount(numerator, denominator) {
                 Some(amount) => amount,

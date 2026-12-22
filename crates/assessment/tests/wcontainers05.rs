@@ -79,7 +79,7 @@ fn checked_one(result: &[Assessment]) -> Result<&Assessment, String> {
 }
 
 macro_rules! one {
-    ($result:expr) => {
+    ($result:expr $(,)?) => {
         checked_one($result)?
     };
 }
@@ -99,7 +99,8 @@ macro_rules! report_item {
 #[test]
 fn production_assessors_share_executable_policy_classifier_results() -> Result<(), String> {
     use inventory_assessment::waste::wcontainers05::{
-        SignalClassification, classify_orphan_task_signal, classify_underutilized_service_signal,
+        OrphanTaskSignalInput, SignalClassification, UnderutilizedServiceSignalInput,
+        classify_orphan_task_signal, classify_underutilized_service_signal,
     };
 
     let Assessment {
@@ -111,52 +112,52 @@ fn production_assessors_share_executable_policy_classifier_results() -> Result<(
     );
     assert!(matches!(task_decision, Decision::Projected { .. }));
     assert_eq!(
-        classify_orphan_task_signal(
-            Some(ScopeEvidence::Complete),
-            Some(true),
-            Some(true),
-            Some(false),
-            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
-            Some(1000),
-            Some(1_024_000),
-            Some(false),
-            NOW,
-            NOW,
-        ),
+        classify_orphan_task_signal(OrphanTaskSignalInput {
+            scope: Some(ScopeEvidence::Complete),
+            running: Some(true),
+            fargate: Some(true),
+            service_attached: Some(false),
+            started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(1000),
+            allocated_memory_milli_mib: Some(1_024_000),
+            protected: Some(false),
+            observed_at: NOW,
+            now: NOW,
+        }),
         SignalClassification::Eligible {
             vcpu_milli: 1000,
             memory_milli_mib: Some(1_024_000),
         }
     );
     assert_eq!(
-        classify_orphan_task_signal(
-            Some(ScopeEvidence::Complete),
-            Some(true),
-            Some(true),
-            Some(false),
-            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
-            Some(1000),
-            Some(1_024_000),
-            Some(true),
-            NOW,
-            NOW,
-        ),
+        classify_orphan_task_signal(OrphanTaskSignalInput {
+            scope: Some(ScopeEvidence::Complete),
+            running: Some(true),
+            fargate: Some(true),
+            service_attached: Some(false),
+            started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(1000),
+            allocated_memory_milli_mib: Some(1_024_000),
+            protected: Some(true),
+            observed_at: NOW,
+            now: NOW,
+        }),
         SignalClassification::NoMatch
     );
 
     assert_eq!(
-        classify_orphan_task_signal(
-            Some(ScopeEvidence::Complete),
-            Some(true),
-            Some(true),
-            Some(true),
-            Some(NOW - ORPHAN_LOOKBACK_SECONDS),
-            Some(1000),
-            Some(1_024_000),
-            Some(false),
-            NOW,
-            NOW,
-        ),
+        classify_orphan_task_signal(OrphanTaskSignalInput {
+            scope: Some(ScopeEvidence::Complete),
+            running: Some(true),
+            fargate: Some(true),
+            service_attached: Some(true),
+            started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(1000),
+            allocated_memory_milli_mib: Some(1_024_000),
+            protected: Some(false),
+            observed_at: NOW,
+            now: NOW,
+        }),
         SignalClassification::NoMatch
     );
 
@@ -166,40 +167,40 @@ fn production_assessors_share_executable_policy_classifier_results() -> Result<(
     } = *one!(&assess_current(&[service()], &[PRICE], NOW).map_err(|error| format!("{error:?}"))?);
     assert!(matches!(service_decision, Decision::Projected { .. }));
     assert_eq!(
-        classify_underutilized_service_signal(
-            Some(ScopeEvidence::Complete),
-            Some(true),
-            Some(false),
-            Some(false),
-            Some(true),
-            Some(19),
-            Some(CPU_LOOKBACK_SECONDS),
-            Some(2000),
-            Some(1000),
-            Some(1000),
-            NOW,
-            NOW,
-        ),
+        classify_underutilized_service_signal(UnderutilizedServiceSignalInput {
+            scope: Some(ScopeEvidence::Complete),
+            fargate: Some(true),
+            active_deployment: Some(false),
+            protected: Some(false),
+            guardrails_clear: Some(true),
+            mean_cpu_percent: Some(19),
+            metric_window_seconds: Some(CPU_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(2000),
+            target_vcpu_milli: Some(1000),
+            minimum_safe_vcpu_milli: Some(1000),
+            observed_at: NOW,
+            now: NOW,
+        }),
         SignalClassification::Eligible {
             vcpu_milli: 1000,
             memory_milli_mib: None,
         }
     );
     assert_eq!(
-        classify_underutilized_service_signal(
-            Some(ScopeEvidence::Complete),
-            Some(true),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(19),
-            Some(CPU_LOOKBACK_SECONDS),
-            Some(2000),
-            Some(1000),
-            Some(1000),
-            NOW,
-            NOW,
-        ),
+        classify_underutilized_service_signal(UnderutilizedServiceSignalInput {
+            scope: Some(ScopeEvidence::Complete),
+            fargate: Some(true),
+            active_deployment: Some(true),
+            protected: Some(false),
+            guardrails_clear: Some(true),
+            mean_cpu_percent: Some(19),
+            metric_window_seconds: Some(CPU_LOOKBACK_SECONDS),
+            allocated_vcpu_milli: Some(2000),
+            target_vcpu_milli: Some(1000),
+            minimum_safe_vcpu_milli: Some(1000),
+            observed_at: NOW,
+            now: NOW,
+        }),
         SignalClassification::NoMatch
     );
     Ok(())
