@@ -58,17 +58,24 @@ pub fn legacy_negative_delta_is_not_priced() -> Classification {
     production_legacy_threshold(-1, 1)
 }
 
-#[cfg_attr(flux, flux::sig(fn(facts: EvidenceFacts, config: production::PolicyConfig, lookback: i128) -> Classification[2, 0]))]
-fn burstable_credit_without_authority_stays_unpriced(
-    facts: EvidenceFacts,
-    config: production::PolicyConfig,
-    lookback: i128,
-) -> Classification {
-    production::burstable_classification(facts, config, lookback)
+#[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
+pub fn burstable_threshold_unbound_quote_cannot_price() -> Classification {
+    production::burstable_classification(
+        EvidenceFacts {
+            credit_hours_scaled: Some(40 * production::MONEY_SCALE),
+            credit_cost_scaled: Some(production::MONEY_SCALE),
+            ..EvidenceFacts::default()
+        },
+        production::PolicyConfig {
+            required_lookback_hours: 720,
+            savings_threshold_scaled: production::MONEY_SCALE,
+        },
+        720,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
-pub fn burstable_positive_credit_cannot_price() -> Classification {
+pub fn burstable_positive_unbound_quote_cannot_price() -> Classification {
     production::burstable_classification(
         EvidenceFacts {
             credit_hours_scaled: Some(720 * production::MONEY_SCALE),

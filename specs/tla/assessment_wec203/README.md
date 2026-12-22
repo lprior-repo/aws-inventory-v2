@@ -16,11 +16,17 @@ label and unchanged amount. The public integration regression
 `recommendation_projection_rejects_period_not_supported_by_measured_window`
 checks this guard and successful monthly CSV output for both check IDs. The TLC `NoPeriodRelabeling` invariant separately records the fixed-window
 publication rule for modeled priced results. The burstable premium remains
-unpriced because caller-provided credit amounts are not authoritative CUR
-records bound to a subject and period; the model includes an adverse positive
-credit quote to preserve that behavior.
+unpriced because WEC203 receives no CUR row carrying an authenticated
+subject-period binding; the cost evidence alone lacks the line-item identity
+and usage category required for a credit match. Caller-provided credit quotes
+are not authoritative CUR records bound to a subject and period; the model
+includes quotes below, at, and above the savings threshold to preserve that
+behavior.
 
-The `happy`, `failure`, `edge`, and `conflict` configurations check `TypeOK`,
+The edge witness also includes a missing-quote case, a duplicate evidence row,
+and an exact-threshold caller quote; the conflict witness covers rejection and
+subsequent recovery. The `happy`, `failure`, `edge`, and `conflict`
+configurations check `TypeOK`,
 `EligibilityIsolatesCheck`, `ThresholdEitherSide`, `TargetTypeAndSizeAreRequired`,
 `NoPeriodRelabeling`,
 `NotAssessedHasNoSavings`, `ExcludedBlocksGuidance`,

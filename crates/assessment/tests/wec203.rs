@@ -552,6 +552,13 @@ fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Resul
         wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
         None,
     );
+    let csv = csv_for_check(
+        CheckId::BurstableCreditPremium,
+        &evidence,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+    )?;
+    ensure!(csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     Ok(())
 }
 
@@ -862,6 +869,53 @@ fn legacy_gap_classification(
     Ok(wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence).classification())
 }
 
+#[test]
+fn unbound_credit_quotes_below_at_and_above_threshold_remain_unknown() -> Result<(), Box<dyn Error>>
+{
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    for charge_scaled in [UNIT_SCALED - 1, UNIT_SCALED, UNIT_SCALED + 1] {
+        let evidence = case.evidence(
+            EvidenceSubject {
+                resource: &key,
+                deployed: BURSTABLE_TYPE,
+            },
+            None,
+            Some(legacy_window()),
+            None,
+            Some(credit_charge(
+                hours(40)?,
+                charge_scaled,
+                Currency::USD,
+                Unit::Hours,
+            )?),
+            None,
+        )?;
+        let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
+        ensure_eq!(
+            outcome.classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        );
+        ensure_eq!(outcome.savings_scaled(), None);
+        ensure_eq!(
+            wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
+            None,
+        );
+        let csv = csv_for_check(
+            CheckId::BurstableCreditPremium,
+            &evidence,
+            &key,
+            b"aws.ec2.instance-description+aws.cur.line-item",
+        )?;
+        ensure!(csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
+    }
+    Ok(())
+}
 #[test]
 fn instance_size_parser_preserves_full_token_for_target_matching() -> Result<(), Box<dyn Error>> {
     let micro = wec203::profile_for("m3.micro").ok_or("known legacy type was rejected")?;

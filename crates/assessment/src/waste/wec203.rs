@@ -9,6 +9,8 @@ use core::{
 
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::FindingView;
+use crate::finance::bill::BillReconciliation;
+use crate::finance::cur2_adapter::{Cur2CostColumn, Cur2CostEvidence};
 use crate::prices::p01::{Currency, Money, PricedAmount, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p04::{
@@ -89,6 +91,7 @@ pub struct AssessmentOutcome<'a> {
     classification: Classification,
     lookback_hours: Option<i128>,
     remediation: Option<Remediation>,
+    credit_evidence: Option<CreditEvidenceStatus>,
 }
 
 impl<'a> AssessmentOutcome<'a> {
@@ -128,12 +131,39 @@ impl<'a> AssessmentOutcome<'a> {
         self.remediation
     }
 
+    pub const fn credit_evidence(&self) -> Option<CreditEvidenceStatus> {
+        self.credit_evidence
+    }
+
     pub fn savings_scaled(&self) -> Option<i128> {
         match self.classification {
             Classification::Priced { savings_scaled } => Some(savings_scaled),
             _ => None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreditEvidenceStatus {
+    Missing,
+    NonQualifying,
+    QualifyingUnpriced {
+        reason: CreditSourceReason,
+        source_checksum: [u8; 32],
+        source_file_id: String,
+        row_number: usize,
+        cost_column: Cur2CostColumn,
+        currency: Currency,
+        billing_year: u16,
+        billing_month: u8,
+        interval_start_ms: i64,
+        interval_end_ms: i64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreditSourceReason {
+    ProvisionalCur2Rows,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,6 +329,102 @@ fn invalid_hour_units(check: CheckId, evidence: &Ec2Evidence<'_>) -> bool {
     }
 }
 
+fn burst_credit_status<'id, 'data>(
+    evidence: &Ec2Evidence<'_>,
+    billing: &BillReconciliation<'id, 'data>,
+    costs: &Cur2CostEvidence,
+) -> CreditEvidenceStatus {
+    use crate::finance::cur2_adapter::Cur2Line;
+    let mut found = None;
+    for row_cost in costs.rows() {
+        let Some(shard) = costs.shards().get(row_cost.shard_index()) else {
+            continue;
+        };
+        let Some(contribution) = billing.contributions().iter().find(|contribution| {
+            contribution.source_file_id() == shard.partition()
+                && contribution.source_line().row_number() == row_cost.source_row_number()
+                && billing.source_rows(contribution.source_file_index()).is_some_and(
+                    |(source, rows)| {
+                        source.content_checksum() == shard.source_checksum()
+                            && rows.get(contribution.source_line_index())
+                                == Some(&row_cost.source_row_number())
+                    },
+                )
+        }) else {
+            continue;
+        };
+        let line: Cur2Line<'_> = contribution.source_line();
+        let normalized = line.normalized();
+        if normalized.resource_id() != Some(evidence.resource.id.as_str())
+            || normalized.usage_account() != Some(evidence.resource.account.as_str())
+            || normalized.region() != evidence.resource.region.as_str()
+            || normalized.service() != "AmazonEC2"
+            || normalized.usage() != "CPUSurplusCredits"
+            || line.line_item_type() != "Usage"
+            || row_cost.amount().scaled_units() <= 0
+            || row_cost.amount() != line.amount()
+            || line.amount().scaled_units() <= 0
+            || line.usage_amount().scaled_units() <= 0
+        {
+            continue;
+        }
+        let Ok(start) = crate::ops::instant::parse_utc(line.usage_interval().start()) else {
+            continue;
+        };
+        let Ok(end) = crate::ops::instant::parse_utc(line.usage_interval().end()) else {
+            continue;
+        };
+        let Some(window) = evidence.observation else {
+            continue;
+        };
+        let period = normalized.billing_period();
+        let period_prefix = period.as_str();
+        if !line.usage_interval().start().starts_with(period_prefix)
+            || line.usage_interval().start().as_bytes().get(period_prefix.len()) != Some(&b'-')
+            || !line.usage_interval().end().starts_with(period_prefix)
+            || line.usage_interval().end().as_bytes().get(period_prefix.len()) != Some(&b'-')
+        {
+            continue;
+        }
+        let (Ok(start), Ok(end)) = (i64::try_from(start.value()), i64::try_from(end.value())) else {
+            continue;
+        };
+        if start < window.start_ms || end > window.end_ms || end <= start {
+            continue;
+        }
+        found = Some((
+            shard.source_checksum(),
+            line.row_number(),
+            line.currency(),
+            period.year,
+            period.month,
+            start,
+            end,
+        ));
+        break;
+    }
+    if let Some((source_checksum, row_number, currency, billing_year, billing_month, start, end)) =
+        found
+    {
+        CreditEvidenceStatus::QualifyingUnpriced {
+            reason: CreditSourceReason::ProvisionalCur2Rows,
+            source_checksum,
+            source_file_id: String::new(),
+            row_number,
+            cost_column: Cur2CostColumn::UnblendedCost,
+            currency,
+            billing_year,
+            billing_month,
+            interval_start_ms: start,
+            interval_end_ms: end,
+        }
+    } else if costs.rows().is_empty() {
+        CreditEvidenceStatus::Missing
+    } else {
+        CreditEvidenceStatus::NonQualifying
+    }
+}
+
 fn legacy_config() -> PolicyConfig {
     PolicyConfig {
         required_lookback_hours: REQUIRED_LOOKBACK_HOURS,
@@ -340,6 +466,8 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
             classification: Classification::NotAssessed(NotAssessedReason::InvalidObservation),
             lookback_hours: None,
             remediation: None,
+            credit_evidence: (check == CheckId::BurstableCreditPremium)
+                .then_some(CreditEvidenceStatus::Missing),
         };
     }
     let deployed = match profile_for(evidence.deployed_instance_type) {
@@ -355,6 +483,8 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
                 classification: Classification::NotEligible,
                 lookback_hours: None,
                 remediation: None,
+                credit_evidence: (check == CheckId::BurstableCreditPremium)
+                    .then_some(CreditEvidenceStatus::Missing),
             };
         }
     };
@@ -369,6 +499,8 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
             classification: Classification::NotAssessed(NotAssessedReason::InvalidUnit),
             lookback_hours: None,
             remediation: None,
+            credit_evidence: (check == CheckId::BurstableCreditPremium)
+                .then_some(CreditEvidenceStatus::Missing),
         };
     }
     let target = evidence.target_instance_type.and_then(profile_for);
@@ -412,7 +544,22 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
         classification: assessment.classification,
         lookback_hours: assessment.lookback_hours,
         remediation: assessment.remediation,
+        credit_evidence: (check == CheckId::BurstableCreditPremium)
+            .then_some(CreditEvidenceStatus::Missing),
     }
+}
+
+pub fn assess_burstable_with_cur2<'a, 'id, 'data>(
+    evidence: &Ec2Evidence<'a>,
+    billing: &'id BillReconciliation<'id, 'data>,
+    costs: &Cur2CostEvidence,
+) -> AssessmentOutcome<'a> {
+    let mut outcome = assess_one(CheckId::BurstableCreditPremium, evidence);
+    if matches!(outcome.classification, Classification::NotAssessed(NotAssessedReason::MissingCreditCharge))
+    {
+        outcome.credit_evidence = Some(burst_credit_status(evidence, billing, costs));
+    }
+    outcome
 }
 
 pub fn assess_all<'a>(evidence: &Ec2Evidence<'a>) -> Vec<AssessmentOutcome<'a>> {
@@ -726,6 +873,60 @@ pub fn encode_assessment_batch<'a>(
         });
     }
     let outcomes = assess_many(evidence).map_err(AssessmentReportError::Evidence)?;
+    encode_assessment_outcomes(view, safe_report, &outcomes, currency, billing_period)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssessmentReportProjection<'a> {
+    csv: String,
+    outcomes: Vec<AssessmentOutcome<'a>>,
+}
+
+impl<'a> AssessmentReportProjection<'a> {
+    pub fn csv(&self) -> &str {
+        &self.csv
+    }
+
+    pub fn outcomes(&self) -> &[AssessmentOutcome<'a>] {
+        &self.outcomes
+    }
+}
+
+pub fn project_assessment_batch_with_cur2<'a, 'id, 'data>(
+    view: &crate::evidence::view::AssessmentView<'a>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'a>,
+    evidence: &[Ec2Evidence<'a>],
+    billing: &BillReconciliation<'id, 'data>,
+    costs: &Cur2CostEvidence,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<AssessmentReportProjection<'a>, AssessmentReportError> {
+    let mut outcomes = assess_many(evidence).map_err(AssessmentReportError::Evidence)?;
+    for outcome in &mut outcomes {
+        if outcome.check_id != CheckId::BurstableCreditPremium
+            || outcome.classification
+                != Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+        {
+            continue;
+        }
+        let Some(subject) = evidence.iter().find(|candidate| {
+            candidate.resource == outcome.resource && candidate.subject_key == outcome.subject_key
+        }) else {
+            return Err(AssessmentReportError::UnboundEvidence);
+        };
+        outcome.credit_evidence = Some(burst_credit_status(subject, billing, costs));
+    }
+    let csv = encode_assessment_outcomes(view, safe_report, &outcomes, currency, billing_period)?;
+    Ok(AssessmentReportProjection { csv, outcomes })
+}
+
+fn encode_assessment_outcomes<'a>(
+    view: &crate::evidence::view::AssessmentView<'a>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'a>,
+    outcomes: &[AssessmentOutcome<'a>],
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<String, AssessmentReportError> {
     let mut projections = Vec::new();
     projections
         .try_reserve_exact(outcomes.len())

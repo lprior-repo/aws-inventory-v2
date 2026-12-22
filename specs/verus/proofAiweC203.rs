@@ -149,7 +149,7 @@ fn witness_legacy_priced_only_gap_id() -> (result: Assessment)
     result
 }
 
-fn witness_burstable_premium_is_unassessed_without_cur_binding() -> (result: Assessment)
+fn witness_burstable_premium_is_unassessed_without_row_identity() -> (result: Assessment)
     ensures
         result.classification == Classification::NotAssessed(
             NotAssessedReason::MissingCreditCharge,
@@ -158,7 +158,7 @@ fn witness_burstable_premium_is_unassessed_without_cur_binding() -> (result: Ass
     let base = burst_full_spec();
     let caller_quote = EvidenceFacts {
         credit_hours_scaled: Some(400_000_000_000i128),
-        credit_cost_scaled: Some(20_000_000_000i128),
+        credit_cost_scaled: Some(threshold_spec() + 1),
         ..base
     };
     let check = CheckId::BurstableCreditPremium;
@@ -173,6 +173,15 @@ fn witness_burstable_premium_is_unassessed_without_cur_binding() -> (result: Ass
         reveal(burstable_classification_spec);
     }
     assert(result.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditCharge,
+    ));
+    let threshold_quote = EvidenceFacts {
+        credit_hours_scaled: Some(400_000_000_000i128),
+        credit_cost_scaled: Some(threshold_spec()),
+        ..base
+    };
+    let at_threshold = classify(check, deployed, None, threshold_quote, config);
+    assert(at_threshold.classification == Classification::NotAssessed(
         NotAssessedReason::MissingCreditCharge,
     ));
     proof! { reveal(classify_spec); }
@@ -425,4 +434,3 @@ fn witness_invalid_quantities_not_priced() {
 fn main() {
 }
 
-}

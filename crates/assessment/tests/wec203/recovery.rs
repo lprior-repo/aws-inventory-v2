@@ -61,6 +61,12 @@ fn assert_valid_adverse_counterexample_and_recovery(
         matches!(accepted, Classification::Priced { .. }),
         expected_classification
     );
+    if check == CheckId::BurstableCreditPremium {
+        ensure_eq!(
+            accepted,
+            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        );
+    }
     ensure!(accepted_csv.ends_with(expected_suffix.as_str()));
 
     let (rejected, rejected_csv) = publish(check, rejected, key, source)?;
@@ -180,7 +186,8 @@ fn legacy_post_rejection_recovery_through_consumer() -> Result<(), Box<dyn Error
 }
 
 #[test]
-fn burstable_stale_consumer_sequence_recovers_after_rejection() -> Result<(), Box<dyn Error>> {
+fn burstable_caller_quote_stays_unpriced_after_duplicate_conflict_and_recovers()
+-> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
     let key = resource_key()?;
@@ -188,7 +195,44 @@ fn burstable_stale_consumer_sequence_recovers_after_rejection() -> Result<(), Bo
         index: &index,
         region: &region,
     };
-    let valid = full_burstable(&case, &key)?;
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNBOUND_QUOTE_SCALED,
+        Currency::USD,
+        Unit::Hours,
+    )?);
+    let conflicting = Ec2Evidence {
+        observation: None,
+        ..valid.clone()
+    };
+    assert_conflicting_duplicate_recovers(
+        CheckId::BurstableCreditPremium,
+        &valid,
+        &conflicting,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+        None,
+    )
+}
+
+#[test]
+fn burstable_caller_quote_stays_unpriced_after_invalid_observation_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNBOUND_QUOTE_SCALED,
+        Currency::USD,
+        Unit::Hours,
+    )?);
     let rejected = Ec2Evidence {
         observation: None,
         ..valid.clone()
@@ -218,7 +262,7 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         index: &index,
         region: &region,
     };
-    for hour_count in [19, 20, 21] {
+    for charge_scaled in [UNIT_SCALED - 1, UNIT_SCALED, UNIT_SCALED + 1] {
         let evidence = case.evidence(
             EvidenceSubject {
                 resource: &key,
@@ -228,8 +272,8 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             Some(legacy_window()),
             None,
             Some(credit_charge(
-                hours(hour_count)?,
-                UNIT_SCALED,
+                hours(40)?,
+                charge_scaled,
                 Currency::USD,
                 Unit::Hours,
             )?),
@@ -245,6 +289,14 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
             None,
         );
+        let csv = publish(
+            CheckId::BurstableCreditPremium,
+            &evidence,
+            &key,
+            b"aws.ec2.instance-description+aws.cur.line-item",
+        )?
+        .1;
+        ensure!(csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     }
     Ok(())
 }
