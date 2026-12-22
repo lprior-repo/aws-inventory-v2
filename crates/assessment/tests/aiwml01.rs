@@ -188,14 +188,14 @@ fn public_classifier_isolates_ids_and_preserves_recovery() {
 #[test]
 fn public_projection_rejects_reachable_overflow_without_partial_publication() {
     macro_rules! fixture {
-        ($result:expr) => {
+        ($result:expr) => {{
             let result = $result;
             assert!(result.is_ok());
             match result {
                 Ok(value) => value,
                 Err(_) => return,
             }
-        };
+        }};
     }
     let account = fixture!(AccountId::parse("123456789012"));
     let key = ResourceKey {

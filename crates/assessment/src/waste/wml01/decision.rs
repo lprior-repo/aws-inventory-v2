@@ -552,10 +552,7 @@ pub(crate) fn oversized_can_reduce(instances: u64) -> bool {
     },
 ))]
 #[cfg_attr(flux, flux::sig(fn(instances: u64) -> u64[
-    match instances {
-        0 => 0,
-        positive => positive - 1,
-    }
+    if instances > 0 { instances - 1 } else { 0 }
 ]))]
 pub(crate) fn removed_instance_count(instances: u64) -> u64 {
     match instances {
