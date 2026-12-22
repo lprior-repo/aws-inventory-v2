@@ -21,8 +21,8 @@ use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
-    BoundSignal, CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
-    Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName,
+    AttachmentObservation, BoundSignal, CheckId, ClaimObservation, ClaimState, Component, Evidence,
+    Exclusion, InstanceState, MonthlyRateEvidence,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -260,10 +260,12 @@ fn signal_for(
                 resource.id.as_str(),
                 &instance,
                 reference,
-                evidence.instance_state,
-                evidence.observation_window_days,
-                evidence.observed_days,
-                evidence.dependency_scope_complete,
+                AttachmentObservation {
+                    state: evidence.instance_state,
+                    observation_window_days: evidence.observation_window_days,
+                    observed_days: evidence.observed_days,
+                    dependency_scope_complete: evidence.dependency_scope_complete,
+                },
             )?)
         }
         UNCLAIMED => Ok(BoundSignal::claim(
@@ -273,10 +275,12 @@ fn signal_for(
             "namespace-fixture",
             "pvc-uid-fixture",
             reference,
-            evidence.claim_state,
-            evidence.observation_window_days,
-            evidence.observed_days,
-            evidence.dependency_scope_complete,
+            ClaimObservation {
+                state: evidence.claim_state,
+                observation_window_days: evidence.observation_window_days,
+                observed_days: evidence.observed_days,
+                dependency_scope_complete: evidence.dependency_scope_complete,
+            },
         )?),
     }
 }
@@ -535,7 +539,12 @@ fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
         subject_key: assessment.subject_key,
         resource: assessment.resource.clone(),
         check: assessment.check,
-        signal: signal_for(&assessment.resource, assessment.check, assessment.evidence, [5; 32])?,
+        signal: signal_for(
+            &assessment.resource,
+            assessment.check,
+            assessment.evidence,
+            [5; 32],
+        )?,
         evidence: assessment.evidence,
     };
     Ok(savings::project_observations_csv(
@@ -589,10 +598,12 @@ fn bound_relation_rejects_cross_volume_region_and_stale_reference() -> Result<()
             id: ResourceId::parse("i-0webs05fixture")?,
         },
         EvidenceReference::from_bytes([5; 32]),
-        Some(InstanceState::Stopped),
-        Some(90),
-        Some(30),
-        Some(true),
+        AttachmentObservation {
+            state: Some(InstanceState::Stopped),
+            observation_window_days: Some(90),
+            observed_days: Some(30),
+            dependency_scope_complete: Some(true),
+        },
     );
     ensure_eq!(
         wrong_region,
@@ -614,7 +625,8 @@ fn bound_relation_rejects_cross_volume_region_and_stale_reference() -> Result<()
             ProjectionError::RelationEvidenceMismatch
         ))
     ));
-    let valid_reference_finding = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [5; 32])?;
+    let valid_reference_finding =
+        finding_with_reference(&assessment, EXPECTED_MICROS_U64, [5; 32])?;
     let valid_reference_view = view_for(&assessment, &valid_reference_finding, &case.resource)?;
     let valid_reference_safe = safe_report(&valid_reference_view)?;
     ensure_eq!(
@@ -635,10 +647,12 @@ fn bound_relation_rejects_cross_volume_region_and_stale_reference() -> Result<()
         "namespace-fixture",
         "pvc-uid-fixture",
         EvidenceReference::from_bytes([5; 32]),
-        Some(ClaimState::Released),
-        Some(30),
-        Some(14),
-        Some(true),
+        ClaimObservation {
+            state: Some(ClaimState::Released),
+            observation_window_days: Some(30),
+            observed_days: Some(14),
+            dependency_scope_complete: Some(true),
+        },
     )?;
     let claim_observation = Observation {
         subject_key: claim_case.subject,
@@ -1073,21 +1087,36 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
             subject_key: first_subject,
             resource: volume_key(first_subject)?,
             check: STOPPED,
-            signal: signal_for(&volume_key(first_subject)?, STOPPED, first_evidence, [5; 32])?,
+            signal: signal_for(
+                &volume_key(first_subject)?,
+                STOPPED,
+                first_evidence,
+                [5; 32],
+            )?,
             evidence: first_evidence,
         },
         Observation {
             subject_key: first_subject,
             resource: volume_key(first_subject)?,
             check: UNCLAIMED,
-            signal: signal_for(&volume_key(first_subject)?, UNCLAIMED, first_evidence, [5; 32])?,
+            signal: signal_for(
+                &volume_key(first_subject)?,
+                UNCLAIMED,
+                first_evidence,
+                [5; 32],
+            )?,
             evidence: first_evidence,
         },
         Observation {
             subject_key: second_subject,
             resource: volume_key(second_subject)?,
             check: STOPPED,
-            signal: signal_for(&volume_key(second_subject)?, STOPPED, second_evidence, [5; 32])?,
+            signal: signal_for(
+                &volume_key(second_subject)?,
+                STOPPED,
+                second_evidence,
+                [5; 32],
+            )?,
             evidence: second_evidence,
         },
     ];

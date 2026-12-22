@@ -8,7 +8,7 @@ use serde_json::json;
 
 fn classify(check: CheckId, evidence: Evidence) -> Outcome {
     let region = Region::parse("us-east-1").expect("valid fixture region");
-    super::classify(check, evidence, &region)
+    super::classify_for_resource(check, evidence, &region)
 }
 
 const STOPPED: CheckId = CheckId::StoppedInstanceRetention;

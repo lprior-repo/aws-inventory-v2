@@ -16,14 +16,17 @@ use inventory_assessment::report::csv::savings::{
     encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_assessment::waste::webs05::{BoundSignal, MonthlyRateEvidence};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
-    Assessment, Observation, ProjectionError, priced_monthly_micros, savings_amount_text,
+    Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
+    priced_monthly_micros, savings_amount_text,
+};
+use inventory_assessment::waste::webs05::{
+    AttachmentObservation, BoundSignal, ClaimObservation, MonthlyRateEvidence,
 };
 use inventory_assessment::waste::webs05::{
     CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
-    Unknown, Unpriced, VolumeApiName, classify as classify_with_region,
+    Unknown, Unpriced, VolumeApiName,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -97,8 +100,56 @@ fn finding_identity(key: &ResourceKey, check: CheckId) -> savings::FindingIdenti
 }
 
 fn classify(check: CheckId, evidence: Evidence) -> Result<Outcome, Box<dyn Error>> {
-    let region = Region::parse("us-east-1")?;
-    Ok(classify_with_region(check, evidence, &region))
+    let resource = volume_key()?;
+    let reference = EvidenceReference::from_bytes([5; 32]);
+    let signal = match check {
+        STOPPED => {
+            let instance = ResourceKey {
+                account: resource.account.clone(),
+                region: resource.region.clone(),
+                kind: Kind::parse("AWS::EC2::Instance")?,
+                id: ResourceId::parse("i-webs05-test")?,
+            };
+            BoundSignal::attachment(
+                &resource,
+                resource.id.as_str(),
+                &instance,
+                reference,
+                AttachmentObservation {
+                    state: evidence.instance_state,
+                    observation_window_days: evidence.observation_window_days,
+                    observed_days: evidence.observed_days,
+                    dependency_scope_complete: evidence.dependency_scope_complete,
+                },
+            )?
+        }
+        UNCLAIMED => BoundSignal::claim(
+            &resource,
+            resource.id.as_str(),
+            "fixture-cluster",
+            "fixture-namespace",
+            "fixture-pvc-uid",
+            reference,
+            ClaimObservation {
+                state: evidence.claim_state,
+                observation_window_days: evidence.observation_window_days,
+                observed_days: evidence.observed_days,
+                dependency_scope_complete: evidence.dependency_scope_complete,
+            },
+        )?,
+    };
+    let observations = [Observation {
+        subject_key: SUBJECT_KEY,
+        resource,
+        check,
+        signal,
+        evidence,
+    }];
+    Ok(assess_observations(&observations)?
+        .into_iter()
+        .next()
+        .ok_or("checked assessment missing")?
+        .outcome)
 }
 
 fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error>> {
@@ -282,10 +333,12 @@ fn assessed_priced<'a>(
                 resource.id.as_str(),
                 &instance,
                 source_reference,
-                Some(InstanceState::Stopped),
-                Some(90),
-                Some(observed_days),
-                Some(true),
+                AttachmentObservation {
+                    state: Some(InstanceState::Stopped),
+                    observation_window_days: Some(90),
+                    observed_days: Some(observed_days),
+                    dependency_scope_complete: Some(true),
+                },
             )?;
             (evidence, signal)
         }
@@ -302,10 +355,12 @@ fn assessed_priced<'a>(
                 "fixture-namespace",
                 "fixture-pvc-uid",
                 source_reference,
-                Some(ClaimState::Released),
-                Some(30),
-                Some(observed_days),
-                Some(true),
+                ClaimObservation {
+                    state: Some(ClaimState::Released),
+                    observation_window_days: Some(30),
+                    observed_days: Some(observed_days),
+                    dependency_scope_complete: Some(true),
+                },
             )?;
             (evidence, signal)
         }
@@ -332,17 +387,14 @@ fn assessed_priced<'a>(
 
 fn project_priced(view: &AssessmentView<'_>, outcome: Outcome) -> Result<String, Box<dyn Error>> {
     let assessment = assessed_priced(view, outcome)?;
-    let amount = priced_amount(outcome)?;
-    let sections = view.sections();
-    let bound = savings::current_recommendation(
-        &sections,
-        &assessment,
-        &amount,
-        projection_context("USD", BillingPeriod::Monthly),
-    )?
-    .ok_or("priced assessment produced no recommendation")?;
     let safe = safe_report(view)?;
-    encode_savings_csv(view, &safe, &[bound]).map_err(Into::into)
+    savings::project_assessment_csv(
+        &assessment,
+        view,
+        &safe,
+        projection_context("USD", BillingPeriod::Monthly),
+    )
+    .map_err(Into::into)
 }
 
 fn priced_amount(outcome: Outcome) -> Result<String, Box<dyn Error>> {
@@ -951,15 +1003,18 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         ),
         Err(ProjectionError::IdentityNotBound)
     );
-    ensure!(savings::current_finding(
-        sections,
-        "webs05-savings",
-        RULE_VERSION,
-        SUBJECT_KEY,
-        &key,
-        PERIOD,
-        UNCLAIMED,
-    ).is_ok());
+    ensure!(
+        savings::current_finding(
+            sections,
+            "webs05-savings",
+            RULE_VERSION,
+            SUBJECT_KEY,
+            &key,
+            PERIOD,
+            UNCLAIMED,
+        )
+        .is_ok()
+    );
     ensure_eq!(
         savings::current_finding(
             sections,

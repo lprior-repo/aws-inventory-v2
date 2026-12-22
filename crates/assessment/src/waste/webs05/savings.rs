@@ -88,7 +88,10 @@ pub fn assess_observations<'a>(
         if observation.resource.id.as_str().as_bytes() != observation.subject_key {
             return Err(AssessmentError::ResourceIdentityMismatch);
         }
-        if !observation.signal.binds(observation.check, &observation.resource) {
+        if !observation
+            .signal
+            .binds(observation.check, &observation.resource)
+        {
             return Err(AssessmentError::RelationIdentityMismatch);
         }
         let signal = observation.signal.clone();
@@ -101,7 +104,10 @@ pub fn assess_observations<'a>(
             continue;
         }
         let mut evidence = observation.evidence;
-        observation.signal.clone().apply_to(observation.check, &mut evidence);
+        observation
+            .signal
+            .clone()
+            .apply_to(observation.check, &mut evidence);
         let outcome = if observation.resource.kind.as_str() != "AWS::EC2::Volume" {
             Outcome::NoMatch(crate::waste::webs05::Exclusion::WrongKind)
         } else {
@@ -274,14 +280,19 @@ fn require_bound_reference(
     let provenance = finding.finding().selected_provenance();
     let context = provenance.context();
     let mut derived = assessment.evidence;
-    assessment.signal.clone().apply_to(assessment.check, &mut derived);
+    assessment
+        .signal
+        .clone()
+        .apply_to(assessment.check, &mut derived);
     let expected_outcome = crate::waste::webs05::classify_for_resource(
         assessment.check,
         derived,
         &assessment.resource.region,
     );
     let expected_account = assessment.resource.account.as_str().as_bytes();
-    if assessment.signal.binds(assessment.check, &assessment.resource)
+    if assessment
+        .signal
+        .binds(assessment.check, &assessment.resource)
         && derived == assessment.evidence
         && expected_outcome == assessment.outcome
         && assessment
