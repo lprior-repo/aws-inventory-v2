@@ -2,7 +2,7 @@ use super::{
     AssessmentInput, CheckId, Classification, DMS_RATE, DMS_SOURCE, MAX_SUBJECT_BYTES,
     NotAssessedReason, OtherError, OtherEvidence, Protection, ResourceKind, THRESHOLD, TestResult,
     UnitRate, assert_class, classify, definition, dms_evidence, dms_input, evaluate, missing_rate,
-    one, pipeline_evidence, pipeline_input, priced, rate_for, scope_reason, scope_value,
+    one, pipeline_evidence, pipeline_input, rate_for, scope_reason, scope_value,
 };
 
 #[test]

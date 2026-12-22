@@ -23,6 +23,31 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use serde_json::json;
 
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: `{}` == `{}`; left: {:?}; right: {:?}",
+                stringify!($left),
+                stringify!($right),
+                left,
+                right
+            )
+            .into());
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($condition:expr $(,)?) => {{
+        if !$condition {
+            return Err(format!("assertion failed: `{}`", stringify!($condition)).into());
+        }
+    }};
+}
+
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const DMS_SUBJECT: &str = "arn:aws:dms:us-east-1:123456789012:rep:i-stale";
@@ -52,14 +77,14 @@ fn price_index(rate: &str) -> TestResult<PriceIndex> {
         "terms": {
             "OnDemand": {
                 "DMS-SKU": {
-                    "DMS-TERM": {
+                    "DMS-SKU.DMS-TERM": {
                         "sku": "DMS-SKU",
                         "offerTermCode": "DMS-TERM",
                         "effectiveDate": "2026-01-01",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "DMS-HOUR": {
-                                "rateCode": "DMS-HOUR",
+                            "DMS-SKU.DMS-TERM.DMS-HOUR": {
+                                "rateCode": "DMS-SKU.DMS-TERM.DMS-HOUR",
                                 "description": "Replication instance hour",
                                 "unit": "Hrs",
                                 "beginRange": "0",
@@ -86,7 +111,7 @@ fn dms_query(index: &PriceIndex) -> TestResult<RateQuery<'_>> {
         sku: "DMS-SKU",
         dimensions: &DMS_DIMENSIONS,
         term_type: "OnDemand",
-        dimension_code: "DMS-HOUR",
+        dimension_code: "DMS-SKU.DMS-TERM.DMS-HOUR",
         currency: Currency::USD,
         at: PriceInstant::midnight(PriceDate::parse("2026-12-20")?),
         tier: 0,
@@ -144,29 +169,29 @@ fn assert_priced(
     evidence: OtherEvidence,
     expected_micros: i128,
 ) -> TestResult {
-    assert_eq!(report.items().len(), 1);
+    ensure_eq!(report.items().len(), 1);
     let other = match check {
         CheckId::UnusedDmsInstance => CheckId::StaleCodepipeline,
         CheckId::StaleCodepipeline => CheckId::UnusedDmsInstance,
     };
-    assert!(report.item_for(other, subject).is_none());
+    ensure!(report.item_for(other, subject).is_none());
     let item = report
         .item_for(check, subject)
         .ok_or("assessment item missing")?;
-    assert_eq!(item.check(), check);
-    assert_eq!(item.evidence(), evidence);
-    assert_eq!(
+    ensure_eq!(item.check(), check);
+    ensure_eq!(item.evidence(), evidence);
+    ensure_eq!(
         item.classification(),
         Classification::Priced {
             monthly_savings: expected_micros,
         }
     );
-    assert_eq!(report.savings_total()?, expected_micros);
-    assert_eq!(report.unpriced_count(), 0);
+    ensure_eq!(report.savings_total()?, expected_micros);
+    ensure_eq!(report.unpriced_count(), 0);
     let amount = report
         .savings_amount(check, subject)?
         .ok_or("priced savings amount missing")?;
-    assert_eq!(amount.usd_micros(), expected_micros);
+    ensure_eq!(amount.usd_micros(), expected_micros);
     Ok(())
 }
 
@@ -177,21 +202,21 @@ fn assert_unpriced(
     evidence: OtherEvidence,
     expected: Classification,
 ) -> TestResult {
-    assert_eq!(report.items().len(), 1);
+    ensure_eq!(report.items().len(), 1);
     let other = match check {
         CheckId::UnusedDmsInstance => CheckId::StaleCodepipeline,
         CheckId::StaleCodepipeline => CheckId::UnusedDmsInstance,
     };
-    assert!(report.item_for(other, subject).is_none());
+    ensure!(report.item_for(other, subject).is_none());
     let item = report
         .item_for(check, subject)
         .ok_or("assessment item missing")?;
-    assert_eq!(item.check(), check);
-    assert_eq!(item.evidence(), evidence);
-    assert_eq!(item.classification(), expected);
-    assert_eq!(report.savings_total()?, 0);
-    assert_eq!(report.unpriced_count(), 1);
-    assert!(report.savings_amount(check, subject)?.is_none());
+    ensure_eq!(item.check(), check);
+    ensure_eq!(item.evidence(), evidence);
+    ensure_eq!(item.classification(), expected);
+    ensure_eq!(report.savings_total()?, 0);
+    ensure_eq!(report.unpriced_count(), 1);
+    ensure!(report.savings_amount(check, subject)?.is_none());
     Ok(())
 }
 
@@ -312,9 +337,7 @@ fn savings_view<'a>(
     Ok(builder.finish())
 }
 
-fn safe_report<'view, 'data>(
-    view: &'view AssessmentView<'data>,
-) -> TestResult<ShareSafeReport<'data>> {
+fn safe_report<'data>(view: &AssessmentView<'data>) -> TestResult<ShareSafeReport<'data>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
@@ -343,7 +366,7 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
     );
 
     let resolved = resolve_unit_rate(CheckId::UnusedDmsInstance, &index, query)?;
-    assert_eq!(resolved.per_unit(), Some(100));
+    ensure_eq!(resolved.per_unit(), Some(100));
     let first = evaluate_quoted(&[valid_input], &index)?;
     assert_priced(
         &first,
@@ -352,20 +375,24 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         valid_evidence,
         2_400,
     )?;
-    let quote = first.items()[0].rate();
-    assert_eq!(quote.per_unit(), Some(100));
+    let quote = first
+        .items()
+        .first()
+        .ok_or("priced DMS item missing")?
+        .rate();
+    ensure_eq!(quote.per_unit(), Some(100));
     let authority = quote.authority().ok_or("indexed quote authority missing")?;
-    assert_eq!(authority.check, CheckId::UnusedDmsInstance);
-    assert_eq!(authority.currency, Currency::USD);
-    assert_eq!(authority.unit, Unit::Hours);
-    assert_eq!(&authority.region, index.region());
-    assert_eq!(authority.source_date, PriceDate::parse("2026-12-01")?);
-    assert_eq!(authority.rate_date, PriceDate::parse("2026-01-01")?);
-    assert_eq!(authority.source_sha256, *index.source_sha256());
+    ensure_eq!(authority.check, CheckId::UnusedDmsInstance);
+    ensure_eq!(authority.currency, Currency::USD);
+    ensure_eq!(authority.unit, Unit::Hours);
+    ensure_eq!(&authority.region, index.region());
+    ensure_eq!(authority.source_date, PriceDate::parse("2026-12-01")?);
+    ensure_eq!(authority.rate_date, PriceDate::parse("2026-01-01")?);
+    ensure_eq!(authority.source_sha256, *index.source_sha256());
     let amount = first
         .savings_amount(CheckId::UnusedDmsInstance, DMS_SUBJECT)?
         .ok_or("DMS savings amount missing")?;
-    assert_eq!(amount.as_str(), "0.002400");
+    ensure_eq!(amount.as_str(), "0.002400");
 
     let repeated = evaluate_quoted(&[valid_input], &index)?;
     assert_priced(
@@ -393,7 +420,7 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         &valid_view,
         &valid_safe,
     )?;
-    assert_eq!(valid_csv, known_row("0.002400"));
+    ensure_eq!(valid_csv, known_row("0.002400"));
     let repeated_csv = evaluate_and_encode_other_savings_csv(
         &[valid_input],
         &index,
@@ -402,7 +429,7 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         &valid_view,
         &valid_safe,
     )?;
-    assert_eq!(repeated_csv, valid_csv);
+    ensure_eq!(repeated_csv, valid_csv);
 
     let adverse_evidence = OtherEvidence {
         dependents: None,
@@ -438,8 +465,8 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         &adverse_view,
         &adverse_safe,
     )?;
-    assert_eq!(adverse_csv, unknown_row());
-    assert!(!adverse_csv.contains(",0,"));
+    ensure_eq!(adverse_csv, unknown_row());
+    ensure!(!adverse_csv.contains(",0,"));
 
     let active_evidence = dms_evidence(Some(1), Some(31), 24);
     let active_input = quoted(
@@ -464,7 +491,7 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         &adverse_view,
         &adverse_safe,
     )?;
-    assert_eq!(active_csv, unknown_row());
+    ensure_eq!(active_csv, unknown_row());
 
     let recovered = evaluate_quoted(&[valid_input], &index)?;
     assert_priced(
@@ -491,7 +518,7 @@ fn public_dms_quote_repeat_adverse_recovery_projects_priced_claim() -> TestResul
         &recovered_view,
         &recovered_safe,
     )?;
-    assert_eq!(recovered_csv, valid_csv);
+    ensure_eq!(recovered_csv, valid_csv);
     Ok(())
 }
 
@@ -517,7 +544,7 @@ fn public_projection_rejects_unqualified_subject_id() -> TestResult {
             SectionStatus::Complete,
         )?;
         let safe = safe_report(&view)?;
-        assert!(matches!(
+        ensure!(matches!(
             evaluate_and_encode_other_savings_csv(
                 &[input],
                 &index,
@@ -553,7 +580,7 @@ fn public_projection_rejects_same_id_in_wrong_region() -> TestResult {
         SectionStatus::Complete,
     )?;
     let safe = safe_report(&view)?;
-    assert!(matches!(
+    ensure!(matches!(
         evaluate_and_encode_other_savings_csv(
             &[input],
             &index,
@@ -567,10 +594,11 @@ fn public_projection_rejects_same_id_in_wrong_region() -> TestResult {
     Ok(())
 }
 
+#[test]
 fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResult {
     let index = price_index("0.0001")?;
     let query = dms_query(&index)?;
-    assert!(matches!(
+    ensure!(matches!(
         resolve_unit_rate(CheckId::StaleCodepipeline, &index, query),
         Err(PriceQuoteError::UnsupportedCheck)
     ));
@@ -592,15 +620,15 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
     let accepted_item = accepted
         .item_for(CheckId::StaleCodepipeline, PIPELINE_SUBJECT)
         .ok_or("accepted pipeline hygiene finding missing")?;
-    assert_eq!(accepted_item.check(), CheckId::StaleCodepipeline);
-    assert_eq!(accepted_item.evidence(), accepted_evidence);
-    assert_eq!(accepted_item.rate().per_unit(), None);
-    assert!(accepted_item.rate().authority().is_none());
-    assert_eq!(accepted.savings_total()?, 0);
-    assert_eq!(accepted.unpriced_count(), 1);
-    assert_eq!(accepted.items().len(), 1);
-    assert_eq!(accepted_item.subject(), PIPELINE_SUBJECT);
-    assert_eq!(
+    ensure_eq!(accepted_item.check(), CheckId::StaleCodepipeline);
+    ensure_eq!(accepted_item.evidence(), accepted_evidence);
+    ensure_eq!(accepted_item.rate().per_unit(), None);
+    ensure!(accepted_item.rate().authority().is_none());
+    ensure_eq!(accepted.savings_total()?, 0);
+    ensure_eq!(accepted.unpriced_count(), 1);
+    ensure_eq!(accepted.items().len(), 1);
+    ensure_eq!(accepted_item.subject(), PIPELINE_SUBJECT);
+    ensure_eq!(
         accepted_item.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -627,7 +655,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
         &pipeline_view,
         &pipeline_safe,
     )?;
-    assert_eq!(accepted_csv, unknown_row());
+    ensure_eq!(accepted_csv, unknown_row());
 
     let repeated = evaluate_quoted(&[accepted_input], &index)?;
     assert_unpriced(
@@ -645,7 +673,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
         &pipeline_view,
         &pipeline_safe,
     )?;
-    assert_eq!(repeated_csv, accepted_csv);
+    ensure_eq!(repeated_csv, accepted_csv);
 
     let adverse_evidence = pipeline_evidence(Some(1), Some(400), 1);
     let adverse_input = quoted(
@@ -670,7 +698,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
         &pipeline_view,
         &pipeline_safe,
     )?;
-    assert_eq!(adverse_csv, unknown_row());
+    ensure_eq!(adverse_csv, unknown_row());
 
     let missing_observation_evidence = OtherEvidence {
         last_activity_days_ago: None,
@@ -698,7 +726,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
         &pipeline_view,
         &pipeline_safe,
     )?;
-    assert_eq!(missing_observation_csv, unknown_row());
+    ensure_eq!(missing_observation_csv, unknown_row());
 
     let recovered = evaluate_quoted(&[accepted_input], &index)?;
     assert_unpriced(
@@ -716,7 +744,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
         &pipeline_view,
         &pipeline_safe,
     )?;
-    assert_eq!(recovered_csv, accepted_csv);
+    ensure_eq!(recovered_csv, accepted_csv);
     Ok(())
 }
 
@@ -724,7 +752,7 @@ fn public_pipeline_unpriced_repeat_adverse_recovery_stays_unknown() -> TestResul
 fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
     let index = price_index("0.000001")?;
     let query = dms_query(&index)?;
-    assert_eq!(
+    ensure_eq!(
         resolve_unit_rate(CheckId::UnusedDmsInstance, &index, query)?.per_unit(),
         Some(1)
     );
@@ -789,7 +817,7 @@ fn public_other_threshold_duplicate_and_protection_boundaries() -> TestResult {
         evidence: dms_evidence(Some(1), Some(31), 100),
         ..exact_input
     };
-    assert!(matches!(
+    ensure!(matches!(
         evaluate_quoted(&[exact_input, conflicting], &index),
         Err(OtherQuoteEvaluationError::Assessment(
             OtherError::ConflictingDuplicate

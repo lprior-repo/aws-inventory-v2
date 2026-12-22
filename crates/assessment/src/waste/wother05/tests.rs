@@ -1,7 +1,7 @@
 use super::{
     AssessmentInput, CheckId, Classification, MAX_ITEMS, MAX_SUBJECT_BYTES, NotAssessedReason,
-    OtherError, OtherEvidence, OtherReport, Protection, ResourceKind, UnitRate, classify,
-    definition, evaluate, priced, scope_reason, scope_value,
+    OtherError, OtherEvidence, Protection, ResourceKind, UnitRate, classify, definition, evaluate,
+    priced, scope_reason, scope_value,
 };
 use proptest::{prelude::*, test_runner::RngSeed};
 

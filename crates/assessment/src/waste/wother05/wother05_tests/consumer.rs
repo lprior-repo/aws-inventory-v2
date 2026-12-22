@@ -167,7 +167,7 @@ const DMS_SAVINGS_MICROS: i128 = 24 * DMS_RATE;
 const DMS_OFFER: &str = r#"{
   "formatVersion":"v1.0","publicationDate":"2026-12-01T00:00:00Z",
   "products":{"DMS-SKU":{"sku":"DMS-SKU","productFamily":"Database Migration Service","attributes":{"servicecode":"AWSDatabaseMigrationService","regionCode":"us-east-1"}}},
-  "terms":{"OnDemand":{"DMS-SKU":{"DMS-TERM":{"sku":"DMS-SKU","offerTermCode":"DMS-TERM","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"DMS-HOUR":{"rateCode":"DMS-HOUR","description":"Replication instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001"}}}}}}}
+  "terms":{"OnDemand":{"DMS-SKU":{"DMS-SKU.DMS-TERM":{"sku":"DMS-SKU","offerTermCode":"DMS-TERM","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"DMS-SKU.DMS-TERM.DMS-HOUR":{"rateCode":"DMS-SKU.DMS-TERM.DMS-HOUR","description":"Replication instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001"}}}}}}}
 }"#;
 
 fn dms_price_index() -> TestResult<PriceIndex> {
@@ -187,7 +187,7 @@ fn dms_quote_query(region: &Region) -> RateQuery<'_> {
             ("servicecode", "AWSDatabaseMigrationService"),
         ],
         term_type: "OnDemand",
-        dimension_code: "DMS-HOUR",
+        dimension_code: "DMS-SKU.DMS-TERM.DMS-HOUR",
         currency: Currency::USD,
         at: PriceInstant::midnight(crate::prices::p01::PriceDate::parse("2026-12-20").unwrap()),
         tier: 0,
@@ -234,11 +234,10 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
         crate::prices::p01::PriceDate::parse("2026-01-01")?
     );
     assert_eq!(authority.source_sha256, *price_index.source_sha256());
-    assert_eq!(authority.sku_sha256, Sha256::digest(b"DMS-SKU").into());
-    assert_eq!(
-        authority.dimension_sha256,
-        Sha256::digest(b"DMS-HOUR").into()
-    );
+    let sku_sha256: [u8; 32] = Sha256::digest(b"DMS-SKU").into();
+    assert_eq!(authority.sku_sha256, sku_sha256);
+    let dimension_sha256: [u8; 32] = Sha256::digest(b"DMS-SKU.DMS-TERM.DMS-HOUR").into();
+    assert_eq!(authority.dimension_sha256, dimension_sha256);
     assert_eq!(authority.unit, crate::prices::p01::Unit::Hours);
     let quoted_report = evaluate_quoted(
         &[QuotedAssessmentInput {
