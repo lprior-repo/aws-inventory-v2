@@ -147,10 +147,6 @@ pub fn project_policy_findings<'a>(
     safe_report: &'a crate::report::redaction::ShareSafeReport<'_>,
     policy_findings: &'a [PolicyFinding],
 ) -> Result<PolicyFindingReportProjection<'a>, PolicyFindingReportError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(policy_findings.len())
-        .map_err(|_| PolicyFindingReportError::Allocation)?;
-
     for policy_finding in policy_findings {
         let assessment = policy_finding.assessment;
         if assessment.check.as_str() != assessment.id
@@ -161,10 +157,16 @@ pub fn project_policy_findings<'a>(
         {
             return Err(PolicyFindingReportError::InvalidPolicyBinding);
         }
-        if assessment.outcome == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible) {
-            return Err(PolicyFindingReportError::IneligibleFinding);
-        }
+    }
+    if policy_findings.iter().any(|policy_finding| {
+        policy_finding.assessment.outcome
+            == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+    }) {
+        return Err(PolicyFindingReportError::IneligibleFinding);
+    }
 
+    for policy_finding in policy_findings {
+        let assessment = policy_finding.assessment;
         let mut matched_view = None;
         for finding_view in view.findings() {
             if finding_view.finding() == &policy_finding.finding {
@@ -177,16 +179,17 @@ pub fn project_policy_findings<'a>(
         let finding_view = matched_view.ok_or(PolicyFindingReportError::FindingNotInView)?;
 
         let mut matched_row = None;
-        for row in safe_report.findings() {
-            let Some(report_local_id) = row.report_local_id() else {
-                continue;
-            };
-            if safe_report.finding_matches(
-                report_local_id,
-                finding_view.finding(),
-                finding_view.resource(),
-                finding_view.rank(),
-            ) && row.period() == Some(policy_finding.finding.period())
+        for (ordinal, row) in safe_report.findings().enumerate() {
+            let report_local_id =
+                u32::try_from(ordinal).map_err(|_| PolicyFindingReportError::FindingNotInReport)?;
+            if row.report_local_id().is_none_or(|id| id == report_local_id)
+                && safe_report.finding_matches(
+                    report_local_id,
+                    finding_view.finding(),
+                    finding_view.resource(),
+                    finding_view.rank(),
+                )
+                && row.period() == Some(policy_finding.finding.period())
             {
                 if matched_row.is_some() {
                     return Err(PolicyFindingReportError::AmbiguousFinding);
@@ -202,7 +205,12 @@ pub fn project_policy_findings<'a>(
             continue;
         }
         if rows.iter().any(|projected: &PolicyFindingReportRow<'_>| {
-            projected.row.report_local_id() == row.report_local_id()
+            projected
+                .row
+                .report_local_id()
+                .zip(row.report_local_id())
+                .is_some_and(|(projected_id, row_id)| projected_id == row_id)
+                || std::ptr::eq(projected.policy_finding.finding(), policy_finding.finding())
         }) {
             return Err(PolicyFindingReportError::AmbiguousFinding);
         }
