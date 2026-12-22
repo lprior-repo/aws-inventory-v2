@@ -439,13 +439,16 @@ pub(super) fn evaluate_controlled(
     if state.reason.is_none() {
         rows = filter_rows(rows, plan.selection.as_ref(), plan, tables, &mut state)?;
     }
-    if state.reason.is_none() && !plan.order_by.is_empty() && plan.group_by.is_empty() {
+    // Grouped and aggregate queries order their projected output rows: an
+    // aggregate ORDER BY key cannot be evaluated against a single source row.
+    let order_projected = !plan.group_by.is_empty() || plan.has_aggregates();
+    if state.reason.is_none() && !plan.order_by.is_empty() && !order_projected {
         stable_order(&mut rows, plan, tables, &mut state)?;
     }
     if state.reason.is_none() {
         rows = project_rows(rows, plan, tables, &mut state)?;
     }
-    if state.reason.is_none() && !plan.order_by.is_empty() && !plan.group_by.is_empty() {
+    if state.reason.is_none() && !plan.order_by.is_empty() && order_projected {
         stable_order_projected(&mut rows, plan, &mut state)?;
     }
     state.check()?;
@@ -966,19 +969,18 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             }))
         }
         BinaryKind::And | BinaryKind::Or => {
-            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+            // SQL three-valued logic: the absorbing value (FALSE for AND, TRUE
+            // for OR) decides the result even when the other side is NULL.
+            let left = boolean_operand(left)?;
+            let right = boolean_operand(right)?;
+            let absorbing = operator == BinaryKind::Or;
+            if left == Some(absorbing) || right == Some(absorbing) {
+                return Ok(Scalar::Boolean(absorbing));
+            }
+            if left.is_none() || right.is_none() {
                 return Ok(Scalar::Null);
             }
-            match (left, right) {
-                (Scalar::Boolean(left), Scalar::Boolean(right)) => {
-                    Ok(Scalar::Boolean(if operator == BinaryKind::And {
-                        left && right
-                    } else {
-                        left || right
-                    }))
-                }
-                _ => Err(EvalError::TypeMismatch),
-            }
+            Ok(Scalar::Boolean(!absorbing))
         }
         BinaryKind::Lt | BinaryKind::LtEq | BinaryKind::Gt | BinaryKind::GtEq => {
             if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
@@ -1017,6 +1019,14 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
     }
 }
 
+fn boolean_operand(value: Scalar) -> Result<Option<bool>, EvalError> {
+    match value {
+        Scalar::Null => Ok(None),
+        Scalar::Boolean(value) => Ok(Some(value)),
+        _ => Err(EvalError::TypeMismatch),
+    }
+}
+
 fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
     match (left, right) {
         (Scalar::Boolean(left), Scalar::Boolean(right)) => Some(left.cmp(right)),
@@ -1031,104 +1041,134 @@ fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
 }
 
 fn stable_order(
-    rows: &mut [WorkRow],
+    rows: &mut Vec<WorkRow>,
     plan: &CompiledReadPlan,
     tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<(), EvalError> {
-    for index in 1..rows.len() {
-        let mut cursor = index;
-        while cursor > 0 {
-            state.check()?;
-            if !state.charge(1) {
-                state.reason = Some(TruncationReason::WorkLimit);
-                return Ok(());
-            }
-            let prior_index = cursor.checked_sub(1).ok_or(EvalError::SchemaMismatch)?;
-            let current = rows.get(cursor).ok_or(EvalError::SchemaMismatch)?;
-            let prior = rows.get(prior_index).ok_or(EvalError::SchemaMismatch)?;
-            if compare_rows(current, prior, plan, tables)? != Ordering::Less {
-                break;
-            }
-            rows.swap(cursor, prior_index);
-            cursor = prior_index;
-        }
+    if rows.len() < 2 || !charge_sort(rows.len(), state)? {
+        return Ok(());
     }
-    Ok(())
+    let mut keyed = Vec::new();
+    keyed
+        .try_reserve_exact(rows.len())
+        .map_err(|_| EvalError::Allocation)?;
+    for row in rows.iter() {
+        let mut key = Vec::new();
+        key.try_reserve_exact(plan.order_by.len())
+            .map_err(|_| EvalError::Allocation)?;
+        for item in &plan.order_by {
+            key.push(eval_expr(&item.expression, row, plan, tables.schema())?);
+        }
+        keyed.push(key);
+    }
+    sort_by_keys(rows, keyed, plan, state)
 }
 
 fn stable_order_projected(
-    rows: &mut [WorkRow],
+    rows: &mut Vec<WorkRow>,
     plan: &CompiledReadPlan,
     state: &mut EvalState,
 ) -> Result<(), EvalError> {
-    for index in 1..rows.len() {
-        let mut cursor = index;
-        while cursor > 0 {
-            state.check()?;
-            if !state.charge(1) {
-                state.reason = Some(TruncationReason::WorkLimit);
-                return Ok(());
+    if rows.len() < 2 || !charge_sort(rows.len(), state)? {
+        return Ok(());
+    }
+    let mut positions = Vec::new();
+    positions
+        .try_reserve_exact(plan.order_by.len())
+        .map_err(|_| EvalError::Allocation)?;
+    for item in &plan.order_by {
+        positions.push(
+            plan.projection
+                .iter()
+                .position(|projection| projection.expression == item.expression)
+                .ok_or(EvalError::TypeMismatch)?,
+        );
+    }
+    let mut keyed = Vec::new();
+    keyed
+        .try_reserve_exact(rows.len())
+        .map_err(|_| EvalError::Allocation)?;
+    for row in rows.iter() {
+        let mut key = Vec::new();
+        key.try_reserve_exact(positions.len())
+            .map_err(|_| EvalError::Allocation)?;
+        for position in &positions {
+            key.push(
+                row.0
+                    .get(*position)
+                    .ok_or(EvalError::SchemaMismatch)?
+                    .clone(),
+            );
+        }
+        keyed.push(key);
+    }
+    sort_by_keys(rows, keyed, plan, state)
+}
+
+/// Charge an `n * ceil(log2 n)` comparison budget once for a merge sort of
+/// `len` rows. Returns `false` (with the work-limit reason set) when the sort
+/// does not fit the remaining work budget.
+fn charge_sort(len: usize, state: &mut EvalState) -> Result<bool, EvalError> {
+    state.check()?;
+    let depth = len
+        .checked_sub(1)
+        .map(|largest| usize::BITS.saturating_sub(largest.leading_zeros()))
+        .and_then(|depth| usize::try_from(depth).ok())
+        .ok_or(EvalError::WorkOverflow)?;
+    let comparisons = len.checked_mul(depth).ok_or(EvalError::WorkOverflow)?;
+    if !state.charge(comparisons) {
+        state.reason = Some(TruncationReason::WorkLimit);
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Stable merge sort of `rows` by precomputed ORDER BY keys. Every key column
+/// is checked to be comparable up front, so the comparator is a total order.
+fn sort_by_keys(
+    rows: &mut Vec<WorkRow>,
+    keys: Vec<Vec<Scalar>>,
+    plan: &CompiledReadPlan,
+    state: &mut EvalState,
+) -> Result<(), EvalError> {
+    for (column, _) in plan.order_by.iter().enumerate() {
+        let mut witness: Option<&Scalar> = None;
+        for key in &keys {
+            let value = key.get(column).ok_or(EvalError::SchemaMismatch)?;
+            match (witness, value) {
+                (_, Scalar::Null) => {}
+                (None, value) => witness = Some(value),
+                (Some(witness), value) => {
+                    scalar_cmp(witness, value).ok_or(EvalError::TypeMismatch)?;
+                }
             }
-            let prior_index = cursor.checked_sub(1).ok_or(EvalError::SchemaMismatch)?;
-            let current = rows.get(cursor).ok_or(EvalError::SchemaMismatch)?;
-            let prior = rows.get(prior_index).ok_or(EvalError::SchemaMismatch)?;
-            if compare_projected(current, prior, plan)? != Ordering::Less {
-                break;
-            }
-            rows.swap(cursor, prior_index);
-            cursor = prior_index;
         }
     }
+    let mut keyed = Vec::new();
+    keyed
+        .try_reserve_exact(rows.len())
+        .map_err(|_| EvalError::Allocation)?;
+    keyed.extend(keys.into_iter().zip(rows.drain(..)));
+    keyed.sort_by(|(left, _), (right, _)| compare_keys(left, right, plan));
+    state.check()?;
+    rows.extend(keyed.into_iter().map(|(_, row)| row));
     Ok(())
 }
 
-fn compare_rows(
-    left: &WorkRow,
-    right: &WorkRow,
-    plan: &CompiledReadPlan,
-    tables: &SnapshotTables,
-) -> Result<Ordering, EvalError> {
-    for item in &plan.order_by {
-        let a = eval_expr(&item.expression, left, plan, tables.schema())?;
-        let b = eval_expr(&item.expression, right, plan, tables.schema())?;
-        let ordering = scalar_cmp(&a, &b).ok_or(EvalError::TypeMismatch)?;
+fn compare_keys(left: &[Scalar], right: &[Scalar], plan: &CompiledReadPlan) -> Ordering {
+    for ((a, b), item) in left.iter().zip(right).zip(&plan.order_by) {
+        let ordering = scalar_cmp(a, b).unwrap_or(Ordering::Equal);
         let ordering = if item.descending {
             ordering.reverse()
         } else {
             ordering
         };
         if ordering != Ordering::Equal {
-            return Ok(ordering);
+            return ordering;
         }
     }
-    Ok(Ordering::Equal)
-}
-
-fn compare_projected(
-    left: &WorkRow,
-    right: &WorkRow,
-    plan: &CompiledReadPlan,
-) -> Result<Ordering, EvalError> {
-    for item in &plan.order_by {
-        let index = plan
-            .projection
-            .iter()
-            .position(|projection| projection.expression == item.expression)
-            .ok_or(EvalError::TypeMismatch)?;
-        let a = left.0.get(index).ok_or(EvalError::SchemaMismatch)?;
-        let b = right.0.get(index).ok_or(EvalError::SchemaMismatch)?;
-        let ordering = scalar_cmp(a, b).ok_or(EvalError::TypeMismatch)?;
-        let ordering = if item.descending {
-            ordering.reverse()
-        } else {
-            ordering
-        };
-        if ordering != Ordering::Equal {
-            return Ok(ordering);
-        }
-    }
-    Ok(Ordering::Equal)
+    Ordering::Equal
 }
 
 fn limit_output(
@@ -1197,4 +1237,90 @@ fn limit_output(
         output.push(EvalRow(row.0.clone()));
     }
     Ok((output, reason))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BinaryKind, EvalError, Scalar, eval_binary};
+
+    #[test]
+    fn boolean_connectives_follow_sql_three_valued_logic() {
+        let cases = [
+            (
+                BinaryKind::Or,
+                Scalar::Null,
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(true),
+                Scalar::Null,
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Null,
+                Scalar::Boolean(false),
+                Scalar::Null,
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(false),
+                Scalar::Null,
+                Scalar::Null,
+            ),
+            (BinaryKind::Or, Scalar::Null, Scalar::Null, Scalar::Null),
+            (
+                BinaryKind::And,
+                Scalar::Null,
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(false),
+                Scalar::Null,
+                Scalar::Boolean(false),
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Null,
+                Scalar::Boolean(true),
+                Scalar::Null,
+            ),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(true),
+                Scalar::Null,
+                Scalar::Null,
+            ),
+            (BinaryKind::And, Scalar::Null, Scalar::Null, Scalar::Null),
+            (
+                BinaryKind::And,
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+                Scalar::Boolean(true),
+            ),
+            (
+                BinaryKind::Or,
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+                Scalar::Boolean(false),
+            ),
+        ];
+        for (operator, left, right, expected) in cases {
+            assert_eq!(eval_binary(operator, left, right), Ok(expected));
+        }
+        for operator in [BinaryKind::And, BinaryKind::Or] {
+            assert_eq!(
+                eval_binary(operator, Scalar::Null, Scalar::Integer(1)),
+                Err(EvalError::TypeMismatch)
+            );
+            assert_eq!(
+                eval_binary(operator, Scalar::Integer(1), Scalar::Boolean(true)),
+                Err(EvalError::TypeMismatch)
+            );
+        }
+    }
 }

@@ -1715,3 +1715,50 @@ fn public_gcp_consumer_keeps_partial_raw_labels_unassigned() -> Result<(), Box<d
     );
     Ok(())
 }
+
+#[test]
+fn azure_resource_graph_lowercase_types_map_to_categories() -> Result<(), Box<dyn Error>> {
+    let subscription = "6f1c2a3e-0000-4000-8000-000000000001";
+    let mut coverage = azure_complete_coverage()?;
+    coverage.rows.clear();
+    coverage.resources.clear();
+    for (kind, id) in [
+        (
+            "microsoft.compute/virtualmachines",
+            "/subscriptions/6f1c2a3e-0000-4000-8000-000000000001/resourcegroups/r/providers/microsoft.compute/virtualmachines/vm",
+        ),
+        (
+            "microsoft.network/virtualnetworks",
+            "/subscriptions/6f1c2a3e-0000-4000-8000-000000000001/resourcegroups/r/providers/microsoft.network/virtualnetworks/net",
+        ),
+        (
+            "microsoft.storage/storageaccounts",
+            "/subscriptions/6f1c2a3e-0000-4000-8000-000000000001/resourcegroups/r/providers/microsoft.storage/storageaccounts/store",
+        ),
+    ] {
+        let key = cloud_key("azure", subscription, "eastus", kind, id)?;
+        coverage.rows.push(key.clone());
+        coverage
+            .resources
+            .push(inventory_assessment::cloud::AzureObservedResource {
+                key,
+                tags: Some(json!({"Application":"checkout"})),
+                extended_location: None,
+            });
+    }
+    let groups = group_azure_applications(&coverage, "Application")?;
+    for category in [
+        ResourceCategory::Compute,
+        ResourceCategory::Network,
+        ResourceCategory::Storage,
+    ] {
+        let members = group_for(&groups, "checkout", category).map(|group| group.resources.len());
+        if members != Some(1) {
+            return Err(format!("{category:?} had {members:?} members: {groups:?}").into());
+        }
+    }
+    if !groups.unassigned.is_empty() || !groups.unmapped.is_empty() {
+        return Err(format!("lowercase Azure kinds were not mapped: {groups:?}").into());
+    }
+    Ok(())
+}

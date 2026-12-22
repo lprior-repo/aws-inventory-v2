@@ -437,7 +437,7 @@ fn add_to_total(
 mod tests {
     use super::{
         OwnershipState, SHARED_OWNERSHIP_MARKER, SharedCostClass, SharedCostTotals,
-        UNKNOWN_OWNERSHIP_MARKER, classify_cost,
+        UNKNOWN_OWNERSHIP_MARKER, add_to_total, classify_cost, currency_slot, empty_totals,
     };
     use crate::prices::p01::{Currency, Money};
 
@@ -468,7 +468,8 @@ mod tests {
     }
 
     #[test]
-    fn multi_currency_totals_stay_separated_with_signed_credits() -> Result<(), PriceError> {
+    fn multi_currency_totals_stay_separated_with_signed_credits() -> Result<(), String> {
+        let debug = |error: &dyn std::fmt::Debug| format!("{error:?}");
         let zero = |currency: Currency| Money::new(0, currency);
         let mut totals = SharedCostTotals {
             currency: Currency::USD,
@@ -481,12 +482,14 @@ mod tests {
             &mut totals,
             SharedCostClass::Shared,
             Money::new(60_000_000_000, Currency::USD),
-        )?;
+        )
+        .map_err(|error| debug(&error))?;
         add_to_total(
             &mut totals,
             SharedCostClass::Shared,
             Money::new(-10_000_000_000, Currency::USD),
-        )?;
+        )
+        .map_err(|error| debug(&error))?;
         let eur_totals = SharedCostTotals {
             currency: Currency::EUR,
             shared: Money::new(15_000_000_000, Currency::EUR),
@@ -495,9 +498,21 @@ mod tests {
             unknown: zero(Currency::EUR),
         };
         assert_eq!(totals.shared().scaled_units(), 50_000_000_000);
-        assert_eq!(totals.total()?.scaled_units(), 50_000_000_000);
+        assert_eq!(
+            totals
+                .total()
+                .map_err(|error| debug(&error))?
+                .scaled_units(),
+            50_000_000_000
+        );
         assert_eq!(totals.currency(), Currency::USD);
-        assert_eq!(eur_totals.total()?.scaled_units(), 15_000_000_000);
+        assert_eq!(
+            eur_totals
+                .total()
+                .map_err(|error| debug(&error))?
+                .scaled_units(),
+            15_000_000_000
+        );
         assert_eq!(eur_totals.currency(), Currency::EUR);
         assert_ne!(totals, eur_totals);
         let below_zero = add_to_total(
@@ -507,12 +522,14 @@ mod tests {
         );
         assert!(below_zero.is_err());
         let mut per_currency = vec![empty_totals(Currency::EUR), empty_totals(Currency::USD)];
-        let usd_slot = currency_slot(&per_currency, Currency::USD)?;
+        let usd_slot =
+            currency_slot(&per_currency, Currency::USD).map_err(|error| debug(&error))?;
         add_to_total(
             &mut per_currency[usd_slot],
             SharedCostClass::Unallocated,
             Money::new(3, Currency::USD),
-        )?;
+        )
+        .map_err(|error| debug(&error))?;
         assert_eq!(per_currency[usd_slot].unallocated().scaled_units(), 3);
         let cross_currency = add_to_total(
             &mut per_currency[usd_slot],

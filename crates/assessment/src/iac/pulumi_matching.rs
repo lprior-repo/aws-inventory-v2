@@ -94,7 +94,9 @@ struct ProviderLookup<'scope, 'data> {
 
 type NodeIdentity<'a> = (&'a str, &'a str, &'a str, &'a str);
 type ScopedIdentity<'a> = (&'a str, &'a str, &'a str);
-type ProviderTypeIdentity<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
+/// Account, region, physical id, then the ASCII-lowercased service and type
+/// name, so CloudFormation-cased inventory kinds meet lower-case Pulumi types.
+type ProviderTypeIdentity<'a> = (&'a str, &'a str, &'a str, String, String);
 
 struct InventoryLookup<'inventory> {
     typed_nodes: HashMap<ProviderTypeIdentity<'inventory>, Option<&'inventory ResourceKey>>,
@@ -301,7 +303,13 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
     let region = scope.region.as_str();
     let candidate = inventory
         .typed_nodes
-        .get(&(account, region, id, service, kind_name))
+        .get(&(
+            account,
+            region,
+            id,
+            service.to_ascii_lowercase(),
+            kind_name.to_ascii_lowercase(),
+        ))
         .copied();
     let resource = candidate.flatten();
     let exact_identity_matches = resource.is_some_and(|resource| {
@@ -412,13 +420,13 @@ fn index_inventory_nodes<'inventory>(
         let Some((service, kind_name)) = service_and_name.split_once("::") else {
             continue;
         };
-        if namespace == "aws" {
+        if namespace.eq_ignore_ascii_case("aws") {
             match typed_nodes.entry((
                 key.account.as_str(),
                 key.region.as_str(),
                 key.id.as_str(),
-                service,
-                kind_name,
+                service.to_ascii_lowercase(),
+                kind_name.to_ascii_lowercase(),
             )) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(Some(key));

@@ -112,6 +112,10 @@ fn push_wrapped_normalized(
             .and_then(|width| width.checked_add(word_width))
             .ok_or(PdfError::TooManyBytes)?;
         if word_width > LINE_WIDTH_UNITS {
+            if separator == 1 {
+                current.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+                current.push(' ');
+            }
             push_long_word(lines, &mut current, word, LINE_WIDTH_UNITS)?;
             continue;
         }

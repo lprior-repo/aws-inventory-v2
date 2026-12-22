@@ -1162,3 +1162,71 @@ async fn cancellation_is_terminal_and_asof_miss_recovers() -> TestResult {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn ungrouped_aggregate_ordered_by_its_aggregate_returns_one_row() -> TestResult {
+    let tables = fixture("r1", 10)?;
+    let compiled = plan(
+        "SELECT COUNT(*) AS n FROM resources ORDER BY COUNT(*)",
+        &tables,
+    )?;
+    match q03::execute_snapshot(
+        &tables,
+        &compiled,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    {
+        QueryOutcome::Complete { rows, .. } => {
+            check_eq!(rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
+        }
+        other => return Err(format!("unexpected aggregate order: {other:?}").into()),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn ordering_thousands_of_rows_stays_within_the_default_work_budget() -> TestResult {
+    let base = fixture("r1", 10)?;
+    let rows = (0..1_500)
+        .map(|index| {
+            vec![
+                Scalar::Text(format!("r{index:04}").into()),
+                Scalar::Integer(1),
+                Scalar::Integer(index),
+            ]
+        })
+        .collect();
+    let tables = SnapshotTables::new(
+        base.schema().clone(),
+        vec![
+            SnapshotTable::new("resources", rows),
+            base.tables().get(1).ok_or("missing groups table")?.clone(),
+        ],
+        QueryProvenance::new("r1", 10, [7; 32]),
+    )?;
+    let compiled = plan("SELECT id FROM resources ORDER BY id DESC", &tables)?;
+    match q03::execute_snapshot(
+        &tables,
+        &compiled,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    {
+        QueryOutcome::Complete { rows, .. } => {
+            check_eq!(rows.len(), 1_500);
+            check_eq!(
+                rows.first().map(|row| row.0.clone()),
+                Some(vec![Scalar::Text("r1499".into())])
+            );
+            check_eq!(
+                rows.last().map(|row| row.0.clone()),
+                Some(vec![Scalar::Text("r0000".into())])
+            );
+        }
+        other => return Err(format!("unexpected large order: {other:?}").into()),
+    }
+    Ok(())
+}

@@ -210,6 +210,15 @@ pub(crate) fn with_verified_graph<T>(
     coverage: SnapshotCoverage,
     visit: impl FnOnce(&CanonicalGraph<'_>) -> Result<T, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
+    with_verified_graph_of_kind(KIND, target_id, coverage, visit)
+}
+
+pub(crate) fn with_verified_graph_of_kind<T>(
+    kind: &str,
+    target_id: &str,
+    coverage: SnapshotCoverage,
+    visit: impl FnOnce(&CanonicalGraph<'_>) -> Result<T, Box<dyn Error>>,
+) -> Result<T, Box<dyn Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let source = Endpoint::new(
@@ -218,7 +227,7 @@ pub(crate) fn with_verified_graph<T>(
         "aws::ec2::instance",
         "owner",
     )?;
-    let target = Endpoint::new(account.as_str(), region.as_str(), KIND, target_id)?;
+    let target = Endpoint::new(account.as_str(), region.as_str(), kind, target_id)?;
     let reference = Reference::new(
         target.account(),
         target.region(),
@@ -226,7 +235,7 @@ pub(crate) fn with_verified_graph<T>(
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),
-        &[KIND],
+        &[kind],
     )?;
     let edge = edge_support::resolved_outcome_for(
         source,

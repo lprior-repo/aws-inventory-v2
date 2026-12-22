@@ -482,3 +482,54 @@ fn duplicate_rows_and_linked_currency_mismatch_reject_atomically() {
                 && allocation.remainder().scaled_units() == 0
     ));
 }
+
+/// Each declared discount links to exactly one usage row, so allocation is
+/// linear in the row count. The old per-discount source scan was quadratic and
+/// took far longer than this bound on 100k CUR rows.
+#[test]
+fn declared_discount_allocation_scales_to_the_cur_row_limit()
+-> Result<(), Box<dyn std::error::Error>> {
+    const PAIRS: usize = 50_000;
+    let bound = std::time::Duration::from_secs(20);
+    let resource_ids: Vec<String> = (0..PAIRS).map(|index| format!("i-{index:08}")).collect();
+    let usage = (1..=PAIRS)
+        .zip(&resource_ids)
+        .map(|(row, resource_id)| cur2_row(row, "Usage", "10.00", "USD", Some(resource_id)));
+    let discounts = (50_001..=100_000)
+        .zip(&resource_ids)
+        .map(|(row, resource_id)| cur2_row(row, "Discount", "-1.00", "USD", Some(resource_id)));
+    let rows: Vec<Cur2ExportRow<'_>> = usage.chain(discounts).collect();
+    let declared = DeclaredCurRows::from_rows(&rows)?;
+    let started = std::time::Instant::now();
+    let outcome = allocate_declared_discounts(&declared)?;
+    let elapsed = started.elapsed();
+    eprintln!(
+        "allocate_declared_discounts over {} rows took {elapsed:?}",
+        rows.len()
+    );
+    if outcome.outcomes().len() != PAIRS
+        || !outcome.outcomes().iter().all(|outcome| {
+            matches!(
+                outcome,
+                DeclaredDiscountOutcome::Allocated(allocation)
+                    if allocation.allocations().len() == 1
+                        && allocation.remainder().scaled_units() == 0
+            )
+        })
+    {
+        return Err("every discount must allocate fully to its own usage row".into());
+    }
+    if elapsed >= bound {
+        return Err(format!("allocation took {elapsed:?}").into());
+    }
+    let started = std::time::Instant::now();
+    for source in 50_001..=100_000 {
+        allocate_discount(source, &declared)?;
+    }
+    let elapsed = started.elapsed();
+    eprintln!("{PAIRS} allocate_discount calls took {elapsed:?}");
+    if elapsed >= bound {
+        return Err(format!("single allocations took {elapsed:?}").into());
+    }
+    Ok(())
+}

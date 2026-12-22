@@ -551,7 +551,7 @@ fn parse_rows(subscription: &str, token: Option<String>, data: &[Value]) -> Pars
             return malformed_body(subscription, token.clone());
         };
         let tags = row.get("tags").cloned();
-        let is_vm = kind == AZURE_VM_KIND;
+        let is_vm = kind.eq_ignore_ascii_case(AZURE_VM_KIND);
         let native_fields = if is_vm && row.contains_key("extendedLocation") {
             &["extendedLocation"][..]
         } else {

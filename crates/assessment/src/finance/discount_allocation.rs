@@ -202,10 +202,12 @@ pub fn allocate_discount(
     source_row_number: usize,
     declared_rows: &DeclaredCurRows<'_>,
 ) -> Result<DiscountAllocation, DiscountAllocationError> {
+    // `DeclaredCurRows::from_rows` sorts rows by their unique row number.
     let rows = &declared_rows.rows;
     let Some(discount) = rows
-        .iter()
-        .find(|row| row.row_number() == source_row_number)
+        .binary_search_by_key(&source_row_number, |row| row.row_number())
+        .ok()
+        .and_then(|position| rows.get(position))
     else {
         return Err(DiscountAllocationError::MissingSourceRow {
             row_number: source_row_number,
@@ -218,29 +220,6 @@ pub fn allocate_discount(
         });
     }
     allocate_discount_targets(declared_rows, discount, None)
-}
-
-fn allocate_discount_with_capacity(
-    source_row_number: usize,
-    declared_rows: &DeclaredCurRows<'_>,
-    capacities: Option<&mut HashMap<usize, i128>>,
-) -> Result<DiscountAllocation, DiscountAllocationError> {
-    let rows = &declared_rows.rows;
-    let Some(discount) = rows
-        .iter()
-        .find(|row| row.row_number() == source_row_number)
-    else {
-        return Err(DiscountAllocationError::MissingSourceRow {
-            row_number: source_row_number,
-        });
-    };
-    let category = classify_cur_line(discount).category();
-    if category != ChargeCategory::Discount && category != ChargeCategory::Credit {
-        return Err(DiscountAllocationError::InvalidSourceCategory {
-            row_number: source_row_number,
-        });
-    }
-    allocate_discount_targets(declared_rows, discount, capacities)
 }
 
 fn allocate_discount_targets(
@@ -407,11 +386,7 @@ pub fn allocate_declared_discounts(
         outcomes
             .try_reserve(1)
             .map_err(|_| DiscountAllocationError::AllocationFailure)?;
-        match allocate_discount_with_capacity(
-            source.row_number(),
-            declared_rows,
-            Some(&mut capacities),
-        ) {
+        match allocate_discount_targets(declared_rows, source, Some(&mut capacities)) {
             Ok(allocation) => outcomes.push(DeclaredDiscountOutcome::Allocated(allocation)),
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number,

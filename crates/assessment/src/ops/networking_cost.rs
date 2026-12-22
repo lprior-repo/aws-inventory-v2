@@ -5,7 +5,6 @@ use crate::prices::p06::{
     NetworkingFixedQuery, NetworkingPriceError, NetworkingResource, price_networking_fixed,
 };
 use inventory_core::inventory::ResourceKey;
-use inventory_fleet_core::Partition;
 use thiserror::Error;
 
 /// Fixed hourly components that the inventory kind itself owns.
@@ -102,8 +101,11 @@ pub fn resolve_networking_price<'index>(
 ) -> Result<NetworkingFixedPrice<'index>, NetworkingCostError> {
     validate_evidence(evidence)?;
     let bytes = evidence.variable_bytes.map(DecimalScaled::from_scaled);
+    // Price in the index's own partition (the region check in rate
+    // resolution keeps the resource inside it). AWS list prices are USD in
+    // the partitions this index ingests, and the index carries no currency.
     let query = NetworkingFixedQuery {
-        partition: Partition::Aws,
+        partition: index.partition(),
         region: &evidence.resource.region,
         currency: Currency::USD,
         at: evidence.at,

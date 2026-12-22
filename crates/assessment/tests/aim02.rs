@@ -943,3 +943,44 @@ fn request_is_read_only_bounded_and_keeps_token_opaque() -> Result<(), Box<dyn s
     assert!(azure_graph_request(S1, Some(&"x".repeat(4097))).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn caller_keeps_extended_location_for_lowercase_resource_graph_vm_type()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lowercase_vm = "microsoft.compute/virtualmachines";
+    let id = format!("/subscriptions/{S1}/resourcegroups/rg1/providers/{lowercase_vm}/vm-edge");
+    let body = serde_json::json!({
+        "data": [
+            {
+                "id": id,
+                "type": lowercase_vm,
+                "location": "eastus",
+                "tags": {},
+                "extendedLocation": {"name": "edge"},
+            },
+        ],
+    });
+    let bytes = serde_json::to_vec(&body)?;
+    let mut transport = ScriptedTransport::new([Ok(Some(response(200, &bytes)))]);
+    let coverage = read_azure_graph(&mut transport, &selected(&[S1]), limit(4)).await;
+    let expected = vec![AzureObservedResource {
+        key: CloudResourceKey::from_parts_in_partition(
+            Some("azure"),
+            inventory_fleet_core::Partition::Aws,
+            S1,
+            "eastus",
+            lowercase_vm,
+            &id,
+        )?,
+        tags: Some(serde_json::json!({})),
+        extended_location: Some(serde_json::json!({"name": "edge"})),
+    }];
+    if coverage.scopes.get(S1) != Some(&ScopeOutcome::Complete) || coverage.resources != expected {
+        return Err(format!(
+            "lowercase VM lost its native extended location: {:?}",
+            coverage.resources
+        )
+        .into());
+    }
+    Ok(())
+}

@@ -106,3 +106,14 @@ fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
             && bytes.windows(3).any(|part| part == b"ET\n")
     }));
 }
+
+#[test]
+fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
+    let mut lines = Vec::new();
+    let pushed = super::content::push_wrapped(&mut lines, &format!("ab {}", "m".repeat(70)));
+    assert!(pushed.is_ok());
+    assert!(lines.first().is_some_and(|line| line.starts_with("ab ")));
+    assert!(!lines.first().is_some_and(|line| line.starts_with("abm")));
+    let joined: String = lines.concat();
+    assert_eq!(joined, format!("ab {}", "m".repeat(70)));
+}

@@ -6,6 +6,8 @@ use super::route_facts::{
     MAX_ROUTE_OBSERVATIONS, MAX_ROUTE_ROWS, MAX_ROUTE_TABLES, RouteFactStatus, RouteTableFields,
     VpcRouteFacts,
 };
+use std::collections::HashSet;
+
 use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use crate::snapshot::s18::{CompleteInventory, InventoryMembership, SnapshotError};
@@ -45,10 +47,31 @@ pub enum VpcError {
 }
 
 fn endpoint_observed(graph: &CanonicalGraph<'_>, endpoint: Endpoint<'_>) -> bool {
-    graph
-        .nodes()
-        .iter()
-        .any(|node| endpoint_matches_key(endpoint, node))
+    graph.contains_endpoint(endpoint)
+}
+
+/// Exact endpoint identity: account, region, kind and physical id.
+type EndpointIdentity<'s> = (&'s str, &'s str, &'s str, &'s str);
+
+fn endpoint_identity(endpoint: Endpoint<'_>) -> EndpointIdentity<'_> {
+    (
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    )
+}
+
+/// The reference target's claimed identity, comparable with a member endpoint
+/// exactly as `target_mentions` compares them.
+fn target_identity<'s>(outcome: &'s ReferenceOutcome<'_>) -> EndpointIdentity<'s> {
+    let target = outcome.target();
+    (
+        target.account(),
+        target.region(),
+        target.kind(),
+        target.value(),
+    )
 }
 
 fn endpoint_for_key(key: &ResourceKey) -> Result<Endpoint<'_>, VpcError> {
@@ -68,29 +91,16 @@ fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
         && endpoint.id() == key.id.as_str()
 }
 
-fn endpoints_equal(left: Endpoint<'_>, right: Endpoint<'_>) -> bool {
-    left.account() == right.account()
-        && left.region() == right.region()
-        && left.kind() == right.kind()
-        && left.id() == right.id()
-}
-
 fn same_scope(left: Endpoint<'_>, right: Endpoint<'_>) -> bool {
     left.account() == right.account() && left.region() == right.region()
 }
 
-fn contains_endpoint<'a>(endpoints: &[Endpoint<'a>], sought: Endpoint<'a>) -> bool {
-    endpoints
-        .iter()
-        .any(|endpoint| endpoints_equal(*endpoint, sought))
+fn contains_endpoint(members: &HashSet<EndpointIdentity<'_>>, sought: Endpoint<'_>) -> bool {
+    members.contains(&endpoint_identity(sought))
 }
 
-fn push_member<'a>(endpoints: &mut Vec<Endpoint<'a>>, endpoint: Endpoint<'a>) -> bool {
-    if contains_endpoint(endpoints, endpoint) {
-        return false;
-    }
-    endpoints.push(endpoint);
-    true
+fn push_member<'a>(members: &mut HashSet<EndpointIdentity<'a>>, endpoint: Endpoint<'a>) -> bool {
+    members.insert(endpoint_identity(endpoint))
 }
 
 fn resolved_endpoint<'a>(outcome: &'a ReferenceOutcome<'a>) -> Option<Endpoint<'a>> {
@@ -242,29 +252,37 @@ impl<'a> VpcTopology<'a> {
 
     fn projected_edges(&self, vpc: Endpoint<'_>) -> Result<Vec<VpcEdge<'a>>, VpcError> {
         let edges = self.graph.edges();
-        let mut members = Vec::new();
+        let conflicts = self.vpc_conflicts(vpc)?;
+        let mut members = HashSet::new();
         members
-            .try_reserve_exact(edges.len().saturating_add(1))
+            .try_reserve(edges.len().saturating_add(1))
             .map_err(|_| VpcError::Allocation)?;
-        members.push(vpc);
+        push_member(&mut members, vpc);
         for outcome in edges.iter().copied() {
-            if self.is_admitted(outcome, vpc)
+            if self.is_admitted(outcome, vpc, &conflicts)
                 && endpoint_observed(&self.graph, outcome.from())
                 && target_mentions(outcome, vpc)
-                && !self.conflicts_with_vpc(outcome.from(), vpc)
+                && !contains_endpoint(&conflicts, outcome.from())
             {
                 push_member(&mut members, outcome.from());
             }
         }
-        self.expand_members(vpc, &mut members);
-        self.collect_projection(vpc, &members)
+        self.expand_members(vpc, &conflicts, &mut members);
+        self.collect_projection(vpc, &conflicts, &members)
     }
 
-    fn expand_members(&self, vpc: Endpoint<'_>, members: &mut Vec<Endpoint<'a>>) {
+    fn expand_members<'m>(
+        &self,
+        vpc: Endpoint<'_>,
+        conflicts: &HashSet<EndpointIdentity<'_>>,
+        members: &mut HashSet<EndpointIdentity<'m>>,
+    ) where
+        'a: 'm,
+    {
         for _ in 0..self.graph.edges().len() {
             let mut changed = false;
             for outcome in self.graph.edges().iter().copied() {
-                if !self.is_admitted(outcome, vpc)
+                if !self.is_admitted(outcome, vpc, conflicts)
                     || !endpoint_observed(&self.graph, outcome.from())
                 {
                     continue;
@@ -276,7 +294,7 @@ impl<'a> VpcTopology<'a> {
                     changed |= push_member(members, outcome.from());
                 }
                 if contains_endpoint(members, outcome.from())
-                    && !self.conflicts_with_vpc(target, vpc)
+                    && !contains_endpoint(conflicts, target)
                 {
                     changed |= push_member(members, target);
                 }
@@ -290,7 +308,8 @@ impl<'a> VpcTopology<'a> {
     fn collect_projection(
         &self,
         vpc: Endpoint<'_>,
-        members: &[Endpoint<'_>],
+        conflicts: &HashSet<EndpointIdentity<'_>>,
+        members: &HashSet<EndpointIdentity<'_>>,
     ) -> Result<Vec<VpcEdge<'a>>, VpcError> {
         let edges = self.graph.edges();
         let mut projected = Vec::new();
@@ -310,12 +329,9 @@ impl<'a> VpcTopology<'a> {
                 && contains_endpoint(members, outcome.from());
             let target_member = resolved_endpoint(outcome)
                 .is_some_and(|target| contains_endpoint(members, target))
-                || members
-                    .iter()
-                    .copied()
-                    .any(|member| target_mentions(outcome, member));
+                || members.contains(&target_identity(outcome));
             let verified = outcome.resolution() == ResolutionStatus::VerifiedResolved;
-            let crosses_vpc = self.conflicts_with_vpc(outcome.from(), vpc);
+            let crosses_vpc = contains_endpoint(conflicts, outcome.from());
             let endpoint_evidence_admissible = verified
                 && endpoint_observed(&self.graph, outcome.from())
                 && resolved_endpoint(outcome)
@@ -343,7 +359,12 @@ impl<'a> VpcTopology<'a> {
         Ok(projected)
     }
 
-    fn is_admitted(&self, outcome: &ReferenceOutcome<'_>, vpc: Endpoint<'_>) -> bool {
+    fn is_admitted(
+        &self,
+        outcome: &ReferenceOutcome<'_>,
+        vpc: Endpoint<'_>,
+        conflicts: &HashSet<EndpointIdentity<'_>>,
+    ) -> bool {
         edge_admitted(
             endpoint_observed(&self.graph, outcome.from()),
             resolved_endpoint(outcome).is_some_and(|target| {
@@ -357,17 +378,24 @@ impl<'a> VpcTopology<'a> {
                 )
                 && endpoint_observed(&self.graph, outcome.from())
                 && same_scope(outcome.from(), vpc),
-            self.conflicts_with_vpc(outcome.from(), vpc),
+            contains_endpoint(conflicts, outcome.from()),
         )
     }
 
-    fn conflicts_with_vpc(&self, resource: Endpoint<'_>, vpc: Endpoint<'_>) -> bool {
-        self.graph.edges().iter().copied().any(|outcome| {
-            outcome.resolution() == ResolutionStatus::VerifiedResolved
+    /// Resources with a verified IN_VPC claim to a VPC other than `vpc`,
+    /// computed once per projection instead of rescanning every edge per query.
+    fn vpc_conflicts(&self, vpc: Endpoint<'_>) -> Result<HashSet<EndpointIdentity<'a>>, VpcError> {
+        let mut conflicts = HashSet::new();
+        for outcome in self.graph.edges().iter().copied() {
+            if outcome.resolution() == ResolutionStatus::VerifiedResolved
                 && outcome.relation() == "IN_VPC"
-                && endpoints_equal(outcome.from(), resource)
                 && !target_mentions(outcome, vpc)
-        })
+            {
+                conflicts.try_reserve(1).map_err(|_| VpcError::Allocation)?;
+                conflicts.insert(endpoint_identity(outcome.from()));
+            }
+        }
+        Ok(conflicts)
     }
 
     pub fn vpc_routes(
@@ -448,7 +476,12 @@ mod projection_tests {
         }
     }
 
-    fn endpoint_of(account: &str, region: &str, kind: &str, id: &str) -> Endpoint<'static> {
+    fn endpoint_of(
+        account: &'static str,
+        region: &'static str,
+        kind: &'static str,
+        id: &'static str,
+    ) -> Endpoint<'static> {
         Endpoint::new(account, region, kind, id).expect("endpoint")
     }
 

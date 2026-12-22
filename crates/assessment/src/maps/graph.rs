@@ -191,6 +191,11 @@ impl<'a> CanonicalGraph<'a> {
     pub fn evidence(&self) -> &[&'a Finding] {
         &self.0.evidence
     }
+
+    /// Binary search of the sorted node set for an exact endpoint identity.
+    pub(crate) fn contains_endpoint(&self, endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+        contains_endpoint_sorted(self.nodes(), endpoint)
+    }
 }
 
 fn check_limits(nodes: usize, edges: usize, evidence: usize) -> Result<(), GraphError> {

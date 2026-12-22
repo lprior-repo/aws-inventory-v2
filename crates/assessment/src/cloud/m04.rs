@@ -332,6 +332,23 @@ fn unmapped_facet(resource: &NativeResourceFacet, reason: UnmappedReason) -> Nat
     }
 }
 
+/// Azure resource types are case-insensitive and Azure Resource Graph reports
+/// them in lower case; map them to the canonical spelling that the verified
+/// category decision matches exactly.
+fn category_kind(provider: CloudProvider, kind: &str) -> &str {
+    if provider != CloudProvider::Azure {
+        return kind;
+    }
+    [
+        "Microsoft.Compute/virtualMachines",
+        "Microsoft.Network/virtualNetworks",
+        "Microsoft.Storage/storageAccounts",
+    ]
+    .into_iter()
+    .find(|canonical| canonical.eq_ignore_ascii_case(kind))
+    .unwrap_or(kind)
+}
+
 fn project_resource(
     resource: NativeResourceFacet,
     snapshot: &CloudFacetSnapshot,
@@ -340,7 +357,10 @@ fn project_resource(
     unassigned: &mut Vec<UnassignedFacet>,
     unmapped: &mut Vec<NativeUnmappedFacet>,
 ) {
-    let category = decision::resource_category(resource.key.provider(), resource.key.kind());
+    let category = decision::resource_category(
+        resource.key.provider(),
+        category_kind(resource.key.provider(), resource.key.kind()),
+    );
     let Some(category_value) = category else {
         unmapped.push(unmapped_facet(&resource, UnmappedReason::UnknownKind));
         unassigned.push(UnassignedFacet {

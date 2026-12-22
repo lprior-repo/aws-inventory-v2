@@ -928,3 +928,30 @@ proptest::proptest! {
 
     }
 }
+
+#[test]
+fn provider_type_links_cloudformation_cased_inventory_kind() -> Result<(), Box<dyn Error>> {
+    let parsed = parse_pulumi_export(EXPORT)?;
+    let provider = provider_reference()?;
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let scopes = provider_scope(&provider, &account, &region);
+    support::with_verified_graph_of_kind(
+        "AWS::S3::Bucket",
+        "bucket-1",
+        SnapshotCoverage::Complete,
+        |graph| {
+            let matches = match_pulumi_export(&parsed, graph, &scopes)?;
+            if matches!(
+                matches.as_slice(),
+                [PulumiResourceMatch::Linked { inventory_resource, .. }]
+                    if inventory_resource.id.as_str() == "bucket-1"
+                        && inventory_resource.kind.as_str() == "AWS::S3::Bucket"
+            ) {
+                Ok(())
+            } else {
+                Err(format!("unexpected matches: {matches:?}").into())
+            }
+        },
+    )
+}
