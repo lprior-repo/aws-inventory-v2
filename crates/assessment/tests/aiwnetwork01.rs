@@ -1459,8 +1459,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     ] {
         let threshold = policy_for(check).threshold;
         let evidence = hygiene(check);
-        let below_threshold =
-            fixture_step(threshold.checked_sub(1), "build below-threshold amount")?;
+        let below_threshold = fixture_step(
+            threshold.checked_sub(1).ok_or("threshold underflow"),
+            "build below-threshold amount",
+        )?;
         ensure_eq(
             classify(check, evidence, priced(check, below_threshold)).savings(),
             Some(0),
@@ -1471,8 +1473,10 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
             Some(threshold),
             "exact threshold matches",
         )?;
-        let above_threshold =
-            fixture_step(threshold.checked_add(1), "build above-threshold amount")?;
+        let above_threshold = fixture_step(
+            threshold.checked_add(1).ok_or("threshold overflow"),
+            "build above-threshold amount",
+        )?;
         ensure_eq(
             classify(check, evidence, priced(check, above_threshold)).savings(),
             Some(above_threshold),
@@ -1537,8 +1541,12 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     )?;
     ensure_eq(duplicate.len(), 1, "exact duplicate deduplication")?;
 
-    let conflicting_quantity =
-        fixture_step(HOUR_SCALE.checked_mul(2), "build conflicting EIP quantity")?;
+    let conflicting_quantity = fixture_step(
+        HOUR_SCALE
+            .checked_mul(2)
+            .ok_or("conflicting EIP quantity overflow"),
+        "build conflicting EIP quantity",
+    )?;
     let conflicting_evidence = Evidence {
         quantity: Some(conflicting_quantity),
         ..hygiene(CheckId::UnassociatedElasticIp)
@@ -2150,21 +2158,21 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
                             catalog(),
                             "load catalog for conflicting NAT report price lookup",
                         )?;
-                        Ok(assess_report_batch_with_inventory(
+                        assess_report_batch_with_inventory(
                             &index,
                             &catalog,
                             inventory,
                             &[input, active],
                             &view,
                             &safe,
-                        ))
+                        )
                     },
                 ),
                 "build inventory for conflicting NAT report"
             )?,
-            Ok(Err(NetworkReportError::Assessment(
+            Err(NetworkReportError::Assessment(
                 NetworkConsumerError::ConflictingEvidence { .. }
-            )))
+            ))
         ),
         "active NAT conflicting with a valid report row blocks publication",
     )?;

@@ -686,7 +686,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
         ));
     }
     let Some(scope) = evidence.dependency_scope else {
-        if check != CheckId::NatWithoutRouteReferences {
+        if check == CheckId::UnassociatedElasticIp {
             #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
@@ -701,7 +701,6 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                     interval.start_ms, interval.end_ms, observed_at_ms, policy.lookback_ms
                 ));
                 assert(evidence.dependency_scope == None);
-                assert(check == CheckId::UnassociatedElasticIp);
                 assert(classify_spec(check, evidence, price)
                     == Decision::Unknown { check, reason: UnknownReason::MissingDependencyScope });
             }
@@ -750,7 +749,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
         return Decision::NoMatch;
     };
     if !dependency_scope_complete(scope) {
-        if check != CheckId::NatWithoutRouteReferences {
+        if check == CheckId::UnassociatedElasticIp {
             #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_spec);
@@ -766,7 +765,6 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
                 ));
                 assert(evidence.dependency_scope == Some(scope));
                 assert(!dependency_scope_complete_spec(scope));
-                assert(check == CheckId::UnassociatedElasticIp);
                 assert(classify_spec(check, evidence, price)
                     == Decision::Unknown { check, reason: UnknownReason::IncompleteDependencyScope });
             }
