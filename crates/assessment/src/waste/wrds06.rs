@@ -1,4 +1,3 @@
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -411,7 +410,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn extended_support_premium_priced_when_delta_meets_threshold() {
         let c = classify(
@@ -428,7 +426,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn previous_generation_priced_when_delta_meets_threshold() {
         let c = classify(
@@ -444,7 +441,6 @@ mod tests {
             }
         );
     }
-
 
     #[test]
     fn current_generation_is_not_eligible_for_previous_check() {
@@ -498,7 +494,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn threshold_exact_equality_flags() {
         let e = evidence(Some(2), Some(720), true, GenerationClass::Current);
@@ -533,7 +528,6 @@ mod tests {
             }
         );
     }
-
 
     #[test]
     fn missing_running_hours_is_not_assessed_not_zero() {
@@ -723,7 +717,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn invalid_quantities_gate_before_eligibility() {
         let e = evidence(Some(-1), Some(720), false, GenerationClass::Current);
@@ -733,7 +726,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn duplicate_evidence_classifies_identically() {
         let e = deployed(true, GenerationClass::Current);
@@ -741,7 +733,6 @@ mod tests {
         let second = classify(CheckId::ExtendedSupportPremium, e, rates(), THRESHOLD);
         assert_eq!(first, second);
     }
-
 
     #[test]
     fn non_positive_threshold_never_prices_zero_or_loss() {
@@ -768,7 +759,6 @@ mod tests {
             Classification::Priced { monthly_savings: 1 }
         );
     }
-
 
     #[test]
     fn check_id_strings_are_stable() {
