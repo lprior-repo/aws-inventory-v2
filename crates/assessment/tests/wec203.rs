@@ -1866,7 +1866,16 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         "validated outcome should publish its proven amount before mismatch attempt: {csv}"
     );
     let mismatched = finding(source, b"i-other-subject", 17)?;
-    let (_mismatched_view, mismatched_bound) = view_of(&mismatched, &key, source)?;
+    let mismatched_key = ResourceKey {
+        account: key.account.clone(),
+        region: key.region.clone(),
+        kind: key.kind.clone(),
+        id: ResourceId::parse("i-other-subject")?,
+    };
+    let (_mismatched_view, mismatched_bound) = stage(
+        view_of(&mismatched, &mismatched_key, source),
+        "bind mismatched-subject finding",
+    )?;
     let bound = wec203::recommendation_projection(
         &outcome,
         mismatched_bound,
@@ -1884,7 +1893,10 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         kind: key.kind.clone(),
         id: key.id.clone(),
     };
-    let (_, unbound) = view_of(&unbound, &other_key, source)?;
+    let (_, unbound) = stage(
+        view_of(&unbound, &other_key, source),
+        "bind same-subject finding to another account",
+    )?;
     ensure!(
         matches!(
             wec203::recommendation_projection(
