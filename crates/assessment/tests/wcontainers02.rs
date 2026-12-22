@@ -313,31 +313,29 @@ fn consumer_sees_fresh_result_per_call_no_stale_savings() {
 #[test]
 fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Box<dyn Error>> {
     let complete = svc(3, Observed::Known(0), Some(10));
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, complete),
-        Classification::Priced {
-            monthly_savings: 30
-        }
-    );
-
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, complete)
+            == Classification::Priced { monthly_savings: 30 },
+        "complete reservation evidence was not priced",
+    )?;
     let mut protected = complete;
     protected.cleanup_safety = CleanupSafety::ProtectionEnabled;
-    let unknown_safety = svc(3, Observed::Known(0), Some(10));
-    let mut unknown_safety = unknown_safety;
+    let mut unknown_safety = svc(3, Observed::Known(0), Some(10));
     unknown_safety.cleanup_safety = CleanupSafety::Unknown;
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, unknown_safety),
-        Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
-    );
-    let (finding, key) = container_finding_for_rule(
-        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
-        b"safety-recovery",
-        b"cur://wcontainers02-safety-recovery",
-        44,
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, unknown_safety)
+            == Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety),
+        "unknown safety evidence was not withheld",
+    )?;
+    let source = b"cur://wcontainers02-safety-recovery";
+    let (finding, key) = container_finding_for_observation(
+        CheckId::UnscheduledReservedCapacity,
+        complete,
+        source,
         "AWS::ECS::Service",
         "safety-recovery",
     )?;
-    let view = container_view(&finding, &key, b"cur://wcontainers02-safety-recovery")?;
+    let view = container_view(&finding, &key, source)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
     let price_index = container_price_index(
         "us-east-1",
@@ -355,41 +353,36 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        initially_valid.classification,
-        Classification::Priced {
-            monthly_savings: 30
-        }
-    );
-    assert_eq!(
-        initially_valid.eligibility,
-        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
-    );
-    assert!(matches!(
-        initially_valid.projection,
-        Err(RecommendationError::UnsupportedPriceUnit)
-    ));
-    assert!(output.is_empty());
+    ensure(
+        initially_valid.classification == Classification::Priced { monthly_savings: 30 }
+            && initially_valid.eligibility
+                == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
+            && matches!(
+                initially_valid.projection,
+                Err(RecommendationError::UnsupportedPriceUnit)
+            )
+            && output.is_empty(),
+        "valid reservation was not classified and withheld for unsupported price units",
+    )?;
 
     let mut active_output = String::from("prior-output");
+    let active_evidence = svc(3, Observed::Known(1), Some(10));
     let active_service_result = assess_and_project_recommendation(
         finding_view,
         CheckId::UnscheduledReservedCapacity,
-        svc(3, Observed::Known(1), Some(10)),
+        active_evidence,
         price,
         BillingPeriod::Monthly,
         &mut active_output,
     );
-    assert_eq!(
-        active_service_result.classification,
-        Classification::BelowThreshold { delta: 1 }
-    );
-    assert_eq!(
-        active_service_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::BelowThreshold { delta: 1 })
-    );
-    assert!(matches!(active_service_result.projection, Ok(None)));
-    assert_eq!(active_output, "prior-output");
+    ensure(
+        active_service_result.classification == Classification::BelowThreshold { delta: 1 }
+            && active_service_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::BelowThreshold { delta: 1 })
+            && matches!(active_service_result.projection, Err(RecommendationError::EvidenceMismatch))
+            && active_output == "prior-output",
+        "active service evidence changed the finding or published savings",
+    )?;
 
     let protected_result = assess_and_project_recommendation(
         finding_view,
@@ -399,47 +392,34 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        protected_result.classification,
-        Classification::Excluded {
-            reason: ExclusionReason::ProtectionEnabled,
-        }
-    );
-    assert!(matches!(protected_result.projection, Ok(None)));
-    assert!(matches!(
-        protected_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
-    ));
-    assert!(output.is_empty());
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, protected),
-        Classification::Excluded {
-            reason: ExclusionReason::ProtectionEnabled
-        }
-    );
-    assert_eq!(
+    ensure(
+        protected_result.classification
+            == Classification::Excluded { reason: ExclusionReason::ProtectionEnabled }
+            && protected_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
+            && matches!(protected_result.projection, Err(RecommendationError::EvidenceMismatch))
+            && output.is_empty(),
+        "protected reservation evidence changed the finding or published savings",
+    )?;
+    ensure(
         eligibility_for_classification(
             CheckId::UnscheduledReservedCapacity,
             classify(CheckId::UnscheduledReservedCapacity, protected),
-        ),
-        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
-    );
+        ) == ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled)),
+        "protected reservation eligibility mapping changed",
+    )?;
 
     let mut retained = complete;
     retained.cleanup_safety = CleanupSafety::RetentionActive;
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, retained),
-        Classification::Excluded {
-            reason: ExclusionReason::RetentionPolicyActive
-        }
-    );
-    assert_eq!(
-        eligibility_for_classification(
-            CheckId::UnscheduledReservedCapacity,
-            classify(CheckId::UnscheduledReservedCapacity, retained),
-        ),
-        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
-    );
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, retained)
+            == Classification::Excluded { reason: ExclusionReason::RetentionPolicyActive }
+            && eligibility_for_classification(
+                CheckId::UnscheduledReservedCapacity,
+                classify(CheckId::UnscheduledReservedCapacity, retained),
+            ) == ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive)),
+        "retained reservation was not excluded",
+    )?;
     let retained_result = assess_and_project_recommendation(
         finding_view,
         CheckId::UnscheduledReservedCapacity,
@@ -448,18 +428,16 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        retained_result.classification,
-        Classification::Excluded {
-            reason: ExclusionReason::RetentionPolicyActive,
-        }
-    );
-    assert!(matches!(retained_result.projection, Ok(None)));
-    assert!(matches!(
-        retained_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
-    ));
-    assert!(output.is_empty());
+    ensure(
+        retained_result.classification
+            == Classification::Excluded { reason: ExclusionReason::RetentionPolicyActive }
+            && retained_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
+            && matches!(retained_result.projection, Err(RecommendationError::EvidenceMismatch))
+            && output.is_empty(),
+        "retained reservation evidence changed the finding or published savings",
+    )?;
+
     let unknown_result = assess_and_project_recommendation(
         finding_view,
         CheckId::UnscheduledReservedCapacity,
@@ -468,18 +446,16 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        unknown_result.classification,
-        Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
-    );
-    assert!(matches!(unknown_result.projection, Ok(None)));
-    assert!(matches!(
-        unknown_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::NotAssessed(
-            NotAssessedReason::MissingCleanupSafety
-        ))
-    ));
-    assert!(output.is_empty());
+    ensure(
+        unknown_result.classification
+            == Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
+            && unknown_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingCleanupSafety))
+            && matches!(unknown_result.projection, Err(RecommendationError::EvidenceMismatch))
+            && output.is_empty(),
+        "unknown safety evidence changed the finding or published savings",
+    )?;
+
     let recovered_result = assess_and_project_recommendation(
         finding_view,
         CheckId::UnscheduledReservedCapacity,
@@ -488,54 +464,51 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        recovered_result.classification,
-        Classification::Priced {
-            monthly_savings: 30
-        },
-    );
-    assert_eq!(
-        recovered_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
-    );
-    assert!(matches!(
-        recovered_result.projection,
-        Err(RecommendationError::UnsupportedPriceUnit)
-    ));
-    assert!(output.is_empty());
+    ensure(
+        recovered_result.classification == Classification::Priced { monthly_savings: 30 }
+            && recovered_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
+            && matches!(
+                recovered_result.projection,
+                Err(RecommendationError::UnsupportedPriceUnit)
+            )
+            && output.is_empty(),
+        "valid reservation did not recover after rejected observations",
+    )?;
+
+    let overflow_evidence = svc(i128::MAX, Observed::Known(0), Some(2));
     let overflow_result = assess_and_project_recommendation(
         finding_view,
         CheckId::UnscheduledReservedCapacity,
-        svc(i128::MAX, Observed::Known(0), Some(2)),
+        overflow_evidence,
         price,
         BillingPeriod::Monthly,
         &mut output,
     );
-    assert_eq!(
-        overflow_result.classification,
-        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-    );
-    assert_eq!(
-        overflow_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::ArithmeticOverflow))
-    );
-    assert!(matches!(overflow_result.projection, Ok(None)));
-    assert!(output.is_empty());
+    ensure(
+        overflow_result.classification
+            == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+            && overflow_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::ArithmeticOverflow))
+            && matches!(overflow_result.projection, Err(RecommendationError::EvidenceMismatch))
+            && output.is_empty(),
+        "overflow reservation evidence changed the finding or published savings",
+    )?;
+
     let mut ev = complete;
     ev.schedule_window_complete = false;
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, ev),
-        Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
-    );
-
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, ev)
+            == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+        "incomplete schedule remained priced",
+    )?;
     ev.schedule_window_complete = true;
     ev.standby = true;
-    assert_eq!(
-        classify(CheckId::UnscheduledReservedCapacity, ev),
-        Classification::Excluded {
-            reason: ExclusionReason::Standby
-        }
-    );
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, ev)
+            == Classification::Excluded { reason: ExclusionReason::Standby },
+        "standby reservation was not excluded",
+    )?;
     Ok(())
 }
 
@@ -578,40 +551,72 @@ fn container_finding_for_rule(
     )
 }
 
-fn container_finding_for_memory_observation(
-    source: &[u8],
+fn container_finding_for_observation(
+    check: CheckId,
     evidence: ContainerEvidence,
+    source: &[u8],
+    kind: &str,
+    resource_id: &str,
 ) -> Result<(Finding, ContainerKey), Box<dyn Error>> {
-    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-    let key = ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::ECS::TaskDefinition")?,
-        id: ResourceId::parse("ecs-task-wcontainers02")?,
-    };
-    let evidence_reference =
-        inventory_assessment::waste::wcontainers02::savings::container_observation_reference(
-            &key,
-            CheckId::LowRequestedMemory,
-            evidence,
-            source,
-            17,
-        );
-    let (finding, returned_key) = container_finding_in_scope_with_reference(
-        CheckId::LowRequestedMemory.as_str().as_bytes(),
-        b"ecs-task-wcontainers02",
+    container_finding_for_observation_in_scope(
+        check,
+        evidence,
         source,
-        "AWS::ECS::TaskDefinition",
-        "ecs-task-wcontainers02",
+        kind,
+        resource_id,
         ContainerScope {
             account: "123456789012",
             region: "us-east-1",
             amount_micros: 12_500_000,
         },
+    )
+}
+
+fn container_finding_for_observation_in_scope(
+    check: CheckId,
+    evidence: ContainerEvidence,
+    source: &[u8],
+    kind: &str,
+    resource_id: &str,
+    scope: ContainerScope<'_>,
+) -> Result<(Finding, ContainerKey), Box<dyn Error>> {
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    let ContainerScope { account, region, .. } = scope;
+    let key = ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(resource_id)?,
+    };
+    let evidence_reference = inventory_assessment::waste::wcontainers02::savings::container_observation_reference(
+        &key,
+        check,
+        evidence,
+        source,
+        17,
+    );
+    container_finding_in_scope_with_reference(
+        check.as_str().as_bytes(),
+        resource_id.as_bytes(),
+        source,
+        kind,
+        resource_id,
+        scope,
         evidence_reference,
-    )?;
-    let key = returned_key;
-    Ok((finding, key))
+    )
+}
+
+fn container_finding_for_memory_observation(
+    source: &[u8],
+    evidence: ContainerEvidence,
+) -> Result<(Finding, ContainerKey), Box<dyn Error>> {
+    container_finding_for_observation(
+        CheckId::LowRequestedMemory,
+        evidence,
+        source,
+        "AWS::ECS::TaskDefinition",
+        "ecs-task-wcontainers02",
+    )
 }
 
 fn container_finding_in_scope(
@@ -831,7 +836,7 @@ fn priced_container<'index>(
         partition: Partition::Aws,
         region: index.region(),
         service_code: "AmazonECS",
-        dimensions: &dimensions,
+        dimensions,
         candidates: &CANDIDATES,
         term_attributes: &[],
         applicable_to: &[],
@@ -848,17 +853,22 @@ fn assert_generated_memory_projection(
     requested_gib: u32,
     p95_quarters: u32,
     memory_rate: u32,
-    finding: inventory_assessment::evidence::view::FindingView<'_>,
 ) -> Result<u32, Box<dyn Error>> {
-    let requested = i128::from(requested_gib) * 1024;
-    let p95 = i128::from(p95_quarters % requested_gib) * 256;
-    let delta = requested - p95;
-    let expected_savings = delta * i128::from(memory_rate);
+    let requested = i128::from(requested_gib).checked_mul(1024).ok_or("requested overflow")?;
+    let p95 = i128::from(p95_quarters.checked_rem(requested_gib).ok_or("p95 remainder failed")?)
+        .checked_mul(256)
+        .ok_or("p95 overflow")?;
+    let delta = requested.checked_sub(p95).ok_or("delta overflow")?;
+    let expected_savings = delta.checked_mul(i128::from(memory_rate)).ok_or("savings overflow")?;
     let evidence = mem(
         requested,
         Observed::Known(p95),
         Some(i128::from(memory_rate)),
     );
+    let source = b"cur://wcontainers02-generated-memory";
+    let (finding, key) = container_finding_for_memory_observation(source, evidence)?;
+    let view = container_view(&finding, &key, source)?;
+    let finding = view.findings().next().ok_or("generated finding missing")?;
     let expected = Classification::Priced {
         monthly_savings: expected_savings,
     };
@@ -871,14 +881,20 @@ fn assert_generated_memory_projection(
         "memory projection used the wrong policy ID",
     )?;
 
-    let price_amount = (memory_rate * 1024).to_string();
+    let price_amount = i128::from(memory_rate)
+        .checked_mul(1024)
+        .ok_or("price overflow")?
+        .to_string();
     let index = container_price_index(
         "us-east-1",
         &price_amount,
         "2024-12-31T00:00:00Z",
         "2024-01-01T00:00:00Z",
     )?;
-    let quantity = format!("{}.{:02}", delta / 1024, (delta % 1024) * 100 / 1024);
+    let fractional = delta.checked_rem(1024).ok_or("quantity remainder failed")?
+        .checked_mul(100).ok_or("quantity fraction overflow")?
+        .checked_div(1024).ok_or("quantity division failed")?;
+    let quantity = format!("{}.{fractional:02}", delta.checked_div(1024).ok_or("quantity division failed")?);
     let price = priced_container(&index, &quantity)?;
     let mut buffer = String::from("prefix:");
     let result = assess_and_project_recommendation(
@@ -910,18 +926,17 @@ fn assert_generated_memory_projection(
         recommendation.finding_id() == finding.stable_id(),
         "consumer recommendation changed its finding identity",
     )?;
-    drop(recommendation);
     ensure(
         buffer == format!("prefix:{expected_savings}"),
         "consumer buffer changed incorrectly",
     )?;
-    Ok(memory_rate * 1024)
+    u32::try_from(i128::from(memory_rate).checked_mul(1024).ok_or("price overflow")?)
+        .map_err(Into::into)
 }
 
 fn assert_generated_reservation_withheld(
     reserved_units: u32,
     reserved_rate: u32,
-    finding: inventory_assessment::evidence::view::FindingView<'_>,
     price: PricedItemRate<'_, '_>,
 ) -> Result<(), Box<dyn Error>> {
     let evidence = svc(
@@ -929,8 +944,20 @@ fn assert_generated_reservation_withheld(
         Observed::Known(0),
         Some(i128::from(reserved_rate)),
     );
+    let source = b"cur://wcontainers02-generated-reservation";
+    let (finding, key) = container_finding_for_observation(
+        CheckId::UnscheduledReservedCapacity,
+        evidence,
+        source,
+        "AWS::ECS::Service",
+        "ecs-task-wcontainers02",
+    )?;
+    let view = container_view(&finding, &key, source)?;
+    let finding = view.findings().next().ok_or("generated reservation finding missing")?;
     let expected = Classification::Priced {
-        monthly_savings: i128::from(reserved_units) * i128::from(reserved_rate),
+        monthly_savings: i128::from(reserved_units)
+            .checked_mul(i128::from(reserved_rate))
+            .ok_or("reservation savings overflow")?,
     };
     ensure(
         classify(CheckId::UnscheduledReservedCapacity, evidence) == expected,
@@ -974,10 +1001,7 @@ fn assert_generated_reservation_withheld(
     Ok(())
 }
 
-fn run_generated_policy_cases(
-    memory_finding: inventory_assessment::evidence::view::FindingView<'_>,
-    reservation_finding: inventory_assessment::evidence::view::FindingView<'_>,
-) -> Result<(), Box<dyn Error>> {
+fn run_generated_policy_cases() -> Result<(), Box<dyn Error>> {
     let mut runner = TestRunner::new(ProptestConfig {
         cases: 24,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0x0C02_2026),
@@ -991,7 +1015,6 @@ fn run_generated_policy_cases(
                     requested_gib,
                     p95_quarters,
                     memory_rate,
-                    memory_finding,
                 )
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
                 let index = container_price_index(
@@ -1007,7 +1030,6 @@ fn run_generated_policy_cases(
                 assert_generated_reservation_withheld(
                     reserved_units,
                     reserved_rate,
-                    reservation_finding,
                     price,
                 )
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
@@ -1017,52 +1039,10 @@ fn run_generated_policy_cases(
     Ok(())
 }
 
-fn generated_policy_findings()
--> Result<(Finding, ContainerKey, Finding, ContainerKey), Box<dyn Error>> {
-    let (memory, memory_key) = container_finding_for_rule(
-        CheckId::LowRequestedMemory.as_str().as_bytes(),
-        b"ecs-task-wcontainers02",
-        b"cur://wcontainers02-generated-memory",
-        72,
-        "AWS::ECS::TaskDefinition",
-        "ecs-task-wcontainers02",
-    )?;
-    let (reservation, reservation_key) = container_finding_for_rule(
-        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
-        b"ecs-task-wcontainers02",
-        b"cur://wcontainers02-generated-reservation",
-        73,
-        "AWS::ECS::Service",
-        "ecs-task-wcontainers02",
-    )?;
-    Ok((memory, memory_key, reservation, reservation_key))
-}
-
 #[test]
 fn generated_policy_ids_preserve_memory_savings_and_withhold_reservations()
 -> Result<(), Box<dyn Error>> {
-    let (memory, memory_key, reservation, reservation_key) = generated_policy_findings()?;
-    let view = container_view_pair(
-        &memory,
-        &memory_key,
-        b"cur://wcontainers02-generated-memory",
-        &reservation,
-        &reservation_key,
-        b"cur://wcontainers02-generated-reservation",
-    )?;
-    let memory_finding = view
-        .findings()
-        .find(|finding| {
-            finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes()
-        })
-        .ok_or("generated memory finding missing")?;
-    let reservation_finding = view
-        .findings()
-        .find(|finding| {
-            finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes()
-        })
-        .ok_or("generated reservation finding missing")?;
-    run_generated_policy_cases(memory_finding, reservation_finding)
+    run_generated_policy_cases()
 }
 #[test]
 fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dyn Error>> {
@@ -1896,19 +1876,21 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
 fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dyn Error>> {
     use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 
-    let (memory, memory_key) = container_finding_for_rule(
-        CheckId::LowRequestedMemory.as_str().as_bytes(),
-        b"ecs-container-wcontainers02",
-        b"cur://wcontainers02-memory",
-        42,
+    let memory_source = b"cur://wcontainers02-memory";
+    let memory_evidence = mem(1024, Observed::Known(256), Some(1));
+    let (memory, memory_key) = container_finding_for_observation(
+        CheckId::LowRequestedMemory,
+        memory_evidence,
+        memory_source,
         "AWS::ECS::TaskDefinition",
         "ecs-container-wcontainers02",
     )?;
-    let (reserved, reserved_key) = container_finding_for_rule(
-        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
-        b"ecs-container-wcontainers02",
-        b"cur://wcontainers02-reserved",
-        43,
+    let reserved_source = b"cur://wcontainers02-reserved";
+    let reserved_evidence = svc(3, Observed::Known(0), Some(10));
+    let (reserved, reserved_key) = container_finding_for_observation(
+        CheckId::UnscheduledReservedCapacity,
+        reserved_evidence,
+        reserved_source,
         "AWS::ECS::Service",
         "ecs-container-wcontainers02",
     )?;
@@ -2248,12 +2230,12 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
 fn same_subject_in_different_resource_scopes_survives_batch() -> Result<(), Box<dyn Error>> {
     use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 
-    let rule_id = CheckId::LowRequestedMemory.as_str().as_bytes();
-    let (first, first_key) = container_finding_in_scope(
+    let rule_id = CheckId::LowRequestedMemory;
+    let evidence = mem(1024, Observed::Known(256), Some(1));
+    let (first, first_key) = container_finding_for_observation_in_scope(
         rule_id,
-        b"shared-container",
+        evidence,
         b"cur://wcontainers02-scope-a",
-        51,
         "AWS::ECS::TaskDefinition",
         "shared-container",
         ContainerScope {
@@ -2262,11 +2244,10 @@ fn same_subject_in_different_resource_scopes_survives_batch() -> Result<(), Box<
             amount_micros: 12_500_000,
         },
     )?;
-    let (second, second_key) = container_finding_in_scope(
+    let (second, second_key) = container_finding_for_observation_in_scope(
         rule_id,
-        b"shared-container",
+        evidence,
         b"cur://wcontainers02-scope-b",
-        52,
         "AWS::ECS::TaskDefinition",
         "shared-container",
         ContainerScope {
@@ -2378,24 +2359,18 @@ fn same_subject_in_different_resource_scopes_survives_batch() -> Result<(), Box<
 fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<(), Box<dyn Error>> {
     let rule_id = CheckId::LowRequestedMemory.as_str().as_bytes();
     let source = b"cur://wcontainers02-envelope";
-    let (first, first_key) = container_finding_in_scope(
-        rule_id,
-        b"shared-container",
+    let evidence = mem(1024, Observed::Known(256), Some(1));
+    let (first, first_key) = container_finding_for_observation(
+        CheckId::LowRequestedMemory,
+        evidence,
         source,
-        61,
         "AWS::ECS::TaskDefinition",
         "shared-container",
-        ContainerScope {
-            account: "123456789012",
-            region: "us-east-1",
-            amount_micros: 12_500_000,
-        },
     )?;
-    let (second, second_key) = container_finding_in_scope(
-        rule_id,
-        b"shared-container",
+    let (second, second_key) = container_finding_for_observation_in_scope(
+        CheckId::LowRequestedMemory,
+        evidence,
         source,
-        61,
         "AWS::ECS::TaskDefinition",
         "shared-container",
         ContainerScope {
@@ -2414,11 +2389,10 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
         .findings()
         .next()
         .ok_or("first envelope finding missing")?;
-    let (wrong_kind, wrong_kind_key) = container_finding_for_rule(
-        rule_id,
-        b"wrong-kind",
+    let (wrong_kind, wrong_kind_key) = container_finding_for_observation(
+        CheckId::LowRequestedMemory,
+        evidence,
         source,
-        62,
         "AWS::ECS::Service",
         "wrong-kind",
     )?;
@@ -2446,7 +2420,7 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
     let alternate_price_index = container_price_index(
         "us-east-1",
         "1024",
-        "2024-12-30T00:00:00Z",
+        "2025-01-02T00:00:00Z",
         "2024-01-01T00:00:00Z",
     )?;
     let alternate_price = priced_container(&alternate_price_index, "0.75")?;

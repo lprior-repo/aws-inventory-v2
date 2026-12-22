@@ -15,6 +15,10 @@ verus! {
         i128::MIN as int <= left as int - right as int
             && left as int - right as int <= i128::MAX as int
     }
+
+    pub open spec fn reservation_threshold_spec(units: i128, assigned: i128) -> bool {
+        units > 0 && assigned == 0
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -129,11 +133,12 @@ pub(super) fn reservation_evidence_admitted(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(reservation_threshold_spec))]
 #[cfg_attr(flux, flux::sig(fn(units: i128, assigned: i128) -> bool[
     units > 0 && assigned == 0
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (units > 0 && assigned == 0),
+    result == reservation_threshold_spec(units, assigned),
 ))]
 pub(super) fn reservation_threshold(units: i128, assigned: i128) -> bool {
     units > 0 && assigned == 0

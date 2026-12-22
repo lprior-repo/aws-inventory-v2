@@ -227,18 +227,18 @@ fn price_identity(
                 || evidence.kind != super::ResourceKind::EcsTaskDefinition
                 || super::classify(check, evidence) != classification
             {
-                return Err(RecommendationError::CheckFindingMismatch);
-            }
-            let rate_per_mib = evidence
-                .memory_rate_per_mib_month
-                .ok_or(RecommendationError::PriceMismatch)?;
-            rate_per_mib
-                .checked_mul(1024)
-                .and_then(|rate| rate.checked_mul(PRICE_DECIMAL_SCALE))
-                .ok_or(RecommendationError::PriceMismatch)?
+            return Err(RecommendationError::CheckFindingMismatch);
         }
-        CheckId::UnscheduledReservedCapacity => {
-            if finding.finding().rule_id() != check.as_str().as_bytes()
+        let rate_per_mib = evidence
+            .memory_rate_per_mib_month
+            .ok_or(RecommendationError::PriceMismatch)?;
+        rate_per_mib
+            .checked_mul(1024)
+            .and_then(|rate| rate.checked_mul(PRICE_DECIMAL_SCALE))
+            .ok_or(RecommendationError::PriceMismatch)?
+    }
+    CheckId::UnscheduledReservedCapacity => {
+        if finding.finding().rule_id() != check.as_str().as_bytes()
                 || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
                 || finding.resource().kind.as_str() != "AWS::ECS::Service"
                 || evidence.kind != super::ResourceKind::EcsService
@@ -249,17 +249,19 @@ fn price_identity(
             return Err(RecommendationError::UnsupportedPriceUnit);
         }
     };
-    let dimensions = [
-        ("servicecode", "AmazonECS"),
-        ("regionCode", source.region().as_str()),
-    ];
-    let offer = source
-        .sku(priced.selected().candidate().sku, &dimensions)
-        .ok_or(RecommendationError::PriceMismatch)?;
-    if !offer
-        .rates()
-        .iter()
-        .any(|candidate| candidate.identity() == rate.identity())
+    let offer = priced.selected().offer();
+    let dimensions = offer.dimensions();
+    if offer.sku() != priced.selected().candidate().sku
+        || !dimensions.iter().any(|(key, value)| {
+            key == "servicecode" && value == "AmazonECS"
+        })
+        || !dimensions.iter().any(|(key, value)| {
+            key == "regionCode" && value == source.region().as_str()
+        })
+        || !offer
+            .rates()
+            .iter()
+            .any(|candidate| candidate.identity() == rate.identity())
         || rate.unit() != "GB-Mo"
         || amount.scaled_units() != expected_rate
         || priced.priced().unit() != crate::prices::p01::Unit::GBMonth
@@ -392,8 +394,10 @@ pub fn container_observation_reference(
     hash_observed(&mut hasher, evidence.memory_window_end_day);
     hash_observed(&mut hasher, evidence.memory_window_sample_count);
     hash_observed(&mut hasher, evidence.memory_window_required_sample_count);
+    hash_observed(&mut hasher, evidence.memory_window_covered_day_count);
     hash_observed(&mut hasher, evidence.p95_sample_count);
     hash_observed(&mut hasher, evidence.p95_required_sample_count);
+    hash_observed(&mut hasher, evidence.p95_covered_day_count);
     hash_observed(&mut hasher, evidence.p95_window_start_day);
     hash_observed(&mut hasher, evidence.p95_window_end_day);
     hasher.update([u8::from(evidence.memory_window_complete)]);
