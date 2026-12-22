@@ -302,7 +302,10 @@ aws-inventory sql --local-history --history-dir history \
 It prints one line and exits 0 for `published <file>` or `unchanged` (the
 newest file already holds the same inventory, so nothing is written). Any
 other line exits non-zero and writes nothing: `refused <reason>` (exit 3) or
-`busy` (exit 4, another writer holds the directory). Reasons are `catalog`
+`busy` (exit 4, another writer holds the directory). An I/O error exits 1
+with nothing on stdout; if it came during or after the rename, the file may
+be in the directory; a later run over the same inventory reports
+`unchanged` after syncing the directory. Reasons are `catalog`
 (`--catalog` is not the inventory's reviewed catalog), `clock`, `bounds`
 (over 16,384 resources, a 64 MiB section, 1,000 stored scopes or 100 tags on
 one resource, or no observed scope), `future` (a stored time after this

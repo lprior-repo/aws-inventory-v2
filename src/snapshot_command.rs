@@ -46,9 +46,9 @@ pub(super) async fn run(options: SnapshotArgs) -> Result<(String, ExitCode)> {
         &options.history_dir.join(&name),
         &candidate.bytes,
         candidate.directory_length,
-        || {
+        |locked| {
             admitted.set(true);
-            let listing = list(&options.history_dir, &identity);
+            let listing = list(locked, &identity);
             let restates = listing.as_ref().is_some_and(|(_, latest)| {
                 plan::restates_latest(&read, &catalog_bytes, &identity, latest)
             });
@@ -89,7 +89,8 @@ fn now_ms() -> Result<i64> {
 }
 
 /// `HistoryIndex::build` on the locked listing, with the reader's own file
-/// selection; `None` when the reader would reject DIR.
+/// selection; `None` when the reader would reject DIR. `directory` is the
+/// path `publish_new` gives for the locked directory itself.
 fn list(
     directory: &Path,
     identity: &SnapshotIdentity<'_>,
@@ -175,7 +176,9 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
                 },
             )
             .await?;
-        rows_truncated |= page.truncated;
+        // `page.truncated` also means the page stopped at its byte budget,
+        // with `next` set to go on; only a resource's dropped tags lose data.
+        rows_truncated |= page.rows.iter().any(|row| row.tags_truncated);
         rows.extend(page.rows.into_iter().map(|row| {
             StoredRow {
                 key: key(

@@ -57,14 +57,17 @@ impl SnapshotIdentity<'_> {
     /// Publishes `stream` as a new file, never replacing `destination`.
     ///
     /// `admit` runs while this process holds the directory lock, so its view
-    /// of the directory cannot change before the rename. `Unchanged` syncs the
-    /// directory before returning, so the file it matched is durable.
+    /// of the directory cannot change before the rename. It gets a path that
+    /// names the locked directory itself, not `destination`'s parent by name,
+    /// so a directory moved or replaced after the lock is not the one it
+    /// lists. `Unchanged` syncs the directory before returning, so the file it
+    /// matched is durable.
     pub fn publish_new<T>(
         &self,
         destination: &Path,
         stream: &[u8],
         directory_length: usize,
-        admit: impl FnOnce() -> Admission<T>,
+        admit: impl FnOnce(&Path) -> Admission<T>,
     ) -> Result<Admission<T>, PublishError> {
         let input =
             validate_for(stream, directory_length, Some(self)).map_err(PublishError::Invalid)?;
@@ -79,7 +82,7 @@ impl SnapshotIdentity<'_> {
         directory
             .try_lock()
             .map_err(|error| PublishError::BeforeRename(error.into()))?;
-        let result = match admit() {
+        let result = match admit(&parent) {
             Admission::Publish => publish_locked(
                 &directory,
                 &parent,
