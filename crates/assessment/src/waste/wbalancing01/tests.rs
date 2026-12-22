@@ -261,7 +261,7 @@ fn observation<S>(id: CheckId, subject: S) -> Observation<S> {
             unit: policy.unit,
             count: 0,
         }),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     }
 }
 
@@ -293,7 +293,7 @@ fn deployed_observation(
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     };
     observation_from_deployed_evidence(id, finding, resource, &deployed)
 }
@@ -420,10 +420,11 @@ fn table_driven_policies_have_distinct_stable_contracts() {
                 );
             }
         }
-        assert_eq!(
-            policy.exclusions,
-            [Exclusion::Protection, Exclusion::RetentionLock]
-        );
+        let expected_exclusions = match id {
+            CheckId::LoadBalancerNoTargets => [Exclusion::Failover, Exclusion::WarmTarget],
+            CheckId::LoadBalancerEmptyListeners => [Exclusion::HealthCheckListener, Exclusion::SharedListener],
+        };
+        assert_eq!(policy.exclusions, expected_exclusions);
     }
     assert_eq!(
         CheckId::LoadBalancerNoTargets.policy().core.unit,
@@ -489,7 +490,7 @@ fn oversized_deployed_record_scopes_are_unknown_for_both_policies()
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     };
 
     for id in CheckId::ALL {
@@ -557,7 +558,7 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window()
             target_health_provenance: Some(provenance(7)),
             load_balancer_provenance: Some(provenance(7)),
             listeners_provenance: Some(provenance(7)),
-            protection: Protection::None,
+            role_evidence: RoleEvidence::Applicable,
         };
         let wrong_id = match id {
             CheckId::LoadBalancerNoTargets => CheckId::LoadBalancerEmptyListeners,
@@ -1438,17 +1439,23 @@ fn credible_zero_is_distinct_from_unknown_and_no_match() {
 }
 
 #[test]
-fn protection_and_retention_block_cleanup_recommendation() {
-    for id in CheckId::ALL {
-        for (protection, expected) in [
-            (Protection::Protected, Decision::Protected),
-            (Protection::RetentionLocked, Decision::RetentionBlocked),
-        ] {
+fn policy_roles_are_excluded_from_cleanup_recommendation() {
+    for (id, roles) in [
+        (CheckId::LoadBalancerNoTargets, [RoleEvidence::Failover, RoleEvidence::WarmTarget]),
+        (CheckId::LoadBalancerEmptyListeners, [RoleEvidence::HealthCheckListener, RoleEvidence::SharedListener]),
+    ] {
+        for role in roles {
             let mut observed = observation(id, SUBJECT);
-            observed.protection = protection;
+            observed.role_evidence = role;
             let result = expected_assessment!(observed, Some(price(&observed)));
+            let expected = match role {
+                RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
+                RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
+                RoleEvidence::HealthCheckListener => Decision::Excluded(Exclusion::HealthCheckListener),
+                RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
+                RoleEvidence::Applicable | RoleEvidence::Unknown => unreachable!(),
+            };
             assert_eq!(result.decision, expected);
-            assert_ne!(result.decision, Decision::RemediationRecommended);
         }
     }
 }
@@ -1757,7 +1764,7 @@ fn report_deployed_evidence() -> DeployedBalancerEvidence<'static> {
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     }
 }
 
@@ -1914,9 +1921,6 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     )?
     .ok_or_else(|| std::io::Error::other("valid assessment produced no savings row"))?;
     assert!(csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
-    for protection in [Protection::Protected, Protection::RetentionLocked] {
-        let protected_deployed = DeployedBalancerEvidence {
-            protection,
             ..DeployedBalancerEvidence {
                 load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
                 load_balancer_observed: true,
@@ -1932,7 +1936,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
                 target_health_provenance: Some(provenance(7)),
                 load_balancer_provenance: Some(provenance(7)),
                 listeners_provenance: Some(provenance(7)),
-                protection: Protection::None,
+                role_evidence: RoleEvidence::Applicable,
             }
         };
         let protected_observation = observation_from_deployed_evidence(
@@ -2222,7 +2226,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
         target_health_provenance: Some(provenance(7)),
         load_balancer_provenance: Some(provenance(7)),
         listeners_provenance: Some(provenance(7)),
-        protection: Protection::None,
+        role_evidence: RoleEvidence::Applicable,
     };
     let targets_observation = observation_from_deployed_evidence(
         CheckId::LoadBalancerNoTargets,

@@ -3,11 +3,11 @@ EXTENDS Integers
 
 CONSTANT Scenario
 
-NoTargets == "aiwbalancing01.load_balancer.no_targets"
-EmptyListeners == "aiwbalancing01.load_balancer.empty_listeners"
+NoTargets == "balancing.lb_no_targets"
+EmptyListeners == "balancing.empty_listener_set"
 IDs == {NoTargets, EmptyListeners}
 NoAmount == -1
-LOOKBACK_MS == 604800000
+LOOKBACK_MS == 2592000000
 InitialClassification == [
     kind |-> "none", id |-> "", amount |-> NoAmount,
     decision |-> "not_assessed", unpricedReason |-> "none"
@@ -54,7 +54,8 @@ BaseEvidence(id) == [
     signalPresent |-> TRUE,
     signalUnit |-> ExpectedUnit(id),
     count |-> 0,
-    protection |-> "none"
+    protection |-> "none",
+    roleEvidence |-> "applicable"
 ]
 
 RequiredEvidence(e) ==
