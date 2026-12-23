@@ -201,4 +201,3 @@ pub(super) fn lookup(map: MapRef<'_>, key: u32) -> Result<ValueRef<'_>, RuntimeC
     let field = FieldId::new(key)?;
     map.get_field(field)?.ok_or(RuntimeCatalogError::Capability)
 }
-
