@@ -677,13 +677,14 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
-/// A single new directory name under `destination`: the component rules of
-/// `classify_path` without the extension rule (a directory has none).
-fn bundle_name_valid(dir_name: &str) -> bool {
-    !is_absolute_path(dir_name)
-        && !dir_name.contains(['/', '\\'])
-        && dir_name != ".."
-        && is_platform_safe_component(dir_name)
+/// A single new entry name under `destination`: the component rules of
+/// `classify_path` without the extension rule (a bundle directory has none).
+/// A caller checks `--output` with it before building the report.
+pub fn entry_name_valid(name: &str) -> bool {
+    !is_absolute_path(name)
+        && !name.contains(['/', '\\'])
+        && name != ".."
+        && is_platform_safe_component(name)
 }
 
 /// The files of one multi-file `PreparedReport` as a new directory
@@ -700,7 +701,7 @@ pub fn publish_bundle_new(
     limits: OutputLimits,
     names: &[&str],
 ) -> Result<PublishedReport, DeliveryError> {
-    if !bundle_name_valid(dir_name) {
+    if !entry_name_valid(dir_name) {
         return Err(PathError::InvalidComponent.into());
     }
     let mut files = Vec::new();

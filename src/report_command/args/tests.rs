@@ -177,3 +177,24 @@ fn syntax_errors_are_usage_errors_before_any_refusal() {
         Ok(Some("111111111111".to_owned()))
     );
 }
+
+/// A name the publisher never accepts is an argument error before anything
+/// is read, not an `io_failed` after the whole report was built.
+#[test]
+fn output_names_the_publisher_rejects_are_argument_errors() {
+    for (path, format) in [
+        ("con.json", Format::Json),
+        ("out/a:b.json", Format::Json),
+        ("a\\b.pdf", Format::Pdf),
+        ("a?.pdf", Format::Pdf),
+        ("NUL", Format::Csv),
+        ("a:b", Format::Csv),
+        ("bundle ", Format::Csv),
+        ("a\nb", Format::Csv),
+    ] {
+        assert!(
+            output(Path::new(path), format).is_err(),
+            "{path:?} {format:?}"
+        );
+    }
+}

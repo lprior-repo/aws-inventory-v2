@@ -3,9 +3,12 @@
 
 use super::decision::{MAX_QUERIES, Reason, Refusal, over, refuse};
 use crate::query_command::select::library_target;
-use inventory_assessment::query::{
-    library::{Question, Subject},
-    q08,
+use inventory_assessment::{
+    query::{
+        library::{Question, Subject},
+        q08,
+    },
+    report::delivery::path::entry_name_valid,
 };
 use inventory_core::inventory::AccountId;
 use std::path::{Path, PathBuf};
@@ -80,6 +83,12 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .ok_or_else(|| format!("--output {} names no file", path.display()))?;
+    // The publisher's own name rule, before anything is read.
+    if !entry_name_valid(name) {
+        return Err(format!(
+            "--output {name:?} is not a portable file name: no control character, none of :<>\"|?*\\, no trailing dot or space, no device name such as CON"
+        ));
+    }
     let actual = Path::new(name).extension().and_then(|value| value.to_str());
     if actual != extension(format) {
         return Err(match extension(format) {
