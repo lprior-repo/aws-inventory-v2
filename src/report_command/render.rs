@@ -1,4 +1,4 @@
-//! `Render` of the model: one `inventory` view section, then the format's
+//! `Render` of the inventory and waste sections, then the format's
 //! encoder into memory, every cap a refusal. Pure and deterministic: the
 //! same source and inputs give the same bytes.
 
@@ -85,6 +85,7 @@ pub(crate) struct Report<'a> {
     pub selected: &'a [Selected<'a>],
     pub counts: Counts,
     pub scopes: &'a [SectionScope],
+    pub waste: &'a super::waste::Waste<'a>,
     pub cost: Option<&'a cost::Report>,
     /// `None` without `--query`.
     pub queries: Option<&'a [QueryEntry]>,
@@ -108,7 +109,7 @@ pub(crate) const fn source_link(identity: &Identity) -> &'static [u8] {
     }
 }
 
-const fn observed_at_ms(identity: &Identity) -> i64 {
+pub(crate) const fn observed_at_ms(identity: &Identity) -> i64 {
     match identity {
         Identity::Database { observed_at_ms, .. } => *observed_at_ms,
         Identity::Snapshot { finished_at_ms, .. } => *finished_at_ms,
@@ -218,6 +219,10 @@ pub(crate) fn build_view<'a>(
         scope_explanations: &explanations,
         observed_at_ms: u64::try_from(observed_at_ms(report.identity))?,
     })?;
+    report.waste.add_section(
+        &mut builder,
+        u64::try_from(observed_at_ms(report.identity))?,
+    )?;
     Ok(builder.finish())
 }
 
@@ -301,6 +306,7 @@ pub(crate) fn client_value(report: &Report<'_>) -> Value {
             "outcome": scope.outcome.as_str(),
             "explanation": (scope.outcome != ScopeOutcome::Complete).then(|| explanation(scope.outcome)),
         })).collect::<Vec<_>>(),
+        "waste": report.waste.json(),
         "cost_scope": report.cost.map(|_| COST_SCOPE),
         "cost": report.cost.map(cost::report_value),
         "queries": report.queries.map(|entries| entries.iter().map(query_value).collect::<Vec<_>>()),
@@ -540,7 +546,7 @@ fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
 
 /// The CSV bundle's files, in publication order: `report.csv`,
 /// `inventory.csv`, `estate.csv`, `scopes.csv`, then `cost.csv` with
-/// `--cur-dir` and `queries.csv` with `--query`.
+/// `--cur-dir` and `queries.csv` with `--query`, followed by `waste.csv`.
 pub(crate) fn render_csv(
     view: &AssessmentView<'_>,
     report: &Report<'_>,
@@ -609,6 +615,14 @@ fn own_files(
             csv_text(QUERIES_HEADER, query_rows(entries))?.into_bytes(),
         ));
     }
+    files.push((
+        "waste.csv",
+        csv_text(
+            "check_id,account,region,resource_type,resource_id,disposition,reason,age_days,billing_dimension,billing_month,savings_usd_micros",
+            report.waste.csv_rows(),
+        )?
+        .into_bytes(),
+    ));
     Ok(files)
 }
 
@@ -823,6 +837,10 @@ pub(crate) fn appendix(report: &Report<'_>) -> ReportAppendix {
     }
     if let Some(entries) = report.queries {
         appendix.push_section("Queries", query_lines(entries));
+    }
+    let waste = report.waste.pdf_lines().collect::<Vec<_>>();
+    if !waste.is_empty() {
+        appendix.push_section("Waste", waste);
     }
     appendix
 }
