@@ -7,9 +7,9 @@ use inventory_core::{
 };
 use inventory_engine::inventory::{
     DatabaseUrl, InventoryStore, MemorySweep, MemorySweepLimits, MemoryTrace, PageCommit, PgStore,
-    PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, SweepId, SweepPartition, SweepPlan,
-    SweepSelection, SweepSelectionMode, SweepSummary, WorkCommit,
-    WorkLease, WorkSpec, decode_scope_key,
+    PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, SweepId, SweepPartition,
+    SweepPlan, SweepSelection, SweepSelectionMode, SweepSummary, WorkCommit, WorkLease, WorkSpec,
+    decode_scope_key,
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, error::Error, num::NonZeroUsize, time::Duration};
