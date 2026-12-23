@@ -480,6 +480,7 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
                 classification: Classification::NotEligible,
                 lookback_hours: None,
                 remediation: None,
+                credit_evidence: None,
             };
         }
     };
