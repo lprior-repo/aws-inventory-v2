@@ -482,6 +482,13 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     ] {
         check!(text.contains(needle), "{needle} missing from the PDF text");
     }
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lines = pdf_cost_lines(&expected)?;
+    // USD and EUR, each with a total, accounts, regions and categories.
+    check!(lines.len() >= 9, "too few cost lines to compare: {lines:?}");
+    for line in lines {
+        check!(words.contains(&line), "{line:?} missing from the PDF text");
+    }
 
     // Never overwrite; the existing output keeps its bytes.
     let before = fs::read(&path)?;
@@ -639,6 +646,51 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         decode(&fs::read_to_string(&partial)?).map_err(|error| anyhow::anyhow!("{error}"))?;
     check!(!decoded.is_green(), "a partial scope left the report green");
     Ok(())
+}
+
+/// Every amount of the cost command's JSON as the PDF's cost page words it.
+fn pdf_cost_lines(cost: &Value) -> TestResult<Vec<String>> {
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| anyhow::anyhow!("not text: {value}"))
+    };
+    let list = |value: &Value| {
+        value
+            .as_array()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("not a list: {value}"))
+    };
+    let mut lines = Vec::new();
+    for currency in list(&cost["currencies"])? {
+        lines.push(format!(
+            "{}: total {} over {} lines ({} rounded)",
+            text(&currency["currency"])?,
+            text(&currency["total"])?,
+            currency["lines"],
+            currency["rounded_lines"]
+        ));
+        for (field, label) in [
+            ("accounts", "account"),
+            ("regions", "region"),
+            ("categories", "category"),
+        ] {
+            for bucket in list(&currency[field])? {
+                lines.push(format!(
+                    "{label} {}: {} ({} lines)",
+                    text(&bucket[label])?,
+                    text(&bucket["total"])?,
+                    bucket["lines"]
+                ));
+            }
+        }
+    }
+    lines.push(format!(
+        "{} matched, {} unmatched.",
+        cost["candidate_match"]["matched"], cost["candidate_match"]["unmatched"]
+    ));
+    Ok(lines)
 }
 
 fn pdf_text(path: &Path) -> TestResult<String> {
