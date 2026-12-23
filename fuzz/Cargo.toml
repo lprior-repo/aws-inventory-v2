@@ -1,0 +1,83 @@
+[package]
+name = "aws-inventory-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+anyhow = "1.0.104"
+aws-inventory = { path = ".." }
+base16ct = { version = "1.0.0", features = ["alloc"] }
+bytes = "1"
+inventory-assessment = { path = "../crates/assessment" }
+inventory-core = { path = "../crates/core" }
+inventory-deployment = { path = "../crates/deployment" }
+inventory-fleet-core = { path = "../crates/fleet-core" }
+inventory-read = { path = "../crates/inventory-read" }
+libfuzzer-sys = "0.4.13"
+minicbor = { version = "2.3.1", features = ["std"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+sha2 = "0.11.1"
+tokio-util = "0.7.20"
+
+[[bin]]
+name = "snapshot_plan"
+path = "fuzz_targets/snapshot_plan.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cost_manifest"
+path = "fuzz_targets/cost_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cost_decimal"
+path = "fuzz_targets/cost_decimal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cost_part"
+path = "fuzz_targets/cost_part.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scope_head"
+path = "fuzz_targets/scope_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query_select"
+path = "fuzz_targets/query_select.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report_args"
+path = "fuzz_targets/report_args.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report_assembly"
+path = "fuzz_targets/report_assembly.rs"
+test = false
+doc = false
+bench = false
