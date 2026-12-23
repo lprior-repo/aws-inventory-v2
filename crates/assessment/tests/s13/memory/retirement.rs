@@ -71,7 +71,7 @@ pub(super) async fn assert_after_reopen(
             pool,
             account,
             observed,
-            Some((1, first.as_str(), FIRST_MISS_AT)),
+            Some((1, first.as_str(), INVENTORY_OBSERVED_AT)),
         )
         .await?;
         assert_scope_member(pool, account, observed, Some((1, first.as_str()))).await?;
@@ -111,21 +111,12 @@ async fn terminal_sweep(
 ) -> TestResult<SweepId> {
     let sweep = SweepId::new(id.to_owned())?;
     let work = inventory_work(account, &sweep, cursor)?;
-    let plan = cursor
-        .is_none()
-        .then(|| retirement_plan(backends[0].0, account, std::slice::from_ref(&work)))
-        .transpose()?;
+    let plan = retirement_plan(backends[0].0, account, std::slice::from_ref(&work))?;
     let prefix = if cursor.is_some() { 0 } else { 1 };
     for (store, pool, _) in backends {
-        if let Some(plan) = &plan {
-            store
-                .create_sweep_manifest_with_plan(&sweep, account, plan)
-                .await?;
-        } else {
-            store
-                .create_sweep_manifest(&sweep, account.as_str())
-                .await?;
-        }
+        store
+            .create_sweep_manifest_with_plan(&sweep, account, &plan)
+            .await?;
         store.seed_works(std::slice::from_ref(&work)).await?;
         let lease = store
             .claim(&sweep, at, 5_000)
