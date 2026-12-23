@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib07,
@@ -364,7 +363,10 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let projection = fixture.project(Subject::NatGateways)?.into_parts();
-    let inventory = projection.tables().tables().iter()
+    let inventory = projection
+        .tables()
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("NAT gateway projection has no inventory relation"))?;
     assert!(
@@ -467,9 +469,21 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
         if question == Question::ByState {
-            assert!(documentation.eligibility.contains("catalog-validated State field"));
-            assert!(documentation.eligibility.contains("unavailable state evidence is excluded"));
-            assert!(documentation.eligibility.contains("observed NULL state group"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("catalog-validated State field")
+            );
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("unavailable state evidence is excluded")
+            );
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("observed NULL state group")
+            );
         }
         let result_schema = documentation
             .result_schema

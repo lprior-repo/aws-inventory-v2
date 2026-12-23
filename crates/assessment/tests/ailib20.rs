@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib20,
@@ -611,7 +610,7 @@ async fn missing_stack_scope_is_unknown_then_recovers_without_cross_account_matc
         run_consumer(
             &library,
             Question::CountByAccount,
-        &adverse,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -622,7 +621,7 @@ async fn missing_stack_scope_is_unknown_then_recovers_without_cross_account_matc
         run_consumer(
             &library,
             Question::Identifiers,
-        &adverse,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -633,7 +632,7 @@ async fn missing_stack_scope_is_unknown_then_recovers_without_cross_account_matc
         run_consumer(
             &library,
             Question::CountByAccount,
-        &adverse,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -645,7 +644,7 @@ async fn missing_stack_scope_is_unknown_then_recovers_without_cross_account_matc
         run_consumer(
             &library,
             Question::Identifiers,
-        &adverse,
+            &adverse,
             Some(ACCOUNT_B),
             Some(EAST),
         )
@@ -657,7 +656,7 @@ async fn missing_stack_scope_is_unknown_then_recovers_without_cross_account_matc
         run_consumer(
             &library,
             Question::Identifiers,
-        &adverse,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )

@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib15,
@@ -426,7 +425,9 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 }
 
 fn assert_projection(tables: &SnapshotTables) -> TestResult {
-    let inventory = tables.tables().iter()
+    let inventory = tables
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("ECS projection has no inventory relation"))?;
     assert!(
@@ -629,14 +630,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(
-                &consumer,
-                question,
-                &single_scope,
-                None,
-                None
-            )
-            .await,
+            run_consumer(&consumer, question, &single_scope, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }

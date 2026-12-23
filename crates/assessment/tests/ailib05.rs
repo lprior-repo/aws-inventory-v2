@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib05,
@@ -446,14 +445,7 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     // missing-detail row is separate evidence and must not join that group.
     let expected_states = expected(Question::ByState).1;
     assert_observed_null_and_missing_state_are_distinct(&expected_states)?;
-    let observed_states = run_consumer(
-        &library,
-        Question::ByState,
-        &baseline,
-        None,
-        None,
-    )
-    .await?;
+    let observed_states = run_consumer(&library, Question::ByState, &baseline, None, None).await?;
     assert_rows(observed_states, Question::ByState, expected_states)?;
     let missing_rows = expected(Question::MissingDetails).1;
     if missing_rows.len() != 2
@@ -467,14 +459,7 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
         .into());
     }
     assert_rows(
-        run_consumer(
-            &library,
-            Question::MissingDetails,
-            &baseline,
-            None,
-            None,
-        )
-        .await?,
+        run_consumer(&library, Question::MissingDetails, &baseline, None, None).await?,
         Question::MissingDetails,
         missing_rows,
     )?;
@@ -485,31 +470,15 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
         .into_parts();
     for question in Question::ALL {
         expect_coverage_incomplete(
-            run_consumer(
-                &library,
-                question,
-                &adverse,
-                Some(ACCOUNT_A),
-                Some(EAST),
-            )
-            .await,
+            run_consumer(&library, question, &adverse, Some(ACCOUNT_A), Some(EAST)).await,
         )?;
         expect_coverage_incomplete(
-            run_consumer(
-                &library,
-                question,
-                &adverse,
-                Some(ACCOUNT_A),
-                None,
-            )
-            .await,
+            run_consumer(&library, question, &adverse, Some(ACCOUNT_A), None).await,
         )?;
         expect_coverage_incomplete(
             run_consumer(&library, question, &adverse, None, Some(EAST)).await,
         )?;
-        expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse, None, None).await,
-        )?;
+        expect_coverage_incomplete(run_consumer(&library, question, &adverse, None, None).await)?;
     }
     assert_rows(
         run_consumer(

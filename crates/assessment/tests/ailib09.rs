@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib09,
@@ -465,7 +464,8 @@ async fn all_five_database_questions_match_independent_native_fixture_answers() 
 }
 
 #[tokio::test]
-async fn complete_absent_database_status_is_null_but_incomplete_absence_is_excluded() -> TestResult {
+async fn complete_absent_database_status_is_null_but_incomplete_absence_is_excluded() -> TestResult
+{
     let (schema, state_path) = native_schema()?;
     let baseline = fixture()?;
     let mut rows = baseline.capture().resources().to_vec();

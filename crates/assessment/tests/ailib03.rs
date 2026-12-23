@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self,
@@ -624,7 +623,10 @@ async fn missing_snapshot_scope_is_unknown_and_success_recovers_without_stale_re
     assert_snapshots_reject_unknown_scope(&pack, &consumer, &adverse_projection).await?;
     assert_snapshot_scope_isolation(&pack, &baseline_projection, &adverse_projection).await?;
 
-    let recovered_projection = baseline.recovered().project(Subject::Snapshots)?.into_parts();
+    let recovered_projection = baseline
+        .recovered()
+        .project(Subject::Snapshots)?
+        .into_parts();
     check_eq!(
         all_rows(&pack, &recovered_projection).await?,
         all_rows(&pack, &baseline_projection).await?

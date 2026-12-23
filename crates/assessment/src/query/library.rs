@@ -393,6 +393,7 @@ impl<'schema> InventoryLibrary<'schema> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         subject: Subject,
@@ -410,7 +411,6 @@ impl<'schema> InventoryLibrary<'schema> {
             .await
     }
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(value => ensures

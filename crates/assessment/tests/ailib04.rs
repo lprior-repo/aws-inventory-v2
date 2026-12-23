@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib04,
@@ -435,14 +434,7 @@ async fn unknown_vpc_scope_is_rejected_without_zero_or_cross_account_results_the
         ));
     }
     assert!(matches!(
-        run_pack(
-            &direct,
-            Question::Identifiers,
-            &adverse,
-            None,
-            None
-        )
-        .await,
+        run_pack(&direct, Question::Identifiers, &adverse, None, None).await,
         Err(LibraryRunError::CoverageIncomplete)
     ));
     assert!(matches!(

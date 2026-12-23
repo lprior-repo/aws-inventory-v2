@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib08,
@@ -432,8 +431,16 @@ async fn all_five_load_balancer_questions_match_independent_native_fixture_answe
         }
         if question == Question::ByState {
             assert!(documentation.eligibility.contains("State.Code"));
-            assert!(documentation.eligibility.contains("unavailable state evidence is excluded"));
-            assert!(documentation.eligibility.contains("observed NULL state group"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("unavailable state evidence is excluded")
+            );
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("observed NULL state group")
+            );
         }
         assert_eq!(
             documentation

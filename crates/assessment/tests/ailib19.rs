@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib19,
@@ -471,7 +470,9 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 }
 
 fn assert_state_projection(tables: &SnapshotTables) -> TestResult {
-    let relation = tables.tables().iter()
+    let relation = tables
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("endpoint projection has no inventory relation"))?;
     assert_eq!(relation.rows().len(), 5);

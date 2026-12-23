@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib16,
@@ -493,7 +492,10 @@ async fn all_five_log_group_questions_match_independent_native_fixture_answers()
     assert!(library.pack(Subject::LogGroups).is_some());
     assert_registration(&direct, &schema)?;
 
-    let projected = projection.tables().tables().iter()
+    let projected = projection
+        .tables()
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| {
             std::io::Error::other("log-group projection has no inventory resource relation")

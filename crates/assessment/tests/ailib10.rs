@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib10,
@@ -496,26 +495,12 @@ async fn assert_status_consumer_answers(
     recovered: bool,
 ) -> TestResult {
     assert_rows(
-        run_consumer(
-            consumer,
-            Question::Identifiers,
-            projection,
-            None,
-            None,
-        )
-        .await?,
+        run_consumer(consumer, Question::Identifiers, projection, None, None).await?,
         Question::Identifiers,
         status_identifiers(),
     )?;
     assert_rows(
-        run_consumer(
-            consumer,
-            Question::CountByAccount,
-            projection,
-            None,
-            None,
-        )
-        .await?,
+        run_consumer(consumer, Question::CountByAccount, projection, None, None).await?,
         Question::CountByAccount,
         vec![
             row(vec![text(ACCOUNT_A), integer(2)]),
@@ -763,14 +748,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     let single_parts = single_scope.project(Subject::Clusters)?.into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(
-                &library,
-                question,
-                &single_parts,
-                None,
-                None
-            )
-            .await,
+            run_consumer(&library, question, &single_parts, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }

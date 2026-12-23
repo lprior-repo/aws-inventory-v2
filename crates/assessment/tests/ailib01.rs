@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib01,
@@ -341,7 +340,10 @@ fn assert_coverage_flags(
     region: Option<&str>,
     expected: bool,
 ) {
-    assert_eq!(coverage.is_complete_for(Subject::Instances, account, region), expected);
+    assert_eq!(
+        coverage.is_complete_for(Subject::Instances, account, region),
+        expected
+    );
     assert_eq!(
         library::decision::coverage_complete_by_scopes(
             coverage,
@@ -362,7 +364,10 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let projection = fixture.project(Subject::Instances)?.into_parts();
-    let inventory = projection.tables().tables().iter()
+    let inventory = projection
+        .tables()
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("projected inventory relation is missing"))?;
     assert_eq!(inventory.rows().len(), 8);
@@ -785,7 +790,13 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .last()
         .ok_or_else(|| std::io::Error::other("repeated capture has no resource"))?
         .key();
-    assert_eq!(captured.iter().filter(|row| row.key() == repeated_key).count(), 2);
+    assert_eq!(
+        captured
+            .iter()
+            .filter(|row| row.key() == repeated_key)
+            .count(),
+        2
+    );
     let repeated = repeated_fixture.project(Subject::Instances)?.into_parts();
     assert_coverage_flags(repeated.coverage(), None, None, true);
     for question in Question::ALL {

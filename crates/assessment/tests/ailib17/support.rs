@@ -783,26 +783,12 @@ pub(super) async fn assert_scope_rows(
     for question in Question::ALL {
         let rows = expected_scope(question, account, region);
         assert_rows(
-            run_consumer(
-                library,
-                question,
-                projection,
-                Some(account),
-                Some(region),
-            )
-            .await?,
+            run_consumer(library, question, projection, Some(account), Some(region)).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(
-                direct,
-                question,
-                projection,
-                Some(account),
-                Some(region),
-            )
-            .await?,
+            run_pack(direct, question, projection, Some(account), Some(region)).await?,
             question,
             rows,
         )?;
@@ -847,8 +833,7 @@ pub(super) async fn assert_degraded_coverage_rejected(
     Ok(())
 }
 
-pub(super) fn unclassified_fixture_parts()
--> TestResult<library::projection::BoundProjection> {
+pub(super) fn unclassified_fixture_parts() -> TestResult<library::projection::BoundProjection> {
     let (native, type_path) = native_schema()?;
     let kind = native.kind();
     let rows = vec![

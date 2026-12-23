@@ -496,10 +496,17 @@ impl BoundProjection {
         account: Option<&str>,
         region: Option<&str>,
     ) -> Result<bool, LibraryRunError> {
-        if !decision::coverage_complete(&self.coverage, subject, account, region) {
-            return Err(LibraryRunError::CoverageIncomplete);
+        match decision::coverage_admission(decision::coverage_complete(
+            &self.coverage,
+            subject,
+            account,
+            region,
+        )) {
+            Ok(()) => Ok(true),
+            Err(decision::CoverageAdmissionError::CoverageIncomplete) => {
+                Err(LibraryRunError::CoverageIncomplete)
+            }
         }
-        Ok(true)
     }
 
     pub const fn tables(&self) -> &SnapshotTables {
@@ -950,16 +957,15 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.coverage != scope.coverage {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.coverage != scope.coverage {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }
@@ -977,16 +983,15 @@ fn canonical_coverage_scopes(
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.status != scope.status {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.status != scope.status {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }

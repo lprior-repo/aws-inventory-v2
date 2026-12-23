@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib02,
@@ -401,14 +400,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         ));
     }
     assert!(matches!(
-        run_pack(
-            &direct,
-            Question::Identifiers,
-            &adverse,
-            None,
-            None
-        )
-        .await,
+        run_pack(&direct, Question::Identifiers, &adverse, None, None).await,
         Err(LibraryRunError::CoverageIncomplete)
     ));
     assert_rows(

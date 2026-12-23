@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib14,
@@ -579,7 +578,8 @@ async fn invalid_topic_fifo_label_is_not_observed_or_grouped() -> TestResult {
         &attributes_path,
     )?;
     let projection = CapturedProjection::project(&capture, Subject::Topics)?.into_parts();
-    let table = projection.tables()
+    let table = projection
+        .tables()
         .tables()
         .first()
         .ok_or_else(|| std::io::Error::other("topic projection has no inventory table"))?;
@@ -657,14 +657,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
         .project(Subject::Topics)?
         .into_parts();
     require_coverage_incomplete(
-        run_consumer(
-            &registry,
-            Question::CountByAccount,
-            &adverse,
-            None,
-            None,
-        )
-        .await,
+        run_consumer(&registry, Question::CountByAccount, &adverse, None, None).await,
     )?;
     let region_adverse = fixture
         .without_coverage_at(ACCOUNT_B, WEST)?

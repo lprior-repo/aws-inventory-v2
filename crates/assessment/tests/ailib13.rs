@@ -1,4 +1,3 @@
-
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib13,
@@ -532,7 +531,9 @@ fn assert_queue_definition(
 }
 
 fn assert_queue_projection(tables: &SnapshotTables) -> TestResult {
-    let rows = tables.tables().iter()
+    let rows = tables
+        .tables()
+        .iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| {
             std::io::Error::other("queue projection has no inventory resource relation")
@@ -864,7 +865,12 @@ async fn complete_detail_unavailable_fifo_is_excluded_then_recovers() -> TestRes
         0xA11B_1315,
     )?;
     let projection = unrecognized.project(Subject::Queues)?.into_parts();
-    expect_projected_state(projection.tables(), ARN_B_UNRECOGNIZED, &Scalar::Null, false)?;
+    expect_projected_state(
+        projection.tables(),
+        ARN_B_UNRECOGNIZED,
+        &Scalar::Null,
+        false,
+    )?;
     expect_by_state_rows(
         run_pack(&pack, Question::ByState, &projection, None, None).await?,
         &[standard_row(ACCOUNT_A, EAST)],
@@ -878,7 +884,12 @@ async fn complete_detail_unavailable_fifo_is_excluded_then_recovers() -> TestRes
         0xA11B_1316,
     )?;
     let projection = recovered.project(Subject::Queues)?.into_parts();
-    expect_projected_state(projection.tables(), ARN_B_UNRECOGNIZED, &text("standard"), true)?;
+    expect_projected_state(
+        projection.tables(),
+        ARN_B_UNRECOGNIZED,
+        &text("standard"),
+        true,
+    )?;
     expect_by_state_rows(
         run_pack(&pack, Question::ByState, &projection, None, None).await?,
         &[standard_row(ACCOUNT_A, EAST), standard_row(ACCOUNT_B, WEST)],

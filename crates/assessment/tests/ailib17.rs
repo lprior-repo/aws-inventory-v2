@@ -55,14 +55,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     ] {
         assert_rejected(&direct, &library, &adverse, account, region).await?;
     }
-    assert_rejected(
-        &direct,
-        &library,
-        &baseline,
-        Some(ACCOUNT_A),
-        Some(WEST),
-    )
-    .await?;
+    assert_rejected(&direct, &library, &baseline, Some(ACCOUNT_A), Some(WEST)).await?;
 
     let scoped_adverse = fixture
         .without_coverage_at(ACCOUNT_A, EAST)?
@@ -76,14 +69,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         Some(EAST),
     )
     .await?;
-    assert_scope_rows(
-        &direct,
-        &library,
-        &scoped_adverse,
-        ACCOUNT_B,
-        WEST,
-    )
-    .await?;
+    assert_scope_rows(&direct, &library, &scoped_adverse, ACCOUNT_B, WEST).await?;
     assert_degraded_coverage_rejected(&fixture, &direct, &library).await?;
 
     let recovered = fixture.recovered().project(Subject::Backups)?.into_parts();
@@ -102,26 +88,12 @@ async fn account_b_scope_answers_match_expected_scope_rows_without_cross_account
     for question in Question::ALL {
         let rows = expected_scope(question, ACCOUNT_B, WEST);
         assert_rows(
-            run_consumer(
-                &library,
-                question,
-                &projection,
-                Some(ACCOUNT_B),
-                Some(WEST),
-            )
-            .await?,
+            run_consumer(&library, question, &projection, Some(ACCOUNT_B), Some(WEST)).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(
-                &direct,
-                question,
-                &projection,
-                Some(ACCOUNT_B),
-                Some(WEST),
-            )
-            .await?,
+            run_pack(&direct, question, &projection, Some(ACCOUNT_B), Some(WEST)).await?,
             question,
             rows,
         )?;
@@ -167,7 +139,7 @@ async fn complete_backup_without_vault_type_is_excluded_from_state_groups() -> T
     let schema = snapshot_schema()?;
     let direct = ailib17::new(&schema)?;
     assert_rows(
-        run_pack(&direct, Question::ByState,             &projection, None, None).await?,
+        run_pack(&direct, Question::ByState, &projection, None, None).await?,
         Question::ByState,
         vec![
             row(vec![
