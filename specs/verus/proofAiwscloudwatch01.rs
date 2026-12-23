@@ -2,9 +2,46 @@
 #[path = "../../crates/assessment/src/waste/wcloudwatch01/flux_core.rs"]
 mod flux_core;
 
+use flux_core::{STALE_LOOKBACK_DAYS, stale_storage_qualifies, stale_window_matches_policy};
 use vstd::prelude::*;
 
 verus! {
+
+pub proof fn stale_window_policy_rejects_incomplete_evidence(
+    day_count: usize,
+    dates_contiguous: bool,
+    last_day_matches: bool,
+    observations_are_zero: bool,
+)
+    requires day_count != STALE_LOOKBACK_DAYS
+        || !dates_contiguous
+        || !last_day_matches
+        || !observations_are_zero,
+    ensures !stale_window_matches_policy(
+        day_count,
+        dates_contiguous,
+        last_day_matches,
+        observations_are_zero,
+    ),
+{
+    assert(!stale_window_matches_policy(
+        day_count,
+        dates_contiguous,
+        last_day_matches,
+        observations_are_zero,
+    ));
+}
+
+pub proof fn stale_window_policy_accepts_complete_zero_ingest(
+    day_count: usize,
+    dates_contiguous: bool,
+    last_day_matches: bool,
+)
+    requires day_count == STALE_LOOKBACK_DAYS && dates_contiguous && last_day_matches,
+    ensures stale_window_matches_policy(day_count, dates_contiguous, last_day_matches, true),
+{
+    assert(stale_window_matches_policy(day_count, dates_contiguous, last_day_matches, true));
+}
 
 pub proof fn stale_storage_zero_bytes_rejected(window_is_zero: bool)
     ensures !stale_storage_qualifies(0, window_is_zero),

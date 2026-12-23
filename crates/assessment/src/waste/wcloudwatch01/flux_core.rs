@@ -45,6 +45,24 @@ pub fn daily_window_matches_policy(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (day_count == STALE_LOOKBACK_DAYS && dates_contiguous && last_day_matches && observations_are_zero),
+))]
+pub fn stale_window_matches_policy(
+    day_count: usize,
+    dates_contiguous: bool,
+    last_day_matches: bool,
+    observations_are_zero: bool,
+) -> bool {
+    daily_window_matches_policy(
+        day_count,
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ) && observations_are_zero
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (stored_bytes > 0 && daily_window_is_zero),
 ))]
 pub fn stale_storage_qualifies(stored_bytes: u64, daily_window_is_zero: bool) -> bool {
