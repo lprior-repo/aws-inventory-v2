@@ -470,6 +470,42 @@ fn resource_key(item: &AssessmentItem) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
+#[test]
+fn check_ids_and_consumer_rule_ids_are_stable() -> Result<(), Box<dyn Error>> {
+    ensure_eq!(
+        CheckId::ExtendedSupportPremium.as_str(),
+        "containers.extended_support_premium"
+    );
+    ensure_eq!(
+        CheckId::IdleFargateProfile.as_str(),
+        "containers.idle_fargate_profile"
+    );
+    let (index, _) = fixture_price_index()?;
+    let cluster_report = assess_checked(&[cluster_observation(Some(200), *b"123456789012")])?;
+    let cluster_item = cluster_report.items.first().ok_or("cluster item missing")?;
+    let (cluster_finding, _) = current_finding(cluster_item, &index)?;
+    ensure_eq!(
+        CheckId::ExtendedSupportPremium.as_str(),
+        "containers.extended_support_premium"
+    );
+    ensure_eq!(
+        cluster_finding.rule_id(),
+        b"containers.extended_support_premium".as_slice()
+    );
+    let profile_report = assess_checked(&[profile_observation(*b"123456789012")])?;
+    let profile_item = profile_report.items.first().ok_or("profile item missing")?;
+    let (profile_finding, _) = current_finding(profile_item, &index)?;
+    ensure_eq!(
+        CheckId::IdleFargateProfile.as_str(),
+        "containers.idle_fargate_profile"
+    );
+    ensure_eq!(
+        profile_finding.rule_id(),
+        b"containers.idle_fargate_profile".as_slice()
+    );
+    Ok(())
+}
+
 fn current_finding(
     item: &AssessmentItem,
     index: &PriceIndex,
@@ -480,9 +516,9 @@ fn current_finding(
     let rule_version = format!("1-{account}");
     let (coverage_class, reason_code, amount_basis, amount) = match item.classification {
         Classification::HygieneOnly => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
             None,
         ),
         Classification::Priced { .. } => {
@@ -495,36 +531,26 @@ fn current_finding(
                 Some(amount),
             )
         }
-        Classification::BelowThreshold {
-            monthly_cost_usd_scaled,
-        } => {
-            let (_money, amount, usd_micros) = actual_usd_amount_for_scaled(
-                item,
-                index,
-                PriceInstant::parse("2026-03-15T00:00:00Z")?,
-                monthly_cost_usd_scaled,
-            )?;
-            (
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                AmountBasis::Gross { usd_micros },
-                Some(amount),
-            )
-        }
+        Classification::BelowThreshold { .. } => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
+            None,
+        ),
         Classification::NotAssessed(
             NotAssessedReason::MissingObservation
             | NotAssessedReason::MissingQuantity
             | NotAssessedReason::MissingRate,
         ) => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
             None,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
-            CoverageClass::Partial,
-            ReasonCode::PartialCoverage,
-            AmountBasis::Incremental { usd_micros: 0 },
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
             None,
         ),
         Classification::NotEligible => {
@@ -539,7 +565,9 @@ fn current_finding(
     let mut scope = [0; 16];
     scope[..4].copy_from_slice(b"aws/");
     scope[4..].copy_from_slice(&item.identity.account_id);
-    let context = if coverage_class == CoverageClass::Partial {
+    let context = if item.classification
+        == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    {
         EvidenceContext::unknown_scope(Eligibility::Eligible)
     } else {
         EvidenceContext::known(Eligibility::Eligible, &scope)?
@@ -552,6 +580,21 @@ fn current_finding(
         1000,
         amount_basis,
     )?;
+    ensure_eq!(
+        CheckId::ExtendedSupportPremium.as_str(),
+        "containers.extended_support_premium"
+    );
+    ensure_eq!(
+        CheckId::IdleFargateProfile.as_str(),
+        "containers.idle_fargate_profile"
+    );
+    ensure_eq!(
+        item.check.as_str().as_bytes(),
+        match item.check {
+            CheckId::ExtendedSupportPremium => b"containers.extended_support_premium".as_slice(),
+            CheckId::IdleFargateProfile => b"containers.idle_fargate_profile".as_slice(),
+        }
+    );
     let finding = Finding::new(
         item.check.as_str().as_bytes(),
         rule_version.as_bytes(),
@@ -981,8 +1024,8 @@ fn assert_valid_rejected_recovery(
 }
 
 #[test]
-fn zero_support_hours_remains_known_zero_through_public_report_boundary()
--> Result<(), Box<dyn Error>> {
+fn zero_support_hours_remains_unpriced_through_public_report_boundary() -> Result<(), Box<dyn Error>>
+{
     let (index, _) = fixture_price_index()?;
     let observation = cluster_observation(Some(0), *b"123456789012");
     let report = assess_checked(std::slice::from_ref(&observation))?;
@@ -994,9 +1037,16 @@ fn zero_support_hours_remains_known_zero_through_public_report_boundary()
         }
     );
     ensure_eq!(report.total_savings, 0);
+    let (finding, amount) = current_finding(item, &index)?;
+    ensure!(amount.is_none());
+    ensure_eq!(
+        finding.envelope().amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
+    );
+    ensure_eq!(finding.envelope().coverage_class(), CoverageClass::Fresh);
     ensure_eq!(
         current_csv(item, &index)?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.00,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
 }
@@ -1239,7 +1289,7 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
         );
         ensure_eq!(
             unknown_item.remediation,
-            "unknown: required observation interval is missing, stale, incomplete, or insufficient"
+            "unknown: required workload, price, or observation evidence is incomplete"
         );
         ensure_eq!(unknown.total_savings, 0);
         let (finding, amount) = current_finding(unknown_item, &index)?;
@@ -1251,7 +1301,7 @@ fn profile_cleanup_requires_complete_idle_history_and_recovers() -> Result<(), B
                 .next()
                 .ok_or("interval finding missing")?
                 .amount_basis(),
-            AmountBasis::Absent
+            AmountBasis::Uncertain { usd_micros: 0 }
         );
         ensure_eq!(
             current_csv(unknown_item, &index)?,
@@ -1446,6 +1496,13 @@ fn idle_profile_requires_known_non_standby_role_through_report_boundary()
         },
         ..valid.clone()
     };
+    let missing_running_tasks = Observation {
+        evidence: ContainerEvidence {
+            running_tasks: ObservedI128::Missing,
+            ..valid.evidence
+        },
+        ..valid.clone()
+    };
 
     let valid_report = assess_checked(std::slice::from_ref(&valid))?;
     ensure_eq!(valid_report.items.len(), 1);
@@ -1468,14 +1525,31 @@ fn idle_profile_requires_known_non_standby_role_through_report_boundary()
             .classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
+    ensure!(missing_report.items[0].remediation.starts_with("unknown:"));
+    ensure!(!missing_report.items[0].remediation.contains("delete"));
     ensure_eq!(missing_report.total_savings, 0);
 
     let standby_report = assess_checked(std::slice::from_ref(&standby))?;
     ensure!(standby_report.items.is_empty());
     ensure_eq!(standby_report.total_savings, 0);
+
+    let missing_tasks_report = assess_checked(std::slice::from_ref(&missing_running_tasks))?;
+    ensure_eq!(missing_tasks_report.items.len(), 1);
+    ensure_eq!(
+        missing_tasks_report.items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    ensure!(
+        missing_tasks_report.items[0]
+            .remediation
+            .starts_with("unknown:")
+    );
+    ensure!(!missing_tasks_report.items[0].remediation.contains("delete"));
+    ensure_eq!(missing_tasks_report.total_savings, 0);
     Ok(())
 }
 
+#[test]
 fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report_boundary()
 -> Result<(), Box<dyn Error>> {
     let (index, _) = fixture_price_index()?;
@@ -1495,7 +1569,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
             .next()
             .ok_or("hygiene finding missing")?
             .amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     ensure_eq!(
         current_csv(hygiene, &index)?,
@@ -1520,7 +1594,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     let rejected_finding = view.findings().next().ok_or("scope finding missing")?;
     ensure_eq!(
         rejected_finding.amount_basis(),
-        AmountBasis::Incremental { usd_micros: 0 }
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     ensure_eq!(
         rejected_finding.finding().envelope().context().scope(),
@@ -1557,38 +1631,23 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
-    ensure!(matches!(
-        assess_to_report(
-            &view,
-            &[BoundObservation {
-                observation: valid.clone(),
-                finding: view
-                    .findings()
-                    .next()
-                    .ok_or("incomplete-scope finding missing")?,
-            }],
-            &index,
-            QueryFixture::new()?
-                .extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
-        ),
-        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
-    ));
-    ensure!(matches!(
-        assess_to_report(
-            &hygiene_view,
-            &[BoundObservation {
-                observation: incomplete.clone(),
-                finding: hygiene_view
-                    .findings()
-                    .next()
-                    .ok_or("hygiene finding missing")?,
-            }],
-            &index,
-            QueryFixture::new()?
-                .extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
-        ),
-        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
-    ));
+    let scope_recovery = assess_to_report(
+        &hygiene_view,
+        &[BoundObservation {
+            observation: incomplete.clone(),
+            finding: hygiene_view
+                .findings()
+                .next()
+                .ok_or("hygiene finding missing")?,
+        }],
+        &index,
+        QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+    )?;
+    ensure_eq!(
+        scope_recovery.assessment.items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    ensure_eq!(scope_recovery.assessment.total_savings, 0);
     let rejected_inputs = rejected_projection.savings_inputs(BillingPeriod::Monthly)?;
     ensure_eq!(rejected_inputs.len(), 1);
     ensure_eq!(
@@ -1852,7 +1911,7 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
 }
 
 #[test]
-fn below_threshold_positive_amount_remains_known_in_savings_csv() -> Result<(), Box<dyn Error>> {
+fn below_threshold_positive_cost_is_never_published_as_savings() -> Result<(), Box<dyn Error>> {
     let (index, _) = fixture_price_index()?;
     let observation = cluster_observation(Some(199), *b"123456789012");
     let report = assess_checked(std::slice::from_ref(&observation))?;
@@ -1865,16 +1924,15 @@ fn below_threshold_positive_amount_remains_known_in_savings_csv() -> Result<(), 
     );
     ensure_eq!(report.total_savings, 0);
     let (finding, amount) = current_finding(item, &index)?;
-    ensure_eq!(amount.as_deref(), Some("99.50"));
+    ensure!(amount.is_none());
     ensure_eq!(
         finding.envelope().amount_basis(),
-        AmountBasis::Gross {
-            usd_micros: 99_500_000
-        }
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
+    ensure_eq!(finding.envelope().coverage_class(), CoverageClass::Fresh);
     ensure_eq!(
         current_csv(item, &index)?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,99.50,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     Ok(())
 }
@@ -2165,7 +2223,10 @@ proptest! {
             prop_assert_eq!(actual.evidence, *evidence);
             prop_assert_eq!(actual.classification, *classification);
             if *check == CheckId::IdleFargateProfile {
-                prop_assert_eq!(actual.remediation, "delete the idle Fargate profile after confirming no dependents");
+                prop_assert_eq!(
+                    actual.remediation,
+                    "review Fargate profile selectors and consider consolidation with the owner"
+                );
             }
         }
     }

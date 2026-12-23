@@ -33,8 +33,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::ExtendedSupportPremium => "wcontainers04.extended_support_premium",
-            CheckId::IdleFargateProfile => "wcontainers04.idle_fargate_profile",
+            CheckId::ExtendedSupportPremium => "containers.extended_support_premium",
+            CheckId::IdleFargateProfile => "containers.idle_fargate_profile",
         }
     }
 }
@@ -557,7 +557,7 @@ pub const POLICY_TABLE: [PolicyRow; 2] = [
         threshold_field: "extended_support_flag_threshold_usd_scaled",
         lookback: "current billing period",
         exclusions: "non-EKS kinds; clusters within standard support; protected/held",
-        remediation: "upgrade the EKS cluster to a standard-support version",
+        remediation: "plan and test an upgrade to a standard-support EKS version",
     },
     PolicyRow {
         check: CheckId::IdleFargateProfile,
@@ -568,7 +568,7 @@ pub const POLICY_TABLE: [PolicyRow; 2] = [
         threshold_field: "none; hygiene only",
         lookback: "policy.idle_lookback_days",
         exclusions: "non-profile kinds; active tasks; protected/held profiles",
-        remediation: "delete the idle Fargate profile after confirming no dependents",
+        remediation: "review Fargate profile selectors and consider consolidation with the owner",
     },
 ];
 
@@ -865,22 +865,39 @@ pub fn threshold_classification(
     }
 }
 
-pub fn remediation(check: CheckId, ev: ContainerEvidence, policy: ContainerPolicy) -> &'static str {
-    if !observation_interval_valid(check, ev, policy) {
-        return "unknown: required observation interval is missing, stale, incomplete, or insufficient";
-    }
-    if ev.retention_days < 0 {
-        return "invalid: retention days must be non-negative";
-    }
-    if ev.deletion_protected || ev.retention_days > 0 {
-        return "blocked: deletion protection or retention hold active";
-    }
-    if check == CheckId::IdleFargateProfile && !ev.dependency_scope_complete {
-        return "unknown: dependent resource scope incomplete";
-    }
-    match check {
-        CheckId::ExtendedSupportPremium => POLICY_TABLE[0].remediation,
-        CheckId::IdleFargateProfile => POLICY_TABLE[1].remediation,
+pub fn remediation(
+    check: CheckId,
+    ev: ContainerEvidence,
+    policy: ContainerPolicy,
+    rates: ContainerRates,
+) -> &'static str {
+    remediation_for_classification(check, classify(check, ev, policy, rates))
+}
+
+fn remediation_for_classification(check: CheckId, classification: Classification) -> &'static str {
+    match (check, classification) {
+        (CheckId::ExtendedSupportPremium, Classification::Priced { .. }) => {
+            POLICY_TABLE[0].remediation
+        }
+        (CheckId::IdleFargateProfile, Classification::HygieneOnly) => {
+            POLICY_TABLE[1].remediation
+        }
+        (_, Classification::Priced { .. } | Classification::HygieneOnly) => {
+            "unknown: evidence does not support a remediation action"
+        }
+        (_, Classification::NotEligible) => "not eligible: workload evidence does not meet this check",
+        (_, Classification::NotAssessed(NotAssessedReason::CleanupBlocked)) => {
+            "blocked: deletion protection or retention hold active"
+        }
+        (_, Classification::NotAssessed(NotAssessedReason::InvalidQuantity)) => {
+            "invalid: required quantity or retention days are invalid"
+        }
+        (_, Classification::BelowThreshold { .. }) => {
+            "unknown: cost is below the savings recommendation threshold"
+        }
+        (_, Classification::NotAssessed(_)) => {
+            "unknown: required workload, price, or observation evidence is incomplete"
+        }
     }
 }
 
@@ -960,7 +977,7 @@ impl<'view> ReportProjection<'view> {
             .iter()
             .map(|(finding, classification, amount)| {
                 let input = match classification {
-                    Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+                    Classification::Priced { .. } => {
                         let amount = amount
                             .as_deref()
                             .ok_or(ReportProjectionError::AmountBasisMismatch)?;
@@ -971,7 +988,9 @@ impl<'view> ReportProjection<'view> {
                             billing_period,
                         )
                     }
-                    Classification::HygieneOnly => {
+                    Classification::BelowThreshold { .. }
+                    | Classification::HygieneOnly
+                    | Classification::NotAssessed(_) => {
                         SavingsRecommendationInput::new(*finding, None, "USD", billing_period)
                     }
                     _ => SavingsRecommendationInput::new(*finding, None, "USD", billing_period),
@@ -1042,44 +1061,6 @@ pub fn assess_to_report<'view>(
             return Err(ReportProjectionError::FindingBinding);
         }
         let amount = match item.classification {
-            Classification::HygieneOnly => {
-                if finding.amount_basis() != AmountBasis::Absent {
-                    return Err(ReportProjectionError::AmountBasisMismatch);
-                }
-                None
-            }
-            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
-                if finding.amount_basis() != (AmountBasis::Incremental { usd_micros: 0 }) {
-                    return Err(ReportProjectionError::AmountBasisMismatch);
-                }
-                None
-            }
-            Classification::BelowThreshold {
-                monthly_cost_usd_scaled,
-            } => {
-                if monthly_cost_usd_scaled < 0
-                    || monthly_cost_usd_scaled % USD_MICRO != 0
-                    || finding.finding().period() != price_period(extended_support.at)
-                    || finding.finding().selected_provenance().evidence_reference()
-                        != EvidenceReference::from_bytes(*index.source_sha256())
-                {
-                    return Err(ReportProjectionError::AmountOverflow);
-                }
-                let usd_micros = u64::try_from(monthly_cost_usd_scaled / USD_MICRO)
-                    .map_err(|_| ReportProjectionError::AmountOverflow)?;
-                if finding.amount_basis() != (AmountBasis::Gross { usd_micros }) {
-                    return Err(ReportProjectionError::AmountBasisMismatch);
-                }
-                let rounded_cents = monthly_cost_usd_scaled
-                    .checked_add(USD_CENT / 2)
-                    .ok_or(ReportProjectionError::AmountOverflow)?
-                    / USD_CENT;
-                Some(format!(
-                    "{}.{:02}",
-                    rounded_cents / 100,
-                    rounded_cents % 100
-                ))
-            }
             Classification::Priced {
                 monthly_savings_usd_scaled,
             } => {
@@ -1107,8 +1088,15 @@ pub fn assess_to_report<'view>(
                     rounded_cents % 100
                 ))
             }
-            _ if finding.amount_basis() == AmountBasis::Absent => None,
-            _ => return Err(ReportProjectionError::AmountBasisMismatch),
+            Classification::BelowThreshold { .. }
+            | Classification::HygieneOnly
+            | Classification::NotAssessed(_) => {
+                if finding.amount_basis() != (AmountBasis::Uncertain { usd_micros: 0 }) {
+                    return Err(ReportProjectionError::AmountBasisMismatch);
+                }
+                None
+            }
+            Classification::NotEligible => return Err(ReportProjectionError::FindingBinding),
         };
         projected.push((finding, item.classification, amount));
     }
@@ -1201,42 +1189,21 @@ fn finding_matches_classification(
     use crate::evidence::fact::{CoverageClass, ReasonCode};
 
     let envelope = finding.finding().envelope();
-    let expected = match classification {
-        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
-            (CoverageClass::Fresh, ReasonCode::None)
+    match classification {
+        Classification::Priced { .. } => {
+            finding.amount_basis() != AmountBasis::Uncertain { usd_micros: 0 }
+                && envelope.coverage_class() == CoverageClass::Fresh
+                && envelope.reason_code() == ReasonCode::None
         }
-        Classification::HygieneOnly => {
-            if finding.amount_basis() != AmountBasis::Absent {
-                return false;
-            }
-            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
+        Classification::BelowThreshold { .. }
+        | Classification::HygieneOnly
+        | Classification::NotAssessed(_) => {
+            finding.amount_basis() == (AmountBasis::Uncertain { usd_micros: 0 })
+                && envelope.coverage_class() == CoverageClass::Fresh
+                && envelope.reason_code() == ReasonCode::None
         }
-        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
-            if finding.amount_basis() != (AmountBasis::Incremental { usd_micros: 0 }) {
-                return false;
-            }
-            (CoverageClass::Partial, ReasonCode::PartialCoverage)
-        }
-        Classification::NotAssessed(
-            NotAssessedReason::MissingObservation
-            | NotAssessedReason::MissingQuantity
-            | NotAssessedReason::MissingRate,
-        ) => {
-            if finding.amount_basis() != AmountBasis::Absent {
-                return false;
-            }
-            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
-        }
-        Classification::NotEligible
-        | Classification::NotAssessed(
-            NotAssessedReason::InvalidQuantity
-            | NotAssessedReason::InvalidRate
-            | NotAssessedReason::InvalidPolicy
-            | NotAssessedReason::CleanupBlocked
-            | NotAssessedReason::ArithmeticOverflow,
-        ) => return false,
-    };
-    envelope.coverage_class() == expected.0 && envelope.reason_code() == expected.1
+        Classification::NotEligible => false,
+    }
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -1266,10 +1233,9 @@ fn finding_is_current_admissible(
     classification: Classification,
 ) -> bool {
     let status_is_admissible = match classification {
-        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
-            SectionStatus::Complete
-        }
-        Classification::HygieneOnly
+        Classification::Priced { .. } => SectionStatus::Complete,
+        Classification::BelowThreshold { .. }
+        | Classification::HygieneOnly
         | Classification::NotAssessed(
             NotAssessedReason::MissingObservation
             | NotAssessedReason::MissingQuantity
@@ -1429,7 +1395,7 @@ fn assess_with_rate_source(
             identity: obs.identity.clone(),
             evidence: obs.evidence,
             classification,
-            remediation: remediation(obs.check, obs.evidence, obs.policy),
+            remediation: remediation_for_classification(obs.check, classification),
         });
     }
     Ok(AssessmentReport {
@@ -1523,11 +1489,11 @@ mod tests {
     fn check_ids_and_policy_table_are_stable() {
         assert_eq!(
             CheckId::ExtendedSupportPremium.as_str(),
-            "wcontainers04.extended_support_premium"
+            "containers.extended_support_premium"
         );
         assert_eq!(
             CheckId::IdleFargateProfile.as_str(),
-            "wcontainers04.idle_fargate_profile"
+            "containers.idle_fargate_profile"
         );
         assert_eq!(POLICY_TABLE[0].eligible_kind, ResourceKind::EksCluster);
         assert_eq!(POLICY_TABLE[1].eligible_kind, ResourceKind::FargateProfile);
@@ -1539,18 +1505,29 @@ mod tests {
         assert_eq!(
             remediation(
                 CheckId::ExtendedSupportPremium,
-                cluster(1, Some(45), Some(100)),
+                cluster(1, Some(45), Some(200)),
                 policy(),
+                rates(),
             ),
-            "upgrade the EKS cluster to a standard-support version"
+            "plan and test an upgrade to a standard-support EKS version"
+        );
+        assert_eq!(
+            remediation(
+                CheckId::ExtendedSupportPremium,
+                cluster(1, Some(45), Some(199)),
+                policy(),
+                rates(),
+            ),
+            "unknown: cost is below the savings recommendation threshold"
         );
         assert_eq!(
             remediation(
                 CheckId::IdleFargateProfile,
                 profile(2, Some(200), Some(0)),
                 policy(),
+                no_rates(),
             ),
-            "delete the idle Fargate profile after confirming no dependents"
+            "review Fargate profile selectors and consider consolidation with the owner"
         );
     }
 
@@ -1616,8 +1593,8 @@ mod tests {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
             );
             assert_eq!(
-                remediation(CheckId::ExtendedSupportPremium, evidence, policy),
-                "unknown: required observation interval is missing, stale, incomplete, or insufficient"
+                remediation(CheckId::ExtendedSupportPremium, evidence, policy, rates()),
+                "unknown: required workload, price, or observation evidence is incomplete"
             );
         }
         assert_eq!(
@@ -1646,8 +1623,13 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         assert!(
-            remediation(CheckId::IdleFargateProfile, insufficient_history, policy)
-                .starts_with("unknown:")
+            remediation(
+                CheckId::IdleFargateProfile,
+                insufficient_history,
+                policy,
+                rates()
+            )
+            .starts_with("unknown:")
         );
         assert_eq!(
             classify(CheckId::IdleFargateProfile, profile, policy, rates()),
@@ -1966,8 +1948,13 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
         );
         assert!(
-            remediation(CheckId::ExtendedSupportPremium, protected, policy())
-                .starts_with("blocked")
+            remediation(
+                CheckId::ExtendedSupportPremium,
+                protected,
+                policy(),
+                rates()
+            )
+            .starts_with("blocked")
         );
 
         let held = ContainerEvidence {
@@ -1978,7 +1965,10 @@ mod tests {
             classify(CheckId::IdleFargateProfile, held, policy(), rates()),
             Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
         );
-        assert!(remediation(CheckId::IdleFargateProfile, held, policy()).starts_with("blocked"));
+        assert!(
+            remediation(CheckId::IdleFargateProfile, held, policy(), rates())
+                .starts_with("blocked")
+        );
 
         let adjacent_zero = ContainerEvidence {
             retention_days: 0,
@@ -1994,7 +1984,12 @@ mod tests {
             Classification::HygieneOnly
         );
         assert_eq!(
-            remediation(CheckId::IdleFargateProfile, adjacent_zero, policy()),
+            remediation(
+                CheckId::IdleFargateProfile,
+                adjacent_zero,
+                policy(),
+                rates()
+            ),
             POLICY_TABLE[1].remediation
         );
 
@@ -2007,8 +2002,32 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         assert!(
-            remediation(CheckId::ExtendedSupportPremium, invalid, policy()).starts_with("invalid")
+            remediation(CheckId::ExtendedSupportPremium, invalid, policy(), rates())
+                .starts_with("invalid")
         );
+    }
+
+    #[test]
+    fn missing_profile_workload_evidence_never_recommends_deletion() {
+        let valid = profile(81, Some(200), Some(0));
+        for evidence in [
+            ContainerEvidence {
+                running_tasks: ObservedI128::Missing,
+                ..valid
+            },
+            ContainerEvidence {
+                declared_standby_role: ObservedBool::Missing,
+                ..valid
+            },
+        ] {
+            assert_eq!(
+                classify(CheckId::IdleFargateProfile, evidence, policy(), rates()),
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            );
+            let advice = remediation(CheckId::IdleFargateProfile, evidence, policy(), rates());
+            assert!(advice.starts_with("unknown:"));
+            assert!(!advice.contains("delete"));
+        }
     }
 
     #[test]
@@ -2022,7 +2041,8 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         assert!(
-            remediation(CheckId::IdleFargateProfile, evidence, policy()).starts_with("unknown:")
+            remediation(CheckId::IdleFargateProfile, evidence, policy(), rates())
+                .starts_with("unknown:")
         );
         let recovered = ContainerEvidence {
             dependency_scope_complete: true,

@@ -13,7 +13,11 @@ CurInputID == "aws-inventory-v2-aiwebs02"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"extended-support-premium", "idle-fargate-profile"}
-Kinds == {"eks-cluster", "fargate-profile", "ecs-service"}
+StableCheckIds == {"containers.extended_support_premium", "containers.idle_fargate_profile"}
+CheckId(check) == IF check = "extended-support-premium"
+                   THEN "containers.extended_support_premium"
+                   ELSE "containers.idle_fargate_profile"
+Kinds == {"eks-cluster", "fargate-profile"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "hygiene-only"}
 PriceItems == {"eks-premium"}
 MissingRate == -3
@@ -34,13 +38,15 @@ EligibleKind(check) == IF check = "extended-support-premium" THEN "eks-cluster" 
 
 ClusterEvid(days, hours, tasks) ==
     [kind |-> "eks-cluster", ended |-> days, hours |-> hours,
-     lastTask |-> 0, tasks |-> tasks, scopeComplete |-> TRUE,
+     lastTask |-> 0, tasks |-> tasks, tasksObserved |-> TRUE,
+     standbyObserved |-> TRUE, standbyRole |-> FALSE, scopeComplete |-> TRUE,
      protected |-> FALSE, retention |-> 0,
      intervalStart |-> 365, intervalEnd |-> 0, intervalComplete |-> TRUE,
      intervalObserved |-> TRUE]
 ProfileEvid(days, tasks, scope) ==
     [kind |-> "fargate-profile", ended |-> 0, hours |-> 0,
-     lastTask |-> days, tasks |-> tasks, scopeComplete |-> scope,
+     lastTask |-> days, tasks |-> tasks, tasksObserved |-> TRUE,
+     standbyObserved |-> TRUE, standbyRole |-> FALSE, scopeComplete |-> scope,
      protected |-> FALSE, retention |-> 0,
      intervalStart |-> 365, intervalEnd |-> 0, intervalComplete |-> TRUE,
      intervalObserved |-> TRUE]
@@ -67,14 +73,17 @@ NoProfileScopeInput == Input("idle-fargate-profile", ProfileEvid(200, 0, FALSE),
                              "123456789012", 2)
 ActiveProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 1, TRUE), FullRates,
                             "123456789012", 2)
+ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, TRUE), FullRates,
+                      "123456789012", 2)
+MissingTasksInput == [ProfileInput EXCEPT !.evid.tasksObserved = FALSE]
+MissingStandbyInput == [ProfileInput EXCEPT !.evid.standbyObserved = FALSE]
+DeclaredStandbyInput == [ProfileInput EXCEPT !.evid.standbyRole = TRUE]
 BoundaryInput == Input("extended-support-premium", ClusterEvid(45, 200, 0), FullRates,
                        "123456789012", 1)
 InsideSupportInput == Input("extended-support-premium", ClusterEvid(0, 100, 0), FullRates,
                             "123456789012", 1)
 FutureSupportInput == Input("extended-support-premium", ClusterEvid(-3, 100, 0), FullRates,
                             "123456789012", 1)
-ProfileInput == Input("idle-fargate-profile", ProfileEvid(200, 0, TRUE), FullRates,
-                      "123456789012", 2)
 InvalidUnitInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
                            "123456789012", 1) EXCEPT !.unitValid = FALSE]
 InvalidCurrencyInput == [Input("extended-support-premium", ClusterEvid(45, 100, 0), FullRates,
@@ -96,13 +105,6 @@ ReversedIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.i
 EmptyIntervalInput == [ClusterInput EXCEPT !.evid.intervalStart = 0, !.evid.intervalEnd = 0]
 NonpositiveHoursInput == [Input("extended-support-premium", ClusterEvid(45, 0, 0), FullRates,
                                "123456789012", 1) EXCEPT !.evid.intervalStart = 365]
-MisalignedInputs == {InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput}
-AllInputs == {ClusterInput, NoQtyInput, NoRateInput, NoProfileRateInput, NoProfileScopeInput,
-              ActiveProfileInput, BoundaryInput, InsideSupportInput, FutureSupportInput, ProfileInput,
-              InvalidUnitInput, InvalidCurrencyInput, InvalidTierInput, FractionalRateInput,
-              FractionalBelowInput, NegativeSubunitRateInput, MissingIntervalInput, StaleIntervalInput,
-              IncompleteIntervalInput, InsufficientIntervalInput, ReversedIntervalInput,
-              InsufficientProfileIntervalInput, EmptyIntervalInput, NonpositiveHoursInput}
 
 
 
@@ -144,7 +146,6 @@ ObservationValid(input) ==
 IdleBeyondLookback(input) ==
     input.check = "idle-fargate-profile"
     /\ input.evid.lastTask > LookbackDays
-    /\ input.evid.tasks = 0
 DependencyScopeComplete(input) ==
     input.check # "idle-fargate-profile" \/ input.evid.scopeComplete
 
@@ -166,7 +167,13 @@ Classify(input) ==
          THEN "not-eligible"
     ELSE IF ~SignalReady(input)
          THEN "not-eligible"
+    ELSE IF input.check = "idle-fargate-profile" /\ ~input.evid.tasksObserved
+         THEN "not-assessed"
     ELSE IF input.check = "idle-fargate-profile" /\ input.evid.tasks > 0
+         THEN "not-eligible"
+    ELSE IF input.check = "idle-fargate-profile" /\ ~input.evid.standbyObserved
+         THEN "not-assessed"
+    ELSE IF input.check = "idle-fargate-profile" /\ input.evid.standbyRole
          THEN "not-eligible"
     ELSE IF ~DependencyScopeComplete(input)
          THEN "not-assessed"
@@ -181,18 +188,47 @@ Classify(input) ==
          THEN "priced"
     ELSE "below-threshold"
 
-RateOracleIsEksOnly ==
-    \A input \in AllInputs :
-        (RateOracleMatchesCheck(input) => input.check = "extended-support-premium")
-        /\ (input.check = "idle-fargate-profile" => Rate(input) = MissingRate)
-
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 HygieneSavings(input) == IF Classify(input) = "hygiene-only" THEN 0 ELSE PricedSavings(input)
-PublishableAmounts == {<<PricedSavings(input)>> : input \in AllInputs}
+
+FindingPresent(input) == Classify(input) # "not-eligible"
+FindingBasis(input) ==
+    IF Classify(input) = "priced" THEN "gross"
+    ELSE IF FindingPresent(input) THEN "uncertain-zero"
+    ELSE "absent"
+FindingCoverage(input) == IF FindingPresent(input) THEN "fresh" ELSE "none"
+FindingSection(input) ==
+    IF Classify(input) = "priced" THEN "complete"
+    ELSE IF FindingPresent(input) THEN "partial"
+    ELSE "none"
+FindingReason(input) == "none"
+FindingAmount(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+FindingCounts(input) == IF FindingPresent(input) THEN <<1, 1>> ELSE <<0, 0>>
+Remediation(input) ==
+    CASE Classify(input) = "priced" ->
+           "plan and test an upgrade to a standard-support EKS version"
+      [] Classify(input) = "below-threshold" ->
+           "unknown: cost is below the savings recommendation threshold"
+      [] Classify(input) = "hygiene-only" ->
+           "review Fargate profile selectors and consider consolidation with the owner"
+      [] Classify(input) = "not-eligible" ->
+           "not eligible: workload evidence does not meet this check"
+      [] OTHER ->
+           "unknown: required workload, price, or observation evidence is incomplete"
 
 Result(input) ==
     [classification |-> Classify(input),
      savings |-> PricedSavings(input),
+     remediation |-> Remediation(input),
+     stableId |-> CheckId(input.check),
+     findingPresent |-> FindingPresent(input),
+     findingBasis |-> FindingBasis(input),
+     findingAmount |-> FindingAmount(input),
+     findingCoverage |-> FindingCoverage(input),
+     findingReason |-> FindingReason(input),
+     findingSection |-> FindingSection(input),
+     findingCounts |-> FindingCounts(input),
+     savingsInput |-> IF Classify(input) = "priced" THEN Delta(input) ELSE "none",
      input |-> input]
 
 ResourceIdentity(input) ==
@@ -206,11 +242,9 @@ CrossAccountSameResourceNumber ==
        /\ otherAccount.account # ClusterInput.account
        /\ ResourceIdentity(otherAccount) # ResourceIdentity(ClusterInput)
 
-NoResult ==
-    [classification |-> "not-eligible",
-     savings |-> 0,
-     input |-> Input("extended-support-premium", ClusterEvid(0, 0, 0),
-                     PriceIndex(MissingRate), "123456789012", 1)]
+NoResultInput == Input("extended-support-premium", ClusterEvid(0, 0, 0),
+                       PriceIndex(MissingRate), "123456789012", 1)
+NoResult == Result(NoResultInput)
 
 Calls ==
     CASE Scenario = "happy" -> <<ClusterInput, ClusterInput>>
@@ -222,14 +256,20 @@ Calls ==
       [] Scenario = "premium-wrong-unit" -> <<InvalidUnitInput>>
       [] Scenario = "premium-wrong-currency" -> <<InvalidCurrencyInput>>
       [] Scenario = "premium-wrong-tier" -> <<InvalidTierInput>>
-      [] Scenario = "premium-fractional-dollar" -> <<FractionalRateInput>>
+      [] Scenario = "premium-fractional-dollar" -> <<FractionalRateInput, FractionalBelowInput>>
       [] Scenario = "interval-recovery" -> <<ProfileInput, InsufficientProfileIntervalInput, ProfileInput,
                                                ClusterInput, MissingIntervalInput, StaleIntervalInput,
                                                IncompleteIntervalInput, InsufficientIntervalInput,
                                                ReversedIntervalInput, EmptyIntervalInput, NonpositiveHoursInput,
                                                ClusterInput>>
 CallLimit == Len(Calls)
+AllInputs == {Calls[i] : i \in 1..CallLimit}
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+RateOracleIsEksOnly ==
+    \A input \in AllInputs :
+        (RateOracleMatchesCheck(input) => input.check = "extended-support-premium")
+        /\ (input.check = "idle-fargate-profile" => Rate(input) = MissingRate)
+PublishableAmounts == {<<PricedSavings(input)>> : input \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history
 vars == <<phase, call, public_result, consumer_result, history, publication, publication_history>>
@@ -272,15 +312,15 @@ TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
-    /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
+    /\ \A i \in 1..Len(history) : history[i] \in ResultDomain
     /\ publication \in {<<>>} \cup PublishableAmounts
-    /\ publication_history \in Seq({<<>>} \cup PublishableAmounts)
     /\ Len(publication_history) <= CallLimit
+    /\ \A i \in 1..Len(publication_history) :
+         publication_history[i] \in {<<>>} \cup PublishableAmounts
 
 EvidenceTypes ==
     /\ CrossAccountSameResourceNumber
@@ -293,6 +333,9 @@ EvidenceTypes ==
          /\ (input.evid.hours \in {-1} \cup 0..200)
          /\ input.evid.lastTask \in 0..300
          /\ input.evid.tasks \in 0..2
+         /\ input.evid.tasksObserved \in BOOLEAN
+         /\ input.evid.standbyObserved \in BOOLEAN
+         /\ input.evid.standbyRole \in BOOLEAN
          /\ input.evid.intervalStart \in 0..400
          /\ input.evid.intervalEnd \in 0..400
          /\ input.evid.intervalComplete \in BOOLEAN
@@ -321,6 +364,9 @@ SignalGatesEligibility ==
 
 ProfileHygieneNeverBills ==
     /\ Classify(ProfileInput) = "hygiene-only"
+    /\ Classify(MissingTasksInput) = "not-assessed"
+    /\ Classify(MissingStandbyInput) = "not-assessed"
+    /\ Classify(DeclaredStandbyInput) = "not-eligible"
     /\ QuantityMissing(ProfileInput)
     /\ DependencyScopeComplete(ProfileInput)
     /\ ProfileInput.evid.tasks = 0
@@ -425,7 +471,51 @@ HistoryMatchesCalls ==
 
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
+    /\ consumer_result.stableId = CheckId(consumer_result.input.check)
+    /\ (consumer_result.input.check = "extended-support-premium" =>
+          consumer_result.stableId = "containers.extended_support_premium")
+    /\ (consumer_result.input.check = "idle-fargate-profile" =>
+          consumer_result.stableId = "containers.idle_fargate_profile")
+    /\ consumer_result.stableId \in StableCheckIds
+    /\ (consumer_result.findingPresent =>
+          consumer_result.findingSection \in {"complete", "partial"})
+    /\ (consumer_result.classification = "priced" =>
+          consumer_result.stableId = CheckId(consumer_result.input.check))
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ consumer_result.savingsInput = IF consumer_result.classification = "priced"
+                                           THEN consumer_result.savings ELSE "none"
+    /\ (consumer_result.findingPresent => consumer_result.findingCounts = <<1, 1>>)
+    /\ (~consumer_result.findingPresent => consumer_result.findingCounts = <<0, 0>>)
+
+StableIdsMatchChecks ==
+    /\ StableCheckIds = {"containers.extended_support_premium", "containers.idle_fargate_profile"}
+    /\ \A input \in AllInputs :
+         CheckId(input.check) \in StableCheckIds
+         /\ Result(input).stableId = CheckId(input.check)
+    /\ CheckId("extended-support-premium") = "containers.extended_support_premium"
+    /\ CheckId("idle-fargate-profile") = "containers.idle_fargate_profile"
+
+UnpricedFindingsArePartialAndUncertain ==
+    /\ \A input \in AllInputs :
+         (FindingPresent(input) /\ Classify(input) # "priced" =>
+             FindingSection(input) = "partial"
+             /\ FindingBasis(input) = "uncertain-zero"
+             /\ FindingAmount(input) = 0
+             /\ FindingCoverage(input) = "fresh"
+             /\ FindingReason(input) = "none"
+             /\ Result(input).findingCounts = <<1, 1>>
+             /\ Result(input).savingsInput = "none")
+    /\ \A input \in AllInputs :
+         (Classify(input) = "priced" =>
+             FindingSection(input) = "complete"
+             /\ FindingBasis(input) = "gross"
+             /\ FindingAmount(input) = PricedSavings(input))
+    /\ \A input \in AllInputs :
+         (Classify(input) = "not-eligible" =>
+             FindingPresent(input) = FALSE
+             /\ FindingBasis(input) = "absent"
+             /\ FindingAmount(input) = 0
+             /\ FindingCoverage(input) = "none")
 
 ValidPublicationOnly ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
@@ -436,9 +526,45 @@ ValidPublicationOnly ==
     /\ (Len(publication) > 0 =>
           public_result.classification = "priced"
               /\ publication = <<public_result.savings>>)
+RemediationSafety ==
+    /\ \A input \in AllInputs :
+         (Classify(input) = "not-assessed" =>
+             Remediation(input) = "unknown: required workload, price, or observation evidence is incomplete")
+    /\ \A input \in AllInputs :
+         (Classify(input) = "hygiene-only" =>
+             Remediation(input) = "review Fargate profile selectors and consider consolidation with the owner")
+    /\ \A input \in AllInputs :
+         (Classify(input) = "priced" =>
+             Remediation(input) = "plan and test an upgrade to a standard-support EKS version")
+    /\ \A input \in AllInputs :
+         (Classify(input) = "below-threshold" =>
+             Remediation(input) = "unknown: cost is below the savings recommendation threshold")
+    /\ Remediation(MissingTasksInput) = "unknown: required workload, price, or observation evidence is incomplete"
+    /\ Remediation(MissingStandbyInput) = "unknown: required workload, price, or observation evidence is incomplete"
+    /\ Remediation(DeclaredStandbyInput) = "not eligible: workload evidence does not meet this check"
+    /\ ~ (Classify(MissingTasksInput) = "hygiene-only")
+    /\ ~ (Classify(MissingStandbyInput) = "hygiene-only")
+    /\ ~ (Classify(DeclaredStandbyInput) = "hygiene-only")
+
 NoUnverifiedPublication ==
+    /\ StableIdsMatchChecks
+    /\ (public_result.classification = "not-assessed" =>
+          public_result.findingPresent
+          /\ public_result.findingSection = "partial"
+          /\ public_result.findingBasis = "uncertain-zero"
+          /\ public_result.findingCoverage = "fresh"
+          /\ public_result.savingsInput = "none")
+    /\ UnpricedFindingsArePartialAndUncertain
+    /\ RemediationSafety
+    /\ (public_result.classification = "below-threshold" => public_result.savings = 0)
+    /\ (public_result.classification # "priced" => public_result.savingsInput = "none")
     /\ ValidPublicationOnly
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (public_result.findingPresent
+          /\ public_result.classification # "priced" =>
+          publication = <<>>
+          /\ public_result.findingSection = "partial"
+          /\ public_result.findingBasis = "uncertain-zero")
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -639,15 +765,22 @@ PremiumFractionWitness ==
     /\ Scenario = "premium-fractional-dollar"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 1
+    /\ Len(history) = 2
     /\ history[1] = Result(FractionalRateInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Threshold
     /\ history[1].input.rates["eks-premium"] = HalfDollarRate
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
-    /\ publication = <<Threshold>>
-    /\ publication_history = <<<<Threshold>>>>
+    /\ history[2] = Result(FractionalBelowInput)
+    /\ history[2].classification = "below-threshold"
+    /\ history[2].savings = 0
+    /\ history[2].findingPresent
+    /\ history[2].findingSection = "partial"
+    /\ history[2].findingBasis = "uncertain-zero"
+    /\ history[2].savingsInput = "none"
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+    /\ publication_history = <<<<Threshold>>, <<>>>>
 
 NotReachedProfileScopeRecovery == ~ProfileScopeRecoveryWitness
 NotReachedProfileActive == ~ProfileActiveWitness
