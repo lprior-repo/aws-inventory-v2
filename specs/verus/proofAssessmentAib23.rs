@@ -63,7 +63,12 @@ fn production_model_evidence_classification_matches_contract(
     ensures
         state == bedrock_core::classify_model_input_spec(model, model_valid, inference_scope),
         state.0 == bedrock_core::ModelClass::Unknown ==> !state.1,
-        state.0 == bedrock_core::ModelClass::Known(_) ==> state.1,
+        match state.0 {
+            bedrock_core::ModelClass::Known(_) => state.1,
+            bedrock_core::ModelClass::Unknown => !state.1,
+            bedrock_core::ModelClass::InvalidModelId => state.1,
+            bedrock_core::ModelClass::Excluded => state.1,
+        },
         state.0 == bedrock_core::ModelClass::Excluded ==> state.1,
 {
     bedrock_core::classify_model_input(model, model_valid, inference_scope)

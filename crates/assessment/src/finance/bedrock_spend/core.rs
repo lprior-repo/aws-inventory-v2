@@ -90,7 +90,7 @@ pub(super) fn select_model<'a>(
 }
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_model_spec))]
-#[cfg_attr(flux, flux::sig(fn(observed_model: Option<&str>, model_valid: bool, inference_scope: bool) -> ModelClass[if !inference_scope { 0 } else if observed_model.is_none() { 1 } else if !model_valid { 2 } else { 3 }]))]
+#[cfg_attr(flux, flux::sig(fn(observed_model: Option<&str>[@has_model], model_valid: bool, inference_scope: bool) -> ModelClass[if !inference_scope { 0 } else if !has_model { 1 } else if !model_valid { 2 } else { 3 }]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_model_spec(observed_model, model_valid, inference_scope),
 ))]
@@ -140,7 +140,7 @@ pub(super) fn classify_model_input<'a>(
 }
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_add_spec))]
-#[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128, i128)>))]
+#[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128[total_usage + usage], i128[total_spend + spend])>[i128::MIN <= total_usage + usage && total_usage + usage <= i128::MAX && i128::MIN <= total_spend + spend && total_spend + spend <= i128::MAX]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_add_spec(total_usage, total_spend, usage, spend),
 ))]
