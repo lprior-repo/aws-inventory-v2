@@ -854,6 +854,28 @@ fn large_record(bytes: usize) -> TestResult<Record> {
 async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     const MIB: usize = 1_048_576;
     let fixture = setup(url, pool).await?;
+    // One resource the reader rejects on its own cannot be read in halves:
+    // the run ends with an error and writes nothing.
+    let max_tags = i32::try_from(inventory_core::inventory::MAX_RESOURCE_TAGS)?;
+    sqlx::query(
+        "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value)
+         SELECT r.account,r.region,r.kind,r.id,'key-'||n,'v'
+         FROM inventory.resources r CROSS JOIN generate_series(0,$1) n
+         WHERE r.id='vol-1'",
+    )
+    .bind(max_tags)
+    .execute(pool)
+    .await?;
+    let entries = fixture.out_entries()?;
+    let output = fixture.database("json", &fixture.out("tags.json"), &[])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    check_eq!(output.status.code(), Some(1), "{stderr}");
+    check!(stderr.contains("retained-byte budget"), "{stderr}");
+    check!(output.stdout.is_empty(), "an error printed a result");
+    check_eq!(fixture.out_entries()?, entries);
+    sqlx::query("DELETE FROM inventory.tags WHERE id='vol-1'")
+        .execute(pool)
+        .await?;
     // 60 MiB of records is within the 64 MiB bound. The tags of the same
     // page, which the report does not use, must not count against it.
     for index in 0..5 {
