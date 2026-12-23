@@ -4,8 +4,8 @@
 pub mod decision;
 
 use decision::{
-    either_side_spec, CheckId, Classification, MonthlyRate, NotAssessedReason, PricingGateError,
-    Protection, RdsEvidence, ResourceKind,
+    CheckId, Classification, MonthlyRate, NotAssessedReason, PricingGateError, Protection,
+    RdsEvidence, ResourceKind, either_side_spec,
 };
 use vstd::prelude::*;
 type ResourceDigest = [u8; 32usize];
