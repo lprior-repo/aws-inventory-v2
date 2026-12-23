@@ -225,6 +225,9 @@ fn no_claim(reason: NoEconomicClaimReason) -> EconomicEffect {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (quantity_milli as int * rate_micros as int <= u64::MAX as int - 999),
+    result.is_some() ==> result->Some_0 as int ==
+        (quantity_milli as int * rate_micros as int + 999) / 1000,
     (quantity_milli == 1000 && rate_micros == 20_000 ==> result == Some(20_000)),
     (quantity_milli == 1000 && rate_micros == 12_000 ==> result == Some(12_000)),
     (quantity_milli == 1000 && rate_micros == 4_000 ==> result == Some(4_000)),
@@ -237,6 +240,9 @@ fn checked_cost(quantity_milli: u64, rate_micros: u64) -> Option<u64> {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (candidate_cost as int + retrieval_cost as int + minimum_charge as int <= u64::MAX as int),
+    result.is_some() ==> result->Some_0 as int ==
+        candidate_cost as int + retrieval_cost as int + minimum_charge as int,
     (candidate_cost == 12_000 && retrieval_cost == 0 && minimum_charge == 0 ==> result == Some(12_000)),
     (candidate_cost == 4_000 && retrieval_cost == 1_000 && minimum_charge == 0 ==> result == Some(5_000)),
     (candidate_cost == 4_000 && retrieval_cost == 17_000 && minimum_charge == 0 ==> result == Some(21_000)),
@@ -245,6 +251,17 @@ fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) 
     candidate_cost
         .checked_add(retrieval_cost)?
         .checked_add(minimum_charge)
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (current_cost > alternative_cost),
+    result.is_some() ==> result->Some_0 as int == current_cost as int - alternative_cost as int,
+))]
+fn checked_positive_savings(current_cost: u64, alternative_cost: u64) -> Option<u64> {
+    if !flux_core::positive_cost_delta(current_cost, alternative_cost) {
+        return None;
+    }
+    current_cost.checked_sub(alternative_cost)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -549,7 +566,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     }
-    let Some(savings) = current_cost.checked_sub(alternative_cost) else {
+    let Some(savings) = checked_positive_savings(current_cost, alternative_cost) else {
         return result(
             id,
             Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -557,6 +574,10 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(savings as int == current_cost as int - alternative_cost as int);
+    }
     if evidence.retention_locked {
         return result(
             id,
@@ -855,7 +876,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     }
-    let Some(savings) = current_cost.checked_sub(alternative_cost) else {
+    let Some(savings) = checked_positive_savings(current_cost, alternative_cost) else {
         return result(
             id,
             Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -863,6 +884,10 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(savings as int == current_cost as int - alternative_cost as int);
+    }
     if evidence.retention_locked {
         return result(
             id,
