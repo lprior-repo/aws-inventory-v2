@@ -1233,6 +1233,274 @@ fn same_named_resources_in_separate_finding_logs_keep_independent_results()
 }
 
 #[test]
+fn same_named_resources_replay_independently_with_scoped_suppliers() -> Result<(), Box<dyn Error>> {
+    let first = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse(CW_REGION)?,
+        kind: Kind::parse("AWS::Logs::LogGroup")?,
+        id: ResourceId::parse("/aws/lambda/shared-log-group")?,
+    };
+    let second = ResourceKey {
+        account: AccountId::parse("210987654321")?,
+        ..first.clone()
+    };
+    ensure_eq!(first.id, second.id);
+
+    let first_source: &[u8] = b"logs://account-123456789012/current";
+    let second_source: &[u8] = b"logs://account-210987654321/current";
+    let first_evidence = bind_evidence_to_supplier(debug_evidence(), &first, first_source);
+    let mut second_debug = debug_log(31);
+    second_debug.billed_gb_month = Some(3);
+    let second_evidence = bind_evidence_to_supplier(
+        CloudWatchEvidence::DebugLog(second_debug),
+        &second,
+        second_source,
+    );
+    let first_subject = first.id.as_str().as_bytes();
+    let second_subject = second.id.as_str().as_bytes();
+    let first_finding = finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        first_source,
+        first_subject,
+        80,
+        b"aws/123456789012",
+        &first,
+        &first_evidence,
+    )?;
+    let second_finding = finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        second_source,
+        second_subject,
+        81,
+        b"aws/210987654321",
+        &second,
+        &second_evidence,
+    )?;
+    let findings = [&first_finding, &second_finding];
+    let resources = [&first, &second];
+    let sources = [&first_source[..], &second_source[..]];
+    let initial_view = scoped_view_pair(&findings, &resources, &sources)?;
+    let initial_safe = safe_report(&initial_view)?;
+    let mut initial_bound = initial_view.findings();
+    let first_bound = initial_bound
+        .find(|finding| finding.resource().account == first.account)
+        .ok_or("first account finding")?;
+    let second_bound = initial_bound
+        .find(|finding| finding.resource().account == second.account)
+        .ok_or("second account finding")?;
+
+    let first_candidate = candidate_from_finding(
+        first_bound,
+        CheckId::OldDebugRetention,
+        first_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let second_candidate = candidate_from_finding(
+        second_bound,
+        CheckId::OldDebugRetention,
+        second_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let initial_csv = encode_savings_candidates(
+        &initial_view,
+        &initial_safe,
+        &[first_candidate, second_candidate],
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure!(initial_csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(initial_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+
+    let conflicting = [
+        candidate_from_finding(
+            first_bound,
+            CheckId::OldDebugRetention,
+            first_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        )?,
+        candidate_from_finding(
+            first_bound,
+            CheckId::OldDebugRetention,
+            first_evidence.clone(),
+            3,
+            CleanupSafety::Protected,
+        )?,
+    ];
+    ensure!(matches!(
+        encode_savings_candidates(
+            &initial_view,
+            &initial_safe,
+            &conflicting,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::ConflictingOutcome),
+    ));
+
+    let replay_source: &[u8] = b"logs://account-123456789012/replayed";
+    let unknown_evidence = bind_evidence_to_supplier(
+        CloudWatchEvidence::DebugLog(debug_log(31)),
+        &first,
+        replay_source,
+    );
+    let replayed_finding = finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        replay_source,
+        first_subject,
+        81,
+        b"aws/123456789012",
+        &first,
+        &unknown_evidence,
+    )?;
+    let replay_findings = [&replayed_finding, &second_finding];
+    let replay_resources = [&first, &second];
+    let replay_sources = [&replay_source[..], &second_source[..]];
+    let replay_view = scoped_view_pair(&replay_findings, &replay_resources, &replay_sources)?;
+    let replay_safe = safe_report(&replay_view)?;
+    let replay_first_bound = replay_view
+        .findings()
+        .find(|finding| finding.resource().account == first.account)
+        .ok_or("replayed first account finding")?;
+    let replay_second_bound = replay_view
+        .findings()
+        .find(|finding| finding.resource() == &second)
+        .ok_or("unchanged sibling finding")?;
+    let stale_and_sibling = [
+        candidate_from_finding(
+            first_bound,
+            CheckId::OldDebugRetention,
+            first_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        )?,
+        candidate_from_finding(
+            replay_second_bound,
+            CheckId::OldDebugRetention,
+            second_evidence.clone(),
+            3,
+            CleanupSafety::Clear,
+        )?,
+    ];
+    let after_replay_csv = encode_savings_candidates(
+        &replay_view,
+        &replay_safe,
+        &stale_and_sibling,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure!(!after_replay_csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(
+        after_replay_csv.contains("210987654321,9,USD,monthly,known\r\n"),
+        "CSV after replay: {after_replay_csv:?}"
+    );
+
+    let mut unknown_debug = debug_log(31);
+    unknown_debug.retention_status = DebugRetentionStatus::Unknown;
+    let unknown_evidence = bind_evidence_to_supplier(
+        CloudWatchEvidence::DebugLog(unknown_debug),
+        &first,
+        replay_source,
+    );
+    let adverse_first = candidate_from_finding(
+        replay_first_bound,
+        CheckId::OldDebugRetention,
+        unknown_evidence,
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let unchanged_sibling = candidate_from_finding(
+        replay_second_bound,
+        CheckId::OldDebugRetention,
+        second_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let adverse_csv = encode_savings_candidates(
+        &replay_view,
+        &replay_safe,
+        &[adverse_first, unchanged_sibling],
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure!(adverse_csv.contains("123456789012,,USD,monthly,unknown\r\n"));
+    ensure!(adverse_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+
+    let cross_supplied_first = candidate_from_finding(
+        replay_first_bound,
+        CheckId::OldDebugRetention,
+        second_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let cross_supply_sibling = candidate_from_finding(
+        replay_second_bound,
+        CheckId::OldDebugRetention,
+        second_evidence.clone(),
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let cross_supply_csv = encode_savings_candidates(
+        &replay_view,
+        &replay_safe,
+        &[cross_supplied_first, cross_supply_sibling],
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure!(cross_supply_csv.contains("123456789012,,USD,monthly,unknown\r\n"));
+    ensure!(cross_supply_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+
+    let recovery_source: &[u8] = b"logs://account-123456789012/recovered";
+    let recovery_evidence = bind_evidence_to_supplier(debug_evidence(), &first, recovery_source);
+    let recovered_finding = finding_for_evidence_at(
+        CheckId::OldDebugRetention,
+        recovery_source,
+        first_subject,
+        82,
+        b"aws/123456789012",
+        &first,
+        &recovery_evidence,
+    )?;
+    let recovered_findings = [&recovered_finding, &second_finding];
+    let recovered_sources = [&recovery_source[..], &second_source[..]];
+    let recovered_view =
+        scoped_view_pair(&recovered_findings, &replay_resources, &recovered_sources)?;
+    let recovered_safe = safe_report(&recovered_view)?;
+    let mut recovered_bound = recovered_view.findings();
+    let recovered_first_bound = recovered_bound
+        .find(|finding| finding.resource().account == first.account)
+        .ok_or("recovered first account finding")?;
+    let recovered_second_bound = recovered_bound
+        .find(|finding| finding.resource().account == second.account)
+        .ok_or("recovered sibling finding")?;
+    let recovered_first = candidate_from_finding(
+        recovered_first_bound,
+        CheckId::OldDebugRetention,
+        recovery_evidence,
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let recovered_sibling = candidate_from_finding(
+        recovered_second_bound,
+        CheckId::OldDebugRetention,
+        second_evidence,
+        3,
+        CleanupSafety::Clear,
+    )?;
+    let recovered_csv = encode_savings_candidates(
+        &recovered_view,
+        &recovered_safe,
+        &[recovered_first, recovered_sibling],
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure!(recovered_csv.contains("123456789012,6,USD,monthly,known\r\n"));
+    ensure!(recovered_csv.contains("210987654321,9,USD,monthly,known\r\n"));
+    Ok(())
+}
+#[test]
 fn typed_cloudwatch_quote_binds_currency_unit_date_and_sku() -> Result<(), Box<dyn Error>> {
     let evidence = debug_evidence();
     let region = Region::parse(CW_REGION)?;

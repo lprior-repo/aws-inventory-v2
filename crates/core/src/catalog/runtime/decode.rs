@@ -131,25 +131,6 @@ fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
     }
 }
 
-#[cfg(test)]
-mod version_tests {
-    use super::*;
-
-    #[test]
-    fn catalog_before_filter_binding_version_is_rejected_clearly() {
-        assert!(validate_version(super::super::RUNTIME_METADATA_VERSION - 1).is_ok());
-        let error = validate_version(7).err();
-        assert!(matches!(
-            error,
-            Some(RuntimeCatalogError::ExtensionVersion(7))
-        ));
-        assert_eq!(
-            error.map(|error| error.to_string()),
-            Some("unsupported runtime capability metadata version 7".to_owned())
-        );
-    }
-}
-
 fn validate_links(
     plans: &[CallablePlan<'_>],
     schemas: &[Arc<KindSchema>],

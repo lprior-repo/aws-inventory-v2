@@ -1,0 +1,16 @@
+Wdynamodb03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+Wdynamodb03.recovery-missing-rate.expect-violation.cfg	12	Invariant NotReachedMissingRateAdverse is violated.
+Wdynamodb03.billing.expect-violation.cfg	12	Invariant NotReachedBilling is violated.
+Wdynamodb03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+Wdynamodb03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+Wdynamodb03.short-premium-observation.expect-violation.cfg	12	Invariant NotReachedShortPremiumObservationUnpriced is violated.
+Wdynamodb03.mismatched-quantity.expect-violation.cfg	12	Invariant NotReachedQuantityAdverse is violated.
+Wdynamodb03.negative-quantity.expect-violation.cfg	12	Invariant NotReachedNegativeQuantityAdverse is violated.
+Wdynamodb03.negative-premium-provisioned.expect-violation.cfg	12	Invariant NotReachedNegativePremiumProvisionedAdverse is violated.
+Wdynamodb03.negative-premium-ondemand.expect-violation.cfg	12	Invariant NotReachedNegativePremiumOnDemandAdverse is violated.
+Wdynamodb03.negative-rate-delta.expect-violation.cfg	12	Invariant NotReachedNegativeRateDelta is violated.
+Wdynamodb03.duplicate-conflict.expect-violation.cfg	12	Invariant NotReachedConflictOrderInvariant is violated.
+Wdynamodb03.valid-adverse-recovery.expect-violation.cfg	12	Invariant NotReachedValidAdverseRecovery is violated.
+Wdynamodb03.duplicate-replay.expect-violation.cfg	12	Invariant NotReachedDuplicateReplay is violated.
+Wdynamodb03.scoped-same-name.expect-violation.cfg	12	Invariant NotReachedScopedSameName is violated.
+Wdynamodb03.stale-replay.expect-violation.cfg	12	Invariant NotReachedStaleHistoricalRejected is violated.

@@ -114,6 +114,7 @@ fn charge_kind_matches(kind: &str, expected: &str) -> bool {
     true
 }
 
+#[cfg(inventory_verus)]
 macro_rules! charge_literals_are_distinct {
     (@check [$($seen:literal,)*]) => {};
     (@check [$($seen:literal,)*] $next:literal, $($remaining:literal,)*) => {
