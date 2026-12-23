@@ -1,7 +1,10 @@
 mod claims;
 
 use super::{TerminalMode, batching, locking, persist_and_drain};
-use crate::inventory::postgres::{PgStore, accounts, completion, outbox, work::{self, seed}};
+use crate::inventory::postgres::{
+    PgStore, accounts, completion, outbox,
+    work::{self, seed},
+};
 use crate::inventory::{
     BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
     work::transitions::{encode_scope, put_text},
@@ -145,7 +148,14 @@ impl PgStore {
                 sqlx::query("SET LOCAL synchronous_commit=on")
                     .execute(&mut **fences.tx())
                     .await?;
-                admit(fences.tx(), &trace.account, &trace.sweep, first).await?;
+                admit(
+                    fences.tx(),
+                    &trace.account,
+                    &trace.sweep,
+                    first,
+                    trace.plan.as_ref().map(|plan| plan.selection().partition()),
+                )
+                .await?;
                 if let Some(plan) = &trace.plan {
                     work::record_memory_plan(
                         fences.tx(),
@@ -207,7 +217,9 @@ impl PgStore {
                         .map_or(true, |scope| !self.registry.allows(&scope))
                 })
         }) {
-            return Err(StoreError::Invalid("memory shadow sweep plan does not match"));
+            return Err(StoreError::Invalid(
+                "memory shadow sweep plan does not match",
+            ));
         }
         let summary = &trace.summary;
         if trace.seeds.is_empty()
@@ -446,6 +458,7 @@ async fn admit(
     account: &AccountId,
     sweep: &SweepId,
     at: i64,
+    partition: Option<crate::inventory::SweepPartition>,
 ) -> Result<(), StoreError> {
     accounts::validate(tx, sweep, account, false).await?;
     accounts::active(tx, account, Some(sweep)).await?;
@@ -465,12 +478,24 @@ async fn admit(
             "memory shadow requires a fresh unfenced account and sweep",
         ));
     }
-    sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES($1,$2,$3)")
+    if let Some(partition) = partition {
+        sqlx::query(
+            "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) VALUES($1,$2,$3,$4)",
+        )
         .bind(sweep.as_str())
         .bind(account.as_str())
+        .bind(partition.as_str())
         .bind(at)
         .execute(&mut **tx)
         .await?;
+    } else {
+        sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES($1,$2,$3)")
+            .bind(sweep.as_str())
+            .bind(account.as_str())
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
