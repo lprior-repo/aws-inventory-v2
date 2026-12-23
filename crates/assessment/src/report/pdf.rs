@@ -20,8 +20,8 @@ use super::action_plan::{
 };
 use super::branding::{Branding, ContactDetails};
 use super::compose::{PresentationSection, ReportPresentation};
-use super::delivery::bounds::{BoundedReport, BoundsError, OutputLimits};
-use super::delivery::path::{DeliveryError, PublishedReport, publish_report};
+use super::delivery::bounds::{BoundedReport, BoundsError, OutputLimits, PreparedReport};
+use super::delivery::path::{DeliveryError, PublishedReport, publish_report, publish_report_new};
 use super::filter::FilterDimension;
 
 #[cfg(test)]
@@ -129,6 +129,26 @@ pub fn publish_pdf(
     requested: &str,
     bytes: &[u8],
 ) -> Result<PublishedReport, PdfPublicationError> {
+    let (prepared, limits) = prepare_pdf(bytes)?;
+    Ok(publish_report(destination, requested, prepared, limits)?)
+}
+
+/// `publish_pdf` that never replaces an existing entry (`TargetExists`).
+pub fn publish_pdf_new(
+    destination: impl AsRef<Path>,
+    requested: &str,
+    bytes: &[u8],
+) -> Result<PublishedReport, PdfPublicationError> {
+    let (prepared, limits) = prepare_pdf(bytes)?;
+    Ok(publish_report_new(
+        destination,
+        requested,
+        prepared,
+        limits,
+    )?)
+}
+
+fn prepare_pdf(bytes: &[u8]) -> Result<(PreparedReport, OutputLimits), PdfPublicationError> {
     if bytes.len() > MAX_PDF_BYTES {
         return Err(PdfError::TooManyBytes.into());
     }
@@ -141,8 +161,7 @@ pub fn publish_pdf(
     output.reserve_file()?;
     output.write_chunk(bytes)?;
     output.finish_file()?;
-    let prepared = output.finish()?;
-    Ok(publish_report(destination, requested, prepared, limits)?)
+    Ok((output.finish()?, limits))
 }
 
 /// Render and atomically publish a share-safe executive PDF report in one caller-facing operation.
@@ -164,6 +183,43 @@ pub fn render_pdf(
     actions: &ActionPlanReport,
     branding: &Branding<'_>,
     limits: PdfLimits,
+) -> Result<Vec<u8>, PdfError> {
+    render_pdf_with_appendix(
+        view,
+        presentation,
+        actions,
+        branding,
+        limits,
+        &ReportAppendix::default(),
+    )
+}
+
+/// Headed plain-text pages after the report body (source, estate counts,
+/// cost totals, query answers). Each line is wrapped and sanitised like the
+/// body (at most 12 KiB per line) and counts against the same line, page and
+/// byte limits; nothing is cut.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReportAppendix {
+    sections: Vec<(String, Vec<String>)>,
+}
+
+impl ReportAppendix {
+    pub fn push_section(&mut self, heading: impl Into<String>, lines: Vec<String>) {
+        self.sections.push((heading.into(), lines));
+    }
+
+    pub fn sections(&self) -> &[(String, Vec<String>)] {
+        &self.sections
+    }
+}
+
+pub fn render_pdf_with_appendix(
+    view: &AssessmentView<'_>,
+    presentation: &ReportPresentation,
+    actions: &ActionPlanReport,
+    branding: &Branding<'_>,
+    limits: PdfLimits,
+    appendix: &ReportAppendix,
 ) -> Result<Vec<u8>, PdfError> {
     match decision::report_input_decision(
         presentation.belongs_to_view(view),
@@ -202,11 +258,27 @@ pub fn render_pdf(
         &action_ids,
     )?;
     append_actions(&mut lines, actions, &action_ids, &selected)?;
+    append_appendix(&mut lines, appendix)?;
     let pages = paginate(&lines)?;
     if !decision::page_count_fits(pages.len(), limits.max_pages) {
         return Err(PdfError::TooManyPages);
     }
     encode_document(&pages, limits.max_bytes)
+}
+
+fn append_appendix(lines: &mut Vec<String>, appendix: &ReportAppendix) -> Result<(), PdfError> {
+    for (heading, body) in appendix.sections() {
+        push_line(lines, "")?;
+        push_line(lines, heading)?;
+        for line in body {
+            if line.trim().is_empty() {
+                push_line(lines, "")?;
+            } else {
+                push_wrapped(lines, line)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn document_status_facts(
