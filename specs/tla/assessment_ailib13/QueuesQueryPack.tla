@@ -313,6 +313,16 @@ UnavailableStateNeverCounts == execution = "accepted" =>
         /\ {<<AccountB, West, ResourceById["delta"].resource_id>>}
            \subseteq BuiltResults.identifiers)
 ModelWitnessHappy == happySeen
+RECURSIVE StateCountSum(_)
+StateCountSum(counts) ==
+    IF counts = {} THEN 0
+    ELSE LET count == CHOOSE item \in counts : TRUE
+         IN count.resource_count + StateCountSum(counts \ {count})
+(*** Positive, conserving state-group counts prevent zero-valued phantom
+     groups and lost observed queue states after selection, reorder, or repeat. ***)
+StateCountsConserveObservedRows == execution = "accepted" =>
+    /\ \A count \in BuiltResults.by_state : count.resource_count > 0
+    /\ StateCountSum(BuiltResults.by_state) = Cardinality(ObservedStateIndices)
 ModelWitnessAdverse == adverseRejectedSeen
 ModelWitnessStableInputs == stableInputsSeen
 NotReachedHappy == ~ModelWitnessHappy
