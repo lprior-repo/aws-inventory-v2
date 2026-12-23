@@ -701,6 +701,7 @@ pub(super) fn classify_bound_resource(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, policy, rate),
 ))]
+#[cfg_attr(not(inventory_verus), allow(unused_variables))]
 pub fn classify(
     check: CheckId,
     e: LambdaEvidence,
