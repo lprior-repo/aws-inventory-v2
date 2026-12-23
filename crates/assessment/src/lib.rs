@@ -58,6 +58,7 @@ pub mod waste {
     pub mod wbalancing04;
     pub mod wcloudwatch04;
     pub mod wcloudwatch03;
+    pub mod wcontainers01;
     pub mod wcontainers03;
     pub mod wdynamodb01;
     pub mod wdynamodb02;
@@ -76,6 +77,7 @@ pub mod waste {
     pub mod wrds03;
     pub mod wrds07;
     pub mod ws301;
+    pub mod ws308;
 }
 pub mod experience {
     pub mod x05;
