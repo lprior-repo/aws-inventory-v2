@@ -191,7 +191,7 @@ TestHelperArithmeticWitness ==
     /\ HelperDelta(ArchInput, FullRates) = 2000
     /\ TestHelperClassify(NearMissInput, NearMissRates) = "not-eligible"
     /\ TestHelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
-    /\ TestHelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
+    /\ TestHelperClassify(ArchInput, ZeroSavingsRates) = "not-eligible"
 
 Classify(input) ==
     IF input.check = "arch-price-delta" THEN
@@ -409,7 +409,7 @@ ArchitectureDiscountCases ==
     /\ HelperClassify(BelowInput, FullRates) = "priced"
     /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperClassify(BoundaryInput, FullRates) = "priced"
-    /\ HelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
+    /\ HelperClassify(ArchInput, ZeroSavingsRates) = "not-eligible"
     /\ HelperClassify(NearMissInput, NearMissRates) = "not-eligible"
     /\ HelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
     /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
