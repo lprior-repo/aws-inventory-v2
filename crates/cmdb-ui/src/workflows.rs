@@ -145,12 +145,12 @@ impl Workspace {
         };
         let mut lines = text.lines();
         for line in lines.by_ref().take(5001) {
-            if out.views.len() + out.bookmarks.len() >= 5000 {
+            if out.views.len().saturating_add(out.bookmarks.len()) >= 5000 {
                 out.storage_error = Some("Only the first 5,000 saved items were loaded.".into());
                 out.load_blocked = true;
                 break;
             }
-            let count_before = out.views.len() + out.bookmarks.len();
+            let count_before = out.views.len().saturating_add(out.bookmarks.len());
             let f: Vec<_> = line.split('\t').collect();
             match f.first().copied() {
                 Some(
@@ -158,8 +158,8 @@ impl Workspace {
                 ) => {}
                 Some("view") if f.len() == 8 => {
                     let (tag, tag_valid) = match (
-                        f[6].strip_prefix('S').and_then(dec),
-                        f[7].strip_prefix('S').and_then(dec),
+                        field(&f, 6).strip_prefix('S').and_then(dec),
+                        field(&f, 7).strip_prefix('S').and_then(dec),
                     ) {
                         (Some(k), Some(v)) if !k.is_empty() => (
                             Some(TagFilter {
@@ -168,19 +168,23 @@ impl Workspace {
                             }),
                             true,
                         ),
-                        (Some(k), None) if !k.is_empty() && f[7] == "N" => (
+                        (Some(k), None) if !k.is_empty() && field(&f, 7) == "N" => (
                             Some(TagFilter {
                                 key: k,
                                 value: None,
                             }),
                             true,
                         ),
-                        _ if f[6] == "N" && f[7] == "N" => (None, true),
+                        _ if field(&f, 6) == "N" && field(&f, 7) == "N" => (None, true),
                         _ => (None, false),
                     };
-                    if let (Some(name), Some(account), Some(region), Some(kind), Some(query)) =
-                        (dec(f[1]), dec(f[2]), dec(f[3]), dec(f[4]), dec(f[5]))
-                        && tag_valid
+                    if let (Some(name), Some(account), Some(region), Some(kind), Some(query)) = (
+                        dec(field(&f, 1)),
+                        dec(field(&f, 2)),
+                        dec(field(&f, 3)),
+                        dec(field(&f, 4)),
+                        dec(field(&f, 5)),
+                    ) && tag_valid
                     {
                         out.generation = out.generation.saturating_add(1);
                         out.views.push(SavedView {
@@ -196,10 +200,10 @@ impl Workspace {
                     }
                 }
                 Some("bookmark") if f.len() == 11 || f.len() == 12 => {
-                    let parsed_tags = if f[10].is_empty() {
+                    let parsed_tags = if field(&f, 10).is_empty() {
                         Some(Vec::new())
                     } else {
-                        f[10]
+                        field(&f, 10)
                             .split(';')
                             .map(|t| {
                                 let (k, v) = t.split_once('=')?;
@@ -220,18 +224,18 @@ impl Workspace {
                         Some(tags),
                         Some(complete),
                     ) = (
-                        dec(f[1]),
-                        dec(f[2]),
-                        dec(f[3]),
-                        dec(f[4]),
-                        dec(f[5]),
-                        dec(f[6]),
-                        dec(f[7]),
-                        dec(f[8]),
-                        dec(f[9]),
+                        dec(field(&f, 1)),
+                        dec(field(&f, 2)),
+                        dec(field(&f, 3)),
+                        dec(field(&f, 4)),
+                        dec(field(&f, 5)),
+                        dec(field(&f, 6)),
+                        dec(field(&f, 7)),
+                        dec(field(&f, 8)),
+                        dec(field(&f, 9)),
                         parsed_tags,
                         if f.len() == 12 {
-                            dec(f[11])
+                            dec(field(&f, 11))
                         } else {
                             Some("false".to_owned())
                         },
@@ -253,9 +257,13 @@ impl Workspace {
                     }
                 }
                 Some("bookmark") if f.len() == 6 => {
-                    if let (Some(account), Some(region), Some(kind), Some(id), Some(name)) =
-                        (dec(f[1]), dec(f[2]), dec(f[3]), dec(f[4]), dec(f[5]))
-                    {
+                    if let (Some(account), Some(region), Some(kind), Some(id), Some(name)) = (
+                        dec(field(&f, 1)),
+                        dec(field(&f, 2)),
+                        dec(field(&f, 3)),
+                        dec(field(&f, 4)),
+                        dec(field(&f, 5)),
+                    ) {
                         out.generation = out.generation.saturating_add(1);
                         out.bookmarks.push(Bookmark {
                             account,
@@ -282,7 +290,7 @@ impl Workspace {
                     break;
                 }
             }
-            if out.views.len() + out.bookmarks.len() == count_before
+            if out.views.len().saturating_add(out.bookmarks.len()) == count_before
                 && (f.first() == Some(&"view") || f.first() == Some(&"bookmark"))
             {
                 out.storage_error = Some(
@@ -492,7 +500,9 @@ impl Workspace {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        if self.views.len() + self.bookmarks.len() > 5000 || data.len() > 2 * 1024 * 1024 {
+        if self.views.len().saturating_add(self.bookmarks.len()) > 5000
+            || data.len() > 2 * 1024 * 1024
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "saved workspace exceeds safety limits",
@@ -665,23 +675,22 @@ fn enc(s: &str) -> String {
     }
     o
 }
+fn field(fields: &[&str], index: usize) -> &str {
+    fields.get(index).copied().unwrap_or_default()
+}
+
 fn dec(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut o = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            if i + 2 >= b.len() {
-                return None;
-            }
-            o.push(u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).ok()?, 16).ok()?);
-            i += 3
+    let mut bytes = s.bytes();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let digits = [bytes.next()?, bytes.next()?];
+            decoded.push(u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 16).ok()?);
         } else {
-            o.push(b[i]);
-            i += 1
+            decoded.push(byte);
         }
     }
-    String::from_utf8(o).ok()
+    String::from_utf8(decoded).ok()
 }
 
 /// Stable text export for the currently loaded page. The caller should label it
@@ -722,7 +731,7 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
             break;
         }
         s.push_str(&line);
-        count += 1;
+        count = count.saturating_add(1);
     }
     (s, count)
 }
