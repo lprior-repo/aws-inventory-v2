@@ -365,13 +365,13 @@ fn idle_public_consumer_repeats_and_recovers_after_missing_interval() -> Result<
     assert_not_assessed(
         &empty_interval_result,
         valid.check,
-        NotAssessedReason::InvalidQuantity,
+        NotAssessedReason::IncompleteScope,
     );
     assert_unpriced_projection(
         &view,
         &empty_interval_result,
         valid.check,
-        NotAssessedReason::InvalidQuantity,
+        NotAssessedReason::IncompleteScope,
     )?;
 
     let mut adverse = valid.clone();

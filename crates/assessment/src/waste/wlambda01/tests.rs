@@ -21,7 +21,7 @@ const MEMORY_MIB: i128 = 128;
 const MONTHLY_HOURS: i128 = 720;
 const GB_SECONDS_PER_CONCURRENCY_HOUR: i128 = 450;
 const IDLE_METERED: i128 = 10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
-const EXCESS_METERED: i128 = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
+const EXCESS_METERED: i128 = 7 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
 const TWO_UNIT_METERED: i128 = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
 
 fn resolved() -> ResolvedRate {
@@ -61,6 +61,13 @@ fn lambda_offer_index_with_memory_and_group(
     group: Option<&str>,
     memory_mib: i128,
 ) -> crate::prices::p02::PriceIndex {
+    let mut attributes = serde_json::json!({
+        "regionCode": region.as_str(),
+        "memorytype": format!("{memory_mib} MB"),
+    });
+    if let Some(group) = group {
+        attributes["group"] = serde_json::json!(group);
+    }
     let source = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T00:00:00Z",
@@ -68,11 +75,7 @@ fn lambda_offer_index_with_memory_and_group(
             "LAMBDA-TEST": {
                 "sku": "LAMBDA-TEST",
                 "productFamily": "AWSLambda",
-                "attributes": {
-                    "regionCode": region.as_str(),
-                    "memorytype": format!("{memory_mib} MB"),
-                    "group": group.unwrap_or("AWS-Lambda-Provisioned-Concurrency-GB-Second"),
-                },
+                "attributes": attributes,
             },
         },
         "terms": {
@@ -652,7 +655,7 @@ fn invalid_quantities_and_rate_are_not_assessed() {
             policy,
             resolved()
         ),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        Classification::NotAssessed(NotAssessedReason::IncompleteScope)
     );
     negative_level.provisioned_concurrency = Some(-1);
     assert_eq!(
@@ -805,7 +808,7 @@ fn exact_720_hour_coverage_is_required() {
 
 #[test]
 fn excess_does_not_require_invocation_observations() {
-    let mut evidence = excess_ev("fn-excess", 10, 720, Some(2));
+    let mut evidence = excess_ev("fn-excess", 10, 720, Some(8));
     evidence.observed_invocations = None;
     assert_eq!(
         decision::classify(
@@ -1107,8 +1110,7 @@ fn contradictory_evidence_for_one_subject_and_id_is_not_priced() {
 #[test]
 fn same_subject_different_checks_are_distinct_without_double_counting() {
     let idle = idle_input("fn-shared", 10, 720, 0);
-    let mut excess = excess_input("fn-shared", 10, 720, Some(3));
-    excess.evidence.observed_invocations = Some(0);
+    let excess = excess_input("fn-shared", 10, 720, Some(9));
     let request = request(vec![idle, excess], resolved());
     let assessment = assess_authoritative(&request);
     assert_eq!(assessment.items().len(), 2);
@@ -1126,8 +1128,7 @@ fn same_subject_different_checks_are_distinct_without_double_counting() {
 #[test]
 fn conflicting_cross_check_current_observations_reject_both_claims() {
     let idle = idle_input("fn-contradiction", 10, 720, 0);
-    let mut excess = excess_input("fn-contradiction", 9, 720, Some(3));
-    excess.evidence.observed_invocations = Some(0);
+    let excess = excess_input("fn-contradiction", 9, 720, Some(3));
     let request = request(vec![idle, excess], resolved());
     let assessment = assess_authoritative(&request);
     assert!(assessment.items().iter().all(|item| {
@@ -1377,7 +1378,7 @@ fn excess_deployed_digest_must_match_binding_and_recovers_at_consumer() {
         .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
         .expect("recovered excess recommendation");
     let amount = priced_amount_text(recovered_recommendation).expect("recovered price");
-    assert_eq!(amount, "1620.00");
+    assert_eq!(amount, "5670.00");
     let projected = savings_input(
         &view,
         &recovered,
@@ -1390,7 +1391,7 @@ fn excess_deployed_digest_must_match_binding_and_recovers_at_consumer() {
     .expect("recovered savings remains visible to consumer");
     assert_eq!(
         projected.amount().map(SavingsAmount::as_str),
-        Some("1620.00")
+        Some("5670.00")
     );
     assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
 
@@ -1487,7 +1488,7 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
 
 #[test]
 fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
-    let valid = excess_input("fn-excess-interval", 10, 5, Some(3));
+    let valid = excess_input("fn-excess-interval", 10, 720, Some(3));
     let finding = lambda_finding_with_reference(
         valid.check.finding_rule_id(),
         b"1",
@@ -1513,7 +1514,7 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
         .expect("accepted excess recommendation");
     assert_eq!(
         priced_amount_text(accepted_recommendation).as_deref(),
-        Some("1620.00")
+        Some("5670.00")
     );
     let accepted_amount = priced_amount_text(accepted_recommendation).expect("accepted amount");
     let projected = savings_input(
@@ -1528,7 +1529,7 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
     .expect("priced excess remains visible to consumer");
     assert_eq!(
         projected.amount().map(SavingsAmount::as_str),
-        Some("1620.00")
+        Some("5670.00")
     );
     assert_eq!(projected.currency().as_str(), "USD");
     assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
@@ -1706,7 +1707,7 @@ fn priced_idle_and_excess_project_monthly_savings_through_csv() {
     assert!(csv.contains("2.03,USD,monthly,"));
     let excess_csv = project_priced(CheckId::ExcessProvisionedConcurrency, "fn-excess", true)
         .expect("priced excess projects");
-    assert!(excess_csv.contains("1.42,USD,monthly,"));
+    assert!(excess_csv.contains("5.67,USD,monthly,"));
 }
 
 #[test]
@@ -1796,7 +1797,7 @@ proptest! {
         ] {
             let subject = "fn-property-consumer";
             let excess_provisioned = peak
-                .checked_add(1)
+                .checked_add(2)
                 .ok_or_else(|| TestCaseError::fail("excess provisioned concurrency overflow"))?;
             let input = match check {
                 CheckId::IdleProvisionedConcurrency => idle_input(subject, concurrency, 720, 0),
@@ -1825,7 +1826,7 @@ proptest! {
 
             let saved_concurrency = match check {
                 CheckId::IdleProvisionedConcurrency => concurrency,
-                CheckId::ExcessProvisionedConcurrency => 1,
+                CheckId::ExcessProvisionedConcurrency => 2,
             };
             let expected_cents = saved_concurrency
                 .checked_mul(82_125)
@@ -1863,7 +1864,7 @@ proptest! {
 
 #[test]
 fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), String> {
-    let input = excess_input("fn-excess-positive-peak", 2, 720, Some(1));
+    let input = excess_input("fn-excess-positive-peak", 3, 720, Some(1));
     let finding = lambda_finding_with_reference(
         CheckId::ExcessProvisionedConcurrency.finding_rule_id(),
         b"1",

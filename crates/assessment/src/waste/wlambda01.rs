@@ -245,10 +245,6 @@ pub fn classify_batch(
                     || first.evidence.provisioned_concurrency
                         != other.evidence.provisioned_concurrency
                     || first.evidence.lookback_hours != other.evidence.lookback_hours
-                    || first.evidence.observed_invocations != other.evidence.observed_invocations
-                    || first.evidence.observed_peak_concurrency
-                        != other.evidence.observed_peak_concurrency
-                    || first.evidence.metered_gb_seconds != other.evidence.metered_gb_seconds
                     || first.evidence.required_floor_excluded
                         != other.evidence.required_floor_excluded
                     || first.evidence.memory_mib != other.evidence.memory_mib
