@@ -626,8 +626,8 @@ fn cur2_credit_status_retains_verified_source_provenance() -> Result<(), Box<dyn
     };
     let mut evidence = full_burstable(&case, &key)?;
     evidence.observation = Some(ObservationWindow {
-        start_ms: 1_767_600_000_000,
-        end_ms: 1_768_000_000_000,
+        start_ms: 1_767_225_600_000,
+        end_ms: 1_769_817_600_000,
     });
     let root = tempfile::tempdir()?;
     write_credit_manifest(root.path())?;
