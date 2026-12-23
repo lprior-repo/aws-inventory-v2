@@ -164,24 +164,27 @@ fn length_at(p: &str) -> String {
 
 /// `$1` exclusive cursor, `$2` encoded account field, `$3` encoded region
 /// field, `$4` encoded `service||operation` fields, `$5` roots only, `$6`
-/// limit + 1. Positions are 1-based; a key whose head does not parse is
-/// returned unfiltered so the decoder refuses it rather than skipping it.
+/// limit + 1. Positions are 1-based; a key whose head does not parse, or
+/// whose parent flag is neither 0 nor 1, is returned unfiltered so the
+/// decoder refuses it rather than skipping it. `OFFSET 0` keeps each offset
+/// its own subquery: inlined, the chained offsets grow into one expression
+/// of hundreds of kilobytes evaluated per stored observation.
 static PAGE: LazyLock<String> = LazyLock::new(|| {
     format!(
         "WITH keys AS (\
              SELECT d.scope_key FROM (\
                  SELECT DISTINCT scope_key FROM inventory.scope_outcomes \
                  WHERE ($1::bytea IS NULL OR scope_key > $1::bytea)) d \
-             CROSS JOIN LATERAL (SELECT octet_length(d.scope_key)::bigint AS n) z \
-             CROSS JOIN LATERAL (SELECT CASE WHEN z.n >= 4 THEN 5 + {a} END AS p2) a \
-             CROSS JOIN LATERAL (SELECT CASE WHEN a.p2 + 3 <= z.n THEN a.p2 + 4 + {b} END AS p3) b \
-             CROSS JOIN LATERAL (SELECT CASE WHEN b.p3 + 3 <= z.n THEN b.p3 + 4 + {c} END AS p4) c \
-             CROSS JOIN LATERAL (SELECT CASE WHEN c.p4 + 3 <= z.n THEN c.p4 + 4 + {e} END AS p5) e \
+             CROSS JOIN LATERAL (SELECT octet_length(d.scope_key)::bigint AS n OFFSET 0) z \
+             CROSS JOIN LATERAL (SELECT CASE WHEN z.n >= 4 THEN 5 + {a} END AS p2 OFFSET 0) a \
+             CROSS JOIN LATERAL (SELECT CASE WHEN a.p2 + 3 <= z.n THEN a.p2 + 4 + {b} END AS p3 OFFSET 0) b \
+             CROSS JOIN LATERAL (SELECT CASE WHEN b.p3 + 3 <= z.n THEN b.p3 + 4 + {c} END AS p4 OFFSET 0) c \
+             CROSS JOIN LATERAL (SELECT CASE WHEN c.p4 + 3 <= z.n THEN c.p4 + 4 + {e} END AS p5 OFFSET 0) e \
              WHERE CASE WHEN e.p5 IS NULL OR e.p5 > z.n THEN TRUE ELSE \
                  ($2::bytea IS NULL OR substring(d.scope_key FROM 1 FOR (a.p2 - 1)::integer) = $2::bytea) \
                  AND ($3::bytea IS NULL OR substring(d.scope_key FROM a.p2::integer FOR (b.p3 - a.p2)::integer) = $3::bytea) \
                  AND ($4::bytea[] IS NULL OR substring(d.scope_key FROM b.p3::integer FOR (e.p5 - b.p3)::integer) = ANY($4::bytea[])) \
-                 AND (NOT $5::boolean OR get_byte(d.scope_key, (e.p5 - 1)::integer) = 0) END \
+                 AND (NOT $5::boolean OR get_byte(d.scope_key, (e.p5 - 1)::integer) <> 1) END \
              ORDER BY d.scope_key LIMIT $6) \
          SELECT k.scope_key, latest.outcome FROM keys k CROSS JOIN LATERAL ({latest}) latest \
          ORDER BY k.scope_key",

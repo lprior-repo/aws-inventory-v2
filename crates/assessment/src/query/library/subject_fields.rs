@@ -21,7 +21,7 @@ use std::sync::Arc;
 pub enum StateField {
     /// A text field at this path.
     Text(&'static [&'static str]),
-    /// SQS: a text `"true"`/`"false"` at this path, labelled fifo/standard.
+    /// SQS: the `FifoQueue` entry of the attribute map at this path.
     QueueFifo(&'static [&'static str]),
     /// SNS: the `FifoTopic` entry of the attribute map at this path.
     TopicFifo(&'static [&'static str]),
@@ -51,9 +51,11 @@ pub const fn state_field(subject: Subject) -> StateField {
             StateField::Text(&["Status"])
         }
         Subject::Buckets => StateField::Text(&["BucketRegion"]),
-        // The catalog has no `FifoQueue` field name; the pack's tests read
-        // `Attributes.Name`, which this registry mirrors.
-        Subject::Queues => StateField::QueueFifo(&["Attributes", "Name"]),
+        // `Attributes` is a string map: the sweep stores `FifoQueue` under a
+        // name key, so it is read by name, as SNS's `FifoTopic` is. (The
+        // pack's tests stand in a catalog field, `Attributes.Name`, which no
+        // stored record has.)
+        Subject::Queues => StateField::QueueFifo(&["Attributes"]),
         Subject::Topics => StateField::TopicFifo(&["Attributes"]),
         Subject::LogGroups => StateField::Text(&["logGroupClass"]),
         Subject::Backups => StateField::Text(&["VaultType"]),
@@ -100,8 +102,8 @@ pub fn subject_registration(
         }
         StateField::QueueFifo(names) => {
             let path = path(catalog, names)?;
-            let columns = vec![column(&path, ScalarType::Text)?];
-            (SubjectFieldPath::queue_fifo(path), columns)
+            let columns = vec![column(&path, ScalarType::Blob)?];
+            (SubjectFieldPath::queue_fifo_attribute(path), columns)
         }
         StateField::TopicFifo(names) => {
             let path = path(catalog, names)?;

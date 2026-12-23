@@ -623,3 +623,65 @@ async fn postgres_refuses_a_malformed_key_even_when_a_filter_would_skip_it() -> 
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_bad_parent_flag_under_roots_only() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    let mut bad = encoded_key(&key(A, "us-east-1", "ec2", "DescribeVpcs", false, None)?)?;
+    let flag = bad.len() - 1;
+    *bad.get_mut(flag).ok_or("flag")? = 2;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(bad)
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let account = AccountId::parse(A)?;
+    let filter = ScopeOutcomeFilter {
+        account: Some(&account),
+        roots_only: true,
+        ..ScopeOutcomeFilter::default()
+    };
+    assert!(matches!(
+        snapshot.latest_scope_outcomes(&filter, None, 1_000).await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+/// The planner must not inline the chained offset computations into one
+/// expression: inlined, the filter grows to hundreds of kilobytes and costs
+/// tens of microseconds per stored observation, so a selective scope read
+/// over a large history passes the statement timeout.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_page_plan_keeps_the_key_offsets_small() -> TestResult {
+    let database = database().await?;
+    let pool = PgPool::connect(database.url()).await?;
+    let explain = format!("EXPLAIN {}", PAGE.as_str());
+    let rows = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()))
+        .bind(Some(vec![0_u8]))
+        .bind(Some(vec![0_u8, 0, 0, 1, b'1']))
+        .bind(Some(vec![0_u8, 0, 0, 1, b'r']))
+        .bind(Some(vec![vec![0_u8, 0, 0, 1, b's', 0, 0, 0, 1, b'o']]))
+        .bind(true)
+        .bind(1_001_i64)
+        .fetch_all(&pool)
+        .await?;
+    let bytes = rows
+        .iter()
+        .map(|row| row.try_get::<String, _>(0).map(|line| line.len()))
+        .sum::<Result<usize, _>>()?;
+    assert!(bytes < 65_536, "plan is {bytes} bytes");
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
+}

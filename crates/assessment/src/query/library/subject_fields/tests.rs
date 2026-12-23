@@ -54,7 +54,8 @@ fn pinned(subject: Subject) -> TestResult<SubjectFieldPath> {
             SubjectFieldPath::new(subject, ids(&[26_218])?)
         }
         Subject::Buckets => SubjectFieldPath::new(subject, ids(&[3_222])?),
-        Subject::Queues => SubjectFieldPath::queue_fifo(ids(&[2_003, 17_136])?),
+        // Read by name from the map, not the pack tests' stand-in field.
+        Subject::Queues => SubjectFieldPath::queue_fifo_attribute(ids(&[2_003])?),
         Subject::Topics => SubjectFieldPath::topic_fifo_attribute(ids(&[2_003])?),
         Subject::LogGroups => SubjectFieldPath::new(subject, ids(&[40_163])?),
         Subject::Backups => SubjectFieldPath::new(subject, ids(&[29_687])?),
@@ -113,6 +114,29 @@ fn every_registration_is_accepted_by_the_capture_and_projects_its_subject() -> T
 }
 
 #[test]
+fn a_named_map_entry_must_be_read_from_attributes() -> TestResult {
+    let catalog = catalog()?;
+    let queues = subject_registration(&catalog, Subject::Queues)?;
+    let capture = |field: SubjectFieldPath| {
+        CapturedInventory::new(
+            contract(),
+            vec![queues.schema.clone()],
+            vec![field],
+            Vec::new(),
+            Vec::new(),
+        )
+    };
+    assert!(capture(queues.field.clone()).is_ok());
+    // The queue's schema types `Attributes` only, so another map path is
+    // refused before its column could be looked up.
+    assert_eq!(
+        capture(SubjectFieldPath::queue_fifo_attribute(ids(&[26_130])?)).err(),
+        Some(ProjectionError::InvalidSubjectField)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_catalog_name_that_is_missing_refuses_unsupported_schema() -> TestResult {
     let catalog = catalog()?;
     assert_eq!(
@@ -136,6 +160,19 @@ async fn state_rows(
     registration: &SubjectRegistration,
     record: Record,
 ) -> TestResult<Vec<Vec<Scalar>>> {
+    state_rows_with(
+        registration,
+        record,
+        CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+    )
+    .await
+}
+
+async fn state_rows_with(
+    registration: &SubjectRegistration,
+    record: Record,
+    detail: CapturedDetail,
+) -> TestResult<Vec<Vec<Scalar>>> {
     let subject = registration.field.subject();
     let account = AccountId::parse("111111111111")?;
     let region = Region::parse("us-east-1")?;
@@ -158,7 +195,7 @@ async fn state_rows(
                 id: ResourceId::parse("r-1")?,
             },
             record,
-            CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+            detail,
         )],
     )?;
     let (tables, coverage) = CapturedProjection::project(&capture, subject)?.into_parts();
@@ -207,17 +244,53 @@ async fn registered_paths_read_the_state_the_pack_tests_expect() -> TestResult {
     })?;
     assert_eq!(state_rows(&instances, running).await?, vec![row("running")]);
 
+    // SQS `Attributes` is a string map: the sweep stores its entries under
+    // name keys (`Key::Name("FifoQueue")`), never as catalog fields.
     let queues = subject_registration(&catalog, Subject::Queues)?;
-    let [attributes, name] = ids(&[2_003, 17_136])?[..] else {
-        return Err("path".into());
+    let attributes = FieldId::new(2_003)?;
+    let queue = |value: &str| {
+        record(|builder| {
+            builder.begin_map(Some(KeyRef::Field(attributes)))?;
+            builder.scalar(Some(KeyRef::Name("FifoQueue")), ValueRef::Text(value))?;
+            builder.end()?;
+            Ok(())
+        })
     };
-    let fifo = record(|builder| {
+    assert_eq!(
+        state_rows(&queues, queue("true")?).await?,
+        vec![row("fifo")]
+    );
+    assert_eq!(
+        state_rows(&queues, queue("false")?).await?,
+        vec![row("standard")]
+    );
+    // Without detail evidence an absent attribute is not observed.
+    let bare = record(|builder| {
         builder.begin_map(Some(KeyRef::Field(attributes)))?;
-        builder.scalar(Some(KeyRef::Field(name)), ValueRef::Text("true"))?;
         builder.end()?;
         Ok(())
     })?;
-    assert_eq!(state_rows(&queues, fifo).await?, vec![row("fifo")]);
+    assert_eq!(
+        state_rows(&queues, bare.clone()).await?,
+        Vec::<Vec<Scalar>>::new()
+    );
+    // Even with complete detail a queue needs the attribute (the pack's
+    // queue rule); an SNS topic without `FifoTopic` is an observed absent
+    // value (the pack's topic rule).
+    assert_eq!(
+        state_rows_with(&queues, bare.clone(), CapturedDetail::Complete).await?,
+        Vec::<Vec<Scalar>>::new()
+    );
+    let topics = subject_registration(&catalog, Subject::Topics)?;
+    assert_eq!(
+        state_rows_with(&topics, bare, CapturedDetail::Complete).await?,
+        vec![vec![
+            text("111111111111"),
+            text("us-east-1"),
+            Scalar::Null,
+            Scalar::Integer(1)
+        ]]
+    );
 
     let stacks = subject_registration(&catalog, Subject::Stacks)?;
     let status = FieldId::new(25_956)?;
