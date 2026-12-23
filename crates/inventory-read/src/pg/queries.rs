@@ -163,6 +163,28 @@ pub(super) async fn fetch_page(
     Ok((rows, has_more))
 }
 
+pub(super) async fn stored_resource_ids(
+    tx: &mut Transaction<'_, Postgres>,
+    identities: &[(&str, &str, &str)],
+) -> Result<Vec<(String, String, String)>, StoreError> {
+    let accounts: Vec<&str> = identities.iter().map(|identity| identity.0).collect();
+    let regions: Vec<&str> = identities.iter().map(|identity| identity.1).collect();
+    let ids: Vec<&str> = identities.iter().map(|identity| identity.2).collect();
+    #[cfg(test)]
+    probes::query();
+    let rows = sqlx::query(
+        "SELECT DISTINCT p.account COLLATE \"C\" AS account,p.region COLLATE \"C\" AS region,p.id COLLATE \"C\" AS id FROM unnest($1::text[],$2::text[],$3::text[]) AS p(account,region,id) WHERE EXISTS(SELECT 1 FROM inventory.resources r WHERE r.account=p.account AND r.region=p.region AND r.id=p.id) ORDER BY 1,2,3",
+    )
+    .bind(accounts.as_slice())
+    .bind(regions.as_slice())
+    .bind(ids.as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.into_iter()
+        .map(|row| Ok((row.try_get("account")?, row.try_get("region")?, row.try_get("id")?)))
+        .collect()
+}
+
 pub(super) async fn detail(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
