@@ -34,6 +34,7 @@ fn every_reason_has_its_model_name() {
     ];
     for (reason, name) in names {
         assert_eq!(reason.as_str(), name);
+        assert_eq!(reason.to_string(), name);
     }
 }
 

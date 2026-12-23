@@ -192,6 +192,7 @@ pub(crate) const fn truncation(elapsed: bool) -> Reason {
 }
 
 #[cfg(kani)]
+#[path = "decision/proofs.rs"]
 mod proofs;
 
 #[cfg(test)]

@@ -59,10 +59,18 @@ fn coverage_gate_admits_only_observed_complete_selections() {
     let observed: usize = kani::any();
     let all_complete: bool = kani::any();
     match early_gate(observed, all_complete) {
-        None => assert!(observed > 0 && all_complete),
-        Some(Reason::NotSwept) => assert!(observed == 0),
-        Some(Reason::CoverageIncomplete) => assert!(observed > 0 && !all_complete),
-        Some(_) => panic!("the gate names only its two reasons"),
+        None => {
+            assert!(observed > 0 && all_complete);
+        }
+        Some(Reason::NotSwept) => {
+            assert!(observed == 0);
+        }
+        Some(Reason::CoverageIncomplete) => {
+            assert!(observed > 0 && !all_complete);
+        }
+        Some(_) => {
+            panic!("the gate names only its two reasons");
+        }
     }
 }
 
@@ -82,7 +90,9 @@ fn scan_bounds_refuse_and_never_pass_a_cap() {
             assert!(next_rows == rows + 1 && next_rows <= max_rows);
             assert!(next_bytes == bytes + charge && next_bytes <= max_bytes);
         }
-        Err(Reason::TooManyRows) => assert!(rows >= max_rows),
+        Err(Reason::TooManyRows) => {
+            assert!(rows >= max_rows);
+        }
         Err(Reason::TooLarge) => {
             assert!(rows < max_rows);
             assert!(
@@ -91,7 +101,9 @@ fn scan_bounds_refuse_and_never_pass_a_cap() {
                     .is_none_or(|total| total > max_bytes)
             );
         }
-        Err(_) => panic!("a scan step names only rows or bytes"),
+        Err(_) => {
+            panic!("a scan step names only rows or bytes");
+        }
     }
     let (count, limit): (usize, usize) = (kani::any(), kani::any());
     assert!(over(count, limit) == (count > limit));
@@ -112,7 +124,9 @@ fn selection_is_exact() {
             assert!(ids[position] == wanted);
             assert!(ids[..position].iter().all(|id| *id != wanted));
         }
-        None => assert!(ids.iter().all(|id| *id != wanted)),
+        None => {
+            assert!(ids.iter().all(|id| *id != wanted));
+        }
     }
 }
 
