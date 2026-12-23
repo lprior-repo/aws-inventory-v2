@@ -661,7 +661,7 @@ pub struct CheckSpec {
 pub const CHECKS: [CheckSpec; 2] = [
     CheckSpec {
         id: CheckId::LowRequestedMemory,
-        stable_id: "wcontainers02.low_requested_memory",
+        stable_id: "containers.low_requested_memory",
         eligible_kind: ResourceKind::EcsTaskDefinition,
         aws_source: "ECS task definition revision and CloudWatch Container Insights p95 memory metric",
         units: "MiB request/usage; resolved USD per MiB-month rate",
@@ -673,7 +673,7 @@ pub const CHECKS: [CheckSpec; 2] = [
     },
     CheckSpec {
         id: CheckId::UnscheduledReservedCapacity,
-        stable_id: "wcontainers02.unscheduled_reserved_capacity",
+        stable_id: "containers.unscheduled_reserved_capacity",
         eligible_kind: ResourceKind::EcsService,
         aws_source: "ECS service reservations plus task placement/scheduling history",
         units: "reserved task-capacity units; resolved USD per unit-month rate",
@@ -689,8 +689,8 @@ pub const CHECKS: [CheckSpec; 2] = [
 impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::LowRequestedMemory => "wcontainers02.low_requested_memory",
-            CheckId::UnscheduledReservedCapacity => "wcontainers02.unscheduled_reserved_capacity",
+            CheckId::LowRequestedMemory => "containers.low_requested_memory",
+            CheckId::UnscheduledReservedCapacity => "containers.unscheduled_reserved_capacity",
         }
     }
 }
@@ -1611,11 +1611,11 @@ mod tests {
     fn check_id_strings_are_stable() {
         assert_eq!(
             CheckId::LowRequestedMemory.as_str(),
-            "wcontainers02.low_requested_memory"
+            "containers.low_requested_memory"
         );
         assert_eq!(
             CheckId::UnscheduledReservedCapacity.as_str(),
-            "wcontainers02.unscheduled_reserved_capacity"
+            "containers.unscheduled_reserved_capacity"
         );
     }
 }

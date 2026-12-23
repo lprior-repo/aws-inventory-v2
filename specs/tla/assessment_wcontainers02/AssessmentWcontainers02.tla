@@ -13,7 +13,7 @@ ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiwcontainers02"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
-Checks == {"low-requested-memory", "unscheduled-reserved-capacity"}
+Checks == {"containers.low_requested_memory", "containers.unscheduled_reserved_capacity"}
 ResourceKinds == {"ecs-task-definition", "ecs-service"}
 Classifications == {"priced", "below-threshold", "excluded", "not-assessed", "not-eligible"}
 
@@ -88,7 +88,7 @@ Input(check, kind, requested_mib, p95_mib, revision, memory_window_complete,
                  priced_amount |-> ScaledAmount(0)]]
 
 
-MemPriced == [Input("low-requested-memory", "ecs-task-definition",
+MemPriced == [Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
     EXCEPT !.price.priced_amount = ScaledAmount(768)]
 MemStaleActiveRevision == [MemPriced EXCEPT !.active_revision = 8]
@@ -101,57 +101,57 @@ MemClusteredCoverage == [MemPriced EXCEPT !.memory_window_covered_day_count = 1,
 MemMissingCoverage == [MemPriced EXCEPT !.memory_window_sample_count = MissingP95]
 MemPartialCoverage == [MemPriced EXCEPT !.p95_covered_day_count = MissingRevision]
 MemMismatchedP95Interval == [MemPriced EXCEPT !.p95_end_day = 29]
-MemZeroPrice == Input("low-requested-memory", "ecs-task-definition",
+MemZeroPrice == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 0, MissingRate)
-MemProjectionMismatch == [Input("low-requested-memory", "ecs-task-definition",
+MemProjectionMismatch == [Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
      EXCEPT !.price = [@ EXCEPT !.offer_service_code = "AmazonEC2"]]
-MemNoRate == Input("low-requested-memory", "ecs-task-definition",
+MemNoRate == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, MissingRate)
-MemNearMiss == Input("low-requested-memory", "ecs-task-definition",
+MemNearMiss == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 257, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
-MemMissingP95 == Input("low-requested-memory", "ecs-task-definition",
+MemMissingP95 == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, MissingP95, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
-MemMissingRevision == Input("low-requested-memory", "ecs-task-definition",
+MemMissingRevision == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, MissingRevision, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
-MemIncompleteWindow == Input("low-requested-memory", "ecs-task-definition",
+MemIncompleteWindow == Input("containers.low_requested_memory", "ecs-task-definition",
     1024, 256, 7, FALSE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
 MemShortWindow == [MemPriced EXCEPT !.memory_window_end_day = 29]
 
-ResPriced == Input("unscheduled-reserved-capacity", "ecs-service",
+ResPriced == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
 ResShortWindow == [ResPriced EXCEPT !.schedule_end_day = 1, !.schedule_covered_day_count = 1,
     !.history_end_day = 1, !.history_covered_day_count = 1]
 ResMismatchedWindow == [ResPriced EXCEPT !.history_start_day = 1, !.history_end_day = 31]
-ResOneTask == Input("unscheduled-reserved-capacity", "ecs-service",
+ResOneTask == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 1, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
-ResStandby == Input("unscheduled-reserved-capacity", "ecs-service",
+ResStandby == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
-ResProtected == Input("unscheduled-reserved-capacity", "ecs-service",
+ResProtected == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, MissingRate, 10)
-ResRetained == Input("unscheduled-reserved-capacity", "ecs-service",
+ResRetained == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, MissingRate, 10)
-ResUnknownSafety == Input("unscheduled-reserved-capacity", "ecs-service",
+ResUnknownSafety == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, MissingRate, 10)
-ResMissingWindow == Input("unscheduled-reserved-capacity", "ecs-service",
+ResMissingWindow == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
-ResMissingHistory == Input("unscheduled-reserved-capacity", "ecs-service",
+ResMissingHistory == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
-ResMissingRate == Input("unscheduled-reserved-capacity", "ecs-service",
+ResMissingRate == Input("containers.unscheduled_reserved_capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, MissingRate)
 
-TaskDefOnResCheck == Input("unscheduled-reserved-capacity", "ecs-task-definition",
+TaskDefOnResCheck == Input("containers.unscheduled_reserved_capacity", "ecs-task-definition",
     1024, 256, 7, TRUE, 0, MissingAssigned, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, 1, MissingRate)
-ServiceOnMemCheck == Input("low-requested-memory", "ecs-service",
+ServiceOnMemCheck == Input("containers.low_requested_memory", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
 
@@ -165,7 +165,7 @@ AllInputs == {MemPriced, MemZeroPrice, MemProjectionMismatch, MemNoRate, MemNear
 ReservationSafetyInputs == {ResProtected, ResRetained, ResUnknownSafety}
 
 Eligible(input) ==
-    (input.check = "low-requested-memory" <=> input.kind = "ecs-task-definition")
+    (input.check = "containers.low_requested_memory" <=> input.kind = "ecs-task-definition")
 
 MemQuantitiesPresent(input) ==
     /\ input.requested_mib >= 0
@@ -230,7 +230,7 @@ ResPricedEligible(input) ==
     /\ input.unit_rate >= 0
 
 Classify(input) ==
-    IF input.check = "low-requested-memory"
+    IF input.check = "containers.low_requested_memory"
     THEN IF ~Eligible(input)
          THEN "not-eligible"
          ELSE IF ~MemQuantitiesPresent(input)
@@ -261,13 +261,13 @@ Classify(input) ==
                              ELSE "below-threshold"
 
 MemSavings(input) ==
-    IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+    IF input.check = "containers.low_requested_memory" /\ Classify(input) = "priced"
     THEN MemDelta(input) * input.mem_rate
     ELSE 0
 MemoryPriceMatches(input) ==
     LET price == input.price
         savings == MemSavings(input)
-    IN          /\ input.check = "low-requested-memory"
+    IN          /\ input.check = "containers.low_requested_memory"
         /\ input.kind = "ecs-task-definition"
         /\ price.partition = "aws"
         /\ price.source_region = price.finding_region
@@ -288,7 +288,7 @@ MemoryPriceMatches(input) ==
 
 
 ResSavings(input) ==
-    IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+    IF input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced"
     THEN input.units * input.unit_rate
     ELSE 0
 
@@ -300,21 +300,21 @@ Result(input) ==
      input |-> input]
 
 ConsumerResult(input) ==
-    [classification |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+    [classification |-> IF input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced"
                         THEN "unpriced"
                         ELSE Classify(input),
-     savings |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+     savings |-> IF input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced"
                  THEN 0
                  ELSE PricedSavings(input),
-     reason |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+     reason |-> IF input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced"
                 THEN "unsupported-price-unit"
-                 ELSE IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+                 ELSE IF input.check = "containers.low_requested_memory" /\ Classify(input) = "priced"
                          /\ ~MemoryPriceMatches(input)
                      THEN "price-identity-mismatch"
                      ELSE "none",
-     projection |-> IF input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced"
+     projection |-> IF input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced"
                     THEN "withheld"
-                    ELSE IF input.check = "low-requested-memory" /\ Classify(input) = "priced"
+                    ELSE IF input.check = "containers.low_requested_memory" /\ Classify(input) = "priced"
                             /\ ~MemoryPriceMatches(input)
                          THEN "failed"
                          ELSE IF Classify(input) = "priced" THEN "succeeded" ELSE "not-attempted",
@@ -420,7 +420,7 @@ MemoryBatchIntakeCorrect ==
     /\ MemoryBatch = <<MemoryBatchCandidate(MemPriced), MemoryBatchCandidate(MemPriced)>>
     /\ ~MemoryBatchIntake.conflict
     /\ Len(MemoryBatchIntake.accepted) = 1
-    /\ MemoryBatchIntake.accepted[1].check = "low-requested-memory"
+    /\ MemoryBatchIntake.accepted[1].check = "containers.low_requested_memory"
     /\ MemoryBatchIntake.accepted[1].resource_id = "ecs-task-wcontainers02"
     /\ MemoryBatchIntake.accepted[1].finding_id = "memory-finding-id"
     /\ MemoryBatchIntake.accepted[1].evidence_reference = "memory-evidence-reference"
@@ -567,7 +567,7 @@ RevisionBoundToMetricAndActive ==
     /\ Classify(MemStaleMetricRevision) = "not-assessed"
     /\ Classify(MemStaleWindowRevision) = "not-assessed"
     /\ \A input \in AllInputs :
-        (input.check = "low-requested-memory" /\ input.revision >= 0 =>
+        (input.check = "containers.low_requested_memory" /\ input.revision >= 0 =>
             (Classify(input) = "priced" =>
                  /\ input.active_revision = input.revision
                  /\ input.metric_revision = input.revision
@@ -588,7 +588,7 @@ RevisionBoundToMetricAndActive ==
 
 ThresholdExact25 ==
     \A input \in AllInputs :
-        (input.check = "low-requested-memory" /\ Eligible(input) /\ MemQuantitiesPresent(input)
+        (input.check = "containers.low_requested_memory" /\ Eligible(input) /\ MemQuantitiesPresent(input)
          /\ input.active_revision = input.revision /\ input.metric_revision = input.revision
          /\ input.memory_window_revision = input.revision
          /\ input.family = input.active_family
@@ -623,7 +623,7 @@ PricedSavingsEqualsDelta ==
     \A input \in AllInputs :
         (Classify(input) = "priced" =>
             (PricedSavings(input) =
-                IF input.check = "low-requested-memory"
+                IF input.check = "containers.low_requested_memory"
                 THEN MemDelta(input) * input.mem_rate
                 ELSE input.units * input.unit_rate))
     /\ (PricedSavings(MemPriced) = 768)
@@ -667,7 +667,7 @@ NoUnverifiedPublication ==
 
 ReservationConsumerWithholdsUnsupportedPrice ==
     /\ \A input \in AllInputs :
-        (input.check = "unscheduled-reserved-capacity" /\ Classify(input) = "priced" =>
+        (input.check = "containers.unscheduled_reserved_capacity" /\ Classify(input) = "priced" =>
             /\ ConsumerResult(input).classification = "unpriced"
             /\ ConsumerResult(input).savings = 0
             /\ ConsumerResult(input).reason = "unsupported-price-unit")
@@ -923,7 +923,7 @@ ReservationDuplicateWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(ResPriced)
     /\ history[2] = Result(ResPriced)
-    /\ history[1].input.check = "unscheduled-reserved-capacity"
+    /\ history[1].input.check = "containers.unscheduled_reserved_capacity"
     /\ history[1].input = history[2].input
     /\ history[1].savings = 30
     /\ history[2].savings = 30
@@ -940,7 +940,7 @@ MemoryBatchDuplicateModelWitness ==
     /\ phase = "done"
     /\ Len(history) = 1
     /\ history[1] = Result(MemPriced)
-    /\ history[1].input.check = "low-requested-memory"
+    /\ history[1].input.check = "containers.low_requested_memory"
     /\ history[1].savings = 768
     /\ ConsumerResult(history[1].input).projection = "succeeded"
     /\ MemoryBatch = <<MemoryBatchCandidate(MemPriced), MemoryBatchCandidate(MemPriced)>>
