@@ -2,7 +2,6 @@ use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
     FactError, FindingLog, ObservationInput, ReasonCode,
 };
-use crate::evidence::view::scoped_resource_subject_key;
 use inventory_core::inventory::ResourceKey;
 
 mod consumer;
@@ -194,7 +193,7 @@ pub fn assess_observation(
             });
         }
     };
-    let subject_key = scoped_resource_subject_key(observation.resource);
+    let subject_key = observation.resource.id.as_str().as_bytes();
     let mut scope = Vec::new();
     scope
         .try_reserve_exact(4 + observation.resource.account.as_str().len())
@@ -204,7 +203,7 @@ pub fn assess_observation(
     let finding = log.record_observation(ObservationInput {
         rule_id: observation.check.as_str().as_bytes(),
         rule_version: b"1",
-        subject_key: subject_key.as_slice(),
+        subject_key,
         evidence_source: observation.check.evidence_source(),
         evidence_reference: observation.evidence_reference,
         period: observation.period,
