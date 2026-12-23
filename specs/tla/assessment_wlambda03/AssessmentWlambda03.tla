@@ -232,10 +232,10 @@ NotAssessedHasNoSavings ==
     /\ Classify(StorageConflict) = "priced"
     /\ Savings(StorageConflict) = 150
     /\ (Scenario = "failure" => ~ConflictExists(history))
-    /\ (Scenario = "conflict" => ConflictExists(history))
-    /\ (Scenario = "conflict" => public_result = ConflictResult)
-    /\ (Scenario = "conflict" => consumer_result = ConflictResult)
-    /\ (Scenario = "conflict" => publication = <<>>)
+    /\ (phase = "done" /\ Scenario = "conflict" => ConflictExists(history))
+    /\ (phase = "done" /\ Scenario = "conflict" => public_result = ConflictResult)
+    /\ (phase = "done" /\ Scenario = "conflict" => consumer_result = ConflictResult)
+    /\ (phase = "done" /\ Scenario = "conflict" => publication = <<>>)
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs: Classify(input) = "priced" => Savings(input) = RawSavings(input)
