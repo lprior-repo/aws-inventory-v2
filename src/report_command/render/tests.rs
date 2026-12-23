@@ -169,14 +169,45 @@ fn refused_reason<T>(result: Rendered<T>) -> Option<Reason> {
 }
 
 #[test]
-fn source_links_fit_the_view_bound() {
-    assert_eq!(source_link(&SNAPSHOT).len(), 69);
+fn source_links_are_one_byte_per_kind_of_source() {
+    assert_eq!(source_link(&SNAPSHOT), b"s");
     let database = Identity::Database {
         name: "n".repeat(128),
         oid: u32::MAX,
         observed_at_ms: 0,
     };
-    assert_eq!(source_link(&database), b"db:4294967295");
+    assert_eq!(source_link(&database), b"d");
+    for field in [
+        "json_number_tokens",
+        "json_number_bytes",
+        "json_number_paths",
+    ] {
+        assert!(decoder_budget(field));
+    }
+    assert!(!decoder_budget("json_depth") && !decoder_budget("schema_version"));
+}
+
+/// 4,096 resources and 2,000 unobserved scopes decode; a full section of
+/// 4,096 unobserved scopes is over the decoder's budget: a refusal, while
+/// the CSV bundle of the same section is written.
+#[test]
+fn json_is_written_only_within_the_decoders_budget() -> TestResult {
+    let keys = keys(4_096)?;
+    let selected = selected(&keys, &[Disposition::Deployed, Disposition::Unknown]);
+    let fits = scopes(&vec![ScopeOutcome::Unobserved; 2_000])?;
+    let report_fits = report(&selected, &fits, None, None)?;
+    let view = build_view(&report_fits, source_link(report_fits.identity))?;
+    let bytes = render_json(&view, &report_fits)?.map_err(|refusal| refusal.to_string())?;
+    decode(std::str::from_utf8(&bytes)?)?;
+    let full = scopes(&vec![ScopeOutcome::Unobserved; 4_096])?;
+    let report_full = report(&selected, &full, None, None)?;
+    let view = build_view(&report_full, source_link(report_full.identity))?;
+    assert_eq!(
+        refused_reason(render_json(&view, &report_full)),
+        Some(Reason::OutputTooLarge)
+    );
+    assert!(matches!(render_csv(&view, &report_full), Ok(Ok(_))));
+    Ok(())
 }
 
 #[test]
@@ -217,7 +248,7 @@ fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
     let entries = entries()?;
     let report = report(&selected, &scopes, Some(&cost), Some(&entries))?;
     let link = source_link(report.identity);
-    let view = build_view(&report, &link)?;
+    let view = build_view(&report, link)?;
     let bytes = render_json(&view, &report)?.map_err(|refusal| refusal.to_string())?;
     let text = String::from_utf8(bytes)?;
     let decoded = decode(&text)?;
@@ -245,7 +276,7 @@ fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
     );
     assert_eq!(client.pointer("/source/kind"), Some(&json!("snapshot")));
     // Deterministic: the same inputs give the same bytes.
-    let again = render_json(&build_view(&report, &link)?, &report)?
+    let again = render_json(&build_view(&report, link)?, &report)?
         .map_err(|refusal| refusal.to_string())?;
     assert_eq!(again, text.into_bytes());
     Ok(())
@@ -260,7 +291,7 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
     let entries = entries()?;
     let report = report(&selected, &scopes, Some(&cost), Some(&entries))?;
     let link = source_link(report.identity);
-    let view = build_view(&report, &link)?;
+    let view = build_view(&report, link)?;
     let files = render_csv(&view, &report)?.map_err(|refusal| refusal.to_string())?;
     let names = files.iter().map(|(name, _)| *name).collect::<Vec<_>>();
     assert_eq!(
@@ -333,7 +364,7 @@ fn pdf_has_its_appendix_and_refuses_where_json_still_fits() -> TestResult {
     let entries = entries()?;
     let small = report(&few, &scopes, Some(&cost), Some(&entries))?;
     let link = source_link(small.identity);
-    let view = build_view(&small, &link)?;
+    let view = build_view(&small, link)?;
     let bytes = render_pdf(&view, &small)?.map_err(|refusal| refusal.to_string())?;
     assert!(bytes.starts_with(b"%PDF-1.4"));
     let text = String::from_utf8_lossy(&bytes);
@@ -348,7 +379,7 @@ fn pdf_has_its_appendix_and_refuses_where_json_still_fits() -> TestResult {
     }
     let all = selected(&keys, &[Disposition::Deployed]);
     let large = report(&all, &scopes, None, None)?;
-    let view = build_view(&large, &link)?;
+    let view = build_view(&large, link)?;
     assert_eq!(
         refused_reason(render_pdf(&view, &large)),
         Some(Reason::OutputTooLarge)
@@ -373,7 +404,7 @@ fn json_over_its_cap_is_refused_not_cut() -> TestResult {
     }
     let report = report(&selected, &scopes, None, Some(&entries))?;
     let link = source_link(report.identity);
-    let view = build_view(&report, &link)?;
+    let view = build_view(&report, link)?;
     assert_eq!(
         refused_reason(render_json(&view, &report)),
         Some(Reason::OutputTooLarge)
@@ -435,7 +466,7 @@ proptest! {
         let scopes = scopes(&outcomes).map_err(fail)?;
         let report = report(&selected, &scopes, None, None).map_err(fail)?;
         let link = source_link(report.identity);
-        let view = build_view(&report, &link).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let view = build_view(&report, link).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let complete = dispositions.iter().all(|item| matches!(item, Disposition::Deployed | Disposition::Excluded))
             && !outcomes.is_empty()
             && outcomes.iter().all(|outcome| *outcome == ScopeOutcome::Complete);

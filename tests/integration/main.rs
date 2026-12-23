@@ -42,6 +42,7 @@ mod read_freshness;
 mod read_get;
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
 mod read_support;
+mod report_cli;
 mod snapshot_cli;
 mod sql_cli;
 mod asof_sql_cli;

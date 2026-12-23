@@ -59,12 +59,17 @@ fn hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(bytes)
 }
 
-/// The evidence source of every resource: `snap:<sha256>` (69 bytes) or
-/// `db:<oid>` (at most 13), within the view's 128-byte link bound.
-pub(crate) fn source_link(identity: &Identity) -> Vec<u8> {
+/// The evidence source of every resource and scope: one byte naming the
+/// kind of source (`d`atabase or `s`napshot); `client_report.source` names
+/// the source itself. The library encodes each link byte as one JSON number
+/// under a 6- or 7-segment path, and `json::decode` admits 262,144 such
+/// segments, so a 69-byte `snap:<sha256>` link would make a section of more
+/// than about 300 resources undecodable; one byte keeps a full section (4,096
+/// resources and 4,096 scopes) within the decoder's budget.
+pub(crate) const fn source_link(identity: &Identity) -> &'static [u8] {
     match identity {
-        Identity::Database { oid, .. } => format!("db:{oid}").into_bytes(),
-        Identity::Snapshot { sha256, .. } => format!("snap:{}", hex(sha256)).into_bytes(),
+        Identity::Database { .. } => b"d",
+        Identity::Snapshot { .. } => b"s",
     }
 }
 
@@ -120,7 +125,11 @@ pub(crate) fn denominators(counts: Counts) -> Option<(ResourceDenominator, Resou
 }
 
 /// The one `inventory` section. A `ViewError` is a bug in this mapping,
-/// never a refusal: every bound was checked in `Select`.
+/// never a refusal: every bound was checked in `Select`. Each incomplete
+/// scope's view explanation is its outcome name, because the library
+/// encodes explanation bytes as JSON numbers that count against the
+/// decoder's budget; the full sentence (`scopes::explanation`) is in
+/// `client_report.scopes`, `scopes.csv` and the PDF's "Scopes" page.
 pub(crate) fn build_view<'a>(
     report: &Report<'a>,
     link: &'a [u8],
@@ -152,7 +161,7 @@ pub(crate) fn build_view<'a>(
                 scope.outcome,
                 &scope.key,
                 link,
-                explanation(scope.outcome).as_bytes(),
+                scope.outcome.as_str().as_bytes(),
             )
         })
         .collect::<Vec<_>>();
@@ -276,15 +285,36 @@ type Rendered<T> = anyhow::Result<Result<T, Refusal>>;
 
 /// JSON: the library view plus the `client_report` root extension, at most
 /// 16 MiB (`MAX_ASSESSMENT_JSON_BYTES`).
+/// It is written only if `json::decode` reads it back: the decoder's own
+/// number budgets (tokens, path bytes, path segments) are part of the cap.
 pub(crate) fn render_json(view: &AssessmentView<'_>, report: &Report<'_>) -> Rendered<Vec<u8>> {
-    match json::encode_with_extension(view, Some(("client_report", client_value(report)))) {
-        Ok(text) => Ok(Ok(text.into_bytes())),
-        Err(JsonError::InvalidField("json_bytes")) => Ok(Err(output_too_large(
+    let text =
+        match json::encode_with_extension(view, Some(("client_report", client_value(report)))) {
+            Ok(text) => text,
+            Err(JsonError::InvalidField("json_bytes")) => {
+                return Ok(Err(output_too_large(
+                    "JSON",
+                    format!("{MAX_ASSESSMENT_JSON_BYTES} bytes"),
+                )));
+            }
+            Err(error) => return Err(error.into()),
+        };
+    match json::decode(&text) {
+        Ok(_) => Ok(Ok(text.into_bytes())),
+        Err(JsonError::InvalidField(field)) if decoder_budget(field) => Ok(Err(output_too_large(
             "JSON",
-            format!("{MAX_ASSESSMENT_JSON_BYTES} bytes"),
+            format!("the decoder's {field} budget"),
         ))),
         Err(error) => Err(error.into()),
     }
+}
+
+/// The decoder budgets a well-formed report can exceed.
+pub(crate) fn decoder_budget(field: &str) -> bool {
+    matches!(
+        field,
+        "json_number_tokens" | "json_number_bytes" | "json_number_paths"
+    )
 }
 
 fn csv_text(header: &str, rows: impl IntoIterator<Item = Vec<String>>) -> String {
@@ -550,6 +580,29 @@ pub(crate) fn prepare(
     }
 }
 
+/// The scope counts and what each incomplete outcome present means.
+fn scope_lines(scopes: &[SectionScope]) -> Vec<String> {
+    let mut lines = vec![format!(
+        "{} of {} root scopes complete.",
+        complete_scopes(scopes),
+        scopes.len()
+    )];
+    let present = scopes
+        .iter()
+        .map(|scope| scope.outcome)
+        .filter(|outcome| *outcome != ScopeOutcome::Complete)
+        .map(|outcome| (outcome.as_str(), outcome))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for (name, outcome) in present {
+        let count = scopes
+            .iter()
+            .filter(|scope| scope.outcome == outcome)
+            .count();
+        lines.push(format!("{name} ({count}): {}", explanation(outcome)));
+    }
+    lines
+}
+
 fn cost_lines(cost: &cost::Report) -> Vec<String> {
     let mut lines = vec![
         format!("Scope: {COST_SCOPE}. Period {}, {} parts, {} lines.", cost.period, cost.parts, cost.lines),
@@ -645,6 +698,7 @@ pub(crate) fn appendix(report: &Report<'_>) -> ReportAppendix {
             format!("Unreadable: {}", counts.unreadable),
         ],
     );
+    appendix.push_section("Scopes", scope_lines(report.scopes));
     if let Some(cost) = report.cost {
         appendix.push_section("Cost", cost_lines(cost));
     }

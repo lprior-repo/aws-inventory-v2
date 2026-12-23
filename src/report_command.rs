@@ -183,8 +183,7 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         cost: cost.as_ref(),
         queries: entries.as_deref(),
     };
-    let link = render::source_link(&source.identity);
-    let view = render::build_view(&report, &link)?;
+    let view = render::build_view(&report, render::source_link(&source.identity))?;
     let parent = &request.output.parent;
     let name = request.output.name.as_str();
     let published = match format {

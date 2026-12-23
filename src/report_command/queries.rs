@@ -136,13 +136,7 @@ async fn entry(
         Err(reason) if !capture_fits(reason) => {
             return Ok(Err(decision::query_entry(None, false, None)));
         }
-        Err(_) => {
-            return Ok(Err(decision::query_entry(
-                None,
-                true,
-                Some(RunOutcome::Failed),
-            )));
-        }
+        Err(reason) => anyhow::bail!("Q{}: the capture failed: {reason}", target.id),
     };
     let answer = library_run::run_library(
         &capture,
@@ -160,7 +154,10 @@ async fn entry(
             other => Err(other),
         },
         Err(reason) if !capture_fits(reason) => Err(decision::query_entry(None, false, None)),
-        Err(reason) => Err(decision::query_entry(None, true, Some(run_outcome(reason)))),
+        Err(reason) => match decision::query_entry(None, true, Some(run_outcome(reason))) {
+            Entry::Fail => anyhow::bail!("Q{}: the library run failed: {reason}", target.id),
+            entry => Err(entry),
+        },
     })
 }
 
