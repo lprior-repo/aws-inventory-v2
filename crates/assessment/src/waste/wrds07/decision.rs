@@ -213,9 +213,9 @@ pub enum UnpricedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
+pub const UNMATCHED_THRESHOLD_HOURS: i128 = 720;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const STOPPED_THRESHOLD_HOURS: i128 = 24;
+pub const STOPPED_THRESHOLD_HOURS: i128 = 720;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> bool{v: v == (value >= 0)}))]
@@ -636,8 +636,8 @@ mod tests {
                 .iter()
                 .all(|policy| policy.eligible_kind == ResourceKind::RdsDbInstance)
         );
-        assert_eq!(POLICIES[0].threshold_hours, 24);
-        assert_eq!(POLICIES[1].threshold_hours, 24);
+        assert_eq!(POLICIES[0].threshold_hours, 720);
+        assert_eq!(POLICIES[1].threshold_hours, 720);
     }
 
     #[test]
@@ -658,22 +658,22 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let mut below_threshold = e;
-        below_threshold.lookback_hours = Some(23);
-        below_threshold.observed_hours = Some(24);
+        below_threshold.lookback_hours = Some(719);
+        below_threshold.observed_hours = Some(720);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, below_threshold),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut below_observation = e;
-        below_observation.lookback_hours = Some(24);
-        below_observation.observed_hours = Some(23);
+        below_observation.lookback_hours = Some(720);
+        below_observation.observed_hours = Some(719);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, below_observation),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut exact_threshold = e;
-        exact_threshold.lookback_hours = Some(24);
-        exact_threshold.observed_hours = Some(24);
+        exact_threshold.lookback_hours = Some(720);
+        exact_threshold.observed_hours = Some(720);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, exact_threshold),
             Classification::Unpriced {
@@ -712,9 +712,9 @@ mod tests {
     #[test]
     fn stopped_retained_storage_is_unpriced_until_a_quote_is_bound_and_respects_boundaries() {
         let mut e = evidence(Lifecycle::Stopped);
-        e.lookback_hours = Some(24);
-        e.observed_hours = Some(24);
-        e.status_age_hours = Some(24);
+        e.lookback_hours = Some(720);
+        e.observed_hours = Some(720);
+        e.status_age_hours = Some(720);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, e),
             Classification::Unpriced {
@@ -722,19 +722,19 @@ mod tests {
             }
         );
         let mut before = e;
-        before.status_age_hours = Some(23);
+        before.status_age_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, before),
             Classification::NotEligible
         );
         let mut below_lookback = e;
-        below_lookback.lookback_hours = Some(23);
+        below_lookback.lookback_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, below_lookback),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut short_lookback = e;
-        short_lookback.observed_hours = Some(23);
+        short_lookback.observed_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, short_lookback),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)

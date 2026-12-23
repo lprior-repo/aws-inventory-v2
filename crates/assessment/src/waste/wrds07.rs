@@ -261,6 +261,12 @@ mod tests {
     use super::decision::STOPPED_THRESHOLD_HOURS;
     use super::*;
 
+    #[test]
+    fn policy_thresholds_require_complete_thirty_day_observations() {
+        assert_eq!(super::decision::UNMATCHED_THRESHOLD_HOURS, 30 * 24);
+        assert_eq!(STOPPED_THRESHOLD_HOURS, 30 * 24);
+    }
+
     fn cleanup_evidence() -> Evidence {
         Evidence {
             subject: [9; 32],
@@ -341,7 +347,7 @@ mod tests {
     fn boundary_keeps_ids_isolated_and_duplicate_subjects_once()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut before = evidence(3, Lifecycle::Stopped);
-        before.status_age_hours = Some(23);
+        before.status_age_hours = Some(720);
         let rejected = assess(&[Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: before,
@@ -390,8 +396,8 @@ mod tests {
         );
 
         let mut near = reserved;
-        near.lookback_hours = Some(23);
-        near.observed_hours = Some(23);
+        near.lookback_hours = Some(719);
+        near.observed_hours = Some(719);
         let denied = assess(&[Input {
             check: CheckId::UnmatchedReservedDb,
             evidence: near,
@@ -401,8 +407,8 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut exact = reserved;
-        exact.lookback_hours = Some(24);
-        exact.observed_hours = Some(24);
+        exact.lookback_hours = Some(30 * 24);
+        exact.observed_hours = Some(30 * 24);
         let accepted = assess(&[Input {
             check: CheckId::UnmatchedReservedDb,
             evidence: exact,
@@ -495,7 +501,7 @@ mod tests {
             subject: [5; 32],
             scope: Some(scope()),
             lifecycle: Lifecycle::Available,
-            status_age_hours: Some(24),
+            status_age_hours: Some(STOPPED_THRESHOLD_HOURS),
             continuously_stopped: Some(false),
             retained_storage_gib: Some(100),
             deletion_protected: Some(false),
@@ -508,8 +514,8 @@ mod tests {
             continuously_unmatched: Some(true),
         };
         let window = Some(ObservationWindow {
-            lookback_hours: 24,
-            observed_hours: 24,
+            lookback_hours: STOPPED_THRESHOLD_HOURS,
+            observed_hours: STOPPED_THRESHOLD_HOURS,
         });
         let unknown_scope = DeployedDb { scope: None, ..db };
         let unknown_scope_result = assess_deployed(&[unknown_scope], &[reservation], window);
@@ -771,7 +777,7 @@ mod tests {
         );
         let invalid_window = Some(ObservationWindow {
             lookback_hours: -1,
-            observed_hours: 24,
+            observed_hours: STOPPED_THRESHOLD_HOURS,
         });
         let invalid_interval = assess_deployed(&[db], &[reservation], invalid_window);
         assert_eq!(
@@ -805,9 +811,9 @@ mod tests {
     fn exact_threshold_is_eligible_but_missing_storage_is_not_assessed()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut exact = evidence(4, Lifecycle::Stopped);
-        exact.status_age_hours = Some(24);
-        exact.lookback_hours = Some(24);
-        exact.observed_hours = Some(24);
+        exact.status_age_hours = Some(STOPPED_THRESHOLD_HOURS);
+        exact.lookback_hours = Some(STOPPED_THRESHOLD_HOURS);
+        exact.observed_hours = Some(STOPPED_THRESHOLD_HOURS);
         let accepted = assess(&[Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: exact,

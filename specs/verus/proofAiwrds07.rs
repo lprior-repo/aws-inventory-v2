@@ -25,9 +25,9 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         result.resource_kind == ResourceKind::RdsDbInstance,
         result.lifecycle == lifecycle,
         result.scope_complete,
-        result.lookback_hours == Some(24),
-        result.observed_hours == Some(24),
-        result.status_age_hours == Some(24),
+        result.lookback_hours == Some(720),
+        result.observed_hours == Some(720),
+        result.status_age_hours == Some(720),
         result.continuously_stopped == Some(true),
         result.continuously_unmatched == Some(true),
         result.reservation_scope == Some(scope_spec()),
@@ -76,9 +76,9 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         resource_kind: ResourceKind::RdsDbInstance,
         lifecycle,
         scope_complete: true,
-        lookback_hours: Some(24),
-        observed_hours: Some(24),
-        status_age_hours: Some(24),
+        lookback_hours: Some(720),
+        observed_hours: Some(720),
+        status_age_hours: Some(720),
         continuously_stopped: Some(true),
         continuously_unmatched: Some(true),
         reservation_scope: Some(scope()),
@@ -124,10 +124,10 @@ fn exec_witness_unmatched_interval_boundaries() -> (result: Classification)
             reveal(decision::classify_stopped_spec);
         }
     let mut below = evidence(3, Lifecycle::Available);
-    below.lookback_hours = Some(23);
+    below.lookback_hours = Some(719);
     let below_result = decision::classify(CheckId::UnmatchedReservedDb, below);
     let mut short_observation = evidence(6, Lifecycle::Available);
-    short_observation.observed_hours = Some(23);
+    short_observation.observed_hours = Some(719);
     let short_result = decision::classify(CheckId::UnmatchedReservedDb, short_observation);
     let exact = evidence(4, Lifecycle::Available);
     let result = decision::classify(CheckId::UnmatchedReservedDb, exact);
