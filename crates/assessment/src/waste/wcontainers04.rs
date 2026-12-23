@@ -401,7 +401,9 @@ verus! {
                         CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                             ObservedI128::Missing => true,
                             ObservedI128::Present(hours) if hours > 0 => {
-                                interval.start_days_ago >= (hours - 1) / 24 + 1
+                                hours / 24 < interval.start_days_ago
+                                    || (hours / 24 == interval.start_days_ago
+                                        && hours % 24 == 0)
                             }
                             ObservedI128::Present(_) => true,
                         },
@@ -632,7 +634,8 @@ pub(crate) fn observation_interval_valid(
                     CheckId::ExtendedSupportPremium => match ev.extended_support_hours {
                         ObservedI128::Missing => true,
                         ObservedI128::Present(hours) if hours > 0 => {
-                            interval.start_days_ago >= (hours - 1) / 24 + 1
+                            hours / 24 < interval.start_days_ago
+                                || (hours / 24 == interval.start_days_ago && hours % 24 == 0)
                         }
                         ObservedI128::Present(_) => true,
                     },
@@ -706,7 +709,9 @@ fn classify_extended_support(
                     ObservedI128::Missing => {
                         Classification::NotAssessed(NotAssessedReason::MissingObservation)
                     }
-                    ObservedI128::Present(days) if days <= 0 => Classification::NotEligible,
+                    ObservedI128::Present(days) if !standard_support_expired(days) => {
+                        Classification::NotEligible
+                    }
                     ObservedI128::Present(_) => match protection_gate(ev) {
                         Some(reason) => Classification::NotAssessed(reason),
                         None => {
@@ -879,13 +884,13 @@ fn remediation_for_classification(check: CheckId, classification: Classification
         (CheckId::ExtendedSupportPremium, Classification::Priced { .. }) => {
             POLICY_TABLE[0].remediation
         }
-        (CheckId::IdleFargateProfile, Classification::HygieneOnly) => {
-            POLICY_TABLE[1].remediation
-        }
+        (CheckId::IdleFargateProfile, Classification::HygieneOnly) => POLICY_TABLE[1].remediation,
         (_, Classification::Priced { .. } | Classification::HygieneOnly) => {
             "unknown: evidence does not support a remediation action"
         }
-        (_, Classification::NotEligible) => "not eligible: workload evidence does not meet this check",
+        (_, Classification::NotEligible) => {
+            "not eligible: workload evidence does not meet this check"
+        }
         (_, Classification::NotAssessed(NotAssessedReason::CleanupBlocked)) => {
             "blocked: deletion protection or retention hold active"
         }
