@@ -1,18 +1,16 @@
-use super::decision::{
-    CheckId, ELIGIBLE_KIND, MAX_OVERSIZED_INVOCATIONS_PER_MINUTE, MIN_LOOKBACK_MINUTES,
-    MIN_OVERSIZED_SAVINGS_MICROS,
-};
+use super::decision::{CheckId, ELIGIBLE_KIND, OBSERVATION_DAYS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceSource {
     SageMakerEndpointConfiguration,
-    CloudWatchInvocationMetric,
+    CloudWatchDailyInvocations,
+    CloudWatchDailyP95Concurrency,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
-    ZeroInvocationsPerMinute,
-    NonzeroAtMostInvocationsPerMinute(i128),
+    ZeroInvocationsForCompleteWindow,
+    MinimumExceedsP95DerivedRequiredMinimum,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,66 +22,63 @@ pub struct PolicySpec {
     pub signal: Signal,
     pub signal_unit: &'static str,
     pub pricing_unit: &'static str,
-    pub minimum_lookback_minutes: i128,
-    pub minimum_savings_micros: i128,
+    pub observation_days: usize,
     pub required_fields: &'static [&'static str],
     pub exclusions: &'static [&'static str],
     pub remediation: &'static str,
 }
 
-const SOURCES: &[EvidenceSource] = &[
+const IDLE_SOURCES: &[EvidenceSource] = &[
     EvidenceSource::SageMakerEndpointConfiguration,
-    EvidenceSource::CloudWatchInvocationMetric,
+    EvidenceSource::CloudWatchDailyInvocations,
 ];
-const REQUIRED: &[&str] = &[
-    "deployed endpoint identity",
-    "assessment period",
-    "endpoint configuration and instance type",
-    "CloudWatch invocation observations",
-    "complete dependent-resource scope observation",
-    "complete 7-day observation interval",
-    "AWS partition and region",
-    "current finding and selected evidence provenance",
-    "observed on-demand instance-hours quantity",
-    "observed on-demand instance line in current period",
-    "authoritative current on-demand price binding for resource, region, instance type, quantity, and period",
+const OVERSIZED_SOURCES: &[EvidenceSource] = &[
+    EvidenceSource::SageMakerEndpointConfiguration,
+    EvidenceSource::CloudWatchDailyP95Concurrency,
 ];
 const EXCLUSIONS: &[&str] = &[
-    "incomplete or short lookback",
-    "missing endpoint/config or meter evidence",
-    "missing or incomplete dependent-resource scope",
-    "partial deployment, unknown instance count, or unknown instance type",
-    "protected or retained endpoint",
-    "missing authoritative current on-demand price binding",
+    "owner-approved standby endpoints",
+    "configured SLO or failover minimum capacity",
+    "incomplete 30-day observations",
+];
+const IDLE_REQUIRED: &[&str] = &[
+    "deployed SageMaker endpoint identity",
+    "complete 30-day daily invocation observations",
+    "confirmed absence of a standby owner",
+    "paired synthetic/catalog baseline and alternative quote",
+];
+const OVERSIZED_REQUIRED: &[&str] = &[
+    "deployed SageMaker endpoint identity and configured minimum replicas",
+    "complete 30-day p95 concurrent-request samples",
+    "paired synthetic/catalog baseline and alternative quote",
+    "SLO/failover capacity floor excluded from reducible replicas",
 ];
 
 pub const POLICIES: &[PolicySpec] = &[
     PolicySpec {
         id: CheckId::IdleEndpoint,
-        finding_rule_id: b"wml01.idle_endpoint",
+        finding_rule_id: b"ml.idle_sagemaker_endpoint",
         eligible_kind: ELIGIBLE_KIND,
-        evidence_sources: SOURCES,
-        signal: Signal::ZeroInvocationsPerMinute,
-        signal_unit: "invocations per minute",
-        pricing_unit: "USD per observed instance-hour; quantity cannot exceed the aligned observation interval",
-        minimum_lookback_minutes: MIN_LOOKBACK_MINUTES,
-        minimum_savings_micros: 0,
-        required_fields: REQUIRED,
+        evidence_sources: IDLE_SOURCES,
+        signal: Signal::ZeroInvocationsForCompleteWindow,
+        signal_unit: "invocations per endpoint-day",
+        pricing_unit: "paired avoidable delta per replica-hour",
+        observation_days: OBSERVATION_DAYS,
+        required_fields: IDLE_REQUIRED,
         exclusions: EXCLUSIONS,
-        remediation: "Review endpoint dependencies, traffic routing, and retention before stopping or deleting.",
+        remediation: "Owner reviews scaling to zero or scheduling under the endpoint SLO.",
     },
     PolicySpec {
         id: CheckId::OversizedInferenceMinimum,
-        finding_rule_id: b"wml01.oversized_inference_min",
+        finding_rule_id: b"ml.oversized_inference_minimum",
         eligible_kind: ELIGIBLE_KIND,
-        evidence_sources: SOURCES,
-        signal: Signal::NonzeroAtMostInvocationsPerMinute(MAX_OVERSIZED_INVOCATIONS_PER_MINUTE),
-        signal_unit: "invocations per minute",
-        pricing_unit: "USD per removed observed instance-hour; quantity cannot exceed the aligned observation interval",
-        minimum_lookback_minutes: MIN_LOOKBACK_MINUTES,
-        minimum_savings_micros: MIN_OVERSIZED_SAVINGS_MICROS,
-        required_fields: REQUIRED,
+        evidence_sources: OVERSIZED_SOURCES,
+        signal: Signal::MinimumExceedsP95DerivedRequiredMinimum,
+        signal_unit: "concurrent requests and replicas",
+        pricing_unit: "paired avoidable delta per replica-hour",
+        observation_days: OBSERVATION_DAYS,
+        required_fields: OVERSIZED_REQUIRED,
         exclusions: EXCLUSIONS,
-        remediation: "Review per-instance utilization and availability requirements before reducing endpoint capacity.",
+        remediation: "Owner load-tests a replica minimum reduction outside the SLO/failover floor.",
     },
 ];
