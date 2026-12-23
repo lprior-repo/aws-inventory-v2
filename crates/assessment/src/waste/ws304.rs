@@ -249,6 +249,43 @@ fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) 
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } =>
+            amount_micros > 0 && !evidence.retention_locked && result.remediation.is_some(),
+        EconomicEffect::NoEconomicClaim(_) => result.remediation.is_none(),
+    }),
+    (evidence.retention_locked ==> result.remediation.is_none()),
+    (!evidence.scope_complete
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.object_age_days.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.access_log_days_complete.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.accesses_in_window.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.retrieval_log_days_complete.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    ((!evidence.scope_complete
+        || evidence.object_age_days.is_none()
+        || evidence.access_log_days_complete.is_none()
+        || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+        || evidence.accesses_in_window.is_none()
+        || evidence.retrieval_log_days_complete.is_none()
+        || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        || evidence.billed_gib_month_milli.is_none()
+        || evidence.current_rate_micros_per_gib_month.is_none()
+        || evidence.candidate_rate_micros_per_gib_month.is_none()
+        || evidence.retrieval_volume_milligi_b.is_none()
+        || (evidence.retrieval_volume_milligi_b != Some(0u64)
+            && evidence.retrieval_rate_micros_per_gib.is_none())
+        || evidence.remaining_minimum_charge_micros.is_none())
+        ==> result.economic_effect == EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity)
+            && result.remediation.is_none()),
     (evidence.storage_class == StorageClass::StandardIa
         && evidence.scope_complete
         && evidence.object_age_days == Some(30u32)
@@ -545,6 +582,36 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } =>
+            amount_micros > 0 && !evidence.retention_locked && result.remediation.is_some(),
+        EconomicEffect::NoEconomicClaim(_) => result.remediation.is_none(),
+    }),
+    (evidence.retention_locked ==> result.remediation.is_none()),
+    (!evidence.scope_complete
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.object_age_days.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.minimum_duration_days.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.retrieval_log_days_complete.is_none()
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    (evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
+    ((!evidence.scope_complete
+        || evidence.object_age_days.is_none()
+        || evidence.minimum_duration_days.is_none()
+        || evidence.retrieval_log_days_complete.is_none()
+        || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        || evidence.billed_gib_month_milli.is_none()
+        || evidence.retrieval_volume_milligi_b.is_none()
+        || evidence.retrieval_rate_micros_per_gib.is_none()
+        || evidence.remaining_minimum_charge_micros.is_none()
+        || evidence.current_rate_micros_per_gib_month.is_none()
+        || evidence.candidate_rate_micros_per_gib_month.is_none())
+        ==> result.economic_effect == EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity)
+            && result.remediation.is_none()),
     (evidence.storage_class == StorageClass::DeepArchive
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
@@ -821,6 +888,44 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } =>
+            amount_micros > 0 && !evidence.retention_locked && result.remediation.is_some(),
+        EconomicEffect::NoEconomicClaim(_) => result.remediation.is_none(),
+    }),
+    (check == CheckId::ColdIaObjects
+        && (!evidence.scope_complete
+            || evidence.object_age_days.is_none()
+            || evidence.access_log_days_complete.is_none()
+            || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+            || evidence.accesses_in_window.is_none()
+            || evidence.retrieval_log_days_complete.is_none()
+            || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+            || evidence.billed_gib_month_milli.is_none()
+            || evidence.current_rate_micros_per_gib_month.is_none()
+            || evidence.candidate_rate_micros_per_gib_month.is_none()
+            || evidence.retrieval_volume_milligi_b.is_none()
+            || (evidence.retrieval_volume_milligi_b != Some(0u64)
+                && evidence.retrieval_rate_micros_per_gib.is_none())
+            || evidence.remaining_minimum_charge_micros.is_none())
+        ==> result.economic_effect == EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity)
+            && result.remediation.is_none()),
+    (check == CheckId::ArchiveRetrievalBreakeven
+        && (!evidence.scope_complete
+            || evidence.object_age_days.is_none()
+            || evidence.minimum_duration_days.is_none()
+            || evidence.retrieval_log_days_complete.is_none()
+            || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+            || evidence.billed_gib_month_milli.is_none()
+            || evidence.retrieval_volume_milligi_b.is_none()
+            || evidence.retrieval_rate_micros_per_gib.is_none()
+            || evidence.current_rate_micros_per_gib_month.is_none()
+            || evidence.candidate_rate_micros_per_gib_month.is_none()
+            || evidence.remaining_minimum_charge_micros.is_none())
+        ==> result.economic_effect == EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity)
+            && result.remediation.is_none()),
     (check == CheckId::ColdIaObjects
         && evidence.storage_class == StorageClass::StandardIa
         && evidence.scope_complete

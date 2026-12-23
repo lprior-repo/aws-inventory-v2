@@ -195,6 +195,57 @@ fn witness_retention_blocks_economic_claim_and_remediation() {
     assert(result.remediation.is_none());
 }
 
+/// Universal obligations for the production evaluators' checked price paths.
+fn witness_real_core_pricing_contract(check: CheckId, evidence: ObjectEvidence) {
+    let result = evaluate_check(check, evidence);
+    match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } => {
+            assert(amount_micros > 0);
+            assert(!evidence.retention_locked);
+            assert(result.remediation.is_some());
+        },
+        EconomicEffect::NoEconomicClaim(_) => {},
+    }
+    match check {
+        CheckId::ColdIaObjects => {
+            if !evidence.scope_complete
+                || evidence.object_age_days.is_none()
+                || evidence.access_log_days_complete.is_none()
+                || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+                || evidence.accesses_in_window.is_none()
+                || evidence.retrieval_log_days_complete.is_none()
+                || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+                || evidence.retrieval_volume_milligi_b.is_none()
+                || evidence.billed_gib_month_milli.is_none()
+                || evidence.current_rate_micros_per_gib_month.is_none()
+                || evidence.candidate_rate_micros_per_gib_month.is_none()
+                || evidence.remaining_minimum_charge_micros.is_none()
+                || (evidence.retrieval_volume_milligi_b != Some(0u64)
+                    && evidence.retrieval_rate_micros_per_gib.is_none()) {
+                assert(result.economic_effect == EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoVerifiedOpportunity));
+                assert(result.remediation.is_none());
+            }
+        },
+        CheckId::ArchiveRetrievalBreakeven => {
+            if !evidence.scope_complete
+                || evidence.object_age_days.is_none()
+                || evidence.minimum_duration_days.is_none()
+                || evidence.retrieval_log_days_complete.is_none()
+                || evidence.retrieval_volume_milligi_b.is_none()
+                || evidence.retrieval_rate_micros_per_gib.is_none()
+                || evidence.billed_gib_month_milli.is_none()
+                || evidence.current_rate_micros_per_gib_month.is_none()
+                || evidence.candidate_rate_micros_per_gib_month.is_none()
+                || evidence.remaining_minimum_charge_micros.is_none() {
+                assert(result.economic_effect == EconomicEffect::NoEconomicClaim(
+                    NoEconomicClaimReason::NoVerifiedOpportunity));
+                assert(result.remediation.is_none());
+            }
+        },
+    }
+}
+
 fn main() {}
 
 }
