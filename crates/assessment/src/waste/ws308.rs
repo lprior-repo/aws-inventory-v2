@@ -29,7 +29,6 @@ pub const BILLING_PERIOD: &str = "monthly";
 
 /// The single contract check intentionally excludes Glacier classes: this
 /// slice reports the one exact billed CUR charge, not a modeled future fee.
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed<T> {
@@ -358,7 +357,15 @@ pub fn classify(ev: S3Evidence) -> CheckResult {
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
         );
     }
-    if ev.observed_at_epoch_day - deleted > EARLY_DELETION_LOOKBACK_DAYS {
+    let Some(days_since_delete) = ev.observed_at_epoch_day.checked_sub(deleted) else {
+        return result(
+            ev,
+            None,
+            Disposition::NotAssessed(NotAssessedReason::InvalidObservation),
+            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+        );
+    };
+    if days_since_delete > EARLY_DELETION_LOOKBACK_DAYS {
         return result(
             ev,
             None,
@@ -366,7 +373,14 @@ pub fn classify(ev: S3Evidence) -> CheckResult {
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
         );
     }
-    let age = deleted - created;
+    let Some(age) = deleted.checked_sub(created) else {
+        return result(
+            ev,
+            None,
+            Disposition::NotAssessed(NotAssessedReason::InvalidObservation),
+            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+        );
+    };
     match storage_class {
         StorageClass::Standard => result(
             ev,

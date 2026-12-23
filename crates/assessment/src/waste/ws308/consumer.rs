@@ -138,13 +138,13 @@ where
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations);
     }
-    if let Some(first) = observations.first() {
-        if observations.iter().any(|observation| {
+    if let Some(first) = observations.first()
+        && observations.iter().any(|observation| {
             observation.resource.account != first.resource.account
                 || observation.resource.region != first.resource.region
-        }) {
-            return Err(PublishError::MixedScope);
-        }
+        })
+    {
+        return Err(PublishError::MixedScope);
     }
     let mut seen: Vec<&S3Observation<'resource>> = bounded_vec(observations.len())?;
     for observation in observations {
