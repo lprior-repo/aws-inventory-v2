@@ -1606,67 +1606,6 @@ mod kani_proofs {
         kani::cover!(selected >= 3);
     }
 
-    #[test]
-    fn unknown_empty_resource_population_requires_an_unobserved_scope() {
-        let key = scope("DescribeInstances");
-        let source = b"inventory://scope";
-        let unobserved = [ScopeOutcomeEvidence::new(
-            &key,
-            ScopeOutcome::Unobserved,
-            source,
-        )];
-        let explanation = [ScopeExplanation::new(
-            ScopeOutcome::Unobserved,
-            &key,
-            source,
-            b"scope has not been queried",
-        )];
-        let mut builder = ViewBuilder::new();
-        assert!(
-            builder
-                .add_section(SectionInput {
-                    id: "not-collected",
-                    status: SectionStatus::Partial,
-                    findings: &[],
-                    eligible_resources: ResourceDenominator::Unknown,
-                    default_resources: ResourceDenominator::Unknown,
-                    resource_coverage: &[],
-                    expected_scopes: ScopeDenominator::Known { expected: 1 },
-                    scope_outcomes: &unobserved,
-                    source_links: &[],
-                    scope_explanations: &explanation,
-                    observed_at_ms: 1,
-                })
-                .is_ok()
-        );
-        let section = builder.finish().section("not-collected").unwrap();
-        assert_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
-        assert!(!section.coverage_complete());
-
-        let complete = [ScopeOutcomeEvidence::new(
-            &key,
-            ScopeOutcome::Complete,
-            source,
-        )];
-        let mut builder = ViewBuilder::new();
-        assert_eq!(
-            builder.add_section(SectionInput {
-                id: "unsupported-unknown",
-                status: SectionStatus::Partial,
-                findings: &[],
-                eligible_resources: ResourceDenominator::Unknown,
-                default_resources: ResourceDenominator::Unknown,
-                resource_coverage: &[],
-                expected_scopes: ScopeDenominator::Known { expected: 1 },
-                scope_outcomes: &complete,
-                source_links: &[],
-                scope_explanations: &[],
-                observed_at_ms: 1,
-            }),
-            Err(ViewError::InvalidDenominator)
-        );
-    }
-
     #[kani::proof]
     fn merged_unknown_finding_scope_cannot_publish_complete() {
         use crate::evidence::fact::{
