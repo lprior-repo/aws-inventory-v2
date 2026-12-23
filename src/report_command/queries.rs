@@ -186,3 +186,6 @@ pub(crate) async fn answer_all(
     }
     Ok(Ok(entries))
 }
+
+#[cfg(test)]
+mod tests;
