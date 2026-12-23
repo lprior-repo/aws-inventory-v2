@@ -9,7 +9,7 @@ use vstd::prelude::*;
         && lookback_days > 0 && lookback_days <= 106_751_991_167
         && observed_at_ms - started_at_ms >= lookback_days * 86_400_000),
 ))]
-#[allow(dead_code)]
+#[cfg_attr(not(inventory_verus), allow(dead_code))]
 pub(crate) fn observation_interval_covers(
     started_at_ms: i64,
     observed_at_ms: i64,
@@ -70,7 +70,6 @@ pub(crate) fn checked_monthly_product(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[allow(clippy::arithmetic_side_effects)]
 #[cfg_attr(flux, flux::sig(fn(product: i128) -> bool{v: v == (product >= 0 && product % 762_939_453_125 == 0)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (product >= 0 && product as int % 762_939_453_125int == 0),
@@ -100,7 +99,6 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
                 * 8192int + 381_469_726_563int)
                 / 762_939_453_125int,
 ))]
-#[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn monthly_cost(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128> {
     if stored_gib < 0 || scaled_usd_per_gigabyte_month < 0 {
         return None;
@@ -137,7 +135,6 @@ pub enum CheckId {
         && unit_is_gib_month && currency_is_usd && precision_is_cents
         && scope_matches && observation_present && interval_covers),
 ))]
-#[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) fn backup_rate_evidence_matches(
     source_nonempty: bool,
     currency_nonempty: bool,
@@ -196,7 +193,6 @@ pub(crate) fn rate_interval_covers_observation(
         else if !lock_disabled || !protection_none || !retention_none { 1u8 }
         else { 2u8 },
 ))]
-#[allow(dead_code)]
 pub(crate) fn vault_cleanup_gate_code(
     lock_known: bool,
     lock_disabled: bool,

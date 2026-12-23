@@ -1361,7 +1361,7 @@ pub(super) fn priced_recommendation_for_amount<'a>(
     if !evidence_link_matches(check, evidence, finding_view) {
         return Err(RecommendationError::EvidenceLinkMismatch);
     }
-    CurrencyCode::new(currency).map_err(SavingsInputError::from)?;
+    CurrencyCode::new(currency)?;
     let Some(rate) = evidence.rate else {
         return Err(RecommendationError::MissingPricingEvidence);
     };
@@ -1374,7 +1374,7 @@ pub(super) fn priced_recommendation_for_amount<'a>(
     let amount_text = minor_units_as_decimal(amount, rate.fractional_digits).ok_or(
         RecommendationError::SavingsInput(SavingsInputError::InvalidAmount),
     )?;
-    SavingsAmount::new(&amount_text).map_err(SavingsInputError::from)?;
+    SavingsAmount::new(&amount_text)?;
     amount_out.push_str(&amount_text);
 
     let recommendation =
