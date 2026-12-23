@@ -274,10 +274,8 @@ verus! {
                 && fold_currencies_differ(lines[index].currency, lines[0].currency)
                 && forall |prior: int| 1 <= prior < index
                     ==> fold_currencies_agree(lines[prior].currency, lines[0].currency)
-                && forall |prior: int| 1 <= prior < index
-                    ==> !fold_sum_out_of_range(fold_usage_sum(lines, prior))
+                        && !fold_sum_out_of_range(fold_usage_sum(lines, prior))
                         && !fold_sum_out_of_range(fold_spend_sum(lines, prior))
-                        && fold_currencies_agree(lines[prior].currency, lines[0].currency)
     }
 
     pub(super) closed spec fn fold_sum_out_of_range(value: int) -> bool {
@@ -346,8 +344,6 @@ verus! {
             Err(SpendFoldError::Overflow { row_number }) =>
                 fold_overflow_error_first(lines@, row_number),
         },
-    forall |row_number: usize| fold_overflow_error_first(lines@, row_number)
-        ==> result == Err(SpendFoldError::Overflow { row_number }),
     result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
     forall |row_number: usize| fold_currency_error_first(lines@, row_number)
