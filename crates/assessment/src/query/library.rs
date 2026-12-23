@@ -219,7 +219,7 @@ impl Question {
                 "Groups SNS FIFO classification from Attributes.FifoTopic (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded."
             }
             (Subject::Containers, Self::ByState) => {
-                "Groups observed Amazon ECS cluster status values from the native status (`Status`) field; unavailable status values are excluded, while complete detail with absent Status forms a NULL group, and absent Status with incomplete detail is unobserved and excluded."
+                "Groups observed Amazon ECS cluster status values from the native status (`status`) field; unavailable status values are excluded, while complete detail with absent `status` forms a NULL group, and absent `status` with incomplete detail is unobserved and excluded."
             }
             (Subject::Backups, Self::ByState) => {
                 "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."
@@ -230,6 +230,9 @@ impl Question {
             (Subject::Endpoints, Self::ByState) => {
                 "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
             }
+            (Subject::NatGateways, Self::ByState) => {
+                "Groups observed native EC2 NAT gateway State values projected from the catalog-validated State field (for example available, pending, failed); unavailable state evidence is excluded, while an observed absent field may produce a NULL state group."
+            }
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }
@@ -237,7 +240,7 @@ impl Question {
                 "Groups observed Amazon RDS DBInstanceStatus lifecycle values (for example available, modifying, backing-up) from the catalog-backed native status field; unavailable status values are excluded, while a complete capture with an absent status field produces a NULL state group."
             }
             (Subject::Clusters, Self::ByState) => {
-                "Groups observed text values from the catalog-backed native EKS cluster Status field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
+                "Groups observed text values from the catalog-backed native EKS cluster `status` field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
             }
             _ => eligibility,
         };

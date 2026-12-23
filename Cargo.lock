@@ -314,6 +314,7 @@ dependencies = [
  "inventory-sdk-runtime",
  "inventory-sweep",
  "inventory-writer",
+ "libc",
  "mimalloc",
  "minicbor",
  "parquet",

@@ -1044,6 +1044,9 @@ where
         crate::report::csv::savings::SavingsInputError::InvalidCurrency => {
             ProjectionError::InvalidCurrency
         }
+        crate::report::csv::savings::SavingsInputError::InvalidKnownZeroEvidence => {
+            ProjectionError::TamperedProjection
+        }
     })
 }
 
