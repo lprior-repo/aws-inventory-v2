@@ -917,10 +917,15 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
             && prior.account == scope.account
             && prior.region == scope.region
             && prior.kind == scope.kind
+            && prior.coverage != scope.coverage
         {
-            if prior.coverage != scope.coverage {
-                return Err(ProjectionError::ConflictingScope);
-            }
+            return Err(ProjectionError::ConflictingScope);
+        }
+        if unique.last().is_some_and(|prior| {
+            prior.account == scope.account
+                && prior.region == scope.region
+                && prior.kind == scope.kind
+        }) {
             continue;
         }
         unique.push(scope);
@@ -943,10 +948,15 @@ fn canonical_coverage_scopes(
             && prior.account == scope.account
             && prior.region == scope.region
             && prior.kind == scope.kind
+            && prior.status != scope.status
         {
-            if prior.status != scope.status {
-                return Err(ProjectionError::ConflictingScope);
-            }
+            return Err(ProjectionError::ConflictingScope);
+        }
+        if unique.last().is_some_and(|prior| {
+            prior.account == scope.account
+                && prior.region == scope.region
+                && prior.kind == scope.kind
+        }) {
             continue;
         }
         unique.push(scope);

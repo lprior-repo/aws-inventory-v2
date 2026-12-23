@@ -28,7 +28,7 @@ pub struct RawCurLine<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Row<'a, P, C> {
+pub struct Row<'a, P, C> {
     pub(crate) payer_account: &'a str,
     pub(crate) usage_account: Option<&'a str>,
     pub(crate) region: &'a str,

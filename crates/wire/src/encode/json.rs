@@ -325,7 +325,7 @@ fn write_timestamp_value(
     let date_time = encode::timestamp(target, value)?;
     let format = near
         .or(target.timestamp_format)
-        .map_or(TimestampFormat::EpochSeconds, |format| format);
+        .unwrap_or(TimestampFormat::EpochSeconds);
     let smithy = smithy_format(format);
     let formatted = date_time
         .fmt(smithy)

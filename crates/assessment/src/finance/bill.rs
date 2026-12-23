@@ -893,10 +893,14 @@ fn duplicate_source_checksum<'rows, 'data>(
             .then_with(|| left.0.cmp(&right.0))
     });
     for pair in ordered.windows(2) {
-        if let [(.., prior_checksum, _), (_, next_checksum, next_file_id)] = pair {
-            if prior_checksum == next_checksum {
-                return Ok(Some(*next_file_id));
-            }
+        let Some((_, prior_checksum, _)) = pair.first() else {
+            continue;
+        };
+        let Some((_, next_checksum, next_file_id)) = pair.get(1) else {
+            continue;
+        };
+        if prior_checksum == next_checksum {
+            return Ok(Some(*next_file_id));
         }
     }
     Ok(None)

@@ -60,9 +60,29 @@ impl Question {
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        u32::from(subject.pack_number())
-            .saturating_mul(10)
-            .saturating_add(self.ordinal())
+        let base = match subject {
+            Subject::Instances => 10u32,
+            Subject::Volumes => 20,
+            Subject::Snapshots => 30,
+            Subject::Vpcs => 40,
+            Subject::Subnets => 50,
+            Subject::Addresses => 60,
+            Subject::NatGateways => 70,
+            Subject::LoadBalancers => 80,
+            Subject::Databases => 90,
+            Subject::Clusters => 100,
+            Subject::Buckets => 110,
+            Subject::Functions => 120,
+            Subject::Queues => 130,
+            Subject::Topics => 140,
+            Subject::Containers => 150,
+            Subject::LogGroups => 160,
+            Subject::Backups => 170,
+            Subject::Certificates => 180,
+            Subject::Endpoints => 190,
+            Subject::Stacks => 200,
+        };
+        base.saturating_add(self.ordinal())
     }
 
     const fn slug(self) -> &'static str {

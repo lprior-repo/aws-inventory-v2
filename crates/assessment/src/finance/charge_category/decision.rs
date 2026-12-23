@@ -159,6 +159,11 @@ macro_rules! charge_literals_are_distinct {
     };
 }
 
+#[cfg(not(inventory_verus))]
+macro_rules! charge_literals_are_distinct {
+    ($($tokens:tt)*) => {};
+}
+
 macro_rules! charge_types {
     ($($code:literal => $first:literal $(| $alias:literal)*),+ $(,)?) => {
         #[cfg_attr(inventory_verus, verus_verify)]
@@ -168,7 +173,6 @@ macro_rules! charge_types {
         ))]
         #[cfg_attr(flux, flux::sig(fn(&str) -> u8{code: code == 0 $(|| code == $code)+}))]
         fn line_code(kind: &str) -> u8 {
-            #[cfg(inventory_verus)]
             charge_literals_are_distinct!($($first, $($alias,)*)+);
             $(if charge_kind_matches(kind, $first) $(|| charge_kind_matches(kind, $alias))* {
                 return $code;

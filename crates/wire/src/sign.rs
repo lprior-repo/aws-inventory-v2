@@ -52,35 +52,42 @@ pub fn sign(
     request: &mut Request<Bytes>,
 ) -> Result<(), BoxError> {
     sign_at(
-        signing_mode,
-        payload_header_policy,
-        path_mode,
-        signing_name,
-        region,
-        credentials,
-        SystemTime::now(),
+        SignOptions {
+            signing_mode,
+            payload_header_policy,
+            path_mode,
+            signing_name,
+            region,
+            credentials,
+            time: SystemTime::now(),
+        },
         request,
     )
 }
 
-fn sign_at(
+struct SignOptions<'a> {
     signing_mode: SigningMode,
     payload_header_policy: PayloadHeaderPolicy,
     path_mode: EndpointPathMode,
-    signing_name: &str,
-    region: &str,
+    signing_name: &'a str,
+    region: &'a str,
     credentials: Credentials,
     time: SystemTime,
-    request: &mut Request<Bytes>,
-) -> Result<(), BoxError> {
-    let identity = Identity::from(credentials);
+}
+
+fn sign_at(options: SignOptions<'_>, request: &mut Request<Bytes>) -> Result<(), BoxError> {
+    let identity = Identity::from(options.credentials);
     let params = SigningParams::V4(
         v4::SigningParams::builder()
             .identity(&identity)
-            .region(region)
-            .name(signing_name)
-            .time(time)
-            .settings(settings(signing_mode, payload_header_policy, path_mode))
+            .region(options.region)
+            .name(options.signing_name)
+            .time(options.time)
+            .settings(settings(
+                options.signing_mode,
+                options.payload_header_policy,
+                options.path_mode,
+            ))
             .build()?,
     );
     let uri = request.uri().to_string();
@@ -124,13 +131,15 @@ mod tests {
             .body(Bytes::from_static(payload))?;
         let uri = request.uri().to_string();
         sign_at(
-            SigningMode::SigV4,
-            PayloadHeaderPolicy::Sha256,
-            path_mode,
-            "s3",
-            "us-east-1",
-            credentials(),
-            SystemTime::UNIX_EPOCH + Duration::from_secs(1_440_938_160),
+            SignOptions {
+                signing_mode: SigningMode::SigV4,
+                payload_header_policy: PayloadHeaderPolicy::Sha256,
+                path_mode,
+                signing_name: "s3",
+                region: "us-east-1",
+                credentials: credentials(),
+                time: SystemTime::UNIX_EPOCH + Duration::from_secs(1_440_938_160),
+            },
             &mut request,
         )?;
         assert_eq!(request.uri().to_string(), uri);
