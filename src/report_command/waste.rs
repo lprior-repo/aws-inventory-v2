@@ -374,6 +374,36 @@ mod tests {
     use std::num::NonZeroU64;
 
     #[test]
+    fn newly_registered_checks_report_unavailable_without_findings_or_duplicate_dispatch()
+    -> anyhow::Result<()> {
+        let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
+        let records = [];
+        let scopes = [];
+        let context = context(&catalog, &records, &scopes, 1);
+        let waste = Waste::assess(&context, None, 1)?;
+        let rows = waste.json();
+        let rows = rows.as_array().expect("waste report rows");
+
+        for id in [
+            "ebs.stopped_instance_retention",
+            "ebs.unclaimed_kubernetes_disk",
+            "ec2.legacy_generation_price_gap",
+            "ec2.burstable_credit_premium",
+        ] {
+            let matching: Vec<_> = rows.iter().filter(|row| row["check_id"] == id).collect();
+            assert_eq!(matching.len(), 1, "one report dispatch for {id}");
+            assert_eq!(matching[0]["disposition"], "NotAssessed");
+            assert!(
+                matching[0]["reason"]
+                    .as_str()
+                    .is_some_and(|reason| !reason.is_empty())
+            );
+            assert!(matching[0]["savings"].is_null());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn counts_one_claim_per_resource_dimension_and_billing_month() -> anyhow::Result<()> {
         let resource = ResourceKey {
             account: AccountId::parse("111111111111")?,
