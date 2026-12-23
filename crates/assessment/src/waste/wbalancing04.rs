@@ -267,7 +267,7 @@ fn collect_groups(
 > {
     let mut groups: BTreeMap<SubjectKey, Group> = BTreeMap::new();
     let mut evidence_identities: BTreeMap<String, BTreeSet<SubjectKey>> = BTreeMap::new();
-    let mut exact_duplicates = 0;
+    let mut exact_duplicates = 0usize;
     for observation in observations {
         let Some(subject) = usable(observation.subject.as_ref()) else {
             continue;
