@@ -466,6 +466,11 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
         assert!(documentation.input_units.contains("region"));
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
+        if question == Question::ByState {
+            assert!(documentation.eligibility.contains("catalog-validated State field"));
+            assert!(documentation.eligibility.contains("unavailable state evidence is excluded"));
+            assert!(documentation.eligibility.contains("observed NULL state group"));
+        }
         let result_schema = documentation
             .result_schema
             .iter()

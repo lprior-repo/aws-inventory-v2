@@ -67,13 +67,15 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     Ok((schema, path))
 }
 
-fn database_record(status: &str, state_path: &[FieldId]) -> TestResult<Record> {
+fn database_record(status: Option<&str>, state_path: &[FieldId]) -> TestResult<Record> {
     let field = state_path
         .first()
         .ok_or_else(|| std::io::Error::other("database status path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    if let Some(status) = status {
+        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    }
     builder.end()?;
     Ok(builder.finish()?)
 }
@@ -82,7 +84,7 @@ fn resource(
     account: &str,
     region: &str,
     id: &str,
-    status: &str,
+    status: Option<&str>,
     kind: &Kind,
     state_path: &[FieldId],
     detail: CapturedDetail,
@@ -107,7 +109,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_A,
             EAST,
             "db-a1",
-            "available",
+            Some("available"),
             schema.kind(),
             &state_path,
             CapturedDetail::Complete,
@@ -116,7 +118,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_A,
             EAST,
             "db-a2",
-            "modifying",
+            Some("modifying"),
             schema.kind(),
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::Truncated),
@@ -125,7 +127,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_B,
             WEST,
             "db-b1",
-            "available",
+            Some("available"),
             schema.kind(),
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
@@ -134,7 +136,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_B,
             WEST,
             "db-b2",
-            "backing-up",
+            Some("backing-up"),
             schema.kind(),
             &state_path,
             CapturedDetail::Complete,
@@ -147,6 +149,27 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
         rows,
         0xA11B_0909,
     )?)
+}
+
+fn resource_without_status(
+    account: &str,
+    region: &str,
+    id: &str,
+    kind: &Kind,
+    state_path: &[FieldId],
+    detail: CapturedDetail,
+) -> TestResult<CapturedResource> {
+    let key = ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: kind.clone(),
+        id: ResourceId::parse(id)?,
+    };
+    Ok(CapturedResource::new(
+        key,
+        database_record(None, state_path)?,
+        detail,
+    ))
 }
 
 fn snapshot_schema() -> TestResult<SnapshotSchema> {
@@ -437,6 +460,58 @@ async fn all_five_database_questions_match_independent_native_fixture_answers() 
             question,
             rows,
         )?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn complete_absent_database_status_is_null_but_incomplete_absence_is_excluded() -> TestResult {
+    let (schema, state_path) = native_schema()?;
+    let baseline = fixture()?;
+    let mut rows = baseline.capture().resources().to_vec();
+    rows.push(resource_without_status(
+        ACCOUNT_A,
+        EAST,
+        "db-a-null-complete",
+        schema.kind(),
+        &state_path,
+        CapturedDetail::Complete,
+    )?);
+    rows.push(resource_without_status(
+        ACCOUNT_A,
+        EAST,
+        "db-a-null-incomplete",
+        schema.kind(),
+        &state_path,
+        CapturedDetail::Missing(DetailMissingReason::Truncated),
+    )?);
+    let captured = CapturedQuestionFixture::two_account(
+        Subject::Databases,
+        vec![schema],
+        vec![SubjectFieldPath::new(Subject::Databases, state_path)],
+        rows,
+        0xA11B_0910,
+    )?;
+    let projection = captured.project(Subject::Databases)?.into_parts();
+    let pack = ailib09::new(projection.tables().schema())?;
+    let outcome = run_pack(&pack, Question::ByState, &projection, None, None).await?;
+    let null_state = row(vec![text(ACCOUNT_A), text(EAST), Scalar::Null, integer(1)]);
+    match outcome {
+        QueryOutcome::Complete { rows, .. } => {
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| row.0.get(2) == Some(&Scalar::Null))
+                    .count(),
+                1
+            );
+            assert!(rows.contains(&null_state));
+        }
+        other => {
+            return Err(std::io::Error::other(format!(
+                "expected complete RDS state result, received {other:?}"
+            ))
+            .into());
+        }
     }
     Ok(())
 }
