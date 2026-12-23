@@ -390,7 +390,11 @@ pub fn allocate_accounts<'source, 'data>(
     }
     if contributions.iter().any(|contribution| {
         let key = contribution.key();
-        !valid_grouping_identity(key.service()) || !valid_grouping_identity(key.region())
+        // parse_cur_line accepts an empty region (global services and tax
+        // lines often carry none) and region allocation buckets it as an
+        // unknown region, so a reconciled bill keeps it here too.
+        !valid_grouping_identity(key.service())
+            || !(key.region().is_empty() || valid_grouping_identity(key.region()))
     }) {
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
