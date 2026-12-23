@@ -73,6 +73,22 @@ impl Export {
 /// Runs the command: the rendered report, or the refusal.
 pub async fn run(request: &Request) -> Result<String, Refusal> {
     let export = read_export(&request.cur_dir, &request.period)?;
+    let stored = match &request.database_env {
+        Some(name) => Some(read_stored_keys(name, &lookup_keys(&export)?).await?),
+        None => None,
+    };
+    let report = cost_report(&export, &request.period, stored.as_ref())?;
+    Ok(match request.format {
+        Format::Json => report::render_json(&report),
+        Format::Csv => report::render_csv(&report),
+    })
+}
+
+/// `validate_counts` and the library ledger of `export`, handed to `use_ledger`.
+fn with_ledger<T>(
+    export: &Export,
+    use_ledger: impl FnOnce(&report::Ledger<'_, '_>) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
     report::validate_counts(export.row_count(), export.claimed_rows)?;
     let views: Vec<Vec<_>> = export
         .parts
@@ -88,25 +104,39 @@ pub async fn run(request: &Request) -> Result<String, Refusal> {
         .filter(|(_, rows)| !rows.is_empty())
         .map(|(part, rows)| BillExport::new(&part.file_id, rows))
         .collect();
-    let ledger = report::reconcile(&exports)?;
-    let verdicts = match &request.database_env {
-        Some(name) => {
-            let keys = report::candidate_keys(&ledger.reconciliation);
-            let stored = read_stored_keys(name, &report::distinct_keys(&keys)).await?;
-            Some(report::verdicts(&keys, &stored))
-        }
-        None => None,
-    };
-    let report = report::build_report(
-        &request.period,
-        export.parts.len(),
-        &ledger,
-        &export.rounded_rows(),
-        verdicts.as_deref(),
-    )?;
-    Ok(match request.format {
-        Format::Json => report::render_json(&report),
-        Format::Csv => report::render_csv(&report),
+    use_ledger(&report::reconcile(&exports)?)
+}
+
+/// The distinct candidate keys of the export's lines, for the stored-key read.
+pub fn lookup_keys(export: &Export) -> Result<Vec<CandidateKey>, Refusal> {
+    with_ledger(export, |ledger| {
+        Ok(report::distinct_keys(&report::candidate_keys(
+            &ledger.reconciliation,
+        )))
+    })
+}
+
+/// The pure pipeline of the command over an export already read: validated
+/// counts, the library ledger and its roll-up. `stored`, when given, is the
+/// set of stored resource keys the candidate join looks lines up in; `None`
+/// leaves the join absent. The client report passes every key of its one
+/// source, so its cost section equals this command's output.
+pub fn cost_report(
+    export: &Export,
+    period: &str,
+    stored: Option<&BTreeSet<CandidateKey>>,
+) -> Result<report::Report, Refusal> {
+    with_ledger(export, |ledger| {
+        let verdicts = stored.map(|stored| {
+            report::verdicts(&report::candidate_keys(&ledger.reconciliation), stored)
+        });
+        report::build_report(
+            period,
+            export.parts.len(),
+            ledger,
+            &export.rounded_rows(),
+            verdicts.as_deref(),
+        )
     })
 }
 

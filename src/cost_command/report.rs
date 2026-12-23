@@ -309,6 +309,13 @@ fn buckets(map: &BTreeMap<String, Sum>, key: &str) -> Value {
 
 /// JSON rendering, ordered by currency and then bucket key, bytewise.
 pub fn render_json(report: &Report) -> String {
+    let mut text = serde_json::to_string_pretty(&report_value(report)).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+/// The JSON object `render_json` prints; the client report embeds it.
+pub fn report_value(report: &Report) -> Value {
     let currencies: Vec<Value> = report
         .currencies
         .iter()
@@ -333,7 +340,7 @@ pub fn render_json(report: &Report) -> String {
         Some(counts) => json!({"matched": counts.matched, "unmatched": counts.unmatched}),
         None => Value::Null,
     };
-    let value = json!({
+    json!({
         "period": report.period,
         "basis": BASIS,
         "parts": report.parts,
@@ -341,10 +348,7 @@ pub fn render_json(report: &Report) -> String {
         "rounding": "shortest round-trip decimal of each double, rounded half to even at the 10th fractional digit",
         "currencies": currencies,
         "candidate_match": candidate,
-    });
-    let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
-    text.push('\n');
-    text
+    })
 }
 
 /// CSV rendering with the same ordering: `section,currency,key,total,lines`.
