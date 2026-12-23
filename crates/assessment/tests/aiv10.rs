@@ -294,7 +294,8 @@ fn attributed_and_unattributed_cur_spend_survive_the_public_consumer() -> Result
 }
 
 #[test]
-fn financial_projection_rejects_partial_coverage_without_publication() -> Result<(), Box<dyn Error>> {
+fn financial_projection_rejects_partial_coverage_without_publication() -> Result<(), Box<dyn Error>>
+{
     with_graph_coverage(SnapshotCoverage::Partial, |graph, index, nodes, _| {
         let catalog = catalog()?;
         let owner = AccountId::parse(ACCOUNT)?;
@@ -319,8 +320,14 @@ fn financial_projection_rejects_partial_coverage_without_publication() -> Result
         assert!(!view.is_complete());
         assert_eq!(view.availability(), FinancialAvailability::Available);
         let resource_node = view.nodes().first().ok_or("partial graph spend missing")?;
-        assert_eq!(resource_node.ownership(), Some(OwnershipStatus::VerifiedOwner));
-        assert_eq!(resource_node.amounts(), &[Money::new(10_000_000_000, Currency::USD)]);
+        assert_eq!(
+            resource_node.ownership(),
+            Some(OwnershipStatus::VerifiedOwner)
+        );
+        assert_eq!(
+            resource_node.amounts(),
+            &[Money::new(10_000_000_000, Currency::USD)]
+        );
         Ok(())
     })
 }
@@ -381,12 +388,8 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             Err(LayoutError::GraphRejected)
         ));
         let original_edge = graph.edges().first().ok_or("fixture graph has no edges")?;
-        let metadata_observation = Observation::new(
-            key()?,
-            observation_record()?,
-            &Exclusions::none(),
-            None,
-        )?;
+        let metadata_observation =
+            Observation::new(key()?, observation_record()?, &Exclusions::none(), None)?;
         let metadata_entries = [EndpointEvidence::new(&metadata_observation, &[])];
         let metadata_authority = aib05_fixture::authority(1, 2)?;
         metadata_authority.validate()?;
@@ -456,10 +459,12 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             EVIDENCE_KEY,
         )?];
         assert!(changed_metadata_edges[0].eq(&**original_edge));
-        assert!(!changed_metadata_edges[0]
-            .evidence_keys()
-            .iter()
-            .any(|key| *key == "changed-edge-evidence"));
+        assert!(
+            !changed_metadata_edges[0]
+                .evidence_keys()
+                .iter()
+                .any(|key| *key == "changed-edge-evidence")
+        );
         assert_eq!(
             changed_metadata_edges[0].resolution(),
             ResolutionStatus::VerifiedResolved
@@ -488,7 +493,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             changed_verified_relation_edges[0].resolution(),
             ResolutionStatus::VerifiedResolved
         );
-        assert_eq!(changed_verified_relation_edges[0].evidence_keys(), original_edge.evidence_keys());
+        assert_eq!(
+            changed_verified_relation_edges[0].evidence_keys(),
+            original_edge.evidence_keys()
+        );
         assert!(!changed_verified_relation_edges[0].eq(&**original_edge));
         let changed_verified_relation_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: graph.coverage(),
@@ -536,7 +544,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             Err(LayoutError::GraphRejected)
         ));
         assert!(matches!(
-            changed_verified_graph.edges().first().map(|edge| edge.resolution()),
+            changed_verified_graph
+                .edges()
+                .first()
+                .map(|edge| edge.resolution()),
             Some(ResolutionStatus::VerifiedResolved)
         ));
         let original_edge = graph
@@ -574,11 +585,17 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         assert_eq!(unverified_graph.nodes(), graph.nodes());
         assert_eq!(unverified_graph.edges(), graph.edges());
         assert!(matches!(
-            unverified_graph.edges().first().map(|edge| edge.resolution()),
+            unverified_graph
+                .edges()
+                .first()
+                .map(|edge| edge.resolution()),
             Some(ResolutionStatus::UnverifiedClaim)
         ));
         assert!(matches!(
-            changed_metadata_graph.edges().first().map(|edge| edge.resolution()),
+            changed_metadata_graph
+                .edges()
+                .first()
+                .map(|edge| edge.resolution()),
             Some(ResolutionStatus::VerifiedResolved)
         ));
         assert_eq!(unverified_graph.evidence(), graph.evidence());
@@ -636,9 +653,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             Err(LayoutError::GraphRejected)
         ));
         let superset_owner = AccountId::parse(ACCOUNT)?;
-        let superset_resource = superset_nodes
-            .first()
-            .ok_or("superset resource missing")?;
+        let superset_resource = superset_nodes.first().ok_or("superset resource missing")?;
         let superset_ownership_evidence = [OwnershipEvidence::Resolved {
             resource: superset_resource,
             owner: &superset_owner,
@@ -681,7 +696,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
 
 #[test]
 fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(), Box<dyn Error>> {
-    with_complete_graph(|graph, index, nodes, edges| {
+    with_complete_graph(|graph, index, nodes, _edges| {
         let catalog = catalog()?;
         let owner = AccountId::parse(ACCOUNT)?;
         let resource = nodes.first().ok_or("fixture resource missing")?;
@@ -811,7 +826,10 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
             .iter()
             .find(|node| node.resource() == Some(resource))
             .ok_or("recovered resource projection was omitted")?;
-        assert_eq!(recovered_node.ownership(), Some(OwnershipStatus::VerifiedOwner));
+        assert_eq!(
+            recovered_node.ownership(),
+            Some(OwnershipStatus::VerifiedOwner)
+        );
         assert_eq!(
             recovered_node.amounts(),
             &[Money::new(20_000_000_000, Currency::USD)]
@@ -873,7 +891,14 @@ fn partial_coverage_is_not_complete_ownership() -> Result<(), Box<dyn Error>> {
     }];
     let ownership = OwnershipView::from_graph(&graph, &ownership_rows)?;
     let rows = [row(1, Some(ID), "1.0000000000")];
-    let view = project_financial("partial-coverage", &rows, &catalog()?, &graph, &index, &ownership)?;
+    let view = project_financial(
+        "partial-coverage",
+        &rows,
+        &catalog()?,
+        &graph,
+        &index,
+        &ownership,
+    )?;
     assert_eq!(view.availability(), FinancialAvailability::Available);
     assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
     assert!(!view.ownership_complete());
@@ -883,8 +908,14 @@ fn partial_coverage_is_not_complete_ownership() -> Result<(), Box<dyn Error>> {
         .iter()
         .find(|node| node.resource() == Some(&nodes[0]))
         .ok_or("partial graph resource projection was omitted")?;
-    assert_eq!(resource_node.ownership(), Some(OwnershipStatus::VerifiedOwner));
-    assert_eq!(resource_node.amounts(), &[Money::new(10_000_000_000, Currency::USD)]);
+    assert_eq!(
+        resource_node.ownership(),
+        Some(OwnershipStatus::VerifiedOwner)
+    );
+    assert_eq!(
+        resource_node.amounts(),
+        &[Money::new(10_000_000_000, Currency::USD)]
+    );
     Ok(())
 }
 
@@ -975,7 +1006,8 @@ fn ownership_view_must_match_graph_coverage_and_nodes() -> Result<(), Box<dyn Er
             owner: &owner,
             source: EdgeSource::ReviewedRule,
         }];
-        let coverage_ownership = OwnershipView::from_graph(&partial_graph, &coverage_ownership_rows)?;
+        let coverage_ownership =
+            OwnershipView::from_graph(&partial_graph, &coverage_ownership_rows)?;
         let mut coverage_publication = FinancialPublication::default();
         assert!(matches!(
             project_financial(
