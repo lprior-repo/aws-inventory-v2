@@ -74,6 +74,7 @@ pub mod waste {
     pub mod webs04;
     pub mod webs05;
     pub mod wec202;
+    pub mod wec203;
     pub mod wec205;
     pub mod wec206;
     pub mod wec207;

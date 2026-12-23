@@ -65,6 +65,10 @@ name = "aib24"
 path = "tests/aib24.rs"
 
 [[test]]
+name = "wec203"
+path = "tests/wec203.rs"
+
+[[test]]
 name = "aiwbalancing04"
 path = "tests/aiwbalancing04.rs"
 
