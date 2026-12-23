@@ -14,7 +14,8 @@
 (* against every resource of the same source (not a second database read, *)
 (* and not only the --account selection).  Optional named library queries  *)
 (* are answered only under the query library's coverage rule and          *)
-(* otherwise appear as withheld with a deterministic reason.  The report  *)
+(* otherwise appear as withheld with a deterministic reason; they need a  *)
+(* database source (a `.snap` has no NativeReadContract).  The report     *)
 (* is checked against every bound before anything is written; a bound is  *)
 (* a refusal, never a truncation.  The output is staged under a private    *)
 (* name, fsynced, renamed with RENAME_NOREPLACE (never replacing an        *)
@@ -25,8 +26,11 @@
 (*  - A store is the committed inventory a reader could see: resources     *)
 (*    (account, region, subject, id, estate disposition from               *)
 (*    classify_estate_report) and the latest root-scope outcome per        *)
-(*    (account, region, subject).  The live database and the `.snap`       *)
-(*    directory change while the command runs (DbChanges, DirPublish).    *)
+(*    (account, region, subject), folded over the subject's planned root   *)
+(*    operations: "complete", "partial" (any stored non-complete outcome), *)
+(*    "gap" (a planned root operation with no stored outcome) or "none".   *)
+(*    The live database and the `.snap` directory change while the         *)
+(*    command runs (DbChanges, DirPublish).                                *)
 (*  - A bill line is (row, currency, usage account, amount, candidate key);*)
 (*    the cost pipeline (specs/tla/cost_command) is abstracted to its      *)
 (*    per-currency and per-account totals and its candidate counts.  Any   *)
@@ -57,7 +61,8 @@ CONSTANTS
     Crashes,         \* crash budget (kill or power loss)
     MaxQueries,      \* stands for 16 (q07 catalog bound)
     MaxSource,       \* stands for the 16,384-resource read bound
-    MaxScopes,       \* stands for the scope-outcome bound
+    MaxScopes,       \* stands for 4,096: root-scope rows read for the selection,
+                     \* and section scopes (MAX_SCOPE_OUTCOMES)
     MaxSection,      \* stands for MAX_RESOURCE_COVERAGE = 4,096
     MaxQueryRows,    \* stands for q03::MAX_OUTPUT_ROWS = 10,000
     Cap,             \* [Formats -> Nat]: JSON 16 MiB, CSV 64 MiB, PDF 64 pages / 2 MiB
@@ -103,9 +108,11 @@ Inputs == <<fmt, srcKind, acctF, qs, cur, fault>>
 \* unknown, unreadable.
 Res(a, r, s, id, d) == [a |-> a, r |-> r, s |-> s, id |-> id, d |-> d]
 
-Obs(C, P) == [k \in Accounts \X Regions \X Subjects |->
-                IF k \in C THEN "complete" ELSE IF k \in P THEN "partial" ELSE "none"]
-Store(id, res, C, P) == [id |-> id, res |-> res, obs |-> Obs(C, P)]
+Obs(C, P, G) == [k \in Accounts \X Regions \X Subjects |->
+                IF k \in C THEN "complete" ELSE IF k \in P THEN "partial"
+                ELSE IF k \in G THEN "gap" ELSE "none"]
+StoreG(id, res, C, P, G) == [id |-> id, res |-> res, obs |-> Obs(C, P, G)]
+Store(id, res, C, P) == StoreG(id, res, C, P, {})
 NoStore == Store("none", {}, {}, {})
 
 R1 == Res("a1", "r1", "s1", "i1", "deployed")
@@ -135,6 +142,13 @@ S7 == Store("S7", {R1, R2, R3, R6, R7},
 \* S8: one resource and four observed scopes: over the scope bound.
 S8 == Store("S8", {R1}, {<<"a1","r1","s1">>, <<"a1","r1","s2">>, <<"a2","r1","s1">>, <<"a2","r1","s2">>}, {})
 
+\* S9: a1's s1 has a planned root operation with no stored outcome (a gap);
+\* a2's s1 is complete.
+S9 == StoreG("S9", {R1, R3}, {<<"a2","r1","s1">>}, {}, {<<"a1","r1","s1">>})
+\* S10: three observed scopes (within the read bound) plus an orphan
+\* (R5 in an unobserved (a1, r2, s1)): four section scopes unless filtered.
+S10 == Store("S10", {R1, R5}, {<<"a1","r1","s1">>, <<"a1","r1","s2">>, <<"a2","r1","s1">>}, {})
+
 File(t, st) == [t |-> t, st |-> st]
 
 \* Bill lines: row, currency, usage account, amount, candidate key
@@ -154,9 +168,10 @@ Q3 == <<"s1", "by_region">>
 QBad == <<"bad", "by_account">>  \* bundled sample, unknown or non-canonical id
 
 \* Pools used by the configurations.
-DbMain   == {S1, S2, S3, S4, S5, S6, S7, S8}
+DbMain   == {S1, S2, S3, S4, S5, S6, S7, S8, S9, S10}
 DbSmall  == {S1, S2}
 DbS4     == {S4}
+DbS9     == {S9}
 DbS6     == {S6}
 DirsMain == {{}, {File(1, S2)}, {File(1, S1), File(3, S2)}}
 DirsOne  == {{File(1, S1)}}
@@ -177,16 +192,23 @@ Terminal == {"done", "refused", "indeterminate", "crashed"}
 Filter(res, af) == {x \in res : af = "" \/ x.a = af}
 Keys(res) == {<<x.a, x.r, x.id>> : x \in res}
 
-\* Section scopes: every observed root scope of the selection, plus an
+\* Section scopes: every observed root scope of the selection, a gap (a
+\* planned root operation without a stored outcome) as Unobserved, plus an
 \* Unobserved scope for each (account, region, subject) that holds a stored
-\* resource but has no observation (never called complete).
-Observed3(st, af) ==
-    {<<k[1], k[2], k[3], st.obs[k]>> :
-        k \in {j \in Accounts \X Regions \X Subjects : st.obs[j] # "none" /\ (af = "" \/ j[1] = af)}}
+\* resource but has no observation (never called complete).  The spec fold
+\* (SpecSecScopes) is what the invariants check; the fold the run uses
+\* (SecScopes) differs only under the observed_only mutation, which reads
+\* only stored outcomes and so calls a gap complete.
+ScopeState(v) == IF v = "gap" THEN "missing" ELSE v
+RunScopeState(v) == IF v = "gap" /\ Variant = "observed_only" THEN "complete" ELSE ScopeState(v)
+SelObserved(st, af) ==
+    {j \in Accounts \X Regions \X Subjects : st.obs[j] # "none" /\ (af = "" \/ j[1] = af)}
 Orphans3(st, af) ==
     {<<x.a, x.r, x.s, "missing">> : x \in {y \in Filter(st.res, af) : st.obs[<<y.a, y.r, y.s>>] = "none"}}
-SecScopes(st, af) == Observed3(st, af) \cup Orphans3(st, af)
-ObservedAll(st) == {k \in Accounts \X Regions \X Subjects : st.obs[k] # "none"}
+SpecSecScopes(st, af) ==
+    {<<k[1], k[2], k[3], ScopeState(st.obs[k])>> : k \in SelObserved(st, af)} \cup Orphans3(st, af)
+SecScopes(st, af) ==
+    {<<k[1], k[2], k[3], RunScopeState(st.obs[k])>> : k \in SelObserved(st, af)} \cup Orphans3(st, af)
 
 Count(res, d) == Cardinality({x \in res : x.d = d})
 
@@ -211,7 +233,7 @@ Status(counts, scopes) ==
 \* Query library (specs/tla/query_library): honest scopes and the gate.
 SubjectRes(st, s, af) == {x \in Filter(st.res, af) : x.s = s}
 QObserved(st, s, af) ==
-    {<<k[1], k[2], st.obs[k]>> :
+    {<<k[1], k[2], ScopeState(st.obs[k])>> :
         k \in {j \in Accounts \X Regions \X {s} : st.obs[j] # "none" /\ (af = "" \/ j[1] = af)}}
 QOrphans(O, res) ==
     {<<x.a, x.r, "missing">> : x \in {y \in res : ~\E sc \in O : sc[1] = y.a /\ sc[2] = y.r}}
@@ -224,10 +246,13 @@ Eval(question, rows) ==
     ELSE {<<r, Cardinality({x \in rows : x.r = r})>> : r \in {x.r : x \in rows}}
 
 \* One report entry per requested query: answered with the full result, or
-\* withheld with the reason the source determines.
+\* withheld with the reason the source determines, in the order of the
+\* query command's own checks (not_swept, then coverage_incomplete).
 Answer(st, q, af) ==
     LET rows == Eval(q[2], SubjectRes(st, q[1], af)) IN
-    IF ~CoverageOK(TrueScopes(st, q[1], af), af) /\ Variant # "answer_incomplete"
+    IF QObserved(st, q[1], af) = {} /\ Variant # "answer_incomplete"
+    THEN <<q, "withheld", {}, "not_swept">>
+    ELSE IF ~CoverageOK(TrueScopes(st, q[1], af), af) /\ Variant # "answer_incomplete"
     THEN <<q, "withheld", {}, "coverage_incomplete">>
     ELSE IF Cardinality(rows) > MaxQueryRows
     THEN IF Variant = "truncate_query"
@@ -237,7 +262,8 @@ Answer(st, q, af) ==
 
 SpecAnswer(st, q, af) ==
     LET rows == Eval(q[2], SubjectRes(st, q[1], af)) IN
-    IF ~CoverageOK(TrueScopes(st, q[1], af), af) THEN <<q, "withheld", {}, "coverage_incomplete">>
+    IF QObserved(st, q[1], af) = {} THEN <<q, "withheld", {}, "not_swept">>
+    ELSE IF ~CoverageOK(TrueScopes(st, q[1], af), af) THEN <<q, "withheld", {}, "coverage_incomplete">>
     ELSE IF Cardinality(rows) > MaxQueryRows THEN <<q, "withheld", {}, "result_too_large">>
     ELSE <<q, "answered", rows, "none">>
 
@@ -291,8 +317,8 @@ ExpectedContent ==
      counts |-> [deployed |-> Count(R, "deployed"), excluded |-> Count(R, "excluded"),
                  unknown |-> Count(R, "unknown"), unreadable |-> Count(R, "unreadable")],
      status |-> IF Count(R, "unknown") + Count(R, "unreadable") = 0
-                   /\ ScopesComplete(SecScopes(snap, acctF)) THEN "complete" ELSE "partial",
-     scopes |-> SecScopes(snap, acctF),
+                   /\ ScopesComplete(SpecSecScopes(snap, acctF)) THEN "complete" ELSE "partial",
+     scopes |-> SpecSecScopes(snap, acctF),
      cost |-> CostOut(cur, Keys(snap.res)),
      queries |-> {SpecAnswer(snap, q, acctF) : q \in qs}]
 
@@ -300,17 +326,19 @@ ExpectedContent ==
 ExpectedReason ==
     IF \E q \in qs : q \notin ValidQueries THEN "invalid_query"
     ELSE IF Cardinality(qs) > MaxQueries THEN "too_many_queries"
+    ELSE IF srcKind = "snap" /\ qs # {} THEN "query_needs_database"
     ELSE IF target.kind = "other" /\ ~squatted THEN "output_exists"
     ELSE IF cur.given /\ ~cur.ok THEN "cost_refused"
     ELSE IF srcKind = "db" /\ fault = "db_unavailable" THEN "db_unavailable"
     ELSE IF srcKind = "snap" /\ fault = "history_invalid" THEN "history_invalid"
     ELSE IF snap = NoStore THEN "no_snapshot"
-    ELSE IF fault = "catalog" THEN "catalog"
+    ELSE IF srcKind = "db" /\ fault = "catalog" THEN "catalog"
     ELSE IF srcKind = "db" /\ fault = "snapshot_expired" THEN "snapshot_expired"
     ELSE IF Cardinality(snap.res) > MaxSource THEN "source_too_large"
-    ELSE IF Cardinality(ObservedAll(snap)) > MaxScopes THEN "too_many_scopes"
-    ELSE IF Filter(snap.res, acctF) = {} /\ SecScopes(snap, acctF) = {} THEN "empty_selection"
+    ELSE IF Cardinality(SelObserved(snap, acctF)) > MaxScopes THEN "too_many_scopes"
+    ELSE IF Filter(snap.res, acctF) = {} /\ SpecSecScopes(snap, acctF) = {} THEN "empty_selection"
     ELSE IF Cardinality(Filter(snap.res, acctF)) > MaxSection THEN "section_too_large"
+    ELSE IF Cardinality(SpecSecScopes(snap, acctF)) > MaxScopes THEN "section_too_large"
     ELSE IF qs # {} /\ fault = "query_timeout" THEN "query_timeout"
     ELSE IF Size(ExpectedContent) > Cap[fmt] THEN "output_too_large"
     ELSE IF fault = "io_failed" THEN "io_failed"
@@ -357,6 +385,7 @@ Start ==
     /\ phase = "start"
     /\ IF \E q \in qs : q \notin ValidQueries THEN Refuse("invalid_query")
        ELSE IF Cardinality(qs) > MaxQueries THEN Refuse("too_many_queries")
+       ELSE IF srcKind = "snap" /\ qs # {} THEN Refuse("query_needs_database")
        ELSE IF target.kind # "absent" THEN Refuse("output_exists")
        ELSE /\ Goto("cost") /\ reason' = reason
             /\ IF Variant = "early_create"
@@ -381,7 +410,7 @@ OpenSource ==
        ELSE IF srcKind = "snap" /\ fault = "history_invalid" THEN Refuse("history_invalid")
        ELSE LET s == IF srcKind = "db" THEN db ELSE SnapAt(dir) IN
             IF s = NoStore THEN Refuse("no_snapshot")
-            ELSE IF fault = "catalog"
+            ELSE IF srcKind = "db" /\ fault = "catalog"
             THEN /\ snap' = s /\ phase' = "refused" /\ reason' = "catalog"
                  /\ UNCHANGED <<Inputs, db, dir, read, qsrc, sel, answers, cost, content,
                                 Files, squatted, crashes>>
@@ -389,21 +418,23 @@ OpenSource ==
                  /\ UNCHANGED <<Inputs, db, dir, read, qsrc, sel, answers, cost, content,
                                 Files, reason, squatted, crashes>>
 
-\* Every record and scope outcome of the source, refusing above the read
-\* bounds (never stopping early).  A database snapshot past its maximum
-\* age refuses (NativeReadError::SnapshotExpired).
+\* Every record of the source and every root-scope outcome of the
+\* --account selection, refusing above the read bounds (never stopping
+\* early).  A database snapshot past its maximum age refuses
+\* (NativeReadError::SnapshotExpired).
 ReadSource ==
     /\ phase = "read"
     /\ LET R == ReadFrom IN
        IF srcKind = "db" /\ fault = "snapshot_expired" THEN Refuse("snapshot_expired")
        ELSE IF Cardinality(R.res) > MaxSource THEN Refuse("source_too_large")
-       ELSE IF Cardinality(ObservedAll(R)) > MaxScopes THEN Refuse("too_many_scopes")
+       ELSE IF Cardinality(SelObserved(R, acctF)) > MaxScopes THEN Refuse("too_many_scopes")
        ELSE /\ read' = R /\ Goto("select")
             /\ UNCHANGED <<Inputs, db, dir, snap, qsrc, sel, answers, cost, content, Files,
                            reason, squatted, crashes>>
 
 \* classify_estate_report over every record read, then the --account
-\* selection; empty and over-bound selections refuse.
+\* selection and its section scopes; empty and over-bound selections
+\* (resources or section scopes) refuse.
 Select ==
     /\ phase = "select"
     /\ LET F == Filter(read.res, acctF)
@@ -412,6 +443,7 @@ Select ==
        IN
        IF S = {} /\ SecScopes(read, acctF) = {} THEN Refuse("empty_selection")
        ELSE IF Cardinality(S) > MaxSection THEN Refuse("section_too_large")
+       ELSE IF Cardinality(SecScopes(read, acctF)) > MaxScopes THEN Refuse("section_too_large")
        ELSE /\ sel' = S /\ Goto("query")
             /\ UNCHANGED <<Inputs, db, dir, snap, read, qsrc, answers, cost, content, Files,
                            reason, squatted, crashes>>
@@ -585,7 +617,7 @@ EstateConservation ==
 \* selection (observed or orphan) is complete.
 CoverageHonest ==
     Rendered =>
-        /\ content.scopes = SecScopes(snap, acctF)
+        /\ content.scopes = SpecSecScopes(snap, acctF)
         /\ (content.status = "complete" <=>
               Unclassified(content.counts) = 0 /\ ScopesComplete(content.scopes))
 
@@ -663,6 +695,25 @@ NotReachedFilteredMatch ==
 NotReachedPdfTooLarge ==
     ~(phase = "refused" /\ reason = "output_too_large" /\ fmt = "pdf"
       /\ Size(ExpectedContent) <= Cap["json"])
+
+\* An over-bound section by its scopes alone (orphans pushed it over), with
+\* the resources within their bound: the --account split applies.
+NotReachedScopeSection ==
+    ~(phase = "refused" /\ reason = "section_too_large"
+      /\ Cardinality(Filter(snap.res, acctF)) <= MaxSection)
+
+\* A partial report whose only incomplete scope is a planned root operation
+\* with no stored outcome.
+NotReachedGapPartial ==
+    ~(phase = "done" /\ target.c.status = "partial"
+      /\ Unclassified(target.c.counts) = 0
+      /\ \A sc \in target.c.scopes : sc[4] \in {"complete", "missing"}
+      /\ \E k \in SelObserved(snap, acctF) : snap.obs[k] = "gap")
+
+\* A report with a query withheld because nothing of its subject was swept
+\* in the selection (the query command's not_swept).
+NotReachedNotSwept ==
+    ~(phase = "done" /\ \E e \in target.c.queries : e[4] = "not_swept")
 
 \* A complete report with no resources (complete scopes, honest zero).
 NotReachedHonestZero ==

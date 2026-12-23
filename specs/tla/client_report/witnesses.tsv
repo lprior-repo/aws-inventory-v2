@@ -5,10 +5,13 @@ ClientReport.direct-write.expect-violation.cfg	12	Invariant AtomicOutput is viol
 ClientReport.early-create.expect-violation.cfg	12	Invariant RefusalNoOutput is violated.
 ClientReport.filtered-join.expect-violation.cfg	12	Invariant CostMatchesPipeline is violated.
 ClientReport.filtered-match.expect-violation.cfg	12	Invariant NotReachedFilteredMatch is violated.
+ClientReport.gap-partial.expect-violation.cfg	12	Invariant NotReachedGapPartial is violated.
 ClientReport.honest-zero.expect-violation.cfg	12	Invariant NotReachedHonestZero is violated.
 ClientReport.ignore-scopes.expect-violation.cfg	12	Invariant CoverageHonest is violated.
 ClientReport.live-reads.expect-violation.cfg	12	Invariant OneSource is violated.
 ClientReport.no-cleanup.expect-violation.cfg	12	Invariant StagingCleaned is violated.
+ClientReport.not-swept.expect-violation.cfg	12	Invariant NotReachedNotSwept is violated.
+ClientReport.observed-only.expect-violation.cfg	12	Invariant CoverageHonest is violated.
 ClientReport.pdf-too-large.expect-violation.cfg	12	Invariant NotReachedPdfTooLarge is violated.
 ClientReport.refused-catalog.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-cost-refused.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
@@ -20,6 +23,7 @@ ClientReport.refused-io-failed.expect-violation.cfg	12	Invariant NotReachedRefus
 ClientReport.refused-no-snapshot.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-output-exists.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-output-too-large.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
+ClientReport.refused-query-needs-database.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-query-timeout.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-section-too-large.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 ClientReport.refused-snapshot-expired.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
@@ -29,6 +33,7 @@ ClientReport.refused-too-many-scopes.expect-violation.cfg	12	Invariant NotReache
 ClientReport.replace.expect-violation.cfg	12	Invariant NoOverwrite is violated.
 ClientReport.reselect-snapshot.expect-violation.cfg	12	Invariant OneSource is violated.
 ClientReport.rich-db.expect-violation.cfg	12	Invariant NotReachedRichDb is violated.
+ClientReport.scope-section.expect-violation.cfg	12	Invariant NotReachedScopeSection is violated.
 ClientReport.separate-cost-snapshot.expect-violation.cfg	12	Invariant CostMatchesPipeline is violated.
 ClientReport.skip-dir-sync.expect-violation.cfg	12	Invariant PublishedDurable is violated.
 ClientReport.skip-file-sync.expect-violation.cfg	12	Invariant AtomicOutput is violated.
