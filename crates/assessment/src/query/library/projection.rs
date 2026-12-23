@@ -1,3 +1,4 @@
+use super::LibraryRunError;
 use super::decision;
 pub use super::decision_core::{CapturedDetail, DetailMissingReason};
 use super::decision_core::{
@@ -485,19 +486,58 @@ impl CoverageReport {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
+    pair: BoundProjection,
+}
+
+impl Projection {
+    pub const fn tables(&self) -> &SnapshotTables {
+        &self.pair.tables
+    }
+    pub const fn coverage(&self) -> &CoverageReport {
+        &self.pair.coverage
+    }
+    pub fn into_parts(self) -> BoundProjection {
+        self.pair
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundProjection {
     tables: SnapshotTables,
     coverage: CoverageReport,
 }
 
-impl Projection {
-    pub fn tables(&self) -> &SnapshotTables {
+impl BoundProjection {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+        admitted == decision::coverage_complete(self.coverage, subject, account, region),
+    ))]
+    #[cfg_attr(flux, flux::sig(fn(&BoundProjection, Subject, Option<&str>, Option<&str>) -> Result<bool, LibraryRunError>[decision::coverage_complete(self.coverage, subject, account, region)]))]
+    pub fn admitted(
+        &self,
+        subject: Subject,
+        account: Option<&str>,
+        region: Option<&str>,
+    ) -> Result<bool, LibraryRunError> {
+        match super::decision_core::coverage_admission(decision::coverage_complete(
+            &self.coverage,
+            subject,
+            account,
+            region,
+        )) {
+            Ok(()) => Ok(true),
+            Err(super::decision_core::CoverageAdmissionError::CoverageIncomplete) => {
+                Err(LibraryRunError::CoverageIncomplete)
+            }
+        }
+    }
+
+    pub const fn tables(&self) -> &SnapshotTables {
         &self.tables
     }
-    pub fn coverage(&self) -> &CoverageReport {
+
+    pub const fn coverage(&self) -> &CoverageReport {
         &self.coverage
-    }
-    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) {
-        (self.tables, self.coverage)
     }
 }
 
@@ -517,7 +557,9 @@ impl CapturedProjection {
         let table = SnapshotTable::new("inventory_resources", rows);
         let provenance = provenance(capture, subject, &coverage, &resources);
         let tables = SnapshotTables::new(schema, vec![table], provenance)?;
-        Ok(Projection { tables, coverage })
+        Ok(Projection {
+            pair: BoundProjection { tables, coverage },
+        })
     }
 }
 

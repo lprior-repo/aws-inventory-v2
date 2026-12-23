@@ -210,15 +210,14 @@ async fn state_rows_with(
             detail,
         )],
     )?;
-    let (tables, coverage) = CapturedProjection::project(&capture, subject)?.into_parts();
+    let projection = CapturedProjection::project(&capture, subject)?.into_parts();
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
     match library
         .run(
             subject,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),

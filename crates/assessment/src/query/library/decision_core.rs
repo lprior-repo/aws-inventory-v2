@@ -41,7 +41,6 @@ pub enum CoverageAdmissionError {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if coverage_complete { Ok(()) } else { Err(CoverageAdmissionError::CoverageIncomplete) },
 ))]
-#[cfg_attr(flux, flux::sig(fn(coverage_complete: bool) -> Result<(), CoverageAdmissionError>))]
 pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissionError> {
     if coverage_complete {
         Ok(())
