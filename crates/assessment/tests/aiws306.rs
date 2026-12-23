@@ -84,7 +84,7 @@ fn duplicate_replica_is_check_bound_and_never_claims_savings()
     );
     assert_eq!(
         log.entries()[0].envelope().amount_basis(),
-        AmountBasis::KnownZero
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
 
     let second = assess_observation(&mut log, observation)?;
@@ -327,7 +327,7 @@ fn export_requires_expiry_owner_consumer_closure_and_no_retention()
         .ok_or("temporary export observation was not recorded")?;
     assert_eq!(
         export_finding.envelope().amount_basis(),
-        AmountBasis::KnownZero
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
 
     let future = match expired_export() {
@@ -685,7 +685,7 @@ fn missing_export_evidence_is_unassessed_at_the_public_boundary()
     );
     assert_eq!(
         log.entries()[0].envelope().amount_basis(),
-        AmountBasis::KnownZero
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     Ok(())
 }

@@ -163,15 +163,10 @@ pub fn assess_observation(
         evidence => assess(observation.check, evidence, observation.observed_at_ms),
     };
     let (coverage_class, reason_code, amount_basis) = match result.classification {
-        Classification::Finding => (
+        Classification::Finding | Classification::NoFinding => (
             CoverageClass::Fresh,
             ReasonCode::None,
-            AmountBasis::KnownZero,
-        ),
-        Classification::NoFinding => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            AmountBasis::KnownZero,
+            AmountBasis::Uncertain { usd_micros: 0 },
         ),
         Classification::NotAssessed(_) => (
             CoverageClass::NoCoverage,
