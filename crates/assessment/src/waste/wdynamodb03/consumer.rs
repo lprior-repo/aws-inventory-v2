@@ -164,8 +164,7 @@ pub fn classify_batch(
     inputs: &[DynamoDbInput],
     rates: DynamoDbRates,
 ) -> Vec<DynamoDbResult> {
-    let mut results: Vec<DynamoDbResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
+    let mut results: Vec<(DynamoDbResult, bool)> = Vec::new();
     for input in inputs {
         let evaluated = evaluate(input.check, input.evidence, rates);
         let mut result = DynamoDbResult {
@@ -179,27 +178,24 @@ pub fn classify_batch(
         if !binding_valid && matches!(result.disposition, Disposition::Finding(_)) {
             result.invalidate(NotAssessedReason::InvalidBinding);
         }
-        if let Some(index) = results
-            .iter()
-            .position(|existing| same_duplicate_key(existing, &result))
+        if let Some((existing, existing_valid)) = results
+            .iter_mut()
+            .find(|(existing, _)| same_duplicate_key(existing, &result))
         {
-            let existing_valid = binding_validity[index];
-            if binding_valid && !existing_valid {
-                results[index] = result;
-                binding_validity[index] = true;
+            if binding_valid && !*existing_valid {
+                *existing = result;
+                *existing_valid = true;
             } else if binding_valid
-                && existing_valid
-                && (results[index].evidence != result.evidence
-                    || results[index].binding != result.binding)
+                && *existing_valid
+                && (existing.evidence != result.evidence || existing.binding != result.binding)
             {
-                results[index].invalidate(NotAssessedReason::InvalidEvidence);
+                existing.invalidate(NotAssessedReason::InvalidEvidence);
             }
             continue;
         }
-        results.push(result);
-        binding_validity.push(binding_valid);
+        results.push((result, binding_valid));
     }
-    results
+    results.into_iter().map(|(result, _)| result).collect()
 }
 
 #[cfg(not(inventory_verus))]

@@ -76,6 +76,7 @@ verus! {
         if min_rcu > (5 * p95_rcu + 3) / 4 { min_rcu - (5 * p95_rcu + 3) / 4 } else { 0 }
     } else if min_rcu > service_floor_rcu { min_rcu - service_floor_rcu } else { 0 }) <= i128::MAX
 ]))]
+#[allow(clippy::question_mark)]
 pub(super) fn removable_capacity(
     min_rcu: i128,
     p95_rcu: i128,

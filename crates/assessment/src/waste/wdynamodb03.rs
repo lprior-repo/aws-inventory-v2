@@ -584,7 +584,18 @@ pub fn evaluate(check: CheckId, evidence: DynamoDbEvidence, rates: DynamoDbRates
                             (Some(provisioned), Some(on_demand))
                                 if provisioned >= 0 && on_demand >= 0 =>
                             {
-                                let delta = provisioned - on_demand;
+                                let Some(delta) = provisioned.checked_sub(on_demand) else {
+                                    return CheckResult {
+                                        id: check,
+                                        disposition: Disposition::NotAssessed(
+                                            NotAssessedReason::ArithmeticOverflow,
+                                        ),
+                                        evidence,
+                                        economic_effect: EconomicEffect::NoEconomicClaim(
+                                            NoEconomicClaimReason::NoVerifiedOpportunity,
+                                        ),
+                                    };
+                                };
                                 if delta <= 0 {
                                     CheckResult {
                                         id: check,
