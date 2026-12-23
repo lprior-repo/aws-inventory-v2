@@ -133,11 +133,17 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
         Some("USE1-InputTokenCount")
     );
     assert_eq!(
-        model_total.sources().first().map(|source| source.line_item_type()),
+        model_total
+            .sources()
+            .first()
+            .map(|source| source.line_item_type()),
         Some("Usage")
     );
     assert_eq!(
-        model_total.sources().first().map(|source| source.usage_amount()),
+        model_total
+            .sources()
+            .first()
+            .map(|source| source.usage_amount()),
         Some(DecimalScaled::from_scaled(1_000_000_000_000))
     );
     assert_eq!(
@@ -176,9 +182,8 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
     bare_resource.bedrock_model = Some(model);
     let mut arn_resource = bare_resource;
     arn_resource.row_number = 65;
-    arn_resource.resource_id = Some(
-        "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-haiku",
-    );
+    arn_resource.resource_id =
+        Some("arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-haiku");
     arn_resource.bedrock_model = Some(model);
 
     let mut first_model = row(66, "1.00", "Amazon Bedrock", "456789012345", None);
@@ -217,7 +222,10 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
             })
             .expect("each source row remains in its independent total");
         assert_eq!(total.source_count(), 1);
-        assert_eq!(total.usage_amount(), DecimalScaled::from_scaled(1_000_000_000_000));
+        assert_eq!(
+            total.usage_amount(),
+            DecimalScaled::from_scaled(1_000_000_000_000)
+        );
         assert_eq!(
             total.spend(),
             Money::new(10_000_000_000, total.key().currency())
@@ -232,7 +240,10 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
             total.sources()[0].amount(),
             Money::new(10_000_000_000, total.key().currency())
         );
-        assert_eq!(total.key().payer_account(), source_row.payer_account.unwrap());
+        assert_eq!(
+            total.key().payer_account(),
+            source_row.payer_account.unwrap()
+        );
         assert_eq!(total.key().resource_id(), source_row.resource_id);
         assert_eq!(total.key().currency(), lines[index].currency());
         assert_eq!(
@@ -738,10 +749,7 @@ fn signed_credits_accumulate_spend_without_inventing_usage() {
         total.sources()[0].usage_amount(),
         DecimalScaled::from_scaled(1_000_000_000_000)
     );
-    assert_eq!(
-        total.sources()[0].line_item_type(),
-        "Usage"
-    );
+    assert_eq!(total.sources()[0].line_item_type(), "Usage");
     assert_eq!(
         total.sources()[0].amount(),
         Money::new(10_000_000_000, Currency::USD)

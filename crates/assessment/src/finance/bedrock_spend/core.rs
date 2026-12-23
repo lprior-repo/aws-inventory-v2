@@ -124,7 +124,10 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_model_input_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_model_input_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_model_input_spec(observed_model, model_valid, inference_scope),
 ))]
