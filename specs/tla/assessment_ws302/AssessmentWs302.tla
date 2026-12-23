@@ -184,6 +184,7 @@ Classify(input) ==
     ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleDisabled THEN "not-eligible"
     ELSE IF MarkerCleanupMissing(input) THEN "not-assessed"
     ELSE IF MarkerCleanupRejected(input) THEN "not-eligible"
+    ELSE IF input.check = MarkerRuleId /\ (input.count = 0 \/ input.qualified_count < MarkerMinimumBillableQuantity) THEN "not-eligible"
     ELSE IF MarkerCurrentMissing(input) THEN "not-assessed"
     ELSE IF MarkerCurrentRejected(input) THEN "not-eligible"
     ELSE IF MarkerRemainingMissing(input) THEN "not-assessed"
