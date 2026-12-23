@@ -48,7 +48,8 @@ Evidence(check, subject, kind, signal, days, scope, cost, exclusion) ==
      signal |-> signal, days |-> days, scope |-> scope,
      cost |-> cost, exclusion |-> exclusion,
      resource_key |-> [kind |-> kind, subject |-> subject],
-     inventory_key |-> [kind |-> kind, subject |-> subject]]
+     inventory_key |-> [kind |-> kind, subject |-> subject],
+     provenance_reference |-> "ref-default"]
 
 IdleMemoryDb ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
@@ -114,6 +115,17 @@ MismatchedMemoryDb ==
                                              subject |-> 7002]]
 MismatchedKindMemoryDb ==
     [IdleMemoryDb EXCEPT !.inventory_key = [kind |-> "route53-health-check", subject |-> 7001]]
+
+OtherMemoryDb ==
+    [IdleMemoryDb EXCEPT !.subject = 7002,
+                         !.resource_key = [kind |-> "memorydb-cluster", subject |-> 7002],
+                         !.inventory_key = [kind |-> "memorydb-cluster", subject |-> 7002],
+                         !.provenance_reference = "ref-other"]
+SameKeyEvidenceConflict ==
+    [IdleMemoryDb EXCEPT !.signal = 1]
+SameKeyProvenanceConflict ==
+    [IdleMemoryDb EXCEPT !.provenance_reference = "ref-other"]
+CrossKeyProvenanceReuse == OtherMemoryDb
 
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
@@ -368,10 +380,10 @@ EvidenceTypes ==
     /\ \A ev \in AllEvidence :
          /\ ev.check \in Checks
          /\ ev.kind \in Kinds
-         /\ ev.source \in {"memorydb://DescribeClusters", "route53://ListHealthChecks"}
-         /\ (ev.check = "wother07.idle_memorydb_cluster" => ev.source = "memorydb://DescribeClusters")
-         /\ (ev.check = "wother07.unused_route53_health_check" => ev.source = "route53://ListHealthChecks")
-         /\ (ev.signal = MissingSignal \/ ev.signal \in SignalDomain)
+          /\ ev.source \in {"memorydb://DescribeClusters", "route53://ListHealthChecks"}
+          /\ (ev.check = "wother07.idle_memorydb_cluster" => ev.source = "memorydb://DescribeClusters")
+          /\ (ev.check = "wother07.unused_route53_health_check" => ev.source = "route53://ListHealthChecks")
+          /\ (ev.signal = MissingSignal \/\ ev.signal \in SignalDomain)
          /\ (ev.days = MissingDays \/ ev.days \in DaysDomain)
          /\ ev.scope \in Scopes
          /\ ev.cost \in CostDomain

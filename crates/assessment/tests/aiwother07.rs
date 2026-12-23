@@ -88,6 +88,16 @@ fn provenance_for_region(
     }
 }
 
+fn provenance_with_reference(
+    provenance: EvidenceProvenanceInput<'static>,
+    reference_byte: u8,
+) -> EvidenceProvenanceInput<'static> {
+    EvidenceProvenanceInput {
+        reference: EvidenceReference::from_bytes([reference_byte; 32]),
+        ..provenance
+    }
+}
+
 struct PublicCase {
     check: CheckId,
     evidence: OtherEvidence,
@@ -268,10 +278,18 @@ fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<
         check_eq!(subject.finding.evidence_source(), case.provenance.source);
         check_eq!(subject.observed_signal, case.evidence.observed_signal);
         let envelope = subject.finding.envelope();
-        check_eq!(envelope.amount_basis(), AmountBasis::Absent);
-        check_eq!(envelope.coverage_class(), CoverageClass::NoCoverage);
-        check_eq!(envelope.reason_code(), ReasonCode::FieldAbsent);
+        check_eq!(
+            envelope.amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        );
+        check_eq!(envelope.coverage_class(), CoverageClass::Fresh);
+        check_eq!(envelope.reason_code(), ReasonCode::None);
         let view = assessment_view(subject)?;
+        check_eq!(view.sections().len(), 1);
+        check_eq!(
+            view.sections()[0].status(),
+            inventory_assessment::evidence::view::SectionStatus::Partial
+        );
         let recommendation = recommendation_input(&view, subject, "USD")?;
         check_eq!(recommendation.amount(), None);
         let view_finding = view.findings().next().ok_or("view has no finding")?;
@@ -550,6 +568,183 @@ proptest! {
             prop_assert_eq!(conflicted_item.cleanup_guidance(), None);
         }
     }
+}
+
+#[test]
+fn external_batch_rejects_conflicting_bindings_and_recovers() -> Result<(), Box<dyn Error>> {
+    let case = cases()?
+        .into_iter()
+        .next()
+        .ok_or("missing MemoryDB fixture")?;
+    let second_key = key(case.key.kind.as_str(), "memorydb-other")?;
+    let second_evidence = OtherEvidence {
+        subject_id: case.evidence.subject_id + 1,
+        inventory_key: Some(second_key.clone()),
+        ..case.evidence.clone()
+    };
+    let second_provenance = provenance_with_reference(case.provenance, 8);
+    let duplicate = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+    ];
+    let results = batch_recommendation_inputs(case.check, &duplicate)?;
+    check_eq!(results.len(), 1);
+    check_eq!(results[0].evidence_source, case.provenance.source);
+
+    let conflict = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (
+            OtherEvidence {
+                observed_signal: Some(1),
+                ..case.evidence.clone()
+            },
+            case.key.clone(),
+            case.provenance,
+        ),
+    ];
+    check_eq!(
+        batch_recommendation_inputs(case.check, &conflict),
+        Err(RecommendationError::AmbiguousBinding)
+    );
+    let provenance_conflict = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (case.evidence.clone(), case.key.clone(), second_provenance),
+    ];
+    check_eq!(
+        batch_recommendation_inputs(case.check, &provenance_conflict),
+        Err(RecommendationError::AmbiguousBinding)
+    );
+    let crossed_key = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (case.evidence.clone(), second_key.clone(), second_provenance),
+    ];
+    check_eq!(
+        batch_recommendation_inputs(case.check, &crossed_key),
+        Err(RecommendationError::AmbiguousBinding)
+    );
+    let provenance_reuse = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (second_evidence.clone(), second_key.clone(), case.provenance),
+    ];
+    check_eq!(
+        batch_recommendation_inputs(case.check, &provenance_reuse),
+        Err(RecommendationError::AmbiguousBinding)
+    );
+
+    let other_region_key = ResourceKey {
+        region: Region::parse("us-west-2")?,
+        ..case.key.clone()
+    };
+    let other_region = OtherEvidence {
+        region_id: case.evidence.region_id + 1,
+        inventory_key: Some(other_region_key.clone()),
+        ..case.evidence.clone()
+    };
+    let valid_other_region = [
+        (case.evidence.clone(), case.key.clone(), case.provenance),
+        (other_region, other_region_key.clone(), second_provenance),
+    ];
+    check_eq!(
+        batch_recommendation_inputs(case.check, &valid_other_region)?.len(),
+        2
+    );
+
+    // A rejected batch must not poison a later valid batch.
+    check_eq!(
+        batch_recommendation_inputs(case.check, &duplicate)?.len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn subject_key_boundary_is_checked_without_accepting_oversize() -> Result<(), Box<dyn Error>> {
+    let case = cases()?
+        .into_iter()
+        .next()
+        .ok_or("missing MemoryDB fixture")?;
+    let max = inventory_assessment::evidence::fact::MAX_SUBJECT_KEY_BYTES;
+    let at_limit = "a".repeat(max);
+    let at_limit_key = ResourceKey {
+        id: ResourceId::parse(&at_limit)?,
+        ..case.key.clone()
+    };
+    let at_limit_evidence = OtherEvidence {
+        inventory_key: Some(at_limit_key.clone()),
+        ..case.evidence.clone()
+    };
+    check!(
+        prepare_subject(
+            case.check,
+            &at_limit_evidence,
+            &at_limit_key,
+            case.provenance
+        )
+        .is_ok()
+    );
+    let too_long = "a".repeat(max + 1);
+    let too_long_key = ResourceKey {
+        id: ResourceId::parse(&too_long)?,
+        ..case.key.clone()
+    };
+    let too_long_evidence = OtherEvidence {
+        inventory_key: Some(too_long_key.clone()),
+        ..case.evidence.clone()
+    };
+    check_eq!(
+        prepare_subject(
+            case.check,
+            &too_long_evidence,
+            &too_long_key,
+            case.provenance
+        ),
+        Err(RecommendationError::SubjectKeyTooLong)
+    );
+    Ok(())
+}
+
+#[test]
+fn valid_unpriced_row_remains_blank_and_recovers_after_invalid_currency()
+-> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let subject = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence.clone(), case.key.clone(), case.provenance)],
+        )?
+        .into_iter()
+        .next()
+        .ok_or("missing prepared subject")?;
+        let view = assessment_view(&subject)?;
+        check!(recommendation_input(&view, &subject, "EURO").is_err());
+        let recovered = recommendation_input(&view, &subject, "USD")?;
+        check_eq!(recovered.amount(), None);
+        let safe = safe_report(&view)?;
+        let csv = encode_savings_csv(&view, &safe, &[recovered])?;
+        check!(csv.contains(",,USD,monthly,"));
+        check!(!csv.contains(",0,"));
+    }
+    Ok(())
+}
+
+#[test]
+fn route53_public_boundary_keeps_valid_unpriced_csv_explicit() -> Result<(), Box<dyn Error>> {
+    let case = cases()?
+        .into_iter()
+        .nth(1)
+        .ok_or("missing Route53 fixture")?;
+    let subject = prepare_subject(case.check, &case.evidence, &case.key, case.provenance)?;
+    check_eq!(
+        subject.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+    );
+    let view = assessment_view(&subject)?;
+    let recommendation = recommendation_input(&view, &subject, "USD")?;
+    check_eq!(recommendation.amount(), None);
+    let safe = safe_report(&view)?;
+    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+    check!(csv.contains(",,USD,monthly,"));
+    check!(!csv.contains(",0,"));
+    Ok(())
 }
 
 #[test]
