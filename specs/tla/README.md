@@ -27,11 +27,15 @@ local to each module and configuration.
 The runner resolves same-name modules, unique prefixes, single-module
 directories and explicit historical names. It ignores generated TTrace
 modules. Positive cases require successful, exhaustive TLC completion.
-Each area's `witnesses.tsv` lists, per configuration file name, the TLC exit
-code (11, 12 or 13) and exact first diagnostic for historical regressions,
-negative controls and reachability probes. Every `.expect-violation.cfg`
-needs an explicit entry. There is no shared manifest; add rows to the
-area's own file.
+Each area's `witnesses.tsv` lists, per configuration file name, either the
+TLC exit code (11, 12 or 13) and exact first diagnostic for historical
+regressions, negative controls and reachability probes, or exit code 0 and
+a human-readable label for a positive witness. Exit-0 rows require TLC exit
+0 and its exhaustive no-error completion line; the label is descriptive and
+is not matched against the log. A config ending in `.expect-violation.cfg`
+must declare the expected violation and cannot use an exit-0 row. Every
+such config needs an explicit entry. There is no shared manifest; add rows
+to the area's own file.
 An unrelated exception, parse failure,
 timeout or unexpectedly passing witness fails the run.
 

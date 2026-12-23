@@ -32,6 +32,10 @@ for manifest in specs/tla/*/witnesses.tsv; do
             echo "verify-tla: invalid witness for $area/$config" >&2
             exit 2
         fi
+        if [[ $code == 0 && $config == *.expect-violation.cfg ]]; then
+            echo "verify-tla: expect-violation witness cannot declare exit 0: $area/$config" >&2
+            exit 2
+        fi
     done < "$manifest"
     awk -F '\t' '!/^#/ && (NF != 3 || seen[$1]++) {exit 1}' "$manifest" ||
         { echo "verify-tla: duplicate or malformed witness in $manifest" >&2; exit 2; }
@@ -97,7 +101,7 @@ while IFS= read -r cfg; do
     if [[ -n $expected ]]; then
         if [[ ${expected%% *} == 0 ]]; then
             if [[ $status == 0 ]] && grep -Fq 'Model checking completed. No error has been found.' "$log"; then
-                echo "ok   $cfg (expected success: ${expected#0 Error: })"
+                echo "ok   $cfg (exit 0; witness label: ${expected#0 Error: })"
                 continue
             fi
         elif [[ "$status $diagnostic" == "$expected" ]]; then
