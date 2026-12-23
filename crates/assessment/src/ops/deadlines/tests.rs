@@ -126,6 +126,21 @@ fn consumer_classifies_extreme_dates_and_recovers_after_unrepresentable_differen
             ),
         }
     }
+    let recovery_date = parse_date("1969-12-31").expect("recovery date fixture");
+    let recovery = signal(
+        "recovery",
+        SignalState::Pending,
+        Some(recovery_date),
+        SOURCE,
+    );
+    assert_eq!(
+        super::classify_signal(&recovery, i64::MIN + 1),
+        super::ClassifiedSignal::Pending {
+            date: recovery_date,
+            days_remaining: i64::MAX - 1,
+            bucket: DeadlineBucket::Beyond180Days,
+        }
+    );
 }
 
 #[test]
