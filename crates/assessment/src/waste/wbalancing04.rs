@@ -3,16 +3,11 @@ mod decision;
 mod tests;
 
 pub use decision::{
-    AwsSource, BlockedReason, CheckId, DECIMAL_SCALE, Decision, DependencyScope, EligibleKind,
-    Environment, Evidence, Exclusions, Interval, Kind, NoMatchReason, POLICIES, Policy,
-    PriceAmount, PriceUnit, PricedComponent, Protection, Provenance, Remediation, Retention,
-    Signal, SignalKind, SignalUnit, UnknownReason, UnpricedReason, duration_matches, policy,
-    signal, within_threshold,
+    AwsSource, BlockedReason, CheckId, Decision, DependencyScope, Environment, Evidence, Interval,
+    Kind, NoMatchReason, POLICIES, Policy, Protection, Provenance, Retention, Signal,
+    UnknownReason, decide, interval_matches, policy, schedule_qualifies, signal,
 };
 
-pub(crate) use decision::{PriceQuote, decide_from_signal};
-
-use crate::prices::p01::{Currency, Rate};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_PACK_OBSERVATIONS: usize = 256;
@@ -26,27 +21,29 @@ pub struct Observation {
     pub kind: Option<Kind>,
     pub environment: Option<Environment>,
     pub source: Option<AwsSource>,
-    pub interval: Option<decision::Interval>,
-
-    pub requests_per_hour: Option<i128>,
-    pub healthy_targets: Option<u64>,
+    pub interval: Option<Interval>,
+    pub registered_targets: Option<u64>,
+    pub dns_service_references: Option<u64>,
     pub dependency_scope: Option<DependencyScope>,
     pub protection: Protection,
     pub retention: Retention,
-    pub off_hours: Option<bool>,
-    pub off_hours_total_requests_across_hourly_buckets_scaled_1e10: Option<i128>,
+    pub schedule_off_hours_per_day: Option<[u8; 30]>,
+    pub health_check_only: bool,
+    pub standby: bool,
+    pub ha_dr_exception: bool,
+    pub business_hours_exception: bool,
     pub active_counterexample: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PriceRequest {
-    NotRequested,
-    Rate(Rate),
-    RateFor(Rate, Currency),
-    Unavailable(UnpricedReason),
-    Unknown(UnknownReason),
+pub enum EconomicEffect {
+    NoEconomicClaim(NoEconomicClaimReason),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoEconomicClaimReason {
+    HygieneOnly,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WasteItem {
     pub check: CheckId,
@@ -54,23 +51,11 @@ pub struct WasteItem {
     pub subject: String,
     pub evidence_id: String,
     pub provenance: Provenance,
-    pub interval: decision::Interval,
+    pub interval: Interval,
     pub source: AwsSource,
-    pub unit: SignalUnit,
-    pub observed_requests_per_hour: i128,
-    pub price_hours: Option<i128>,
-    pub priced: Option<PricedComponent>,
     pub decision: Decision,
-    pub remediation: Option<Remediation>,
-}
-
-impl WasteItem {
-    pub const fn amount(&self) -> Option<PriceAmount> {
-        match self.priced {
-            Some(PricedComponent::Priced(amount)) => Some(amount),
-            _ => None,
-        }
-    }
+    pub remediation: Option<&'static str>,
+    pub economic_effect: EconomicEffect,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,7 +67,7 @@ pub struct Assessment {
 
 impl Assessment {
     pub const fn is_match(&self) -> bool {
-        matches!(self.decision, Decision::Match(_))
+        matches!(self.decision, Decision::Match)
     }
 
     fn unknown(check: CheckId, reason: UnknownReason) -> Self {
@@ -94,25 +79,16 @@ impl Assessment {
     }
 }
 
-pub fn assess(observation: &Observation, price: PriceRequest) -> Assessment {
+pub fn assess(observation: &Observation) -> Assessment {
     let evidence = core_evidence(observation);
-    let signal_value = signal(observation.check, &evidence);
-
-    let quote = if signal_value == Signal::Match {
-        price_quote(observation, price)
-    } else {
-        PriceQuote::NotRequested
-    };
-    let mut decision_value = decide_from_signal(signal_value, evidence.interval, quote);
-    let item = match decision_value {
-        Decision::Match(_) | Decision::Blocked(_) => match bind_item(observation, decision_value) {
-            Ok(item) => Some(item),
-            Err(reason) => {
-                decision_value = Decision::Unknown(reason);
-                None
-            }
+    let signal_value = decision::signal(observation.check, &evidence);
+    let decision_value = decision::decide_from_signal(signal_value);
+    let (decision_value, item) = match decision_value {
+        Decision::Match | Decision::Blocked(_) => match bind_item(observation, decision_value) {
+            Ok(item) => (decision_value, Some(item)),
+            Err(reason) => (Decision::Unknown(reason), None),
         },
-        Decision::NoMatch(_) | Decision::Unknown(_) => None,
+        decision => (decision, None),
     };
     Assessment {
         check: observation.check,
@@ -133,25 +109,17 @@ fn core_evidence(observation: &Observation) -> Evidence {
         environment: observation.environment,
         source: observation.source,
         interval: observation.interval,
-        requests_per_hour: observation.requests_per_hour,
-        healthy_targets: observation.healthy_targets,
+        registered_targets: observation.registered_targets,
+        dns_service_references: observation.dns_service_references,
         dependency_scope: observation.dependency_scope,
         protection: observation.protection,
         retention: observation.retention,
-        off_hours: observation.off_hours,
-        off_hours_total_requests_across_hourly_buckets_scaled_1e10: observation
-            .off_hours_total_requests_across_hourly_buckets_scaled_1e10,
+        schedule_off_hours_per_day: observation.schedule_off_hours_per_day,
+        health_check_only: observation.health_check_only,
+        standby: observation.standby,
+        ha_dr_exception: observation.ha_dr_exception,
+        business_hours_exception: observation.business_hours_exception,
         active_counterexample: observation.active_counterexample,
-    }
-}
-
-fn price_quote(_observation: &Observation, request: PriceRequest) -> PriceQuote {
-    match request {
-        PriceRequest::NotRequested => PriceQuote::NotRequested,
-        PriceRequest::Unknown(reason) => PriceQuote::Unknown(reason),
-        PriceRequest::Unavailable(reason) => PriceQuote::Unpriced(reason),
-
-        PriceRequest::Rate(_) | PriceRequest::RateFor(_, _) => decision::unverified_rate_quote(),
     }
 }
 
@@ -171,13 +139,12 @@ fn bind_item(observation: &Observation, decision: Decision) -> Result<WasteItem,
         .ok_or(UnknownReason::MissingProvenance)?;
     let interval = observation.interval.ok_or(UnknownReason::MissingInterval)?;
     let source = observation.source.ok_or(UnknownReason::MissingSource)?;
-    let observed_requests_per_hour = observation
-        .requests_per_hour
-        .ok_or(UnknownReason::MissingRequests)?;
-    let policy = policy(observation.check);
-    let (priced, remediation) = match decision {
-        Decision::Match(component) => (Some(component), Some(policy.remediation)),
-        Decision::Blocked(_) => (None, None),
+    let remediation = match decision {
+        Decision::Match => Some(match observation.check {
+            CheckId::OrphanedClassicLb => "confirm ownership and references before removal",
+            CheckId::NonprodOffHoursLb => "confirm nonproduction schedule before stopping",
+        }),
+        Decision::Blocked(_) => None,
         _ => return Err(UnknownReason::ConflictingEvidence),
     };
     Ok(WasteItem {
@@ -188,13 +155,9 @@ fn bind_item(observation: &Observation, decision: Decision) -> Result<WasteItem,
         provenance,
         interval,
         source,
-        unit: policy.unit,
-        observed_requests_per_hour,
-
-        price_hours: Some(i128::from(interval.buckets)),
-        priced,
         decision,
         remediation,
+        economic_effect: EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::HygieneOnly),
     })
 }
 
@@ -210,26 +173,13 @@ impl Pack {
             .iter()
             .filter_map(|assessment| assessment.item.as_ref())
     }
-
-    pub fn priced_totals(&self) -> Result<BTreeMap<[u8; 3], i128>, UnknownReason> {
-        let mut totals = BTreeMap::new();
-        for item in self.items() {
-            let Some(amount) = item.amount() else {
-                continue;
-            };
-            let total = totals.entry(amount.currency).or_insert(0_i128);
-            *total = total
-                .checked_add(amount.minor_units)
-                .ok_or(UnknownReason::InvalidPrice)?;
-        }
-        Ok(totals)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackError {
     TooManyObservations,
     AllocationFailed,
+    CountOverflow,
 }
 
 #[derive(Clone)]
@@ -241,11 +191,11 @@ struct Group {
 
 type SubjectKey = (CheckId, String);
 
-pub fn assess_pack(observations: &[Observation], price: PriceRequest) -> Result<Pack, PackError> {
+pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
     if observations.len() > MAX_PACK_OBSERVATIONS {
         return Err(PackError::TooManyObservations);
     }
-    let (groups, evidence_identities, exact_duplicates) = collect_groups(observations);
+    let (groups, evidence_identities, exact_duplicates) = collect_groups(observations)?;
     let mut conflicted = groups;
     for identities in evidence_identities.values() {
         if identities.len() > 1 {
@@ -268,7 +218,7 @@ pub fn assess_pack(observations: &[Observation], price: PriceRequest) -> Result<
             ));
             continue;
         }
-        let assessment = assess(&group.first, price);
+        let assessment = assess(&group.first);
         if group.shared_evidence_conflict
             && !matches!(
                 assessment.decision,
@@ -291,13 +241,13 @@ pub fn assess_pack(observations: &[Observation], price: PriceRequest) -> Result<
         (
             observation.check,
             observation.evidence_id.clone(),
-            observation.requests_per_hour,
-            observation.off_hours_total_requests_across_hourly_buckets_scaled_1e10,
-            observation.active_counterexample,
+            observation.registered_targets,
+            observation.dns_service_references,
+            observation.schedule_off_hours_per_day,
         )
     });
     for observation in ungrouped {
-        assessments.push(assess(observation, price));
+        assessments.push(assess(observation));
     }
     Ok(Pack {
         assessments,
@@ -307,11 +257,14 @@ pub fn assess_pack(observations: &[Observation], price: PriceRequest) -> Result<
 
 fn collect_groups(
     observations: &[Observation],
-) -> (
-    BTreeMap<SubjectKey, Group>,
-    BTreeMap<String, BTreeSet<SubjectKey>>,
-    usize,
-) {
+) -> Result<
+    (
+        BTreeMap<SubjectKey, Group>,
+        BTreeMap<String, BTreeSet<SubjectKey>>,
+        usize,
+    ),
+    PackError,
+> {
     let mut groups: BTreeMap<SubjectKey, Group> = BTreeMap::new();
     let mut evidence_identities: BTreeMap<String, BTreeSet<SubjectKey>> = BTreeMap::new();
     let mut exact_duplicates = 0;
@@ -322,7 +275,9 @@ fn collect_groups(
         let key = (observation.check, subject.to_owned());
         if let Some(group) = groups.get_mut(&key) {
             if group.first == *observation {
-                exact_duplicates += 1;
+                exact_duplicates = exact_duplicates
+                    .checked_add(1)
+                    .ok_or(PackError::CountOverflow)?;
             } else {
                 group.identity_conflict = true;
             }
@@ -343,7 +298,7 @@ fn collect_groups(
                 .insert((observation.check, subject.to_owned()));
         }
     }
-    (groups, evidence_identities, exact_duplicates)
+    Ok((groups, evidence_identities, exact_duplicates))
 }
 
 fn usable(value: Option<&String>) -> Option<&str> {
