@@ -88,11 +88,11 @@ fn retain_reviewed(
     entry: &mut OperationOverlay,
     reviewed: Option<&ServiceOverlay>,
 ) {
-    if let Some(hand) = reviewed.and_then(|policy| policy.operations().get(operation))
-        && hand.class == Some(OverlayClass::Defer)
-        && hand.generation_blocker.is_none()
-    {
-        entry.clone_from(hand);
+    if let Some(hand) = reviewed.and_then(|policy| policy.operations().get(operation)) {
+        entry.routing.clone_from(&hand.routing);
+        if hand.class == Some(OverlayClass::Defer) && hand.generation_blocker.is_none() {
+            entry.clone_from(hand);
+        }
     }
 }
 
