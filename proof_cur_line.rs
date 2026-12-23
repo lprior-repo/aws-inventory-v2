@@ -16,7 +16,18 @@ pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurLine<'a>(pub decision::Row<'a, BillingPeriod<'a>, Currency>);
+pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
+
+#[cfg(inventory_verus)]
+verus! {
+    impl<'a> CurLine<'a> {
+        pub closed spec fn parsed_amount_matches(&self, raw: &RawCurLine<'a>) -> bool {
+            raw.amount.is_some()
+                && decision::decimal::exact(raw.amount->Some_0.spec_bytes(), self.0.units)
+                && Currency::parsed_text(raw.currency) == Ok(self.0.currency)
+        }
+    }
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,7 +102,7 @@ verus! {
     impl<'a> CurLine<'a> {
         pub closed spec fn resource_projection(&self) -> Option<&'a str> { self.0.resource_id }
         pub closed spec fn payer_projection(&self) -> &'a str { self.0.payer_account }
-        pub closed spec fn usage_account_projection(&self) -> &'a str { self.0.usage_account }
+        pub closed spec fn usage_account_projection(&self) -> Option<&'a str> { self.0.usage_account }
         pub closed spec fn region_projection(&self) -> &'a str { self.0.region }
         pub closed spec fn service_projection(&self) -> &'a str { self.0.service }
         pub closed spec fn usage_projection(&self) -> &'a str { self.0.usage }
@@ -124,7 +135,8 @@ verus! {
     }
 
     pub(crate) open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
-        valid_identity(raw.payer_account) && valid_identity(raw.usage_account)
+        valid_identity(raw.payer_account)
+            && (raw.usage_account.is_none() || valid_identity(raw.usage_account->Some_0))
             && (raw.region.len() == 0 || valid_identity(raw.region))
             && valid_identity(raw.service) && valid_identity(raw.usage)
             && valid_period(raw.period)
@@ -154,7 +166,7 @@ verus! {
     spec fn identity_fault(raw: &RawCurLine<'_>) -> Option<CurParseError> {
         match identity_result(raw.payer_account, CurField::PayerAccount) {
             Err(error) => Some(error),
-            Ok(()) => match identity_result(raw.usage_account, CurField::UsageAccount) {
+            Ok(()) => match optional_identity_result(raw.usage_account, CurField::UsageAccount) {
                 Err(error) => Some(error),
                 Ok(()) => match identity_result(raw.region, CurField::Region) {
                     Err(error) => Some(error),
@@ -229,7 +241,7 @@ impl<'a> CurLine<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection(),))]
-    pub const fn usage_account(&self) -> &'a str {
+    pub const fn usage_account(&self) -> Option<&'a str> {
         self.0.usage_account
     }
 
@@ -258,9 +270,12 @@ impl<'a> CurLine<'a> {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_projection()))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_projection(),))]
     pub const fn amount(&self) -> Money {
-        Money { minor: self.0.units, currency: self.0.currency }
+        Money {
+            minor: self.0.units,
+            currency: self.0.currency,
+        }
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -324,13 +339,11 @@ impl<'a> BillingPeriod<'a> {
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.usage_projection() == raw.usage,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some()
-        && decision::decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
-    result.is_ok() ==> Currency::parsed_text(raw.currency) == Ok(result->Ok_0.amount_projection().denomination()),
+        result.is_ok() ==> result->Ok_0.parsed_amount_matches(raw),
 ))]
 pub(crate) fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     validate_identity(raw.payer_account, CurField::PayerAccount)?;
-    validate_identity(raw.usage_account, CurField::UsageAccount)?;
+    validate_optional_identity(raw.usage_account, CurField::UsageAccount)?;
     validate_identity(raw.region, CurField::Region)?;
     validate_identity(raw.service, CurField::Service)?;
     validate_identity(raw.usage, CurField::Usage)?;
@@ -344,7 +357,7 @@ pub(crate) fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, Cu
         )));
     }
     validate_optional_identity(raw.resource_id, CurField::ResourceId)?;
-    let parse_result = crate::prices_p01_file::currency_parse(raw.currency);
+    let parse_result = crate::prices::p01::currency_parse(raw.currency);
     let currency = match parse_result {
         Ok(currency) => currency,
         Err(_) => return Err(CurParseError::InvalidCurrency),
@@ -365,7 +378,13 @@ pub(crate) fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, Cu
     match decision::publish_row(raw, period, currency, MAX_AMOUNT_BYTES) {
         Ok(row) => {
             #[cfg(inventory_verus)]
-            proof! { Money::from_parts_projections(row.units, row.currency); }
+            proof! {
+                Money::from_parts_projections(row.units, row.currency);
+                assert(decision::decimal::exact(
+                    raw.amount->Some_0.spec_bytes(), row.units,
+                ));
+                assert(Currency::parsed_text(raw.currency) == Ok(row.currency));
+            }
             Ok(CurLine(row))
         }
         Err(error) => Err(map_amount_fault(error)),
@@ -408,8 +427,8 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
                 CurField::PayerAccount,
             ),
             (
-                first.usage_account,
-                row.usage_account,
+                first.usage_account.unwrap_or(""),
+                row.usage_account.unwrap_or(""),
                 CurField::UsageAccount,
             ),
             (first.region, row.region, CurField::Region),
@@ -552,7 +571,7 @@ mod kani_proofs {
     fn valid_raw<'a>(resource_id: Option<&'a str>) -> RawCurLine<'a> {
         RawCurLine {
             payer_account: "P",
-            usage_account: "U",
+            usage_account: Some("U"),
             region: "us-east-1",
             service: "EC2",
             usage: "BoxUsage",
@@ -571,7 +590,7 @@ mod kani_proofs {
         let euro = kani::any::<bool>();
         let raw = RawCurLine {
             payer_account: if kani::any() { "P" } else { "Q" },
-            usage_account: if kani::any() { "U" } else { "V" },
+            usage_account: Some(if kani::any() { "U" } else { "V" }),
             region: if kani::any() { "east" } else { "west" },
             service: if kani::any() { "EC2" } else { "S3" },
             usage: if kani::any() { "box" } else { "net" },
@@ -627,7 +646,7 @@ mod kani_proofs {
                 || kani::any::<bool>();
         let raw = RawCurLine {
             payer_account: or_empty(missing_payer, "P"),
-            usage_account: or_empty(missing_usage_account, "U"),
+            usage_account: Some(or_empty(missing_usage_account, "U")),
             region: or_empty(missing_region, "us-east-1"),
             service: or_empty(missing_service, "EC2"),
             usage: or_empty(missing_usage, "BoxUsage"),

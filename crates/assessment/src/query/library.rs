@@ -56,11 +56,11 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
 impl Question {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
-        value == u32::from(subject.pack_number()) * 10 + self.ordinal(),
+        value == subject.query_id_base().saturating_add(self.ordinal()),
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        (subject.pack_number() as u32) * 10 + self.ordinal()
+        subject.query_id_base().saturating_add(self.ordinal())
     }
 
     const fn slug(self) -> &'static str {
@@ -336,6 +336,7 @@ impl<'schema> InventoryPack<'schema> {
 
     /// Executes one named offline question after the single, proof-bridged
     /// coverage admission decision. Empty account/region binds mean unfiltered.
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         question: Question,
@@ -398,9 +399,11 @@ impl<'schema> InventoryLibrary<'schema> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         subject: Subject,
+
         question: Question,
         tables: &SnapshotTables,
         coverage: &CoverageReport,
