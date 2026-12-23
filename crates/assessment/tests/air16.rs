@@ -1123,3 +1123,114 @@ fn pdf_limits_reject_unsupported_page_and_field_counts() {
         Some(PdfError::InvalidLimits)
     );
 }
+
+#[test]
+fn appendix_pages_follow_the_body_and_count_against_the_page_limit() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::report::pdf::{ReportAppendix, render_pdf_with_appendix};
+    let keys = vec![resource("i-appendix-0")?, resource("i-appendix-1")?];
+    let view = complete_report_view(&keys)?;
+    let report = presentation(
+        &view,
+        &["inventory"],
+        ReportFilter::default(),
+        &[],
+        &[],
+        &[],
+    )?;
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let plain = render_pdf(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?;
+    let empty = render_pdf_with_appendix(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+        &ReportAppendix::default(),
+    )?;
+    assert_eq!(plain, empty, "an empty appendix changes nothing");
+    let mut appendix = ReportAppendix::default();
+    appendix.push_section(
+        "Estate",
+        vec![
+            "deployed 2".to_owned(),
+            String::new(),
+            "excluded 0".to_owned(),
+        ],
+    );
+    let bytes = render_pdf_with_appendix(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+        &appendix,
+    )?;
+    let text = extract_text(&bytes)?;
+    let body = text.find("i-appendix-1").ok_or("body missing")?;
+    let heading = text.find("Estate").ok_or("appendix heading missing")?;
+    assert!(body < heading, "the appendix follows the body: {text}");
+    assert!(text.contains("deployed 2") && text.contains("excluded 0"));
+    let mut long = ReportAppendix::default();
+    long.push_section("Queries", vec!["row".to_owned(); 64 * 48]);
+    let refused = render_pdf_with_appendix(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+        &long,
+    );
+    assert!(
+        matches!(refused, Err(PdfError::TooManyPages)),
+        "{refused:?}"
+    );
+    let mut wide = ReportAppendix::default();
+    wide.push_section("Source", vec!["x".repeat(12 * 1024 + 1)]);
+    let refused = render_pdf_with_appendix(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+        &wide,
+    );
+    assert!(
+        matches!(refused, Err(PdfError::FieldTooLong { .. })),
+        "{refused:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn json_extension_refuses_known_root_keys_and_round_trips() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::report::json::{JsonError, decode, encode_with_extension};
+    let keys = vec![resource("i-json-0")?];
+    let view = complete_report_view(&keys)?;
+    for key in [
+        "schema_version",
+        "coverage_state",
+        "is_green",
+        "sections",
+        "historical_sections",
+        "has_rejected_sections",
+        "finance_attribution",
+        "compute_finance_attribution",
+    ] {
+        let refused = encode_with_extension(&view, Some((key, serde_json::json!(1))));
+        assert!(
+            matches!(refused, Err(JsonError::InvalidField("extensions"))),
+            "{key}: {refused:?}"
+        );
+    }
+    let value = serde_json::json!({"estate": {"deployed": 1}});
+    let text = encode_with_extension(&view, Some(("client_report", value.clone())))?;
+    let decoded = decode(&text)?;
+    assert_eq!(decoded.extensions().get("client_report"), Some(&value));
+    Ok(())
+}
