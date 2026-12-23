@@ -188,7 +188,7 @@ TestHelperSavings(input, rates) ==
 
 TestHelperArithmeticWitness ==
     /\ TestHelperClassify(ArchInput, FullRates) = "priced"
-    /\ HelperDelta(ArchInput, FullRates) = 200
+    /\ HelperDelta(ArchInput, FullRates) = 2000
     /\ TestHelperClassify(NearMissInput, NearMissRates) = "not-eligible"
     /\ TestHelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
     /\ TestHelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
@@ -403,8 +403,8 @@ EligibilityIsolatesCheck ==
     /\ Classify(InvalidAliasInput) = "not-assessed"
 
 ArchitectureDiscountCases ==
-    /\ HelperDelta(ArchInput, FullRates) = 200
-    /\ HelperDelta(BoundaryInput, FullRates) = 100
+    /\ HelperDelta(ArchInput, FullRates) = 2000
+    /\ HelperDelta(BoundaryInput, FullRates) = 1000
     /\ HelperDelta(BelowInput, FullRates) = 500
     /\ HelperClassify(BelowInput, FullRates) = "priced"
     /\ HelperClassify(ArchInput, FullRates) = "priced"
@@ -468,9 +468,9 @@ PublicReasonPrecedence ==
         BoundResult(reason_input).reason = BoundReason(reason_input)
 
 HelperSavingsEqualsDelta ==
-    /\ TestHelperSavings(ArchInput, FullRates) = 200
-    /\ TestHelperSavings(BoundaryInput, FullRates) = 100
-    /\ TestHelperSavings(BelowInput, FullRates) = 50
+    /\ TestHelperSavings(ArchInput, FullRates) = 2000
+    /\ TestHelperSavings(BoundaryInput, FullRates) = 1000
+    /\ TestHelperSavings(BelowInput, FullRates) = 500
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -519,10 +519,10 @@ HappyWitness ==
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ HelperClassify(ArchInput, FullRates) = "priced"
-    /\ HelperDelta(ArchInput, FullRates) = 200
+    /\ HelperDelta(ArchInput, FullRates) = 2000
     /\ history[1] = BoundResult(ArchInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 2000
     /\ history[2] = Result(AliasInput)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
@@ -565,9 +565,9 @@ DuplicateWitness ==
     /\ Calls = <<ArchInput, ArchDuplicateInput>>
     /\ Len(BatchInputs) = 4
     /\ HelperClassify(ArchInput, FullRates) = "priced"
-    /\ HelperDelta(ArchInput, FullRates) = 200
+    /\ HelperDelta(ArchInput, FullRates) = 2000
     /\ HelperClassify(ArchDuplicateInput, FullRates) = "priced"
-    /\ HelperDelta(ArchDuplicateInput, FullRates) = 100
+    /\ HelperDelta(ArchDuplicateInput, FullRates) = 1000
     /\ ArchDuplicateInput.subject = ArchInput.subject
     /\ ArchDuplicateInput.check = ArchInput.check
     /\ AliasDuplicateInput = AliasInput
@@ -576,7 +576,7 @@ DuplicateWitness ==
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ Cardinality({key \in KeyDomain : batch_result[key] # NoResult}) = 2
     /\ batch_result[BatchKey(ArchInput)].classification = "priced"
-    /\ batch_result[BatchKey(ArchInput)].savings = 200
+    /\ batch_result[BatchKey(ArchInput)].savings = 2000
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ batch_result[BatchKey(AliasInput)].classification = "below-threshold"
     /\ batch_result[BatchKey(AliasInput)].reason = "none"
@@ -640,14 +640,14 @@ EdgeWitness ==
     /\ call = CallLimit
     /\ Len(history) = 1
     /\ HelperClassify(BoundaryInput, BoundaryInput.rates) = "priced"
-    /\ HelperDelta(BoundaryInput, FullRates) = 100
+    /\ HelperDelta(BoundaryInput, FullRates) = 1000
     /\ history[1] = BoundResult(BoundaryInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
-    /\ PricedSavings(BoundaryInput) = 100
+    /\ history[1].savings = 1000
+    /\ PricedSavings(BoundaryInput) = 1000
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<100>>
+    /\ publication = <<1000>>
 
 BindingWitness ==
     /\ Scenario = "recovery"
