@@ -40,7 +40,7 @@ Evaluate ==
     /\ LET input == Cases[nextCase]
            output == CheckedDifference(input.asOf, input.deadline)
        IN results' = Append(results, [input |-> input, output |-> output])
-    /\ witnessReached' = witnessReached \/ nextCase = WitnessIndex
+    /\ witnessReached' = (witnessReached \/ (nextCase = WitnessIndex))
     /\ nextCase' = nextCase + 1
 
 Finish == /\ nextCase = Len(Cases) + 1 /\ UNCHANGED vars

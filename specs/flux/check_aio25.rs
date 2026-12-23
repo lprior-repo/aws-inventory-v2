@@ -127,9 +127,9 @@ fn check_tools(sysroot: &Path, rustup_home: &Path) -> io::Result<()> {
             && version
                 .lines()
                 .any(|line| line == "commit-date: 2026-11-22")
-            && version.lines().any(|line| {
-                line == "commit-hash: 137d1d49458b73b7b85d2c1599d8730886d65e47"
-            }),
+            && version
+                .lines()
+                .any(|line| line == "commit-hash: 137d1d49458b73b7b85d2c1599d8730886d65e47"),
         format!("Wrong driver nightly: {version}"),
     )
 }
@@ -257,7 +257,8 @@ fn main() -> io::Result<()> {
     )
     .canonicalize()?;
     let rustup_home = PathBuf::from(
-        env::var_os("FLUX_RUSTUP_HOME").ok_or_else(|| io::Error::other("FLUX_RUSTUP_HOME required"))?,
+        env::var_os("FLUX_RUSTUP_HOME")
+            .ok_or_else(|| io::Error::other("FLUX_RUSTUP_HOME required"))?,
     )
     .canonicalize()?;
     pin(&source, PROOF_SOURCE_SHA256)?;
