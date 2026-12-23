@@ -84,5 +84,9 @@ path = "tests/aiwcontainers01.rs"
 name = "aiwcontainers04"
 path = "tests/aiwcontainers04.rs"
 
+[[test]]
+name = "aiwcontainers08"
+path = "tests/aiwcontainers08.rs"
+
 [lints]
 workspace = true
