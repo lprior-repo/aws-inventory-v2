@@ -319,6 +319,63 @@ must belong to you and not be writable by others; files are written with mode
 and operation completed. The design and its checked model are in
 `specs/tla/snapshot_writer/`.
 
+### Write a client report
+
+`report` writes one client report of the stored inventory, with no AWS
+calls: a JSON file, a CSV bundle directory or a PDF, with an optional cost
+section and optional answers to inventory library questions:
+
+```sh
+export INVENTORY_READER_DATABASE_URL=postgres://...
+aws-inventory report --format pdf --output client.pdf \
+  --catalog catalog/aws-api.catalog --database-env INVENTORY_READER_DATABASE_URL \
+  --cur-dir ./cost-export --period 2026-01 --query Q11 --query Q12
+aws-inventory report --format csv --output client-bundle \
+  --catalog catalog/aws-api.catalog --history-dir history --as-of-local-ms 1766400000000 \
+  --account 111111111111
+```
+
+Everything comes from one source: one read-only snapshot of the PostgreSQL
+inventory (`--database-env`), or the one `.snap` file that `sql
+--local-history` would choose as of `--as-of-local-ms` in `--history-dir`.
+Every record is classified as deployed, excluded, unknown or unreadable, and
+the report holds one `inventory` section: every resource of the selection
+(`--account`, or all accounts), the estate counts, and one root scope per
+account, region, service and operation the catalog plans for the kinds
+there. A scope is complete only when every stored outcome of its operation
+is complete; a planned operation with no stored outcome, or a kind with
+stored resources but no root plan, is `unobserved`. The section is complete
+only when every resource is classified and every scope is complete.
+
+- `--format json`: the assessment JSON (`report::json`) plus one root key,
+  `client_report`, with the source, estate counts, every resource's
+  disposition and reason, the scopes with their explanations, the cost and
+  the queries. At most 16 MiB, and only if the library's decoder reads it
+  back.
+- `--format csv`: `--output` names a new directory holding `report.csv`,
+  `inventory.csv`, `estate.csv`, `scopes.csv`, `cost.csv` (with
+  `--cur-dir`) and `queries.csv` (with `--query`), published together with
+  one rename. Each file and the bundle are at most 64 MiB.
+- `--format pdf`: the executive PDF of the section plus Source, Estate,
+  Scopes, Cost and Queries pages. At most 64 pages and 2 MiB.
+
+With `--cur-dir` and `--period`, the cost section is exactly what `cost`
+reports for the whole export (all accounts, also with `--account`), with the
+candidate match against every stored resource of the source. Each `--query`
+names a library question (`Q11` to `Q205`, at most 16, not the
+`missing_details` questions) and is answered from the records already read,
+under the query library's coverage rule; a question whose scopes are not
+swept or not complete, or whose answer is over its bound, is listed as
+withheld with its reason. Queries need `--database-env`.
+
+The output is never replaced, and nothing is cut: a selection over 4,096
+resources or scopes is refused (`section_too_large`; split it with
+`--account`), as is a source over 16,384 records or 64 MiB, or an output
+over its format's cap. Every refusal prints `aws-inventory: report refused:
+<reason>: ...` on standard error, exits 3 and leaves no output; success
+prints `published <path>`. The reasons and the design are in
+`specs/tla/client_report/`.
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies

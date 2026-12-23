@@ -32,8 +32,9 @@ The report is checked against every bound before anything is written. A
 bound is a refusal, never a truncation. The output is staged under a
 private name, fsynced, published with one `RENAME_NOREPLACE` rename, and the
 parent directory is fsynced before success is reported. A refusal leaves no
-output. No Rust exists yet: locations marked *planned* are where the code
-is meant to live.
+output. The Rust is in `src/report_command.rs` and `src/report_command/`;
+the phase-2 section at the end maps every invariant to its code and tests,
+and lists where the code differs from this design.
 
 ## Design decisions
 
@@ -144,10 +145,10 @@ is meant to live.
 
 | Addition | Why | Planned location |
 |---|---|---|
-| Make the existing private `encode_with_extension(view, Option<(&str, Value)>)` (`json.rs:310`) `pub`, and make it refuse a key for which `is_known_root_field` (`json.rs:1361`) holds | JSON carries estate counts, cost, queries and source identity as one root extension `client_report`, the same way `encode_with_rds_support` carries `rds_extended_support`. One key is enough, so no multi-key variant. The check is needed: `into_json_string` inserts the known root fields *after* the extensions (`json.rs:264`), so a colliding key would be overwritten silently. `decode` keeps unknown root keys as extensions (`json.rs:952`), and `preflight_json_size` charges the extension against the 16 MiB cap | `crates/assessment/src/report/json.rs` |
-| `pub struct ReportAppendix` (headed plain-text lines) and `render_pdf_with_appendix(view, presentation, actions, branding, limits, &appendix)`; `render_pdf` passes an empty appendix | PDF lines for source, estate counts, cost totals and query entries; nothing in the presentation, branding or action plan can carry them. Appendix lines go through `push_wrapped` (`pdf/content.rs:75`: 12 KiB per input line, sanitised) before `paginate`, and `push_line`'s 3,072-line guard and the byte cap cover them | `crates/assessment/src/report/pdf.rs` |
-| `Clobber::{Replace, Never}` inside `publish_staged_file` (`renameat2(RENAME_NOREPLACE)`; with `Never`, an existing target of any type and `EEXIST` are `output_exists`, and `publish_handle_relative` already unlinks the staged entry, `path.rs:397`); new `publish_report_new` and `publish_pdf_new` | Never replace an existing file. Existing `publish_report`/`publish_pdf` keep `Replace`, so `air21` and `air24` are unchanged | `crates/assessment/src/report/delivery/path.rs`, `pdf.rs` |
-| `publish_bundle_new(destination, dir_name, &PreparedReport, OutputLimits, &[&str])`: the files of one multi-file `PreparedReport` (`delivery/bounds.rs:430`, file count and bytes already bounded) under fixed names; private staging directory (`mkdirat` 0700), each file `O_EXCL` + write + `fsync`, `fsync` of the staging directory, one `renameat2(RENAME_NOREPLACE)`, `fsync(parent)` and the identity check; a failure before the rename removes the staging directory. `dir_name` passes `classify_path`'s component rules except the extension rule (a directory has none) | One atomic publication for the CSV bundle (coordinator decision), whose files appear all at once or not at all. A single-file publisher cannot do this | `crates/assessment/src/report/delivery/path.rs` |
+| Make the existing private `encode_with_extension(view, Option<(&str, Value)>)` (`json.rs:313`) `pub`, and make it refuse a key for which `is_known_root_field` (`json.rs:1361`) holds | JSON carries estate counts, cost, queries and source identity as one root extension `client_report`, the same way `encode_with_rds_support` carries `rds_extended_support`. One key is enough, so no multi-key variant. The check is needed: `into_json_string` inserts the known root fields *after* the extensions (`json.rs:264`), so a colliding key would be overwritten silently. `decode` keeps unknown root keys as extensions (`json.rs:952`), and `preflight_json_size` charges the extension against the 16 MiB cap | `crates/assessment/src/report/json.rs:313` |
+| `pub struct ReportAppendix` (headed plain-text lines) and `render_pdf_with_appendix(view, presentation, actions, branding, limits, &appendix)`; `render_pdf` passes an empty appendix | PDF lines for source, estate counts, cost totals and query entries; nothing in the presentation, branding or action plan can carry them. Appendix lines go through `push_wrapped` (`pdf/content.rs:75`: 12 KiB per input line, sanitised) before `paginate`, and `push_line`'s 3,072-line guard and the byte cap cover them | `crates/assessment/src/report/pdf.rs:202` (`ReportAppendix`), `:216` (`render_pdf_with_appendix`), `:252` (`append_appendix`) |
+| `Clobber::{Replace, Never}` inside `publish_staged_file` (`renameat2(RENAME_NOREPLACE)`; with `Never`, an existing target of any type and `EEXIST` are `output_exists`, and `publish_handle_relative` already unlinks the staged entry, `path.rs:397`); new `publish_report_new` and `publish_pdf_new` | Never replace an existing file. Existing `publish_report`/`publish_pdf` keep `Replace`, so `air21` and `air24` are unchanged | `crates/assessment/src/report/delivery/path.rs:69` (`Clobber`), `:365` (`publish_report_new`), `:571` (`rename_entry`), `:536` (`finish_publication`); `pdf.rs:137` (`publish_pdf_new`) |
+| `publish_bundle_new(destination, dir_name, &PreparedReport, OutputLimits, &[&str])`: the files of one multi-file `PreparedReport` (`delivery/bounds.rs:430`, file count and bytes already bounded) under fixed names; private staging directory (`mkdirat` 0700), each file `O_EXCL` + write + `fsync`, `fsync` of the staging directory, one `renameat2(RENAME_NOREPLACE)`, `fsync(parent)` and the identity check; a failure before the rename removes the staging directory. `dir_name` passes `classify_path`'s component rules except the extension rule (a directory has none) | One atomic publication for the CSV bundle (coordinator decision), whose files appear all at once or not at all. A single-file publisher cannot do this | `crates/assessment/src/report/delivery/path.rs:696` (`publish_bundle_new`), `stage_and_rename_bundle`, `remove_staged_bundle` |
 
 Two refactors outside the library:
 
@@ -156,10 +157,10 @@ Two refactors outside the library:
   and rendering. `render_json` is split into `report_value(&Report) -> Value`
   plus serialisation. `cost` keeps its behaviour by reading the stored keys
   itself and passing them in.
-- Queries: the query branch's planned `run_library` must take a
+- Queries: the query branch's `run_library` takes a
   `CapturedInventory` built by the caller, and the report reuses its pure
   `captured_coverage`, `captured_scopes` and `captured_detail` unchanged.
-- Scopes: the report shares the query branch's planned
+- Scopes: the report shares the query branch's
   `latest_scope_outcomes` read on `pg::Snapshot` (with its `NativeSnapshot`
   wrapper), called with `roots_only`, the `--account` filter and no
   operation filter. It does not use `scope_freshness` (1,000 keys, no
@@ -213,19 +214,19 @@ passed through), `db_unavailable`, `history_invalid`, `no_snapshot`,
 
 ## Transitions and source map
 
-| Action | Meaning | Source (existing / *planned*) |
+| Action | Meaning | Source |
 |---|---|---|
-| `Start` | Pure argument checks: query ids resolve to library questions (no fallback; bundled samples and `missing_details` refused), at most 16; `--query` with `--history-dir` is `query_needs_database`; `--output` is a single new name in an existing directory, and its extension matches the format (`.json`, `.pdf`; CSV names a new directory, no extension). An existing `--output` is refused here, before any read. | *planned* `src/report_command/args.rs::check_request`; the query branch's `src/query_command/select.rs::resolve`; `delivery::path::resolve_output_path` |
+| `Start` | Pure argument checks: query ids resolve to library questions (no fallback; bundled samples and `missing_details` refused), at most 16; `--query` with `--history-dir` is `query_needs_database`; `--output` is a single new name in an existing directory, and its extension matches the format (`.json`, `.pdf`; CSV names a new directory, no extension). An existing `--output` is refused here, before any read. | `src/report_command/args.rs:129` (`check_request`), `:102` (`query_target`, via `query_command::select::library_target`); `src/report_command.rs:64` (`report`: the existing-output check, then `queries::check_subjects`) |
 | `ReadCost` | With `--cur-dir`: `cost_command::read_export`, `validate_counts`, `reconcile`. Any cost refusal refuses the report with the cost command's reason. | `src/cost_command.rs:115`, `src/cost_command/report.rs:27`, `:52` |
-| `OpenSource` | Database: `NativeReader::open(url)` and `.snapshot()` (`inventory-read/src/native.rs:61`, `:81`), failure `db_unavailable`. Snapshot: `selected_snapshot_paths` + `build_history` (`src/asof_sql_command.rs:61`, `:77`) under `SnapshotIdentity::for_catalog(Aws, catalog)`; an index error is `history_invalid`; `with_as_of_bytes(MS)` (`history/h05.rs:336`) reads the chosen file once and verifies its digest (`:356`); no file at or before `MS` is `no_snapshot`; a file of another catalog is `history_invalid`. The database contract's `catalog_digest` (`native/types.rs:153`) must match `--catalog` (`catalog`). | *planned* `src/report_command/source.rs::{open_database, open_history}` |
-| `ReadSource` | Every record of the one source and every root-scope outcome of the `--account` selection, never stopping early. Database, all through the one `NativeSnapshot`: `page` and `details` (`native.rs:182`, `:228`; the record bytes are `StoredResource::record`, tags are not read and not needed) and every page of `latest_scope_outcomes(roots_only, account)`; `SnapshotExpired` is `snapshot_expired`. Snapshot: `q01::query` pages over the selected `Snapshot` (`query/q01.rs:175`) and the sweep section's coverage entries whose (service, operation) is a root enumeration operation. More than 16,384 records (`q01::MAX_RESOURCES`) or 64 MiB of record bytes is `source_too_large`; more than 4,096 root-scope rows in the selection is `too_many_scopes`. | *planned* `src/report_command/source.rs::read_all` |
-| `Select` | Pure: `classify_estate_report(all records, catalog)` (`evidence/estate.rs:566`; `EstateError::{TooManyRows, InputBytesExceeded, RecordTooLarge}` is `source_too_large`, `Catalog` is `catalog`), then the `--account` selection and its section scopes (decision 2: observed, gaps, orphans). No resources and no scopes is `empty_selection`; more than 4,096 resources or more than 4,096 section scopes (`MAX_SCOPE_OUTCOMES`; gaps and orphans can push the section over although the read was within bound) is `section_too_large`, and the message names `--account`. | *planned* `src/report_command/estate.rs::{classify, select}`, `src/report_command/scopes.rs::section_scopes` |
-| `RunQueries` | Pure capture from the records and scopes read (`CapturedInventory::new`, `CapturedProjection::project`, `projection.rs:336`, `:465`), then `InventoryLibrary::run` (`library.rs:397`) with the `--account` filter (`None` when absent) and `QueryBudget::default()`. Database source only. Withheld entries, in order: `not_swept`, `coverage_incomplete`, `too_large`, `result_too_large` (decision 5). Elapsed time or cancellation refuses `query_timeout`. | *planned* `src/report_command/queries.rs::{capture, entry}`; the query branch's `captured_scopes`, `captured_coverage`, `outcome_disposition` |
-| `Join` | `candidate_keys` and `verdicts` against the keys of every record read, then `build_report`. | `src/cost_command/report.rs:74`, `:102`, `:200`; *planned* `cost_command::cost_report` |
-| `Render` | Pure: `ViewBuilder` with one `inventory` `SectionInput`, then the format's encoder into a buffer (table above). A cap is `output_too_large`. | *planned* `src/report_command/render.rs::{build_view, render_json, render_csv_bundle, render_pdf}`; `json::encode_with_extension`, `pdf::render_pdf_with_appendix`, `csv::inventory::encode_inventory_csv`; the PDF's presentation and action plan must come from the same `AssessmentView` value (`ViewPresentationMismatch`, `ActionPlanViewMismatch`, `pdf.rs:167`) |
-| `Stage`, `SyncFile` | Write the buffer to a private `O_EXCL` entry in the `--output` parent (a staging directory for CSV) and fsync it. An I/O error is `io_failed`, and the staging entry is unlinked. | `delivery/path.rs:414` (`create_staged_file`); *planned* `publish_bundle_new` |
-| `Rename` | `renameat2(RENAME_NOREPLACE)`. `EEXIST` is `output_exists`, and the staging entry is unlinked. | *planned* `Clobber::Never` in `publish_staged_file` (`delivery/path.rs:459`) |
-| `SyncDir` | `fsync(parent)` and an identity check (`delivery/path.rs:487`). Failure is `PublicationIndeterminate`: the output exists and the run exits non-zero without reporting success. | existing |
+| `OpenSource` | Database: `NativeReader::open(url)` and `.snapshot()` (`inventory-read/src/native.rs:61`, `:81`), failure `db_unavailable`. Snapshot: `selected_snapshot_paths` + `build_history` (`src/asof_sql_command.rs:61`, `:77`) under `SnapshotIdentity::for_catalog(Aws, catalog)`; an index error is `history_invalid`; `with_as_of_bytes(MS)` (`history/h05.rs:336`) reads the chosen file once and verifies its digest (`:356`); no file at or before `MS` is `no_snapshot`; a file of another catalog is `history_invalid`. The database contract's `catalog_digest` (`native/types.rs:153`) must match `--catalog` (`catalog`). | `src/report_command/source.rs:72` (`read_database`), `:235` (`read_history`) |
+| `ReadSource` | Every record of the one source and every root-scope outcome of the `--account` selection, never stopping early. Database, all through the one `NativeSnapshot`: `page` and `details` (`native.rs:182`, `:228`; the record bytes are `StoredResource::record`, tags are not read and not needed) and every page of `latest_scope_outcomes(roots_only, account)`; `SnapshotExpired` is `snapshot_expired`. Snapshot: `q01::query` pages over the selected `Snapshot` (`query/q01.rs:175`) and the sweep section's coverage entries whose (service, operation) is a root enumeration operation. More than 16,384 records (`q01::MAX_RESOURCES`) or 64 MiB of record bytes is `source_too_large`; more than 4,096 root-scope rows in the selection is `too_many_scopes`. | `src/report_command/source.rs:159` (`read_records`), `:202` (`read_rows`), `read_snap`; bounds `decision.rs:94` (`read_step`) |
+| `Select` | Pure: `classify_estate_report(all records, catalog)` (`evidence/estate.rs:566`; `EstateError::{TooManyRows, InputBytesExceeded, RecordTooLarge}` is `source_too_large`, `Catalog` is `catalog`), then the `--account` selection and its section scopes (decision 2: observed, gaps, orphans). No resources and no scopes is `empty_selection`; more than 4,096 resources or more than 4,096 section scopes (`MAX_SCOPE_OUTCOMES`; gaps and orphans can push the section over although the read was within bound) is `section_too_large`, and the message names `--account`. | `src/report_command/estate.rs:66` (`classify`, which also selects), `:106` (`counts`); `src/report_command/scopes.rs:59` (`plans`), `:123` (`section_scopes`); `decision.rs:112` (`selection_refusal`) |
+| `RunQueries` | Pure capture from the records and scopes read (`CapturedInventory::new`, `CapturedProjection::project`, `projection.rs:336`, `:465`), then `InventoryLibrary::run` (`library.rs:397`) with the `--account` filter (`None` when absent) and `QueryBudget::default()`. Database source only. Withheld entries, in order: `not_swept`, `coverage_incomplete`, `too_large`, `result_too_large` (decision 5). Elapsed time or cancellation refuses `query_timeout`. | `src/report_command/queries.rs:81` (`entry`), `:155` (`answer_all`), reusing `query_command::capture::{planned_roots, root_operations, captured_coverage, early_gate, build_capture}` and `library_run::run_library`; `decision.rs:265` (`query_entry`) |
+| `Join` | `candidate_keys` and `verdicts` against the keys of every record read, then `build_report`. | `src/cost_command.rs:124` (`cost_report`), `:111` (`lookup_keys`); `src/report_command/estate.rs:113` (`stored_keys`) |
+| `Render` | Pure: `ViewBuilder` with one `inventory` `SectionInput`, then the format's encoder into a buffer (table above). A cap is `output_too_large`. | `src/report_command/render.rs:165` (`build_view`), `:322` (`render_json`), `:520` (`render_csv`), `:745` (`render_pdf`), `:714` (`appendix`), `:587` (`prepare`); `json::encode_with_extension`, `pdf::render_pdf_with_appendix`, `csv::inventory::encode_inventory_csv`; the PDF's presentation and action plan must come from the same `AssessmentView` value (`ViewPresentationMismatch`, `ActionPlanViewMismatch`, `pdf.rs:167`) |
+| `Stage`, `SyncFile` | Write the buffer to a private `O_EXCL` entry in the `--output` parent (a staging directory for CSV) and fsync it. An I/O error is `io_failed`, and the staging entry is unlinked. | `delivery/path.rs` (`create_staged_file`, `stage_and_rename_bundle`); `src/report_command.rs:240` (`publication_refusal`) |
+| `Rename` | `renameat2(RENAME_NOREPLACE)`. `EEXIST` is `output_exists`, and the staging entry is unlinked. | `Clobber::Never` in `publish_staged_file`, `rename_entry` (`delivery/path.rs:571`) |
+| `SyncDir` | `fsync(parent)` and an identity check. Failure is `PublicationIndeterminate`: the output exists and the run exits non-zero without reporting success. | `delivery/path.rs:536` (`finish_publication`, shared by files and bundles) |
 | `DbChanges`, `DirPublish`, `Squat`, `Kill`, `PowerLoss` | Concurrent inventory writers; the snapshot writer appending a newer file; another process creating `--output`; process death; power loss. | environment |
 
 ## Pure obligations (unit tests, proptest, Kani)
@@ -403,3 +404,43 @@ The reachability witnesses show the following:
 3. **Library cap.** Raising `MAX_RESOURCE_COVERAGE` above 4,096, or letting
    the PDF and CSV paths take several inventory sections, would remove the
    need for `--account` on larger estates.
+
+## Phase 2: the Rust (Dec 22)
+
+### Invariant, code, tests
+
+| Invariant | Code | Tests |
+|---|---|---|
+| `OneSource` | `source.rs`: one `NativeSnapshot` for records, scope rows and the contract; one `with_as_of_bytes` buffer for a `.snap` | `tests/integration/report_cli.rs`: a `.snap` report equals the database report on the same data (estate, resources, scopes, cost). A commit between pages is not tested (gap, see risks) |
+| `NoTruncation` | `decision::read_step`, `selection_refusal`; `source::read_rows` (`too_many_scopes`) | `decision/tests.rs` (bounds at 16,384/16,385 records, 64 MiB, 4,096/4,097); Kani `caps_refuse_never_truncate`; integration `bounds_refuse_whole_and_account_splits_the_section` (4,097 refused naming `--account`, 4,096 written, `source_too_large` at 16,385) |
+| `EstateConservation` | `decision::{Counts, count, coverage}`, `estate::{classify, counts}` | proptest `estate_counts_conserve_every_resource`; Kani `estate_counts_conserve_the_selection`; proptest `every_built_section_is_admitted_and_honest`; fuzz `report_assembly`; integration (sum = resources) |
+| `CoverageHonest` | `scopes::section_scopes`, `decision::{scope_state, section_complete}`, `render::status` | `scopes/tests.rs` (gap, fold, orphan, ignored operations, proptest `section_scopes_are_honest_and_order_free`); Kani `section_status_follows_the_rule`; every built `SectionInput` admitted (proptest, fuzz); integration (partial scope: not green, query withheld) |
+| `CostMatchesPipeline` | `cost_command::cost_report` with `estate::stored_keys` of every record | integration: `client_report.cost` equals `aws-inventory cost --format json`, `cost.csv` equals `--format csv`, also with `--account` |
+| `QueryHonest` | `queries::entry`, `decision::query_entry` | `decision/tests.rs`; Kani `query_withholding_follows_the_commands_order`; integration (answers equal `query execute`, `not_swept`, `coverage_incomplete`) |
+| `NoTruncatedOutput` | `render::{render_json, render_csv, render_pdf, prepare}` | `render/tests.rs` (JSON over 16 MiB, decoder budget, PDF refused where JSON and CSV fit, bundle caps); integration (PDF of 4,096 resources refused) |
+| `AtomicOutput`, `NoOverwrite`, `RefusalNoOutput`, `StagingCleaned`, `PublishedDurable` | `delivery::path::{publish_report_new, publish_bundle_new, rename_entry, finish_publication}`, `pdf::publish_pdf_new` | `delivery/path/tests.rs` (existing file and directory kept, `EEXIST` after the check, bundle whole, bad names, staging removed); `air21`, `air24` unchanged; integration (no overwrite for file and bundle; every refusal leaves the output directory unchanged) |
+| `AcceptanceExact` | `report_command.rs::report` (checks in `ExpectedReason` order) | `args/tests.rs` (order of the argument refusals); integration (each reachable reason by exit code 3 and stderr); deterministic bytes in `render/tests.rs` |
+
+### Where the code differs from this design
+
+1. **Source link and view explanations.** The library encodes a link's and an
+   explanation's bytes as JSON numbers, and `json::decode` admits 262,144
+   number-path segments. A 69-byte `snap:<sha256>` link made a section of
+   more than about 300 resources undecodable. View links are therefore one
+   byte (`d` or `s`); `client_report.source` names the source. A view
+   explanation is the outcome name; the sentence is in `client_report.scopes`,
+   `scopes.csv` and the PDF's Scopes page. The JSON is written only if
+   `json::decode` reads it back: a section of 4,096 resources and more than
+   about 2,500 incomplete scopes is `output_too_large` as JSON (CSV fits).
+2. **Child-only kinds.** A stored kind with no root enumeration plan is an
+   orphan scope under its smallest enumeration operation, always
+   `unobserved`; a stored kind with no enumeration plan at all is `catalog`.
+3. **Repeated `--query` ids count once**, in first position (the model's
+   query set).
+4. **Argument syntax** (output extension, `--account`, a missing source) is a
+   usage error (exit 1), not a modelled refusal, and comes first.
+5. **Query failures** other than the modelled outcomes (undecodable stored
+   data, a library bug) exit 1 with the query's reason, never a report.
+6. `queries.csv` and `cost.csv` are absent without `--query` and
+   `--cur-dir`; JSON `queries` and `cost` are `null`.
+7. The database snapshot time is the clock when the snapshot opened.
