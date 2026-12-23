@@ -185,7 +185,8 @@ and content is a deterministic function of what was read plus
 `(started_at, finished_at)`. Sizes are units of the 64 MiB directory budget;
 per-snapshot bounds are one `fault` each and must refuse: `resources` and
 `section` (16,384 resources, 64 MiB per section) in the first half, `scopes`
-for every second-half refusal (more than 1,000 scope keys, no observed scope,
+for every second-half refusal (more than 1,000 scope keys today, more than
+4,096 folded coverage entries after the amendment below, no observed scope,
 which `SweepIdentity::new` rejects `s02.rs:103`, `page_row_slice` truncation,
 more than 100 tags on one resource, which `TagHistory` rejects; omitting them
 would be silent truncation). Sort, uniqueness, coverage folding and hash
@@ -212,10 +213,31 @@ and are ignored by the reader and the budget, but they use disk space.
 - Kani: `verification/snapshot-writer-kani` includes the production
   `plan/decision.rs` and `plan/proofs.rs` by path (`cargo kani` there).
 - Fuzz: `fuzz/fuzz_targets/snapshot_plan.rs`.
-- Known limit: `scope_freshness` lists at most 1,000 scopes and has no
-  cursor, so an inventory with more stored scope keys is refused `bounds`;
-  the `.snap` sweep section itself allows at most 4,096 coverage entries
-  (`s02::MAX_SWEEP_COVERAGE`).
+- Known limit (until the amendment below ships): `scope_freshness` lists at
+  most 1,000 scopes and has no cursor, so an inventory with more stored scope
+  keys is refused `bounds`; the `.snap` sweep section itself allows at most
+  4,096 coverage entries (`s02::MAX_SWEEP_COVERAGE`).
+
+## Amendment (query library review, Dec 22): paged scope read
+
+`ReadB`'s scope coverage moves from `scope_freshness(0, 1000)` to every page
+of `latest_scope_outcomes` (no filter, root and child keys; defined in
+`specs/tla/query_library/README.md`) on the same `Snapshot`, so a
+multi-region inventory with more than 1,000 scope keys is no longer refused.
+`read_snapshot` folds each page into `fold_coverage`'s map as it reads and
+refuses `bounds` when the map passes `s02::MAX_SWEEP_COVERAGE` (4,096)
+entries or when no scope was observed; `scopes_total != listed` goes away.
+Each key's outcome is chosen with `latest_scope_observation`'s order, which
+differs from `scope_freshness`'s only by ranking ties more conservatively (a
+tied `complete` without retained order becomes `unobserved`), so the
+writer's coverage can only become less complete, never more. The model is
+unchanged: `ReadB` already reads all of its second half from one PostgreSQL
+version and `fault = "scopes"` already stands for every second-half bound
+refusal; only the comments in `SnapshotWriter.tla` that named
+`scope_freshness` were updated, and all 28 configs were re-run (see below).
+New Rust obligations: an integration test with more than 1,000 scope keys
+that publishes, one with more than 4,096 folded entries that refuses
+`bounds`, and one that commits between scope pages.
 
 ## Design decisions beyond the brief
 
