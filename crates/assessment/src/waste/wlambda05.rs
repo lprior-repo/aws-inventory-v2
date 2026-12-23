@@ -305,32 +305,29 @@ pub fn classify(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_arch_spec_without_rates(ev, policy)))]
 fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    let q_valid = quantities_valid_exec(ev);
-    let result = classification_case(
-        true,
-        ev.architecture == Architecture::X86_64,
-        ev.architecture_compatible.is_some(),
-        ev.architecture_compatible == Some(true),
-        ev.duration_gb_seconds.is_some(),
-        ev.requests.is_some(),
-        ev.arch_share_scaled.is_some(),
-        q_valid,
-        false,
-        false,
-        true,
-        false,
-    );
-    proof! {
-        assert(q_valid == quantities_valid(ev));
-        assert(result == classify_arch_spec_without_rates(ev, policy)) by {
-            reveal(classification_case_spec);
-            reveal(classify_arch_spec_without_rates);
-            reveal(quantities_valid);
-            reveal(opt_nonneg);
-            reveal(opt_arch_share);
-        }
+    match ev.architecture {
+        Architecture::Arm64 => Classification::NotEligible,
+        Architecture::X86_64 => match ev.architecture_compatible {
+            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
+            Some(false) => Classification::NotEligible,
+            Some(true) => match ev.duration_gb_seconds {
+                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
+                Some(_) => match ev.requests {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
+                    Some(_) => match ev.arch_share_scaled {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
+                        Some(_) => {
+                            if quantities_valid_exec(ev) {
+                                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                            } else {
+                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                            }
+                        }
+                    },
+                },
+            },
+        },
     }
-    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

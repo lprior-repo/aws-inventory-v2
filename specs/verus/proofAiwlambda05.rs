@@ -33,14 +33,6 @@ proof fn exactly_ten_percent_price_delta_is_priced()
             },
         ) == (Classification::Priced { monthly_savings: 1 }),
 {
-    reveal(wlambda05::classify_arch_spec);
-    reveal(wlambda05::quantities_valid);
-    reveal(wlambda05::rates_valid);
-    reveal(wlambda05::discount_qualified_spec);
-    reveal(wlambda05::checked_i128_product_spec);
-    reveal(wlambda05::checked_i128_difference_spec);
-    reveal(wlambda05::checked_i128);
-    reveal(wlambda05::delta_classification_spec);
     assert(wlambda05::classify_arch_spec(
         FunctionEvidence {
             architecture: wlambda05::Architecture::X86_64,
@@ -59,7 +51,7 @@ proof fn exactly_ten_percent_price_delta_is_priced()
             x86_rate_per_gb_second: Some(10),
             arm_rate_per_gb_second: Some(9),
         },
-    ) == (Classification::Priced { monthly_savings: 1 }));
+    ) == (Classification::Priced { monthly_savings: 1 })) by (compute);
 }
 
 proof fn positive_price_delta_is_priced()
@@ -85,14 +77,6 @@ proof fn positive_price_delta_is_priced()
             },
         ) == (Classification::Priced { monthly_savings: 1 }),
 {
-    reveal(wlambda05::classify_arch_spec);
-    reveal(wlambda05::quantities_valid);
-    reveal(wlambda05::rates_valid);
-    reveal(wlambda05::discount_qualified_spec);
-    reveal(wlambda05::checked_i128_product_spec);
-    reveal(wlambda05::checked_i128_difference_spec);
-    reveal(wlambda05::checked_i128);
-    reveal(wlambda05::delta_classification_spec);
     assert(wlambda05::classify_arch_spec(
         FunctionEvidence {
             architecture: wlambda05::Architecture::X86_64,
@@ -111,7 +95,7 @@ proof fn positive_price_delta_is_priced()
             x86_rate_per_gb_second: Some(10),
             arm_rate_per_gb_second: Some(9),
         },
-    ) == (Classification::Priced { monthly_savings: 1 }));
+    ) == (Classification::Priced { monthly_savings: 1 })) by (compute);
 }
 
 proof fn positive_delta_below_ten_percent_is_rejected()
