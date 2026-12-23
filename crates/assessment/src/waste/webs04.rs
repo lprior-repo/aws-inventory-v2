@@ -193,7 +193,7 @@ fn classify_iops(evidence: &VolumeEvidence) -> Disposition {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
     Disposition::Finding {
-        removable_quantity: provisioned,
+        removable_quantity: provisioned - observation.p95,
         guidance: guidance_for(evidence.protection),
     }
 }

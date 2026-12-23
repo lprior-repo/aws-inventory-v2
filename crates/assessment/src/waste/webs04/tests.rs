@@ -71,7 +71,7 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
     assert_eq!(
         classified(&at_threshold, CheckId::UnderusedIo2Iops),
         Disposition::Finding {
-            removable_quantity: 4_000,
+            removable_quantity: 3_000,
             guidance: Guidance::Available,
         }
     );
@@ -119,7 +119,7 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
     assert_eq!(
         classified(&protected, CheckId::UnderusedIo2Iops),
         Disposition::Finding {
-            removable_quantity: 8_000,
+            removable_quantity: 7_200,
             guidance: Guidance::BlockedBy(ProtectionState::Retained),
         }
     );
@@ -309,7 +309,7 @@ fn evaluation_rejects_mixed_scope_and_resource_identity() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn duplicates_emit_one_subject_check_and_conflicts_are_unknown()
+fn duplicate_inputs_emit_each_subject_check_once_and_conflicts_are_unknown()
 -> Result<(), Box<dyn std::error::Error>> {
     let first = input(
         "vol-duplicate",
@@ -323,8 +323,13 @@ fn duplicates_emit_one_subject_check_and_conflicts_are_unknown()
         ProtectionState::Unprotected,
     )?;
     let identical = evaluate_webs04(&[first.clone(), first.clone()])?;
-    assert_eq!(identical.len(), 1);
+    assert_eq!(identical.len(), 2);
     assert_eq!(identical[0].check, CheckId::UnderusedIo2Iops);
+    assert_eq!(identical[1].check, CheckId::UnmountedProvisionedCapacity);
+    assert_eq!(
+        identical[1].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+    );
     assert_eq!(
         identical[0].economic_effect,
         crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
@@ -339,10 +344,8 @@ fn duplicates_emit_one_subject_check_and_conflicts_are_unknown()
         ..first.clone()
     };
     let conflict = evaluate_webs04(&[first, conflicting])?;
-    assert_eq!(conflict.len(), 1);
-    assert_eq!(
-        conflict[0].disposition,
-        Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
-    );
+    assert_eq!(conflict.len(), 2);
+    assert!(conflict.iter().all(|finding| finding.disposition
+        == Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)));
     Ok(())
 }
