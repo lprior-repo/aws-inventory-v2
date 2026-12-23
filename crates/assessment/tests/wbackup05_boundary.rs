@@ -36,19 +36,7 @@ fn vault_evidence_scope(resource: &ResourceKey) -> String {
 }
 
 fn vault_evidence_source(resource: &ResourceKey) -> Vec<u8> {
-    let scope = vault_evidence_scope(resource);
-    format!(
-        "{scope};vault-lock-mode=backup-source://{}/{}/{}/{}/vault-lock-mode;retention-expires-at=backup-source://{}/{}/{}/{}/retention-expires-at",
-        resource.account.as_str(),
-        resource.region.as_str(),
-        resource.kind.as_str(),
-        resource.id.as_str(),
-        resource.account.as_str(),
-        resource.region.as_str(),
-        resource.kind.as_str(),
-        resource.id.as_str(),
-    )
-    .into_bytes()
+    vault_evidence_scope(resource).into_bytes()
 }
 const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;

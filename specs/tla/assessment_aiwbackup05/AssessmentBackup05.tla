@@ -240,13 +240,17 @@ MissingProtection == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 500, "disabled", "missing", "none")
 MissingRetention == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 500, "disabled", "none", "missing")
-MissingVaultLock == Evidence("rp-vault", "scope-1", "recovery-point",
+MissingVaultLockBase == Evidence("rp-vault", "scope-1", "recovery-point",
     0, 45 * Day, "complete", MissingIntSentinel, "missing", "none", "none")
+MissingVaultLock == [MissingVaultLockBase EXCEPT !.lockMode = NoText,
+    !.retentionExpiry = MissingIntSentinel]
 MissingVaultModeReference == [MissingVaultLock EXCEPT !.lockModeRef = NoSourceRef]
 MissingRetentionExpiry == [MissingVaultLock EXCEPT !.retentionExpiry = MissingIntSentinel]
 MissingRetentionReference == [MissingVaultLock EXCEPT !.retentionRef = NoSourceRef]
 UnknownVaultMode == [MissingVaultLock EXCEPT !.locked = "unknown"]
 InvalidVaultMode == [MissingVaultLock EXCEPT !.lockMode = "unknown"]
+UnlockedVaultEvidence == [UnlockedVaultBase EXCEPT !.lockMode = "none",
+    !.retentionExpiry = 0]
 MissingKindEvidence == Evidence("cluster-1", "scope-1", MissingKind,
     0, 45 * Day, "complete", 500, "disabled", "none", "none")
 RetentionActive == Evidence("rp-vault", "scope-1", "recovery-point",
