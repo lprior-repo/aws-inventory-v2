@@ -601,7 +601,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             },
         )?;
         let observed_model = evidence.map(|entry| entry.model_id);
-        let model_class = super::core::classify_model(
+        let (model_class, model_evidence_complete) = super::core::classify_model_input(
             observed_model,
             observed_model.is_some_and(valid_model_id),
             is_bedrock_spend_candidate(line),
@@ -631,7 +631,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 continue;
             }
         };
-        if evidence.is_none() {
+        if !model_evidence_complete {
             complete = false;
         }
         contributions.push(Contribution {

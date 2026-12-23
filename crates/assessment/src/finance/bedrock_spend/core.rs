@@ -110,6 +110,35 @@ pub(super) fn classify_model<'a>(
     }
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn classify_model_input_spec<'a>(
+        observed_model: Option<&'a str>,
+        model_valid: bool,
+        inference_scope: bool,
+    ) -> (ModelClass<'a>, bool) {
+        (
+            classify_model_spec(observed_model, model_valid, inference_scope),
+            !inference_scope || observed_model.is_some(),
+        )
+    }
+}
+
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_model_input_spec))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_model_input_spec(observed_model, model_valid, inference_scope),
+))]
+pub(super) fn classify_model_input<'a>(
+    observed_model: Option<&'a str>,
+    model_valid: bool,
+    inference_scope: bool,
+) -> (ModelClass<'a>, bool) {
+    (
+        classify_model(observed_model, model_valid, inference_scope),
+        !inference_scope || observed_model.is_some(),
+    )
+}
+
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_add_spec))]
 #[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128, i128)>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

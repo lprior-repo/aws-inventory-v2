@@ -55,6 +55,20 @@ proof fn missing_model_dimension_is_excluded_from_known_model_totals(model_valid
 {
 }
 
+fn production_model_evidence_classification_matches_contract(
+    model: Option<&str>,
+    model_valid: bool,
+    inference_scope: bool,
+) -> (state: (bedrock_core::ModelClass, bool))
+    ensures
+        state == bedrock_core::classify_model_input_spec(model, model_valid, inference_scope),
+        state.0 == bedrock_core::ModelClass::Unknown ==> !state.1,
+        state.0 == bedrock_core::ModelClass::Known(_) ==> state.1,
+        state.0 == bedrock_core::ModelClass::Excluded ==> state.1,
+{
+    bedrock_core::classify_model_input(model, model_valid, inference_scope)
+}
+
 proof fn credit_zero_group_folds_to_zero_usage_and_net_spend()
     ensures
         match bedrock_core::proof_credit_zero_group_folds_to_zero_usage_and_net_spend() {
