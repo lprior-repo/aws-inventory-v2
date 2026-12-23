@@ -1,3 +1,5 @@
+//! Current-only RDS savings projection backed by exact managed-database offers.
+//! No finding, rate or resource identity is synthesized by this boundary.
 use crate::evidence::fact::StableId;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::ops::rds_cost::{RdsManagedDbEvidence, resolve_rds_managed_db};
@@ -53,6 +55,10 @@ pub struct BoundRdsEvidence {
 }
 
 impl BoundRdsEvidence {
+    /// Bind production-adapter offer evidence to an exact active RDS finding.
+    /// Caller-supplied observation values are not retained provenance and
+    /// cannot authorize a savings amount; the output remains unpriced until
+    /// retained production facts can prove the necessary quantity.
     pub fn from_finding(
         view: &AssessmentView<'_>,
         check: CheckId,
@@ -99,6 +105,8 @@ impl BoundRdsEvidence {
         {
             return Err(SavingsProjectionError::InvalidEvidenceBinding);
         }
+        // Price offers may be validated at intake, but caller observations do
+        // not prove the deployed quantity or support/generation status.
         let evidence = super::RdsEvidence {
             lookback_hours: None,
             observed_running_hours: None,
@@ -155,8 +163,11 @@ fn evidence_scope_matches(
 
 #[derive(Clone, Copy, Debug)]
 pub struct CheckPriceEvidence<'a> {
+    /// Ordinary instance offer used to verify the premium base context.
     pub base: Option<RdsManagedDbEvidence<'a>>,
+    /// Premium component or previous-generation paid offer.
     pub adverse: RdsManagedDbEvidence<'a>,
+    /// Current-generation comparison offer.
     pub current: Option<RdsManagedDbEvidence<'a>>,
 }
 
@@ -201,8 +212,12 @@ fn resolve_price_queries<'a>(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckPriceQueries<'a> {
+    /// Ordinary instance rate required to establish the base context of a
+    /// premium finding. Used only for `ExtendedSupportPremium`.
     pub base: ManagedDbQuery<'a>,
+    /// Extended-support premium component or previous-generation paid rate.
     pub adverse: ManagedDbQuery<'a>,
+    /// Current-generation comparison rate. Used only for `PreviousGenerationDelta`.
     pub current: ManagedDbQuery<'a>,
 }
 
