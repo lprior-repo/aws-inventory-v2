@@ -14,12 +14,12 @@ verus! {
     fn scope<'a>(account: &'a [u8], region: &'a [u8], _complete: bool)
         -> (scope: production::CoverageScope<'a>)
         ensures
-            scope.kind@ == production::LOG_GROUP_CATALOG_KIND.as_bytes()@,
+            scope.kind@ == b"AWS::Logs::LogGroup"@,
             scope.account@ == account@,
             scope.region@ == region@,
     {
         production::CoverageScope {
-            kind: production::LOG_GROUP_CATALOG_KIND.as_bytes(),
+            kind: b"AWS::Logs::LogGroup",
             account,
             region,
         }
@@ -35,14 +35,14 @@ verus! {
     ) -> (result: (bool, bool))
         ensures
             result.0 == (found || production::coverage_scope_match_spec(
-                scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region,
+                scope, b"AWS::Logs::LogGroup", account, region,
             )),
             result.1 == (complete_all && (!production::coverage_scope_match_spec(
-                scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region,
+                scope, b"AWS::Logs::LogGroup", account, region,
             ) || scope_complete)),
     {
         production::coverage_scope_step_bytes(
-            found, complete_all, scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region, scope_complete,
+            found, complete_all, scope, b"AWS::Logs::LogGroup", account, region, scope_complete,
         )
     }
 
@@ -58,8 +58,8 @@ verus! {
     pub fn log_group_kind_binding() -> (ok: bool)
         ensures ok,
     {
-        let log_group = production::LOG_GROUP_CATALOG_KIND.as_bytes();
-        let other_kind = production::EC2_INSTANCE_CATALOG_KIND.as_bytes();
+        let log_group = b"AWS::Logs::LogGroup";
+        let other_kind = b"AWS::EC2::Instance";
         assert(production::LOG_GROUP_CATALOG_KIND == "AWS::Logs::LogGroup");
         assert(production::EC2_INSTANCE_CATALOG_KIND == "AWS::EC2::Instance");
         let matches_log_group = production::native_kind_equality(log_group, log_group);
