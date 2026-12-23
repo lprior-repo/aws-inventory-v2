@@ -501,8 +501,6 @@ impl Projection {
     }
 }
 
-/// The query rows and their coverage are inseparable: fields are private and
-/// the only constructor is `CapturedProjection::project`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundProjection {
     tables: SnapshotTables,
