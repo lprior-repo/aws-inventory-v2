@@ -9,11 +9,11 @@ use inventory_assessment::ops::quota_forecast::{
     QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation,
 };
 use inventory_assessment::ops::quota_pressure_report::{
-    build_quota_pressure_report, QuotaPressureReportInput,
+    QuotaPressureReportInput, build_quota_pressure_report,
 };
 use inventory_assessment::ops::quota_usage_window::QuotaUsagePoint;
 use inventory_assessment::ops::quota_value::{
-    parse_quota_value, QuotaCode, QuotaQuantity, QuotaSnapshotRecord, QuotaUnit, QuotaValue,
+    QuotaCode, QuotaQuantity, QuotaSnapshotRecord, QuotaUnit, QuotaValue, parse_quota_value,
 };
 use inventory_core::inventory::ServiceId;
 
@@ -52,8 +52,8 @@ fn observation(
 }
 
 #[test]
-fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable()
+-> Result<(), Box<dyn std::error::Error>> {
     let lower = quota("123456789012", "us-east-1", "100", Some("80"))?;
     let higher = quota("123456789012", "us-east-1", "100", Some("95"))?;
     let inputs = [
@@ -135,6 +135,10 @@ fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
     assert_eq!(report.highest_pressure(), None);
 
     let other_region = quota("210987654321", "us-east-1", "100", Some("99"))?;
+    assert_eq!(
+        valid_after_invalid.rows()[0].pressure(),
+        QuotaPressure::Critical
+    );
     let incomparable = [
         QuotaPressureReportInput::new(Some(&higher), CoverageClass::Fresh, None),
         QuotaPressureReportInput::new(Some(&other_region), CoverageClass::Fresh, None),
@@ -159,8 +163,8 @@ fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
 }
 
 #[test]
-fn near_miss_and_over_limit_values_keep_exact_pressure_and_headroom(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn near_miss_and_over_limit_values_keep_exact_pressure_and_headroom()
+-> Result<(), Box<dyn std::error::Error>> {
     let at_94 = quota("123456789012", "us-east-1", "100", Some("94"))?;
     let at_79 = quota("123456789012", "us-east-1", "100", Some("79"))?;
     let over = quota("123456789012", "us-east-1", "100", Some("101"))?;
@@ -190,18 +194,27 @@ fn near_miss_and_over_limit_values_keep_exact_pressure_and_headroom(
         ranked[0].headroom().map(|value| value.direction()),
         Some(HeadroomDirection::OverLimit)
     );
+        ranked[0]
+            .headroom()
+            .map(|value| value.fractional_millionths()),
     assert_eq!(ranked[1].quota(), Some(&at_94));
     assert_eq!(ranked[1].pressure(), QuotaPressure::High);
     assert_eq!(ranked[1].threshold_percent(), Some(80));
+        ranked[1]
+            .headroom()
+            .map(|value| value.fractional_millionths()),
     assert_eq!(ranked[2].quota(), Some(&at_79));
     assert_eq!(ranked[2].pressure(), QuotaPressure::BelowWatch);
     assert_eq!(ranked[2].threshold_percent(), None);
+        fractional_ranked[0]
+            .headroom()
+            .map(|value| value.direction()),
     Ok(())
 }
 
 #[test]
-fn missing_or_partial_usage_is_visible_as_unknown_not_zero(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn missing_or_partial_usage_is_visible_as_unknown_not_zero()
+-> Result<(), Box<dyn std::error::Error>> {
     let absent = quota("123456789012", "us-east-1", "100", None)?;
     let partial = quota("123456789012", "us-east-1", "100", Some("95"))?;
     let inputs = [
@@ -218,20 +231,24 @@ fn missing_or_partial_usage_is_visible_as_unknown_not_zero(
     ];
     let ranked = rank_quota_pressure(&inputs)?;
     assert_eq!(ranked.len(), 2);
-    assert!(ranked
-        .iter()
-        .all(|row| row.pressure() == QuotaPressure::Unknown));
-    assert!(ranked
-        .iter()
-        .all(|row| row.confidence() == Confidence::Unknown));
+    assert!(
+        ranked
+            .iter()
+            .all(|row| row.pressure() == QuotaPressure::Unknown)
+    );
+    assert!(
+        ranked
+            .iter()
+            .all(|row| row.confidence() == Confidence::Unknown)
+    );
     assert!(ranked.iter().all(|row| row.threshold_percent().is_none()));
     assert!(ranked.iter().all(|row| row.headroom().is_none()));
     Ok(())
 }
 
 #[test]
-fn comparable_scopes_sort_before_pressure_and_equal_ratios_use_account_order(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn comparable_scopes_sort_before_pressure_and_equal_ratios_use_account_order()
+-> Result<(), Box<dyn std::error::Error>> {
     let eu = quota("210987654321", "eu-west-1", "100", Some("99"))?;
     let us_low = quota("210987654321", "us-east-1", "100", Some("80"))?;
     let us_high = quota("123456789012", "us-east-1", "100", Some("80"))?;
@@ -342,6 +359,12 @@ fn forecasts_require_matching_scope_and_positive_growth() -> Result<(), Box<dyn 
     assert_eq!(
         rank_quota_pressure(&no_growth)?[0].exhaustion_at_utc(),
         None
+    );
+    let at_limit =
+        vec![QuotaPressureInput::new(None, CoverageClass::Fresh, None); MAX_QUOTA_PRESSURE_INPUTS];
+    assert_eq!(
+        rank_quota_pressure(&at_limit)?.len(),
+        MAX_QUOTA_PRESSURE_INPUTS
     );
     Ok(())
 }

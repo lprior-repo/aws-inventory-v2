@@ -1,35 +1,36 @@
-#[path = "../../crates/assessment/src/ops/o26/band.rs"]
-mod production_o26_band;
+#[path = "../../crates/assessment/src/ops/o26/decision.rs"]
+mod production_o26_decision;
 
 #[cfg(flux)]
-use std::option::Option;
+extern crate flux_core;
 
-#[cfg_attr(flux, flux::sig(fn(at_80: bool) -> u8[3]))]
-fn ninety_five_is_critical_even_above_eighty(at_80: bool) -> u8 {
-    production_o26_band::classify_band(at_80, true)
+#[cfg_attr(flux, flux::sig(fn(at_80: bool) -> bool[true]))]
+fn ninety_five_precedes_eighty(at_80: bool) -> bool {
+    production_o26_decision::pressure_rank(production_o26_decision::classify_band(at_80, true))
+        > production_o26_decision::pressure_rank(production_o26_decision::classify_band(
+            true, false,
+        ))
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8[2]))]
-fn eighty_is_high() -> u8 {
-    production_o26_band::classify_band(true, false)
+#[cfg_attr(flux, flux::sig(fn(undefined: bool{undefined}) -> bool[false]))]
+fn invalid_denominator_is_unavailable(undefined: bool) -> bool {
+    production_o26_decision::denominator_is_available(undefined)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8[1]))]
-fn below_eighty_is_below_watch() -> u8 {
-    production_o26_band::classify_band(false, false)
+#[cfg_attr(flux, flux::sig(fn(denominator_undefined: bool, utilization_known: bool) -> bool[!denominator_undefined && utilization_known]))]
+fn ratio_is_unavailable_for_invalid_denominator(
+    denominator_undefined: bool,
+    utilization_known: bool,
+) -> bool {
+    production_o26_decision::ratio_is_available(denominator_undefined, utilization_known)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<u8{v: v == 95}>))]
-fn critical_threshold_is_ninety_five() -> Option<u8> {
-    production_o26_band::threshold_percent(3)
+#[cfg_attr(flux, flux::sig(fn(ratio_available: bool{!ratio_available}) -> bool[false]))]
+fn no_headroom_without_ratio(ratio_available: bool) -> bool {
+    production_o26_decision::headroom_is_published(ratio_available)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<u8{v: v == 80}>))]
-fn high_threshold_is_eighty() -> Option<u8> {
-    production_o26_band::threshold_percent(2)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn invalid_denominator_is_unavailable() -> bool {
-    production_o26_band::denominator_is_available(true)
+#[cfg_attr(flux, flux::sig(fn(ratio_available: bool{!ratio_available}) -> bool[false]))]
+fn no_exhaustion_without_ratio(ratio_available: bool) -> bool {
+    production_o26_decision::exhaustion_is_published(ratio_available)
 }

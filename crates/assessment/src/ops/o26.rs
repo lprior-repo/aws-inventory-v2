@@ -9,7 +9,7 @@ use super::quota_forecast::{
     QuotaForecast, QuotaForecastInput, QuotaForecastPairing, QuotaForecastPairingError,
     QuotaPeriod, QuotaUsageObservation,
 };
-use super::quota_utilization::{assess_quota_utilization, QuotaUtilizationValue};
+use super::quota_utilization::{QuotaUtilizationValue, assess_quota_utilization};
 use super::quota_value::{QuotaQuantity, QuotaValue};
 
 mod decision;
@@ -277,6 +277,16 @@ fn compare_ranked(left: &RankedQuota<'_>, right: &RankedQuota<'_>) -> Ordering {
             match (left.ratio, right.ratio) {
                 (Some((left_usage, left_limit)), Some((right_usage, right_limit))) => {
                     decision::compare_ratio(right_usage, right_limit, left_usage, left_limit)
+                    let pressure_order =
+                        if decision::pressure_precedes(left.pressure, right.pressure) {
+                            Ordering::Less
+                        } else if decision::pressure_precedes(right.pressure, left.pressure) {
+                            Ordering::Greater
+                        } else {
+                            Ordering::Equal
+                        };
+                    pressure_order
+                        .then_with(|| {
                         .then_with(|| a.account.as_str().cmp(b.account.as_str()))
                         .then_with(|| decision::compare_quantity(left_usage, right_usage))
                         .then_with(|| decision::compare_quantity(left_limit, right_limit))

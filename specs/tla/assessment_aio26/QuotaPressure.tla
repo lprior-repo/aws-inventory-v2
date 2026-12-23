@@ -43,7 +43,7 @@ Init ==
   /\ confidence = "unknown"
 
 Evaluate ==
-  /\ phase \in {"input", "recovered"}
+  /\ phase = "input"
   /\ evidence = "known"
   /\ phase' = "settled"
   /\ band' = Classify
@@ -81,11 +81,20 @@ Recover ==
   /\ recovered' = TRUE
   /\ confidence' = "unknown"
 
+SettleUnknownEvidence ==
+  /\ Scenario \in {"partial", "missing", "unknown-evidence"}
+  /\ phase = "input"
+  /\ phase' = "settled"
+  /\ UNCHANGED <<coverage, evidence, denominator_zero, ratio, second_ratio, growth,
+                 band, second_band, threshold, second_threshold, exhaustion_date,
+                 second_exhaustion_date, published, second_published, recovered,
+                 confidence, second_confidence>>
+
 Continue ==
   /\ phase \in {"settled", "rejected"}
   /\ UNCHANGED vars
 
-Next == Evaluate \/ RejectAfterSuccess \/ Recover \/ Continue
+Next == Evaluate \/ RejectAfterSuccess \/ Recover \/ SettleUnknownEvidence \/ Continue
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -130,6 +139,7 @@ ExhaustionDateMatchesEvidence == exhaustion_date # NoDate =>
   (coverage = "fresh" /\ evidence = "known" /\ growth = "increasing"
    /\ ratio < 100 /\ band \in {"high", "critical"})
 
+  (phase = "settled" /\ coverage = "fresh" /\ evidence = "known" /\ ~denominator_zero) =>
 NinetyFivePrecedesEighty ==
   Scenario = "happy" /\ phase = "settled" => (band = "critical" /\ threshold = 95)
 

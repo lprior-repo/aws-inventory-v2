@@ -7,15 +7,15 @@ use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn classify_band_spec(at_80: bool, at_95: bool) -> u8 {
+    pub open spec fn classify_band_spec(at_80: bool, at_95: bool) -> u8 {
         if at_95 { 3u8 } else if at_80 { 2u8 } else { 1u8 }
     }
 
-    pub closed spec fn denominator_is_available_spec(undefined: bool) -> bool {
+    pub open spec fn denominator_is_available_spec(undefined: bool) -> bool {
         !undefined
     }
 
-    pub closed spec fn threshold_percent_spec(band: u8) -> Option<u8> {
+    pub open spec fn threshold_percent_spec(band: u8) -> Option<u8> {
         if band == 3 { Some(95u8) } else if band == 2 { Some(80u8) } else { None }
     }
 
