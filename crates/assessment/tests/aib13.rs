@@ -1324,3 +1324,58 @@ fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
     );
     assert_eq!(reconciled.scopes()[0].unallocated_total().scaled_units(), 0);
 }
+
+#[test]
+fn empty_bill_region_is_allocated_as_its_own_scope_but_caller_charges_still_require_one() {
+    let rows = [
+        Cur2ExportRow {
+            region: Some(""),
+            line_item_type: Some("Tax"),
+            ..row(
+                40,
+                "123456789012",
+                "Tax",
+                "1.5",
+                "USD",
+                "2026-01-01T00:00:00Z",
+            )
+        },
+        row(
+            41,
+            "123456789012",
+            "Usage",
+            "2",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
+    ];
+    let file = BillFile::ingest("empty-region", &rows).expect("empty region is a valid CUR line");
+    let reconciliation = reconcile_bill(&[file]).expect("ledger reconciles");
+    let totals = allocate_accounts(&reconciliation).expect("empty region is allocated");
+    let empty = totals
+        .accounts()
+        .iter()
+        .find(|total| total.region().is_empty())
+        .expect("empty-region bucket");
+    assert_eq!(empty.amount().scaled_units(), 15_000_000_000);
+    assert_eq!(empty.line_count(), 1);
+    let regional = totals
+        .accounts()
+        .iter()
+        .find(|total| total.region() == "us-east-1")
+        .expect("regional bucket");
+    assert_eq!(regional.amount().scaled_units(), 20_000_000_000);
+    assert_eq!(
+        AccountCharge::new(AccountChargeInput {
+            source_id: "caller",
+            account_id: None,
+            period: BillingPeriod::parse("2026-01").expect("period"),
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "",
+            amount: Money::new(1, Currency::USD),
+            category: ChargeCategory::Usage,
+        }),
+        Err(AccountAllocationError::InvalidGroupingIdentity)
+    );
+}
