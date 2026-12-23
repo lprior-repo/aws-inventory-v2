@@ -758,7 +758,7 @@ fn exact_metered_quantity_is_priced_without_a_policy_floor() {
 
 #[test]
 fn exact_excess_spare_boundary_prices_and_one_unit_less_is_ineligible() {
-    let mut evidence = excess_ev("fn-excess", 10, 720, Some(2));
+    let mut evidence = excess_ev("fn-excess", 10, 720, Some(8));
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
