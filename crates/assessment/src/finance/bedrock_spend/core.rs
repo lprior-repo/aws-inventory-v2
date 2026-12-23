@@ -304,7 +304,7 @@ verus! {
     ensures match result {
             Ok(total) => fold_total_reconciles(lines@, total),
             Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
-            Err(SpendFoldError::InvalidGroup) => lines@.len() > 0,
+            Err(SpendFoldError::InvalidGroup) => false,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
                 fold_currency_error(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>

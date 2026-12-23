@@ -531,8 +531,13 @@ fn unknown_bedrock_usage_metric_is_retained_as_unverified_spend() {
 
 #[test]
 fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
-    let mut known_row = row(20, "1.00", "Amazon Bedrock", "123456789012", None);
-    known_row.bedrock_model = Some("anthropic.claude-3-haiku");
+    let mut known_row = row(
+        20,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     let line = adapt(&known_row);
     let valid_evidence = [Some(known(&line))];
     let accepted = aggregate_bedrock_spend(std::slice::from_ref(&line), &valid_evidence)
