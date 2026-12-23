@@ -333,7 +333,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     )?;
     assert_eq!(
         survives_without_metadata.ownership_coverage(),
-        Some(composed_coverage.as_str())
+        Some(composed_coverage)
     );
     let none_service_metadata = [ResourceMetadata::new(&service, None, None)];
     let none_binding =
@@ -348,7 +348,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     )?;
     assert_eq!(
         none_service_presentation.ownership_coverage(),
-        Some(composed_coverage.as_str())
+        Some(composed_coverage)
     );
     let accepted_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
