@@ -129,7 +129,7 @@ ProtectionBlocksCleanup == Scenario # "protected" \/ (phase = "done" => result =
 MissingEvidenceIsUnknown == Scenario \in {"missing-scope", "missing-schedule", "missing-environment"} => (phase = "done" => result = "not-assessed")
 HistoryMatchesCalls == phase = "done" => Len(resultsHistory) = CallLimit /\ Len(results) = CallLimit
 ConsumerBoundaryMatchesPublic == phase = "done" => consumerHistory = resultsHistory
-NoStaleUnpricedItemAfterRejectedAssessment == Scenario # "recovery" \/ (phase = "done" => resultsHistory = <<"not-assessed", "finding">>)
+NoStaleUnpricedItemAfterRejectedAssessment == Scenario # "recovery" \/ (phase = "done" => results = <<Assessment([Classic EXCEPT !.scope = "partial"], "not-assessed"), Assessment(Classic, "finding")>> /\ consumerHistory = <<"not-assessed", "finding">>)
 OneItemPerSubjectAndID == \A index \in 1..Len(results) : results[index].id \in {OrphanID, OffhoursID}
 IntervalBucketsRequireExactLookback == Scenario # "interval-buckets" \/ (phase = "done" => result = "not-assessed")
 NotReachedHappy == Scenario # "happy" \/ phase = "done"
