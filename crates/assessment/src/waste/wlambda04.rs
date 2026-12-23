@@ -701,22 +701,22 @@ pub fn assess_lambda_bound(
             }
             let existing_classification =
                 classify(existing_input.check, existing_input.evidence, policy, rates);
-            if valid && *is_valid {
-                if let (Some(existing_savings), Some(incoming_savings)) = (
+            if valid
+                && *is_valid
+                && let (Some(existing_savings), Some(incoming_savings)) = (
                     priced_savings(existing_classification),
                     priced_savings(provisional.classification),
-                ) {
-                    // Keep the identity selected for a conflicting result deterministic.
-                    if existing_savings != incoming_savings {
-                        if incoming_savings < existing_savings {
-                            *existing_input = input.clone();
-                        }
-                        *is_valid = false;
-                        *validity_reason = Some(NotAssessedReason::ConflictingDuplicate);
-                        *is_conflict = true;
-                        continue;
-                    }
+                )
+                && existing_savings != incoming_savings
+            {
+                // Keep the identity selected for a conflicting result deterministic.
+                if incoming_savings < existing_savings {
+                    *existing_input = input.clone();
                 }
+                *is_valid = false;
+                *validity_reason = Some(NotAssessedReason::ConflictingDuplicate);
+                *is_conflict = true;
+                continue;
             }
             if *is_valid
                 && matches!(existing_classification, Classification::Priced { .. })
