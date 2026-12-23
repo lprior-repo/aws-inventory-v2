@@ -112,5 +112,9 @@ path = "tests/aiws306.rs"
 name = "aiwcontainers07"
 path = "tests/aiwcontainers07.rs"
 
+[[test]]
+name = "aiwebs04"
+path = "tests/aiwebs04.rs"
+
 [lints]
 workspace = true
