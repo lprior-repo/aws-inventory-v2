@@ -1,5 +1,4 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
-#![crate_type = "lib"]
 
 #[path = "../../crates/assessment/src/report/html/decision.rs"]
 mod production_standalone_html_decision;
@@ -46,3 +45,5 @@ fn oversized_document_is_rejected(actual: usize, limit: usize) -> (within: bool)
 }
 
 }
+
+fn main() {}
