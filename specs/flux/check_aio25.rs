@@ -1,12 +1,138 @@
 use std::{
     env, fs,
     io::{self, Write},
-    path::PathBuf,
-    process::Command,
+    path::{Path, PathBuf},
+    process::{Command, Output},
 };
 
+const NIGHTLY: &str = "nightly-2026-11-23-x86_64-unknown-linux-gnu";
+const PROOF_SOURCE: &str = "specs/flux/proofAio25.rs";
+const DECISION_SOURCE: &str = "crates/assessment/src/ops/deadlines/decision.rs";
+const PROOF_SOURCE_SHA256: &str =
+    "8705885175f1b7108bd4d0bbf75faa8384ce3c5984446a35a530389ee4655291";
+const DECISION_SOURCE_SHA256: &str =
+    "c717250999ad7fdc805b4244c05c7359afed827672d7d2f1b3fdb301339304ce";
 const FUNCTION_COUNT: usize = 22;
 const CONSTRAINT_COUNT: usize = 15;
+
+fn require(condition: bool, detail: impl AsRef<str>) -> io::Result<()> {
+    if condition {
+        Ok(())
+    } else {
+        Err(io::Error::other(detail.as_ref()))
+    }
+}
+
+fn bounded(program: impl AsRef<Path>) -> Command {
+    let mut command = Command::new("timeout");
+    command
+        .args(["--kill-after=5s", "90s"])
+        .arg(program.as_ref());
+    command
+}
+
+fn output(result: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    )
+}
+
+fn pin(path: &Path, expected: &str) -> io::Result<()> {
+    let result = bounded("sha256sum").arg("--").arg(path).output()?;
+    let actual = output(&result);
+    require(
+        result.status.success() && actual.split_whitespace().next() == Some(expected),
+        format!("Digest mismatch at {}: {actual}", path.display()),
+    )
+}
+
+fn check_tools(sysroot: &Path, rustup_home: &Path) -> io::Result<()> {
+    const PINS: &[(&str, &str)] = &[
+        (
+            "sysroot.toml",
+            "637d05aaaebece74bd20e684ed17d51f6e6aefef689af3c9e037f88489b623b4",
+        ),
+        (
+            "bin/flux",
+            "35e45e83b4e640a3999798e13adc3955fe7fc8b699b2af7653d530442406808e",
+        ),
+        (
+            "bin/flux-driver",
+            "1de7e4dbab600ed733d94e754d4149b616e8d8e8602d9e80cedbdda6cdec31c6",
+        ),
+        (
+            "bin/fixpoint",
+            "80ed83c138d93fbefa46e0faab3dfa026cae04869b4113d1327771fb0359ade4",
+        ),
+        (
+            "bin/z3",
+            "80ee070b8ffc2fa964b0b879250b2110c47f84c1256a1f9ab76fc7cf95e46292",
+        ),
+        (
+            "lib/libflux_alloc.fluxmeta",
+            "c596a849d6e805051e91dad05d0f09d467c0a640619e2e4c2d77b218bfc5fbd8",
+        ),
+        (
+            "lib/libflux_alloc.rlib",
+            "ad8363c4b5783760ad9bdcdeaf230e7620275bef1162fd1ec62f75e22ee1e8b1",
+        ),
+        (
+            "lib/libflux_alloc.rmeta",
+            "2304933c8bf6308a35c42119f59bbadad1030ad6d4f575c2f42941ed0fe05dc9",
+        ),
+        (
+            "lib/libflux_attrs.so",
+            "511156e8b435d06fd24bcee95c39f087d470378512d70b021ac3ce3cce8e5bc8",
+        ),
+        (
+            "lib/libflux_core.fluxmeta",
+            "c59ef6f4e7a52eab7fba0514eade2f2a2a2447d1089a6962e71c3ec4cc0f573c",
+        ),
+        (
+            "lib/libflux_core.rlib",
+            "01ca8b978a452e0daecbed16719c9fec58b6d0feb3f71caee893fa344f29974b",
+        ),
+        (
+            "lib/libflux_core.rmeta",
+            "25d983bae679c0152aaf15891e9e9b0bdae1c57d41816c7234eeb68a02eb7013",
+        ),
+        (
+            "lib/libflux_rs.fluxmeta",
+            "2b7477cb9c45341c9415a2b44b2a9c53a8caf50833a5abf86e801f5bab747d54",
+        ),
+        (
+            "lib/libflux_rs.rlib",
+            "6e48fea82ab9da6421e6ff0e668adac54575298953abae74be91871d7089c51b",
+        ),
+        (
+            "lib/libflux_rs.rmeta",
+            "a64179e531b2ee67606dd0cc72309e3fe9f294ffee247599a4cb7bd95e12b68d",
+        ),
+    ];
+    for (path, digest) in PINS {
+        pin(&sysroot.join(path), digest)?;
+    }
+    let result = bounded("rustup")
+        .env("RUSTUP_HOME", rustup_home)
+        .args(["run", NIGHTLY, "rustc", "--version", "--verbose"])
+        .output()?;
+    let version = output(&result);
+    require(
+        result.status.success()
+            && version
+                .lines()
+                .any(|line| line == "host: x86_64-unknown-linux-gnu")
+            && version
+                .lines()
+                .any(|line| line == "commit-date: 2026-11-22")
+            && version.lines().any(|line| {
+                line == "commit-hash: 137d1d49458b73b7b85d2c1599d8730886d65e47"
+            }),
+        format!("Wrong driver nightly: {version}"),
+    )
+}
 
 fn valid_milliseconds(value: &str) -> bool {
     let mut parts = value.split('.');
@@ -125,22 +251,24 @@ fn main() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("formal-checks manifest directory is unavailable"))?,
     )
     .join("../..");
-    let source = root.join("specs/flux/proofAio25.rs");
+    let source = root.join(PROOF_SOURCE);
     let sysroot = PathBuf::from(
         env::var_os("FLUX_SYSROOT").ok_or_else(|| io::Error::other("FLUX_SYSROOT required"))?,
     )
     .canonicalize()?;
     let rustup_home = PathBuf::from(
-        env::var_os("FLUX_RUSTUP_HOME")
-            .ok_or_else(|| io::Error::other("FLUX_RUSTUP_HOME required"))?,
+        env::var_os("FLUX_RUSTUP_HOME").ok_or_else(|| io::Error::other("FLUX_RUSTUP_HOME required"))?,
     )
     .canonicalize()?;
+    pin(&source, PROOF_SOURCE_SHA256)?;
+    pin(&root.join(DECISION_SOURCE), DECISION_SOURCE_SHA256)?;
+    check_tools(&sysroot, &rustup_home)?;
     let output = env::temp_dir().join(format!("assessment-aio25-flux-{}.rlib", std::process::id()));
     let mut paths = vec![sysroot.join("bin")];
     if let Some(path) = env::var_os("PATH") {
         paths.extend(env::split_paths(&path));
     }
-    let result = Command::new(sysroot.join("bin/flux"))
+    let result = bounded(sysroot.join("bin/flux"))
         .env("FLUX_SYSROOT", &sysroot)
         .env("RUSTUP_HOME", rustup_home)
         .env("PATH", env::join_paths(paths).map_err(io::Error::other)?)
