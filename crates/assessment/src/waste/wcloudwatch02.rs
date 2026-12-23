@@ -61,6 +61,15 @@ pub enum EnvironmentTag {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugRetentionStatus {
+    Eligible,
+    ActiveRetention,
+    SecurityOrDebuggingException,
+    Unknown,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkCoverage {
     Complete,
     Partial,
@@ -113,6 +122,7 @@ pub struct DebugLogEvidence {
     pub supplier_resource_digest: [u8; 32],
     pub supplier_source_digest: [u8; 32],
     pub environment_tag: Option<EnvironmentTag>,
+    pub retention_status: DebugRetentionStatus,
     pub last_event_age_days: Option<i128>,
     pub retained_bytes: Option<i128>,
     pub billed_gb_month: Option<i128>,
@@ -186,7 +196,7 @@ pub fn cloudwatch_evidence_reference(
     }
 
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"aws-inventory/cloudwatch-evidence/v1\0");
+    hasher.update(b"aws-inventory/cloudwatch-evidence/v2\0");
     hasher.update(&[match check {
         CheckId::OldDebugRetention => 0,
         CheckId::DuplicateIngestion => 1,
@@ -205,6 +215,12 @@ pub fn cloudwatch_evidence_reference(
                 None => 0,
                 Some(EnvironmentTag::Debug) => 1,
                 Some(EnvironmentTag::Production) => 2,
+            }]);
+            hasher.update(&[match debug.retention_status {
+                DebugRetentionStatus::Eligible => 0,
+                DebugRetentionStatus::ActiveRetention => 1,
+                DebugRetentionStatus::SecurityOrDebuggingException => 2,
+                DebugRetentionStatus::Unknown => 3,
             }]);
             hash_option_i128(&mut hasher, debug.last_event_age_days);
             hash_option_i128(&mut hasher, debug.retained_bytes);
@@ -430,7 +446,15 @@ verus! {
     }
 
     pub open spec fn debug_classify_spec(d: DebugLogEvidence, rate: Option<i128>) -> Classification {
-        match d.environment_tag {
+        match d.retention_status {
+            DebugRetentionStatus::ActiveRetention
+            | DebugRetentionStatus::SecurityOrDebuggingException => {
+                Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt)
+            }
+            DebugRetentionStatus::Unknown => {
+                Classification::NotAssessed(NotAssessedReason::ProtectionStateUnknown)
+            }
+            DebugRetentionStatus::Eligible => match d.environment_tag {
             None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
             Some(EnvironmentTag::Production) => Classification::NotEligible,
             Some(EnvironmentTag::Debug) => {
@@ -464,6 +488,7 @@ verus! {
                     }
                 }
             }
+        },
         }
     }
 
@@ -883,6 +908,16 @@ fn duplicate_incremental_gb(
     result == debug_classify_spec(evidence, rate),
 ))]
 fn debug_classify(evidence: DebugLogEvidence, rate: Option<i128>) -> Classification {
+    match evidence.retention_status {
+        DebugRetentionStatus::ActiveRetention
+        | DebugRetentionStatus::SecurityOrDebuggingException => {
+            return Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt);
+        }
+        DebugRetentionStatus::Unknown => {
+            return Classification::NotAssessed(NotAssessedReason::ProtectionStateUnknown);
+        }
+        DebugRetentionStatus::Eligible => {}
+    }
     match evidence.environment_tag {
         None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
         Some(EnvironmentTag::Production) => Classification::NotEligible,
@@ -1043,6 +1078,7 @@ fn verified_debug_age_31_example() -> Classification {
             supplier_resource_digest: [0; 32],
             supplier_source_digest: [0; 32],
             environment_tag: Some(EnvironmentTag::Debug),
+            retention_status: DebugRetentionStatus::Eligible,
             last_event_age_days: Some(31),
             retained_bytes: Some(500),
             billed_gb_month: Some(2),

@@ -10,6 +10,7 @@ fn debug_ev(age: i128, bytes: i128, gb: i128) -> DebugLogEvidence {
         supplier_resource_digest: [0; 32],
         supplier_source_digest: [0; 32],
         environment_tag: Some(EnvironmentTag::Debug),
+        retention_status: DebugRetentionStatus::Eligible,
         last_event_age_days: Some(age),
         retained_bytes: Some(bytes),
         billed_gb_month: Some(gb),
@@ -173,6 +174,67 @@ fn debug_missing_tag_is_not_assessed() {
     assert_eq!(
         c,
         Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag)
+    );
+}
+
+#[test]
+fn debug_security_exception_is_not_assessed_as_protected() {
+    let ev = DebugLogEvidence {
+        retention_status: DebugRetentionStatus::SecurityOrDebuggingException,
+        ..debug_ev(31, 500, 2)
+    };
+    assert_eq!(
+        classify(
+            CheckId::OldDebugRetention,
+            CloudWatchEvidence::DebugLog(ev),
+            RATE
+        ),
+        Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt)
+    );
+}
+
+#[test]
+fn debug_active_retention_is_not_assessed_as_protected() {
+    let ev = DebugLogEvidence {
+        retention_status: DebugRetentionStatus::ActiveRetention,
+        ..debug_ev(31, 500, 2)
+    };
+    assert_eq!(
+        classify(
+            CheckId::OldDebugRetention,
+            CloudWatchEvidence::DebugLog(ev),
+            RATE
+        ),
+        Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt)
+    );
+}
+
+#[test]
+fn debug_retention_state_changes_evidence_commitment() {
+    let evidence = CloudWatchEvidence::DebugLog(debug_ev(31, 500, 2));
+    let unknown = CloudWatchEvidence::DebugLog(DebugLogEvidence {
+        retention_status: DebugRetentionStatus::Unknown,
+        ..debug_ev(31, 500, 2)
+    });
+    assert_ne!(
+        cloudwatch_evidence_reference(CheckId::OldDebugRetention, &evidence, b"source"),
+        cloudwatch_evidence_reference(CheckId::OldDebugRetention, &unknown, b"source"),
+    );
+}
+
+#[test]
+fn debug_unknown_retention_safety_is_not_assessed() {
+    let ev = DebugLogEvidence {
+        retention_status: DebugRetentionStatus::Unknown,
+        ..debug_ev(31, 500, 2)
+    };
+    assert_eq!(
+        classify(
+            CheckId::OldDebugRetention,
+            CloudWatchEvidence::DebugLog(ev),
+            RATE
+        ),
+        Classification::NotAssessed(NotAssessedReason::ProtectionStateUnknown)
     );
 }
 

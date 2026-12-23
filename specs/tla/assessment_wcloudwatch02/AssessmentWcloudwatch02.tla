@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "debug-recovery", "scoped-batch"}
+Scenarios == {"happy", "failure", "edge", "recovery", "debug-recovery", "protection-exclusion", "scoped-batch"}
 LegacyScenarios == Scenarios \ {"scoped-batch"}
 ASSUME Scenario \in Scenarios
 
@@ -59,7 +59,8 @@ DuplicateMinDestinations == 2
 GroupSentinel == 1000000
 
 DebugEv(tag, age, bytes, gb) ==
-    [kind |-> "debug", tag |-> tag, age |-> age, bytes |-> bytes, gb |-> gb]
+    [kind |-> "debug", tag |-> tag, retention |-> "eligible",
+     age |-> age, bytes |-> bytes, gb |-> gb]
 Dest(id, fp, billed, period, gb) ==
     [id |-> id, fp |-> fp, billed |-> billed, period |-> period, gb |-> gb]
 DupConfirmedEv(period, coverage, primary, dests) ==
@@ -130,6 +131,18 @@ DebugMissingTagInput ==
 DebugProductionInput ==
     [check |-> "cloudwatch.old_debug_retention",
      ev |-> DebugEv("production", 31, 500, 2), rate |-> 3, quote |-> "USD"]
+DebugActiveRetentionInput ==
+    [check |-> "cloudwatch.old_debug_retention",
+     ev |-> [DebugEv("debug", 31, 500, 2) EXCEPT !.retention = "active"],
+     rate |-> 3, quote |-> "USD"]
+DebugSecurityExceptionInput ==
+    [check |-> "cloudwatch.old_debug_retention",
+     ev |-> [DebugEv("debug", 31, 500, 2) EXCEPT !.retention = "exception"],
+     rate |-> 3, quote |-> "USD"]
+DebugUnknownRetentionInput ==
+    [check |-> "cloudwatch.old_debug_retention",
+     ev |-> [DebugEv("debug", 31, 500, 2) EXCEPT !.retention = "unknown"],
+     rate |-> 3, quote |-> "USD"]
 DebugMissingRateInput ==
     [check |-> "cloudwatch.old_debug_retention",
      ev |-> DebugEv("debug", 31, 500, 2), rate |-> MissingRate, quote |-> "USD"]
@@ -252,7 +265,8 @@ CrossDupUnderDebugInput ==
 
 AllInputs ==
     {DebugInput, DebugBoundaryInput, DebugWrongRegionInput, DebugMissingAgeInput, DebugMissingTagInput,
-     DebugProductionInput, DebugMissingRateInput, DebugInvalidAgeInput,
+     DebugProductionInput, DebugActiveRetentionInput, DebugSecurityExceptionInput,
+     DebugUnknownRetentionInput, DebugMissingRateInput, DebugInvalidAgeInput,
      DupInput, DupSingleInput, DupDistinctFpInput, DupDifferentPeriodInput,
      DupUnbilledInput, DupMissingPeriodInput, DupPartialCoverageInput,
      DupMissingRateInput, DupIntentionalReplicationInput,
@@ -316,7 +330,9 @@ Classify(input) ==
              \/ (input.check = "cloudwatch.duplicate_ingestion" /\ input.ev.kind = "debug"))
     THEN "not-eligible"
     ELSE CASE input.ev.kind = "debug" ->
-            IF input.ev.tag = "missing" THEN "not-assessed"
+            IF input.ev.retention = "active" \/ input.ev.retention = "exception" THEN "not-assessed"
+            ELSE IF input.ev.retention = "unknown" THEN "not-assessed"
+            ELSE IF input.ev.tag = "missing" THEN "not-assessed"
             ELSE IF input.ev.tag # "debug" THEN "not-eligible"
             ELSE IF input.ev.age = MissingObservation THEN "not-assessed"
             ELSE IF input.ev.age < 0 THEN "not-assessed"
@@ -390,6 +406,7 @@ Calls ==
       [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
       [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupDuplicateGroupInput, DupInput>>
       [] Scenario = "debug-recovery" -> <<DebugInput, DebugMissingAgeInput, DebugInput>>
+      [] Scenario = "protection-exclusion" -> <<DebugInput, DebugActiveRetentionInput, DebugSecurityExceptionInput, DebugUnknownRetentionInput>>
       [] Scenario = "scoped-batch" -> <<>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -458,6 +475,7 @@ EvidenceTypes ==
          /\ ("outputCurrency" \in DOMAIN input => input.outputCurrency \in {"USD", "EUR"})
          /\ (input.ev.kind = "debug" =>
                /\ input.ev.tag \in Tags
+               /\ input.ev.retention \in {"eligible", "active", "exception", "unknown"}
                /\ input.ev.age \in {MissingObservation} \cup -1..1000
                /\ input.ev.bytes \in {MissingObservation} \cup 0..100000
                /\ input.ev.gb \in {MissingObservation} \cup 0..1000)
@@ -565,6 +583,9 @@ EligibilityIsolatesCheck ==
     /\ Classify(CrossStaleBatchInput) = "not-assessed"
     /\ PricedComponent(CrossStaleBatchInput).quantity = 0
     /\ Classify(DebugProductionInput) = "not-eligible"
+    /\ Classify(DebugActiveRetentionInput) = "not-assessed"
+    /\ Classify(DebugSecurityExceptionInput) = "not-assessed"
+    /\ Classify(DebugUnknownRetentionInput) = "not-assessed"
     /\ \A input \in AllInputs :
          (Classify(input) = "priced" =>
             PricedComponent(input).id = input.check)
@@ -574,7 +595,7 @@ NotAssessedHasNoSavings ==
          (Classify(input) \in {"not-assessed", "not-eligible", "below-threshold", "hygiene-only", "unbound"}
           => PricedComponent(input).quantity = 0)
     /\ Classify(DebugMissingAgeInput) = "not-assessed"
-    /\ Classify(DebugMissingTagInput) = "not-assessed"
+         /\ Classify(DebugMissingTagInput) = "not-assessed"
     /\ Classify(DebugMissingRateInput) = "not-assessed"
     /\ Classify(DebugInvalidAgeInput) = "not-assessed"
     /\ Classify(DupMissingPeriodInput) = "not-assessed"
@@ -638,6 +659,25 @@ FailureWitness ==
     /\ history[3].component.quantity = 0
     /\ public_result = history[3]
     /\ consumer_result = history[3]
+    /\ publication = <<[id |-> "cloudwatch.old_debug_retention", quantity |-> 0,
+                         currency |-> "USD", status |-> "unknown"]>>
+
+ProtectionExclusionWitness ==
+    /\ Scenario = "protection-exclusion"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Result(DebugInput)
+    /\ history[1].classification = "priced"
+    /\ history[2] = Result(DebugActiveRetentionInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[3] = Result(DebugSecurityExceptionInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[4] = Result(DebugUnknownRetentionInput)
+    /\ history[4].classification = "not-assessed"
+    /\ \A i \in 2..4 : history[i].component.quantity = 0
+    /\ consumer_result = history[4]
+    /\ public_result = history[4]
     /\ publication = <<[id |-> "cloudwatch.old_debug_retention", quantity |-> 0,
                          currency |-> "USD", status |-> "unknown"]>>
 
@@ -1041,6 +1081,7 @@ NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedRecovery == ~RecoveryWitness
 NotReachedDebugRecovery == ~DebugRecoveryWitness
+NotReachedProtectionExclusion == ~ProtectionExclusionWitness
 
 Spec == IF Scenario = "scoped-batch"
         THEN ScopedSpec

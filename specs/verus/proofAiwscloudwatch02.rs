@@ -16,6 +16,7 @@ exec fn debug_ev(
     ensures
         match result {
             CloudWatchEvidence::DebugLog(debug) => debug.environment_tag == tag
+                && debug.retention_status == DebugRetentionStatus::Eligible
                 && debug.last_event_age_days == age && debug.retained_bytes == bytes
                 && debug.billed_gb_month == gb,
             _ => false,
@@ -26,6 +27,7 @@ exec fn debug_ev(
             supplier_resource_digest: [1u8;32],
             supplier_source_digest: [1u8;32],
             environment_tag: tag,
+            retention_status: DebugRetentionStatus::Eligible,
             last_event_age_days: age,
             retained_bytes: bytes,
             billed_gb_month: gb,
@@ -145,6 +147,44 @@ exec fn witness_debug_classifier_priced() {
         debug_ev(Some(EnvironmentTag::Debug), Some(31), Some(500), Some(2)),
         Some(3),
         Classification::Priced { monthly_savings: 6 },
+    );
+}
+
+exec fn witness_debug_protection_states() {
+    let active = DebugLogEvidence {
+        supplier_resource_digest: [1u8; 32],
+        supplier_source_digest: [1u8; 32],
+        environment_tag: Some(EnvironmentTag::Debug),
+        retention_status: DebugRetentionStatus::ActiveRetention,
+        last_event_age_days: Some(31),
+        retained_bytes: Some(500),
+        billed_gb_month: Some(2),
+    };
+    let exception = DebugLogEvidence {
+        retention_status: DebugRetentionStatus::SecurityOrDebuggingException,
+        ..active
+    };
+    let unknown = DebugLogEvidence {
+        retention_status: DebugRetentionStatus::Unknown,
+        ..active
+    };
+    assert_classifier_result!(
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(active),
+        Some(3),
+        Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt),
+    );
+    assert_classifier_result!(
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(exception),
+        Some(3),
+        Classification::NotAssessed(NotAssessedReason::ProtectedOrExempt),
+    );
+    assert_classifier_result!(
+        CheckId::OldDebugRetention,
+        CloudWatchEvidence::DebugLog(unknown),
+        Some(3),
+        Classification::NotAssessed(NotAssessedReason::ProtectionStateUnknown),
     );
 }
 
