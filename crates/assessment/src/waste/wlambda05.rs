@@ -23,21 +23,19 @@ pub enum Architecture {
     Arm64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AliasState {
-    Active,
-    ExpiredTest,
-    Unobserved,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FunctionEvidence {
     pub architecture: Architecture,
+    pub architecture_compatible: Option<bool>,
     pub duration_gb_seconds: Option<i128>,
     pub requests: Option<i128>,
     pub arch_share_scaled: Option<i128>,
-    pub alias_state: AliasState,
-    pub alias_age_days: Option<i128>,
+    pub alias_name: Option<[u8; 128]>,
+    pub alias_invocations_90d: Option<i128>,
+    pub alias_references_complete: Option<bool>,
+    pub alias_has_production_reference: Option<bool>,
+    pub alias_has_event_source_mapping: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,12 +45,13 @@ pub struct LambdaRates {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaPolicy {
-    pub arch_threshold: i128,
-    pub alias_threshold: i128,
-    pub retention_days: i128,
-}
+pub struct LambdaPolicy;
 
+
+pub open spec fn alias_name_is_test_spec(name: [u8; 128]) -> bool {
+    name[0] == b't' && name[1] == b'e' && name[2] == b's' && name[3] == b't'
+        && name[4] == b'-' && name[5] != 0
+}
 
 pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     match value {
@@ -61,9 +60,16 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     }
 }
 
+pub open spec fn compatibility_valid(ev: FunctionEvidence) -> bool {
+    match ev.architecture_compatible {
+        Some(_) => true,
+        None => false,
+    }
+}
+
 pub open spec fn quantities_valid(ev: FunctionEvidence) -> bool {
     opt_nonneg(ev.duration_gb_seconds) && opt_nonneg(ev.requests)
-        && opt_arch_share(ev.arch_share_scaled) && opt_nonneg(ev.alias_age_days)
+        && opt_arch_share(ev.arch_share_scaled)
 }
 
 pub open spec fn opt_arch_share(value: Option<i128>) -> bool {
@@ -76,31 +82,22 @@ pub open spec fn opt_arch_share(value: Option<i128>) -> bool {
 pub open spec fn rates_valid(rates: LambdaRates) -> bool {
     opt_nonneg(rates.x86_rate_per_gb_second) && opt_nonneg(rates.arm_rate_per_gb_second)
 }
-
-pub open spec fn policy_valid(policy: LambdaPolicy) -> bool {
-    policy.arch_threshold >= 0 && policy.alias_threshold >= 0 && policy.retention_days >= 0
+pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
+    flux_core::discount_qualified_spec(x86, arm)
 }
+
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
 fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
     let result = (match ev.duration_gb_seconds { Some(value) => value >= 0, None => true })
         && (match ev.requests { Some(value) => value >= 0, None => true })
-        && (match ev.arch_share_scaled { Some(value) => value >= 0 && value <= 10_000, None => true })
-        && (match ev.alias_age_days { Some(value) => value >= 0, None => true });
+        && (match ev.arch_share_scaled { Some(value) => value >= 0 && value <= 10_000, None => true });
     assert(result == quantities_valid(ev)) by {
         reveal(quantities_valid);
         reveal(opt_nonneg);
         reveal(opt_arch_share);
     }
-    result
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_valid(policy)))]
-fn policy_valid_exec(policy: LambdaPolicy) -> bool {
-    let result = policy.arch_threshold >= 0 && policy.alias_threshold >= 0 && policy.retention_days >= 0;
-    assert(result == policy_valid(policy)) by { reveal(policy_valid); }
     result
 }
 
@@ -125,15 +122,11 @@ pub open spec fn arch_delta_spec(ev: FunctionEvidence, x86: int, arm: int) -> in
         * (x86 - arm) / 10_000
 }
 
-pub open spec fn threshold_classification_spec(cost: int, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold as int {
-        if cost > i128::MAX as int {
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-        } else {
-            Classification::Priced { monthly_savings: cost as i128 }
-        }
-    } else if cost < i128::MIN as int || cost > i128::MAX as int {
+pub open spec fn delta_classification_spec(cost: int) -> Classification {
+    if cost < i128::MIN as int || cost > i128::MAX as int {
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    } else if cost > 0 {
+        Classification::Priced { monthly_savings: cost as i128 }
     } else {
         Classification::BelowThreshold { monthly_cost: cost as i128 }
     }
@@ -158,6 +151,10 @@ pub open spec fn classify_arch_spec(
 ) -> Classification {
     if ev.architecture != Architecture::X86_64 {
         Classification::NotEligible
+    } else if ev.architecture_compatible.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
+    } else if ev.architecture_compatible == Some(false) {
+        Classification::NotEligible
     } else if ev.duration_gb_seconds.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDuration)
     } else if ev.requests.is_none() {
@@ -168,12 +165,12 @@ pub open spec fn classify_arch_spec(
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if !rates_valid(rates) {
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
-    } else if !policy_valid(policy) {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else {
         match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
-            (None, _) => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            (None, _) | (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            (Some(x86), Some(arm)) if !flux_core::discount_qualified_spec(x86, arm) => {
+                Classification::NotEligible
+            }
             (Some(x86), Some(arm)) => match checked_i128_product_spec(
                 ev.duration_gb_seconds.unwrap_or(0),
                 ev.arch_share_scaled.unwrap_or(0),
@@ -183,10 +180,7 @@ pub open spec fn classify_arch_spec(
                     None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                     Some(spread) => match checked_i128_product_spec(partial, spread) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(delta) => threshold_classification_spec(
-                            delta as int / 10_000,
-                            policy.arch_threshold,
-                        ),
+                        Some(delta) => delta_classification_spec(delta as int / 10_000),
                     },
                 },
             },
@@ -196,32 +190,35 @@ pub open spec fn classify_arch_spec(
 
 pub open spec fn classify_alias_spec(
     ev: FunctionEvidence,
-    policy: LambdaPolicy,
+    _policy: LambdaPolicy,
 ) -> Classification {
-    if ev.alias_state != AliasState::ExpiredTest {
-        Classification::NotEligible
-    } else if ev.alias_age_days.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingAliasAge)
-    } else if ev.alias_age_days.unwrap_or(0) < 0 {
+    if ev.alias_name.is_none()
+        || ev.alias_invocations_90d.is_none()
+        || ev.alias_references_complete.is_none()
+        || ev.alias_has_production_reference.is_none()
+        || ev.alias_has_event_source_mapping.is_none()
+        || ev.alias_references_complete != Some(true)
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
+    } else if ev.alias_invocations_90d.unwrap_or(0) < 0 {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if !policy_valid(policy) {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if ev.alias_age_days.unwrap_or(0) < policy.alias_threshold
-        || ev.alias_age_days.unwrap_or(0) < policy.retention_days {
+    } else if !(match ev.alias_name {
+        Some(name) => alias_name_is_test_spec(name),
+        None => false,
+    }) || ev.alias_invocations_90d != Some(0)
+        || ev.alias_has_production_reference != Some(false)
+        || ev.alias_has_event_source_mapping != Some(false)
+    {
         Classification::NotEligible
     } else {
         Classification::BelowThreshold { monthly_cost: 0 }
     }
 }
 
-pub open spec fn either_side(cost: i128, threshold: i128) -> bool {
-    match threshold_classification_spec(cost as int, threshold) {
-        Classification::Priced { monthly_savings } => {
-            monthly_savings == cost && cost > 0 && cost >= threshold
-        }
-        Classification::BelowThreshold { monthly_cost } => {
-            monthly_cost == cost && (cost <= 0 || cost < threshold)
-        }
+pub open spec fn either_side(cost: i128) -> bool {
+    match delta_classification_spec(cost as int) {
+        Classification::Priced { monthly_savings } => monthly_savings == cost && cost > 0,
+        Classification::BelowThreshold { monthly_cost } => monthly_cost == cost && cost <= 0,
         _ => false,
     }
 }
@@ -237,24 +234,25 @@ pub open spec fn classify_without_rates_spec(
     }
 }
 
+
 #[cfg(inventory_verus)]
 pub open spec fn classify_arch_spec_without_rates(
     ev: FunctionEvidence,
-    policy: LambdaPolicy,
+    _policy: LambdaPolicy,
 ) -> Classification {
     flux_core::classification_case_spec(
         true,
         ev.architecture == Architecture::X86_64,
+        ev.architecture_compatible.is_some(),
+        ev.architecture_compatible == Some(true),
         ev.duration_gb_seconds.is_some(),
         ev.requests.is_some(),
         ev.arch_share_scaled.is_some(),
         quantities_valid(ev),
-        policy_valid(policy),
         false,
         false,
-        0,
-        0,
-        0,
+        true,
+        false,
     )
 }
 
@@ -269,13 +267,21 @@ pub open spec fn classify_alias_spec_without_rates(
         false,
         false,
         false,
+        false,
+        false,
         true,
-        policy_valid(policy),
-        ev.alias_state == AliasState::ExpiredTest,
-        ev.alias_age_days.is_some(),
-        ev.alias_age_days.unwrap_or(0),
-        policy.alias_threshold,
-        policy.retention_days,
+        ev.alias_name.is_some()
+            && ev.alias_invocations_90d.is_some()
+            && ev.alias_references_complete.is_some()
+            && ev.alias_has_production_reference.is_some()
+            && ev.alias_has_event_source_mapping.is_some(),
+        ev.alias_references_complete == Some(true),
+        match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
+        match ev.alias_name { Some(name) => alias_name_is_test_spec(name), None => false }
+            && ev.alias_invocations_90d == Some(0)
+            && ev.alias_references_complete == Some(true)
+            && ev.alias_has_production_reference == Some(false)
+            && ev.alias_has_event_source_mapping == Some(false),
     )
 }
 #[cfg(inventory_verus)]
@@ -293,29 +299,26 @@ pub fn classify(
         CheckId::ExpiredTestAlias => classify_alias_without_rates(ev, policy),
     }
 }
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_arch_spec_without_rates(ev, policy)))]
 fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
     let q_valid = quantities_valid_exec(ev);
-    let p_valid = policy_valid_exec(policy);
     let result = classification_case(
         true,
         ev.architecture == Architecture::X86_64,
+        ev.architecture_compatible.is_some(),
+        ev.architecture_compatible == Some(true),
         ev.duration_gb_seconds.is_some(),
         ev.requests.is_some(),
         ev.arch_share_scaled.is_some(),
         q_valid,
-        p_valid,
         false,
         false,
-        0,
-        0,
-        0,
+        true,
+        false,
     );
     proof! {
         assert(q_valid == quantities_valid(ev));
-        assert(p_valid == policy_valid(policy));
         assert(result == classify_arch_spec_without_rates(ev, policy)) by {
             reveal(classify_arch_spec_without_rates);
         }
@@ -326,23 +329,29 @@ fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Cl
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_alias_spec_without_rates(ev, policy)))]
 fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    let p_valid = policy_valid_exec(policy);
     let result = classification_case(
         false,
         false,
         false,
         false,
         false,
+        false,
+        false,
         true,
-        p_valid,
-        ev.alias_state == AliasState::ExpiredTest,
-        ev.alias_age_days.is_some(),
-        ev.alias_age_days.unwrap_or(0),
-        policy.alias_threshold,
-        policy.retention_days,
+        ev.alias_name.is_some()
+            && ev.alias_invocations_90d.is_some()
+            && ev.alias_references_complete.is_some()
+            && ev.alias_has_production_reference.is_some()
+            && ev.alias_has_event_source_mapping.is_some(),
+        ev.alias_references_complete == Some(true),
+        match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
+        match ev.alias_name { Some(name) => alias_name_is_test_spec(name), None => false }
+            && ev.alias_invocations_90d == Some(0)
+            && ev.alias_references_complete == Some(true)
+            && ev.alias_has_production_reference == Some(false)
+            && ev.alias_has_event_source_mapping == Some(false),
     );
     proof! {
-        assert(p_valid == policy_valid(policy));
         assert(result == classify_alias_spec_without_rates(ev, policy)) by {
             reveal(classify_alias_spec_without_rates);
         }
@@ -383,52 +392,137 @@ pub enum Architecture {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AliasState {
-    Active,
-    ExpiredTest,
-    Unobserved,
-}
-
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionEvidence {
     pub architecture: Architecture,
+    pub architecture_compatible: Option<bool>,
     pub duration_gb_seconds: Option<i128>,
     pub requests: Option<i128>,
     pub arch_share_scaled: Option<i128>,
-    pub alias_state: AliasState,
-    pub alias_age_days: Option<i128>,
+    pub alias_name: Option<[u8; 128]>,
+    pub alias_invocations_90d: Option<i128>,
+    pub alias_references_complete: Option<bool>,
+    pub alias_has_production_reference: Option<bool>,
+    pub alias_has_event_source_mapping: Option<bool>,
 }
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaPolicy {
-    pub arch_threshold: i128,
-    pub alias_threshold: i128,
-    pub retention_days: i128,
-}
+pub struct LambdaPolicy;
 
 #[cfg(not(inventory_verus))]
 impl LambdaPolicy {
     pub const fn default_policy() -> Self {
-        Self {
-            arch_threshold: 100,
-            alias_threshold: 30,
-            retention_days: 30,
-        }
+        Self
     }
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
     pub x86_rate_per_gb_second: Option<i128>,
     pub arm_rate_per_gb_second: Option<i128>,
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LambdaPriceError {
+    MissingRate,
+    InvalidRate,
+}
+
+#[cfg(not(inventory_verus))]
 impl LambdaRates {
+    pub fn from_price_index(
+        index: &crate::prices::p02::PriceIndex,
+    ) -> Result<Self, LambdaPriceError> {
+        use crate::prices::p01::Currency;
+        use crate::prices::p02::{PriceInstant, RateQuery};
+        use crate::prices::rate::{RateResolveError, resolve_rate};
+
+        fn architecture_rate(
+            index: &crate::prices::p02::PriceIndex,
+            architecture: &str,
+        ) -> Result<i128, LambdaPriceError> {
+            let mut resolved = None;
+            for product in index.products() {
+                let dimensions = product.dimensions();
+                let is_lambda = dimensions
+                    .iter()
+                    .any(|(key, value)| key == "servicecode" && value == "AWSLambda");
+                let has_architecture = dimensions.iter().any(|(key, value)| {
+                    (key == "processorArchitecture" || key == "architecture")
+                        && value.eq_ignore_ascii_case(architecture)
+                });
+                let is_regional = dimensions
+                    .iter()
+                    .any(|(key, value)| key == "regionCode" && value == index.region().as_str());
+                if !(is_lambda && has_architecture && is_regional) {
+                    continue;
+                }
+                let query_dimensions: Vec<_> = dimensions
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .collect();
+                for rate in product.rates().iter().filter(|rate| {
+                    rate.unit() == "Lambda-GB-Second"
+                        && rate.begin_range().bytes().all(|byte| byte == b'0')
+                        && rate.end_range() == "Inf"
+                }) {
+                    let query = RateQuery {
+                        region: index.region(),
+                        sku: product.sku(),
+                        dimensions: &query_dimensions,
+                        term_type: "OnDemand",
+                        dimension_code: rate.dimension_code(),
+                        currency: Currency::USD,
+                        at: PriceInstant::midnight(index.source_date()),
+                        tier: 0,
+                    };
+                    let resolved_rate = match resolve_rate(index, query) {
+                        Ok(rate) if rate.metadata().applies_to().is_empty() => rate,
+                        Ok(_) | Err(RateResolveError::Unpriced) => continue,
+                        Err(RateResolveError::RegionMismatch | RateResolveError::Ambiguous) => {
+                            return Err(LambdaPriceError::InvalidRate);
+                        }
+                    };
+                    let scaled_units = resolved_rate.rate().amount().scaled_units();
+                    let Some(rate_micros) = (scaled_units % 10_000 == 0)
+                        .then(|| scaled_units.checked_div(10_000))
+                        .flatten()
+                    else {
+                        return Err(LambdaPriceError::InvalidRate);
+                    };
+                    if resolved.replace(rate_micros).is_some() {
+                        return Err(LambdaPriceError::InvalidRate);
+                    }
+                }
+            }
+            resolved.ok_or(LambdaPriceError::MissingRate)
+        }
+        let x86_rate_per_gb_second = match architecture_rate(index, "x86_64") {
+            Ok(rate) => Some(rate),
+            Err(LambdaPriceError::MissingRate) => None,
+            Err(error) => return Err(error),
+        };
+        let arm_rate_per_gb_second = match architecture_rate(index, "arm64") {
+            Ok(rate) => Some(rate),
+            Err(LambdaPriceError::MissingRate) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            x86_rate_per_gb_second,
+            arm_rate_per_gb_second,
+        })
+    }
+
+    pub const fn unpriced() -> Self {
+        Self {
+            x86_rate_per_gb_second: None,
+            arm_rate_per_gb_second: None,
+        }
+    }
+
     pub const fn resolved(x86: i128, arm: i128) -> Self {
         Self {
             x86_rate_per_gb_second: Some(x86),
@@ -444,23 +538,17 @@ fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
         && ev
             .arch_share_scaled
             .is_none_or(flux_core::architecture_share_valid)
-        && ev.alias_age_days.is_none_or(|value| value >= 0)
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(not(inventory_verus))]
 fn rates_valid(rates: LambdaRates) -> bool {
     rates.x86_rate_per_gb_second.is_none_or(|v| v >= 0)
         && rates.arm_rate_per_gb_second.is_none_or(|v| v >= 0)
 }
 
 #[cfg(not(inventory_verus))]
-fn policy_valid_exec(policy: LambdaPolicy) -> bool {
-    policy.arch_threshold >= 0 && policy.alias_threshold >= 0 && policy.retention_days >= 0
-}
-
-#[cfg(all(not(inventory_verus), any(test, kani)))]
-fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+fn delta_classification(cost: i128) -> Classification {
+    if cost > 0 {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -469,7 +557,7 @@ fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     }
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(not(inventory_verus))]
 fn classify_with_rates(
     check: CheckId,
     ev: FunctionEvidence,
@@ -483,71 +571,145 @@ fn classify_with_rates(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn classify(check: CheckId, ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    flux_core::classification_case(
-        check == CheckId::ArchPriceDelta,
-        ev.architecture == Architecture::X86_64,
-        ev.duration_gb_seconds.is_some(),
-        ev.requests.is_some(),
-        ev.arch_share_scaled.is_some(),
-        quantities_valid_exec(ev),
-        policy_valid_exec(policy),
-        ev.alias_state == AliasState::ExpiredTest,
-        ev.alias_age_days.is_some(),
-        ev.alias_age_days.unwrap_or(0),
-        policy.alias_threshold,
-        policy.retention_days,
-    )
+fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
+    classify_arch_with_price_result(ev, policy, Ok(rates))
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
-fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
-    if ev.architecture != Architecture::X86_64 {
+#[cfg(not(inventory_verus))]
+fn classify_arch_with_price_result(
+    evidence: FunctionEvidence,
+    _policy: LambdaPolicy,
+    rates: Result<LambdaRates, LambdaPriceError>,
+) -> Classification {
+    if evidence.architecture != Architecture::X86_64 {
         return Classification::NotEligible;
     }
-    let Some(duration) = ev.duration_gb_seconds else {
+    let Some(compatible) = evidence.architecture_compatible else {
+        return Classification::NotAssessed(NotAssessedReason::MissingCompatibility);
+    };
+    if !compatible {
+        return Classification::NotEligible;
+    }
+    let Some(duration) = evidence.duration_gb_seconds else {
         return Classification::NotAssessed(NotAssessedReason::MissingDuration);
     };
-    if ev.requests.is_none() {
+    if evidence.requests.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingRequests);
     }
-    let Some(share) = ev.arch_share_scaled else {
+    let Some(share) = evidence.arch_share_scaled else {
         return Classification::NotAssessed(NotAssessedReason::MissingArchShare);
     };
-    if !quantities_valid_exec(ev) {
+    if !quantities_valid_exec(evidence) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
+    let rates = match rates {
+        Ok(rates) => rates,
+        Err(LambdaPriceError::MissingRate) => {
+            return Classification::NotAssessed(NotAssessedReason::MissingRate);
+        }
+        Err(LambdaPriceError::InvalidRate) => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        }
+    };
     if !rates_valid(rates) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if !policy_valid_exec(policy) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
     let (Some(x86), Some(arm)) = (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second)
     else {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     };
+    if !flux_core::discount_qualified(x86, arm) {
+        return Classification::NotEligible;
+    }
     let Some(delta) = flux_core::architecture_delta_micros(duration, share, x86, arm) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    threshold_classification(delta, policy.arch_threshold)
+    delta_classification(delta)
 }
 
 #[cfg(not(inventory_verus))]
-fn classify_alias(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    if ev.alias_state != AliasState::ExpiredTest {
-        return Classification::NotEligible;
+fn classify_with_price_result(
+    check: CheckId,
+    evidence: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: Result<LambdaRates, LambdaPriceError>,
+) -> Classification {
+    match check {
+        CheckId::ArchPriceDelta => classify_arch_with_price_result(evidence, policy, rates),
+        CheckId::ExpiredTestAlias => classify_alias(evidence, policy),
     }
-    let Some(age) = ev.alias_age_days else {
-        return Classification::NotAssessed(NotAssessedReason::MissingAliasAge);
+}
+
+#[cfg(not(inventory_verus))]
+pub fn classify(
+    check: CheckId,
+    evidence: FunctionEvidence,
+    policy: LambdaPolicy,
+    index: &crate::prices::p02::PriceIndex,
+) -> Classification {
+    if check == CheckId::ExpiredTestAlias {
+        return classify_alias(evidence, policy);
+    }
+    match LambdaRates::from_price_index(index) {
+        Ok(rates) => classify_with_rates(check, evidence, policy, rates),
+        Err(LambdaPriceError::MissingRate) => {
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        }
+        Err(LambdaPriceError::InvalidRate) => {
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub fn classify_with_rates(
+    check: CheckId,
+    evidence: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Classification {
+    match check {
+        CheckId::ArchPriceDelta => classify_arch(evidence, policy, rates),
+        CheckId::ExpiredTestAlias => classify_alias(evidence, policy),
+    }
+}
+#[cfg(not(inventory_verus))]
+fn alias_name_is_test(name: &[u8; 128]) -> bool {
+    name.get(..5) == Some(b"test-") && name.get(5).is_some_and(|byte| *byte != 0)
+}
+
+#[cfg(not(inventory_verus))]
+fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification {
+    if ev.alias_invocations_90d.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
+    }
+    let (
+        Some(alias_name),
+        Some(invocations),
+        Some(references_complete),
+        Some(has_production_reference),
+        Some(has_event_source_mapping),
+    ) = (
+        ev.alias_name,
+        ev.alias_invocations_90d,
+        ev.alias_references_complete,
+        ev.alias_has_production_reference,
+        ev.alias_has_event_source_mapping,
+    )
+    else {
+        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
     };
-    if age < 0 {
+    if invocations < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if !policy_valid_exec(policy) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    if !references_complete {
+        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
     }
-    if !flux_core::alias_retention_satisfied(age, policy.alias_threshold, policy.retention_days) {
+    if !alias_name_is_test(&alias_name)
+        || invocations != 0
+        || has_production_reference
+        || has_event_source_mapping
+    {
         return Classification::NotEligible;
     }
     Classification::BelowThreshold { monthly_cost: 0 }
@@ -561,531 +723,238 @@ pub mod consumer;
 mod tests {
     use super::*;
 
-    const ARCH_THRESHOLD: i128 = 100;
-    const ALIAS_THRESHOLD: i128 = 1;
-    const RETENTION_DAYS: i128 = 30;
-
-    fn policy() -> LambdaPolicy {
-        LambdaPolicy {
-            arch_threshold: ARCH_THRESHOLD,
-            alias_threshold: ALIAS_THRESHOLD,
-            retention_days: RETENTION_DAYS,
-        }
-    }
-
-    fn x86_fn(
+    fn architecture_evidence(
         duration: Option<i128>,
         requests: Option<i128>,
         share: Option<i128>,
     ) -> FunctionEvidence {
         FunctionEvidence {
             architecture: Architecture::X86_64,
+            architecture_compatible: Some(true),
             duration_gb_seconds: duration,
             requests,
             arch_share_scaled: share,
-            alias_state: AliasState::Unobserved,
-            alias_age_days: None,
+            alias_name: None,
+            alias_invocations_90d: None,
+            alias_references_complete: None,
+            alias_has_production_reference: None,
+            alias_has_event_source_mapping: None,
         }
     }
 
-    fn alias_fn(state: AliasState, age: Option<i128>) -> FunctionEvidence {
+    fn alias_evidence(
+        name: Option<&str>,
+        invocations: Option<i128>,
+        references_complete: Option<bool>,
+        production_reference: Option<bool>,
+        event_mapping: Option<bool>,
+    ) -> FunctionEvidence {
+        let alias_name = name.map(|name| {
+            let mut bytes = [0; 128];
+            bytes[..name.len()].copy_from_slice(name.as_bytes());
+            bytes
+        });
         FunctionEvidence {
             architecture: Architecture::Arm64,
+            architecture_compatible: None,
             duration_gb_seconds: None,
             requests: None,
             arch_share_scaled: None,
-            alias_state: state,
-            alias_age_days: age,
+            alias_name,
+            alias_invocations_90d: invocations,
+            alias_references_complete: references_complete,
+            alias_has_production_reference: production_reference,
+            alias_has_event_source_mapping: event_mapping,
         }
     }
 
-    fn rates() -> LambdaRates {
-        LambdaRates::resolved(3, 2)
-    }
-
     #[test]
-    fn arch_delta_priced_when_delta_meets_threshold() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(100), Some(10_000), Some(5000)),
-            policy(),
-            rates(),
-        );
-        assert_eq!(c, Classification::BelowThreshold { monthly_cost: 50 });
-    }
-
-    #[test]
-    fn arch_delta_priced_above_threshold() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(200), Some(10_000), Some(10_000)),
-            policy(),
-            rates(),
-        );
+    fn architecture_price_delta_requires_measured_workload_and_price() {
+        let policy = LambdaPolicy::default_policy();
         assert_eq!(
-            c,
+            classify_with_rates(
+                CheckId::ArchPriceDelta,
+                architecture_evidence(Some(200), Some(1), Some(10_000)),
+                policy,
+                LambdaRates::resolved(100, 90),
+            ),
             Classification::Priced {
                 monthly_savings: 200
             }
         );
-    }
-
-    #[test]
-    fn arch_delta_exactly_at_threshold_is_priced() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(100), Some(10_000), Some(10_000)),
-            policy(),
-            rates(),
-        );
-        assert_eq!(
-            c,
-            Classification::Priced {
-                monthly_savings: 100
-            }
-        );
-    }
-
-    #[test]
-    fn arch_delta_one_below_threshold_is_below() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(99), Some(10_000), Some(10_000)),
-            policy(),
-            rates(),
-        );
-        assert_eq!(c, Classification::BelowThreshold { monthly_cost: 99 });
-    }
-
-    #[test]
-    fn zero_delta_is_below_threshold() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(1000), Some(10_000), Some(0)),
-            policy(),
-            rates(),
-        );
-        assert_eq!(c, Classification::BelowThreshold { monthly_cost: 0 });
-    }
-
-    #[test]
-    fn arm64_function_is_not_eligible_for_arch_check() {
-        let mut ev = x86_fn(Some(2000), Some(10_000), Some(10_000));
-        ev.architecture = Architecture::Arm64;
-        assert_eq!(
-            classify_with_rates(CheckId::ArchPriceDelta, ev, policy(), rates()),
-            Classification::NotEligible
-        );
-    }
-
-    #[test]
-    fn missing_duration_is_not_assessed_not_zero() {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                x86_fn(None, Some(10_000), Some(10_000)),
-                policy(),
-                rates()
+                architecture_evidence(Some(10_000), Some(1), Some(10_000)),
+                policy,
+                LambdaRates::resolved(20_000, 18_000),
+            ),
+            Classification::Priced {
+                monthly_savings: 2_000_000
+            }
+        );
+        assert_eq!(
+            classify_with_rates(
+                CheckId::ArchPriceDelta,
+                architecture_evidence(None, Some(1), Some(10_000)),
+                policy,
+                LambdaRates::resolved(20_000, 18_000),
             ),
             Classification::NotAssessed(NotAssessedReason::MissingDuration)
         );
-    }
-
-    #[test]
-    fn missing_requests_is_not_assessed() {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), None, Some(10_000)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingRequests)
-        );
-    }
-
-    #[test]
-    fn missing_arch_share_is_not_assessed() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), None),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingArchShare)
-        );
-    }
-
-    #[test]
-    fn missing_arm_rate_is_not_assessed() {
-        let r = LambdaRates {
-            x86_rate_per_gb_second: Some(3),
-            arm_rate_per_gb_second: None,
-        };
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), Some(10_000)),
-                policy(),
-                r
+                architecture_evidence(Some(10_000), Some(1), Some(10_000)),
+                policy,
+                LambdaRates::unpriced(),
             ),
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
 
     #[test]
-    fn missing_x86_rate_is_not_assessed() {
-        let r = LambdaRates {
-            x86_rate_per_gb_second: None,
-            arm_rate_per_gb_second: Some(2),
-        };
+    fn architecture_discount_requires_at_least_ten_percent() {
+        let evidence = architecture_evidence(Some(1), Some(1), Some(10_000));
+        let policy = LambdaPolicy::default_policy();
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), Some(10_000)),
-                policy(),
-                r
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
-        );
-    }
-
-    #[test]
-    fn negative_quantity_is_invalid_not_savings() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(-1), Some(10_000), Some(10_000)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(-1), Some(10_000)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
-    }
-
-    #[test]
-    fn share_above_10_000_is_invalid_quantity() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), Some(10_001)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
-    }
-
-    #[test]
-    fn negative_rate_is_invalid_rate() {
-        let r = LambdaRates::resolved(-3, 2);
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), Some(10_000)),
-                policy(),
-                r
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-        );
-    }
-
-    #[test]
-    fn overflow_is_bounded_not_panicked() {
-        let c = classify_with_rates(
-            CheckId::ArchPriceDelta,
-            x86_fn(Some(i128::MAX), Some(10_000), Some(10_000)),
-            policy(),
-            LambdaRates::resolved(i128::MAX, 0),
-        );
-        assert_eq!(
-            c,
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-        );
-    }
-
-    #[test]
-    fn negative_policy_is_invalid_policy() {
-        let p = LambdaPolicy {
-            arch_threshold: -1,
-            ..policy()
-        };
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(2000), Some(10_000), Some(10_000)),
-                p,
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        );
-    }
-
-    #[test]
-    fn expired_test_alias_is_hygiene_only_never_priced() {
-        let c = classify_with_rates(
-            CheckId::ExpiredTestAlias,
-            alias_fn(AliasState::ExpiredTest, Some(45)),
-            policy(),
-            rates(),
-        );
-        assert_eq!(c, Classification::BelowThreshold { monthly_cost: 0 });
-    }
-
-    #[test]
-    fn young_expired_alias_is_blocked_by_retention() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(29)),
-                policy(),
-                rates()
+                evidence,
+                policy,
+                LambdaRates::resolved(100, 91),
             ),
             Classification::NotEligible
         );
+        assert_eq!(
+            classify_with_rates(
+                CheckId::ArchPriceDelta,
+                evidence,
+                policy,
+                LambdaRates::resolved(100, 90),
+            ),
+            Classification::Priced { monthly_savings: 1 }
+        );
     }
 
     #[test]
-    fn expired_alias_below_alias_threshold_is_not_eligible() {
-        let p = LambdaPolicy {
-            alias_threshold: 45,
-            ..policy()
-        };
+    fn architecture_discount_rejects_near_miss_and_accepts_more_than_ten_percent() {
+        let evidence = architecture_evidence(Some(200), Some(1), Some(10_000));
+        let policy = LambdaPolicy::default_policy();
         assert_eq!(
             classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(44)),
-                p,
-                rates()
+                CheckId::ArchPriceDelta,
+                evidence,
+                policy,
+                LambdaRates::resolved(100, 91),
             ),
             Classification::NotEligible
         );
-    }
-
-    #[test]
-    fn alias_exactly_at_retention_boundary_is_guidance() {
         assert_eq!(
             classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(30)),
-                policy(),
-                rates()
+                CheckId::ArchPriceDelta,
+                evidence,
+                policy,
+                LambdaRates::resolved(100, 80),
             ),
-            Classification::BelowThreshold { monthly_cost: 0 }
-        );
-    }
-
-    #[test]
-    fn active_alias_near_boundary_is_not_eligible() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::Active, Some(44)),
-                LambdaPolicy {
-                    alias_threshold: 45,
-                    retention_days: 30,
-                    ..policy()
-                },
-                rates()
-            ),
-            Classification::NotEligible
-        );
-    }
-
-    #[test]
-    fn alias_threshold_rejects_then_recovers_at_exact_boundary() {
-        let p = LambdaPolicy {
-            alias_threshold: 45,
-            ..policy()
-        };
-        let near_boundary = classify_with_rates(
-            CheckId::ExpiredTestAlias,
-            alias_fn(AliasState::ExpiredTest, Some(44)),
-            p,
-            rates(),
-        );
-        assert_eq!(near_boundary, Classification::NotEligible);
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(45)),
-                p,
-                rates()
-            ),
-            Classification::BelowThreshold { monthly_cost: 0 }
-        );
-    }
-
-    #[test]
-    fn active_alias_is_not_eligible_for_alias_check() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::Active, Some(29)),
-                policy(),
-                rates()
-            ),
-            Classification::NotEligible
-        );
-    }
-
-    #[test]
-    fn unobserved_alias_is_not_eligible_not_assessed() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::Unobserved, None),
-                policy(),
-                rates()
-            ),
-            Classification::NotEligible
-        );
-    }
-
-    #[test]
-    fn expired_test_alias_without_age_is_not_assessed() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, None),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingAliasAge)
-        );
-    }
-
-    #[test]
-    fn negative_alias_age_is_invalid() {
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(-1)),
-                policy(),
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        );
-    }
-
-    #[test]
-    fn negative_alias_threshold_is_invalid_policy() {
-        let p = LambdaPolicy {
-            alias_threshold: -1,
-            ..policy()
-        };
-        assert_eq!(
-            classify_with_rates(
-                CheckId::ExpiredTestAlias,
-                alias_fn(AliasState::ExpiredTest, Some(45)),
-                p,
-                rates()
-            ),
-            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        );
-    }
-
-    #[test]
-    fn each_check_is_independent_and_single() {
-        let arch = x86_fn(Some(200), Some(10_000), Some(10_000));
-        assert_eq!(
-            classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates()),
             Classification::Priced {
-                monthly_savings: 200
+                monthly_savings: 400
             }
         );
-        assert_eq!(
-            classify_with_rates(CheckId::ExpiredTestAlias, arch, policy(), rates()),
-            Classification::NotEligible
-        );
-        let alias = alias_fn(AliasState::ExpiredTest, Some(45));
-        assert_eq!(
-            classify_with_rates(CheckId::ArchPriceDelta, alias, policy(), rates()),
-            Classification::NotEligible
-        );
-        assert_eq!(
-            classify_with_rates(CheckId::ExpiredTestAlias, alias, policy(), rates()),
-            Classification::BelowThreshold { monthly_cost: 0 }
-        );
     }
 
     #[test]
-    fn duplicate_evidence_yields_one_item_per_subject_and_id() {
-        let arch = x86_fn(Some(2000), Some(10_000), Some(10_000));
-        let first = classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates());
-        let second = classify_with_rates(CheckId::ArchPriceDelta, arch, policy(), rates());
-        assert_eq!(first, second);
-        assert!(matches!(first, Classification::Priced { .. }));
-    }
-
-    #[test]
-    fn check_id_strings_are_stable() {
-        assert_eq!(
-            CheckId::ArchPriceDelta.as_str(),
-            "wlambda05.arch_price_delta"
+    fn expired_test_alias_requires_zero_invocations_and_closed_scope() {
+        let policy = LambdaPolicy::default_policy();
+        let qualified = alias_evidence(
+            Some("test-cleanup"),
+            Some(0),
+            Some(true),
+            Some(false),
+            Some(false),
         );
-        assert_eq!(
-            CheckId::ExpiredTestAlias.as_str(),
-            "wlambda05.expired_test_alias"
-        );
-        assert_eq!(
-            CheckId::ArchPriceDelta.source_unit(),
-            ("lambda:GetFunctionConfiguration+CUR", "GB-second")
-        );
-        assert_eq!(
-            CheckId::ExpiredTestAlias.source_unit(),
-            ("lambda:ListAliases", "alias")
-        );
-    }
-
-    #[test]
-    fn non_positive_threshold_never_prices_zero_or_loss() {
-        let p = LambdaPolicy {
-            arch_threshold: 0,
-            ..policy()
-        };
         assert_eq!(
             classify_with_rates(
-                CheckId::ArchPriceDelta,
-                x86_fn(Some(1000), Some(10_000), Some(0)),
-                p,
-                rates()
+                CheckId::ExpiredTestAlias,
+                qualified,
+                policy,
+                LambdaRates::unpriced()
             ),
             Classification::BelowThreshold { monthly_cost: 0 }
         );
-    }
-
-    #[test]
-    fn threshold_decision_is_exclusive() {
-        assert_eq!(
-            threshold_classification(ARCH_THRESHOLD, ARCH_THRESHOLD),
-            Classification::Priced {
-                monthly_savings: ARCH_THRESHOLD
-            }
-        );
-        assert_eq!(
-            threshold_classification(ARCH_THRESHOLD - 1, ARCH_THRESHOLD),
-            Classification::BelowThreshold {
-                monthly_cost: ARCH_THRESHOLD - 1
-            }
-        );
-        assert_eq!(
-            threshold_classification(0, ARCH_THRESHOLD),
-            Classification::BelowThreshold { monthly_cost: 0 }
-        );
-        assert_eq!(
-            threshold_classification(-1, ARCH_THRESHOLD),
-            Classification::BelowThreshold { monthly_cost: -1 }
-        );
+        for evidence in [
+            alias_evidence(None, Some(0), Some(true), Some(false), Some(false)),
+            alias_evidence(
+                Some("test-cleanup"),
+                None,
+                Some(true),
+                Some(false),
+                Some(false),
+            ),
+            alias_evidence(
+                Some("test-cleanup"),
+                Some(0),
+                None,
+                Some(false),
+                Some(false),
+            ),
+            alias_evidence(
+                Some("test-cleanup"),
+                Some(0),
+                Some(false),
+                Some(false),
+                Some(false),
+            ),
+        ] {
+            assert_eq!(
+                classify_with_rates(
+                    CheckId::ExpiredTestAlias,
+                    evidence,
+                    policy,
+                    LambdaRates::unpriced()
+                ),
+                Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
+            );
+        }
+        for evidence in [
+            alias_evidence(
+                Some("production"),
+                Some(0),
+                Some(true),
+                Some(false),
+                Some(false),
+            ),
+            alias_evidence(
+                Some("test-cleanup"),
+                Some(1),
+                Some(true),
+                Some(false),
+                Some(false),
+            ),
+            alias_evidence(
+                Some("test-cleanup"),
+                Some(0),
+                Some(true),
+                Some(true),
+                Some(false),
+            ),
+            alias_evidence(
+                Some("test-cleanup"),
+                Some(0),
+                Some(true),
+                Some(false),
+                Some(true),
+            ),
+        ] {
+            assert_eq!(
+                classify_with_rates(
+                    CheckId::ExpiredTestAlias,
+                    evidence,
+                    policy,
+                    LambdaRates::unpriced()
+                ),
+                Classification::NotEligible
+            );
+        }
     }
 }

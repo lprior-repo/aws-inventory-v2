@@ -6,59 +6,58 @@ Scenarios == {"happy", "failure", "edge", "recovery", "alias-edge", "duplicate"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwlambda05"
-CurInputID == "aws-inventory-v2-aiwlambda04"
+CurInputID == "aws-inventory-v2-aiwlambda05"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"arch-price-delta", "expired-test-alias"}
 Architectures == {"x86_64", "arm64"}
-AliasStates == {"active", "expired-test", "unobserved"}
+AliasStates == {"active", "test-alias", "unobserved"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
-Threshold == 100
-AliasThreshold == 45
-RetentionDays == 30
 MissingRate == -999
 Rates(x86, arm) == [x86Rate |-> x86, armRate |-> arm]
-FullRates == Rates(3, 2)
-NoArmRates == Rates(3, MissingRate)
+FullRates == Rates(100, 90)
+ZeroSavingsRates == Rates(100, 100)
+NearMissRates == Rates(100, 91)
+MoreThanTenPercentRates == Rates(100, 80)
+NoArmRates == Rates(100, MissingRate)
 
 X86Fn(duration, requests, share) ==
     [arch |-> "x86_64", duration |-> duration, requests |-> requests,
-     share |-> share, aliasState |-> "unobserved", aliasAge |-> -1]
+     share |-> share, aliasState |-> "unobserved", compatibilityKnown |-> TRUE, compatible |-> TRUE]
 ArmFn(duration, requests, share) ==
     [arch |-> "arm64", duration |-> duration, requests |-> requests,
-     share |-> share, aliasState |-> "unobserved", aliasAge |-> -1]
-AliasFn(state, age) ==
+     share |-> share, aliasState |-> "unobserved", compatibilityKnown |-> TRUE, compatible |-> TRUE]
+AliasFn(state) ==
     [arch |-> "arm64", duration |-> -1, requests |-> -1,
-     share |-> -1, aliasState |-> state, aliasAge |-> age]
+     share |-> -1, aliasState |-> state,
+     aliasName |-> IF state = "test-alias" THEN "test-cleanup" ELSE IF state = "unobserved" THEN "" ELSE "live",
+     invocations90d |-> IF state = "test-alias" THEN 0 ELSE IF state = "unobserved" THEN -1 ELSE 1,
+     referencesComplete |-> state # "unobserved", productionReference |-> FALSE, eventSourceMapping |-> FALSE,
+     aliasTargetsComplete |-> state # "unobserved"]
 
 RateDomain == {MissingRate, -2, -1, 0, 2, 3}
 
-InputWithPolicy(check, fn, bindingMatches, threshold, aliasThreshold, retentionDays) ==
-    [check |-> check, fn |-> fn, bindingMatches |-> bindingMatches,
-     subject |-> "function-1", source |-> "lambda:ListAliases", stableId |-> 1,
-     threshold |-> threshold, aliasThreshold |-> aliasThreshold,
-     retentionDays |-> retentionDays]
-
 Input(check, fn, bindingMatches) ==
-    InputWithPolicy(check, fn, bindingMatches, Threshold, AliasThreshold, RetentionDays)
+    [check |-> check, fn |-> fn, bindingMatches |-> bindingMatches,
+     rates |-> FullRates, subject |-> "function-1", source |-> "lambda:ListAliases", stableId |-> 1]
 
 ArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
 BoundaryInput == Input("arch-price-delta", X86Fn(100, 10000, 10000), TRUE)
 BelowInput == Input("arch-price-delta", X86Fn(100, 10000, 5000), TRUE)
-NoArmInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
+NoArmInput == [Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE) EXCEPT !.rates = NoArmRates]
+NearMissInput == [Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE) EXCEPT !.rates = NearMissRates]
 StaleBindingInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FALSE)
 ArmInput == Input("arch-price-delta", ArmFn(200, 10000, 10000), TRUE)
 RecoveredArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), TRUE)
-AliasInput == Input("expired-test-alias", AliasFn("expired-test", 60), TRUE)
-ArchInvalidBindingAliasInput == Input("expired-test-alias", AliasFn("expired-test", 60), FALSE)
+AliasInput == Input("expired-test-alias", AliasFn("test-alias"), TRUE)
+PartialAliasInput == [AliasInput EXCEPT !.fn.aliasTargetsComplete = FALSE]
+ArchInvalidBindingAliasInput == Input("expired-test-alias", AliasFn("test-alias"), FALSE)
 ArchDuplicateInput == Input("arch-price-delta", X86Fn(100, 10000, 10000), TRUE)
 ArchDistinctDuplicateInput == Input("arch-price-delta", X86Fn(300, 10000, 10000), TRUE)
 AliasDuplicateInput == AliasInput
-AliasInvalidBindingInput == Input("expired-test-alias", AliasFn("expired-test", 60), FALSE)
-YoungAliasInput == Input("expired-test-alias", AliasFn("expired-test", 29), TRUE)
-AliasNearThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 44), TRUE)
-AliasAtThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 45), TRUE)
-ActiveAliasInput == Input("expired-test-alias", AliasFn("active", 44), TRUE)
+AliasInvalidBindingInput == Input("expired-test-alias", AliasFn("test-alias"), FALSE)
+InvalidAliasInput == Input("expired-test-alias", [AliasFn("test-alias") EXCEPT !.invocations90d = -2], TRUE)
+ActiveAliasInput == Input("expired-test-alias", AliasFn("active"), TRUE)
 BatchInputs == <<ArchInput, ArchDuplicateInput, AliasInput, AliasDuplicateInput>>
 DuplicateStaleFirst == <<StaleBindingInput, ArchInput>>
 DuplicateStaleLast == <<ArchInput, StaleBindingInput>>
@@ -69,61 +68,37 @@ MissingRequestsInput == Input("arch-price-delta", X86Fn(200, -1, 10000), TRUE)
 MissingShareInput == Input("arch-price-delta", X86Fn(200, 10000, -1), TRUE)
 InvalidQuantityInput == Input("arch-price-delta", X86Fn(-2, 10000, 10000), TRUE)
 InvalidShareInput == Input("arch-price-delta", X86Fn(200, 10000, 10001), TRUE)
-InvalidPolicyArchInput == InputWithPolicy("arch-price-delta",
-    X86Fn(200, 10000, 10000), TRUE, -1, AliasThreshold, RetentionDays)
-MissingAliasAgeInput == Input("expired-test-alias", AliasFn("expired-test", -1), TRUE)
-InvalidAliasAgeInput == Input("expired-test-alias", AliasFn("expired-test", -2), TRUE)
-InvalidPolicyAliasInput == InputWithPolicy("expired-test-alias",
-    AliasFn("expired-test", 60), TRUE, Threshold, -1, RetentionDays)
+MissingAliasEvidenceInput == Input("expired-test-alias", AliasFn("unobserved"), TRUE)
+InvalidAliasInvocationsInput == Input("expired-test-alias", [AliasFn("test-alias") EXCEPT !.invocations90d = -2], TRUE)
 InvalidBindingArmInput == Input("arch-price-delta", ArmFn(200, 10000, 10000), FALSE)
 
-MissingDurationPrecedenceInput == InputWithPolicy("arch-price-delta",
-    X86Fn(-1, -2, 10001), TRUE, -1, -1, -1)
-MissingRequestsPrecedenceInput == InputWithPolicy("arch-price-delta",
-    X86Fn(200, -1, 10001), TRUE, -1, AliasThreshold, RetentionDays)
-MissingSharePrecedenceInput == InputWithPolicy("arch-price-delta",
-    X86Fn(200, 10000, -1), TRUE, -1, AliasThreshold, RetentionDays)
-InvalidQuantityPrecedenceInput == InputWithPolicy("arch-price-delta",
-    X86Fn(-2, 10000, 10000), TRUE, -1, AliasThreshold, RetentionDays)
-MissingAliasAgePrecedenceInput == InputWithPolicy("expired-test-alias",
-    AliasFn("expired-test", -1), TRUE, Threshold, -1, RetentionDays)
-InvalidAliasAgePrecedenceInput == InputWithPolicy("expired-test-alias",
-    AliasFn("expired-test", -2), TRUE, Threshold, -1, RetentionDays)
+MissingDurationPrecedenceInput == Input("arch-price-delta", X86Fn(-1, -2, 10001), TRUE)
+MissingRequestsPrecedenceInput == Input("arch-price-delta", X86Fn(200, -1, 10001), TRUE)
+MissingSharePrecedenceInput == Input("arch-price-delta", X86Fn(200, 10000, -1), TRUE)
+InvalidQuantityPrecedenceInput == Input("arch-price-delta", X86Fn(-2, 10000, 10000), TRUE)
+MissingAliasEvidencePrecedenceInput == Input("expired-test-alias", AliasFn("unobserved"), TRUE)
+InvalidAliasInvocationsPrecedenceInput == Input("expired-test-alias", [AliasFn("test-alias") EXCEPT !.invocations90d = -2], TRUE)
+MissingCompatibilityInput == [ArchInput EXCEPT !.fn.compatibilityKnown = FALSE]
+IncompatibleInput == [ArchInput EXCEPT !.fn.compatible = FALSE]
 
 AllInputs == {ArchInput, ArchDuplicateInput, ArchDistinctDuplicateInput, BoundaryInput, BelowInput, NoArmInput,
-              StaleBindingInput, ArmInput, AliasInput, AliasDuplicateInput,
-              YoungAliasInput, AliasNearThresholdInput, AliasAtThresholdInput,
+              StaleBindingInput, ArmInput, AliasInput, PartialAliasInput, AliasDuplicateInput,
               ActiveAliasInput, ArchInvalidBindingAliasInput, RecoveredArchInput, MissingDurationInput,
               MissingRequestsInput, MissingShareInput, InvalidQuantityInput,
-              InvalidShareInput, InvalidPolicyArchInput, MissingAliasAgeInput,
-              InvalidAliasAgeInput, InvalidPolicyAliasInput, InvalidBindingArmInput,
-              MissingDurationPrecedenceInput, MissingRequestsPrecedenceInput,
+              InvalidShareInput,               MissingAliasEvidenceInput, InvalidAliasInvocationsInput,
+              InvalidBindingArmInput, MissingCompatibilityInput, IncompatibleInput, MissingDurationPrecedenceInput, MissingRequestsPrecedenceInput,
               MissingSharePrecedenceInput, InvalidQuantityPrecedenceInput,
-              MissingAliasAgePrecedenceInput, InvalidAliasAgePrecedenceInput}
+              MissingAliasEvidencePrecedenceInput, InvalidAliasInvocationsPrecedenceInput}
 KeyDomain == {BatchKey(input) : input \in AllInputs}
 
-Eligible(input) ==
-    IF input.check = "arch-price-delta" THEN input.fn.arch = "x86_64"
-    ELSE IF input.check = "expired-test-alias" THEN input.fn.aliasState = "expired-test"
-    ELSE FALSE
 
-RetentionBlocked(input) ==
-    /\ input.check = "expired-test-alias"
-    /\ input.fn.aliasState = "expired-test"
-    /\ input.fn.aliasAge >= 0
-    /\ (input.fn.aliasAge < input.aliasThreshold \/ input.fn.aliasAge < input.retentionDays)
 
-PolicyValid(input) ==
-    /\ input.threshold >= 0
-    /\ input.aliasThreshold >= 0
-    /\ input.retentionDays >= 0
 
 ArchQuantityInvalid(input) ==
     \/ input.fn.duration < -1
     \/ input.fn.requests < -1
     \/ input.fn.share < -1
     \/ input.fn.share > 10000
-    \/ input.fn.aliasAge < -1
 
 RatesInvalid(rates) ==
     \/ (rates.x86Rate < 0 /\ rates.x86Rate # MissingRate)
@@ -132,6 +107,12 @@ RatesInvalid(rates) ==
 RatesMissing(rates) ==
     \/ rates.x86Rate = MissingRate
     \/ rates.armRate = MissingRate
+
+DiscountQualified(rates) ==
+    rates.x86Rate > 0
+        /\ rates.armRate >= 0
+        /\ rates.armRate <= rates.x86Rate
+        /\ (rates.x86Rate - rates.armRate) * 10 >= rates.x86Rate
 
 TruncateTowardZero(value, divisor) ==
     IF value >= 0 THEN value \div divisor
@@ -142,12 +123,37 @@ HelperDelta(deltaInput, rates) ==
         (deltaInput.fn.duration * deltaInput.fn.share) * (rates.x86Rate - rates.armRate),
         10000)
 
+Eligible(input) ==
+    IF input.check = "arch-price-delta" THEN
+        input.fn.arch = "x86_64"
+            /\ input.fn.compatibilityKnown
+            /\ input.fn.compatible
+            /\ input.fn.duration >= 0
+            /\ input.fn.requests >= 0
+            /\ input.fn.share >= 0
+            /\ input.fn.share <= 10000
+            /\ ~RatesMissing(input.rates)
+            /\ ~RatesInvalid(input.rates)
+            /\ DiscountQualified(input.rates)
+            /\ HelperDelta(input, input.rates) > 0
+    ELSE IF input.check = "expired-test-alias" THEN
+        input.fn.aliasName \in {"test-cleanup"}
+            /\ input.fn.aliasTargetsComplete
+            /\ input.fn.invocations90d = 0 /\ input.fn.referencesComplete
+            /\ ~input.fn.productionReference /\ ~input.fn.eventSourceMapping
+    ELSE FALSE
+
+
 HelperClassify(input, rates) ==
     IF input.check = "arch-price-delta" THEN
         IF input.fn.arch # "x86_64"
         THEN "not-eligible"
-        ELSE IF input.fn.duration = -1
+        ELSE IF ~input.fn.compatibilityKnown
              THEN "not-assessed"
+             ELSE IF ~input.fn.compatible
+                  THEN "not-eligible"
+                  ELSE IF input.fn.duration = -1
+                       THEN "not-assessed"
              ELSE IF input.fn.requests = -1
                   THEN "not-assessed"
                   ELSE IF input.fn.share = -1
@@ -156,27 +162,24 @@ HelperClassify(input, rates) ==
                             THEN "not-assessed"
                             ELSE IF RatesInvalid(rates)
                                  THEN "not-assessed"
-                                 ELSE IF ~PolicyValid(input)
-                                      THEN "not-assessed"
-                                      ELSE IF RatesMissing(rates)
+                                 ELSE IF RatesMissing(rates)
                                            THEN "not-assessed"
-                                           ELSE IF HelperDelta(input, rates) > 0 /\
-                                                   HelperDelta(input, rates) >= input.threshold
+                                           ELSE IF ~DiscountQualified(rates)
+                                                THEN "not-eligible"
+                                                ELSE IF HelperDelta(input, rates) > 0
                                                 THEN "priced"
                                                 ELSE "below-threshold"
     ELSE IF input.check = "expired-test-alias" THEN
-        IF input.fn.aliasState # "expired-test"
-        THEN "not-eligible"
-        ELSE IF input.fn.aliasAge = -1
+         IF input.fn.aliasName = "" \/ input.fn.invocations90d = -1 \/ ~input.fn.referencesComplete \/ ~input.fn.aliasTargetsComplete
+        THEN "not-assessed"
+        ELSE IF input.fn.invocations90d < 0
              THEN "not-assessed"
-             ELSE IF input.fn.aliasAge < -1
-                  THEN "not-assessed"
-                  ELSE IF ~PolicyValid(input)
-                       THEN "not-assessed"
-                       ELSE IF input.fn.aliasAge < input.aliasThreshold \/
-                               input.fn.aliasAge < input.retentionDays
-                            THEN "not-eligible"
-                            ELSE "below-threshold"
+             ELSE IF ~(input.fn.aliasName \in {"test-cleanup"})
+                  \/ input.fn.invocations90d # 0
+                  \/ input.fn.productionReference
+                  \/ input.fn.eventSourceMapping
+                  THEN "not-eligible"
+                  ELSE "below-threshold"
     ELSE "not-eligible"
 
 TestHelperClassify(input, rates) == HelperClassify(input, rates)
@@ -186,60 +189,69 @@ TestHelperSavings(input, rates) ==
 TestHelperArithmeticWitness ==
     /\ TestHelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperDelta(ArchInput, FullRates) = 200
+    /\ TestHelperClassify(NearMissInput, NearMissRates) = "not-eligible"
+    /\ TestHelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
+    /\ TestHelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
 
 Classify(input) ==
     IF input.check = "arch-price-delta" THEN
         IF input.fn.arch # "x86_64"
         THEN "not-eligible"
-        ELSE IF input.fn.duration = -1
+        ELSE IF ~input.fn.compatibilityKnown
              THEN "not-assessed"
+             ELSE IF ~input.fn.compatible
+                  THEN "not-eligible"
+                  ELSE IF input.fn.duration = -1
+                       THEN "not-assessed"
              ELSE IF input.fn.requests = -1
                   THEN "not-assessed"
                   ELSE IF input.fn.share = -1
                        THEN "not-assessed"
                        ELSE IF ArchQuantityInvalid(input)
                             THEN "not-assessed"
-                            ELSE IF ~PolicyValid(input)
-                                 THEN "not-assessed"
-                                 ELSE "not-assessed"
+                            ELSE IF RatesInvalid(input.rates)
+                 THEN "not-assessed"
+                 ELSE IF RatesMissing(input.rates)
+                      THEN "not-assessed"
+                      ELSE IF ~DiscountQualified(input.rates)
+                           THEN "not-eligible"
+                           ELSE IF HelperDelta(input, input.rates) > 0
+                                THEN "priced"
+                                ELSE "below-threshold"
     ELSE IF input.check = "expired-test-alias" THEN
-        IF input.fn.aliasState # "expired-test"
-        THEN "not-eligible"
-        ELSE IF input.fn.aliasAge = -1
+         IF input.fn.aliasName = "" \/ input.fn.invocations90d = -1 \/ ~input.fn.referencesComplete \/ ~input.fn.aliasTargetsComplete
+        THEN "not-assessed"
+        ELSE IF input.fn.invocations90d < 0
              THEN "not-assessed"
-             ELSE IF input.fn.aliasAge < -1
-                  THEN "not-assessed"
-                  ELSE IF ~PolicyValid(input)
-                       THEN "not-assessed"
-                       ELSE IF input.fn.aliasAge < input.aliasThreshold \/
-                               input.fn.aliasAge < input.retentionDays
-                            THEN "not-eligible"
-                            ELSE "below-threshold"
+             ELSE IF ~(input.fn.aliasName \in {"test-cleanup"})
+                  \/ input.fn.invocations90d # 0
+                  \/ input.fn.productionReference
+                  \/ input.fn.eventSourceMapping
+                  THEN "not-eligible"
+                  ELSE "below-threshold"
     ELSE "not-eligible"
 
 Reason(input) ==
     IF Classify(input) # "not-assessed"
     THEN "none"
     ELSE IF input.check = "arch-price-delta" THEN
-        IF input.fn.duration = -1
-        THEN "missing-duration"
+        IF ~input.fn.compatibilityKnown
+        THEN "missing-compatibility"
+        ELSE IF input.fn.duration = -1
+             THEN "missing-duration"
         ELSE IF input.fn.requests = -1
              THEN "missing-requests"
              ELSE IF input.fn.share = -1
                   THEN "missing-arch-share"
-                  ELSE IF ArchQuantityInvalid(input)
-                       THEN "invalid-quantity"
-                       ELSE IF ~PolicyValid(input)
-                            THEN "invalid-policy"
-                            ELSE "missing-rate"
-    ELSE IF input.check = "expired-test-alias" THEN
-        IF input.fn.aliasAge = -1
-        THEN "missing-alias-age"
-        ELSE IF input.fn.aliasAge < -1
+        ELSE IF ArchQuantityInvalid(input)
              THEN "invalid-quantity"
-             ELSE IF ~PolicyValid(input)
-                  THEN "invalid-policy"
-                  ELSE "none"
+             ELSE "missing-rate"
+    ELSE IF input.check = "expired-test-alias" THEN
+         IF input.fn.aliasName = "" \/ input.fn.invocations90d = -1 \/ ~input.fn.referencesComplete \/ ~input.fn.aliasTargetsComplete
+        THEN "missing-alias-evidence"
+        ELSE IF input.fn.invocations90d < 0
+             THEN "invalid-quantity"
+             ELSE "none"
     ELSE "none"
 
 BoundReason(input) ==
@@ -253,7 +265,10 @@ RawClassify(input) == TestHelperClassify(input, FullRates)
 RawPricedSavings(input) == TestHelperSavings(input, FullRates)
 Delta(input) == 0
 
-PricedSavings(input) == 0
+PricedSavings(input) ==
+    IF input.check = "arch-price-delta"
+    THEN TestHelperSavings(input, input.rates)
+    ELSE 0
 
 Result(input) ==
     [classification |-> Classify(input),
@@ -273,7 +288,7 @@ BoundResult(boundInput) ==
 
 NoResult ==
     [classification |-> "not-eligible", reason |-> "none", savings |-> 0,
-     input |-> Input("", AliasFn("unobserved", -1), FALSE)]
+     input |-> Input("", AliasFn("unobserved"), FALSE)]
 
 ConsumerResult(consumerInput) ==
     IF consumerInput.check = "" THEN NoResult
@@ -300,8 +315,8 @@ Calls ==
       [] Scenario = "failure" -> <<ArchInput, NoArmInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
       [] Scenario = "recovery" -> <<ArchInput, StaleBindingInput, RecoveredArchInput>>
-      [] Scenario = "alias-edge" ->
-          <<AliasNearThresholdInput, AliasAtThresholdInput, ActiveAliasInput, ArchInvalidBindingAliasInput>>
+       [] Scenario = "alias-edge" ->
+           <<AliasInput, MissingAliasEvidenceInput, ActiveAliasInput, ArchInvalidBindingAliasInput>>
       [] Scenario = "duplicate" -> <<ArchInput, ArchDuplicateInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult}
@@ -366,43 +381,42 @@ TypeOK ==
 
 EvidenceTypes ==
     /\ \A evidence_input \in AllInputs :
-         /\ evidence_input.check \in Checks
-         /\ evidence_input.fn.arch \in Architectures
-         /\ evidence_input.bindingMatches \in BOOLEAN
-         /\ evidence_input.fn.aliasState \in AliasStates
-         /\ evidence_input.fn.aliasAge \in {-2, -1, 29, 44, 45, 60}
-         /\ evidence_input.threshold \in {-1, Threshold}
-         /\ evidence_input.aliasThreshold \in {-1, AliasThreshold}
-         /\ evidence_input.retentionDays \in {-1, RetentionDays}
+        /\ evidence_input.check \in Checks
+        /\ evidence_input.fn.arch \in Architectures
+        /\ evidence_input.bindingMatches \in BOOLEAN
+        /\ evidence_input.fn.aliasState \in AliasStates
+        /\ evidence_input.fn.invocations90d \in {-2, -1, 0, 1}
 
 EligibilityIsolatesCheck ==
     \A eligibility_input \in AllInputs :
-        (~Eligible(eligibility_input) => Classify(eligibility_input) = "not-eligible")
+        (Classify(eligibility_input) = "not-eligible" => ~Eligible(eligibility_input))
     /\ (\A arch_check_input \in AllInputs :
         arch_check_input.check = "arch-price-delta" /\ Eligible(arch_check_input) =>
-            Classify(arch_check_input) = "not-assessed")
+            Classify(arch_check_input) = "priced")
     /\ (\A alias_check_input \in AllInputs :
-        alias_check_input.check = "expired-test-alias" /\ Eligible(alias_check_input) /\ PolicyValid(alias_check_input) /\
-         ~RetentionBlocked(alias_check_input) => Classify(alias_check_input) # "not-eligible")
+        alias_check_input.check = "expired-test-alias" /\ Eligible(alias_check_input) =>
+            Classify(alias_check_input) = "below-threshold")
     /\ Classify(ArmInput) = "not-eligible"
     /\ Classify(ActiveAliasInput) = "not-eligible"
-    /\ Classify(ArchInput) = "not-assessed"
+    /\ Classify(ArchInput) = "priced"
     /\ Classify(AliasInput) = "below-threshold"
-    /\ Classify(YoungAliasInput) = "not-eligible"
-    /\ Classify(AliasNearThresholdInput) = "not-eligible"
-    /\ Classify(AliasAtThresholdInput) = "below-threshold"
+    /\ Classify(InvalidAliasInput) = "not-assessed"
 
-ThresholdEitherSide ==
+ArchitectureDiscountCases ==
     /\ HelperDelta(ArchInput, FullRates) = 200
     /\ HelperDelta(BoundaryInput, FullRates) = 100
     /\ HelperDelta(BelowInput, FullRates) = 50
+    /\ HelperClassify(BelowInput, FullRates) = "priced"
     /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperClassify(BoundaryInput, FullRates) = "priced"
-    /\ HelperClassify(BelowInput, FullRates) = "below-threshold"
+    /\ HelperClassify(BelowInput, FullRates) = "priced"
+    /\ HelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
+    /\ HelperClassify(NearMissInput, NearMissRates) = "not-eligible"
+    /\ HelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
     /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
-    /\ Classify(ArchInput) = "not-assessed"
-    /\ Classify(BoundaryInput) = "not-assessed"
-    /\ Classify(BelowInput) = "not-assessed"
+    /\ Classify(ArchInput) = "priced"
+    /\ Classify(BoundaryInput) = "priced"
+    /\ Classify(BelowInput) = "priced"
 
 NotAssessedHasNoSavings ==
     \A unknown_input \in AllInputs :
@@ -415,60 +429,49 @@ AliasNeverPrices ==
         (alias_input.check = "expired-test-alias" =>
             RawClassify(alias_input) \notin {"priced"} /\ RawPricedSavings(alias_input) = 0)
     /\ Classify(AliasInput) = "below-threshold"
-    /\ Classify(AliasNearThresholdInput) = "not-eligible"
-    /\ Classify(AliasAtThresholdInput) = "below-threshold"
+    /\ Classify(InvalidAliasInput) = "not-assessed"
     /\ Classify(ActiveAliasInput) = "not-eligible"
     /\ \A consumer_alias_input \in AllInputs :
         (consumer_alias_input.check = "expired-test-alias" =>
             ConsumerResult(consumer_alias_input).classification # "priced" /\
             ConsumerResult(consumer_alias_input).savings = 0)
 
-RetentionGuardsAlias ==
-    /\ (Classify(YoungAliasInput) = "not-eligible")
-    /\ (AliasFn("expired-test", 29).aliasAge < RetentionDays)
-    /\ (AliasFn("expired-test", 30).aliasAge >= RetentionDays)
-    /\ (AliasFn("expired-test", 29).aliasAge < AliasThreshold)
-    /\ (AliasFn("expired-test", 44).aliasAge >= RetentionDays)
-    /\ (AliasFn("expired-test", 44).aliasAge < AliasThreshold)
-    /\ (Classify(AliasNearThresholdInput) = "not-eligible")
-    /\ (AliasNearThresholdInput.fn.aliasAge < AliasThreshold)
-    /\ (AliasNearThresholdInput.fn.aliasAge >= RetentionDays)
-    /\ (Classify(ActiveAliasInput) = "not-eligible")
-    /\ (ActiveAliasInput.fn.aliasAge < AliasThreshold)
-    /\ (ActiveAliasInput.fn.aliasAge = AliasNearThresholdInput.fn.aliasAge)
-    /\ (Classify(AliasAtThresholdInput) = "below-threshold")
-    /\ (AliasAtThresholdInput.fn.aliasAge >= AliasThreshold)
-    /\ (AliasAtThresholdInput.fn.aliasAge >= RetentionDays)
+AliasEvidenceGuards ==
+    /\ Classify(AliasInput) = "below-threshold"
+    /\ Classify(PartialAliasInput) = "not-assessed"
+    /\ Classify(InvalidAliasInput) = "not-assessed"
+    /\ Classify(ActiveAliasInput) = "not-eligible"
+    /\ Classify(MissingAliasEvidenceInput) = "not-assessed"
+    /\ Classify(InvalidAliasInvocationsInput) = "not-assessed"
+    /\ Reason(MissingAliasEvidenceInput) = "missing-alias-evidence"
+    /\ Reason(PartialAliasInput) = "missing-alias-evidence"
 
-PublicArchNeverPrices ==
+PublicArchMatchesRateHelper ==
     \A arch_input \in AllInputs :
         arch_input.check = "arch-price-delta" =>
-            Classify(arch_input) \in {"not-assessed", "not-eligible"} /\ PricedSavings(arch_input) = 0
+            Classify(arch_input) = HelperClassify(arch_input, arch_input.rates)
+            /\ PricedSavings(arch_input) = TestHelperSavings(arch_input, arch_input.rates)
 
 PublicReasonPrecedence ==
-    /\ Reason(ArchInput) = "missing-rate"
+    /\ Reason(ArchInput) = "none"
     /\ Reason(MissingDurationInput) = "missing-duration"
     /\ Reason(MissingRequestsInput) = "missing-requests"
     /\ Reason(MissingShareInput) = "missing-arch-share"
     /\ Reason(InvalidQuantityInput) = "invalid-quantity"
     /\ Reason(InvalidShareInput) = "invalid-quantity"
-    /\ Reason(InvalidPolicyArchInput) = "invalid-policy"
-    /\ Reason(MissingAliasAgeInput) = "missing-alias-age"
-    /\ Reason(InvalidAliasAgeInput) = "invalid-quantity"
-    /\ Reason(InvalidPolicyAliasInput) = "invalid-policy"
     /\ Reason(MissingDurationPrecedenceInput) = "missing-duration"
     /\ Reason(MissingRequestsPrecedenceInput) = "missing-requests"
     /\ Reason(MissingSharePrecedenceInput) = "missing-arch-share"
     /\ Reason(InvalidQuantityPrecedenceInput) = "invalid-quantity"
-    /\ Reason(MissingAliasAgePrecedenceInput) = "missing-alias-age"
-    /\ Reason(InvalidAliasAgePrecedenceInput) = "invalid-quantity"
+    /\ Reason(MissingAliasEvidencePrecedenceInput) = "missing-alias-evidence"
+    /\ Reason(InvalidAliasInvocationsPrecedenceInput) = "invalid-quantity"
     /\ \A reason_input \in AllInputs :
         BoundResult(reason_input).reason = BoundReason(reason_input)
 
 HelperSavingsEqualsDelta ==
     /\ TestHelperSavings(ArchInput, FullRates) = 200
     /\ TestHelperSavings(BoundaryInput, FullRates) = 100
-    /\ TestHelperSavings(BelowInput, FullRates) = 0
+    /\ TestHelperSavings(BelowInput, FullRates) = 50
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -519,8 +522,8 @@ HappyWitness ==
     /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperDelta(ArchInput, FullRates) = 200
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 200
     /\ history[2] = Result(AliasInput)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
@@ -540,8 +543,8 @@ FailureWitness ==
     /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 200
     /\ history[2] = Result(NoArmInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -573,8 +576,8 @@ DuplicateWitness ==
     /\ batch_result[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ Cardinality({key \in KeyDomain : batch_result[key] # NoResult}) = 2
-    /\ batch_result[BatchKey(ArchInput)].classification = "not-assessed"
-    /\ batch_result[BatchKey(ArchInput)].savings = 0
+    /\ batch_result[BatchKey(ArchInput)].classification = "priced"
+    /\ batch_result[BatchKey(ArchInput)].savings = 200
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ batch_result[BatchKey(AliasInput)].classification = "below-threshold"
     /\ batch_result[BatchKey(AliasInput)].reason = "none"
@@ -588,12 +591,12 @@ DuplicateWitness ==
     /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)].reason = "missing-rate"
+    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)].reason = "none"
     /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)].reason = "missing-rate"
+    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)].reason = "none"
     /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].reason = "missing-rate"
+    /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].reason = "none"
     /\ Len(publication) = 0
 
 AliasEdgeWitness ==
@@ -606,11 +609,12 @@ AliasEdgeWitness ==
     /\ history[4].reason = "invalid-binding"
     /\ public_result = history[4]
     /\ public_result.reason = "invalid-binding"
-    /\ history[1] = Result(AliasNearThresholdInput)
-    /\ history[1].classification = "not-eligible"
+    /\ history[1] = Result(AliasInput)
+    /\ history[1].classification = "below-threshold"
     /\ history[1].savings = 0
-    /\ history[2] = Result(AliasAtThresholdInput)
-    /\ history[2].classification = "below-threshold"
+    /\ history[2] = Result(MissingAliasEvidenceInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].reason = "missing-alias-evidence"
     /\ history[2].savings = 0
     /\ history[3] = Result(ActiveAliasInput)
     /\ history[3].classification = "not-eligible"
@@ -618,11 +622,11 @@ AliasEdgeWitness ==
     /\ history[4] = UnboundResult(ArchInvalidBindingAliasInput)
     /\ history[4].classification = "not-assessed"
     /\ history[4].reason = "invalid-binding"
-    /\ consumerHistory[1] = ConsumerResult(AliasNearThresholdInput)
-    /\ consumerHistory[1].classification = "not-eligible"
-    /\ consumerHistory[2] = ConsumerResult(AliasAtThresholdInput)
-    /\ consumerHistory[2].classification = "below-threshold"
-    /\ consumerHistory[2].reason = "none"
+    /\ consumerHistory[1] = ConsumerResult(AliasInput)
+    /\ consumerHistory[1].classification = "below-threshold"
+    /\ consumerHistory[2] = ConsumerResult(MissingAliasEvidenceInput)
+    /\ consumerHistory[2].classification = "not-assessed"
+    /\ consumerHistory[2].reason = "missing-alias-evidence"
     /\ consumerHistory[2].savings = 0
     /\ consumerHistory[3] = ConsumerResult(ActiveAliasInput)
     /\ consumerHistory[3].classification = "not-eligible"
@@ -636,15 +640,15 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 1
-    /\ HelperClassify(BoundaryInput, FullRates) = "priced"
-    /\ HelperDelta(BoundaryInput, FullRates) = Threshold
+    /\ HelperClassify(BoundaryInput, BoundaryInput.rates) = "priced"
+    /\ HelperDelta(BoundaryInput, FullRates) = 100
     /\ history[1] = BoundResult(BoundaryInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
-    /\ PricedSavings(BoundaryInput) = 0
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 100
+    /\ PricedSavings(BoundaryInput) = 100
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<>>
+    /\ publication = <<100>>
 
 BindingWitness ==
     /\ Scenario = "recovery"
@@ -655,9 +659,9 @@ BindingWitness ==
     /\ history[2].savings = 0
     /\ consumerHistory[2].classification = "not-assessed"
     /\ history[3] = BoundResult(RecoveredArchInput)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
-    /\ publication = <<>>
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 200
+    /\ publication = <<200>>
 
 RecoveryWitness ==
     /\ Scenario = "recovery"
@@ -668,11 +672,11 @@ RecoveryWitness ==
     /\ HelperClassify(StaleBindingInput, FullRates) = "priced"
     /\ HelperClassify(RecoveredArchInput, FullRates) = "priced"
     /\ history[1] = BoundResult(ArchInput)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 200
     /\ consumerHistory[1] = ConsumerResult(ArchInput)
-    /\ consumerHistory[1].classification = "not-assessed"
-    /\ consumerHistory[1].savings = 0
+    /\ consumerHistory[1].classification = "priced"
+    /\ consumerHistory[1].savings = 200
     /\ history[2] = BoundResult(StaleBindingInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].reason = "invalid-binding"
@@ -682,11 +686,11 @@ RecoveryWitness ==
     /\ consumerHistory[2].reason = "invalid-binding"
     /\ consumerHistory[2].savings = 0
     /\ history[3] = BoundResult(RecoveredArchInput)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 200
     /\ consumerHistory[3] = ConsumerResult(RecoveredArchInput)
-    /\ consumerHistory[3].classification = "not-assessed"
-    /\ consumerHistory[3].savings = 0
+    /\ consumerHistory[3].classification = "priced"
+    /\ consumerHistory[3].savings = 200
     /\ public_result = history[3]
     /\ consumer_result = consumerHistory[3]
     /\ publication = <<>>

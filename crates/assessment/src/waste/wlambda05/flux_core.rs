@@ -9,10 +9,20 @@ pub(super) fn architecture_share_valid(share: i128) -> bool {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(age: i128, threshold: i128, retention: i128) -> bool{eligible: eligible == (age >= threshold && age >= retention)})
+    flux::sig(fn(name_is_test: bool, invocations_90d: i128, references_complete: bool, production_reference: bool, event_mapping: bool) -> bool{eligible: eligible == (name_is_test && invocations_90d == 0 && references_complete && !production_reference && !event_mapping)})
 )]
-pub(super) fn alias_retention_satisfied(age: i128, threshold: i128, retention: i128) -> bool {
-    age >= threshold && age >= retention
+pub(super) fn alias_evidence_qualifies(
+    name_is_test: bool,
+    invocations_90d: i128,
+    references_complete: bool,
+    production_reference: bool,
+    event_mapping: bool,
+) -> bool {
+    name_is_test
+        && invocations_90d == 0
+        && references_complete
+        && !production_reference
+        && !event_mapping
 }
 
 #[cfg(inventory_verus)]
@@ -20,20 +30,40 @@ use vstd::prelude::*;
 #[cfg(inventory_verus)]
 use vstd::prelude::{verus_spec, verus_verify};
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
+        x86 > 0 && arm >= 0 && arm <= x86
+            && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0i128 } else { 1i128 }
+    }
+}
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0i128 } else { 1i128 })})
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
+pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
+    let minimum_delta = x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 };
+    let result = x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= minimum_delta;
+    #[cfg(inventory_verus)]
+    proof! { assert(result == discount_qualified_spec(x86, arm)); }
+    result
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum NotAssessedReason {
     InvalidQuantity,
-    InvalidShare,
-    InvalidAge,
+    MissingCompatibility,
+    MissingAliasEvidence,
     InvalidRate,
-    InvalidPolicy,
     InvalidBinding,
     MissingDuration,
     MissingRequests,
     MissingArchShare,
     MissingRate,
-    MissingAliasAge,
     ArithmeticOverflow,
 }
 
@@ -50,19 +80,23 @@ verus! {
     pub open spec fn classification_case_spec(
         is_arch: bool,
         is_x86: bool,
+        has_compatibility: bool,
+        is_compatible: bool,
         has_duration: bool,
         has_requests: bool,
         has_share: bool,
         quantities_valid: bool,
-        policy_valid: bool,
-        is_expired: bool,
-        has_alias_age: bool,
-        alias_age: i128,
-        alias_threshold: i128,
-        retention_days: i128,
+        has_alias_evidence: bool,
+        alias_references_complete: bool,
+        alias_invocations_valid: bool,
+        is_alias_candidate: bool,
     ) -> Classification {
         if is_arch {
             if !is_x86 {
+                Classification::NotEligible
+            } else if !has_compatibility {
+                Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
+            } else if !is_compatible {
                 Classification::NotEligible
             } else if !has_duration {
                 Classification::NotAssessed(NotAssessedReason::MissingDuration)
@@ -72,20 +106,14 @@ verus! {
                 Classification::NotAssessed(NotAssessedReason::MissingArchShare)
             } else if !quantities_valid {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if !policy_valid {
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             } else {
                 Classification::NotAssessed(NotAssessedReason::MissingRate)
             }
-        } else if !is_expired {
-            Classification::NotEligible
-        } else if !has_alias_age {
-            Classification::NotAssessed(NotAssessedReason::MissingAliasAge)
-        } else if alias_age < 0 {
+        } else if !has_alias_evidence || !alias_references_complete {
+            Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
+        } else if !alias_invocations_valid {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else if !policy_valid {
-            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        } else if alias_age < alias_threshold || alias_age < retention_days {
+        } else if !is_alias_candidate {
             Classification::NotEligible
         } else {
             Classification::BelowThreshold { monthly_cost: 0 }
@@ -96,26 +124,31 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classification_case_spec(
-        is_arch, is_x86, has_duration, has_requests, has_share, quantities_valid,
-        policy_valid, is_expired, has_alias_age, alias_age, alias_threshold, retention_days,
+        is_arch, is_x86, has_compatibility, is_compatible, has_duration, has_requests, has_share, quantities_valid,
+        has_alias_evidence, alias_references_complete, alias_invocations_valid,
+        is_alias_candidate,
     )
 ))]
 pub(crate) fn classification_case(
     is_arch: bool,
     is_x86: bool,
+    has_compatibility: bool,
+    is_compatible: bool,
     has_duration: bool,
     has_requests: bool,
     has_share: bool,
     quantities_valid: bool,
-    policy_valid: bool,
-    is_expired: bool,
-    has_alias_age: bool,
-    alias_age: i128,
-    alias_threshold: i128,
-    retention_days: i128,
+    has_alias_evidence: bool,
+    alias_references_complete: bool,
+    alias_invocations_valid: bool,
+    is_alias_candidate: bool,
 ) -> Classification {
     let result = if is_arch {
         if !is_x86 {
+            Classification::NotEligible
+        } else if !has_compatibility {
+            Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
+        } else if !is_compatible {
             Classification::NotEligible
         } else if !has_duration {
             Classification::NotAssessed(NotAssessedReason::MissingDuration)
@@ -125,20 +158,14 @@ pub(crate) fn classification_case(
             Classification::NotAssessed(NotAssessedReason::MissingArchShare)
         } else if !quantities_valid {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else if !policy_valid {
-            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
         } else {
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         }
-    } else if !is_expired {
-        Classification::NotEligible
-    } else if !has_alias_age {
-        Classification::NotAssessed(NotAssessedReason::MissingAliasAge)
-    } else if alias_age < 0 {
+    } else if !has_alias_evidence || !alias_references_complete {
+        Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
+    } else if !alias_invocations_valid {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if !policy_valid {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if alias_age < alias_threshold || alias_age < retention_days {
+    } else if !is_alias_candidate {
         Classification::NotEligible
     } else {
         Classification::BelowThreshold { monthly_cost: 0 }
@@ -150,16 +177,16 @@ pub(crate) fn classification_case(
             assert(result == classification_case_spec(
                 is_arch,
                 is_x86,
+                has_compatibility,
+                is_compatible,
                 has_duration,
                 has_requests,
                 has_share,
                 quantities_valid,
-                policy_valid,
-                is_expired,
-                has_alias_age,
-                alias_age,
-                alias_threshold,
-                retention_days,
+                has_alias_evidence,
+                alias_references_complete,
+                alias_invocations_valid,
+                is_alias_candidate,
             ));
         }
     }

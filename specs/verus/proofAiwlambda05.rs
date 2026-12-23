@@ -5,293 +5,215 @@ mod wlambda05;
 
 use vstd::prelude::*;
 use wlambda05::{
-    AliasState, Architecture, CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates,
-    NotAssessedReason,
+    CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
+    alias_name_is_test_spec,
 };
 
 verus! {
 
-pub open spec fn policy() -> LambdaPolicy {
-    LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 }
-}
-
-pub open spec fn rates() -> LambdaRates {
-    LambdaRates { x86_rate_per_gb_second: Some(3), arm_rate_per_gb_second: Some(2) }
-}
-
-pub open spec fn arch_example() -> FunctionEvidence {
-    FunctionEvidence {
-        architecture: Architecture::X86_64,
-        duration_gb_seconds: Some(200),
-        requests: Some(100_000),
-        arch_share_scaled: Some(10_000),
-        alias_state: AliasState::Unobserved,
-        alias_age_days: None,
-    }
-}
-
-pub open spec fn expired_test_alias() -> FunctionEvidence {
-    FunctionEvidence {
-        architecture: Architecture::Arm64,
-        duration_gb_seconds: None,
-        requests: None,
-        arch_share_scaled: None,
-        alias_state: AliasState::ExpiredTest,
-        alias_age_days: Some(45),
-    }
-}
-
-pub open spec fn missing_arch_observation() -> FunctionEvidence {
-    FunctionEvidence { duration_gb_seconds: None, ..arch_example() }
-}
-
-pub open spec fn active_alias() -> FunctionEvidence {
-    FunctionEvidence {
-        alias_state: AliasState::Active,
-        alias_age_days: Some(45),
-        ..expired_test_alias()
-    }
-}
-
-exec fn lambda_policy() -> (result: LambdaPolicy)
+proof fn exactly_ten_percent_price_delta_is_priced()
     ensures
-        result.arch_threshold == 100,
-        result.alias_threshold == 45,
-        result.retention_days == 30,
+        wlambda05::classify_arch_spec(
+            FunctionEvidence {
+                architecture: wlambda05::Architecture::X86_64,
+                architecture_compatible: Some(true),
+                duration_gb_seconds: Some(1),
+                requests: Some(1),
+                arch_share_scaled: Some(10_000),
+                alias_name: None,
+                alias_invocations_90d: None,
+                alias_references_complete: None,
+                alias_has_production_reference: None,
+                alias_has_event_source_mapping: None,
+            },
+            LambdaPolicy,
+            LambdaRates {
+                x86_rate_per_gb_second: Some(10),
+                arm_rate_per_gb_second: Some(9),
+            },
+        ) == (Classification::Priced { monthly_savings: 1 }),
 {
-    LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 }
+    assert(wlambda05::classify_arch_spec(
+        FunctionEvidence {
+            architecture: wlambda05::Architecture::X86_64,
+            architecture_compatible: Some(true),
+            duration_gb_seconds: Some(1),
+            requests: Some(1),
+            arch_share_scaled: Some(10_000),
+            alias_name: None,
+            alias_invocations_90d: None,
+            alias_references_complete: None,
+            alias_has_production_reference: None,
+            alias_has_event_source_mapping: None,
+        },
+        LambdaPolicy,
+        LambdaRates {
+            x86_rate_per_gb_second: Some(10),
+            arm_rate_per_gb_second: Some(9),
+        },
+    ) == (Classification::Priced { monthly_savings: 1 }));
 }
 
-exec fn lambda_arch_example() -> (result: FunctionEvidence)
-    ensures
-        result.architecture == Architecture::X86_64,
-        result.duration_gb_seconds == Some(200),
-        result.requests == Some(100_000),
-        result.arch_share_scaled == Some(10_000),
-        result.alias_state == AliasState::Unobserved,
-        result.alias_age_days == None,
-{
-    FunctionEvidence {
-        architecture: Architecture::X86_64,
-        duration_gb_seconds: Some(200),
-        requests: Some(100_000),
-        arch_share_scaled: Some(10_000),
-        alias_state: AliasState::Unobserved,
-        alias_age_days: None,
-    }
-}
-
-exec fn lambda_expired_alias() -> (result: FunctionEvidence)
-    ensures
-        result.architecture == Architecture::Arm64,
-        result.duration_gb_seconds == None,
-        result.requests == None,
-        result.arch_share_scaled == None,
-        result.alias_state == AliasState::ExpiredTest,
-        result.alias_age_days == Some(45),
-{
-    FunctionEvidence {
-        architecture: Architecture::Arm64,
-        duration_gb_seconds: None,
-        requests: None,
-        arch_share_scaled: None,
-        alias_state: AliasState::ExpiredTest,
-        alias_age_days: Some(45),
-    }
-}
-
-exec fn lambda_missing_arch() -> (result: FunctionEvidence)
-    ensures
-        result.architecture == Architecture::X86_64,
-        result.duration_gb_seconds == None,
-        result.requests == Some(100_000),
-        result.arch_share_scaled == Some(10_000),
-        result.alias_state == AliasState::Unobserved,
-        result.alias_age_days == None,
-{
-    FunctionEvidence {
-        architecture: Architecture::X86_64,
-        duration_gb_seconds: None,
-        requests: Some(100_000),
-        arch_share_scaled: Some(10_000),
-        alias_state: AliasState::Unobserved,
-        alias_age_days: None,
-    }
-}
-
-exec fn architecture_price_delta_without_rates_is_unpriced() -> (result: Classification)
-    ensures
-        result == wlambda05::classify_without_rates_spec(
-            CheckId::ArchPriceDelta,
-            arch_example(),
-            policy(),
-        ),
-{
-    let result = wlambda05::classify(
-        CheckId::ArchPriceDelta,
-        lambda_arch_example(),
-        lambda_policy(),
-    );
-    assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
-    result
-}
-
-exec fn expired_test_alias_is_unpriced() -> (result: Classification)
-    ensures
-        result == wlambda05::classify_without_rates_spec(
-            CheckId::ExpiredTestAlias,
-            expired_test_alias(),
-            policy(),
-        ),
-{
-    let result = wlambda05::classify(
-        CheckId::ExpiredTestAlias,
-        lambda_expired_alias(),
-        lambda_policy(),
-    );
-    assert(result == Classification::BelowThreshold { monthly_cost: 0 });
-    result
-}
-
-proof fn alias_ignores_invalid_architecture_quantity()
-    ensures
-        wlambda05::classify_spec(
-            CheckId::ExpiredTestAlias,
-            FunctionEvidence { duration_gb_seconds: Some(-1i128), ..expired_test_alias() },
-            policy(),
-            rates(),
-        ) == (Classification::BelowThreshold { monthly_cost: 0 }),
-{
-    assert(wlambda05::classify_alias_spec(
-        FunctionEvidence { duration_gb_seconds: Some(-1i128), ..expired_test_alias() },
-        policy(),
-    ) == (Classification::BelowThreshold { monthly_cost: 0 }));
-}
-
-exec fn missing_arch_observation_has_no_savings() -> (result: Classification)
-    ensures
-        result == wlambda05::classify_without_rates_spec(
-            CheckId::ArchPriceDelta,
-            missing_arch_observation(),
-            policy(),
-        ),
-{
-    let result = wlambda05::classify(
-        CheckId::ArchPriceDelta,
-        lambda_missing_arch(),
-        lambda_policy(),
-    );
-    assert(result == Classification::NotAssessed(NotAssessedReason::MissingDuration));
-    result
-}
-
-proof fn intermediate_overflow_is_not_assessed()
+proof fn positive_price_delta_is_priced()
     ensures
         wlambda05::classify_spec(
             CheckId::ArchPriceDelta,
             FunctionEvidence {
-                duration_gb_seconds: Some(i128::MAX),
-                arch_share_scaled: Some(2),
-                ..arch_example()
+                architecture: wlambda05::Architecture::X86_64,
+                architecture_compatible: Some(true),
+                duration_gb_seconds: Some(1),
+                requests: Some(1),
+                arch_share_scaled: Some(10_000),
+                alias_name: None,
+                alias_invocations_90d: None,
+                alias_references_complete: None,
+                alias_has_production_reference: None,
+                alias_has_event_source_mapping: None,
             },
-            policy(),
-            LambdaRates { x86_rate_per_gb_second: Some(2), arm_rate_per_gb_second: Some(2) },
-        ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            LambdaPolicy,
+            LambdaRates {
+                x86_rate_per_gb_second: Some(10),
+                arm_rate_per_gb_second: Some(9),
+            },
+        ) == (Classification::Priced { monthly_savings: 1 }),
 {
-    assert(wlambda05::checked_i128_product_spec(i128::MAX, 2) == None);
     assert(wlambda05::classify_arch_spec(
         FunctionEvidence {
-            duration_gb_seconds: Some(i128::MAX),
-            arch_share_scaled: Some(2),
-            ..arch_example()
+            architecture: wlambda05::Architecture::X86_64,
+            architecture_compatible: Some(true),
+            duration_gb_seconds: Some(1),
+            requests: Some(1),
+            arch_share_scaled: Some(10_000),
+            alias_name: None,
+            alias_invocations_90d: None,
+            alias_references_complete: None,
+            alias_has_production_reference: None,
+            alias_has_event_source_mapping: None,
         },
-        policy(),
-        LambdaRates { x86_rate_per_gb_second: Some(2), arm_rate_per_gb_second: Some(2) },
-    ) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
+        LambdaPolicy,
+        LambdaRates {
+            x86_rate_per_gb_second: Some(10),
+            arm_rate_per_gb_second: Some(9),
+        },
+    ) == (Classification::Priced { monthly_savings: 1 }));
 }
 
-exec fn missing_rate_is_unpriced() -> (result: Classification)
+proof fn positive_delta_below_ten_percent_is_rejected()
     ensures
-        result == wlambda05::classify_without_rates_spec(
-            CheckId::ArchPriceDelta,
-            arch_example(),
-            policy(),
-        ),
+        wlambda05::classify_arch_spec(
+            FunctionEvidence {
+                architecture: wlambda05::Architecture::X86_64,
+                architecture_compatible: Some(true),
+                duration_gb_seconds: Some(1),
+                requests: Some(1),
+                arch_share_scaled: Some(10_000),
+                alias_name: None,
+                alias_invocations_90d: None,
+                alias_references_complete: None,
+                alias_has_production_reference: None,
+                alias_has_event_source_mapping: None,
+            },
+            LambdaPolicy,
+            LambdaRates {
+                x86_rate_per_gb_second: Some(100),
+                arm_rate_per_gb_second: Some(91),
+            },
+        ) == Classification::NotEligible,
 {
-    let result = wlambda05::classify(
-        CheckId::ArchPriceDelta,
-        lambda_arch_example(),
-        lambda_policy(),
-    );
-    assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
-    result
-}
-
-exec fn active_alias_does_not_match() -> (result: Classification)
-    ensures
-        result == Classification::NotEligible,
-{
-    let result = wlambda05::classify(
-        CheckId::ExpiredTestAlias,
+    assert(wlambda05::classify_arch_spec(
         FunctionEvidence {
-            architecture: Architecture::Arm64,
+            architecture: wlambda05::Architecture::X86_64,
+            architecture_compatible: Some(true),
+            duration_gb_seconds: Some(200),
+            requests: Some(1),
+            arch_share_scaled: Some(10_000),
+            alias_name: None,
+            alias_invocations_90d: None,
+            alias_references_complete: None,
+            alias_has_production_reference: None,
+            alias_has_event_source_mapping: None,
+        },
+        LambdaPolicy,
+        LambdaRates {
+            x86_rate_per_gb_second: Some(100),
+            arm_rate_per_gb_second: Some(91),
+        },
+    ) == Classification::NotEligible);
+}
+
+proof fn alias_requires_complete_nonproduction_zero_invocation_evidence(evidence: FunctionEvidence)
+    requires
+        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        evidence.alias_invocations_90d == Some(0),
+        evidence.alias_references_complete == Some(true),
+        evidence.alias_has_production_reference == Some(false),
+        evidence.alias_has_event_source_mapping == Some(false),
+    ensures
+        wlambda05::classify_alias_spec(evidence, LambdaPolicy)
+            == (Classification::BelowThreshold { monthly_cost: 0 }),
+{
+    assert(wlambda05::classify_alias_spec(evidence, LambdaPolicy    ) == (Classification::BelowThreshold { monthly_cost: 0 }));
+}
+
+proof fn incomplete_alias_evidence_is_not_assessed()
+    ensures
+        wlambda05::classify_alias_spec(
+            FunctionEvidence {
+                architecture: wlambda05::Architecture::Arm64,
+                architecture_compatible: None,
+                duration_gb_seconds: None,
+                requests: None,
+                arch_share_scaled: None,
+                alias_name: None,
+                alias_invocations_90d: None,
+                alias_references_complete: None,
+                alias_has_production_reference: None,
+                alias_has_event_source_mapping: None,
+            },
+            LambdaPolicy,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence),
+{
+    assert(wlambda05::classify_alias_spec(
+        FunctionEvidence {
+            architecture: wlambda05::Architecture::Arm64,
+            architecture_compatible: None,
             duration_gb_seconds: None,
             requests: None,
             arch_share_scaled: None,
-            alias_state: AliasState::Active,
-            alias_age_days: Some(45),
+            alias_name: None,
+            alias_invocations_90d: None,
+            alias_references_complete: None,
+            alias_has_production_reference: None,
+            alias_has_event_source_mapping: None,
         },
-        lambda_policy(),
-    );
-    assert(result == Classification::NotEligible);
-    result
+        LambdaPolicy,
+    ) == Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence));
 }
 
-proof fn alias_threshold_blocks_near_boundary()
+proof fn active_invocation_excludes_test_alias(evidence: FunctionEvidence)
+    requires
+        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        evidence.alias_invocations_90d == Some(1),
+        evidence.alias_references_complete == Some(true),
+        evidence.alias_has_production_reference == Some(false),
+        evidence.alias_has_event_source_mapping == Some(false),
     ensures
-        wlambda05::classify_spec(
-            CheckId::ExpiredTestAlias,
-            FunctionEvidence { alias_age_days: Some(44), ..expired_test_alias() },
-            LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 },
-            rates(),
-        ) == Classification::NotEligible,
-        wlambda05::classify_spec(
-            CheckId::ExpiredTestAlias,
-            FunctionEvidence { alias_age_days: Some(45), ..expired_test_alias() },
-            LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 },
-            rates(),
-        ) == (Classification::BelowThreshold { monthly_cost: 0 }),
+        wlambda05::classify_alias_spec(evidence, LambdaPolicy) == Classification::NotEligible,
 {
-    assert(wlambda05::classify_alias_spec(
-        FunctionEvidence { alias_age_days: Some(44), ..expired_test_alias() },
-        LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 },
-    ) == Classification::NotEligible);
-    assert(wlambda05::classify_alias_spec(
-        FunctionEvidence { alias_age_days: Some(45), ..expired_test_alias() },
-        LambdaPolicy { arch_threshold: 100, alias_threshold: 45, retention_days: 30 },
-    ) == (Classification::BelowThreshold { monthly_cost: 0 }));
+    assert(wlambda05::classify_alias_spec(evidence, LambdaPolicy) == Classification::NotEligible);
 }
 
-proof fn retention_blocks_alias_guidance()
+proof fn production_reference_excludes_test_alias(evidence: FunctionEvidence)
+    requires
+        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        evidence.alias_invocations_90d == Some(0),
+        evidence.alias_references_complete == Some(true),
+        evidence.alias_has_production_reference == Some(true),
+        evidence.alias_has_event_source_mapping == Some(false),
     ensures
-        wlambda05::classify_spec(
-            CheckId::ExpiredTestAlias,
-            FunctionEvidence { alias_age_days: Some(29), ..expired_test_alias() },
-            policy(),
-            rates(),
-        ) == Classification::NotEligible,
+        wlambda05::classify_alias_spec(evidence, LambdaPolicy) == Classification::NotEligible,
 {
-    assert(wlambda05::classify_alias_spec(
-        FunctionEvidence { alias_age_days: Some(29), ..expired_test_alias() },
-        policy(),
-    ) == Classification::NotEligible);
-}
-
-proof fn exact_threshold_decision(cost: i128, threshold: i128)
-    ensures
-        wlambda05::either_side(cost, threshold),
-{
-    assert(wlambda05::either_side(cost, threshold));
+    assert(wlambda05::classify_alias_spec(evidence, LambdaPolicy) == Classification::NotEligible);
 }
 
 } // verus!

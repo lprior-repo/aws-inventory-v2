@@ -10,15 +10,18 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
+use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wlambda05::consumer::{
-    LambdaInput, LambdaRequest, SavingsOutcome, assess_lambda, classify_batch,
-    current_recommendations, priced_amount_text, recommendations, savings_input,
+    LambdaInput, LambdaRequest, SavingsOutcome, assess_lambda, assess_lambda_with_price_index,
+    classify_batch, current_recommendations, priced_amount_text, recommendations, savings_input,
 };
 use inventory_assessment::waste::wlambda05::{
-    AliasState, Architecture, CheckId, FunctionEvidence, LambdaPolicy, NotAssessedReason,
+    Architecture, CheckId, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use serde_json::json;
 
 const SOURCE: &[u8] = b"lambda://get-function-configuration+cur";
 const SUBJECT: &[u8] = b"lambda-function-123";
@@ -26,6 +29,61 @@ const RULE: &[u8] = b"wlambda05.arch_price_delta";
 const ALIAS_RULE: &[u8] = b"wlambda05.expired_test_alias";
 const ALIAS_SOURCE: &[u8] = b"lambda://list-aliases";
 const OBSERVED_AT: u64 = 1_735_689_600_000;
+const PRICE_REGION: &str = "us-east-1";
+
+fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+    let mut products = serde_json::Map::new();
+    let mut terms = serde_json::Map::new();
+    for (sku, architecture, amount) in [
+        ("LAMBDA-X86-SKU", "x86_64", "0.000020000"),
+        ("LAMBDA-ARM-SKU", "arm64", "0.000018000"),
+    ] {
+        if architecture == "arm64" && !include_arm {
+            continue;
+        }
+        let dimension_code = format!("{sku}.GB-Second.SharedRate");
+        products.insert(
+            sku.to_owned(),
+            json!({
+                "sku": sku,
+                "attributes": {
+                    "location": "US East (N. Virginia)",
+                    "regionCode": PRICE_REGION,
+                    "servicecode": "AWSLambda",
+                    "processorArchitecture": architecture
+                }
+            }),
+        );
+        terms.insert(
+            format!("{sku}.OnDemand"),
+            json!({
+                "sku": sku,
+                "offerTermCode": "OnDemand",
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {},
+                "priceDimensions": {
+                    (dimension_code.clone()): {
+                        "rateCode": dimension_code,
+                        "description": "Lambda GB-second",
+                        "unit": "Lambda-GB-Second",
+                        "beginRange": "0",
+                        "endRange": "Inf",
+                        "appliesTo": [],
+                        "pricePerUnit": {"USD": amount}
+                    }
+                }
+            }),
+        );
+    }
+    let source = serde_json::to_vec(&json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2025-01-02T00:00:00Z",
+        "products": products,
+        "terms": {"OnDemand": terms}
+    }))?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(PRICE_REGION)?, &source)?;
+    Ok((index, source))
+}
 macro_rules! require {
     ($condition:expr, $($message:tt)+) => {{
         if !$condition {
@@ -173,22 +231,46 @@ fn view_for<'a>(
 fn arch_evidence() -> FunctionEvidence {
     FunctionEvidence {
         architecture: Architecture::X86_64,
+        architecture_compatible: Some(true),
         duration_gb_seconds: Some(200),
         requests: Some(10_000),
         arch_share_scaled: Some(10_000),
-        alias_state: AliasState::Unobserved,
-        alias_age_days: None,
+        alias_name: None,
+        alias_invocations_90d: None,
+        alias_references_complete: None,
+        alias_has_production_reference: None,
+        alias_has_event_source_mapping: None,
     }
 }
 
-fn alias_evidence(state: AliasState, age: Option<i128>) -> FunctionEvidence {
+fn alias_bytes(name: &str) -> [u8; 128] {
+    let mut bytes = [0; 128];
+    bytes[..name.len()].copy_from_slice(name.as_bytes());
+    bytes
+}
+
+fn alias_evidence(name: &str, _unused_age: Option<i128>) -> FunctionEvidence {
+    alias_evidence_with(name, Some(0), Some(true), Some(false), Some(false))
+}
+
+fn alias_evidence_with(
+    name: &str,
+    invocations: Option<i128>,
+    references_complete: Option<bool>,
+    production_reference: Option<bool>,
+    event_source_mapping: Option<bool>,
+) -> FunctionEvidence {
     FunctionEvidence {
         architecture: Architecture::Arm64,
+        architecture_compatible: None,
         duration_gb_seconds: None,
         requests: None,
         arch_share_scaled: None,
-        alias_state: state,
-        alias_age_days: age,
+        alias_name: Some(alias_bytes(name)),
+        alias_invocations_90d: invocations,
+        alias_references_complete: references_complete,
+        alias_has_production_reference: production_reference,
+        alias_has_event_source_mapping: event_source_mapping,
     }
 }
 
@@ -206,13 +288,18 @@ fn request_for(
                 stable_id: finding.stable_id(),
                 evidence_reference: finding.selected_provenance().evidence_reference(),
                 period: finding.period(),
-                observed_alias_state: AliasState::Unobserved,
-                observed_alias_age_days: None,
+                observed_architecture_compatible: evidence.architecture_compatible,
+                observed_alias_name: None,
+                observed_alias_invocations_90d: None,
+                observed_alias_references_complete: None,
+                observed_alias_has_production_reference: None,
+                observed_alias_has_event_source_mapping: None,
             },
             check,
             evidence,
         }],
         policy: LambdaPolicy::default_policy(),
+        rates: LambdaRates::unpriced(),
     }
 }
 
@@ -224,16 +311,22 @@ fn alias_request(finding: &Finding, resource: &ResourceKey) -> LambdaRequest {
     alias_request_with_policy(finding, resource, LambdaPolicy::default_policy())
 }
 
-fn set_alias_evidence(input: &mut LambdaInput, state: AliasState, age: Option<i128>) {
-    input.evidence.alias_state = state;
-    input.evidence.alias_age_days = age;
-    input.binding.observed_alias_state = state;
-    input.binding.observed_alias_age_days = age;
+fn set_alias_evidence(input: &mut LambdaInput, evidence: FunctionEvidence) {
+    input.evidence = evidence.clone();
+    input.binding.observed_alias_name = evidence.alias_name;
+    input.binding.observed_alias_invocations_90d = evidence.alias_invocations_90d;
+    input.binding.observed_alias_references_complete = evidence.alias_references_complete;
+    input.binding.observed_alias_has_production_reference = evidence.alias_has_production_reference;
+    input.binding.observed_alias_has_event_source_mapping = evidence.alias_has_event_source_mapping;
 }
 
-fn set_unbound_alias_evidence(input: &mut LambdaInput, state: AliasState, age: Option<i128>) {
-    input.evidence.alias_state = state;
-    input.evidence.alias_age_days = age;
+fn set_architecture_compatibility(input: &mut LambdaInput, compatible: Option<bool>) {
+    input.evidence.architecture_compatible = compatible;
+    input.binding.observed_architecture_compatible = compatible;
+}
+
+fn set_unbound_alias_evidence(input: &mut LambdaInput, evidence: FunctionEvidence) {
+    input.evidence = evidence;
 }
 
 fn alias_request_with_policy(
@@ -245,11 +338,13 @@ fn alias_request_with_policy(
         finding,
         resource,
         CheckId::ExpiredTestAlias,
-        alias_evidence(AliasState::ExpiredTest, None),
+        alias_evidence("test-cleanup", None),
     );
+    request.rates = LambdaRates::unpriced();
     request.policy = policy;
     if let Some(input) = request.inputs.first_mut() {
-        input.binding.observed_alias_state = AliasState::ExpiredTest;
+        let evidence = input.evidence.clone();
+        set_alias_evidence(input, evidence);
     }
     request
 }
@@ -391,165 +486,136 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
 }
 
 #[test]
-fn consumer_missing_invalid_and_policy_reasons_keep_precedence() -> Result<(), Box<dyn Error>> {
+fn consumer_missing_evidence_and_invalid_quantities_keep_precedence() -> Result<(), Box<dyn Error>>
+{
     let resource = resource_key()?;
     let arch_finding = finding(35, 75)?;
     let arch_view = view_for(&arch_finding, &resource)?;
-    let base = request(&arch_finding, &resource);
-    let cases = [
-        (
-            None,
-            Some(-1),
-            Some(10_001),
-            -1,
+    let mut request = request(&arch_finding, &resource);
+    let input = assert_at_mut(&mut request.inputs, 0)?;
+    input.evidence.duration_gb_seconds = None;
+    input.evidence.requests = Some(-1);
+    let assessment = assess_lambda(&arch_view, &request);
+    require_eq!(
+        assert_at(assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::MissingDuration,
-        ),
-        (
-            Some(200),
-            None,
-            Some(10_001),
-            -1,
-            NotAssessedReason::MissingRequests,
-        ),
-        (
-            Some(200),
-            Some(10_000),
-            None,
-            -1,
-            NotAssessedReason::MissingArchShare,
-        ),
-        (
-            Some(-2),
-            Some(10_000),
-            Some(10_000),
-            -1,
+        )
+    );
+
+    input = assert_at_mut(&mut request.inputs, 0)?;
+    input.evidence.duration_gb_seconds = Some(-2);
+    let invalid = assess_lambda(&arch_view, &request);
+    require_eq!(
+        assert_at(invalid.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
             NotAssessedReason::InvalidQuantity,
-        ),
-        (
-            Some(200),
-            Some(10_000),
-            Some(10_000),
-            -1,
-            NotAssessedReason::InvalidPolicy,
-        ),
-    ];
-    for (duration, requests, share, threshold, reason) in cases {
-        let mut request = base.clone();
-        let input = assert_at_mut(&mut request.inputs, 0)?;
-        input.evidence.duration_gb_seconds = duration;
-        input.evidence.requests = requests;
-        input.evidence.arch_share_scaled = share;
-        request.policy.arch_threshold = threshold;
-        let assessment = assess_lambda(&arch_view, &request);
-        require_eq!(
-            assert_at(assessment.items(), 0)?.classification,
-            inventory_assessment::waste::wlambda05::Classification::NotAssessed(reason)
-        );
-        let projected = current_recommendations(&arch_view, &assessment);
-        require_eq!(projected.len(), 1);
-        require_eq!(projected[0].outcome, SavingsOutcome::NotPriced { reason });
-        require!(
-            savings_input(
-                &arch_view,
-                &assessment,
-                &projected[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
-            )?
-            .is_none()
-        );
-    }
+        )
+    );
 
     let alias_finding = alias_finding(36, 76)?;
     let alias_view = view_for(&alias_finding, &resource)?;
-    for age in [None, Some(-2)] {
-        let mut policy = LambdaPolicy::default_policy();
-        policy.alias_threshold = -1;
-        let mut request = alias_request_with_policy(&alias_finding, &resource, policy);
-        set_alias_evidence(
-            assert_at_mut(&mut request.inputs, 0)?,
-            AliasState::ExpiredTest,
-            age,
-        );
-        let assessment = assess_lambda(&alias_view, &request);
-        require_eq!(
-            assert_at(assessment.items(), 0)?.classification,
-            inventory_assessment::waste::wlambda05::Classification::NotAssessed(if age.is_none() {
-                NotAssessedReason::MissingAliasAge
-            } else {
-                NotAssessedReason::InvalidQuantity
-            },)
-        );
-        let recommendations = current_recommendations(&alias_view, &assessment);
-        require_eq!(recommendations.len(), 1);
-        let recommendation = assert_at(&recommendations, 0)?;
-        require_eq!(
-            recommendation.outcome,
-            SavingsOutcome::NotPriced {
-                reason: if age.is_none() {
-                    NotAssessedReason::MissingAliasAge
-                } else {
-                    NotAssessedReason::InvalidQuantity
-                }
-            }
-        );
-        require!(
-            savings_input(
-                &alias_view,
-                &assessment,
-                recommendation,
-                None,
-                "USD",
-                BillingPeriod::Monthly,
-            )?
-            .is_none()
-        );
-    }
+    let mut alias_request = alias_request(&alias_finding, &resource);
+    set_alias_evidence(
+        assert_at_mut(&mut alias_request.inputs, 0)?,
+        alias_evidence_with("test-cleanup", None, Some(true), Some(false), Some(false)),
+    );
+    let missing = assess_lambda(&alias_view, &alias_request);
+    require_eq!(
+        assert_at(missing.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::MissingAliasEvidence,
+        )
+    );
+    set_alias_evidence(
+        assert_at_mut(&mut alias_request.inputs, 0)?,
+        alias_evidence_with(
+            "test-cleanup",
+            Some(-1),
+            Some(true),
+            Some(false),
+            Some(false),
+        ),
+    );
+    let invalid = assess_lambda(&alias_view, &alias_request);
+    require_eq!(
+        assert_at(invalid.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::InvalidQuantity,
+        )
+    );
     Ok(())
 }
 
 #[test]
-fn consumer_supported_duration_without_rates_never_publishes() -> Result<(), Box<dyn Error>> {
+fn consumer_regional_lambda_prices_publish_priced_and_missing_results() -> Result<(), Box<dyn Error>>
+{
     let resource = resource_key()?;
-    for (reference, duration, period) in [(11_u8, 100_i128, 51_u64), (12, 101, 52)] {
-        let evidence = finding(reference, period)?;
-        let view = view_for(&evidence, &resource)?;
-        let mut request = request(&evidence, &resource);
-        assert_at_mut(&mut request.inputs, 0)?
-            .evidence
-            .duration_gb_seconds = Some(duration);
-        let assessment = assess_lambda(&view, &request);
-        let assessed = assert_at(assessment.items(), 0)?;
-        assert_eq!(assessed.evidence.duration_gb_seconds, Some(duration));
-        let projected = current_recommendations(&view, &assessment);
+    let priced_finding = finding(11, 51)?;
+    let priced_view = view_for(&priced_finding, &resource)?;
+    let mut priced_request = request(&priced_finding, &resource);
+    assert_at_mut(&mut priced_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let (priced_index, _priced_source) = lambda_price_index(true)?;
+    let priced_assessment =
+        assess_lambda_with_price_index(&priced_view, &priced_request, &priced_index);
+    let priced_result = assert_at(priced_assessment.items(), 0)?;
+    assert_eq!(
+        priced_result.classification,
+        inventory_assessment::waste::wlambda05::Classification::Priced {
+            monthly_savings: 400,
+        }
+    );
+    let priced_recommendations = current_recommendations(&priced_view, &priced_assessment);
+    require_eq!(priced_recommendations.len(), 1);
+    let priced_recommendation = assert_at(&priced_recommendations, 0)?;
+    require_eq!(
+        priced_recommendation.outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros: 400,
+        }
+    );
+    require_eq!(
+        priced_recommendation.priced_monthly_savings_micros(),
+        Some(400)
+    );
 
-        assert_eq!(projected.len(), 1);
-        let recommendation = assert_at(&projected, 0)?;
-        assert_eq!(recommendation.check_id().as_bytes(), RULE);
-        assert_eq!(recommendation.rule_id(), RULE);
-        assert_eq!(recommendation.evidence_period(), evidence.period());
-        assert_eq!(
-            recommendation.evidence_reference(),
-            evidence.selected_provenance().evidence_reference()
-        );
-        assert_eq!(
-            recommendation.outcome,
-            SavingsOutcome::NotPriced {
-                reason: NotAssessedReason::MissingRate,
-            }
-        );
-        assert_eq!(priced_amount_text(recommendation), None);
-        let published = savings_input(
-            &view,
-            &assessment,
-            recommendation,
+    let missing_finding = finding(12, 52)?;
+    let missing_view = view_for(&missing_finding, &resource)?;
+    let mut missing_request = request(&missing_finding, &resource);
+    assert_at_mut(&mut missing_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let (missing_index, _missing_source) = lambda_price_index(false)?;
+    let missing_assessment =
+        assess_lambda_with_price_index(&missing_view, &missing_request, &missing_index);
+    require_eq!(
+        assert_at(missing_assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::MissingRate,
+        )
+    );
+    let missing_recommendations = current_recommendations(&missing_view, &missing_assessment);
+    require_eq!(missing_recommendations.len(), 1);
+    let missing_recommendation = assert_at(&missing_recommendations, 0)?;
+    require_eq!(
+        missing_recommendation.outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
+        }
+    );
+    require!(
+        savings_input(
+            &missing_view,
+            &missing_assessment,
+            missing_recommendation,
             None,
             "USD",
             BillingPeriod::Monthly,
-        )?;
-        require!(published.is_none());
-    }
+        )?
+        .is_none()
+    );
     Ok(())
 }
 
@@ -574,6 +640,7 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
         &LambdaRequest {
             inputs,
             policy: arch_request.policy,
+            rates: LambdaRates::unpriced(),
         },
     );
     assert_eq!(assessment.items().len(), 2);
@@ -591,9 +658,7 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     assert_eq!(alias_result.binding.resource, resource);
     assert_eq!(
         alias_result.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
 
     let projected = current_recommendations(&view, &assessment);
@@ -607,17 +672,72 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
         alias_finding.subject_id()
     );
     assert_eq!(alias_recommendation.finding.resource(), &resource);
-    assert_eq!(
-        alias_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
+    assert_eq!(alias_recommendation.outcome, SavingsOutcome::BelowThreshold);
     assert_eq!(
         arch_recommendation.outcome,
         SavingsOutcome::NotPriced {
             reason: NotAssessedReason::MissingRate,
         }
+    );
+    Ok(())
+}
+
+#[test]
+fn expired_test_alias_requires_closed_reference_scope_and_ninety_day_zero_invocations()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = alias_finding(39, 79)?;
+    let view = view_for(&finding, &resource)?;
+    let mut request = alias_request(&finding, &resource);
+    let valid = alias_evidence_with(
+        "test-cleanup",
+        Some(0),
+        Some(true),
+        Some(false),
+        Some(false),
+    );
+    set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, valid.clone());
+    let valid_assessment = assess_lambda(&view, &request);
+    assert_eq!(
+        assert_at(valid_assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
+    );
+
+    for invalid in [
+        alias_evidence_with(
+            "test-cleanup",
+            Some(1),
+            Some(true),
+            Some(false),
+            Some(false),
+        ),
+        alias_evidence_with("test-cleanup", Some(0), None, Some(false), Some(false)),
+        alias_evidence_with(
+            "test-cleanup",
+            Some(0),
+            Some(false),
+            Some(false),
+            Some(false),
+        ),
+        alias_evidence_with("test-cleanup", Some(0), Some(true), Some(true), Some(false)),
+        alias_evidence_with("test-cleanup", Some(0), Some(true), Some(false), Some(true)),
+    ] {
+        set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, invalid);
+        let assessment = assess_lambda(&view, &request);
+        assert_ne!(
+            assert_at(assessment.items(), 0)?.classification,
+            inventory_assessment::waste::wlambda05::Classification::BelowThreshold {
+                monthly_cost: 0
+            }
+        );
+        assert!(current_recommendations(&view, &assessment).is_empty());
+    }
+
+    set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, valid);
+    let recovered = assess_lambda(&view, &request);
+    assert_eq!(
+        assert_at(recovered.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
     Ok(())
 }
@@ -629,28 +749,28 @@ fn mismatched_active_alias_duplicate_recovers_to_observed_expired_alias()
     let finding = alias_finding(38, 78)?;
     let view = view_for(&finding, &resource)?;
     let mut valid = assert_at(&alias_request(&finding, &resource).inputs, 0)?.clone();
-    set_alias_evidence(&mut valid, AliasState::ExpiredTest, Some(45));
+    set_alias_evidence(&mut valid, alias_evidence("test-cleanup", Some(45)));
 
     let mut active = valid.clone();
-    set_unbound_alias_evidence(&mut active, AliasState::Active, Some(45));
+    set_unbound_alias_evidence(&mut active, alias_evidence("live", Some(45)));
 
     let assessment = assess_lambda(
         &view,
         &LambdaRequest {
             inputs: vec![active.clone(), valid.clone()],
-            policy: LambdaPolicy {
-                alias_threshold: 45,
-                retention_days: 30,
-                ..LambdaPolicy::default_policy()
-            },
+            policy: LambdaPolicy::default_policy(),
+            rates: LambdaRates::unpriced(),
         },
     );
     assert_eq!(assessment.items().len(), 1);
     let result = assert_at(assessment.items(), 0)?;
     assert_eq!(result.check, CheckId::ExpiredTestAlias);
     assert_eq!(result.binding.resource, resource);
-    assert_eq!(result.evidence.alias_state, AliasState::ExpiredTest);
-    assert_eq!(result.evidence.alias_age_days, Some(45));
+    assert_eq!(
+        result.evidence.alias_name,
+        Some(alias_bytes("test-cleanup"))
+    );
+    assert_eq!(result.evidence.alias_invocations_90d, Some(0));
     assert_eq!(
         result.classification,
         inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
@@ -682,6 +802,7 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
         &view,
         &[invalid.clone(), valid.clone()],
         LambdaPolicy::default_policy(),
+        LambdaRates::unpriced(),
     );
     assert_eq!(results.len(), 1);
     let result = assert_at(&results, 0)?;
@@ -696,6 +817,7 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
         &LambdaRequest {
             inputs: vec![invalid, valid],
             policy: LambdaPolicy::default_policy(),
+            rates: LambdaRates::unpriced(),
         },
     );
     assert_eq!(assessment.items().len(), 1);
@@ -755,17 +877,6 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
     );
     require!(current_recommendations(&view, &rejected).is_empty());
 
-    let mut invalid_policy_request = valid_request.clone();
-    invalid_policy_request.policy.arch_threshold = -1;
-    let invalid_policy_assessment = assess_lambda(&view, &invalid_policy_request);
-    assert_eq!(
-        assert_at(invalid_policy_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::InvalidPolicy,
-        )
-    );
-    assert!(current_recommendations(&view, &invalid_policy_assessment).is_empty());
-
     let recovered = assess_lambda(&view, &valid_request);
     let recommendation = current_recommendations(&view, &recovered);
     assert_eq!(recommendation.len(), 1);
@@ -791,386 +902,60 @@ fn consumer_rejects_invalid_observation_then_recovers() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn consumer_alias_policy_classification_requires_verified_finding_data()
+fn consumer_alias_evidence_requires_contract_and_recovers_after_near_miss()
 -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     let finding = alias_finding(32, 72)?;
     let view = view_for(&finding, &resource)?;
-    let policy = LambdaPolicy {
-        alias_threshold: 46,
-        ..LambdaPolicy::default_policy()
-    };
-
-    let near_request = alias_request_with_policy(&finding, &resource, policy);
-    let near_assessment = assess_lambda(&view, &near_request);
-    assert_eq!(
-        assert_at(near_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
+    let mut request = alias_request(&finding, &resource);
+    let valid = alias_evidence_with(
+        "test-cleanup",
+        Some(0),
+        Some(true),
+        Some(false),
+        Some(false),
     );
-    let near_recommendations = current_recommendations(&view, &near_assessment);
-    require_eq!(near_recommendations.len(), 1);
-    let near_recommendation = assert_at(&near_recommendations, 0)?;
+    set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, valid.clone());
+    let eligible = assess_lambda(&view, &request);
     require_eq!(
-        near_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
-    require!(
-        savings_input(
-            &view,
-            &near_assessment,
-            near_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
-
-    let valid_assessment = assess_lambda(&view, &alias_request(&finding, &resource));
-    assert_eq!(
-        assert_at(valid_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
-    );
-    let valid_recommendations = current_recommendations(&view, &valid_assessment);
-    require_eq!(valid_recommendations.len(), 1);
-    let valid_recommendation = assert_at(&valid_recommendations, 0)?;
-    require_eq!(valid_recommendation.check_id().as_bytes(), ALIAS_RULE);
-    require_eq!(valid_recommendation.subject_id(), "lambda-function-123");
-    require_eq!(
-        valid_recommendation.evidence_reference(),
-        EvidenceReference::from_bytes([32; 32])
-    );
-    require_eq!(valid_recommendation.evidence_period(), 72);
-    require_eq!(
-        valid_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
-    require!(
-        savings_input(
-            &view,
-            &valid_assessment,
-            valid_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
-
-    let mut missing_age_request = near_request.clone();
-    set_alias_evidence(
-        assert_at_mut(&mut missing_age_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        None,
-    );
-    let missing_age_assessment = assess_lambda(&view, &missing_age_request);
-    assert_eq!(
-        assert_at(missing_age_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
-    );
-    let missing_age_recommendations = current_recommendations(&view, &missing_age_assessment);
-    require_eq!(missing_age_recommendations.len(), 1);
-    let missing_age_recommendation = assert_at(&missing_age_recommendations, 0)?;
-    require_eq!(
-        missing_age_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
-    require_eq!(missing_age_recommendation.finding.resource(), &resource);
-    require!(
-        savings_input(
-            &view,
-            &missing_age_assessment,
-            missing_age_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
-    let mut recovered_request = near_request.clone();
-    set_alias_evidence(
-        assert_at_mut(&mut recovered_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        None,
-    );
-    let recovered_assessment = assess_lambda(&view, &recovered_request);
-    assert_eq!(
-        assert_at(recovered_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
-    );
-    let recovered_recommendations = current_recommendations(&view, &recovered_assessment);
-    require_eq!(recovered_recommendations.len(), 1);
-    let recovered_recommendation = assert_at(&recovered_recommendations, 0)?;
-    require_eq!(
-        recovered_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
-    require!(
-        savings_input(
-            &view,
-            &recovered_assessment,
-            recovered_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
-
-    let mut eligible_request = near_request;
-    set_alias_evidence(
-        assert_at_mut(&mut eligible_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        Some(46),
-    );
-    let eligible_assessment = assess_lambda(&view, &eligible_request);
-    assert_eq!(
-        assert_at(eligible_assessment.items(), 0)?.classification,
+        assert_at(eligible.items(), 0)?.classification,
         inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
-    let eligible = current_recommendations(&view, &eligible_assessment);
-    require_eq!(eligible.len(), 1);
-    require_eq!(
-        assert_at(&eligible, 0)?.outcome,
-        SavingsOutcome::BelowThreshold
-    );
-    set_alias_evidence(
-        assert_at_mut(&mut eligible_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        None,
-    );
-    let recovered_assessment = assess_lambda(&view, &eligible_request);
-    require_eq!(
-        assert_at(recovered_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
-    );
-    let recovered = current_recommendations(&view, &recovered_assessment);
-    require_eq!(recovered.len(), 1);
-    let recovered_recommendation = assert_at(&recovered, 0)?;
-    require_eq!(
-        recovered_recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
-    );
-    require!(
-        savings_input(
-            &view,
-            &recovered_assessment,
-            recovered_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .is_none()
-    );
-    Ok(())
-}
+    require_eq!(current_recommendations(&view, &eligible).len(), 1);
 
-#[test]
-fn consumer_alias_threshold_edges_require_matching_observation() -> Result<(), Box<dyn Error>> {
-    let resource = resource_key()?;
-    let finding = alias_finding(33, 73)?;
-    let view = view_for(&finding, &resource)?;
-    let policy = LambdaPolicy {
-        alias_threshold: 45,
-        retention_days: 30,
-        ..LambdaPolicy::default_policy()
-    };
-
-    for age in [45_i128, 44, 46] {
-        let mut request = alias_request_with_policy(&finding, &resource, policy);
-        let input = request
-            .inputs
-            .first_mut()
-            .ok_or_else(|| std::io::Error::other("alias request is missing its input"))?;
-        input.evidence.alias_state = AliasState::ExpiredTest;
-        input.evidence.alias_age_days = Some(age);
-        let forged = assess_lambda(&view, &request);
-        require_eq!(
-            assert_at(forged.items(), 0)?.classification,
-            inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-                NotAssessedReason::InvalidBinding,
-            )
-        );
-        let forged_recommendations = current_recommendations(&view, &forged);
-        require_eq!(forged_recommendations.len(), 1);
-        require_eq!(
-            assert_at(&forged_recommendations, 0)?.outcome,
-            SavingsOutcome::NotPriced {
-                reason: NotAssessedReason::InvalidBinding,
-            }
-        );
-        set_alias_evidence(
-            assert_at_mut(&mut request.inputs, 0)?,
-            AliasState::ExpiredTest,
-            Some(age),
-        );
+    let near_misses = [
+        alias_evidence_with("production", Some(0), Some(true), Some(false), Some(false)),
+        alias_evidence_with(
+            "test-cleanup",
+            Some(1),
+            Some(true),
+            Some(false),
+            Some(false),
+        ),
+        alias_evidence_with("test-cleanup", Some(0), Some(true), Some(true), Some(false)),
+        alias_evidence_with("test-cleanup", Some(0), Some(true), Some(false), Some(true)),
+    ];
+    for evidence in near_misses {
+        set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, evidence);
         let assessment = assess_lambda(&view, &request);
-        let result = assert_at(assessment.items(), 0)?;
-        require_eq!(assessment.items().len(), 1);
-        require_eq!(result.check, CheckId::ExpiredTestAlias);
-        require_eq!(result.evidence.alias_age_days, Some(age));
-        let expected = if age < policy.alias_threshold || age < policy.retention_days {
+        require_eq!(
+            assert_at(assessment.items(), 0)?.classification,
             inventory_assessment::waste::wlambda05::Classification::NotEligible
-        } else {
-            inventory_assessment::waste::wlambda05::Classification::BelowThreshold {
-                monthly_cost: 0,
-            }
-        };
-        require_eq!(result.classification, expected);
-        let recommendations = current_recommendations(&view, &assessment);
-        if age < policy.alias_threshold || age < policy.retention_days {
-            require!(recommendations.is_empty());
-        } else {
-            require_eq!(recommendations.len(), 1);
-            require_eq!(
-                assert_at(&recommendations, 0)?.outcome,
-                SavingsOutcome::BelowThreshold
-            );
-        }
+        );
+        require!(current_recommendations(&view, &assessment).is_empty());
     }
-    Ok(())
-}
 
-#[test]
-fn consumer_alias_retention_edges_require_matching_observation() -> Result<(), Box<dyn Error>> {
-    let resource = resource_key()?;
-    let finding = alias_finding(37, 77)?;
-    let view = view_for(&finding, &resource)?;
-    let policy = LambdaPolicy {
-        alias_threshold: 1,
-        retention_days: 30,
-        ..LambdaPolicy::default_policy()
-    };
-    let mut request = alias_request_with_policy(&finding, &resource, policy);
-    set_unbound_alias_evidence(
-        assert_at_mut(&mut request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        Some(30),
-    );
-    let forged = assess_lambda(&view, &request);
-    assert_eq!(
-        assert_at(forged.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::InvalidBinding,
-        )
-    );
-    require_eq!(current_recommendations(&view, &forged).len(), 1);
-    require_eq!(
-        assert_at(&current_recommendations(&view, &forged), 0)?.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::InvalidBinding,
-        }
-    );
-    set_alias_evidence(
-        assert_at_mut(&mut request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        Some(29),
-    );
-
-    let protected = assess_lambda(&view, &request);
-    require_eq!(protected.items().len(), 1);
-    let protected_result = assert_at(protected.items(), 0)?;
-    require_eq!(protected_result.check, CheckId::ExpiredTestAlias);
-    require_eq!(protected_result.evidence.alias_age_days, Some(29));
-    require_eq!(
-        protected_result.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotEligible
-    );
-    require!(current_recommendations(&view, &protected).is_empty());
-
-    set_alias_evidence(
-        assert_at_mut(&mut request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        Some(30),
-    );
+    set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, valid);
     let recovered = assess_lambda(&view, &request);
-    require_eq!(recovered.items().len(), 1);
-    let recovered_result = assert_at(recovered.items(), 0)?;
-    require_eq!(recovered_result.check, CheckId::ExpiredTestAlias);
-    require_eq!(recovered_result.evidence.alias_age_days, Some(30));
     require_eq!(
-        recovered_result.classification,
+        assert_at(recovered.items(), 0)?.classification,
         inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
-    let recommendations = current_recommendations(&view, &recovered);
-    require_eq!(recommendations.len(), 1);
-    require_eq!(
-        assert_at(&recommendations, 0)?.outcome,
-        SavingsOutcome::BelowThreshold
-    );
+    require_eq!(current_recommendations(&view, &recovered).len(), 1);
     Ok(())
 }
 
 #[test]
-fn consumer_arch_negative_policy_is_unpriced_for_its_own_id() -> Result<(), Box<dyn Error>> {
-    let resource = resource_key()?;
-    let finding = finding(34, 74)?;
-    let view = view_for(&finding, &resource)?;
-    let mut request = request(&finding, &resource);
-    request.policy.arch_threshold = -1;
-
-    let assessment = assess_lambda(&view, &request);
-    require_eq!(assessment.items().len(), 1);
-    let result = assessment
-        .items()
-        .first()
-        .ok_or_else(|| std::io::Error::other("architecture assessment is missing its result"))?;
-    require_eq!(result.check, CheckId::ArchPriceDelta);
-    require_eq!(
-        result.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::InvalidPolicy,
-        )
-    );
-    let recommendations = current_recommendations(&view, &assessment);
-    require_eq!(recommendations.len(), 1);
-    let recommendation = recommendations
-        .first()
-        .ok_or_else(|| std::io::Error::other("architecture recommendation is missing"))?;
-    require_eq!(recommendation.check_id().as_bytes(), RULE);
-    require_eq!(recommendation.rule_id(), RULE);
-    require_eq!(
-        recommendation.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::InvalidPolicy,
-        }
-    );
-    require_eq!(priced_amount_text(recommendation), None);
-    if savings_input(
-        &view,
-        &assessment,
-        recommendation,
-        None,
-        "USD",
-        BillingPeriod::Monthly,
-    )?
-    .is_some()
-    {
-        return Err(std::io::Error::other("invalid policy published savings").into());
-    }
-    Ok(())
-}
-
 proptest! {
         #![proptest_config(ProptestConfig {
             cases: 24,
@@ -1185,19 +970,13 @@ proptest! {
                 duration,
                 requests,
                 share,
-                alias_age,
-                arch_threshold,
-                alias_threshold,
-                retention_days,
+                alias_invocations,
             ) in (
                 1_u8..=250,
                 1_i128..=1_000,
                 0_i128..=100_000,
                 0_i128..=10_000,
-                0_i128..=100,
-                0_i128..=100,
-                0_i128..=100,
-                0_i128..=100,
+                0_i128..=1,
             ),
         ) {
             let resource = resource_key().map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1213,11 +992,7 @@ proptest! {
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let view = view_for_findings(&[&arch_finding, &alias_finding], &resource)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let policy = LambdaPolicy {
-                arch_threshold,
-                alias_threshold,
-                retention_days,
-            };
+            let policy = LambdaPolicy::default_policy();
 
             let mut arch_request = request(&arch_finding, &resource);
             arch_request.policy = policy;
@@ -1293,7 +1068,17 @@ proptest! {
             let Some(alias_input) = alias_request.inputs.first_mut() else {
                 return Err(TestCaseError::fail("alias request input is missing"));
             };
-            set_alias_evidence(alias_input, AliasState::ExpiredTest, Some(alias_age));
+            if alias_invocations == 0 {
+                set_alias_evidence(
+                    alias_input,
+                    alias_evidence_with("test-cleanup", Some(0), Some(true), Some(false), Some(false)),
+                );
+            } else {
+                set_alias_evidence(
+                    alias_input,
+                    alias_evidence_with("test-cleanup", Some(1), Some(false), Some(false), Some(false)),
+                );
+            }
             let alias_assessment = assess_lambda(&view, &alias_request);
             prop_assert_eq!(alias_assessment.items().len(), 1);
             let Some(alias_result) = alias_assessment.items().first() else {
@@ -1304,15 +1089,17 @@ proptest! {
                 CheckId::ExpiredTestAlias,
             );
             prop_assert_eq!(
-                alias_result.evidence.alias_age_days,
-                Some(alias_age),
+                alias_result.evidence.alias_invocations_90d,
+                Some(alias_invocations),
             );
-            let expected_alias_classification = if alias_age < alias_threshold || alias_age < retention_days {
-                inventory_assessment::waste::wlambda05::Classification::NotEligible
-            } else {
+            let expected_alias_classification = if alias_invocations == 0 {
                 inventory_assessment::waste::wlambda05::Classification::BelowThreshold {
                     monthly_cost: 0,
                 }
+            } else {
+                inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+                    NotAssessedReason::MissingAliasEvidence,
+                )
             };
             prop_assert_eq!(alias_result.classification, expected_alias_classification);
             let alias_recommendations = current_recommendations(&view, &alias_assessment);
@@ -1365,25 +1152,20 @@ fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Er
     let initial_assessment = assess_lambda(&initial_view, &alias_request(&initial, &resource));
     assert_eq!(
         assert_at(initial_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
     let initial_recommendations = current_recommendations(&initial_view, &initial_assessment);
     assert_eq!(initial_recommendations.len(), 1);
     assert_eq!(
         assert_at(&initial_recommendations, 0)?.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
+        SavingsOutcome::BelowThreshold
     );
 
     let mut mismatched_request =
         alias_request_with_policy(&initial, &resource, LambdaPolicy::default_policy());
     set_unbound_alias_evidence(
         assert_at_mut(&mut mismatched_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        Some(46),
+        alias_evidence("test-cleanup", Some(46)),
     );
     let mismatched_assessment = assess_lambda(&initial_view, &mismatched_request);
     assert_eq!(
@@ -1401,18 +1183,11 @@ fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Er
         }
     );
 
-    let mut active_request = alias_request_with_policy(
-        &initial,
-        &resource,
-        LambdaPolicy {
-            alias_threshold: 45,
-            ..LambdaPolicy::default_policy()
-        },
-    );
+    let mut active_request =
+        alias_request_with_policy(&initial, &resource, LambdaPolicy::default_policy());
     set_unbound_alias_evidence(
         assert_at_mut(&mut active_request.inputs, 0)?,
-        AliasState::Active,
-        Some(44),
+        alias_evidence("live", Some(0)),
     );
     let active_assessment = assess_lambda(&initial_view, &active_request);
     assert_eq!(
@@ -1430,23 +1205,18 @@ fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Er
         alias_request_with_policy(&replaced, &resource, LambdaPolicy::default_policy());
     set_alias_evidence(
         assert_at_mut(&mut recovered_request.inputs, 0)?,
-        AliasState::ExpiredTest,
-        None,
+        alias_evidence("test-cleanup", None),
     );
     let recovered_assessment = assess_lambda(&replaced_view, &recovered_request);
     assert_eq!(
         assert_at(recovered_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingAliasAge,
-        )
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
     );
     let recovered_recommendations = current_recommendations(&replaced_view, &recovered_assessment);
     assert_eq!(recovered_recommendations.len(), 1);
     assert_eq!(
         assert_at(&recovered_recommendations, 0)?.outcome,
-        SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingAliasAge
-        }
+        SavingsOutcome::BelowThreshold
     );
     Ok(())
 }
@@ -1503,7 +1273,7 @@ fn consumer_scope_conflicts_reject_in_both_orders_for_both_ids() -> Result<(), B
             CheckId::ExpiredTestAlias => (
                 ALIAS_RULE,
                 ALIAS_SOURCE,
-                alias_evidence(AliasState::ExpiredTest, Some(45)),
+                alias_evidence("test-cleanup", Some(45)),
             ),
         };
         for known_first in [true, false] {

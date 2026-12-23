@@ -8,9 +8,21 @@ pub fn architecture_share_policy(share: i128) -> bool {
     lambda_flux_core::architecture_share_valid(share)
 }
 
-#[flux::sig(fn(age: i128, threshold: i128, retention: i128) -> bool{eligible: eligible == (age >= threshold && age >= retention)})]
-pub fn alias_age_policy(age: i128, threshold: i128, retention: i128) -> bool {
-    lambda_flux_core::alias_retention_satisfied(age, threshold, retention)
+#[flux::sig(fn(name_is_test: bool, invocations_90d: i128, references_complete: bool, production_reference: bool, event_source_mapping: bool) -> bool{eligible: eligible == (name_is_test && invocations_90d == 0 && references_complete && !production_reference && !event_source_mapping)})]
+pub fn alias_evidence(
+    name_is_test: bool,
+    invocations_90d: i128,
+    references_complete: bool,
+    production_reference: bool,
+    event_source_mapping: bool,
+) -> bool {
+    lambda_flux_core::alias_evidence_qualifies(
+        name_is_test,
+        invocations_90d,
+        references_complete,
+        production_reference,
+        event_source_mapping,
+    )
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -22,6 +34,26 @@ pub fn negative_fraction_truncates_toward_zero() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn deployed_architecture_price_delta() -> bool {
     lambda_flux_core::truncated_micros(200_i128 * 10_000 * (3 - 2)) == 200
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn exact_ten_percent_discount_is_accepted() -> bool {
+    lambda_flux_core::discount_qualified(100, 90)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn positive_delta_below_ten_percent_is_rejected() -> bool {
+    lambda_flux_core::discount_qualified(100, 91)
+}
+
+#[flux::sig(fn() -> bool[false])]
+pub fn less_than_ten_percent_is_not_qualified() -> bool {
+    lambda_flux_core::discount_qualified(100, 92)
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn exact_ten_percent_delta_is_accepted() -> bool {
+    lambda_flux_core::discount_qualified(100, 90) && lambda_flux_core::discount_qualified(10, 8)
 }
 
 #[flux::sig(fn() -> Option<i128>)]
@@ -44,6 +76,12 @@ pub fn share_above_basis_point_scale_is_rejected() -> bool {
 }
 
 #[flux::sig(fn() -> bool[true])]
-pub fn exact_and_adjacent_retention_boundaries() -> bool {
-    alias_age_policy(30, 30, 30) && !alias_age_policy(29, 30, 30) && !alias_age_policy(30, 30, 31)
+pub fn exact_and_adjacent_alias_boundaries() -> bool {
+    alias_evidence(true, 0, true, false, false)
+        && !alias_evidence(false, 0, true, false, false)
+        && !alias_evidence(true, -1, true, false, false)
+        && !alias_evidence(true, 1, true, false, false)
+        && !alias_evidence(true, 0, false, false, false)
+        && !alias_evidence(true, 0, true, true, false)
+        && !alias_evidence(true, 0, true, false, true)
 }

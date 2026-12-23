@@ -1,4 +1,6 @@
-use super::{CheckId, Classification, FunctionEvidence, LambdaPolicy, NotAssessedReason};
+use super::{
+    CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
+};
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
@@ -11,8 +13,12 @@ pub struct LambdaBinding {
     pub stable_id: StableId,
     pub evidence_reference: EvidenceReference,
     pub period: u64,
-    pub observed_alias_state: super::AliasState,
-    pub observed_alias_age_days: Option<i128>,
+    pub observed_architecture_compatible: Option<bool>,
+    pub observed_alias_name: Option<[u8; 128]>,
+    pub observed_alias_invocations_90d: Option<i128>,
+    pub observed_alias_references_complete: Option<bool>,
+    pub observed_alias_has_production_reference: Option<bool>,
+    pub observed_alias_has_event_source_mapping: Option<bool>,
 }
 
 impl LambdaBinding {
@@ -48,6 +54,7 @@ pub struct LambdaResult {
 pub struct LambdaRequest {
     pub inputs: Vec<LambdaInput>,
     pub policy: LambdaPolicy,
+    pub rates: LambdaRates,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,22 +72,56 @@ pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Vec<LambdaResult> {
+    classify_batch_with_rates(view, inputs, policy, Ok(rates))
+}
+
+pub fn classify_batch_with_price_index(
+    view: &AssessmentView<'_>,
+    inputs: &[LambdaInput],
+    policy: LambdaPolicy,
+    index: &crate::prices::p02::PriceIndex,
+) -> Vec<LambdaResult> {
+    classify_batch_with_rates(view, inputs, policy, LambdaRates::from_price_index(index))
+}
+
+fn classify_batch_with_rates(
+    view: &AssessmentView<'_>,
+    inputs: &[LambdaInput],
+    policy: LambdaPolicy,
+    rates: Result<LambdaRates, super::LambdaPriceError>,
 ) -> Vec<LambdaResult> {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
-        let input_classification = super::classify(input.check, input.evidence, policy);
+        let input_classification =
+            super::classify_with_price_result(input.check, input.evidence, policy, rates);
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,
             evidence: input.evidence,
             classification: input_classification,
         };
-        let alias_observation_valid = input.check != CheckId::ExpiredTestAlias
-            || (input.evidence.alias_state == input.binding.observed_alias_state
-                && input.evidence.alias_age_days == input.binding.observed_alias_age_days);
-        let binding_valid = finding_for_result(view, &result).is_some() && alias_observation_valid;
+        let observation_valid = match input.check {
+            CheckId::ArchPriceDelta => {
+                input.evidence.architecture_compatible
+                    == input.binding.observed_architecture_compatible
+            }
+            CheckId::ExpiredTestAlias => {
+                input.evidence.alias_name == input.binding.observed_alias_name
+                    && input.evidence.alias_invocations_90d
+                        == input.binding.observed_alias_invocations_90d
+                    && input.evidence.alias_references_complete
+                        == input.binding.observed_alias_references_complete
+                    && input.evidence.alias_has_production_reference
+                        == input.binding.observed_alias_has_production_reference
+                    && input.evidence.alias_has_event_source_mapping
+                        == input.binding.observed_alias_has_event_source_mapping
+            }
+        };
+        let binding_valid = finding_for_result(view, &result).is_some() && observation_valid;
         if !binding_valid
-            && (input_classification != Classification::NotEligible || !alias_observation_valid)
+            && (input_classification != Classification::NotEligible || !observation_valid)
         {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
@@ -107,7 +148,17 @@ pub fn classify_batch(
 
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     LambdaAssessment {
-        items: classify_batch(view, &request.inputs, request.policy),
+        items: classify_batch(view, &request.inputs, request.policy, request.rates),
+    }
+}
+
+pub fn assess_lambda_with_price_index(
+    view: &AssessmentView<'_>,
+    request: &LambdaRequest,
+    index: &crate::prices::p02::PriceIndex,
+) -> LambdaAssessment {
+    LambdaAssessment {
+        items: classify_batch_with_price_index(view, &request.inputs, request.policy, index),
     }
 }
 
