@@ -691,6 +691,20 @@ impl std::fmt::Display for ProjectionError {
 
 impl std::error::Error for ProjectionError {}
 
+impl From<crate::report::csv::savings::SavingsInputError> for ProjectionError {
+    fn from(error: crate::report::csv::savings::SavingsInputError) -> Self {
+        match error {
+            crate::report::csv::savings::SavingsInputError::InvalidAmount => Self::AmountTooLarge,
+            crate::report::csv::savings::SavingsInputError::InvalidCurrency => {
+                Self::InvalidCurrency
+            }
+            crate::report::csv::savings::SavingsInputError::InvalidKnownZeroEvidence => {
+                Self::TamperedProjection
+            }
+        }
+    }
+}
+
 impl ProjectionError {
     pub fn message(self) -> &'static str {
         match self {
@@ -1037,17 +1051,7 @@ where
         projection.currency,
         projection.billing_period,
     )
-    .map_err(|error| match error {
-        crate::report::csv::savings::SavingsInputError::InvalidAmount => {
-            ProjectionError::AmountTooLarge
-        }
-        crate::report::csv::savings::SavingsInputError::InvalidCurrency => {
-            ProjectionError::InvalidCurrency
-        }
-        crate::report::csv::savings::SavingsInputError::InvalidKnownZeroEvidence => {
-            ProjectionError::TamperedProjection
-        }
-    })
+    .map_err(ProjectionError::from)
 }
 
 #[cfg(test)]

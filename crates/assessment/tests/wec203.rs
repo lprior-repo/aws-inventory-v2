@@ -2091,6 +2091,31 @@ fn burstable_consumer_preserves_provenance_without_unverified_savings() -> Resul
 }
 
 #[test]
+fn savings_input_error_maps_invalid_known_zero_evidence() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (_view, bound) = view_of(&finding, &key, source)?;
+
+    let error = inventory_assessment::report::csv::savings::SavingsRecommendationInput::known_zero(
+        bound,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    )
+    .expect_err("a priced finding cannot be treated as known zero");
+    ensure_eq!(
+        error,
+        inventory_assessment::report::csv::savings::SavingsInputError::InvalidKnownZeroEvidence
+    );
+    ensure_eq!(
+        wec203::ProjectionError::from(error),
+        wec203::ProjectionError::TamperedProjection
+    );
+    let _ = view;
+    Ok(())
+}
+
+#[test]
 fn recommendation_projection_binds_finding_and_projects_csv() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(
