@@ -23,7 +23,9 @@ use inventory_assessment::maps::mermaid::{RenderLimits, render_mermaid};
 use inventory_assessment::maps::ownership::{OwnershipEvidence, OwnershipStatus, OwnershipView};
 use inventory_assessment::maps::scene::prepare_published_financial_scene;
 use inventory_assessment::prices::p01::{Currency, Money};
-use inventory_assessment::report::json::{decode as decode_assessment_json, encode as encode_assessment_json};
+use inventory_assessment::report::json::{
+    decode as decode_assessment_json, encode as encode_assessment_json,
+};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
     ResolutionStatus,
