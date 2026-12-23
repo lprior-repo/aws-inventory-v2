@@ -25,13 +25,13 @@ pub(super) fn generate(
     deny: &DenyList<'_>,
     reviewed: Option<&ServiceOverlay>,
 ) -> Result<GeneratedService, OverlayError> {
-    let (mut entries, mut stats) = initialize(model, scope, vocabulary, deny, reviewed)?;
+    let (mut entries, mut stats) = initialize(service, model, scope, vocabulary, deny, reviewed)?;
     defer_kind_conflicts(model, &mut entries, &mut stats)?;
     let (expand, _) =
         super::children::generate(model, scope, vocabulary, deny, &mut entries, reviewed)
             .map_err(|reason| invalid(&reason))?;
     for (operation, entry) in &mut entries {
-        retain_reviewed(operation, entry, reviewed);
+        retain_reviewed(service, operation, entry, reviewed)?;
     }
     let expanded = entries
         .iter()
@@ -44,6 +44,7 @@ pub(super) fn generate(
 }
 
 fn initialize<'a>(
+    service: &str,
     model: &Model<'a>,
     scope: Option<Scope>,
     vocabulary: &Vocabulary,
@@ -55,7 +56,7 @@ fn initialize<'a>(
     for operation in model.operation_names() {
         let class = reviewed_class(model, operation, deny, reviewed)?;
         if let Some(mut entry) = entry(model, operation, class, scope, vocabulary, deny)? {
-            retain_reviewed(operation, &mut entry, reviewed);
+            retain_reviewed(service, operation, &mut entry, reviewed)?;
             record(class, &entry, &mut stats)?;
             append(&mut entries, operation, entry)?;
         }
@@ -84,16 +85,21 @@ fn reviewed_class(
 }
 
 fn retain_reviewed(
+    service: &str,
     operation: &str,
     entry: &mut OperationOverlay,
     reviewed: Option<&ServiceOverlay>,
-) {
-    if let Some(hand) = reviewed.and_then(|policy| policy.operations().get(operation)) {
-        entry.routing.clone_from(&hand.routing);
-        if hand.class == Some(OverlayClass::Defer) && hand.generation_blocker.is_none() {
-            entry.clone_from(hand);
-        }
+) -> Result<(), OverlayError> {
+    if let Some(hand) = reviewed.and_then(|policy| policy.operations().get(operation))
+        && hand.class == Some(OverlayClass::Defer)
+        && hand.generation_blocker.is_none()
+    {
+        entry.clone_from(hand);
     }
+    if let Some(routing) = crate::overlay::builtin::reviewed_routing(service, operation)? {
+        entry.routing = routing;
+    }
+    Ok(())
 }
 
 fn record(class: Class, entry: &OperationOverlay, stats: &mut Counts) -> Result<(), OverlayError> {

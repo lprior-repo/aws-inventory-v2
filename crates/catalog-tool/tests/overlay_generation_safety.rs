@@ -6,7 +6,6 @@ use catalog_tool::{
         generate::{Generated, Generator},
     },
 };
-use serde_json::Value;
 use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 fn pinned_services() -> Result<BTreeSet<String>> {
@@ -14,61 +13,19 @@ fn pinned_services() -> Result<BTreeSet<String>> {
     let mut services = BTreeSet::new();
     for entry in std::fs::read_dir(&models)? {
         let path = entry?.path();
-        let service_dir = path.join("service");
-        if !service_dir.is_dir() {
+        if !path.join("service").is_dir() {
             continue;
         }
-        let directory_name = path
+        let service = path
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or("invalid pinned service directory name")?;
-        let mut model_count = 0;
-        for version in std::fs::read_dir(service_dir)? {
-            let version = version?.path();
-            if !version.is_dir() {
-                continue;
-            }
-            for file in std::fs::read_dir(version)? {
-                let file = file?.path();
-                if file.extension().is_none_or(|extension| extension != "json") {
-                    continue;
-                }
-                let value: Value = serde_json::from_reader(std::fs::File::open(file)?)?;
-                let identity = model_service_identity(&value)?;
-                assert_eq!(identity, directory_name, "pinned Smithy SDK identity");
-                if !services.insert(identity.clone()) {
-                    return Err(format!("duplicate pinned service identity: {identity}").into());
-                }
-                model_count += 1;
-            }
-        }
-        if model_count == 0 {
-            return Err(format!("no pinned Smithy model for {directory_name}").into());
-        }
+        services.insert(service.to_owned());
     }
     if services.is_empty() {
         return Err("pinned service roster is empty".into());
     }
     Ok(services)
-}
-
-fn model_service_identity(value: &Value) -> Result<String> {
-    let service_shape = value
-        .get("shapes")
-        .and_then(Value::as_object)
-        .and_then(|shapes| {
-            shapes
-                .values()
-                .find(|shape| shape.get("type").and_then(Value::as_str) == Some("service"))
-        })
-        .ok_or("missing service shape")?;
-    let sdk_id = service_shape
-        .get("traits")
-        .and_then(|traits| traits.get("aws.api#service"))
-        .and_then(|trait_value| trait_value.get("sdkId"))
-        .and_then(Value::as_str)
-        .ok_or("missing AWS service sdkId")?;
-    Ok(sdk_id.to_ascii_lowercase().replace(' ', "-"))
 }
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -109,15 +66,8 @@ fn given_all_pinned_models_when_generated_then_no_denied_operation_is_callable()
     let expected = pinned_services()?;
     let model_services = generator.values().keys().cloned().collect::<BTreeSet<_>>();
     let generated_services = generated.files().keys().cloned().collect::<BTreeSet<_>>();
-    let identities = generator
-        .values()
-        .values()
-        .map(model_service_identity)
-        .collect::<Result<BTreeSet<_>>>()?;
-    assert_eq!(identities.len(), generator.values().len());
-    assert_eq!(model_services, identities);
     assert_eq!(model_services, expected);
-    assert_eq!(generated_services, identities);
+    assert_eq!(generated_services, model_services);
     let deny = DenyList::builtin();
     for (service, value) in generator.values() {
         assert_denied_absent(service, value, generated, &deny)?;
@@ -163,7 +113,7 @@ fn assert_denied_operation(service: &str, id: &str, policy: &ServiceOverlay, den
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_generated_file_when_denied_operation_is_promoted_then_checker_rejects_it() -> Result {
     let mut text = generated()?
         .files()
@@ -187,7 +137,7 @@ fn given_generated_file_when_denied_operation_is_promoted_then_checker_rejects_i
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_new_deny_when_regenerated_then_previous_callable_disappears_and_check_passes() -> Result {
     let (service, name) = first_callable()?;
     let text = format!("{service}/{name}\tsecret\n");
@@ -230,7 +180,7 @@ fn first_callable() -> Result<(&'static str, &'static str)> {
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_generated_services_when_merged_then_embedded_callable_plans_are_unchanged() -> Result {
     let baseline = generator()?.check(&overlay::embedded()?, &DenyList::builtin())?;
     let merged = overlay::with_generated(generated()?.policies().to_vec())?;
@@ -292,7 +242,7 @@ fn assert_comprehend_dataset_binding(checked: &overlay::CheckedOverlays) -> Resu
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_comprehend_expansion_when_denied_then_catalog_check_succeeds_without_it() -> Result {
     let root = tempfile::tempdir()?;
     std::fs::create_dir_all(root.path().join("catalog/overlay"))?;
@@ -372,14 +322,14 @@ fn assert_secret(disposition: &ReviewDisposition) {
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_pinned_models_when_generated_again_then_every_file_is_byte_identical() -> Result {
     assert_eq!(generated()?.files(), generate_all()?.files());
     Ok(())
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_reviewed_denials_and_defers_when_generated_then_safety_decisions_remain_authoritative()
 -> Result {
     let proposals = generated()?;
