@@ -117,14 +117,14 @@ fn missing_scope_is_partial_for_both_ids_at_record_boundary() {
     ];
     let items = super::consumer::evaluate_ws304(&evidence).unwrap();
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0].check, CheckId::ColdIaObjects);
+    assert_eq!(items[0].check(), CheckId::ColdIaObjects);
     assert_eq!(
-        items[0].result.disposition,
+        items[0].result().disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    assert_eq!(items[1].check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(items[1].check(), CheckId::ArchiveRetrievalBreakeven);
     assert_eq!(
-        items[1].result.disposition,
+        items[1].result().disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
 
@@ -414,14 +414,30 @@ fn missing_archive_retrieval_rate_is_unpriced_through_public_consumer_and_csv() 
     };
     let items = super::consumer::evaluate_ws304(&[evidence]).unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(items[0].check(), CheckId::ArchiveRetrievalBreakeven);
     assert_eq!(
-        items[0].result.disposition,
+        items[0].result().disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingRetrievalRate)
     );
     assert_eq!(
-        items[0].pricing_evidence,
+        items[0].pricing_evidence(),
         super::consumer::PricingEvidenceStatus::NotRequired
+    );
+    let mut fabricated_result = items[0].result();
+    fabricated_result.economic_effect = EconomicEffect::AvoidableSavings {
+        amount_micros: 1,
+        quote_source: QuoteSource::SyntheticFixture,
+    };
+    assert!(matches!(
+        fabricated_result.economic_effect,
+        EconomicEffect::AvoidableSavings {
+            amount_micros: 1,
+            ..
+        }
+    ));
+    assert_eq!(
+        items[0].result().economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
     );
     assert!(
         super::consumer::publish_ws304_savings(&items)
@@ -439,6 +455,10 @@ fn missing_archive_retrieval_rate_is_unpriced_through_public_consumer_and_csv() 
     assert_eq!(
         log.entries()[0].envelope().reason_code(),
         ReasonCode::FieldAbsent
+    );
+    assert_eq!(
+        log.entries()[0].envelope().amount_basis(),
+        crate::evidence::fact::AmountBasis::Absent
     );
 }
 
@@ -542,19 +562,14 @@ fn publication_deduplicates_repeated_items_and_rejects_conflicts() {
     let duplicate = super::consumer::publish_ws304_savings(&[items[0], items[0]]);
     assert_eq!(duplicate, single);
 
-    let mut conflict = items[0];
-    if let EconomicEffect::AvoidableSavings {
-        amount_micros,
-        quote_source,
-    } = conflict.result.economic_effect
-    {
-        conflict.result.economic_effect = EconomicEffect::AvoidableSavings {
-            amount_micros: amount_micros + 1,
-            quote_source,
-        };
-    }
+    let conflict = super::consumer::evaluate_ws304(&[ObjectEvidence {
+        accesses_in_window: Some(1),
+        ..cold(90)
+    }])
+    .unwrap();
+    assert_eq!(conflict.len(), 1);
     assert!(
-        super::consumer::publish_ws304_savings(&[items[0], conflict])
+        super::consumer::publish_ws304_savings(&[items[0], conflict[0]])
             .lines
             .is_empty()
     );

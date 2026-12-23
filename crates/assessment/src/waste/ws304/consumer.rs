@@ -27,14 +27,30 @@ pub enum PricingEvidenceStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws304Item {
-    pub subject_id: i128,
-    pub check: CheckId,
-    pub result: CheckResult,
-    pub pricing_evidence: PricingEvidenceStatus,
+    subject_id: i128,
+    check: CheckId,
+    result: CheckResult,
+    pricing_evidence: PricingEvidenceStatus,
     evidence: ObjectEvidence,
 }
 
 impl Ws304Item {
+    pub fn subject_id(&self) -> i128 {
+        self.subject_id
+    }
+
+    pub fn check(&self) -> CheckId {
+        self.check
+    }
+
+    pub fn result(&self) -> CheckResult {
+        self.result
+    }
+
+    pub fn pricing_evidence(&self) -> PricingEvidenceStatus {
+        self.pricing_evidence
+    }
+
     pub fn evidence(&self) -> ObjectEvidence {
         self.evidence
     }
@@ -131,20 +147,20 @@ pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
         return publication;
     }
     for (index, item) in items.iter().enumerate() {
-        if let Some(previous) = items[..index]
-            .iter()
-            .find(|previous| previous.subject_id == item.subject_id && previous.check == item.check)
-        {
+        if let Some(previous) = items.iter().take(index).find(|previous| {
+            previous.subject_id() == item.subject_id() && previous.check() == item.check()
+        }) {
             if previous != item {
                 return SavingsPublication::default();
             }
             continue;
         }
-        if let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result.economic_effect
+        if let EconomicEffect::AvoidableSavings { amount_micros, .. } =
+            item.result().economic_effect
         {
             publication.lines.push(SavingsLine {
-                subject_id: item.subject_id,
-                check: item.check,
+                subject_id: item.subject_id(),
+                check: item.check(),
                 amount_micros,
             });
             let Some(total) = publication.total_amount_micros.checked_add(amount_micros) else {
@@ -257,20 +273,20 @@ pub fn record_ws304_findings(
     keys.try_reserve_exact(items.len())
         .map_err(|_| Ws304IntakeError::Allocation)?;
     for item in items {
-        keys.push(subject_key(item.subject_id));
+        keys.push(subject_key(item.subject_id()));
     }
     let mut inputs = Vec::new();
     inputs
         .try_reserve_exact(items.len())
         .map_err(|_| Ws304IntakeError::Allocation)?;
     for (item, key) in items.iter().zip(&keys) {
-        let (coverage_class, reason_code, amount_basis) = envelope_parts(item.result);
+        let (coverage_class, reason_code, amount_basis) = envelope_parts(item.result());
         inputs.push(ObservationInput {
-            rule_id: item.check.as_str().as_bytes(),
+            rule_id: item.check().as_str().as_bytes(),
             rule_version: WS304_RULE_VERSION,
             subject_key: key,
-            evidence_source: row_for(item.check).aws_source.as_bytes(),
-            evidence_reference: reference(item.check, item.evidence, period),
+            evidence_source: row_for(item.check()).aws_source.as_bytes(),
+            evidence_reference: reference(item.check(), item.evidence, period),
             period,
             context: EvidenceContext::known(Eligibility::Eligible, account_scope)?,
             coverage_class,
@@ -327,21 +343,21 @@ pub fn project_ws304_savings(
         .try_reserve_exact(items.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for item in items {
-        let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result.economic_effect
+        let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result().economic_effect
         else {
             continue;
         };
-        let key = subject_key(item.subject_id);
+        let key = subject_key(item.subject_id());
         let finding = view
             .sections()
             .iter()
             .flat_map(|section| section.findings().iter().copied())
             .find(|finding| {
-                finding.finding().rule_id() == item.check.as_str().as_bytes()
+                finding.finding().rule_id() == item.check().as_str().as_bytes()
                     && finding.finding().subject_key() == key
                     && finding.finding().period() == period
                     && finding.finding().selected_provenance().evidence_reference()
-                        == reference(item.check, item.evidence, period)
+                        == reference(item.check(), item.evidence, period)
             })
             .ok_or(ProjectionError::UnboundEvidence)?;
         findings.push(finding);
@@ -378,7 +394,7 @@ pub fn project_ws304_report<'items>(
 }
 
 pub fn no_economic_claim_reason(item: &Ws304Item) -> Option<NoEconomicClaimReason> {
-    match item.result.economic_effect {
+    match item.result().economic_effect {
         EconomicEffect::NoEconomicClaim(reason) => Some(reason),
         EconomicEffect::AvoidableSavings { .. } => None,
     }

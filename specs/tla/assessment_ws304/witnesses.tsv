@@ -5,3 +5,6 @@ AssessmentWs304.failure.expect-violation.cfg	12	Invariant NotReachedFailure is v
 AssessmentWs304.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWs304.lookback.expect-violation.cfg	12	Invariant NotReachedLookback is violated.
 AssessmentWs304.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWs304.duplicate-publication.expect-violation.cfg	12	Invariant NotReachedDuplicatePublication is violated.
+AssessmentWs304.conflict-publication.expect-violation.cfg	12	Invariant NotReachedConflictPublication is violated.
+AssessmentWs304.unverified.expect-violation.cfg	12	Invariant NotReachedUnverifiedPublication is violated.

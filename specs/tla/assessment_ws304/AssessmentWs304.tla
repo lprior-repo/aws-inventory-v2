@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "conflict", "duplicate", "lookback", "recovery"}
+Scenarios == {"happy", "failure", "edge", "conflict", "duplicate", "lookback", "recovery", "unverified"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiws304"
@@ -80,11 +80,12 @@ Inputs ==
     CASE Scenario = "happy" -> <<ColdPositive, ArchivePositive>>
       [] Scenario = "failure" -> <<ColdIncomplete, ArchiveMissingQuote>>
       [] Scenario = "edge" -> <<ColdTooYoung, ColdPositive, ArchiveTooYoung, ArchivePositive>>
-      [] Scenario = "conflict" -> <<ColdAdverse>>
+      [] Scenario = "conflict" -> <<ColdPositive, ColdAdverse>>
       [] Scenario = "duplicate" -> <<ColdPositive, ColdPositive>>
       [] Scenario = "lookback" ->
           <<ColdTooYoung, ColdPositive, ColdAboveAge, ArchiveTooYoung, ArchiveAtAge, ArchivePositive>>
       [] Scenario = "recovery" -> <<ColdPositive, ColdAdverse, ColdPositive>>
+      [] Scenario = "unverified" -> <<ColdMissingQuote>>
 CallLimit == Len(Inputs)
 AllCases == {ColdPositive, ColdAdverse, ColdIncomplete, ColdTooYoung, ColdAboveAge,
              ColdMissingScope, ColdLocked, ColdRetrievalPositive, ColdRetrievalBreakEven, ColdMissingQuote,
@@ -92,28 +93,79 @@ AllCases == {ColdPositive, ColdAdverse, ColdIncomplete, ColdTooYoung, ColdAboveA
              ArchiveAtAge, ArchiveMissingQuote}
 OutcomeDomain == {Outcome(input) : input \in AllCases}
 
-VARIABLES phase, call, result, history, publication
-vars == <<phase, call, result, history, publication>>
+\* Runtime map: Evaluate abstracts evaluate_ws304; Publish abstracts
+\* publish_ws304_savings; the finding log and report projection consume the
+\* same evaluated item/evidence tuple through record_ws304_findings and
+\* project_ws304_savings. Each scenario uses one subject per check; key
+\* abstracts (subject_id, check).
+Item(input) == [key |-> input.check, input |-> input, result |-> Outcome(input)]
+PublicationLine(input) ==
+    [subject |-> input.check, check |-> input.check,
+     amount_micros |-> Outcome(input).savings]
+UnverifiedPublicationLine ==
+    [subject |-> "cold", check |-> "cold", amount_micros |-> 1]
+ItemDomain == {Item(input) : input \in AllCases}
+PublicationDomain ==
+    {PublicationLine(input) : input \in AllCases} \cup {UnverifiedPublicationLine}
+
+VARIABLES phase, call, result, history, publication, seen, rejected
+vars == <<phase, call, result, history, publication, seen, rejected>>
 
 Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ result = NoneResult
     /\ history = <<>>
-    /\ publication = 0
+    /\ publication = {}
+    /\ seen = {}
+    /\ rejected = FALSE
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ result' = Outcome(Inputs[call])
     /\ history' = Append(history, Outcome(Inputs[call]))
-    /\ publication' = 0
+    /\ UNCHANGED <<publication, seen, rejected>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
 
+\* Publish maps to publish_ws304_savings: identical retries are idempotent,
+\* while a different item with the same key rejects the whole publication.
+Publish ==
+    /\ ~rejected
+    /\ \E i \in 1..Len(history) :
+        LET item == Item(Inputs[i])
+            duplicates == {prior \in seen : prior.key = item.key}
+        IN
+        /\ IF duplicates = {}
+           THEN /\ publication' = IF Outcome(Inputs[i]).savings > 0
+                                  THEN publication \cup {PublicationLine(Inputs[i])}
+                                  ELSE publication
+                /\ seen' = seen \cup {item}
+                /\ UNCHANGED rejected
+           ELSE IF duplicates = {item}
+                THEN /\ UNCHANGED <<publication, seen, rejected>>
+                ELSE /\ publication' = {}
+                     /\ seen' = seen \cup {item}
+                     /\ rejected' = TRUE
+        /\ UNCHANGED <<phase, call, result, history>>
+
+\* Fault injection is reachable only in the unverified witness scenario; its
+\* expected counterexample follows a missing retrieval quote and publishes a
+\* positive amount. The duplicate and conflict witness configs exercise two
+\* evaluated items with the same (subject_id, check) key.
+PublishUnverifiedWitness ==
+    /\ Scenario = "unverified"
+    /\ ~rejected
+    /\ Len(history) > 0
+    /\ publication' = publication \cup {UnverifiedPublicationLine}
+    /\ seen' = seen \cup {Item(ColdMissingQuote)}
+    /\ rejected' = FALSE
+    /\ UNCHANGED <<phase, call, result, history>>
+
 Terminal == /\ phase = "done" /\ UNCHANGED vars
-Next == Evaluate \/ Terminal
+Next == Evaluate \/ Publish \/ PublishUnverifiedWitness \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -122,7 +174,9 @@ TypeOK ==
     /\ result \in {NoneResult} \cup OutcomeDomain
     /\ history \in Seq(OutcomeDomain)
     /\ Len(history) <= CallLimit
-    /\ publication = 0
+    /\ publication \in SUBSET PublicationDomain
+    /\ seen \in SUBSET ItemDomain
+    /\ rejected \in BOOLEAN
 
 EvidenceTypes ==
     /\ \A input \in AllCases :
@@ -172,13 +226,36 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ publication = 0
+    /\ \A line \in publication :
+         \E item \in seen :
+           /\ item.key = line.subject
+           /\ item.key = line.check
+           /\ item.result.classification = "finding"
+           /\ item.result.savings = line.amount_micros
+    /\ (~rejected =>
+         \A first \in seen :
+           \A second \in seen :
+             (first.key = second.key => first = second))
+    /\ (rejected => publication = {})
     /\ (result = NoneResult => Len(history) = 0)
     /\ (result # NoneResult => Len(history) > 0)
 
 NoUnverifiedPublication ==
-    /\ publication = 0
-    /\ \A output \in OutcomeDomain : output.savings > 0 => output.classification = "finding"
+    /\ \A line \in publication :
+         (line.amount_micros > 0 =>
+             \E input \in AllCases :
+               /\ PublicationLine(input) = line
+               /\ input.costsPresent
+               /\ input.scopeComplete
+               /\ Outcome(input).classification = "finding"
+               /\ Outcome(input).savings = line.amount_micros)
+
+UnverifiedPublicationWitness ==
+    /\ Scenario = "unverified"
+    /\ Len(history) > 0
+    /\ history[Len(history)].classification = "not-assessed"
+    /\ UnverifiedPublicationLine \in publication
+NotReachedUnverifiedPublication == ~UnverifiedPublicationWitness
 
 DispositionAwareEvidence ==
     /\ Outcome(ColdIncomplete).classification = "not-assessed"
@@ -221,7 +298,7 @@ EdgeWitness ==
 NotReachedEdge == ~EdgeWitness
 ConflictWitness ==
     /\ Scenario = "conflict" /\ phase = "done"
-    /\ history = <<Outcome(ColdAdverse)>>
+    /\ history = <<Outcome(ColdPositive), Outcome(ColdAdverse)>>
 NotReachedConflict == ~ConflictWitness
 DuplicateWitness ==
     /\ Scenario = "duplicate" /\ phase = "done"
@@ -236,4 +313,18 @@ RecoveryWitness ==
     /\ Scenario = "recovery" /\ phase = "done"
     /\ history = <<Outcome(ColdPositive), Outcome(ColdAdverse), Outcome(ColdPositive)>>
 NotReachedRecovery == ~RecoveryWitness
+
+DuplicatePublicationWitness ==
+    /\ Scenario = "duplicate" /\ phase = "done"
+    /\ ~rejected
+    /\ publication = {PublicationLine(ColdPositive)}
+    /\ seen = {Item(ColdPositive)}
+NotReachedDuplicatePublication == ~DuplicatePublicationWitness
+
+ConflictPublicationWitness ==
+    /\ Scenario = "conflict" /\ phase = "done"
+    /\ rejected
+    /\ publication = {}
+    /\ seen = {Item(ColdPositive), Item(ColdAdverse)}
+NotReachedConflictPublication == ~ConflictPublicationWitness
 ====

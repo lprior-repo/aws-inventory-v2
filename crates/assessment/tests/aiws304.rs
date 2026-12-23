@@ -141,33 +141,33 @@ fn report_view<'a>(
 fn exact_public_check_ids_are_independent() -> Result<(), Box<dyn Error>> {
     let cold_items = evaluate_ws304(&[cold(1)])?;
     assert_eq!(cold_items.len(), 1);
-    assert_eq!(cold_items[0].check, CheckId::ColdIaObjects);
-    assert_eq!(cold_items[0].check.as_str(), "s3.cold_ia_objects");
+    assert_eq!(cold_items[0].check(), CheckId::ColdIaObjects);
+    assert_eq!(cold_items[0].check().as_str(), "s3.cold_ia_objects");
     assert_eq!(
-        cold_items[0].result.disposition,
+        cold_items[0].result().disposition,
         Disposition::Finding {
             class: FindingClass::Waste
         }
     );
     assert_eq!(
-        cold_items[0].result.economic_effect,
+        cold_items[0].result().economic_effect,
         EconomicEffect::AvoidableSavings {
             amount_micros: 8_000,
             quote_source: QuoteSource::SyntheticFixture
         }
     );
     assert_eq!(
-        cold_items[0].result.remediation,
+        cold_items[0].result().remediation,
         Some(Remediation::CompareStandardIa)
     );
     let archive_items = evaluate_ws304(&[archive(2)])?;
     assert_eq!(archive_items.len(), 1);
     assert_eq!(
-        archive_items[0].check.as_str(),
+        archive_items[0].check().as_str(),
         "s3.archive_retrieval_break_even"
     );
     assert_eq!(
-        archive_items[0].result.economic_effect,
+        archive_items[0].result().economic_effect,
         EconomicEffect::AvoidableSavings {
             amount_micros: 15_000,
             quote_source: QuoteSource::SyntheticFixture
@@ -327,13 +327,13 @@ fn missing_archive_retrieval_rate_projects_no_savings_then_recovers() -> Result<
     };
     let missing_items = evaluate_ws304(&[missing])?;
     assert_eq!(missing_items.len(), 1);
-    assert_eq!(missing_items[0].check, CheckId::ArchiveRetrievalBreakeven);
+    assert_eq!(missing_items[0].check(), CheckId::ArchiveRetrievalBreakeven);
     assert_eq!(
-        missing_items[0].result.disposition,
+        missing_items[0].result().disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingRetrievalRate)
     );
     assert_eq!(
-        missing_items[0].pricing_evidence,
+        missing_items[0].pricing_evidence(),
         inventory_assessment::waste::ws304::PricingEvidenceStatus::NotRequired
     );
     let mut missing_log = FindingLog::new();
@@ -349,13 +349,13 @@ fn missing_archive_retrieval_rate_projects_no_savings_then_recovers() -> Result<
     let recovered_items = evaluate_ws304(&[archive(41)])?;
     assert_eq!(recovered_items.len(), 1);
     assert_eq!(
-        recovered_items[0].result.disposition,
+        recovered_items[0].result().disposition,
         Disposition::Finding {
             class: FindingClass::Waste
         }
     );
     assert!(matches!(
-        recovered_items[0].result.economic_effect,
+        recovered_items[0].result().economic_effect,
         EconomicEffect::AvoidableSavings { .. }
     ));
     let mut recovered_log = FindingLog::new();
@@ -385,7 +385,7 @@ fn one_zone_and_glacier_are_eligible_through_record_and_project_boundaries()
     assert!(
         items
             .iter()
-            .all(|item| matches!(item.result.disposition, Disposition::Finding { .. }))
+            .all(|item| matches!(item.result().disposition, Disposition::Finding { .. }))
     );
     let mut log = FindingLog::new();
     record_ws304_findings(&mut log, &items, 1, b"account")?;
@@ -415,7 +415,7 @@ fn one_zone_and_glacier_are_eligible_through_record_and_project_boundaries()
     ];
     let near_items = evaluate_ws304(&near_misses)?;
     assert!(near_items.iter().all(|item| matches!(
-        item.result.disposition,
+        item.result().disposition,
         Disposition::NoFinding(NoFindingReason::PredicateFalse)
     )));
     let mut near_log = FindingLog::new();
@@ -485,7 +485,7 @@ fn retention_lock_blocks_remediation_and_savings_claim() -> Result<(), Box<dyn E
     assert!(
         locked_items
             .iter()
-            .all(|item| item.result.remediation.is_none())
+            .all(|item| item.result().remediation.is_none())
     );
     Ok(())
 }
@@ -541,7 +541,7 @@ fn missing_archive_retrieval_rate_projects_no_report_csv_rows() -> Result<(), Bo
     let items = evaluate_ws304(&[evidence])?;
     assert_eq!(items.len(), 1);
     assert_eq!(
-        items[0].result.disposition,
+        items[0].result().disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingRetrievalRate)
     );
     assert!(
@@ -575,9 +575,9 @@ fn retention_and_duplicate_input_behavior_are_stable() -> Result<(), Box<dyn Err
         ..cold(1)
     };
     let items = evaluate_ws304(&[locked])?;
-    assert_eq!(items[0].result.remediation, None);
+    assert_eq!(items[0].result().remediation, None);
     assert_eq!(
-        items[0].result.economic_effect,
+        items[0].result().economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
     );
     assert_eq!(evaluate_ws304(&[cold(2), cold(2)])?.len(), 1);
