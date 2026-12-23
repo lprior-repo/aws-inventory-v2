@@ -15,8 +15,7 @@ pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurLine<'a>(pub decision::Row<'a, BillingPeriod<'a>, Currency>);
-
+pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
