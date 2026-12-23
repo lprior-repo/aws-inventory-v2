@@ -4,7 +4,8 @@ use super::{
 };
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_engine::inventory::{
-    PgStore, ProjectionAck, ProjectionStore, SweepId, SweepSummary, WorkSpec, decode_scope_key,
+    PgStore, ProjectionAck, ProjectionStore, SweepId, SweepPartition, SweepPlan, SweepSelection,
+    SweepSelectionMode, SweepSummary, WorkSpec, decode_scope_key,
 };
 use sqlx::{PgPool, Row};
 
@@ -110,11 +111,19 @@ async fn terminal_sweep(
 ) -> TestResult<SweepId> {
     let sweep = SweepId::new(id.to_owned())?;
     let work = inventory_work(account, &sweep, cursor)?;
+    let plan = cursor
+        .is_none()
+        .then(|| retirement_plan(backends[0].0, account, std::slice::from_ref(&work)))
+        .transpose()?;
     let prefix = if cursor.is_some() { 0 } else { 1 };
     for (store, pool, _) in backends {
-        store
-            .create_sweep_manifest(&sweep, account.as_str())
-            .await?;
+        if let Some(plan) = &plan {
+            store
+                .create_sweep_manifest_with_plan(&sweep, account, plan)
+                .await?;
+        } else {
+            store.create_sweep_manifest(&sweep, account).await?;
+        }
         store.seed_works(std::slice::from_ref(&work)).await?;
         let lease = store
             .claim(&sweep, at, 5_000)
@@ -168,9 +177,21 @@ async fn explicit_complete(
     let child = inventory_child_work(account, &sweep)?;
     let works = [root, child];
     let [root, child] = &works;
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Selected,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &["example".to_owned()],
+    )?;
+    let plan = SweepPlan::new(
+        selection,
+        *backends[0].0.registry().digest(),
+        works.iter().map(WorkSpec::scope),
+    )?;
     for (store, pool, _) in backends {
         store
-            .create_sweep_manifest(&sweep, account.as_str())
+            .create_sweep_manifest_with_plan(&sweep, account, &plan)
             .await?;
         store.seed_works(&works).await?;
         let authority: Vec<u8> = sqlx::query_scalar(
@@ -222,6 +243,25 @@ async fn explicit_complete(
         assert_live_inventory(pool, account, observed).await?;
     }
     Ok((root_completed_at, child_completed_at))
+}
+
+fn retirement_plan(
+    store: &PgStore,
+    account: &AccountId,
+    roots: &[WorkSpec],
+) -> TestResult<SweepPlan> {
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    Ok(SweepPlan::new(
+        selection,
+        *store.registry().digest(),
+        roots.iter().map(WorkSpec::scope),
+    )?)
 }
 
 async fn assert_live_inventory(

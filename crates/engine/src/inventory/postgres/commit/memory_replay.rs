@@ -1,7 +1,7 @@
 mod claims;
 
 use super::{TerminalMode, batching, locking, persist_and_drain};
-use crate::inventory::postgres::{PgStore, accounts, completion, outbox, work::seed};
+use crate::inventory::postgres::{PgStore, accounts, completion, outbox, work::{self, seed}};
 use crate::inventory::{
     BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
     work::transitions::{encode_scope, put_text},
@@ -146,6 +146,16 @@ impl PgStore {
                     .execute(&mut **fences.tx())
                     .await?;
                 admit(fences.tx(), &trace.account, &trace.sweep, first).await?;
+                if let Some(plan) = &trace.plan {
+                    work::record_memory_plan(
+                        fences.tx(),
+                        &trace.sweep,
+                        &trace.account,
+                        plan,
+                        &self.registry,
+                    )
+                    .await?;
+                }
                 let mut pending = outbox::Pending::default();
                 let mut stats = self
                     .replay_shadow(&mut fences, trace, &mut pending, first)
@@ -189,6 +199,16 @@ impl PgStore {
         if self.registry.digest() != &trace.catalog_digest {
             return Err(StoreError::CatalogMismatch);
         }
+        if trace.plan.as_ref().is_some_and(|plan| {
+            plan.selection().selected_accounts().first() != Some(&trace.account)
+                || plan.catalog_digest() != &trace.catalog_digest
+                || plan.encoded_scopes().iter().any(|scope| {
+                    crate::inventory::decode_scope_key(scope)
+                        .map_or(true, |scope| !self.registry.allows(&scope))
+                })
+        }) {
+            return Err(StoreError::Invalid("memory shadow sweep plan does not match"));
+        }
         let summary = &trace.summary;
         if trace.seeds.is_empty()
             || [
@@ -208,6 +228,12 @@ impl PgStore {
         }
         let mut items = add_bound(0, trace.work.len(), TRACE_ITEMS)?;
         let mut bytes = 0;
+        if let Some(plan) = &trace.plan {
+            items = add_bound(items, plan.planned_count(), TRACE_ITEMS)?;
+            for scope in plan.encoded_scopes() {
+                bytes = add_bound(bytes, scope.len(), TRACE_BYTES)?;
+            }
+        }
         let mut prior = 0;
         for event in &trace.seeds {
             if event.before_item < prior
