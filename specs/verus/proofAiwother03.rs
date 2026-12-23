@@ -23,6 +23,23 @@ verus! {
             && !wother03_core::free_capacity_at_least_eighty_percent(101, 100)
     }
 
+    fn fsx_exclusions_require_explicit_absence() -> (answer: bool)
+        ensures answer == true,
+    {
+        wother03_core::fsx_exclusions_absent(Some(false), Some(false), Some(false))
+            && !wother03_core::fsx_exclusions_absent(Some(true), Some(false), Some(false))
+            && !wother03_core::fsx_exclusions_absent(Some(false), None, Some(false))
+            && !wother03_core::fsx_exclusions_absent(Some(false), Some(false), None)
+    }
+
+    fn kinesis_producer_health_fails_closed() -> (answer: bool)
+        ensures answer == true,
+    {
+        wother03_core::kinesis_producer_active(Some(false))
+            && !wother03_core::kinesis_producer_active(Some(true))
+            && !wother03_core::kinesis_producer_active(None)
+    }
+
     /// The Kinesis classifier delegates exactly this gate: both ingress
     /// aggregates must be zero and the deployed stream must have no consumers,
     /// protection, or excessive retention. On-demand does not require shards.

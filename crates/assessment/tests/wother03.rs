@@ -161,6 +161,7 @@ fn observation<'a>(
             active_consumers: Some(0),
             deletion_protected: Some(false),
             retention_hours: Some(24),
+            producer_outage: Some(false),
         },
     }
 }
@@ -254,6 +255,7 @@ fn current_kinesis_success_rejection_recovery_consumes_only_current_unpriced_ite
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let rejected = assess(adverse);
     ensure_eq!(
@@ -357,6 +359,7 @@ fn current_kinesis_success_rejection_recovery_consumes_only_current_unpriced_ite
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let scope_projection = savings_projection(&view, removed_scope_observation);
     ensure_eq!(
@@ -557,6 +560,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     input.evidence_source = b"cloudwatch:AWS/FSx/FreeStorageCapacity";
     let result = assess(input);
@@ -603,6 +609,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     ensure!(matches!(
         assess(exact_threshold).outcome(),
@@ -618,6 +627,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     ensure_eq!(assess(below_threshold).outcome(), Outcome::NotMatched);
     let mut just_above_boundary = input;
@@ -627,6 +639,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     ensure!(matches!(
         assess(just_above_boundary).outcome(),
@@ -642,6 +657,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     ensure_eq!(
         assess(just_below_policy_boundary).outcome(),
@@ -653,6 +671,55 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         Err(ProjectionError::NotObserved)
     );
 
+    let mut excluded_fsx = input;
+    excluded_fsx.evidence = Evidence::Fsx {
+        capacity_gib: Some(100),
+        minimum_free_bytes: Some(96 * 1_073_741_824),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        protected: Some(false),
+        replica_present: Some(true),
+        unexpired_snapshots_present: Some(false),
+        performance_floor_required: Some(false),
+    };
+    ensure_eq!(assess(excluded_fsx).outcome(), Outcome::NotMatched);
+    excluded_fsx.evidence = Evidence::Fsx {
+        capacity_gib: Some(100),
+        minimum_free_bytes: Some(96 * 1_073_741_824),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots_present: Some(true),
+        performance_floor_required: Some(false),
+    };
+    ensure_eq!(assess(excluded_fsx).outcome(), Outcome::NotMatched);
+    excluded_fsx.evidence = Evidence::Fsx {
+        capacity_gib: Some(100),
+        minimum_free_bytes: Some(96 * 1_073_741_824),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots_present: Some(false),
+        performance_floor_required: Some(true),
+    };
+    ensure_eq!(assess(excluded_fsx).outcome(), Outcome::NotMatched);
+    excluded_fsx.evidence = Evidence::Fsx {
+        capacity_gib: Some(100),
+        minimum_free_bytes: Some(96 * 1_073_741_824),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots_present: None,
+        performance_floor_required: Some(false),
+    };
+    ensure_eq!(
+        assess(excluded_fsx).outcome(),
+        Outcome::Unknown(UnknownReason::MissingRequiredField)
+    );
+
     let mut incomplete_quantity = input;
     incomplete_quantity.evidence = Evidence::Fsx {
         capacity_gib: None,
@@ -660,6 +727,9 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         interval_complete: true,
         dependency_scope_complete: true,
         protected: Some(false),
+        replica_present: Some(false),
+        unexpired_snapshots: Some(false),
+        performance_floor_required: Some(false),
     };
     ensure_eq!(
         assess(incomplete_quantity).outcome(),
@@ -699,6 +769,37 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         )
     );
 
+    let mut producer_outage = valid;
+    producer_outage.evidence = Evidence::Kinesis {
+        incoming_bytes: Some(0),
+        incoming_records: Some(0),
+        shard_count: Some(3),
+        mode: Some(StreamMode::Provisioned),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        active_consumers: Some(0),
+        deletion_protected: Some(false),
+        retention_hours: Some(24),
+        producer_outage: Some(true),
+    };
+    ensure_eq!(assess(producer_outage).outcome(), Outcome::NotMatched);
+    producer_outage.evidence = Evidence::Kinesis {
+        incoming_bytes: Some(0),
+        incoming_records: Some(0),
+        shard_count: Some(3),
+        mode: Some(StreamMode::Provisioned),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        active_consumers: Some(0),
+        deletion_protected: Some(false),
+        retention_hours: Some(24),
+        producer_outage: None,
+    };
+    ensure_eq!(
+        assess(producer_outage).outcome(),
+        Outcome::Unknown(UnknownReason::MissingRequiredField)
+    );
+
     let mut on_demand = valid;
     on_demand.evidence = Evidence::Kinesis {
         incoming_bytes: Some(0),
@@ -710,6 +811,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let on_demand_result = assess(on_demand);
     let on_demand_projection = savings_projection(&view, on_demand);
@@ -724,6 +826,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let supplied_observation = Observation {
         evidence: supplied_on_demand,
@@ -795,6 +898,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(true),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let mut adverse = valid;
     adverse.evidence = protected;
@@ -810,6 +914,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(1),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     ensure_eq!(assess(adverse).outcome(), Outcome::NotMatched);
 
@@ -823,6 +928,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     ensure_eq!(assess(adverse).outcome(), Outcome::NotMatched);
 
@@ -836,6 +942,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(25),
+        producer_outage: Some(false),
     };
     ensure_eq!(assess(adverse).outcome(), Outcome::NotMatched);
 
@@ -849,6 +956,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let unknown_scope = assess(adverse);
     ensure_eq!(
@@ -872,6 +980,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         active_consumers: Some(0),
         deletion_protected: Some(false),
         retention_hours: Some(24),
+        producer_outage: Some(false),
     };
     let incomplete_interval = assess(adverse);
     ensure_eq!(
@@ -927,6 +1036,10 @@ fn capture_catalog() -> Result<Record, Box<dyn Error>> {
         "StreamMode",
         "ConsumerCount",
         "RetentionPeriodHours",
+        "ReplicasConfigured",
+        "UnexpiredSnapshots",
+        "PerformanceFloorRequired",
+        "ProducerOutageObserved",
     ] {
         let start = u32::try_from(names.len())?;
         names.extend_from_slice(name.as_bytes());
@@ -1045,6 +1158,27 @@ fn capture_stored(
     key: ResourceKey,
     fields: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<StoredResource, Box<dyn Error>> {
+    capture_stored_with_exclusions(key, fields, true)
+}
+
+fn capture_stored_with_exclusions(
+    key: ResourceKey,
+    fields: impl IntoIterator<Item = (u32, Value)>,
+    include_exclusion_evidence: bool,
+) -> Result<StoredResource, Box<dyn Error>> {
+    let mut fields = fields.into_iter().collect::<Vec<_>>();
+    if include_exclusion_evidence {
+        for (field_id, absent) in [
+            (107, Value::Bool(false)),
+            (108, Value::Bool(false)),
+            (109, Value::Bool(false)),
+            (110, Value::Bool(false)),
+        ] {
+            if !fields.iter().any(|(existing, _)| *existing == field_id) {
+                fields.push((field_id, absent));
+            }
+        }
+    }
     Ok(StoredResource {
         key,
         name: None,
@@ -1836,6 +1970,54 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     );
     ensure_eq!(recovered_fsx.savings_csv(), fsx_batch.savings_csv());
 
+    let replica_fsx = capture_stored(
+        fsx.key.clone(),
+        [
+            (101, Value::Int(100)),
+            (102, Value::Bool(false)),
+            (107, Value::Bool(true)),
+        ],
+    )?;
+    let replica_report = add_fsx_capture(&fsx_finding, &replica_fsx, Some(catalog))?;
+    let [replica_capture] = replica_report.captures() else {
+        return Err("missing replica-excluded FSx assessment".into());
+    };
+    ensure_eq!(replica_capture.assessment().outcome(), Outcome::NotMatched);
+    ensure_eq!(replica_report.savings_csv(), SAVINGS_CSV_HEADER);
+
+    for (field_id, label) in [(108, "snapshot"), (109, "performance-floor")] {
+        let excluded_fsx = capture_stored(
+            fsx.key.clone(),
+            [
+                (101, Value::Int(100)),
+                (102, Value::Bool(false)),
+                (field_id, Value::Bool(true)),
+            ],
+        )?;
+        let excluded_report = add_fsx_capture(&fsx_finding, &excluded_fsx, Some(catalog))?;
+        let [excluded_capture] = excluded_report.captures() else {
+            return Err(format!("missing {label}-excluded FSx assessment").into());
+        };
+        ensure_eq!(excluded_capture.assessment().outcome(), Outcome::NotMatched);
+        ensure_eq!(excluded_report.savings_csv(), SAVINGS_CSV_HEADER);
+    }
+
+    let missing_exclusion_fsx = capture_stored_with_exclusions(
+        fsx.key.clone(),
+        [(101, Value::Int(100)), (102, Value::Bool(false))],
+        false,
+    )?;
+    let missing_exclusion_report =
+        add_fsx_capture(&fsx_finding, &missing_exclusion_fsx, Some(catalog))?;
+    let [missing_exclusion_capture] = missing_exclusion_report.captures() else {
+        return Err("missing incomplete-exclusion FSx assessment".into());
+    };
+    ensure_eq!(
+        missing_exclusion_capture.assessment().outcome(),
+        Outcome::Unknown(UnknownReason::MissingRequiredField)
+    );
+    ensure!(!missing_exclusion_report.savings_csv().contains(",0,"));
+
     let protected_fsx = capture_stored(
         fsx.key.clone(),
         [(101, Value::Int(100)), (102, Value::Bool(true))],
@@ -1893,6 +2075,68 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     );
     ensure_eq!(active_report.savings_csv(), SAVINGS_CSV_HEADER);
     ensure!(!active_report.savings_csv().contains(",0,"));
+
+    let producer_outage = capture_stored(
+        kinesis.key.clone(),
+        [
+            (103, Value::Int(3)),
+            (104, Value::Text("PROVISIONED".into())),
+            (105, Value::Int(0)),
+            (102, Value::Bool(false)),
+            (106, Value::Int(24)),
+            (110, Value::Bool(true)),
+        ],
+    )?;
+    let producer_outage_report = add_kinesis_capture(
+        &kinesis_finding,
+        &producer_outage,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+    )?;
+    let [producer_outage_capture] = producer_outage_report.captures() else {
+        return Err("missing producer-outage Kinesis assessment".into());
+    };
+    ensure_eq!(
+        producer_outage_capture.assessment().outcome(),
+        Outcome::NotMatched
+    );
+    ensure_eq!(producer_outage_report.savings_csv(), SAVINGS_CSV_HEADER);
+
+    let missing_producer_health = capture_stored_with_exclusions(
+        kinesis.key.clone(),
+        [
+            (103, Value::Int(3)),
+            (104, Value::Text("PROVISIONED".into())),
+            (105, Value::Int(0)),
+            (102, Value::Bool(false)),
+            (106, Value::Int(24)),
+        ],
+        false,
+    )?;
+    let missing_producer_report = add_kinesis_capture(
+        &kinesis_finding,
+        &missing_producer_health,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+    )?;
+    let [missing_producer_capture] = missing_producer_report.captures() else {
+        return Err("missing incomplete-producer-health assessment".into());
+    };
+    ensure_eq!(
+        missing_producer_capture.assessment().outcome(),
+        Outcome::Unknown(UnknownReason::MissingRequiredField)
+    );
+    ensure!(
+        missing_producer_report
+            .savings_csv()
+            .contains(UNKNOWN_SAVINGS_COVERAGE)
+    );
+    ensure!(!missing_producer_report.savings_csv().contains(",0,"));
+
     ensure_eq!(
         fsx_capture.assessment().price_component(),
         inventory_assessment::waste::wother03::PriceComponent::NotApplicable
@@ -2128,7 +2372,7 @@ fn bad_field_id_fails_registry_lookup_not_bypass() -> Result<(), Box<dyn Error>>
         [8; 32],
     )?;
     let unregistered =
-        capture_stored(fsx_key, [(107, Value::Int(100)), (108, Value::Bool(false))])?;
+        capture_stored(fsx_key, [(111, Value::Int(100)), (112, Value::Bool(false))])?;
     let assessed = add_fsx_capture(&fsx_finding, &unregistered, Some(catalog));
     ensure!(matches!(
         assessed,

@@ -100,6 +100,44 @@ pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
     }
 }
 
+/// Replica, unexpired-snapshot and performance-floor exclusion evidence for FSx.
+/// Each exclusion independently removes the resource from the stale-capacity
+/// policy; `Some(false)` on all three is the only admitting state.
+#[cfg_attr(flux, flux::sig(fn(
+    replica_present: Option<bool>,
+    unexpired_snapshots_present: Option<bool>,
+    performance_floor_required: Option<bool>
+) -> bool[
+    replica_present == Some(false) && unexpired_snapshots_present == Some(false)
+        && performance_floor_required == Some(false)
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (replica_present is Some && replica_present->Some_0 == false
+        && unexpired_snapshots_present is Some && unexpired_snapshots_present->Some_0 == false
+        && performance_floor_required is Some && performance_floor_required->Some_0 == false),
+))]
+pub fn fsx_exclusions_absent(
+    replica_present: Option<bool>,
+    unexpired_snapshots_present: Option<bool>,
+    performance_floor_required: Option<bool>,
+) -> bool {
+    replica_present == Some(false)
+        && unexpired_snapshots_present == Some(false)
+        && performance_floor_required == Some(false)
+}
+
+/// Producer-outage exclusion evidence for Kinesis. An observed outage removes
+/// the stream from the empty-stream policy; missing evidence never consents.
+#[cfg_attr(flux, flux::sig(fn(producer_outage: Option<bool>) -> bool[producer_outage == Some(false)]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (producer_outage is Some && producer_outage->Some_0 == false),
+))]
+pub fn kinesis_producer_active(producer_outage: Option<bool>) -> bool {
+    producer_outage == Some(false)
+}
+
 /// Extract capacity only when its evidence is complete and deletion is allowed.
 #[cfg_attr(flux, flux::sig(fn(
     capacity_gib: Option<u64>[@capacity_present],
@@ -211,7 +249,28 @@ pub fn kinesis_shard_count(mode: StreamMode, shard_count: Option<u64>) -> Option
 
 #[cfg(test)]
 mod core_tests {
-    use super::{fsx_protection_allows_evaluation, fsx_required_fields};
+    use super::{
+        fsx_exclusions_absent, fsx_protection_allows_evaluation, fsx_required_fields,
+        kinesis_producer_active,
+    };
+
+    #[test]
+    fn fsx_exclusions_admit_only_explicit_false_on_every_signal() {
+        assert!(fsx_exclusions_absent(Some(false), Some(false), Some(false)));
+        assert!(!fsx_exclusions_absent(Some(true), Some(false), Some(false)));
+        assert!(!fsx_exclusions_absent(Some(false), Some(true), Some(false)));
+        assert!(!fsx_exclusions_absent(Some(false), Some(false), Some(true)));
+        assert!(!fsx_exclusions_absent(None, Some(false), Some(false)));
+        assert!(!fsx_exclusions_absent(Some(false), None, Some(false)));
+        assert!(!fsx_exclusions_absent(Some(false), Some(false), None));
+    }
+
+    #[test]
+    fn kinesis_producer_activity_requires_explicit_no_outage() {
+        assert!(kinesis_producer_active(Some(false)));
+        assert!(!kinesis_producer_active(Some(true)));
+        assert!(!kinesis_producer_active(None));
+    }
 
     #[test]
     fn fsx_protection_projection_distinguishes_all_three_states() {

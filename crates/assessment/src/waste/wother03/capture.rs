@@ -555,6 +555,12 @@ fn prepare_capture<'a, 'metrics>(
             interval_complete: metrics_complete,
             dependency_scope_complete: capture.dependency_scope_complete,
             protected: optional_bool(fields.deletion_protection, "DeletionProtectionEnabled")?,
+            replica_present: optional_bool(fields.replicas_configured, "ReplicasConfigured")?,
+            unexpired_snapshots: optional_bool(fields.unexpired_snapshots, "UnexpiredSnapshots")?,
+            performance_floor_required: optional_bool(
+                fields.performance_floor_required,
+                "PerformanceFloorRequired",
+            )?,
         },
         Policy::Kinesis => Evidence::Kinesis {
             incoming_bytes: incoming_bytes.filter(|_| metrics_complete),
@@ -569,6 +575,10 @@ fn prepare_capture<'a, 'metrics>(
                 "DeletionProtectionEnabled",
             )?,
             retention_hours: optional_u64(fields.retention_hours, "RetentionPeriodHours")?,
+            producer_outage: optional_bool(
+                fields.producer_outage_observed,
+                "ProducerOutageObserved",
+            )?,
         },
     };
     let mut matches = view.findings().filter(|finding| {
@@ -618,6 +628,10 @@ struct ResourceFields<'a> {
     consumer_count: Option<ValueRef<'a>>,
     deletion_protection: Option<ValueRef<'a>>,
     retention_hours: Option<ValueRef<'a>>,
+    replicas_configured: Option<ValueRef<'a>>,
+    unexpired_snapshots: Option<ValueRef<'a>>,
+    performance_floor_required: Option<ValueRef<'a>>,
+    producer_outage_observed: Option<ValueRef<'a>>,
 }
 
 fn resource_fields<'a>(
@@ -652,6 +666,22 @@ fn resource_fields<'a>(
             "RetentionPeriodHours" => {
                 put(&mut fields.retention_hours, value, "RetentionPeriodHours")?
             }
+            "ReplicasConfigured" => {
+                put(&mut fields.replicas_configured, value, "ReplicasConfigured")?
+            }
+            "UnexpiredSnapshots" => {
+                put(&mut fields.unexpired_snapshots, value, "UnexpiredSnapshots")?
+            }
+            "PerformanceFloorRequired" => put(
+                &mut fields.performance_floor_required,
+                value,
+                "PerformanceFloorRequired",
+            )?,
+            "ProducerOutageObserved" => put(
+                &mut fields.producer_outage_observed,
+                value,
+                "ProducerOutageObserved",
+            )?,
             _ => {}
         }
     }

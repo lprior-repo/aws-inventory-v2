@@ -14,7 +14,8 @@ Outcomes == {"observed", "unknown", "not_matched"}
 Reasons == {"none", "missing_price", "unsupported_dimension", "missing_field", "incomplete_interval", "incomplete_scope", "wrong_binding"}
 
 Classifier(id, kind, source, binding, interval, scope, fsxFreePct,
-           bytes, records, shards, mode, consumers, protected, retention) ==
+           fsxReplica, fsxSnapshots, fsxPerfFloor,
+           bytes, records, shards, mode, consumers, protected, retention, producerOutage) ==
   IF ~binding THEN <<"unknown", "wrong_binding">>
   ELSE IF ~interval THEN <<"unknown", "incomplete_interval">>
   ELSE IF ~scope THEN <<"unknown", "incomplete_scope">>
@@ -22,8 +23,8 @@ Classifier(id, kind, source, binding, interval, scope, fsxFreePct,
        THEN IF kind # "AWS::FSx::FileSystem" \/ source # "fsx.free-storage-capacity"
             THEN <<"unknown", "wrong_binding">>
             ELSE IF fsxFreePct = Missing THEN <<"unknown", "missing_field">>
-                 ELSE IF protected = Missing THEN <<"unknown", "missing_field">>
-                      ELSE IF protected THEN <<"not_matched", "none">>
+                 ELSE IF protected = Missing \/ fsxReplica = Missing \/ fsxSnapshots = Missing \/ fsxPerfFloor = Missing THEN <<"unknown", "missing_field">>
+                      ELSE IF protected \/ fsxReplica \/ fsxSnapshots \/ fsxPerfFloor THEN <<"not_matched", "none">>
                            ELSE IF fsxFreePct >= 80 THEN <<"observed", "none">>
                                 ELSE <<"not_matched", "none">>
   ELSE IF id = "other.empty_kinesis_stream"
@@ -31,23 +32,30 @@ Classifier(id, kind, source, binding, interval, scope, fsxFreePct,
             THEN <<"unknown", "wrong_binding">>
             ELSE IF bytes = Missing \/ records = Missing \/ mode \notin {"provisioned", "on_demand"}
                       \/ consumers = Missing \/ protected = Missing \/ retention = Missing
-                      \/ (mode = "provisioned" /\ shards = Missing)
+                      \/ producerOutage = Missing \/ (mode = "provisioned" /\ shards = Missing)
                  THEN <<"unknown", "missing_field">>
-                 ELSE IF bytes = 0 /\ records = 0 /\ consumers = 0 /\ ~protected
+                 ELSE IF producerOutage THEN <<"not_matched", "none">>
+                      ELSE IF bytes = 0 /\ records = 0 /\ consumers = 0 /\ ~protected
                            /\ retention <= 24 /\ (mode = "on_demand" \/ ShardsPositive(shards))
                       THEN <<"observed", IF mode = "provisioned" THEN "missing_price" ELSE "unsupported_dimension">>
                       ELSE <<"not_matched", "none">>
   ELSE <<"unknown", "wrong_binding">>
 
 VARIABLES id, kind, source, binding, interval, scope, fsxFreePct,
-          bytes, records, shards, mode, consumers, protected, retention,
+          fsxReplica, fsxSnapshots, fsxPerfFloor,
+          bytes, records, shards, mode, consumers, protected, retention, producerOutage,
           outcome, reason, amount, reportedShards
 vars == <<id, kind, source, binding, interval, scope, fsxFreePct,
-          bytes, records, shards, mode, consumers, protected, retention,
+          fsxReplica, fsxSnapshots, fsxPerfFloor,
+          bytes, records, shards, mode, consumers, protected, retention, producerOutage,
           outcome, reason, amount, reportedShards>>
 
 Init ==
   /\ id \in Ids
+  /\ fsxReplica \in {TRUE, FALSE, Missing}
+  /\ fsxSnapshots \in {TRUE, FALSE, Missing}
+  /\ fsxPerfFloor \in {TRUE, FALSE, Missing}
+  /\ producerOutage \in {TRUE, FALSE, Missing}
   /\ kind \in Kinds
   /\ source \in Sources
   /\ binding \in {TRUE, FALSE}
@@ -69,8 +77,8 @@ Init ==
 Classify ==
   /\ outcome = "input"
   /\ LET result == Classifier(id, kind, source, binding, interval, scope,
-                              fsxFreePct, bytes, records, shards, mode,
-                              consumers, protected, retention)
+                              fsxFreePct, fsxReplica, fsxSnapshots, fsxPerfFloor,
+                              bytes, records, shards, mode, consumers, protected, retention, producerOutage)
      IN         /\ outcome' = result[1]
         /\ reason' = result[2]
         /\ amount' = "none"
@@ -78,12 +86,17 @@ Classify ==
                              THEN IF mode = "on_demand" THEN 0 ELSE shards
                              ELSE "none"
   /\ UNCHANGED <<id, kind, source, binding, interval, scope, fsxFreePct,
-                 bytes, records, shards, mode, consumers, protected, retention>>
+                 fsxReplica, fsxSnapshots, fsxPerfFloor,
+                 bytes, records, shards, mode, consumers, protected, retention, producerOutage>>
 Next == Classify \/ (outcome \in Outcomes /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ id \in Ids
+  /\ fsxReplica \in {TRUE, FALSE, Missing}
+  /\ fsxSnapshots \in {TRUE, FALSE, Missing}
+  /\ fsxPerfFloor \in {TRUE, FALSE, Missing}
+  /\ producerOutage \in {TRUE, FALSE, Missing}
   /\ kind \in Kinds
   /\ source \in Sources
   /\ binding \in {TRUE, FALSE}
@@ -108,9 +121,11 @@ NoFalsePositive ==
     /\ IF id = "other.stale_fsx_capacity"
        THEN kind = "AWS::FSx::FileSystem" /\ source = "fsx.free-storage-capacity"
             /\ fsxFreePct >= 80 /\ ~protected
+            /\ fsxReplica = FALSE /\ fsxSnapshots = FALSE /\ fsxPerfFloor = FALSE
        ELSE kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
             /\ bytes = 0 /\ records = 0 /\ consumers = 0 /\ ~protected
-            /\ retention <= 24 /\ (mode = "on_demand" \/ ShardsPositive(shards))
+            /\ retention <= 24 /\ producerOutage = FALSE
+            /\ (mode = "on_demand" \/ ShardsPositive(shards))
 ObservedKinesisIsUnpriced == outcome = "observed" /\ id = "other.empty_kinesis_stream" =>
   IF mode = "provisioned" THEN reason = "missing_price" ELSE reason = "unsupported_dimension"
 UnpricedHasNoAmount == outcome = "observed" /\ id = "other.empty_kinesis_stream" => amount = "none"
@@ -123,7 +138,51 @@ ReachedFsxBoundary ==
   /\ source = "fsx.free-storage-capacity"
   /\ binding /\ interval /\ scope
   /\ fsxFreePct = 80 /\ protected = FALSE
+  /\ fsxReplica = FALSE /\ fsxSnapshots = FALSE /\ fsxPerfFloor = FALSE
   /\ outcome = "observed" /\ reason = "none"
+ReachedFsxExcluded ==
+  /\ id = "other.stale_fsx_capacity"
+  /\ kind = "AWS::FSx::FileSystem"
+  /\ source = "fsx.free-storage-capacity"
+  /\ binding /\ interval /\ scope
+  /\ fsxFreePct = 80 /\ protected = FALSE
+  /\ fsxReplica = TRUE /\ fsxSnapshots = FALSE /\ fsxPerfFloor = FALSE
+  /\ outcome = "not_matched" /\ reason = "none"
+ReachedFsxMissingExclusion ==
+  /\ id = "other.stale_fsx_capacity"
+  /\ kind = "AWS::FSx::FileSystem"
+  /\ source = "fsx.free-storage-capacity"
+  /\ binding /\ interval /\ scope
+  /\ fsxFreePct = 80 /\ protected = FALSE
+  /\ fsxReplica = FALSE /\ fsxSnapshots = Missing /\ fsxPerfFloor = FALSE
+  /\ outcome = "unknown" /\ reason = "missing_field"
+ReachedKinesisOutage ==
+  /\ id = "other.empty_kinesis_stream"
+  /\ kind = "AWS::Kinesis::Stream"
+  /\ source = "kinesis.incoming"
+  /\ binding /\ interval /\ scope
+  /\ bytes = 0 /\ records = 0 /\ shards = 3 /\ mode = "provisioned"
+  /\ consumers = 0 /\ protected = FALSE /\ retention = 24
+  /\ producerOutage = TRUE
+  /\ outcome = "not_matched" /\ reason = "none"
+ReachedKinesisMissingProducerHealth ==
+  /\ id = "other.empty_kinesis_stream"
+  /\ kind = "AWS::Kinesis::Stream"
+  /\ source = "kinesis.incoming"
+  /\ binding /\ interval /\ scope
+  /\ bytes = 0 /\ records = 0 /\ shards = 3 /\ mode = "provisioned"
+  /\ consumers = 0 /\ protected = FALSE /\ retention = 24
+  /\ producerOutage = Missing
+  /\ outcome = "unknown" /\ reason = "missing_field"
+ReachedKinesisMissingRequiredMetric ==
+  /\ id = "other.empty_kinesis_stream"
+  /\ kind = "AWS::Kinesis::Stream"
+  /\ source = "kinesis.incoming"
+  /\ binding /\ interval /\ scope
+  /\ bytes = 0 /\ records = Missing /\ shards = 3 /\ mode = "provisioned"
+  /\ consumers = 0 /\ protected = FALSE /\ retention = 24
+  /\ producerOutage = FALSE
+  /\ outcome = "unknown" /\ reason = "missing_field"
 ReachedKinesisHappy ==
   /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream"
@@ -131,6 +190,7 @@ ReachedKinesisHappy ==
   /\ binding /\ interval /\ scope
   /\ bytes = 0 /\ records = 0 /\ shards = 3 /\ mode = "provisioned"
   /\ consumers = 0 /\ protected = FALSE /\ retention = 24
+  /\ producerOutage = FALSE
   /\ outcome = "observed" /\ reason = "missing_price"
 ReachedOnDemand ==
   /\ id = "other.empty_kinesis_stream"
@@ -169,6 +229,12 @@ ReachedWrongBinding ==
   /\ ~binding /\ interval /\ scope
   /\ outcome = "unknown" /\ reason = "wrong_binding"
 NotReachedFsxBoundary == ~ReachedFsxBoundary
+NotReachedFsxExcluded == ~ReachedFsxExcluded
+NotReachedFsxMissingExclusion == ~ReachedFsxMissingExclusion
+NotReachedKinesisOutage == ~ReachedKinesisOutage
+NotReachedKinesisMissingProducerHealth == ~ReachedKinesisMissingProducerHealth
+NotReachedKinesisMissingRequiredMetric == ~ReachedKinesisMissingRequiredMetric
+NotReachedMissingField == ~ReachedMissingField
 NotReachedKinesisHappy == ~ReachedKinesisHappy
 NotReachedIncompleteInterval == ~ReachedIncompleteInterval
 NotReachedIncompleteScope == ~ReachedIncompleteScope
