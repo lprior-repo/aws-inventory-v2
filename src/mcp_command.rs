@@ -1,7 +1,18 @@
 use crate::cli::{McpArgs, ReadConnectionArgs};
-use inventory_assessment::query::{q03, q07, q08, q09};
+use crate::query_command::{
+    decision::Reason,
+    execute_library,
+    library_run::answer_json,
+    select::{self, Surface, Target},
+};
+use inventory_assessment::query::{
+    library::{InventoryLibrary, Question, inventory_snapshot_schema, projection::Subject},
+    q03, q07, q08, q09,
+};
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_read::native::NativeReadOptions;
 use inventory_read::{
-    Cursor, PageBudget, QuerySpec, Reader, ReaderOptions, TagSpec,
+    PageBudget, QuerySpec, Reader, ReaderOptions, TagSpec,
     model::{EdgeDirection, GraphEdge, GraphNode},
 };
 use serde_json::{Value, json};
@@ -59,7 +70,9 @@ async fn dispatch(
         return unavailable_as_of();
     }
     let result = match method {
-        q09::ToolMethod::NamedQuery => named_query(arguments, budget, cancel, catalog).await,
+        q09::ToolMethod::NamedQuery => {
+            named_query(arguments, budget, cancel, catalog, connection).await
+        }
         q09::ToolMethod::Search => search(arguments, budget, cancel, connection).await,
         q09::ToolMethod::History => history(arguments, budget, cancel, connection).await,
         q09::ToolMethod::Path => path(arguments, budget, cancel, connection).await,
@@ -72,11 +85,34 @@ async fn named_query(
     budget: q09::ToolBudget,
     cancel: CancellationToken,
     catalog: &q08::LocalQueryCatalog,
+    connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
+    let started = std::time::Instant::now();
     let id_text = arguments
         .get("query_id")
         .and_then(Value::as_str)
         .ok_or_else(|| "query_id is required".to_owned())?;
+    let schema = inventory_snapshot_schema().map_err(|error| error.to_string())?;
+    let library = InventoryLibrary::new(&schema).map_err(|error| error.to_string())?;
+    let bundled = catalog.query_catalog();
+    let directory = select::Directory::new(
+        bundled
+            .definitions()
+            .iter()
+            .chain(library.packs().iter().flat_map(|pack| pack.definitions())),
+    );
+    if let Ok(Target::Library(subject, question)) =
+        select::resolve(Surface::Mcp, id_text, &directory)
+    {
+        let result = library_query(
+            arguments, budget, &cancel, connection, &library, &schema, subject, question, started,
+        )
+        .await;
+        if cancel.is_cancelled() {
+            return Err("Request cancelled".to_owned());
+        }
+        return result;
+    }
     let id = q08::parse_query_id(id_text).map_err(|error| error.to_string())?;
     let query = catalog.resolve(id).map_err(|error| error.to_string())?;
     let outcome = catalog
@@ -96,6 +132,76 @@ async fn named_query(
         return Err("Request cancelled".to_owned());
     }
     outcome_json(&query, outcome).map_err(|error| error.to_string())
+}
+
+/// A library question over stored inventory: the CLI's checks and read, the
+/// client's budget, refused rather than truncated.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one request's parsed parts, passed once"
+)]
+async fn library_query(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+    connection: &ReadConnectionArgs,
+    library: &InventoryLibrary<'_>,
+    schema: &q03::SnapshotSchema,
+    subject: Subject,
+    question: Question,
+    started: std::time::Instant,
+) -> Result<Value, String> {
+    let url = std::env::var(&connection.database_env)
+        .ok()
+        .filter(|url| !url.is_empty());
+    let refused = |reason: Reason| format!("query refused: {}", reason.as_str());
+    let request = select::check_request(
+        subject,
+        question,
+        url.is_some(),
+        arguments.get("account_id").and_then(Value::as_str),
+        arguments.get("region").and_then(Value::as_str),
+    )
+    .map_err(refused)?;
+    let deadline = Duration::from_millis(budget.deadline_ms);
+    let options = NativeReadOptions {
+        max_connections: connection.connections,
+        acquire_timeout: Duration::from_millis(connection.acquire_timeout_ms).min(deadline),
+        statement_timeout: Duration::from_millis(connection.statement_timeout_ms).min(deadline),
+        max_snapshot_age: Duration::from_millis(connection.snapshot_max_age_ms).min(deadline),
+    };
+    let runtime = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())
+        .map_err(|error| error.to_string())?;
+    let remaining = |started: std::time::Instant| {
+        budget
+            .deadline_ms
+            .saturating_sub(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX))
+            .max(1)
+    };
+    let answer = execute_library(
+        &runtime,
+        &request,
+        url.as_deref().unwrap_or_default(),
+        options,
+        q03::QueryBudget {
+            max_rows: budget.max_rows,
+            max_bytes: budget.max_bytes,
+            elapsed_ms: remaining(started),
+            ..q03::QueryBudget::default()
+        },
+        cancel,
+    )
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(refused)?;
+    let query = crate::query_command::library_query(library, schema, subject, question)
+        .map_err(|error| error.to_string())?;
+    Ok(answer_json(
+        &query,
+        &answer,
+        request.account.as_ref(),
+        request.region.as_ref(),
+    ))
 }
 
 fn outcome_json(
@@ -158,10 +264,10 @@ fn outcome_json(
             "catalog_digest": hex(&provenance.catalog_digest),
         },
     });
-    if let Some(reason) = truncation {
-        if let Some(object) = result.as_object_mut() {
-            object.insert("truncation_reason".to_owned(), Value::String(reason));
-        }
+    if let Some(reason) = truncation
+        && let Some(object) = result.as_object_mut()
+    {
+        object.insert("truncation_reason".to_owned(), Value::String(reason));
     }
     Ok(result)
 }
@@ -255,10 +361,7 @@ async fn history(
         .map_err(|error| error.to_string())?;
     let now_ms = i64::try_from(now.as_millis()).map_err(|error| error.to_string())?;
     let reader = open_reader_cancelled(connection, budget, &cancel).await?;
-    let search = match string_arg(&arguments, "search") {
-        Some(search) => search,
-        None => String::new(),
-    };
+    let search = string_arg(&arguments, "search").unwrap_or_default();
     let query = inventory_read::model::ScopeFreshnessQuery {
         search,
         ..inventory_read::model::ScopeFreshnessQuery::default()
@@ -479,6 +582,10 @@ struct ExpandedPath {
     incomplete: bool,
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one bounded path search's state, passed once per frontier"
+)]
 async fn expand_path_frontier(
     snapshot: &mut inventory_read::pg::Snapshot,
     frontier: &[usize],
@@ -507,7 +614,7 @@ async fn expand_path_frontier(
             if cancel.is_cancelled() {
                 return Err("Request cancelled".to_owned());
             }
-            let current = steps
+            steps
                 .get(*index)
                 .ok_or_else(|| "path step is missing".to_owned())?;
             let outgoing_rows = outgoing
@@ -791,17 +898,65 @@ impl std::io::Write for BoundedSize {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut output, "{byte:02x}");
-    }
-    output
+    base16ct::lower::encode_string(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn connection() -> ReadConnectionArgs {
+        ReadConnectionArgs {
+            database_env: "AWS_INVENTORY_TEST_UNSET_DATABASE_URL".to_owned(),
+            connections: 1,
+            acquire_timeout_ms: 100,
+            statement_timeout_ms: 100,
+            snapshot_max_age_ms: 1_000,
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::panic_in_result_fn, reason = "test assertions")]
+    async fn library_ids_refuse_without_a_database_and_bundled_ids_are_unchanged()
+    -> Result<(), q08::LocalCatalogError> {
+        let catalog = q08::LocalQueryCatalog::bundled()?;
+        let connection = connection();
+        let call = |arguments: Value| {
+            named_query(
+                arguments,
+                q09::ToolBudget::named_query_default(),
+                CancellationToken::new(),
+                &catalog,
+                &connection,
+            )
+        };
+        assert_eq!(
+            call(json!({"query_id": "Q11"})).await,
+            Err("query refused: database_required".to_owned())
+        );
+        assert_eq!(
+            call(json!({"query_id": "Q205", "account_id": ""})).await,
+            Err("query refused: database_required".to_owned())
+        );
+        // Unknown and malformed ids keep the bundled catalog's messages.
+        assert_eq!(
+            call(json!({"query_id": "Q16"})).await,
+            Err("unknown local query Q16".to_owned())
+        );
+        assert_eq!(
+            call(json!({"query_id": "ailib01.identifiers"})).await,
+            Err(q08::parse_query_id("ailib01.identifiers")
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default())
+        );
+        assert!(
+            call(json!({"query_id": "Q2"}))
+                .await
+                .is_ok_and(|value| value.get("status") == Some(&json!("complete")))
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn named_query_output_row_limit_is_not_the_work_limit() {
@@ -815,6 +970,7 @@ mod tests {
                     },
                     CancellationToken::new(),
                     &catalog,
+                    &connection(),
                 )
                 .await
             }
