@@ -495,13 +495,10 @@ fn rate_per_million(count: u64, total: u64) -> u64 {
         return 0;
     }
     let scaled = u128::from(count).saturating_mul(1_000_000);
-    match scaled
+    scaled
         .checked_div(u128::from(total))
         .and_then(|rate| u64::try_from(rate).ok())
-    {
-        Some(rate) => rate,
-        None => u64::MAX,
-    }
+        .unwrap_or(u64::MAX)
 }
 
 const MAX_TRACKED_HOSTS: usize = 16_384;

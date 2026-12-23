@@ -1,0 +1,4 @@
+AssessmentWec203.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.
+AssessmentWec203.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWec203.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec203.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
