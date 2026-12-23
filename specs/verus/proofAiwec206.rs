@@ -79,7 +79,7 @@ fn witness_production_intake_never_claims_hygiene_savings() {
     });
     let storage_result = classify_intake(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(50, Some(6)),
+        is_evidence(50, Some(30)),
     );
     assert(storage_result == Wec206Classification::Unpriced {
         reason: Wec206NotAssessedReason::MissingRate,
@@ -94,7 +94,7 @@ fn witness_quote_independent_production_unpriced() {
     assert(!priced_amount_is_some(lt_result));
     let storage_result = classify_intake(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(50, Some(6)),
+        is_evidence(50, Some(30)),
     );
     assert(storage_result == Wec206Classification::Unpriced {
         reason: Wec206NotAssessedReason::MissingRate,
@@ -110,7 +110,7 @@ fn witness_public_intake_is_independent_of_synthetic_rates() {
     assert(!priced_amount_is_some(lt_result));
     let storage_result = classify_intake(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(50, Some(6)),
+        is_evidence(50, Some(30)),
     );
     assert(storage_result == Wec206Classification::Unpriced {
         reason: Wec206NotAssessedReason::MissingRate,
@@ -124,26 +124,30 @@ fn witness_arithmetic_example_is_not_production_quote() {
         lt_evidence(2, Some(200)),
         fixture_rates(),
     );
-    assert(arithmetic == Wec206Classification::Priced { monthly_micros: 500 });
+    assert(arithmetic == Wec206Classification::Unpriced {
+        reason: Wec206NotAssessedReason::MissingRate,
+    });
     let intake = classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence(2, Some(200)));
     assert(intake == Wec206Classification::Unpriced {
         reason: Wec206NotAssessedReason::MissingRate,
     });
 }
 
-fn witness_stale_lt_priced() {
+fn witness_stale_lt_unpriced_even_with_rates() {
     let result = classify(
         Wec206Check::StaleLaunchTemplate,
         lt_evidence(2, Some(200)),
         fixture_rates(),
     );
-    assert(result == Wec206Classification::Priced { monthly_micros: 500 });
+    assert(result == Wec206Classification::Unpriced {
+        reason: Wec206NotAssessedReason::MissingRate,
+    });
 }
 
 fn witness_underused_is_priced() {
     let result = classify(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(50, Some(6)),
+        is_evidence(50, Some(30)),
         fixture_rates(),
     );
     assert(result == Wec206Classification::Priced { monthly_micros: 1200 });
@@ -174,7 +178,7 @@ fn witness_wrong_evidence_not_eligible() {
     assert(lt_as_storage == Wec206Classification::NotEligible);
     let storage_as_lt = classify(
         Wec206Check::StaleLaunchTemplate,
-        is_evidence(50, Some(6)),
+        is_evidence(50, Some(30)),
         fixture_rates(),
     );
     assert(storage_as_lt == Wec206Classification::NotEligible);
@@ -183,7 +187,7 @@ fn witness_wrong_evidence_not_eligible() {
 fn witness_threshold_boundary() {
     let lt_at_result = classify(
         Wec206Check::StaleLaunchTemplate,
-        lt_evidence(2, Some(180)),
+        lt_evidence(2, Some(90)),
         fixture_rates(),
     );
     assert(lt_at_result == Wec206Classification::NotAssessed(
@@ -191,21 +195,29 @@ fn witness_threshold_boundary() {
     ));
     let lt_past_result = classify(
         Wec206Check::StaleLaunchTemplate,
-        lt_evidence(2, Some(181)),
+        lt_evidence(2, Some(91)),
         fixture_rates(),
     );
-    assert(lt_past_result == Wec206Classification::Priced { monthly_micros: 500 });
-    let storage_at_result = classify(
+    assert(lt_past_result == Wec206Classification::Unpriced {
+        reason: Wec206NotAssessedReason::MissingRate,
+    });
+    let storage_over_result = classify(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(200, Some(6)),
+        is_evidence(201, Some(30)),
         fixture_rates(),
     );
-    assert(storage_at_result == Wec206Classification::NotAssessed(
+    assert(storage_over_result == Wec206Classification::NotAssessed(
         Wec206NotAssessedReason::MissingSignal,
     ));
+    let storage_at_result = classify(
+        Wec206Check::UnderusedInstanceStorage,
+        is_evidence(200, Some(30)),
+        fixture_rates(),
+    );
+    assert(storage_at_result == Wec206Classification::Priced { monthly_micros: 1200 });
     let storage_past_result = classify(
         Wec206Check::UnderusedInstanceStorage,
-        is_evidence(199, Some(6)),
+        is_evidence(199, Some(30)),
         fixture_rates(),
     );
     assert(storage_past_result == Wec206Classification::Priced { monthly_micros: 1200 });

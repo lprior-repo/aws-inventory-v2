@@ -9,12 +9,12 @@ AssessmentID == "aws-inventory-v2-aiwec206"
 CurInputID == "aws-inventory-v2-aiwec206"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
-Checks == {"wec206.stale_launch_template", "wec206.underused_instance_storage"}
+Checks == {"ec2.stale_launch_template_resources", "ec2.underused_instance_storage"}
 DeploymentVersions == {"17", "18", "i-0wec206is"}
 MillisPerDay == 86400000
 MinuteMillis == 60000
 LtObservedAt == <<200, 1>>
-StorageObservedAt == 6 * MinuteMillis
+StorageObservedAt == (30 * 1440 + 2) * MinuteMillis
 SampleMaxAgeMinutes == 30 * 24 * 60
 ObservationTimes == {0, 1, 2, 3, 4, 5, 6, 7}
 LtCreatedAt(age) == <<200 - age, 1>>
@@ -26,30 +26,46 @@ RateDomain == {MissingRate, 500, 1200}
 Input(check, evidence, rates) ==
     [check |-> check, evidence |-> evidence, rates |-> rates]
 
-StaleThresholdDays == 180
+StaleThresholdDays == 90
 UnderusedMinPeakMilli == 200
-UnderusedMinWindows == 6
+UnderusedMinWindows == 30
 
 LtEvidence(total, age, deployed, observed, created) ==
-    [kind |-> "launch-template", total_versions |-> total, age_days |-> age,
+     [kind |-> "launch-template", total_versions |-> total, age_days |-> age,
      peak_milli |-> 0, windows |-> 0, deployed |-> deployed,
      observed |-> observed, created |-> created, metric |-> "", samples |-> <<>>,
+     deployment_id |-> "deployment-evidence", measurement_id |-> "measurement-evidence",
+     version_in_use |-> deployed,
+     is_default |-> FALSE, referenced_asgs |-> <<>>, referenced_instances |-> <<>>,
+     reference_scope_complete |-> TRUE, reference_evidence_id |-> "reference-graph-evidence",
+     scratch_required |-> FALSE, scratch_evidence_id |-> "",
      account |-> "123456789012", region |-> "us-east-1",
      operation |-> "DescribeLaunchTemplateVersions", scope_complete |-> TRUE]
 LtWithAge(age) ==
-    [kind |-> "launch-template", total_versions |-> 2, age_days |-> age,
+     [kind |-> "launch-template", total_versions |-> 2, age_days |-> age,
      peak_milli |-> 0, windows |-> 0, deployed |-> "17",
      observed |-> LtObservedAt, created |-> LtCreatedAt(age), metric |-> "", samples |-> <<>>,
+     deployment_id |-> "deployment-evidence", measurement_id |-> "measurement-evidence",
+     version_in_use |-> "17",
+     is_default |-> FALSE, referenced_asgs |-> <<>>, referenced_instances |-> <<>>,
+     reference_scope_complete |-> TRUE, reference_evidence_id |-> "reference-graph-evidence",
+     scratch_required |-> FALSE, scratch_evidence_id |-> "",
      account |-> "123456789012", region |-> "us-east-1",
      operation |-> "DescribeLaunchTemplateVersions", scope_complete |-> TRUE]
 IsEvidence(peak, windows, deployed, observed, samples, metric) ==
-    [kind |-> "instance-storage", total_versions |-> 0, age_days |-> 0,
+     [kind |-> "instance-storage", total_versions |-> 0, age_days |-> 0,
      peak_milli |-> peak, windows |-> windows, deployed |-> deployed,
      observed |-> observed, created |-> -1, metric |-> metric, samples |-> samples,
+     deployment_id |-> "deployment-evidence", measurement_id |-> "measurement-evidence",
+     version_in_use |-> "",
+     is_default |-> FALSE, referenced_asgs |-> <<>>, referenced_instances |-> <<>>,
+     reference_scope_complete |-> FALSE, reference_evidence_id |-> "",
+     scratch_required |-> FALSE, scratch_evidence_id |-> "scratch-evidence",
      account |-> "123456789012", region |-> "us-east-1",
      operation |-> "GetMetricData", scope_complete |-> TRUE]
 TimedSample(resource, deployed, metric, at, window_start, window_end, utilization) ==
-    [resource |-> resource, deployed |-> deployed, metric |-> metric,
+    [account |-> "123456789012", region |-> "us-east-1",
+     resource |-> resource, deployed |-> deployed, metric |-> metric,
      at |-> at * MinuteMillis, window_start |-> window_start * MinuteMillis,
      window_end |-> window_end * MinuteMillis, utilization_milli |-> utilization]
 LtGood == LtEvidence(2, 200, "17", LtObservedAt, LtCreatedAt(200))
@@ -57,31 +73,54 @@ LtMillisMismatch == LtEvidence(2, 200, "17", <<200, 200>>, <<200, 0>>)
 LtBadVersion == LtEvidence(2, 200, "17", LtObservedAt, LtCreatedAt(199))
 LtMissingVersion == LtEvidence(2, 200, "", LtObservedAt, LtCreatedAt(200))
 LtIncompleteScope == [LtGood EXCEPT !.scope_complete = FALSE]
+LtDefaultVersion == [LtGood EXCEPT !.is_default = TRUE]
+LtReferencedVersion == [LtGood EXCEPT !.referenced_asgs = <<"asg-17">>]
+LtIncompleteReferenceScope == [LtGood EXCEPT !.reference_scope_complete = FALSE]
+LtMissingReferenceEvidence == [LtGood EXCEPT !.reference_evidence_id = ""]
+InvalidLtReferencedInstanceInput == Input("ec2.stale_launch_template_resources", LtReferencedInstance, NoRates)
+LtReferencedInstance == [LtGood EXCEPT !.referenced_instances = <<"i-17">>]
+LtMissingDeploymentId == [LtGood EXCEPT !.deployment_id = ""]
+LtMissingMeasurementId == [LtGood EXCEPT !.measurement_id = ""]
+LtWrongVersionInUse == [LtGood EXCEPT !.version_in_use = "18"]
 LtWrongAccount == [LtGood EXCEPT !.account = "999999999999"]
 LtWrongRegion == [LtGood EXCEPT !.region = "us-west-2"]
 LtMissingOperation == [LtGood EXCEPT !.operation = ""]
-IsSamples == <<TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 1, 0, 1, 50),
-                TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 2, 1, 2, 50),
-                TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 3, 2, 3, 50),
-                TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 4, 3, 4, 50),
-                TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 5, 4, 5, 50),
-                TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 6, 5, 6, 50)>>
-IsDuplicateWindowSamples == <<IsSamples[1],
-    TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 2, 0, 1, 50),
-    IsSamples[3], IsSamples[4], IsSamples[5], IsSamples[6]>>
-IsUntimedSamples == <<IsSamples[1],
-    TimedSample("i-0wec206is", "i-0wec206is", "custom/instance-store-utilization", 2, 1, 1, 50),
-    IsSamples[3], IsSamples[4], IsSamples[5], IsSamples[6]>>
-IsWrongScopeSamples == <<TimedSample("i-other", "i-0wec206is", "custom/instance-store-utilization", 1, 0, 1, 50),
-    IsSamples[2], IsSamples[3], IsSamples[4], IsSamples[5], IsSamples[6]>>
+IsSamples == [i \in 1..30 |-> TimedSample(
+    "i-0wec206is", "i-0wec206is", "custom/instance-store-utilization",
+    i * 1440 + 2, (i - 1) * 1440 + 2, i * 1440 + 2, 50)]
+IsWrongAccountSample == [IsSamples EXCEPT ![1].account = "999999999999"]
+IsWrongRegionSample == [IsSamples EXCEPT ![1].region = "us-west-2"]
+IsWrongMetricSample == [IsSamples EXCEPT ![1].metric = "wrong-metric"]
+IsScratchEvidenceMissing == [IsGood EXCEPT !.scratch_evidence_id = ""]
+IsUntimedSample == [IsSamples EXCEPT ![1].window_end = IsSamples[1].window_start]
+IsTooOldSample == [IsSamples EXCEPT
+    ![1].at = -1,
+    ![1].window_start = -1441,
+    ![1].window_end = -1]
+IsOutOfRangeSample == [IsSamples EXCEPT ![1].utilization_milli = 1001]
+IsInvalidCadenceSample == [IsSamples EXCEPT ![1].window_end = IsSamples[1].window_start]
+IsTooOldSamples == [IsSamples EXCEPT
+    ![1].at = MinuteMillis,
+    ![1].window_start = 0,
+    ![1].window_end = MinuteMillis]
+IsDuplicateWindowSamples == [IsSamples EXCEPT
+    ![2].window_start = IsSamples[1].window_start,
+    ![2].window_end = IsSamples[1].window_end]
+IsUntimedSamples == [IsSamples EXCEPT ![2].window_end = IsSamples[2].window_start]
+IsWrongScopeSamples == [IsSamples EXCEPT ![1].resource = "i-other"]
 IsBoundarySamples == [i \in 1..Len(IsSamples) |-> [IsSamples[i] EXCEPT !.utilization_milli = 200]]
+IsOverBoundarySamples == [i \in 1..Len(IsSamples) |-> [IsSamples[i] EXCEPT !.utilization_milli = 201]]
 IsPastSamples == [i \in 1..Len(IsSamples) |-> [IsSamples[i] EXCEPT !.utilization_milli = 199]]
-IsGood == IsEvidence(50, 6, "i-0wec206is", StorageObservedAt, IsSamples, "custom/instance-store-utilization")
-IsWrongScope == IsEvidence(50, 6, "i-0wec206is", StorageObservedAt, IsWrongScopeSamples, "custom/instance-store-utilization")
-IsUntimed == IsEvidence(50, 6, "i-0wec206is", StorageObservedAt, IsUntimedSamples, "custom/instance-store-utilization")
-IsDuplicateWindow == IsEvidence(50, 6, "i-0wec206is", StorageObservedAt, IsDuplicateWindowSamples, "custom/instance-store-utilization")
-IsMissingMetric == IsEvidence(50, 6, "i-0wec206is", StorageObservedAt, IsSamples, "")
+IsGood == IsEvidence(50, 30, "i-0wec206is", StorageObservedAt, IsSamples, "custom/instance-store-utilization")
+IsWrongScope == IsEvidence(50, 30, "i-0wec206is", StorageObservedAt, IsWrongScopeSamples, "custom/instance-store-utilization")
+IsUntimed == IsEvidence(50, 30, "i-0wec206is", StorageObservedAt, IsUntimedSamples, "custom/instance-store-utilization")
+IsDuplicateWindow == IsEvidence(50, 30, "i-0wec206is", StorageObservedAt, IsDuplicateWindowSamples, "custom/instance-store-utilization")
+IsMissingMetric == IsEvidence(50, 30, "i-0wec206is", StorageObservedAt, IsSamples, "")
 IsIncompleteScope == [IsGood EXCEPT !.scope_complete = FALSE]
+IsScratchRequired == [IsGood EXCEPT !.scratch_required = TRUE]
+IsMissingScratchEvidence == [IsGood EXCEPT !.scratch_evidence_id = ""]
+IsMissingDeploymentId == [IsGood EXCEPT !.deployment_id = ""]
+IsMissingMeasurementId == [IsGood EXCEPT !.measurement_id = ""]
 IsWrongAccount == [IsGood EXCEPT !.account = "999999999999"]
 IsWrongRegion == [IsGood EXCEPT !.region = "us-west-2"]
 IsWrongOperation == [IsGood EXCEPT !.operation = "DescribeInstances"]
@@ -93,15 +132,19 @@ Rates(lt_rate, is_rate) ==
 FullRates == Rates(500, 1200)
 NoLtRate == Rates(MissingRate, 1200)
 NoRates == Rates(MissingRate, MissingRate)
-LtMillisMismatchInput == Input("wec206.stale_launch_template", LtMillisMismatch, NoRates)
+LtMillisMismatchInput == Input("ec2.stale_launch_template_resources", LtMillisMismatch, NoRates)
 
-ProductionLtInput == Input("wec206.stale_launch_template", LtGood, NoRates)
-ProductionIsInput == Input("wec206.underused_instance_storage", IsGood, NoRates)
+ProductionLtInput == Input("ec2.stale_launch_template_resources", LtGood, NoRates)
+ProductionIsInput == Input("ec2.underused_instance_storage", IsGood, NoRates)
 ProductionCalls == {ProductionLtInput, ProductionIsInput}
-InvalidLtInput == Input("wec206.stale_launch_template", LtBadVersion, NoRates)
-LtBoundaryRecoveryInput == Input("wec206.stale_launch_template", LtGood, NoRates)
-IsBoundaryRecoveryInput == Input("wec206.underused_instance_storage", IsGood, NoRates)
-InvalidAfterValidInput == Input("wec206.stale_launch_template", LtBadVersion, FullRates)
+InvalidLtInput == Input("ec2.stale_launch_template_resources", LtBadVersion, NoRates)
+InvalidLtReferenceInput == Input("ec2.stale_launch_template_resources", LtReferencedVersion, NoRates)
+InvalidLtReferencedInstanceInput == Input("ec2.stale_launch_template_resources", LtReferencedInstance, NoRates)
+InvalidLtReferenceEvidenceInput == Input("ec2.stale_launch_template_resources", LtMissingReferenceEvidence, NoRates)
+InvalidIsScratchEvidenceInput == Input("ec2.underused_instance_storage", IsMissingScratchEvidence, NoRates)
+LtBoundaryRecoveryInput == Input("ec2.stale_launch_template_resources", LtGood, NoRates)
+IsBoundaryRecoveryInput == Input("ec2.underused_instance_storage", IsGood, NoRates)
+InvalidAfterValidInput == Input("ec2.stale_launch_template_resources", LtBadVersion, FullRates)
 
 ElapsedDaysMatch(observed, created, age_days) ==
     LET elapsed_days == observed[1] - created[1]
@@ -113,22 +156,33 @@ ElapsedDaysMatch(observed, created, age_days) ==
 
 BindingValid(input) ==
     LET e == input.evidence IN
-    IF input.check = "wec206.stale_launch_template"
+    IF input.check = "ec2.stale_launch_template_resources"
          THEN e.kind = "launch-template"
          /\ e.account = "123456789012" /\ e.region = "us-east-1"
          /\ e.operation = "DescribeLaunchTemplateVersions" /\ e.scope_complete
-         /\ e.deployed # "" /\ e.deployed = "17"
-         /\ e.created[1] >= 0 /\ e.observed[1] >= 0
-         /\ (e.age_days < 0 \/ ElapsedDaysMatch(e.observed, e.created, e.age_days))
-         /\ e.metric = "" /\ e.samples = <<>>
+          /\ e.deployed # "" /\ e.deployed = "17"
+          /\ e.deployment_id # "" /\ e.measurement_id # ""
+          /\ e.version_in_use = e.deployed
+          /\ e.created[1] >= 0 /\ e.observed[1] >= 0
+          /\ ~e.is_default /\ Len(e.referenced_asgs) = 0 /\ Len(e.referenced_instances) = 0
+          /\ e.reference_scope_complete /\ e.reference_evidence_id # ""
+          /\ ~e.scratch_required /\ e.scratch_evidence_id = ""
+          /\ (e.age_days < 0 \/ ElapsedDaysMatch(e.observed, e.created, e.age_days))
+          /\ e.metric = "" /\ e.samples = <<>>
     ELSE e.kind = "instance-storage"
          /\ e.account = "123456789012" /\ e.region = "us-east-1"
          /\ e.operation = "GetMetricData" /\ e.scope_complete
-         /\ e.deployed = "i-0wec206is" /\ e.observed >= 0
-         /\ e.metric = "custom/instance-store-utilization"
+          /\ e.deployed = "i-0wec206is" /\ e.observed >= 0
+          /\ e.deployment_id # "" /\ e.measurement_id # ""
+          /\ e.version_in_use = ""
+          /\ ~e.is_default /\ Len(e.referenced_asgs) = 0 /\ Len(e.referenced_instances) = 0
+          /\ ~e.reference_scope_complete /\ e.reference_evidence_id = ""
+          /\ ~e.scratch_required /\ e.scratch_evidence_id # ""
+          /\ e.metric = "custom/instance-store-utilization"
          /\ Len(e.samples) = e.windows /\ e.windows >= UnderusedMinWindows
          /\ \A i \in 1..Len(e.samples) :
-              e.samples[i].resource = "i-0wec206is" /\ e.samples[i].deployed = e.deployed
+              e.samples[i].account = e.account /\ e.samples[i].region = e.region
+              /\ e.samples[i].resource = "i-0wec206is" /\ e.samples[i].deployed = e.deployed
               /\ e.samples[i].metric = e.metric /\ e.samples[i].at <= e.observed
               /\ e.samples[i].window_start >= 0
               /\ e.samples[i].window_end - e.samples[i].window_start >= MinuteMillis
@@ -143,40 +197,80 @@ BindingValid(input) ==
                 ELSE e.peak_milli = 0)
          /\ \A windowIndex \in 2..Len(e.samples) :
               e.samples[windowIndex].at - e.samples[windowIndex - 1].at >= MinuteMillis
-              /\ e.samples[windowIndex].window_start >= e.samples[windowIndex - 1].window_end
-         /\ e.observed \div MinuteMillis - e.samples[1].at \div MinuteMillis <= SampleMaxAgeMinutes
+              /\ e.samples[windowIndex].window_start = e.samples[windowIndex - 1].window_end
+         /\ e.samples[1].window_start <= e.observed - SampleMaxAgeMinutes * MinuteMillis
+         /\ e.samples[Len(e.samples)].window_end >= e.observed
 EvidenceBound(input) == BindingValid(input)
 
-LtInput == Input("wec206.stale_launch_template", LtGood, FullRates)
-LtBoundaryInput == Input("wec206.stale_launch_template", LtWithAge(180), FullRates)
-LtPastInput == Input("wec206.stale_launch_template", LtWithAge(181), FullRates)
-LtNoRateInput == Input("wec206.stale_launch_template", LtGood, NoLtRate)
-LtMissingAgeInput == Input("wec206.stale_launch_template",
+LtInput == Input("ec2.stale_launch_template_resources", LtGood, FullRates)
+LtBoundaryInput == Input("ec2.stale_launch_template_resources", LtWithAge(90), FullRates)
+LtPastInput == Input("ec2.stale_launch_template_resources", LtWithAge(91), FullRates)
+LtNoRateInput == Input("ec2.stale_launch_template_resources", LtGood, NoLtRate)
+LtMissingAgeInput == Input("ec2.stale_launch_template_resources",
     [LtWithAge(-1) EXCEPT !.created = LtObservedAt], FullRates)
-IsInput == Input("wec206.underused_instance_storage", IsGood, FullRates)
-IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6, "i-0wec206is", StorageObservedAt, IsBoundarySamples, "custom/instance-store-utilization"), FullRates)
-IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6, "i-0wec206is", StorageObservedAt, IsPastSamples, "custom/instance-store-utilization"), FullRates)
-IsShortInput == Input("wec206.underused_instance_storage", IsEvidence(50, 5, "i-0wec206is", StorageObservedAt, <<>>, "custom/instance-store-utilization"), FullRates)
-BindingFailureInputs == {Input("wec206.stale_launch_template", LtBadVersion, NoRates),
+IsInput == Input("ec2.underused_instance_storage", IsGood, FullRates)
+IsBoundaryInput == Input("ec2.underused_instance_storage", IsEvidence(200, 30, "i-0wec206is", StorageObservedAt, IsBoundarySamples, "custom/instance-store-utilization"), FullRates)
+IsOverBoundaryInput == Input("ec2.underused_instance_storage", IsEvidence(201, 30, "i-0wec206is", StorageObservedAt, IsOverBoundarySamples, "custom/instance-store-utilization"), FullRates)
+IsPastInput == Input("ec2.underused_instance_storage", IsEvidence(199, 30, "i-0wec206is", StorageObservedAt, IsPastSamples, "custom/instance-store-utilization"), FullRates)
+IsShortInput == Input("ec2.underused_instance_storage", IsEvidence(50, 29, "i-0wec206is", StorageObservedAt, <<>>, "custom/instance-store-utilization"), FullRates)
+BindingFailureInputs == {Input("ec2.stale_launch_template_resources", LtBadVersion, NoRates),
                          LtMillisMismatchInput,
-                         Input("wec206.stale_launch_template", LtMissingVersion, NoRates),
-                         Input("wec206.stale_launch_template", [LtGood EXCEPT !.scope_complete = FALSE], NoRates),
-                         Input("wec206.stale_launch_template", [LtGood EXCEPT !.account = "999999999999"], NoRates),
-                         Input("wec206.stale_launch_template", [LtGood EXCEPT !.region = "us-west-2"], NoRates),
-                         Input("wec206.stale_launch_template", [LtGood EXCEPT !.operation = ""], NoRates),
-                         Input("wec206.underused_instance_storage", IsWrongScope, NoRates),
-                         Input("wec206.underused_instance_storage", IsUntimed, NoRates),
-                         Input("wec206.underused_instance_storage", IsDuplicateWindow, NoRates),
-                         Input("wec206.underused_instance_storage", IsMissingMetric, NoRates),
-                         Input("wec206.underused_instance_storage", IsIncompleteScope, NoRates),
-                         Input("wec206.underused_instance_storage", IsWrongAccount, NoRates),
-                         Input("wec206.underused_instance_storage", IsWrongRegion, NoRates),
-                         Input("wec206.underused_instance_storage", IsWrongOperation, NoRates),
-                         Input("wec206.underused_instance_storage", IsWrongPeak, NoRates)}
-WrongKindInput == Input("wec206.underused_instance_storage", LtGood, FullRates)
-WrongKindLtInput == Input("wec206.stale_launch_template", IsGood, FullRates)
+                         Input("ec2.stale_launch_template_resources", LtMissingVersion, NoRates),
+                         Input("ec2.stale_launch_template_resources", [LtGood EXCEPT !.scope_complete = FALSE], NoRates),
+                         Input("ec2.stale_launch_template_resources", LtDefaultVersion, NoRates),
+                         InvalidLtReferenceInput,
+                         InvalidLtReferencedInstanceInput,
+                         InvalidLtReferenceEvidenceInput,
+                         Input("ec2.stale_launch_template_resources", LtMissingReferenceEvidence, NoRates),
+                         Input("ec2.stale_launch_template_resources", LtIncompleteReferenceScope, NoRates),
+                         Input("ec2.stale_launch_template_resources", LtMissingDeploymentId, NoRates),
+                         Input("ec2.stale_launch_template_resources", LtMissingMeasurementId, NoRates),
+                         Input("ec2.stale_launch_template_resources", LtWrongVersionInUse, NoRates),
+                         Input("ec2.stale_launch_template_resources", [LtGood EXCEPT !.account = "999999999999"], NoRates),
+                         Input("ec2.stale_launch_template_resources", [LtGood EXCEPT !.region = "us-west-2"], NoRates),
+                         Input("ec2.stale_launch_template_resources", [LtGood EXCEPT !.operation = ""], NoRates),
+                         Input("ec2.underused_instance_storage", IsWrongScope, NoRates),
+                         Input("ec2.underused_instance_storage", IsUntimed, NoRates),
+                         Input("ec2.underused_instance_storage", IsDuplicateWindow, NoRates),
+                         Input("ec2.underused_instance_storage", IsMissingMetric, NoRates),
+                         Input("ec2.underused_instance_storage", IsIncompleteScope, NoRates),
+                         Input("ec2.underused_instance_storage", IsScratchRequired, NoRates),
+                         InvalidIsScratchEvidenceInput,
+                         Input("ec2.underused_instance_storage", IsMissingScratchEvidence, NoRates),
+                         Input("ec2.underused_instance_storage", IsMissingDeploymentId, NoRates),
+                         Input("ec2.underused_instance_storage", IsMissingMeasurementId, NoRates),
+                         Input("ec2.underused_instance_storage", IsWrongAccount, NoRates),
+                         Input("ec2.underused_instance_storage", IsWrongRegion, NoRates),
+                         Input("ec2.underused_instance_storage", IsWrongOperation, NoRates),
+                         Input("ec2.underused_instance_storage", IsWrongPeak, NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsWrongAccountSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsWrongRegionSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsWrongMetricSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(1001, 30, "i-0wec206is", StorageObservedAt,
+                                   IsOutOfRangeSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsTooOldSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsInvalidCadenceSample, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsTooOldSamples, "custom/instance-store-utilization"), NoRates),
+                         Input("ec2.underused_instance_storage",
+                               IsEvidence(50, 30, "i-0wec206is", StorageObservedAt,
+                                   IsUntimedSample, "custom/instance-store-utilization"), NoRates)}
+WrongKindInput == Input("ec2.underused_instance_storage", LtGood, FullRates)
+WrongKindLtInput == Input("ec2.stale_launch_template_resources", IsGood, FullRates)
 AllInputs == {LtInput, LtBoundaryInput, LtPastInput, LtNoRateInput, LtMissingAgeInput,
-              IsInput, IsBoundaryInput, IsPastInput, IsShortInput, WrongKindInput,
+              IsInput, IsBoundaryInput, IsOverBoundaryInput, IsPastInput, IsShortInput, WrongKindInput,
               WrongKindLtInput, ProductionLtInput, ProductionIsInput,
               InvalidAfterValidInput, LtBoundaryRecoveryInput, IsBoundaryRecoveryInput}
               \cup BindingFailureInputs
@@ -189,19 +283,19 @@ IsWindows(input) == input.evidence.windows
 LtRateOf(input) == input.rates.stale_version_monthly_micros
 IsRateOf(input) == input.rates.underused_storage_monthly_micros
 
-Eligible(input) == input.evidence.kind = "launch-template" <=> input.check = "wec206.stale_launch_template"
+Eligible(input) == input.evidence.kind = "launch-template" <=> input.check = "ec2.stale_launch_template_resources"
 
 StaleFlagged(input) == LtAge(input) > StaleThresholdDays /\ LtTotal(input) >= 2
-UnderusedFlagged(input) == IsPeak(input) < UnderusedMinPeakMilli /\ IsWindows(input) >= UnderusedMinWindows
+UnderusedFlagged(input) == IsPeak(input) <= UnderusedMinPeakMilli /\ IsWindows(input) >= UnderusedMinWindows
 
-RateOf(input) == IF input.check = "wec206.stale_launch_template"
+RateOf(input) == IF input.check = "ec2.stale_launch_template_resources"
                  THEN LtRateOf(input) ELSE IsRateOf(input)
 
 StaleQuantity(input) == LtTotal(input) - 1
 IsQuantity == 1
 
 SignalPresent(input) ==
-    IF input.check = "wec206.stale_launch_template"
+    IF input.check = "ec2.stale_launch_template_resources"
     THEN LtAge(input) >= 0 /\ LtTotal(input) >= 0
     ELSE IsPeak(input) >= 0 /\ IsWindows(input) >= 0
 
@@ -209,11 +303,11 @@ ValidEvidence(input) ==
     IF ~SignalPresent(input) THEN TRUE ELSE EvidenceBound(input)
 
 Flagged(input) ==
-    IF input.check = "wec206.stale_launch_template"
+    IF input.check = "ec2.stale_launch_template_resources"
     THEN StaleFlagged(input) ELSE UnderusedFlagged(input)
 
 ProvenQuantity(input) ==
-    IF input.check = "wec206.stale_launch_template"
+    IF input.check = "ec2.stale_launch_template_resources"
     THEN StaleQuantity(input) ELSE IsQuantity
 
 Delta(input) == RateOf(input) * ProvenQuantity(input)
@@ -227,11 +321,13 @@ Classify(input) ==
               THEN "not-assessed"
          ELSE IF ~Flagged(input)
               THEN "not-assessed"
-              ELSE IF RateOf(input) = MissingRate
-                   THEN "unpriced"
-                   ELSE IF ProvenQuantity(input) <= 0
-                        THEN "unpriced"
-                        ELSE "priced"
+         ELSE IF input.check = "ec2.stale_launch_template_resources"
+              THEN "unpriced"
+         ELSE IF RateOf(input) = MissingRate
+              THEN "unpriced"
+         ELSE IF ProvenQuantity(input) <= 0
+              THEN "unpriced"
+         ELSE "priced"
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
 ResultHasNoSavings(result) ==
@@ -282,7 +378,7 @@ AdapterOutcome(input) ==
 NoResult ==
     [classification |-> "not-assessed",
      savings |-> 0,
-     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1, "17", <<0, 0>>, <<0, 0>>), Rates(MissingRate, MissingRate))]
+     input |-> Input("ec2.stale_launch_template_resources", LtEvidence(0, -1, "17", <<0, 0>>, <<0, 0>>), Rates(MissingRate, MissingRate))]
 
 NoAdapterCall == [input |-> NoResult.input,
                   status |-> "not-called",
@@ -309,7 +405,7 @@ Calls ==
     CASE Scenario = "happy" -> <<ProductionLtInput, ProductionIsInput>>
       [] Scenario = "failure" -> <<ProductionLtInput, LtMillisMismatchInput, LtInput>>
       [] Scenario = "edge" -> <<LtBoundaryInput, LtBoundaryRecoveryInput,
-                                  IsBoundaryInput, IsBoundaryRecoveryInput>>
+                                  IsOverBoundaryInput, IsBoundaryInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
                 \cup {RejectedResult(i) : i \in AllInputs}
@@ -389,7 +485,7 @@ EligibilityIsolatesCheck ==
     /\ Classify(WrongKindInput) = "not-eligible"
     /\ Classify(WrongKindLtInput) = "not-eligible"
     /\ ProductionClassify(InvalidAfterValidInput) = "not-assessed"
-    /\ Classify(LtInput) = "priced"
+    /\ Classify(LtInput) = "unpriced"
     /\ Classify(IsInput) = "priced"
     /\ ProductionClassify(LtInput) = "unpriced"
     /\ ProductionClassify(IsInput) = "unpriced"
@@ -400,7 +496,7 @@ ProductionProjectionHasNoSavings ==
         /\ ProductionSavings(input) = 0
         /\ ProductionClassify(input) = ProductionClassify(
             Input(input.check, input.evidence, NoRates))
-    /\ Classify(LtInput) = "priced"
+    /\ Classify(LtInput) = "unpriced"
     /\ ProductionClassify(LtInput) = "unpriced"
     /\ Classify(IsInput) = "priced"
     /\ ProductionClassify(IsInput) = "unpriced"
@@ -408,6 +504,10 @@ ProductionProjectionHasNoSavings ==
 EvidenceBindingRejectsUnverifiedInputs ==
     /\ \A input \in BindingFailureInputs : ~EvidenceBound(input)
     /\ \A input \in BindingFailureInputs : ProductionClassify(input) = "not-assessed"
+    /\ EvidenceBound(LtBoundaryRecoveryInput)
+    /\ ProductionClassify(LtBoundaryRecoveryInput) = "unpriced"
+    /\ EvidenceBound(IsBoundaryRecoveryInput)
+    /\ ProductionClassify(IsBoundaryRecoveryInput) = "unpriced"
     /\ ProductionClassify(LtInput) = "unpriced"
     /\ ProductionClassify(IsInput) = "unpriced"
 
@@ -419,7 +519,8 @@ ProductionNeverPublishesSyntheticSavings ==
     /\ ProductionClassify(IsInput) = "unpriced"
 
 Pricable(input) ==
-    Eligible(input) /\ SignalPresent(input) /\ ValidEvidence(input) /\ Flagged(input)
+    Eligible(input) /\ input.check = "ec2.underused_instance_storage"
+        /\ SignalPresent(input) /\ ValidEvidence(input) /\ Flagged(input)
         /\ RateOf(input) # MissingRate /\ ProvenQuantity(input) > 0
 
 ThresholdEitherSide ==
@@ -428,8 +529,9 @@ ThresholdEitherSide ==
             (Classify(input) = "priced" <=> Pricable(input)))
     /\ (Flagged(LtNoRateInput) /\ Classify(LtNoRateInput) = "unpriced")
     /\ Classify(LtBoundaryInput) = "not-assessed"
-    /\ Classify(LtPastInput) = "priced"
-    /\ Classify(IsBoundaryInput) = "not-assessed"
+    /\ Classify(LtPastInput) = "unpriced"
+    /\ Classify(IsBoundaryInput) = "priced"
+    /\ Classify(IsOverBoundaryInput) = "not-assessed"
     /\ Classify(IsPastInput) = "priced"
     /\ Classify(IsShortInput) = "not-assessed"
 
@@ -564,12 +666,12 @@ EdgeWitness ==
     /\ history[2] = RequestResult(LtBoundaryRecoveryInput)
     /\ history[2].classification = "unpriced"
     /\ history[2].savings = 0
-    /\ history[3] = RequestResult(IsBoundaryInput)
+    /\ history[3] = RequestResult(IsOverBoundaryInput)
     /\ history[3].classification = "not-assessed"
-    /\ history[4] = RequestResult(IsBoundaryRecoveryInput)
+    /\ history[4] = RequestResult(IsBoundaryInput)
     /\ history[4].classification = "unpriced"
     /\ history[4].savings = 0
-    /\ public_result = Result(IsBoundaryRecoveryInput)
+    /\ public_result = Result(IsBoundaryInput)
     /\ consumer_result = history[4]
     /\ adapter_outcome.status = "ok"
     /\ adapter_outcome.recommendation = "none"

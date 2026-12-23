@@ -94,7 +94,7 @@ fn finding_for(
 
 fn lt_finding(basis: AmountBasis) -> Result<Finding, Box<dyn Error>> {
     finding_for(
-        b"wec206.stale_launch_template",
+        b"ec2.stale_launch_template_resources",
         LT_SOURCE,
         "lt-0wec206",
         basis,
@@ -103,7 +103,7 @@ fn lt_finding(basis: AmountBasis) -> Result<Finding, Box<dyn Error>> {
 
 fn is_finding(basis: AmountBasis) -> Result<Finding, Box<dyn Error>> {
     finding_for(
-        b"wec206.underused_instance_storage",
+        b"ec2.underused_instance_storage",
         IS_SOURCE,
         "i-0wec206is",
         basis,
@@ -163,12 +163,12 @@ fn evidence_binding(
             let metric = "custom/instance-store-utilization";
             let count = proven_windows
                 .and_then(|value| usize::try_from(value).ok())
-                .filter(|count| *count <= 10)
+                .filter(|count| *count <= 30)
                 .unwrap_or(0);
             let mut samples = Vec::new();
             for index in 0..count {
                 let window = count
-                    .checked_sub(index)
+                    .checked_sub(index + 1)
                     .and_then(|days| i64::try_from(days).ok())
                     .and_then(|days| days.checked_mul(86_400_000))
                     .and_then(|offset| OBSERVED_AT.checked_sub(offset))
@@ -213,6 +213,16 @@ fn evidence_binding(
         .to_owned(),
         scope_complete: true,
         deployed_version_id,
+        is_default_version: (check == Wec206Check::StaleLaunchTemplate).then_some(false),
+        referenced_asg_ids: Vec::new(),
+        referenced_instance_ids: Vec::new(),
+        reference_scope_complete: check == Wec206Check::StaleLaunchTemplate,
+        reference_evidence_id: (check == Wec206Check::StaleLaunchTemplate)
+            .then(|| "reference-graph-17".to_owned()),
+        scratch_or_performance_required: (check == Wec206Check::UnderusedInstanceStorage)
+            .then_some(false),
+        scratch_performance_evidence_id: (check == Wec206Check::UnderusedInstanceStorage)
+            .then(|| "scratch-requirement-17".to_owned()),
         deployment_evidence_id: "deployment-observation-17".to_owned(),
         measurement_evidence_id: "measurement-window-17".to_owned(),
         version_in_use_id,
@@ -370,15 +380,15 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
     );
     check_eq!(
         lt_class,
-        Wec206Classification::Priced {
-            monthly_micros: 500
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate,
         }
     );
-    check_eq!(priced_amount_decimal(lt_class).as_deref(), Some("0.000500"));
+    check_eq!(priced_amount_decimal(lt_class), None);
 
     let is_evidence = Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
-        proven_windows: Some(6),
+        proven_windows: Some(30),
         protected: false,
     };
     let is_class = classify(
@@ -518,7 +528,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
     );
@@ -546,7 +556,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     let wrong_evidence = inventory_assessment::waste::wec206::Wec206ScopedEvidence {
         evidence: Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         ..observation.clone()
@@ -602,7 +612,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_eq!(
         outcome
@@ -663,7 +673,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             .get(1)
             .ok_or("missing second WEC206 finding")?
             .rule_id,
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
     check_eq!(
         outcome
@@ -720,13 +730,13 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         csv_rows.next(),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     check_eq!(
         csv_rows.next(),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,30,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     check_eq!(csv_rows.next(), None);
@@ -759,7 +769,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         missing_age_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -791,7 +801,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         missing_interval_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -821,7 +831,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_assert!(
         recovered
@@ -860,7 +870,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: true,
         },
     )
@@ -887,7 +897,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
     check_eq!(
         protected_report
@@ -924,7 +934,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         protected_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,true,not_assessed,protected,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,true,not_assessed,protected,,USD,monthly"
         ),
     );
     let protected_template = scoped_inputs(
@@ -978,7 +988,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         protected_template_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,true,not_assessed,protected,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,true,not_assessed,protected,,USD,monthly"
         ),
     );
     let foreign = inventory_assessment::waste::wec206::Wec206ScopedEvidence {
@@ -1035,7 +1045,7 @@ fn wec206_no_quote_required_because_hygiene_never_claims_avoided_spend()
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
                 peak_utilization_milli: 50,
-                proven_windows: Some(6),
+                proven_windows: Some(30),
                 protected: false,
             },
             manual_rate,
@@ -1074,7 +1084,7 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         Wec206Rates {
@@ -1093,7 +1103,7 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
                 peak_utilization_milli: 50,
-                proven_windows: Some(6),
+                proven_windows: Some(30),
                 protected: false,
             },
         ),
@@ -1113,7 +1123,7 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         Some(1200),
@@ -1149,7 +1159,7 @@ fn wec206_wrong_evidence_for_a_check_is_not_eligible_and_not_projected()
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         rates,
@@ -1169,7 +1179,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
             total_versions: 2,
-            version_in_use_age_days: Some(180),
+            version_in_use_age_days: Some(90),
             protected: false,
         },
         rates,
@@ -1182,15 +1192,15 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
             total_versions: 2,
-            version_in_use_age_days: Some(181),
+            version_in_use_age_days: Some(91),
             protected: false,
         },
         rates,
     );
     check_eq!(
         past_boundary,
-        Wec206Classification::Priced {
-            monthly_micros: 500
+        Wec206Classification::Unpriced {
+            reason: Wec206NotAssessedReason::MissingRate,
         }
     );
 
@@ -1198,7 +1208,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
             total_versions: 1,
-            version_in_use_age_days: Some(181),
+            version_in_use_age_days: Some(91),
             protected: false,
         },
     );
@@ -1207,24 +1217,39 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
 
+    let peak_over_boundary = classify(
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 201,
+            proven_windows: Some(30),
+            protected: false,
+        },
+        rates,
+    );
+    check_eq!(
+        peak_over_boundary,
+        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+    );
     let peak_at_boundary = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 200,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         rates,
     );
     check_eq!(
         peak_at_boundary,
-        Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+        Wec206Classification::Priced {
+            monthly_micros: 1200
+        }
     );
     let peak_below = classify(
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 199,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         rates,
@@ -1240,7 +1265,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         rates,
@@ -1255,7 +1280,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(5),
+            proven_windows: Some(29),
             protected: false,
         },
         rates,
@@ -1364,7 +1389,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_eq!(
         valid_report
@@ -1393,7 +1418,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -1440,7 +1465,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_eq!(
         rejected_report
@@ -1477,7 +1502,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -1523,7 +1548,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_eq!(
         recovered_report
@@ -1562,7 +1587,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -1572,11 +1597,11 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
 fn wec206_check_ids_are_stable() {
     check_eq!(
         Wec206Check::StaleLaunchTemplate.as_str(),
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     );
     check_eq!(
         Wec206Check::UnderusedInstanceStorage.as_str(),
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
 }
 
@@ -1598,7 +1623,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
     )?;
     let evidence = Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
-        proven_windows: Some(6),
+        proven_windows: Some(30),
         protected: false,
     };
     check_eq!(
@@ -1672,7 +1697,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
     );
@@ -1692,7 +1717,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
     );
     let foreign_key = resource_key("i-foreign")?;
     let foreign_finding = finding_for(
-        b"wec206.underused_instance_storage",
+        b"ec2.underused_instance_storage",
         IS_SOURCE,
         "i-foreign",
         AmountBasis::KnownZero,
@@ -1709,7 +1734,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
     );
@@ -1788,7 +1813,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
 
     let other_f = finding_for(
-        b"wec206.stale_launch_template",
+        b"ec2.stale_launch_template_resources",
         LT_SOURCE,
         "lt-foreign-subject",
         AmountBasis::KnownZero,
@@ -1935,7 +1960,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
     );
@@ -1957,7 +1982,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         Some(1200),
@@ -1968,7 +1993,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
     );
@@ -2115,6 +2140,799 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
+
+    macro_rules! rejects_binding_and_recovers {
+        ($finding:expr, $view_finding:expr, $valid:expr, $context:expr, $mutate:block) => {{
+            let mut invalid = $valid.clone();
+            $mutate
+            amount_buffer = Some("stale-result".to_owned());
+            check_eq!(
+                recommendation_for_finding(
+                    $finding,
+                    $view_finding,
+                    invalid,
+                    $context,
+                    "USD",
+                    BillingPeriod::Monthly,
+                    &mut amount_buffer,
+                )
+                .err(),
+                Some(Wec206IntakeError::InvalidEvidenceBinding),
+            );
+            check_eq!(amount_buffer, None);
+            check_assert!(
+                recommendation_for_finding(
+                    $finding,
+                    $view_finding,
+                    $valid.clone(),
+                    $context,
+                    "USD",
+                    BillingPeriod::Monthly,
+                    &mut amount_buffer,
+                )?
+                .is_none()
+            );
+            check_eq!(amount_buffer, None);
+        }};
+    }
+
+    let (valid_lt_binding, valid_lt_context) = scoped_inputs(
+        &priced_f,
+        Wec206Check::StaleLaunchTemplate,
+        Wec206Evidence::LaunchTemplate {
+            total_versions: 2,
+            version_in_use_age_days: Some(200),
+            protected: false,
+        },
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.region = "us-west-2".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scope_complete = false;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.deployed_version_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.source_operation = "DescribeInstances".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.deployment_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.measurement_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.version_in_use_id = Some("18".to_owned());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.version_in_use_id = Some(String::new());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.version_in_use_id = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.is_default_version = Some(true);
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.is_default_version = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.referenced_asg_ids.push("asg-17".to_owned());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid
+                .binding
+                .referenced_instance_ids
+                .push("i-17".to_owned());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.reference_evidence_id = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.reference_evidence_id = Some(String::new());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.reference_scope_complete = false;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scratch_performance_evidence_id = Some(String::new());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scratch_performance_evidence_id = Some("scratch-evidence".to_owned());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scratch_performance_evidence_id = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scratch_or_performance_required = Some(true);
+        }
+    );
+    rejects_binding_and_recovers!(
+        &priced_f,
+        view_finding,
+        valid_lt_binding,
+        valid_lt_context,
+        {
+            invalid.binding.scratch_or_performance_required = Some(false);
+        }
+    );
+
+    let (valid_storage_binding, valid_storage_context) = scoped_inputs(
+        &storage_f,
+        Wec206Check::UnderusedInstanceStorage,
+        Wec206Evidence::InstanceStorage {
+            peak_utilization_milli: 50,
+            proven_windows: Some(30),
+            protected: false,
+        },
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.source_operation = "DescribeInstances".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.deployment_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.measurement_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.account_id = "999999999999".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.region = "us-west-2".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.resource_id = "i-other".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.deployed_version_id = "i-old-deployment".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.cadence_ms = 0;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.window_end_ms = sample.window_start_ms + sample.cadence_ms - 1;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let previous_end = invalid
+                .binding
+                .samples
+                .first()
+                .ok_or("missing sample")?
+                .window_end_ms;
+            invalid
+                .binding
+                .samples
+                .get_mut(1)
+                .ok_or("missing second sample")?
+                .window_start_ms = previous_end - 1;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.region = "us-west-2".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.scope_complete = false;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.deployed_version_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.source_operation = "GetMetricStatistics".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.account_id = "999999999999".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.deployed_version_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.deployment_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.measurement_evidence_id.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.version_in_use_id = Some("i-other".to_owned());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.version_created_at_ms = Some(1);
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.scratch_or_performance_required = Some(true);
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.reference_scope_complete = true;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.scratch_or_performance_required = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.scratch_performance_evidence_id = None;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.scratch_performance_evidence_id = Some(String::new());
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.is_default_version = Some(false);
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            invalid.binding.reference_scope_complete = true;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.region = "us-west-2".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.resource_id = "i-other".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.deployed_version_id = "i-old-deployment".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.metric_namespace.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.metric_name = "wrong-metric".to_owned();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.metric_dimensions.clear();
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.metric_dimensions = vec![("Name".to_owned(), "i-0wec206is".to_owned())];
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.cadence_ms = 0;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.cadence_ms = 86_400_001;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.observed_at_ms = sample.window_end_ms - 1;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.observed_at_ms += 1;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.window_start_ms -= 86_400_000;
+            sample.window_end_ms -= 86_400_000;
+            sample.observed_at_ms -= 86_400_000;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let observation = invalid
+                .binding
+                .observed_at_ms
+                .ok_or("missing observation time")?;
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.window_end_ms = observation - WEC206_MAX_SAMPLE_AGE_MS - 1;
+            sample.window_start_ms = sample.window_end_ms - sample.cadence_ms;
+            sample.observed_at_ms = sample.window_end_ms;
+            let next = invalid
+                .binding
+                .samples
+                .get_mut(1)
+                .ok_or("missing second sample")?;
+            next.window_start_ms = sample.window_end_ms;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.window_start_ms = -1;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .get_mut(1)
+                .ok_or("missing second sample")?;
+            sample.observed_at_ms -= 60_000;
+        }
+    );
+    rejects_binding_and_recovers!(
+        &storage_f,
+        storage_view_finding,
+        valid_storage_binding,
+        valid_storage_context,
+        {
+            let sample = invalid
+                .binding
+                .samples
+                .first_mut()
+                .ok_or("missing sample")?;
+            sample.utilization_milli = 1001;
+        }
+    );
+
+    amount_buffer = Some("stale-result".to_owned());
+    check_eq!(
+        recommendation_for_finding(
+            &storage_f,
+            storage_view_finding,
+            Wec206ScopedEvidence {
+                evidence: Wec206Evidence::InstanceStorage {
+                    peak_utilization_milli: 1001,
+                    proven_windows: Some(30),
+                    protected: false,
+                },
+                ..valid_storage_binding.clone()
+            },
+            valid_storage_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        )
+        .err(),
+        Some(Wec206IntakeError::IneligibleEvidence),
+    );
+    check_eq!(amount_buffer, None);
+
     let recovered_f = lt_finding(AmountBasis::KnownZero)?;
     let recovered_view = view_for(&recovered_f, &lt_key, LT_SOURCE, SectionStatus::Complete)?;
     let recovered_view_finding = recovered_view.findings().next().ok_or("no finding")?;
@@ -2240,7 +3058,7 @@ fn wec206_duplicate_evidence_is_idempotent_per_subject_and_check() -> Result<(),
     let is_view = view_for(&is_f, &is_key, IS_SOURCE, SectionStatus::Complete)?;
     let is_evidence = Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
-        proven_windows: Some(6),
+        proven_windows: Some(30),
         protected: false,
     };
     let first = public_intake_csv(
@@ -2283,7 +3101,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &valid_f,
         &valid_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(199, Some(6)),
+        evidence(199, Some(30)),
         Some(1200),
     )?;
     check_eq!(
@@ -2294,14 +3112,14 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &valid_f,
         &valid_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(199, Some(6)),
+        evidence(199, Some(30)),
         Some(1200),
     )?;
     check_eq!(repeated_csv, valid_csv);
     let valid_observation = scoped_inputs(
         &valid_f,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(199, Some(6)),
+        evidence(199, Some(30)),
     )
     .0;
     let valid_safe = safe_report(&valid_view, true)?;
@@ -2327,7 +3145,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
     check_eq!(
         valid_report
@@ -2366,7 +3184,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -2413,7 +3231,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
     check_eq!(
         rejected_report
@@ -2450,7 +3268,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,missing,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,missing,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -2460,7 +3278,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         &recovered_f,
         &recovered_view,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(199, Some(6)),
+        evidence(199, Some(30)),
         Some(1200),
     )?;
     check_eq!(
@@ -2470,7 +3288,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     let recovered_observation = scoped_inputs(
         &recovered_f,
         Wec206Check::UnderusedInstanceStorage,
-        evidence(199, Some(6)),
+        evidence(199, Some(30)),
     )
     .0;
     let recovered_safe = safe_report(&recovered_view, true)?;
@@ -2496,7 +3314,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
             .first()
             .ok_or("missing WEC206 finding")?
             .rule_id,
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     );
     check_eq!(
         recovered_report
@@ -2535,7 +3353,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -2561,7 +3379,7 @@ fn wec206_public_binding_property_case(
                 version_in_use_age_days: Some(age),
                 protected: false,
             },
-            if age > 180 {
+            if age > 90 {
                 Wec206Classification::Unpriced {
                     reason: Wec206NotAssessedReason::MissingRate,
                 }
@@ -2581,7 +3399,7 @@ fn wec206_public_binding_property_case(
                 proven_windows: Some(i128::from(windows)),
                 protected: false,
             },
-            if peak < 200 && windows >= 6 {
+            if peak <= 200 && windows >= 30 {
                 Wec206Classification::Unpriced {
                     reason: Wec206NotAssessedReason::MissingRate,
                 }
@@ -2594,9 +3412,9 @@ fn wec206_public_binding_property_case(
     let view_finding = view.findings().next().ok_or("missing view finding")?;
     let (observation, price_context) = scoped_inputs(&finding, check, evidence);
     let id = if policy == 0 {
-        "wec206.stale_launch_template"
+        "ec2.stale_launch_template_resources"
     } else {
-        "wec206.underused_instance_storage"
+        "ec2.underused_instance_storage"
     };
     check_eq!(check.as_str(), id);
     check_eq!(finding.rule_id(), id.as_bytes());
@@ -2605,7 +3423,7 @@ fn wec206_public_binding_property_case(
         expected
     );
     let mut amount_buffer = None;
-    if policy == 1 && windows < 6
+    if policy == 1 && windows < 30
         || policy == 1 && peak_milli < 0
         || policy == 1 && peak_milli > 1000
     {
@@ -2667,8 +3485,8 @@ fn wec206_public_binding_property_case(
 }
 
 #[test]
-fn wec206_public_storage_binding_rejects_five_windows() -> Result<(), Box<dyn Error>> {
-    wec206_public_binding_property_case(1, 181, 50, 5)
+fn wec206_public_storage_binding_rejects_twenty_nine_days() -> Result<(), Box<dyn Error>> {
+    wec206_public_binding_property_case(1, 91, 50, 29)
 }
 
 proptest::proptest! {
@@ -2682,8 +3500,8 @@ proptest::proptest! {
     fn wec206_bounded_public_binding_property(
         policy in 0u8..2,
         age_days in 0i64..=4_000,
-        peak_milli in 0i16..=250,
-        windows in 5u8..=10,
+        peak_milli in -1i16..=2000,
+        windows in 29u8..=30,
     ) {
         proptest::prop_assert!(
             wec206_public_binding_property_case(policy, age_days, peak_milli, windows)
@@ -2704,7 +3522,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
                 peak_utilization_milli: 50,
-                proven_windows: Some(6),
+                proven_windows: Some(30),
                 protected: false,
             },
         );
@@ -2734,7 +3552,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 200,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: false,
         },
         Some(1200),
@@ -2746,7 +3564,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         Wec206Check::UnderusedInstanceStorage,
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: 50,
-            proven_windows: Some(6),
+            proven_windows: Some(30),
             protected: true,
         },
         Some(i128::MAX),

@@ -27,8 +27,8 @@ impl Wec206Check {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == check_key_spec(*self)))]
     pub const fn as_str(&self) -> &'static str {
         match self {
-            Wec206Check::StaleLaunchTemplate => "wec206.stale_launch_template",
-            Wec206Check::UnderusedInstanceStorage => "wec206.underused_instance_storage",
+            Wec206Check::StaleLaunchTemplate => "ec2.stale_launch_template_resources",
+            Wec206Check::UnderusedInstanceStorage => "ec2.underused_instance_storage",
         }
     }
 
@@ -60,9 +60,9 @@ const WEC206_STALE_LAUNCH_TEMPLATE_POLICY: Wec206Policy = Wec206Policy {
     resource_kind: "AWS::EC2::LaunchTemplate",
     aws_source: "EC2 DescribeLaunchTemplateVersions plus deployed-version evidence from DescribeInstances or Auto Scaling DescribeAutoScalingGroups",
     signal_units: "version count and whole days since creation of the deployed version",
-    threshold: "at least 2 versions and deployed version age > 180 days",
-    lookback: "deployment and creation timestamps at the observation instant; no rolling lookback",
-    exclusions: "protected templates",
+    threshold: "nondefault version age > 90 days and no ASG/instance references in complete scope",
+    lookback: "deployment and creation timestamps at the observation instant",
+    exclusions: "default or ASG/instance-referenced versions and protected templates; incomplete ASG scope",
     remediation: "review and remove obsolete template versions",
 };
 
@@ -72,9 +72,9 @@ const WEC206_UNDERUSED_INSTANCE_STORAGE_POLICY: Wec206Policy = Wec206Policy {
     resource_kind: "AWS::EC2::Instance",
     aws_source: "guest telemetry (for example, CloudWatch Agent custom metric); not an EC2 standard metric",
     signal_units: "peak instance-store utilization in milli-ratio (1000 = 100%) over proven windows",
-    threshold: "peak < 200 (20%) over at least 6 proven windows",
-    lookback: "producer-defined windows; metric name, cadence, timestamps, and duration must be externally bound",
-    exclusions: "protected instances and EBS-backed utilization signals",
+    threshold: "peak <= 200 (20%) across complete guest telemetry for 30 days",
+    lookback: "complete contiguous guest telemetry windows over 30 days; metric name, cadence, timestamps, and duration must be externally bound",
+    exclusions: "scratch/performance requirements and protected instances",
     remediation: "review the workload before resizing or changing instance-store use",
 };
 
@@ -125,14 +125,14 @@ pub enum Wec206Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const LT_KEY: &str = "wec206.stale_launch_template";
+pub const LT_KEY: &str = "ec2.stale_launch_template_resources";
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const IS_KEY: &str = "wec206.underused_instance_storage";
+pub const IS_KEY: &str = "ec2.underused_instance_storage";
 
 #[cfg(not(inventory_verus))]
 pub const STALE_THRESHOLD_DAYS: i128 = flux_core::STALE_THRESHOLD_DAYS;
 #[cfg(inventory_verus)]
-pub const STALE_THRESHOLD_DAYS: i128 = 180;
+pub const STALE_THRESHOLD_DAYS: i128 = 90;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const FRESH_VERSION_MAX_AGE_DAYS: i128 = 30;
 #[cfg(not(inventory_verus))]
@@ -142,7 +142,7 @@ pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = 200;
 #[cfg(not(inventory_verus))]
 pub const UNDERUSED_MIN_WINDOWS: i128 = flux_core::UNDERUSED_MIN_WINDOWS;
 #[cfg(inventory_verus)]
-pub const UNDERUSED_MIN_WINDOWS: i128 = 6;
+pub const UNDERUSED_MIN_WINDOWS: i128 = 30;
 #[cfg(not(inventory_verus))]
 pub const WEC206_MAX_SAMPLE_AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 #[cfg(not(inventory_verus))]
@@ -163,11 +163,19 @@ mod specs {
     }
 
     pub open spec fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
-        age_days > 180 && total_versions >= 2
+        age_days > 90 && total_versions >= 2
     }
 
     pub open spec fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
-        peak_milli >= 0 && peak_milli < 200 && windows >= 6
+        peak_milli >= 0 && peak_milli <= 200 && windows >= 30
+    }
+
+    pub open spec fn stale_lt_classification(flagged: bool) -> Wec206Classification {
+        if flagged {
+            Wec206Classification::Unpriced { reason: Wec206NotAssessedReason::MissingRate }
+        } else {
+            Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+        }
     }
 
     pub open spec fn price_or_unprice(
@@ -232,27 +240,7 @@ mod specs {
                                         Wec206NotAssessedReason::InvalidQuantity,
                                     )
                                 } else if stale_lt_signal(age, total_versions) {
-                                    #[cfg(not(inventory_verus))]
-                                    {
-                                        match flux_core::stale_version_count(total_versions) {
-                                            Some(quantity) => price_or_unprice(
-                                                true,
-                                                rates.stale_version_monthly_micros,
-                                                quantity,
-                                            ),
-                                            None => Wec206Classification::NotAssessed(
-                                                Wec206NotAssessedReason::InvalidQuantity,
-                                            ),
-                                        }
-                                    }
-                                    #[cfg(inventory_verus)]
-                                    {
-                                        price_or_unprice(
-                                            true,
-                                            rates.stale_version_monthly_micros,
-                                            (total_versions - 1) as i128,
-                                        )
-                                    }
+                                    stale_lt_classification(true)
                                 } else {
                                     Wec206Classification::NotAssessed(
                                         Wec206NotAssessedReason::MissingSignal,
@@ -343,7 +331,7 @@ pub fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
     }
     #[cfg(inventory_verus)]
     {
-        age_days >= 0 && age_days > 180i128 && total_versions >= 2i128
+        age_days >= 0 && age_days > 90i128 && total_versions >= 2i128
     }
 }
 
@@ -359,7 +347,7 @@ fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
     }
     #[cfg(inventory_verus)]
     {
-        peak_milli >= 0 && peak_milli < 200i128 && windows >= 6i128
+        peak_milli >= 0 && peak_milli <= 200i128 && windows >= 30i128
     }
 }
 
@@ -425,27 +413,7 @@ pub fn classify(
                 return Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity);
             }
             match version_in_use_age_days {
-                Some(age) if stale_lt_signal(age, total_versions) => {
-                    #[cfg(not(inventory_verus))]
-                    {
-                        match flux_core::stale_version_count(total_versions) {
-                            Some(quantity) => {
-                                price_or_unprice(true, rates.stale_version_monthly_micros, quantity)
-                            }
-                            None => Wec206Classification::NotAssessed(
-                                Wec206NotAssessedReason::InvalidQuantity,
-                            ),
-                        }
-                    }
-                    #[cfg(inventory_verus)]
-                    {
-                        price_or_unprice(
-                            true,
-                            rates.stale_version_monthly_micros,
-                            (total_versions - 1) as i128,
-                        )
-                    }
-                }
+                Some(age) if stale_lt_signal(age, total_versions) => stale_lt_classification(true),
                 _ => Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
             }
         }
@@ -577,6 +545,13 @@ pub struct Wec206EvidenceBinding {
     pub source_operation: String,
     pub scope_complete: bool,
     pub deployed_version_id: String,
+    pub is_default_version: Option<bool>,
+    pub referenced_asg_ids: Vec<String>,
+    pub referenced_instance_ids: Vec<String>,
+    pub reference_scope_complete: bool,
+    pub reference_evidence_id: Option<String>,
+    pub scratch_or_performance_required: Option<bool>,
+    pub scratch_performance_evidence_id: Option<String>,
     pub deployment_evidence_id: String,
     pub measurement_evidence_id: String,
     pub version_in_use_id: Option<String>,
@@ -637,6 +612,16 @@ pub fn valid_evidence_binding(
             version_in_use_age_days,
             ..
         } => {
+            if binding.is_default_version != Some(false)
+                || !binding.referenced_asg_ids.is_empty()
+                || !binding.referenced_instance_ids.is_empty()
+                || !binding.reference_scope_complete
+                || binding.reference_evidence_id.as_deref().is_none_or(str::is_empty)
+                || binding.scratch_or_performance_required.is_some()
+                || binding.scratch_performance_evidence_id.is_some()
+            {
+                return false;
+            }
             let Some(version_id) = binding.version_in_use_id.as_deref() else {
                 return false;
             };
@@ -665,6 +650,22 @@ pub fn valid_evidence_binding(
             proven_windows,
             ..
         } => {
+            if binding.is_default_version.is_some()
+                || !binding.referenced_asg_ids.is_empty()
+                || !binding.referenced_instance_ids.is_empty()
+                || binding.reference_scope_complete
+                || binding.reference_evidence_id.is_some()
+            {
+                return false;
+            }
+            if binding.scratch_or_performance_required != Some(false)
+                || binding
+                    .scratch_performance_evidence_id
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+            {
+                return false;
+            }
             let Some(metric) = binding.metric_name.as_deref() else {
                 return false;
             };
@@ -692,6 +693,9 @@ pub fn valid_evidence_binding(
             let mut previous_observed_at = None;
             let mut previous_window_end = None;
             let mut measured_peak_milli = None;
+            let Some(first_sample) = binding.samples.first() else {
+                return false;
+            };
             for sample in &binding.samples {
                 let Some(age) =
                     i128::from(observed_at).checked_sub(i128::from(sample.observed_at_ms))
@@ -726,7 +730,7 @@ pub fn valid_evidence_binding(
                     || sample.cadence_ms <= 0
                     || sample.window_end_ms > sample.observed_at_ms
                     || window_duration < sample.cadence_ms
-                    || previous_window_end.is_some_and(|end| sample.window_start_ms < end)
+                    || previous_window_end.is_some_and(|end| sample.window_start_ms != end)
                     || !sample.query_complete
                     || sample.observed_at_ms < 0
                     || age < 0
@@ -743,7 +747,15 @@ pub fn valid_evidence_binding(
                     }),
                 );
             }
-            measured_peak_milli == Some(*evidence_peak_milli)
+            let Some(last_window_end) = previous_window_end else {
+                return false;
+            };
+            let Some(required_coverage_start) = observed_at.checked_sub(WEC206_MAX_SAMPLE_AGE_MS) else {
+                return false;
+            };
+            first_sample.window_start_ms <= required_coverage_start
+                && last_window_end >= observed_at
+                && measured_peak_milli == Some(*evidence_peak_milli)
         }
     }
 }
@@ -1137,7 +1149,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_lt_priced_for_two_versions() {
+    fn stale_lt_hygiene_never_claims_savings() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
             lt(2, Some(200), false),
@@ -1145,14 +1157,14 @@ mod tests {
         );
         assert_eq!(
             c,
-            Wec206Classification::Priced {
-                monthly_micros: 500
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
         );
     }
 
     #[test]
-    fn stale_lt_prices_each_stale_version() {
+    fn stale_lt_hygiene_never_uses_caller_supplied_rates() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
             lt(4, Some(365), false),
@@ -1160,32 +1172,32 @@ mod tests {
         );
         assert_eq!(
             c,
-            Wec206Classification::Priced {
-                monthly_micros: 1500
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
         );
     }
 
     #[test]
-    fn underused_is_priced_for_proven_windows() {
+    fn underused_is_unpriced_for_proven_windows() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(50, Some(6), false),
+            is_(50, Some(30), false),
             rates(),
         );
         assert_eq!(
             c,
-            Wec206Classification::Priced {
-                monthly_micros: 1200
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
         );
     }
 
     #[test]
-    fn stale_lt_boundary_age_exactly_180_does_not_flag() {
+    fn stale_lt_boundary_age_exactly_90_does_not_flag() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(180), false),
+            lt(2, Some(90), false),
             rates(),
         );
         assert_eq!(
@@ -1198,13 +1210,13 @@ mod tests {
     fn stale_lt_one_day_past_threshold_flags() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(181), false),
+            lt(2, Some(91), false),
             rates(),
         );
         assert_eq!(
             c,
-            Wec206Classification::Priced {
-                monthly_micros: 500
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
         );
     }
@@ -1236,15 +1248,17 @@ mod tests {
     }
 
     #[test]
-    fn underused_is_boundary_peak_exactly_20pct_does_not_flag() {
+    fn underused_is_boundary_peak_exactly_20pct_flags() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(200, Some(6), false),
+            is_(200, Some(30), false),
             rates(),
         );
         assert_eq!(
             c,
-            Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
+            }
         );
     }
 
@@ -1252,14 +1266,26 @@ mod tests {
     fn underused_is_one_milli_below_threshold_flags() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(199, Some(6), false),
+            is_(199, Some(30), false),
             rates(),
         );
         assert_eq!(
             c,
-            Wec206Classification::Priced {
-                monthly_micros: 1200
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
+        );
+    }
+
+    #[test]
+    fn underused_is_one_milli_above_threshold_does_not_flag() {
+        assert_eq!(
+            classify(
+                Wec206Check::UnderusedInstanceStorage,
+                is_(201, Some(30), false),
+                rates(),
+            ),
+            Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
         );
     }
 
@@ -1267,7 +1293,7 @@ mod tests {
     fn underused_is_one_window_short_does_not_flag() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(50, Some(5), false),
+            is_(50, Some(29), false),
             rates(),
         );
         assert_eq!(
@@ -1387,7 +1413,7 @@ mod tests {
         assert_eq!(
             classify(Wec206Check::StaleLaunchTemplate, lt(2, Some(200), false), r),
             Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::InvalidQuantity
+                reason: Wec206NotAssessedReason::MissingRate
             }
         );
     }
@@ -1417,7 +1443,7 @@ mod tests {
             lt(2, Some(200), false),
             rates(),
         );
-        assert_eq!(priced_amount_decimal(priced).as_deref(), Some("0.000500"));
+        assert_eq!(priced_amount_decimal(priced), None);
         assert_eq!(
             priced_amount_decimal(Wec206Classification::Priced { monthly_micros: 0 }),
             None
@@ -1456,8 +1482,8 @@ mod tests {
         let b = classify(Wec206Check::UnderusedInstanceStorage, evidence, rates());
         assert_eq!(
             a,
-            Wec206Classification::Priced {
-                monthly_micros: 500
+            Wec206Classification::Unpriced {
+                reason: Wec206NotAssessedReason::MissingRate,
             }
         );
         assert_eq!(b, Wec206Classification::NotEligible);
