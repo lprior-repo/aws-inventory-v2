@@ -42,6 +42,7 @@ fn volume(
             }),
             guest_filesystem_mounted: mounted,
             guest_unmounted_days: unmounted_days,
+            raw_device_consumer: Some(false),
             protection,
         },
     })
@@ -68,6 +69,80 @@ fn public_findings_are_evidence_only_and_keep_their_stable_ids()
         Some(30),
         ProtectionState::Unprotected,
     )?;
+    let assessment = evaluate_webs04(&[io2.clone(), unmounted.clone()])?;
+    let missing_iops = EbsVolumeInput {
+        evidence: inventory_assessment::waste::webs04::VolumeEvidence {
+            observed_iops_p95: None,
+            ..io2.evidence
+        },
+        ..io2.clone()
+    };
+    let missing_iops_assessment = evaluate_webs04(&[missing_iops])?;
+    assert!(
+        missing_iops_assessment
+            .findings
+            .iter()
+            .any(|finding| finding.check == CheckId::UnderusedIo2Iops
+                && finding.disposition
+                    == Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence))
+    );
+    assert!(
+        missing_iops_assessment
+            .missing_producers
+            .iter()
+            .any(|missing| missing.check == CheckId::UnderusedIo2Iops
+                && missing.producer
+                    == inventory_assessment::waste::webs04::Producer::CloudWatchVolumeOps)
+    );
+    let raw_device = EbsVolumeInput {
+        evidence: inventory_assessment::waste::webs04::VolumeEvidence {
+            raw_device_consumer: Some(true),
+            ..unmounted.evidence
+        },
+        ..unmounted.clone()
+    };
+    let raw_device_assessment = evaluate_webs04(&[raw_device])?;
+    assert!(
+        raw_device_assessment
+            .findings
+            .iter()
+            .any(
+                |finding| finding.check == CheckId::UnmountedProvisionedCapacity
+                    && finding.disposition
+                        == Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
+            )
+    );
+    let unknown_raw_device = EbsVolumeInput {
+        evidence: inventory_assessment::waste::webs04::VolumeEvidence {
+            raw_device_consumer: None,
+            ..unmounted.evidence
+        },
+        ..unmounted.clone()
+    };
+    let unknown_raw_assessment = evaluate_webs04(&[unknown_raw_device])?;
+    assert!(
+        unknown_raw_assessment
+            .findings
+            .iter()
+            .any(
+                |finding| finding.check == CheckId::UnmountedProvisionedCapacity
+                    && finding.disposition
+                        == Disposition::NotAssessed(NotAssessedReason::MissingRawDeviceEvidence)
+            )
+    );
+    let next_period = EbsVolumeInput {
+        period: 2,
+        observed_at_ms: 2_000,
+        ..io2.clone()
+    };
+    let multi_period = evaluate_webs04(&[io2.clone(), next_period])?;
+    let io2_periods: Vec<_> = multi_period
+        .findings
+        .iter()
+        .filter(|finding| finding.check == CheckId::UnderusedIo2Iops)
+        .map(|finding| finding.fact.period())
+        .collect();
+    assert_eq!(io2_periods, [1, 2]);
     let assessment = evaluate_webs04(&[io2.clone(), unmounted.clone()])?;
     let findings = &assessment.findings;
     assert_eq!(findings.len(), 3);

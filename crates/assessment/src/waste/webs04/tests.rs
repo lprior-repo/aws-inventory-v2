@@ -36,6 +36,7 @@ fn input(
             }),
             guest_filesystem_mounted: mounted,
             guest_unmounted_days: unmounted_days,
+            raw_device_consumer: Some(false),
             protection,
         },
     })
@@ -209,6 +210,48 @@ fn unmounted_requires_guest_proof_for_complete_thirty_days()
             guidance: Guidance::Available,
         }
     );
+    let raw_device = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            raw_device_consumer: Some(true),
+            ..exact.evidence
+        },
+        ..exact.clone()
+    };
+    assert_eq!(
+        classified(&raw_device, CheckId::UnmountedProvisionedCapacity),
+        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
+    );
+    let unknown_raw_device = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            raw_device_consumer: None,
+            ..exact.evidence
+        },
+        ..exact.clone()
+    };
+    assert_eq!(
+        classified(&unknown_raw_device, CheckId::UnmountedProvisionedCapacity),
+        Disposition::NotAssessed(NotAssessedReason::MissingRawDeviceEvidence)
+    );
+    let unknown_raw_assessment = evaluate_webs04(&[unknown_raw_device])?;
+    assert!(
+        unknown_raw_assessment
+            .findings
+            .iter()
+            .any(
+                |finding| finding.check == CheckId::UnmountedProvisionedCapacity
+                    && finding.disposition
+                        == Disposition::NotAssessed(NotAssessedReason::MissingRawDeviceEvidence)
+            )
+    );
+    assert!(
+        unknown_raw_assessment
+            .missing_producers
+            .iter()
+            .any(
+                |missing| missing.check == CheckId::UnmountedProvisionedCapacity
+                    && missing.producer == Producer::GuestFilesystemTelemetry
+            )
+    );
     let different_disposition = EbsVolumeInput {
         evidence: VolumeEvidence {
             attached: Some(false),
@@ -309,6 +352,33 @@ fn incomplete_unknown_and_invalid_inputs_never_become_findings()
     assert_eq!(
         classified(&missing, CheckId::UnderusedIo2Iops),
         Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
+    );
+    let missing_cloudwatch = input(
+        "vol-missing-cloudwatch",
+        VolumeType::Io2,
+        VolumeState::InUse,
+        Some(4_000),
+        None,
+        None,
+        None,
+        None,
+        ProtectionState::Unprotected,
+    )?;
+    assert_eq!(
+        classified(&missing_cloudwatch, CheckId::UnderusedIo2Iops),
+        Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence)
+    );
+    let missing_cloudwatch_assessment = evaluate_webs04(&[missing_cloudwatch])?;
+    assert_eq!(
+        missing_cloudwatch_assessment.findings[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence)
+    );
+    assert!(
+        missing_cloudwatch_assessment
+            .missing_producers
+            .iter()
+            .any(|missing| missing.check == CheckId::UnderusedIo2Iops
+                && missing.producer == Producer::CloudWatchVolumeOps)
     );
     let unknown = input(
         "vol-unknown",
@@ -480,6 +550,34 @@ fn duplicate_inputs_emit_each_subject_check_once_and_conflicts_are_unknown()
         },
         ..first.clone()
     };
+    let next_period = EbsVolumeInput {
+        period: 2,
+        observed_at_ms: 2_000,
+        ..first.clone()
+    };
+    let separate_periods = evaluate_webs04(&[first.clone(), next_period])?;
+    let period_findings: Vec<_> = separate_periods
+        .findings
+        .iter()
+        .filter(|finding| finding.check == CheckId::UnderusedIo2Iops)
+        .collect();
+    assert_eq!(period_findings.len(), 2);
+    assert_eq!(period_findings[0].fact.period(), 1);
+    assert_eq!(period_findings[1].fact.period(), 2);
+    assert_eq!(separate_periods.finding_log.len(), 4);
+
+    let same_period_later_timestamp = EbsVolumeInput {
+        observed_at_ms: 2_000,
+        ..first.clone()
+    };
+    let timestamp_conflict = evaluate_webs04(&[first.clone(), same_period_later_timestamp])?;
+    assert!(
+        timestamp_conflict
+            .findings
+            .iter()
+            .all(|finding| finding.disposition
+                == Disposition::NotAssessed(NotAssessedReason::ConflictingObservations))
+    );
     let conflict = evaluate_webs04(&[first, conflicting])?;
     assert_eq!(conflict.findings.len(), 2);
     assert!(conflict.findings.iter().all(|finding| finding.disposition

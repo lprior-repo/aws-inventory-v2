@@ -68,6 +68,8 @@ pub struct VolumeEvidence {
     pub observed_iops_p95: Option<UtilizationObservation>,
     pub guest_filesystem_mounted: Option<bool>,
     pub guest_unmounted_days: Option<i128>,
+    /// Whether guest telemetry confirms a raw-device consumer.
+    pub raw_device_consumer: Option<bool>,
     pub protection: ProtectionState,
 }
 
@@ -76,6 +78,7 @@ pub enum NotAssessedReason {
     StateUnknown,
     MissingRequiredField,
     MissingObservationInterval,
+    MissingRawDeviceEvidence,
     MissingUtilizationEvidence,
     ObservationIncomplete,
     InvalidQuantity,
@@ -255,6 +258,11 @@ fn classify_unmounted(evidence: &VolumeEvidence) -> Disposition {
         Some(false) => {}
         None => return Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval),
     }
+    match evidence.raw_device_consumer {
+        Some(true) => return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity),
+        Some(false) => {}
+        None => return Disposition::NotAssessed(NotAssessedReason::MissingRawDeviceEvidence),
+    }
     let days = match evidence.guest_unmounted_days {
         Some(days) => days,
         None => return Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval),
@@ -309,7 +317,7 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
     groups
         .try_reserve_exact(volumes.len())
         .map_err(|_| Webs04InputError::Allocation)?;
-    type Identity<'a> = (&'a str, &'a str, &'a str);
+    type Identity<'a> = (&'a str, &'a str, &'a str, u64);
     let mut positions: HashMap<Identity<'_>, usize> = HashMap::new();
     positions
         .try_reserve(volumes.len())
@@ -332,6 +340,7 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
             input.resource.account.as_str(),
             input.resource.region.as_str(),
             input.resource.id.as_str(),
+            input.period,
         );
         let applicable_iops = is_applicable(CheckId::UnderusedIo2Iops, &input.evidence);
         let applicable_unmounted =
@@ -340,7 +349,8 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
             let Some(group) = groups.get_mut(position) else {
                 return Err(Webs04InputError::GroupingInvariant);
             };
-            group.1 |= group.0.evidence != input.evidence;
+            group.1 |= group.0.evidence != input.evidence
+                || group.0.observed_at_ms != input.observed_at_ms;
             group.2 |= applicable_iops;
             group.3 |= applicable_unmounted;
         } else {
@@ -441,7 +451,8 @@ fn collect_missing_producers(
             {
                 push(Producer::Ec2DescribeVolumes);
             }
-            if input.evidence.guest_filesystem_mounted.is_none()
+            if input.evidence.raw_device_consumer.is_none()
+                || input.evidence.guest_filesystem_mounted.is_none()
                 || input.evidence.guest_unmounted_days.is_none()
             {
                 push(Producer::GuestFilesystemTelemetry);
@@ -494,6 +505,7 @@ fn finding_for(
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence)
         | Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        | Disposition::NotAssessed(NotAssessedReason::MissingRawDeviceEvidence)
         | Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
         | Disposition::NotAssessed(NotAssessedReason::StateUnknown)
         | Disposition::NotAssessed(NotAssessedReason::InvalidQuantity)
