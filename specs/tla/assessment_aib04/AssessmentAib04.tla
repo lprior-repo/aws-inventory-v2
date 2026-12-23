@@ -737,7 +737,7 @@ BatchChargeCategory(line) ==
   CASE line.lineItemType \in StrictUsageTypes -> "Usage"
     [] line.lineItemType = "Fee" ->
          IF line.reservationArn = "" THEN "Fee" ELSE "Commitment"
-    [] line.lineItemType = "FlatRateSubscription" -> "Fee"
+    [] line.lineItemType \in {"FlatRateSubscription", "FlateRateSubscription"} -> "Fee"
     [] line.lineItemType \in {"RIFee", "SavingsPlanRecurringFee",
                              "SavingsPlanUpfrontFee", "CommitmentFee"} -> "Commitment"
     [] line.lineItemType = "Credit" -> "Credit"
