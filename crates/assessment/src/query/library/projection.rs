@@ -496,14 +496,14 @@ impl BoundProjection {
         account: Option<&str>,
         region: Option<&str>,
     ) -> Result<bool, LibraryRunError> {
-        match decision::coverage_admission(decision::coverage_complete(
+        match super::decision_core::coverage_admission(decision::coverage_complete(
             &self.coverage,
             subject,
             account,
             region,
         )) {
             Ok(()) => Ok(true),
-            Err(decision::CoverageAdmissionError::CoverageIncomplete) => {
+            Err(super::decision_core::CoverageAdmissionError::CoverageIncomplete) => {
                 Err(LibraryRunError::CoverageIncomplete)
             }
         }
