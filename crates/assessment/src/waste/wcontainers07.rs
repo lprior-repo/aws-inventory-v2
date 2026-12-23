@@ -26,16 +26,74 @@ pub enum SubjectKind {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Observed<T> {
+    Known(T),
+    Missing,
+    Partial,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubjectEvidence {
     pub kind: SubjectKind,
-    pub scope_observed: Option<bool>,
-    pub active_instances: Option<i128>,
-    pub service_references: Option<i128>,
-    pub referenced: Option<bool>,
-    pub unreferenced_bytes: Option<i128>,
-    pub observation_window_days: Option<i128>,
-    pub scheduled_scaling: Option<bool>,
-    pub standby: Option<bool>,
+    pub scope_observed: Observed<bool>,
+    pub active_instances: Observed<i128>,
+    pub service_references: Observed<i128>,
+    pub referenced: Observed<bool>,
+    pub unreferenced_bytes: Observed<i128>,
+    pub observation_window_days: Observed<i128>,
+    pub scheduled_scaling: Observed<bool>,
+    pub standby: Observed<bool>,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum FindingLogError {
+    #[error("observation subject key must equal resource id")]
+    SubjectKeyMismatch,
+    #[error(transparent)]
+    Fact(#[from] crate::evidence::fact::FactError),
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Debug, Default)]
+pub struct AccountRegionFindingLogs {
+    logs: std::collections::BTreeMap<
+        (
+            inventory_core::inventory::AccountId,
+            inventory_core::inventory::Region,
+        ),
+        crate::evidence::fact::FindingLog,
+    >,
+}
+
+#[cfg(not(inventory_verus))]
+impl AccountRegionFindingLogs {
+    pub fn record_observation(
+        &mut self,
+        resource: &inventory_core::inventory::ResourceKey,
+        observation: crate::evidence::fact::ObservationInput<'_>,
+    ) -> Result<crate::evidence::fact::DedupOutcome, FindingLogError> {
+        if observation.subject_key != resource.id.as_str().as_bytes() {
+            return Err(FindingLogError::SubjectKeyMismatch);
+        }
+        self.logs
+            .entry((resource.account.clone(), resource.region.clone()))
+            .or_default()
+            .record_observation(observation)
+            .map_err(FindingLogError::Fact)
+    }
+
+    pub fn scope_count(&self) -> usize {
+        self.logs.len()
+    }
+
+    pub fn finding_count(&self) -> usize {
+        self.logs
+            .values()
+            .map(crate::evidence::fact::FindingLog::len)
+            .sum()
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -109,6 +167,7 @@ pub enum NotAssessedReason {
     MissingManifestReference,
     MissingExclusionStatus,
     MissingScope,
+    PartialCoverage,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -121,13 +180,48 @@ pub enum Classification {
 
 #[cfg(inventory_verus)]
 verus! {
+    impl<T: Copy> Observed<T> {
+        pub open spec fn is_partial_spec(self) -> bool {
+            matches!(self, Observed::Partial)
+        }
+
+        pub open spec fn is_missing_spec(self) -> bool {
+            matches!(self, Observed::Missing)
+        }
+
+        pub open spec fn known_spec(self) -> Option<T> {
+            match self {
+                Observed::Known(value) => Some(value),
+                Observed::Missing | Observed::Partial => None,
+            }
+        }
+
+        #[verifier::when_used_as_spec(is_partial_spec)]
+        pub fn is_partial(self) -> bool {
+            matches!(self, Self::Partial)
+        }
+
+        #[verifier::when_used_as_spec(is_missing_spec)]
+        pub fn is_missing(self) -> bool {
+            matches!(self, Self::Missing)
+        }
+
+        #[verifier::when_used_as_spec(known_spec)]
+        pub fn known(self) -> Option<T> {
+            match self {
+                Self::Known(value) => Some(value),
+                Self::Missing | Self::Partial => None,
+            }
+        }
+    }
+
     pub open spec fn provider_is_empty_spec(subject: SubjectEvidence) -> bool {
         match (
             subject.active_instances,
             subject.service_references,
             subject.observation_window_days,
         ) {
-            (Some(instances), Some(services), Some(days)) => {
+            (Observed::Known(instances), Observed::Known(services), Observed::Known(days)) => {
                 instances == 0 && services == 0 && days >= 30
             }
             _ => false,
@@ -137,64 +231,121 @@ verus! {
     pub open spec fn provider_classification_spec(
         subject: SubjectEvidence,
     ) -> Classification {
-        if subject.scope_observed != Some(true) {
-            Classification::NotAssessed(NotAssessedReason::MissingScope)
-        } else {
-            match (subject.active_instances, subject.service_references) {
-                (Some(instances), Some(services)) => {
-                    match subject.observation_window_days {
-                        Some(days) => {
-                            match (subject.scheduled_scaling, subject.standby) {
-                                (Some(scheduled), Some(standby)) => {
-                                    if instances < 0 || services < 0 || days < 0 {
-                                        Classification::NotAssessed(
-                                            NotAssessedReason::InvalidQuantity,
-                                        )
-                                    } else if scheduled || standby {
-                                        Classification::NotEligible
-                                    } else if provider_is_empty_spec(subject) {
-                                        Classification::Finding
-                                    } else {
-                                        Classification::NotEligible
-                                    }
-                                }
-                                _ => Classification::NotAssessed(
-                                    NotAssessedReason::MissingExclusionStatus,
-                                ),
-                            }
-                        }
-                        None => Classification::NotAssessed(
-                            NotAssessedReason::MissingObservationWindow,
-                        ),
-                    }
+        match (
+            subject.scope_observed,
+            subject.active_instances,
+            subject.service_references,
+            subject.observation_window_days,
+            subject.scheduled_scaling,
+            subject.standby,
+        ) {
+            (Observed::Partial, _, _, _, _, _)
+            | (_, Observed::Partial, _, _, _, _)
+            | (_, _, Observed::Partial, _, _, _)
+            | (_, _, _, Observed::Partial, _, _)
+            | (_, _, _, _, Observed::Partial, _)
+            | (_, _, _, _, _, Observed::Partial) => {
+                Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+            }
+            (Observed::Missing, _, _, _, _, _)
+            | (_, Observed::Missing, _, _, _, _)
+            | (_, _, Observed::Missing, _, _, _)
+            | (_, _, _, Observed::Missing, _, _)
+            | (_, _, _, _, Observed::Missing, _)
+            | (_, _, _, _, _, Observed::Missing) => {
+                if matches!(subject.scope_observed, Observed::Missing) {
+                    Classification::NotAssessed(NotAssessedReason::MissingScope)
+                } else if matches!(subject.active_instances, Observed::Missing)
+                    || matches!(subject.service_references, Observed::Missing)
+                {
+                    Classification::NotAssessed(NotAssessedReason::MissingTaskCount)
+                } else if matches!(subject.observation_window_days, Observed::Missing) {
+                    Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::MissingExclusionStatus)
                 }
-                _ => Classification::NotAssessed(NotAssessedReason::MissingTaskCount),
+            }
+            (
+                Observed::Known(true),
+                Observed::Known(instances),
+                Observed::Known(services),
+                Observed::Known(days),
+                Observed::Known(scheduled),
+                Observed::Known(standby),
+            ) => {
+                if instances < 0 || services < 0 || days < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                } else if scheduled || standby {
+                    Classification::NotEligible
+                } else if provider_is_empty_spec(subject) {
+                    Classification::Finding
+                } else {
+                    Classification::NotEligible
+                }
+            }
+            (Observed::Known(false), _, _, _, _, _) => {
+                Classification::NotAssessed(NotAssessedReason::MissingScope)
             }
         }
     }
 
     pub open spec fn ecr_classification_spec(subject: SubjectEvidence) -> Classification {
-        if subject.scope_observed != Some(true) {
-            Classification::NotAssessed(NotAssessedReason::MissingScope)
-        } else {
-            match (subject.unreferenced_bytes, subject.referenced) {
-                (None, _) => Classification::NotAssessed(
-                    NotAssessedReason::MissingUnreferencedBytes,
-                ),
-                (Some(_), None) => Classification::NotAssessed(
-                    NotAssessedReason::MissingManifestReference,
-                ),
-                (Some(bytes), Some(referenced)) => {
-                    if bytes < 0 {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    } else if bytes > 0 && !referenced {
-                        Classification::Finding
-                    } else {
-                        Classification::NotEligible
-                    }
+        match (
+            subject.scope_observed,
+            subject.unreferenced_bytes,
+            subject.referenced,
+        ) {
+            (Observed::Partial, _, _) | (_, Observed::Partial, _) | (_, _, Observed::Partial) => {
+                Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+            }
+            (Observed::Missing, _, _) | (_, Observed::Missing, _) | (_, _, Observed::Missing) => {
+                if matches!(subject.scope_observed, Observed::Missing) {
+                    Classification::NotAssessed(NotAssessedReason::MissingScope)
+                } else if matches!(subject.unreferenced_bytes, Observed::Missing) {
+                    Classification::NotAssessed(NotAssessedReason::MissingUnreferencedBytes)
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::MissingManifestReference)
+                }
+            }
+            (Observed::Known(false), _, _) => {
+                Classification::NotAssessed(NotAssessedReason::MissingScope)
+            }
+            (Observed::Known(true), Observed::Known(bytes), Observed::Known(referenced)) => {
+                if bytes < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                } else if bytes > 0 && !referenced {
+                    Classification::Finding
+                } else {
+                    Classification::NotEligible
                 }
             }
         }
+    }
+    pub open spec fn observed_is_known<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Known(_))
+    }
+
+    #[verifier::when_used_as_spec(observed_is_known)]
+    pub fn observed_known<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Known(_))
+    }
+
+    pub open spec fn observed_is_missing<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Missing)
+    }
+
+    pub open spec fn observed_is_partial<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Partial)
+    }
+
+    #[verifier::when_used_as_spec(observed_is_missing)]
+    pub fn observed_missing<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Missing)
+    }
+
+    #[verifier::when_used_as_spec(observed_is_partial)]
+    pub fn observed_partial<T: Copy>(observed: Observed<T>) -> bool {
+        matches!(observed, Observed::Partial)
     }
 
     pub open spec fn classify_spec(
@@ -203,10 +354,103 @@ verus! {
     ) -> Classification {
         match (check, subject.kind) {
             (CheckId::EmptyEcsCapacityProvider, SubjectKind::EcsCapacityProvider) => {
-                provider_classification_spec(subject)
+                match (
+                    subject.scope_observed,
+                    subject.active_instances,
+                    subject.service_references,
+                    subject.observation_window_days,
+                    subject.scheduled_scaling,
+                    subject.standby,
+                ) {
+                    (Observed::Partial, _, _, _, _, _)
+                    | (_, Observed::Partial, _, _, _, _)
+                    | (_, _, Observed::Partial, _, _, _)
+                    | (_, _, _, Observed::Partial, _, _)
+                    | (_, _, _, _, Observed::Partial, _)
+                    | (_, _, _, _, _, Observed::Partial) => {
+                        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+                    }
+                    (Observed::Missing, _, _, _, _, _)
+                    | (_, Observed::Missing, _, _, _, _)
+                    | (_, _, Observed::Missing, _, _, _)
+                    | (_, _, _, Observed::Missing, _, _)
+                    | (_, _, _, _, Observed::Missing, _)
+                    | (_, _, _, _, _, Observed::Missing) => {
+                        if matches!(subject.scope_observed, Observed::Missing) {
+                            Classification::NotAssessed(NotAssessedReason::MissingScope)
+                        } else if matches!(subject.active_instances, Observed::Missing)
+                            || matches!(subject.service_references, Observed::Missing)
+                        {
+                            Classification::NotAssessed(NotAssessedReason::MissingTaskCount)
+                        } else if matches!(subject.observation_window_days, Observed::Missing) {
+                            Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+                        } else {
+                            Classification::NotAssessed(NotAssessedReason::MissingExclusionStatus)
+                        }
+                    }
+                    (
+                        Observed::Known(true),
+                        Observed::Known(instances),
+                        Observed::Known(services),
+                        Observed::Known(days),
+                        Observed::Known(scheduled),
+                        Observed::Known(standby),
+                    ) => {
+                        #[cfg(inventory_verus)]
+                        let provider_is_unused = instances == 0 && services == 0 && days >= 30;
+                        #[cfg(not(inventory_verus))]
+                        let provider_is_unused =
+                            flux_core::provider_is_unused(instances, services, days);
+                        if instances < 0 || services < 0 || days < 0 {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if scheduled || standby {
+                            Classification::NotEligible
+                        } else if provider_is_unused {
+                            Classification::Finding
+                        } else {
+                            Classification::NotEligible
+                        }
+                    }
+                    (Observed::Known(false), _, _, _, _, _) => {
+                        Classification::NotAssessed(NotAssessedReason::MissingScope)
+                    }
+                }
             }
             (CheckId::UnreferencedEcrLayerBytes, SubjectKind::EcrRepository) => {
-                ecr_classification_spec(subject)
+                match (
+                    subject.scope_observed,
+                    subject.unreferenced_bytes,
+                    subject.referenced,
+                ) {
+                    (Observed::Partial, _, _)
+                    | (_, Observed::Partial, _)
+                    | (_, _, Observed::Partial) => {
+                        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+                    }
+                    (Observed::Missing, _, _)
+                    | (_, Observed::Missing, _)
+                    | (_, _, Observed::Missing) => {
+                        if matches!(subject.scope_observed, Observed::Missing) {
+                            Classification::NotAssessed(NotAssessedReason::MissingScope)
+                        } else if matches!(subject.unreferenced_bytes, Observed::Missing) {
+                            Classification::NotAssessed(NotAssessedReason::MissingUnreferencedBytes)
+                        } else {
+                            Classification::NotAssessed(NotAssessedReason::MissingManifestReference)
+                        }
+                    }
+                    (Observed::Known(false), _, _) => {
+                        Classification::NotAssessed(NotAssessedReason::MissingScope)
+                    }
+                    (Observed::Known(true), Observed::Known(bytes), Observed::Known(referenced)) => {
+                        if bytes < 0 {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if bytes > 0 && !referenced {
+                            Classification::Finding
+                        } else {
+                            Classification::NotEligible
+                        }
+                    }
+                }
             }
             _ => Classification::NotEligible,
         }
@@ -217,70 +461,129 @@ verus! {
 mod flux_core;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, subject),
-))]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 pub fn classify(check: CheckId, subject: SubjectEvidence) -> Classification {
-    let result = match (check, subject.kind) {
+    match (check, subject.kind) {
         (CheckId::EmptyEcsCapacityProvider, SubjectKind::EcsCapacityProvider) => {
-            if subject.scope_observed != Some(true) {
-                return Classification::NotAssessed(NotAssessedReason::MissingScope);
-            }
-            let (Some(instances), Some(references)) =
-                (subject.active_instances, subject.service_references)
-            else {
-                return Classification::NotAssessed(NotAssessedReason::MissingTaskCount);
+            let classification = match (
+                subject.scope_observed,
+                subject.active_instances,
+                subject.service_references,
+                subject.observation_window_days,
+                subject.scheduled_scaling,
+                subject.standby,
+            ) {
+                (Observed::Partial, _, _, _, _, _)
+                | (_, Observed::Partial, _, _, _, _)
+                | (_, _, Observed::Partial, _, _, _)
+                | (_, _, _, Observed::Partial, _, _)
+                | (_, _, _, _, Observed::Partial, _)
+                | (_, _, _, _, _, Observed::Partial) => {
+                    Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+                }
+                (Observed::Missing, _, _, _, _, _)
+                | (_, Observed::Missing, _, _, _, _)
+                | (_, _, Observed::Missing, _, _, _)
+                | (_, _, _, Observed::Missing, _, _)
+                | (_, _, _, _, Observed::Missing, _)
+                | (_, _, _, _, _, Observed::Missing) => {
+                    if matches!(subject.scope_observed, Observed::Missing) {
+                        Classification::NotAssessed(NotAssessedReason::MissingScope)
+                    } else if matches!(subject.active_instances, Observed::Missing)
+                        || matches!(subject.service_references, Observed::Missing)
+                    {
+                        Classification::NotAssessed(NotAssessedReason::MissingTaskCount)
+                    } else if matches!(subject.observation_window_days, Observed::Missing) {
+                        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+                    } else {
+                        Classification::NotAssessed(NotAssessedReason::MissingExclusionStatus)
+                    }
+                }
+                (
+                    Observed::Known(true),
+                    Observed::Known(instances),
+                    Observed::Known(references),
+                    Observed::Known(days),
+                    Observed::Known(scheduled),
+                    Observed::Known(standby),
+                ) => {
+                    #[cfg(inventory_verus)]
+                    let provider_is_unused = instances == 0 && references == 0 && days >= 30;
+                    #[cfg(not(inventory_verus))]
+                    let provider_is_unused =
+                        flux_core::provider_is_unused(instances, references, days);
+                    if instances < 0 || references < 0 || days < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if scheduled || standby {
+                        Classification::NotEligible
+                    } else if provider_is_unused {
+                        Classification::Finding
+                    } else {
+                        Classification::NotEligible
+                    }
+                }
+                (Observed::Known(false), _, _, _, _, _) => {
+                    Classification::NotAssessed(NotAssessedReason::MissingScope)
+                }
             };
-            let Some(window_days) = subject.observation_window_days else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservationWindow);
-            };
-            let (Some(scheduled), Some(standby)) = (subject.scheduled_scaling, subject.standby)
-            else {
-                return Classification::NotAssessed(NotAssessedReason::MissingExclusionStatus);
-            };
-            if instances < 0 || references < 0 || window_days < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(classification == provider_classification_spec(subject)) by {
+                    reveal(observed_is_missing);
+                }
             }
-            if scheduled || standby {
-                return Classification::NotEligible;
-            }
-            if flux_core::provider_is_unused(instances, references, window_days) {
-                Classification::Finding
-            } else {
-                Classification::NotEligible
-            }
+            classification
         }
         (CheckId::UnreferencedEcrLayerBytes, SubjectKind::EcrRepository) => {
-            if subject.scope_observed != Some(true) {
-                return Classification::NotAssessed(NotAssessedReason::MissingScope);
-            }
-            let Some(bytes) = subject.unreferenced_bytes else {
-                return Classification::NotAssessed(NotAssessedReason::MissingUnreferencedBytes);
+            let classification = match (
+                subject.scope_observed,
+                subject.unreferenced_bytes,
+                subject.referenced,
+            ) {
+                (Observed::Partial, _, _)
+                | (_, Observed::Partial, _)
+                | (_, _, Observed::Partial) => {
+                    Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+                }
+                (Observed::Missing, _, _)
+                | (_, Observed::Missing, _)
+                | (_, _, Observed::Missing) => {
+                    if matches!(subject.scope_observed, Observed::Missing) {
+                        Classification::NotAssessed(NotAssessedReason::MissingScope)
+                    } else if matches!(subject.unreferenced_bytes, Observed::Missing) {
+                        Classification::NotAssessed(NotAssessedReason::MissingUnreferencedBytes)
+                    } else {
+                        Classification::NotAssessed(NotAssessedReason::MissingManifestReference)
+                    }
+                }
+                (Observed::Known(false), _, _) => {
+                    Classification::NotAssessed(NotAssessedReason::MissingScope)
+                }
+                (Observed::Known(true), Observed::Known(bytes), Observed::Known(referenced)) => {
+                    #[cfg(inventory_verus)]
+                    let layer_is_unreferenced = bytes > 0 && !referenced;
+                    #[cfg(not(inventory_verus))]
+                    let layer_is_unreferenced =
+                        flux_core::ecr_layer_unreferenced(bytes, referenced);
+                    if bytes < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if layer_is_unreferenced {
+                        Classification::Finding
+                    } else {
+                        Classification::NotEligible
+                    }
+                }
             };
-            let Some(referenced) = subject.referenced else {
-                return Classification::NotAssessed(NotAssessedReason::MissingManifestReference);
-            };
-            if bytes < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(classification == ecr_classification_spec(subject)) by {
+                    reveal(observed_is_missing);
+                }
             }
-            if flux_core::ecr_layer_unreferenced(bytes, referenced) {
-                Classification::Finding
-            } else {
-                Classification::NotEligible
-            }
+            classification
         }
         _ => Classification::NotEligible,
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(result == classify_spec(check, subject)) by {
-            reveal(classify_spec);
-            reveal(provider_classification_spec);
-            reveal(ecr_classification_spec);
-            reveal(provider_is_empty_spec);
-        }
     }
-    result
 }
 
 #[cfg(not(inventory_verus))]

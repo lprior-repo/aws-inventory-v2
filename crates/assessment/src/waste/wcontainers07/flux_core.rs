@@ -1,3 +1,5 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,

@@ -257,27 +257,29 @@ fn finding_matches_check(check: CheckId, finding: FindingView<'_>) -> bool {
 }
 
 fn classification_matches_check(check: CheckId, classification: &Classification) -> bool {
-    match (check, classification) {
-        (_, Classification::Finding | Classification::NotEligible) => true,
-        (
-            CheckId::EmptyEcsCapacityProvider,
-            Classification::NotAssessed(
-                NotAssessedReason::InvalidQuantity
-                | NotAssessedReason::MissingTaskCount
-                | NotAssessedReason::MissingObservationWindow
-                | NotAssessedReason::MissingExclusionStatus
-                | NotAssessedReason::MissingScope,
-            ),
-        ) => true,
-        (
-            CheckId::UnreferencedEcrLayerBytes,
-            Classification::NotAssessed(
-                NotAssessedReason::InvalidQuantity
-                | NotAssessedReason::MissingUnreferencedBytes
-                | NotAssessedReason::MissingManifestReference
-                | NotAssessedReason::MissingScope,
-            ),
-        ) => true,
-        _ => false,
-    }
+    matches!(
+        (check, classification),
+        (_, Classification::Finding | Classification::NotEligible)
+            | (
+                CheckId::EmptyEcsCapacityProvider,
+                Classification::NotAssessed(
+                    NotAssessedReason::InvalidQuantity
+                        | NotAssessedReason::MissingTaskCount
+                        | NotAssessedReason::MissingObservationWindow
+                        | NotAssessedReason::MissingExclusionStatus
+                        | NotAssessedReason::MissingScope
+                        | NotAssessedReason::PartialCoverage,
+                ),
+            )
+            | (
+                CheckId::UnreferencedEcrLayerBytes,
+                Classification::NotAssessed(
+                    NotAssessedReason::InvalidQuantity
+                        | NotAssessedReason::MissingUnreferencedBytes
+                        | NotAssessedReason::MissingManifestReference
+                        | NotAssessedReason::MissingScope
+                        | NotAssessedReason::PartialCoverage,
+                ),
+            )
+    )
 }

@@ -1,5 +1,17 @@
 use super::*;
 
+fn known<T>(value: T) -> Observed<T> {
+    Observed::Known(value)
+}
+
+fn missing<T>() -> Observed<T> {
+    Observed::Missing
+}
+
+fn partial<T>() -> Observed<T> {
+    Observed::Partial
+}
+
 fn provider(
     instances: Option<i128>,
     services: Option<i128>,
@@ -10,28 +22,28 @@ fn provider(
 ) -> SubjectEvidence {
     SubjectEvidence {
         kind: SubjectKind::EcsCapacityProvider,
-        scope_observed: scope,
-        active_instances: instances,
-        service_references: services,
-        referenced: None,
-        unreferenced_bytes: None,
-        observation_window_days: days,
-        scheduled_scaling: scheduled,
-        standby,
+        scope_observed: scope.map_or_else(missing, known),
+        active_instances: instances.map_or_else(missing, known),
+        service_references: services.map_or_else(missing, known),
+        referenced: missing(),
+        unreferenced_bytes: missing(),
+        observation_window_days: days.map_or_else(missing, known),
+        scheduled_scaling: scheduled.map_or_else(missing, known),
+        standby: standby.map_or_else(missing, known),
     }
 }
 
 fn ecr(bytes: Option<i128>, referenced: Option<bool>, scope: Option<bool>) -> SubjectEvidence {
     SubjectEvidence {
         kind: SubjectKind::EcrRepository,
-        scope_observed: scope,
-        active_instances: None,
-        service_references: None,
-        referenced,
-        unreferenced_bytes: bytes,
-        observation_window_days: None,
-        scheduled_scaling: None,
-        standby: None,
+        scope_observed: scope.map_or_else(missing, known),
+        active_instances: missing(),
+        service_references: missing(),
+        referenced: referenced.map_or_else(missing, known),
+        unreferenced_bytes: bytes.map_or_else(missing, known),
+        observation_window_days: missing(),
+        scheduled_scaling: missing(),
+        standby: missing(),
     }
 }
 
@@ -98,6 +110,67 @@ fn provider_requires_zero_associated_instances_and_service_references_for_thirty
             Classification::NotEligible
         );
     }
+}
+
+#[test]
+fn provider_exact_threshold_and_partial_observation_are_distinct() {
+    let exact_boundary = provider(
+        Some(0),
+        Some(0),
+        Some(30),
+        Some(false),
+        Some(false),
+        Some(true),
+    );
+    assert_eq!(
+        classify_subject(CheckId::EmptyEcsCapacityProvider, exact_boundary),
+        Classification::Finding
+    );
+
+    let mut partial_count = exact_boundary;
+    partial_count.active_instances = partial();
+    assert_eq!(
+        classify_subject(CheckId::EmptyEcsCapacityProvider, partial_count),
+        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+    );
+
+    let mut partial_services = exact_boundary;
+    partial_services.service_references = partial();
+    assert_eq!(
+        classify_subject(CheckId::EmptyEcsCapacityProvider, partial_services),
+        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+    );
+
+    let mut partial_window = exact_boundary;
+    partial_window.observation_window_days = partial();
+    assert_eq!(
+        classify_subject(CheckId::EmptyEcsCapacityProvider, partial_window),
+        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+    );
+}
+
+#[test]
+fn ecr_zero_and_positive_layer_byte_boundary_is_exact() {
+    assert_eq!(
+        classify_subject(
+            CheckId::UnreferencedEcrLayerBytes,
+            ecr(Some(0), Some(false), Some(true)),
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify_subject(
+            CheckId::UnreferencedEcrLayerBytes,
+            ecr(Some(1), Some(false), Some(true)),
+        ),
+        Classification::Finding
+    );
+    let mut partial_registry = ecr(Some(1), Some(false), Some(true));
+    partial_registry.unreferenced_bytes = partial();
+    assert_eq!(
+        classify_subject(CheckId::UnreferencedEcrLayerBytes, partial_registry),
+        Classification::NotAssessed(NotAssessedReason::PartialCoverage)
+    );
 }
 
 #[test]

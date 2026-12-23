@@ -67,8 +67,7 @@ Init ==
 
 Assess ==
     /\ stage = "start"
-    /\ LET            incomplete == FALSE
-           failure == Scenario = "failure"
+    /\ LET            failure == Scenario = "failure"
            missingScope == Scenario = "missing-scope"
            missingObservation == Scenario = "missing-observation"
            duplicate == Scenario = "duplicate"
@@ -76,8 +75,8 @@ Assess ==
            scheduledExclusion == Scenario = "scheduled-exclusion"
            standbyExclusion == Scenario = "standby-exclusion"
            batch == Batch(~missingScope, ~failure,
-                          128, nearMiss /\ failure,
-                          ~missingScope, ~failure, ~missingObservation,
+                          128, nearMiss,
+                          ~missingScope, ~failure, ~missingObservation /\ ~failure,
                           IF nearMiss THEN 1 ELSE 0, 0,
                           scheduledExclusion, standbyExclusion, duplicate)
            accepted == Deduplicate(batch)
@@ -158,7 +157,8 @@ RecoveryWitness ==
 
 DuplicateWitness ==
     /\ Scenario = "duplicate" /\ stage = "done" /\ Len(submitted) = 3
-    /\ Len(published) = 2 /\ Len(SeqToSet(published)) = 2
+    /\ submitted[1] = submitted[2]
+    /\ Len(published) = 2 /\ Cardinality(SeqToSet(published)) = 2
     /\ published[1].check = EcrCheck /\ published[2].check = ProviderCheck
 
 MissingScopeWitness ==

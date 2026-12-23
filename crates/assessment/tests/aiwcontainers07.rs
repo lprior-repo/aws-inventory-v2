@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
+    EvidenceReference, Finding, ObservationInput, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
@@ -14,13 +14,82 @@ use inventory_assessment::waste::wcontainers07::inventory::InventoryFields;
 use inventory_assessment::waste::wcontainers07::savings_projection::{
     InventorySavingsAssessment, project_inventory_savings,
 };
-use inventory_assessment::waste::wcontainers07::{CheckId, Classification};
+use inventory_assessment::waste::wcontainers07::{
+    AccountRegionFindingLogs, CheckId, Classification, FindingLogError,
+};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_core::record::{FieldId, Key, Record, Value};
 
 const RULE_ECR: &[u8] = b"containers.unreferenced_ecr_layer_bytes";
 const RULE_PROVIDER: &[u8] = b"containers.empty_ecs_capacity_provider";
 const PERIOD: u64 = 17;
+
+fn scoped_observation<'a>(context: EvidenceContext, subject: &'a [u8]) -> ObservationInput<'a> {
+    ObservationInput {
+        rule_id: RULE_PROVIDER,
+        rule_version: b"2",
+        subject_key: subject,
+        evidence_source: b"aws.containers.scan",
+        evidence_reference: EvidenceReference::from_bytes([17; 32]),
+        period: PERIOD,
+        context,
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Absent,
+    }
+}
+
+#[test]
+fn finding_logs_are_scoped_by_account_and_region_and_require_resource_subject()
+-> Result<(), Box<dyn Error>> {
+    let provider = provider_key()?;
+    let ecr = ecr_key()?;
+    let mut other_region = ecr_key()?;
+    other_region.region = Region::parse("us-west-2")?;
+    let mut logs = AccountRegionFindingLogs::default();
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
+
+    assert_eq!(
+        logs.record_observation(
+            &provider,
+            scoped_observation(context, provider.id.as_str().as_bytes()),
+        )?,
+        DedupOutcome::Added
+    );
+    assert!(matches!(
+        logs.record_observation(
+            &provider,
+            scoped_observation(context, provider.id.as_str().as_bytes()),
+        )?,
+        DedupOutcome::Duplicate { .. }
+    ));
+    assert_eq!(
+        logs.record_observation(
+            &ecr,
+            scoped_observation(context, ecr.id.as_str().as_bytes())
+        )?,
+        DedupOutcome::Added
+    );
+    assert_eq!(
+        logs.record_observation(
+            &other_region,
+            scoped_observation(context, other_region.id.as_str().as_bytes()),
+        )?,
+        DedupOutcome::Added
+    );
+    assert_eq!(logs.scope_count(), 2);
+    assert_eq!(logs.finding_count(), 3);
+    assert!(matches!(
+        logs.record_observation(
+            &provider,
+            scoped_observation(context, ecr.id.as_str().as_bytes())
+        ),
+        Err(FindingLogError::SubjectKeyMismatch)
+    ));
+    Ok(())
+}
 
 fn ecr_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {

@@ -5,7 +5,8 @@ mod wcontainers07;
 
 use vstd::prelude::*;
 
-fn provider(
+verus! {
+pub open spec fn provider(
     instances: Option<i128>,
     services: Option<i128>,
     days: Option<i128>,
@@ -15,37 +16,67 @@ fn provider(
 ) -> wcontainers07::SubjectEvidence {
     wcontainers07::SubjectEvidence {
         kind: wcontainers07::SubjectKind::EcsCapacityProvider,
-        scope_observed: scope,
-        active_instances: instances,
-        service_references: services,
-        referenced: None,
-        unreferenced_bytes: None,
-        observation_window_days: days,
-        scheduled_scaling: scheduled,
-        standby,
+        scope_observed: match scope {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        active_instances: match instances {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        service_references: match services {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        referenced: wcontainers07::Observed::Missing,
+        unreferenced_bytes: wcontainers07::Observed::Missing,
+        observation_window_days: match days {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        scheduled_scaling: match scheduled {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        standby: match standby {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
     }
 }
 
-fn ecr(
+pub open spec fn ecr(
     bytes: Option<i128>,
     referenced: Option<bool>,
     scope: Option<bool>,
 ) -> wcontainers07::SubjectEvidence {
     wcontainers07::SubjectEvidence {
         kind: wcontainers07::SubjectKind::EcrRepository,
-        scope_observed: scope,
-        active_instances: None,
-        service_references: None,
-        referenced,
-        unreferenced_bytes: bytes,
-        observation_window_days: None,
-        scheduled_scaling: None,
-        standby: None,
+        scope_observed: match scope {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        active_instances: wcontainers07::Observed::Missing,
+        service_references: wcontainers07::Observed::Missing,
+        referenced: match referenced {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        unreferenced_bytes: match bytes {
+            Some(value) => wcontainers07::Observed::Known(value),
+            None => wcontainers07::Observed::Missing,
+        },
+        observation_window_days: wcontainers07::Observed::Missing,
+        scheduled_scaling: wcontainers07::Observed::Missing,
+        standby: wcontainers07::Observed::Missing,
     }
+}
+
 }
 
 verus! {
 
+#[cfg_attr(inventory_verus, verus_verify)]
 fn provider_requires_both_zero_counts_and_thirty_days() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
@@ -61,6 +92,7 @@ fn provider_requires_both_zero_counts_and_thirty_days() {
     ) == wcontainers07::Classification::NotEligible);
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 fn scheduled_or_standby_providers_are_excluded() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
@@ -72,6 +104,7 @@ fn scheduled_or_standby_providers_are_excluded() {
     ) == wcontainers07::Classification::NotEligible);
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 fn missing_provider_evidence_is_not_assessed() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
@@ -81,6 +114,7 @@ fn missing_provider_evidence_is_not_assessed() {
     ));
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 fn ecr_requires_complete_positive_unreferenced_layer_evidence() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::UnreferencedEcrLayerBytes,
