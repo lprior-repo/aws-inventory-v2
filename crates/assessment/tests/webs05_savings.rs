@@ -203,6 +203,15 @@ fn finding_for_check(
     source: &[u8],
     usd_micros: u64,
 ) -> Result<Finding, Box<dyn Error>> {
+    finding_for_identity(check, source, usd_micros, SUBJECT_KEY)
+}
+
+fn finding_for_identity(
+    check: CheckId,
+    source: &[u8],
+    usd_micros: u64,
+    subject_key: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
     scope.try_reserve_exact(16usize)?;
     scope.extend_from_slice(b"aws/123456789012");
@@ -217,7 +226,7 @@ fn finding_for_check(
     Ok(Finding::new(
         check.as_str().as_bytes(),
         RULE_VERSION,
-        SUBJECT_KEY,
+        subject_key,
         source,
         EvidenceReference::from_bytes([5; 32]),
         PERIOD,
@@ -231,6 +240,16 @@ fn view_for<'a>(
     source: &'a [u8],
     status: SectionStatus,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    view_for_in_section(finding, key, source, "webs05-savings", status)
+}
+
+fn view_for_in_section<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+    source: &'a [u8],
+    section_id: &'a str,
+    status: SectionStatus,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let coverage = [ResourceCoverageEvidence::new(
         key,
         Eligibility::Eligible,
@@ -239,7 +258,7 @@ fn view_for<'a>(
     )];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
-        id: "webs05-savings",
+        id: section_id,
         status,
         findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
@@ -717,6 +736,91 @@ fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+fn assessment_cannot_publish_against_another_volume_finding() -> Result<(), Box<dyn Error>> {
+    let key_a = volume_key()?;
+    let key_b = ResourceKey {
+        account: key_a.account.clone(),
+        region: key_a.region.clone(),
+        kind: key_a.kind.clone(),
+        id: ResourceId::parse("vol-0otherwebs05")?,
+    };
+    let finding_a = finding_for_identity(
+        STOPPED,
+        b"cur://webs05-same-origin",
+        MONTHLY_MICROS_U64,
+        key_a.id.as_str().as_bytes(),
+    )?;
+    let finding_b = finding_for_identity(
+        STOPPED,
+        b"cur://webs05-same-origin",
+        MONTHLY_MICROS_U64,
+        key_b.id.as_str().as_bytes(),
+    )?;
+    let view_a = view_for(
+        &finding_a,
+        &key_a,
+        b"cur://webs05-same-origin",
+        SectionStatus::Complete,
+    )?;
+    let view_b = view_for_in_section(
+        &finding_b,
+        &key_b,
+        b"cur://webs05-same-origin",
+        "webs05-savings-b",
+        SectionStatus::Complete,
+    )?;
+    let finding_view_a = view_a.findings().next().ok_or("no A finding")?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
+    let assessment_a = relation_assessment(finding_view_a, outcome)?;
+
+    let mut wrong_resource_context = projection_context("USD", BillingPeriod::Monthly);
+    wrong_resource_context.section_id = "webs05-savings-b";
+    ensure_eq!(
+        recommendation_for_assessment(
+            &assessment_a,
+            view_b.sections(),
+            wrong_resource_context,
+            outcome,
+            EXPECTED_AMOUNT_TEXT,
+        ),
+        Err(ProjectionError::IdentityNotBound)
+    );
+    let mut wrong_version_context = projection_context("USD", BillingPeriod::Monthly);
+    wrong_version_context.rule_version = b"2";
+    ensure_eq!(
+        recommendation_for_assessment(
+            &assessment_a,
+            view_a.sections(),
+            wrong_version_context,
+            outcome,
+            EXPECTED_AMOUNT_TEXT,
+        ),
+        Err(ProjectionError::IdentityNotBound)
+    );
+    let mut wrong_period_context = projection_context("USD", BillingPeriod::Monthly);
+    wrong_period_context.period = PERIOD + 1;
+    ensure_eq!(
+        recommendation_for_assessment(
+            &assessment_a,
+            view_a.sections(),
+            wrong_period_context,
+            outcome,
+            EXPECTED_AMOUNT_TEXT,
+        ),
+        Err(ProjectionError::IdentityNotBound)
+    );
+    let recovered = recommendation_for_assessment(
+        &assessment_a,
+        view_a.sections(),
+        projection_context("USD", BillingPeriod::Monthly),
+        outcome,
+        EXPECTED_AMOUNT_TEXT,
+    )?;
+    ensure!(recovered.is_some());
+    Ok(())
+}
+
+#[test]
 fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
@@ -731,11 +835,10 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
     let assessment = relation_assessment(view_finding, outcome)?;
     let bound = recommendation_for_assessment(
         &assessment,
-        view_finding,
+        view.sections(),
+        projection_context("USD", BillingPeriod::Monthly),
         outcome,
         EXPECTED_AMOUNT_TEXT,
-        "USD",
-        BillingPeriod::Monthly,
     )?
     .ok_or("priced outcome produced no recommendation")?;
     ensure_eq!(bound.evidence_period(), view_finding.finding().period());
@@ -937,21 +1040,19 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     let honest_assessment = relation_assessment(view_finding, honest)?;
     let bound = recommendation_for_assessment(
         &honest_assessment,
-        view_finding,
+        view.sections(),
+        projection_context("USD", BillingPeriod::Monthly),
         honest,
         EXPECTED_AMOUNT_TEXT,
-        "USD",
-        BillingPeriod::Monthly,
     )?
     .ok_or("priced outcome produced no recommendation")?;
     ensure_eq!(
         recommendation_for_assessment(
             &honest_assessment,
-            view_finding,
+            view.sections(),
+            projection_context("USD", BillingPeriod::Monthly),
             honest,
             "0.320001",
-            "USD",
-            BillingPeriod::Monthly,
         ),
         Err(ProjectionError::AmountMismatch)
     );
@@ -1135,11 +1236,10 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
     let assessment = relation_assessment(view_finding, outcome)?;
     let bound = recommendation_for_assessment(
         &assessment,
-        view_finding,
+        view.sections(),
+        projection_context("USD", BillingPeriod::Monthly),
         outcome,
         EXPECTED_AMOUNT_TEXT,
-        "USD",
-        BillingPeriod::Monthly,
     )?
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;

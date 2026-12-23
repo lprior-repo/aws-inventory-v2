@@ -29,4 +29,65 @@ fn deployed_checked_multiply_rejects_overflow() {
     assert(result.is_none());
 }
 
+fn deployed_publication_gate_accepts_only_exact_identity() {
+    let exact = webs05::flux_core::publication_gate_allows_exact_identity(
+        true,
+        b"vol-A",
+        b"vol-A",
+        b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention",
+        b"v1",
+        b"v1",
+        17,
+        17,
+        b"reference-A",
+        b"reference-A",
+        1234,
+        1234,
+        true,
+    );
+    assert(exact);
+
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        false, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-B", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"other.rule", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v2", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 18,
+        b"reference-A", b"reference-A", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-B", 1234, 1234, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1235, true,
+    ));
+    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
+        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
+        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
+        b"reference-A", b"reference-A", 1234, 1234, false,
+    ));
+}
+
 }

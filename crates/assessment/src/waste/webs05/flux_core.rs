@@ -160,3 +160,56 @@ pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
 pub fn positive_rate(rate: i128) -> bool {
     rate > 0
 }
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (resource_matches
+        && assessment_subject == finding_subject
+        && registered_rule_id == finding_rule_id
+        && expected_rule_version == finding_rule_version
+        && expected_period == finding_period
+        && finding_reference == relation_reference
+        && finding_observed_at_ms == relation_observed_at_ms
+        && relation_binds_resource_and_check),
+    result ==> (resource_matches
+        && assessment_subject == finding_subject
+        && registered_rule_id == finding_rule_id
+        && expected_rule_version == finding_rule_version
+        && expected_period == finding_period
+        && finding_reference == relation_reference
+        && finding_observed_at_ms == relation_observed_at_ms
+        && relation_binds_resource_and_check),
+    !result ==> (!resource_matches
+        || assessment_subject != finding_subject
+        || registered_rule_id != finding_rule_id
+        || expected_rule_version != finding_rule_version
+        || expected_period != finding_period
+        || finding_reference != relation_reference
+        || finding_observed_at_ms != relation_observed_at_ms
+        || !relation_binds_resource_and_check)
+))]
+pub fn publication_gate_allows_exact_identity(
+    resource_matches: bool,
+    assessment_subject: &[u8],
+    finding_subject: &[u8],
+    registered_rule_id: &[u8],
+    finding_rule_id: &[u8],
+    expected_rule_version: &[u8],
+    finding_rule_version: &[u8],
+    expected_period: u64,
+    finding_period: u64,
+    finding_reference: &[u8],
+    relation_reference: &[u8],
+    finding_observed_at_ms: u64,
+    relation_observed_at_ms: u64,
+    relation_binds_resource_and_check: bool,
+) -> bool {
+    resource_matches
+        && assessment_subject == finding_subject
+        && registered_rule_id == finding_rule_id
+        && expected_rule_version == finding_rule_version
+        && expected_period == finding_period
+        && finding_reference == relation_reference
+        && finding_observed_at_ms == relation_observed_at_ms
+        && relation_binds_resource_and_check
+}
