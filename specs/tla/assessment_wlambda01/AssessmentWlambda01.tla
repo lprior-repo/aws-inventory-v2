@@ -31,7 +31,8 @@ Base(id, provisioned, hours, invocations, peak, memory, metered, requiredFloor, 
                 THEN "lambda:GetProvisionedConcurrencyConfig+CloudWatch:Invocations"
                 ELSE "lambda:GetProvisionedConcurrencyConfig+CloudWatch:ConcurrentExecutions",
      period |-> MonthlyHours,
-     evidenceRef |-> 1, rateMemory |-> memory, rateSource |-> PriceAuthority,
+     hasRequiredFloor |-> TRUE, evidenceRef |-> 1,
+     rateMemory |-> memory, rateSource |-> PriceAuthority,
      rateUnit |-> PriceUnit, rateCurrency |-> PriceCurrency,
      rateRegion |-> PriceRegion, rateDate |-> PriceDate,
      rateSku |-> PriceSku, rateOffer |-> PriceOffer, rateGroup |-> PriceGroup]
@@ -53,7 +54,7 @@ ZeroInvocationsMissingPeak == [Excess EXCEPT !.invocations = 0, !.peak = Missing
 OneInvocation == [Idle EXCEPT !.invocations = 1]
 IncompleteHours == [Idle EXCEPT !.hours = 719]
 WrongMemoryRate == [Idle EXCEPT !.memory = 2]
-MissingFloor == [Idle EXCEPT !.requiredFloor = "missing"]
+MissingFloor == [Idle EXCEPT !.hasRequiredFloor = FALSE]
 ExcludedFloor == [Idle EXCEPT !.requiredFloor = TRUE]
 WrongUnitRate == [Idle EXCEPT !.rateUnit = "Hrs"]
 WrongCurrencyRate == [Idle EXCEPT !.rateCurrency = "EUR"]
@@ -101,7 +102,7 @@ Eligible(x) == x.kind = LambdaKind /\ x.id \in IDs
 Required(x) == x.provisioned >= 0 /\ x.hours = MonthlyHours
              /\ x.deployed # MissingDeployment /\ x.deployed = x.resourceDigest
              /\ x.memory > 0 /\ x.metered >= 0 /\ x.rate # Missing
-             /\ x.requiredFloor # "missing"
+             /\ x.hasRequiredFloor
              /\ PriceAuthorityBound(x)
              /\ IF x.id = "lambda.idle_provisioned_concurrency"
                 THEN x.invocations >= 0 ELSE x.peak >= 0
