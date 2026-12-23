@@ -156,7 +156,7 @@ ClassifyCurLine(row, evidence) ==
       [] row.lineItemType \in {"RIFee", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee",
                                "CommitmentFee"} -> "commitment"
       [] row.lineItemType = "Fee" -> IF evidence = "validated" THEN "commitment" ELSE "fee"
-      [] row.lineItemType = "FlatRateSubscription" -> "fee"
+      [] row.lineItemType \in {"FlatRateSubscription", "FlateRateSubscription"} -> "fee"
       [] OTHER -> "unclassified"
 
 ConsumerReturn(call) ==

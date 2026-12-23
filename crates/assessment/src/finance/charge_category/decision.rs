@@ -182,7 +182,7 @@ charge_types! {
     2 => "Credit",
     3 => "Refund",
     4 => "Tax",
-    5 => "Fee" | "FlatRateSubscription",
+    5 => "Fee" | "FlatRateSubscription" | "FlateRateSubscription",
     6 => "Discount" | "EdpDiscount" | "PrivateRateDiscount" | "BundledDiscount" | "SavingsPlanNegation",
     7 => "RIFee" | "SavingsPlanRecurringFee" | "SavingsPlanUpfrontFee" | "CommitmentFee",
 }
@@ -198,11 +198,12 @@ charge_types! {
     (result == Category::Commitment) == ((kind@ == "Fee"@ && has_reservation)
         || kind@ == "RIFee"@ || kind@ == "SavingsPlanRecurringFee"@
         || kind@ == "SavingsPlanUpfrontFee"@ || kind@ == "CommitmentFee"@),
-    (result == Category::Fee) == ((kind@ == "Fee"@ && !has_reservation) || kind@ == "FlatRateSubscription"@),
+    (result == Category::Fee) == ((kind@ == "Fee"@ && !has_reservation) || kind@ == "FlatRateSubscription"@
+        || kind@ == "FlateRateSubscription"@),
     (result == Category::Unclassified) == (
         kind@ != "Usage"@ && kind@ != "DiscountedUsage"@ && kind@ != "SavingsPlanCoveredUsage"@
         && kind@ != "Credit"@ && kind@ != "Refund"@ && kind@ != "Tax"@
-        && kind@ != "Fee"@ && kind@ != "FlatRateSubscription"@
+        && kind@ != "Fee"@ && kind@ != "FlatRateSubscription"@ && kind@ != "FlateRateSubscription"@
         && kind@ != "Discount"@ && kind@ != "EdpDiscount"@ && kind@ != "PrivateRateDiscount"@
         && kind@ != "BundledDiscount"@ && kind@ != "SavingsPlanNegation"@
         && kind@ != "RIFee"@ && kind@ != "SavingsPlanRecurringFee"@
@@ -214,6 +215,7 @@ charge_types! {
     (kind@ == "Fee"@ && has_reservation) ==> result == Category::Commitment,
     (kind@ == "Fee"@ && !has_reservation) ==> result == Category::Fee,
     kind@ == "FlatRateSubscription"@ ==> result == Category::Fee,
+    kind@ == "FlateRateSubscription"@ ==> result == Category::Fee,
 ))]
 pub(crate) fn classify(kind: &str, has_reservation: bool) -> Category {
     #[cfg(inventory_verus)]
@@ -234,6 +236,8 @@ pub(crate) fn classify(kind: &str, has_reservation: bool) -> Category {
         vstd::string::is_ascii_spec_bytes("Fee");
         reveal_strlit("FlatRateSubscription");
         vstd::string::is_ascii_spec_bytes("FlatRateSubscription");
+        reveal_strlit("FlateRateSubscription");
+        vstd::string::is_ascii_spec_bytes("FlateRateSubscription");
         reveal_strlit("Discount");
         vstd::string::is_ascii_spec_bytes("Discount");
         reveal_strlit("EdpDiscount");

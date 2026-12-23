@@ -1,4 +1,4 @@
-use std::{env, fs, io, path::PathBuf, process::Command};
+use std::{env, io, path::PathBuf, process::Command};
 
 const VERUS_SHA256: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const VERIFY_SHA256: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
@@ -32,19 +32,17 @@ fn main() -> io::Result<()> {
     let rustup_home = PathBuf::from(env::var_os("VERUS_RUSTUP_HOME").ok_or_else(|| {
         io::Error::other("VERUS_RUSTUP_HOME must point to the isolated Rust toolchain home")
     })?);
-    let output = env::temp_dir().join(format!("assessment-aiv08-verus-{}", std::process::id()));
-    let _ = fs::remove_file(&output);
     let result = Command::new("timeout")
         .args(["--kill-after=5s", "90s"])
         .arg(&tool)
         .args([
             "--edition=2024",
+            "--crate-type",
+            "lib",
             "--cfg",
             "inventory_verus",
-            "--compile",
-            "-o",
+            "--no-cheating",
         ])
-        .arg(&output)
         .arg(&source)
         .env("RUSTUP_HOME", &rustup_home)
         .env("RUSTUP_TOOLCHAIN", "1.100.1")
@@ -61,11 +59,9 @@ fn main() -> io::Result<()> {
                 .is_some_and(|count| count > 0)
         })
     {
-        let _ = fs::remove_file(&output);
         return Err(io::Error::other(
             "Verus did not verify the production-linked serverless topology decisions",
         ));
     }
-    let _ = fs::remove_file(&output);
     Ok(())
 }
