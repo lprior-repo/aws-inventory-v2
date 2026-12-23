@@ -213,6 +213,7 @@ TypeOK ==
 NoUnknownPublication == outcome = "priced" <=> publication
 GuidanceUnknownWhenUnpublished == ~publication => guidance = "unknown"
 DependencyBlocksPublication == Scenario = "dependency" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
+NotReachedDependency == ~(Scenario = "dependency" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication)
 ActiveCloneBlocksPublication == Scenario = "active" /\ evidence.active /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
 OwnerConfirmationBlocksPublication == Scenario = "owner-adverse" /\ phase = "assessed" /\ ~evidence.ownerConfirmed => outcome = "not-eligible" /\ ~publication
 OwnerConfirmationUnknown == Scenario = "owner-unknown" /\ phase = "assessed" /\ ~evidence.ownerKnown => outcome = "unknown" /\ ~publication

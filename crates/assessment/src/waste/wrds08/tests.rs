@@ -15,11 +15,10 @@ fn test_some<T>(value: Option<T>) -> T {
     }
 }
 
-fn test_ok<T, E>(value: Result<T, E>) -> T {
-    assert!(value.is_ok());
+fn test_ok<T, E: std::fmt::Debug>(value: Result<T, E>) -> T {
     match value {
         Ok(value) => value,
-        Err(_) => std::process::abort(),
+        Err(error) => panic!("{error:?}"),
     }
 }
 

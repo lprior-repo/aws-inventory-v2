@@ -4,7 +4,8 @@ use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::waste::wrds08::{
     AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
     DbState, DependencyScope, Deployment, ExpiryEvidence, ExpirySource, Guidance,
-    NotAssessedReason, ObservationInterval, POLICY, PriceEvidence, RdsEvidence, ResourceKind,
+    NotAssessedReason, ObservationInterval, EXPIRY_THRESHOLD_SECONDS, POLICY, PriceEvidence,
+    RdsEvidence, ResourceKind,
     StorageType, assess_resolved_observation, project_consumer,
 };
 use inventory_core::inventory::Region;

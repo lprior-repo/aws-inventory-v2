@@ -14,3 +14,4 @@ AssessmentWrds08.interval-adverse.expect-violation.cfg	12	Invariant NotReachedIn
 AssessmentWrds08.interval-recovery.expect-violation.cfg	12	Invariant NotReachedIntervalRecovered is violated.
 AssessmentWrds08.protected.expect-violation.cfg	12	Invariant NotReachedProtectedGuidance is violated.
 AssessmentWrds08.retained.expect-violation.cfg	12	Invariant NotReachedRetainedGuidance is violated.
+AssessmentWrds08.dependency.expect-violation.cfg	12	Invariant NotReachedDependency is violated.
