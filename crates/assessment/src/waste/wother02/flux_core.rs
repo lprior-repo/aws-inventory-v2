@@ -66,10 +66,6 @@ pub(super) fn scaled_amount_has_exact_micros(scaled_amount: i128) -> bool {
     scaled_amount >= 0 && scaled_amount % 10_000 == 0
 }
 
-#[cfg_attr(
-    flux,
-    flux::sig(fn(scaled_amount: i128{scaled_amount >= 0 && scaled_amount % 10_000 == 0}) -> i128{micros: micros * 10_000 == scaled_amount})
-)]
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn exact_scaled_amount_view(scaled_amount: i128) -> bool {
@@ -77,6 +73,10 @@ verus! {
     }
 }
 
+#[cfg_attr(
+    flux,
+    flux::sig(fn(scaled_amount: i128{scaled_amount >= 0 && scaled_amount % 10_000 == 0}) -> i128{micros: micros == scaled_amount / 10_000 && micros * 10_000 == scaled_amount})
+)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires scaled_amount >= 0 && scaled_amount % 10_000 == 0, ensures result == scaled_amount / 10_000 && result * 10_000 == scaled_amount))]
 pub(super) fn exact_micros_from_scaled_amount(scaled_amount: i128) -> i128 {

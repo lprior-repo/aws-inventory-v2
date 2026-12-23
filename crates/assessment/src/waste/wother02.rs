@@ -517,15 +517,14 @@ pub open spec fn policy_signal_failure(check: CheckId, ev: ResourceEvidence) -> 
             p95_utilization_percent: Some(percent), active_mount_consumers: Some(active),
             minimum_throughput_mbps: Some(minimum)
         }) => {
-            if active { Some(NotAssessedReason::PolicyExclusion) }
-            else if percent > 20 { Some(NotAssessedReason::PolicySignalDoesNotQualify) }
-            else if ev.deployed.provisioned_throughput_mbps.is_None() {
+            if ev.deployed.provisioned_throughput_mbps.is_None() {
                 Some(NotAssessedReason::MissingDeployedQuantity)
-            } else if minimum < 0 || minimum > ev.deployed.provisioned_throughput_mbps.unwrap() {
+            } else if active { Some(NotAssessedReason::PolicyExclusion) }
+            else if percent > 20 { Some(NotAssessedReason::PolicySignalDoesNotQualify) }
+            else if minimum < 0 || minimum > ev.deployed.provisioned_throughput_mbps.unwrap() {
                 Some(NotAssessedReason::InvalidQuantity)
             } else if ev.measurement.unused_quantity.is_Some()
-                 && ev.measurement.unused_quantity.unwrap()
-                    > ev.deployed.provisioned_throughput_mbps.unwrap() - minimum {
+                && ev.measurement.unused_quantity.unwrap() > ev.deployed.provisioned_throughput_mbps.unwrap() - minimum {
                 Some(NotAssessedReason::InvalidQuantity)
             } else { None }
         },
@@ -609,15 +608,21 @@ pub open spec fn expected_signal(check: CheckId) -> SignalKind {
 }
 
 pub open spec fn scope_failure_view(check: CheckId, scope: EvidenceScope) -> Option<NotAssessedReason> {
-    if scope.dependency.is_None() || !valid_dependency(scope.dependency.unwrap())
-        || scope.subject.is_None() || scope.subject.unwrap() == 0
-        || scope.deployment_source == AwsSource::Unspecified {
+    let dependency_ok = match scope.dependency {
+        Some(dependency) => valid_dependency(dependency),
+        None => false,
+    };
+    let subject_ok = match scope.subject {
+        Some(subject) => subject != 0,
+        None => false,
+    };
+    if !dependency_ok || !subject_ok || scope.deployment_source == AwsSource::Unspecified {
         Some(NotAssessedReason::MissingDeploymentSource)
     } else if scope.signal_source == AwsSource::Unspecified || scope.signal == SignalKind::Unspecified {
         Some(NotAssessedReason::MissingSignalSource)
-    } else if scope.deployment_source != expected_source(check)
-        || scope.signal_source != AwsSource::CloudWatchGetMetricData
-        || scope.signal != expected_signal(check) {
+    } else if scope.deployment_source != policy_specification_view(check).deployment_source
+        || scope.signal_source != policy_specification_view(check).signal_source
+        || scope.signal != policy_specification_view(check).signal {
         Some(NotAssessedReason::SourceMismatch)
     } else {
         None
@@ -811,10 +816,11 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotA
             let max_unused = provisioned
                 .checked_sub(minimum)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            if let Some(unused) = ev.measurement.unused_quantity
-                && unused > max_unused
-            {
-                return Err(NotAssessedReason::InvalidQuantity);
+            match ev.measurement.unused_quantity {
+                Some(unused) if unused > max_unused => {
+                    return Err(NotAssessedReason::InvalidQuantity);
+                }
+                _ => {}
             }
         }
         _ => return Err(NotAssessedReason::MissingPolicySignal),
@@ -887,6 +893,7 @@ fn unused_cost(quantity: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 /// Shared eligibility, control, and measurement gate for every entry point.
 /// Returning `None` means all three gates passed; no caller can bypass them.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(evidence_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_failure_view(check, ev)))]
 fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classification> {
     let kind_ok = ev.kind == policy_specification(check).eligible_kind;
@@ -909,6 +916,7 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
 
 /// Validate the observation's AWS sources and account/region/subject scope.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(scope_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_failure_view(check, scope)))]
 pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessedReason> {
     let dependency_valid = match scope.dependency {
@@ -939,6 +947,7 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
 /// Validate a rate's identity, currency, unit, and sign before it can join the
 /// measured quantity. A different account or subject is never a valid join.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(rate_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rate_failure_view(check, scope, rate, threshold)))]
 pub fn rate_failure(
     check: CheckId,
