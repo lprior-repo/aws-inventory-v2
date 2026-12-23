@@ -42,6 +42,12 @@ fn given_sample_services_when_compiled_in_memory_then_policies_equal_parsed_gene
 }
 
 #[test]
+fn given_s3_control_when_compiled_in_memory_then_reviewed_routing_matches_rendered_file() -> Result
+{
+    assert_compiled_matches_rendered(&BTreeSet::from(["s3-control".to_owned()]))
+}
+
+#[test]
 #[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_pinned_models_when_compiled_in_memory_then_policies_equal_parsed_generated_files()
 -> Result {
