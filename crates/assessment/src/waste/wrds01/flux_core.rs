@@ -42,15 +42,15 @@ pub(crate) fn cpu_memory_percentages_valid(cpu_pct: i128, memory_pct: i128) -> b
     memory_pct <= 100
 }
 
-#[cfg_attr(flux, flux::sig(fn(cpu_pct: i128, memory_pct: i128, cpu_limit: i128, memory_limit: i128) -> bool[cpu_pct >= cpu_limit || memory_pct > memory_limit]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cpu_pct >= cpu_limit || memory_pct > memory_limit),))]
+#[cfg_attr(flux, flux::sig(fn(cpu_pct: i128, memory_pct: i128, cpu_limit: i128, memory_limit: i128) -> bool[cpu_pct > cpu_limit || memory_pct > memory_limit]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cpu_pct > cpu_limit || memory_pct > memory_limit),))]
 pub(crate) fn cpu_memory_is_active(
     cpu_pct: i128,
     memory_pct: i128,
     cpu_limit: i128,
     memory_limit: i128,
 ) -> bool {
-    cpu_pct >= cpu_limit || memory_pct > memory_limit
+    cpu_pct > cpu_limit || memory_pct > memory_limit
 }
 
 #[cfg_attr(flux, flux::sig(fn(quantity: i128) -> bool[quantity == 1]))]

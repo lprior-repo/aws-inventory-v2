@@ -55,17 +55,17 @@ pub fn low_cpu_memory_out_of_range_percent_is_invalid() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_exact_headroom_boundary_is_eligible() -> bool {
-    !rds_core::cpu_memory_is_active(14, 60, 15, 60)
+    !rds_core::cpu_memory_is_active(9, 25, 10, 25)
 }
 
 #[flux::sig(fn() -> bool[true])]
-pub fn low_cpu_memory_cpu_boundary_is_active() -> bool {
-    rds_core::cpu_memory_is_active(15, 40, 15, 60)
+pub fn low_cpu_memory_cpu_boundary_is_eligible() -> bool {
+    !rds_core::cpu_memory_is_active(10, 20, 10, 25)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn low_cpu_memory_memory_boundary_is_active() -> bool {
-    rds_core::cpu_memory_is_active(5, 61, 15, 60)
+    rds_core::cpu_memory_is_active(5, 26, 10, 25)
 }
 
 #[flux::sig(fn(cost: i128{cost >= 0}) -> bool[cost > 0 && cost >= 10])]

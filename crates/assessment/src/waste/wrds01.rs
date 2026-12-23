@@ -51,9 +51,9 @@ pub struct RdsEvidence {
     pub lookback_days: i128,
     pub connections: i128,
     pub cpu_observed: bool,
-    pub cpu_max_pct: i128,
+    pub cpu_p95_pct: i128,
     pub memory_observed: bool,
-    pub memory_used_pct: i128,
+    pub memory_p95_used_pct: i128,
     pub quantity: i128,
     pub age_days: i128,
 }
@@ -63,8 +63,8 @@ pub struct RdsEvidence {
 pub struct RdsPolicy {
     pub zero_connection_threshold: i128,
     pub low_cpu_threshold: i128,
-    pub cpu_max_pct_threshold: i128,
-    pub memory_used_pct_limit: i128,
+    pub cpu_p95_pct_threshold: i128,
+    pub memory_p95_used_pct_limit: i128,
     pub lookback_days: i128,
     pub retention_days: i128,
 }
@@ -75,8 +75,8 @@ impl RdsPolicy {
         Self {
             zero_connection_threshold: 10,
             low_cpu_threshold: 10,
-            cpu_max_pct_threshold: 15,
-            memory_used_pct_limit: 60,
+            cpu_p95_pct_threshold: 10,
+            memory_p95_used_pct_limit: 25,
             lookback_days: 30,
             retention_days: 30,
         }
@@ -209,20 +209,20 @@ verus! {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
         } else if !ev.cpu_observed || !ev.memory_observed || ev.lookback_days < policy.lookback_days {
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
-        } else if ev.cpu_max_pct < 0
-            || ev.cpu_max_pct > 100
-            || ev.memory_used_pct < 0
-            || ev.memory_used_pct > 100
+        } else if ev.cpu_p95_pct < 0
+            || ev.cpu_p95_pct > 100
+            || ev.memory_p95_used_pct < 0
+            || ev.memory_p95_used_pct > 100
         {
             Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-        } else if policy.cpu_max_pct_threshold < 0
-            || policy.cpu_max_pct_threshold > 100
-            || policy.memory_used_pct_limit < 0
-            || policy.memory_used_pct_limit > 100
+        } else if policy.cpu_p95_pct_threshold < 0
+            || policy.cpu_p95_pct_threshold > 100
+            || policy.memory_p95_used_pct_limit < 0
+            || policy.memory_p95_used_pct_limit > 100
         {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        } else if ev.cpu_max_pct >= policy.cpu_max_pct_threshold
-            || ev.memory_used_pct > policy.memory_used_pct_limit
+        } else if ev.cpu_p95_pct > policy.cpu_p95_pct_threshold
+            || ev.memory_p95_used_pct > policy.memory_p95_used_pct_limit
         {
             Classification::NotEligible
         } else {
@@ -445,17 +445,17 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
                 == classify_low_cpu_spec(ev, policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_max_pct, ev.memory_used_pct) {
+    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_p95_pct, ev.memory_p95_used_pct) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
                 == classify_low_cpu_spec(ev, policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if policy.cpu_max_pct_threshold < 0
-        || policy.cpu_max_pct_threshold > 100
-        || policy.memory_used_pct_limit < 0
-        || policy.memory_used_pct_limit > 100
+    } else if policy.cpu_p95_pct_threshold < 0
+        || policy.cpu_p95_pct_threshold > 100
+        || policy.memory_p95_used_pct_limit < 0
+        || policy.memory_p95_used_pct_limit > 100
     {
         #[cfg(inventory_verus)]
         proof! {
@@ -464,10 +464,10 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if flux_core::cpu_memory_is_active(
-        ev.cpu_max_pct,
-        ev.memory_used_pct,
-        policy.cpu_max_pct_threshold,
-        policy.memory_used_pct_limit,
+        ev.cpu_p95_pct,
+        ev.memory_p95_used_pct,
+        policy.cpu_p95_pct_threshold,
+        policy.memory_p95_used_pct_limit,
     ) {
         #[cfg(inventory_verus)]
         proof! {
@@ -532,9 +532,9 @@ fn priced_gate(
         || left.lookback_days != right.lookback_days
         || left.connections != right.connections
         || left.cpu_observed != right.cpu_observed
-        || left.cpu_max_pct != right.cpu_max_pct
+        || left.cpu_p95_pct != right.cpu_p95_pct
         || left.memory_observed != right.memory_observed
-        || left.memory_used_pct != right.memory_used_pct
+        || left.memory_p95_used_pct != right.memory_p95_used_pct
         || left.quantity != right.quantity
         || left.age_days != right.age_days
 ),))]
@@ -543,9 +543,9 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
         || left.lookback_days != right.lookback_days
         || left.connections != right.connections
         || left.cpu_observed != right.cpu_observed
-        || left.cpu_max_pct != right.cpu_max_pct
+        || left.cpu_p95_pct != right.cpu_p95_pct
         || left.memory_observed != right.memory_observed
-        || left.memory_used_pct != right.memory_used_pct
+        || left.memory_p95_used_pct != right.memory_p95_used_pct
         || left.quantity != right.quantity
         || left.age_days != right.age_days
 }
@@ -585,9 +585,9 @@ fn evidence_order_key(
         evidence.lookback_days,
         evidence.connections,
         evidence.cpu_observed,
-        evidence.cpu_max_pct,
+        evidence.cpu_p95_pct,
         evidence.memory_observed,
-        evidence.memory_used_pct,
+        evidence.memory_p95_used_pct,
         evidence.quantity,
         evidence.age_days,
     )

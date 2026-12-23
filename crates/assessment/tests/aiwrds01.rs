@@ -85,14 +85,20 @@ fn view_for<'a>(
     findings: &'a [&'a Finding],
     keys: &'a [ResourceKey],
 ) -> TestResult<AssessmentView<'a>> {
-    let coverage: Vec<ResourceCoverageEvidence> = keys
+    let mut unique_keys = Vec::new();
+    for key in keys {
+        if !unique_keys.contains(&key) {
+            unique_keys.push(key);
+        }
+    }
+    let coverage: Vec<ResourceCoverageEvidence> = unique_keys
         .iter()
         .map(|key| {
             ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE.as_bytes())
         })
         .collect();
     let source: &[u8] = SOURCE.as_bytes();
-    let source_links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
+    let source_links: Vec<_> = unique_keys.iter().map(|key| (*key, source)).collect();
     let finding_resources: Vec<_> = findings
         .iter()
         .copied()
@@ -104,8 +110,8 @@ fn view_for<'a>(
         status: SectionStatus::Complete,
         findings,
         eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(findings.len())?,
-            observed: u32::try_from(findings.len())?,
+            eligible: u32::try_from(unique_keys.len())?,
+            observed: u32::try_from(unique_keys.len())?,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
@@ -165,23 +171,23 @@ fn zero_evidence(connections: i128, quantity: i128) -> RdsEvidence {
         lookback_days: 30,
         connections,
         cpu_observed: true,
-        cpu_max_pct: 15,
+        cpu_p95_pct: 11,
         memory_observed: true,
-        memory_used_pct: 61,
+        memory_p95_used_pct: 26,
         quantity,
         age_days: 45,
     }
 }
 
-fn low_cpu_evidence(cpu_max_pct: i128, memory_observed: bool, quantity: i128) -> RdsEvidence {
+fn low_cpu_evidence(cpu_p95_pct: i128, memory_observed: bool, quantity: i128) -> RdsEvidence {
     RdsEvidence {
         connections_observed: true,
         lookback_days: 30,
         connections: 3,
         cpu_observed: true,
-        cpu_max_pct,
+        cpu_p95_pct,
         memory_observed,
-        memory_used_pct: 40,
+        memory_p95_used_pct: 20,
         quantity,
         age_days: 45,
     }
@@ -455,13 +461,32 @@ fn exercise_public_consumer(
     let mut active = valid;
     match check {
         CheckId::ZeroConnectionInstance => active.connections = 3,
-        CheckId::LowCpuMemoryHeadroom => active.cpu_max_pct = 15,
+        CheckId::LowCpuMemoryHeadroom => active.cpu_p95_pct = 11,
     }
     let active_assessment = assess(vec![input(check, &key, &finding, active)]);
 
     if check == CheckId::LowCpuMemoryHeadroom {
+        let mut boundary_cpu = valid;
+        boundary_cpu.cpu_p95_pct = RdsPolicy::default_policy().cpu_p95_pct_threshold;
+        let boundary_assessment = assess(vec![input(check, &key, &finding, boundary_cpu)]);
+        check_eq!(
+            boundary_assessment.priced_total_monthly_savings(),
+            expected_cost
+        );
+        check_eq!(
+            consume(
+                &view,
+                &boundary_assessment,
+                Classification::Priced {
+                    monthly_savings: expected_cost,
+                },
+                1,
+            )?,
+            accepted_csv
+        );
+
         let mut boundary_memory = valid;
-        boundary_memory.memory_used_pct = RdsPolicy::default_policy().memory_used_pct_limit;
+        boundary_memory.memory_p95_used_pct = RdsPolicy::default_policy().memory_p95_used_pct_limit;
         let boundary_assessment = assess(vec![input(check, &key, &finding, boundary_memory)]);
         check_eq!(
             boundary_assessment.priced_total_monthly_savings(),
@@ -480,7 +505,7 @@ fn exercise_public_consumer(
         );
 
         let mut high_memory = valid;
-        high_memory.memory_used_pct = 61;
+        high_memory.memory_p95_used_pct = 26;
         let high_memory_assessment = assess(vec![input(check, &key, &finding, high_memory)]);
         check_eq!(high_memory_assessment.priced_total_monthly_savings(), 0);
         check!(high_memory_assessment.publication().is_empty());
@@ -564,6 +589,57 @@ fn exercise_public_consumer(
             1,
         )?,
         accepted_csv
+    );
+    Ok(())
+}
+
+#[test]
+fn public_consumer_does_not_duplicate_savings_for_overlapping_rds_checks() -> TestResult<()> {
+    let key = resource("db-overlap-public")?;
+    let zero_finding = finding(CheckId::ZeroConnectionInstance, "db-overlap-public", 25, 19)?;
+    let low_finding = finding(CheckId::LowCpuMemoryHeadroom, "db-overlap-public", 26, 20)?;
+    let findings = [&zero_finding, &low_finding];
+    let keys = [key.clone(), key.clone()];
+    let view = view_for(&findings, &keys)?;
+    let rates = resolved_rates(&key)?;
+    let policy = RdsPolicy {
+        zero_connection_threshold: MONTHLY_MICROS,
+        low_cpu_threshold: MONTHLY_MICROS,
+        ..RdsPolicy::default_policy()
+    };
+    let zero = input(
+        CheckId::ZeroConnectionInstance,
+        &key,
+        &zero_finding,
+        zero_evidence(0, 1),
+    );
+    let low = input(
+        CheckId::LowCpuMemoryHeadroom,
+        &key,
+        &low_finding,
+        low_cpu_evidence(5, true, 1),
+    );
+    let assessment = assess_rds(
+        &view,
+        &RdsRequest {
+            inputs: vec![zero, low],
+            rates,
+            policy,
+        },
+    );
+
+    check_eq!(assessment.items().len(), 2);
+    check_eq!(assessment.publication().len(), 1);
+    check_eq!(assessment.priced_total_monthly_savings(), MONTHLY_MICROS);
+    check_eq!(
+        assessment.publication()[0].check,
+        CheckId::ZeroConnectionInstance
+    );
+    check_eq!(
+        assessment.items()[1].classification,
+        Classification::Priced {
+            monthly_savings: MONTHLY_MICROS,
+        }
     );
     Ok(())
 }

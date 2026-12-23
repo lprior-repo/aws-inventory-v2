@@ -12,6 +12,7 @@ mod proof_tests {
         let source = std::fs::read_to_string(path).expect("wrds01 Verus proof source");
         assert!(source.contains("#[path = \"../../crates/assessment/src/waste/wrds01.rs\"]"));
         assert!(source.contains("fn witness_low_cpu_headroom_only()"));
+        assert!(source.contains("fn witness_low_cpu_cpu_p95_boundary_is_eligible()"));
         assert!(source.contains("fn witness_scalar_classifier_uses_unbound_test_rate()"));
         assert!(source.contains("fn witness_missing_evidence_and_rate_are_not_assessed()"));
         assert!(source.contains("fn witness_active_counterexamples_and_boundaries()"));

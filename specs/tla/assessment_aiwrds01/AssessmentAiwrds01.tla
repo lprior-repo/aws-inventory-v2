@@ -18,8 +18,8 @@ MonthlyRateMicros == HourlyRateMicros * MonthlyHours
 MonthlyThresholdMicros == MonthlyRateMicros
 
 ConnectionsDomain == {Missing, 0, 3}
-CpuDomain == {Missing, 0, 5, 15, 101}
-MemoryDomain == {Missing, 0, 40, 60, 61}
+CpuDomain == {Missing, 0, 5, 9, 10, 11, 101}
+MemoryDomain == {Missing, 0, 20, 25, 26, 101}
 QuantityDomain == {Missing, -1, 0, 1, 2}
 AgeDomain == {Missing, -1, 29, 30, 45}
 RateDomain == {Missing, -1, MonthlyRateMicros - 1, MonthlyRateMicros}
@@ -41,8 +41,8 @@ Base(check, connections_obs, connections, cpu_obs, cpu, mem_obs, mem,
      quantity_unit |-> "db instance-month",
      deployed_resource_digest |-> deployed,
      connections_observed |-> connections_obs, connections |-> connections,
-     cpu_observed |-> cpu_obs, cpu_max_pct |-> cpu,
-     memory_observed |-> mem_obs, memory_used_pct |-> mem,
+     cpu_observed |-> cpu_obs, cpu_p95_pct |-> cpu,
+     memory_observed |-> mem_obs, memory_p95_used_pct |-> mem,
      quantity |-> quantity, age_days |-> age,
      rate |-> rate, threshold |-> MonthlyThresholdMicros,
      retention_days |-> retention,
@@ -52,10 +52,12 @@ Base(check, connections_obs, connections, cpu_obs, cpu, mem_obs, mem,
      stable_id |-> IF check = "rds.zero_connection_instance"
                    THEN "rds-zero-stable-id" ELSE "rds-low-stable-id"]
 
-ZeroConn == Base("rds.zero_connection_instance", TRUE, 0, TRUE, 15, TRUE, 61,
+ZeroConn == Base("rds.zero_connection_instance", TRUE, 0, TRUE, 11, TRUE, 26,
                  1, 45, MonthlyRateMicros, 30, 7, 17, "cur://rds", "AWS::RDS::DBInstance")
-LowCpu == Base("rds.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 40,
+LowCpu == Base("rds.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 20,
                1, 45, MonthlyRateMicros, 30, 7, 18, "cur://rds", "AWS::RDS::DBInstance")
+
+CpuBoundary == [LowCpu EXCEPT !.cpu_p95_pct = 10]
 RetainedZero == [ZeroConn EXCEPT !.age_days = 29]
 RetentionEligible == [ZeroConn EXCEPT !.age_days = 30]
 
@@ -124,8 +126,8 @@ RequiredPresent(input) ==
     /\ IF input.check = "rds.zero_connection_instance"
        THEN input.connections_observed /\ input.connections >= 0
        ELSE input.cpu_observed /\ input.memory_observed
-            /\ input.cpu_max_pct >= 0 /\ input.cpu_max_pct <= 100
-            /\ input.memory_used_pct >= 0 /\ input.memory_used_pct <= 100
+            /\ input.cpu_p95_pct >= 0 /\ input.cpu_p95_pct <= 100
+            /\ input.memory_p95_used_pct >= 0 /\ input.memory_p95_used_pct <= 100
 
 Delta(input) == input.quantity * input.rate
 
@@ -134,9 +136,9 @@ ActiveCounterexample(input) ==
     THEN input.connections_observed /\ LookbackPresent(input)
          /\ input.connections >= 0 /\ input.connections # 0
     ELSE input.cpu_observed /\ input.memory_observed /\ LookbackPresent(input)
-         /\ input.cpu_max_pct >= 0 /\ input.cpu_max_pct <= 100
-         /\ input.memory_used_pct >= 0 /\ input.memory_used_pct <= 100
-         /\ (input.cpu_max_pct >= 15 \/ input.memory_used_pct > 60)
+         /\ input.cpu_p95_pct >= 0 /\ input.cpu_p95_pct <= 100
+         /\ input.memory_p95_used_pct >= 0 /\ input.memory_p95_used_pct <= 100
+         /\ (input.cpu_p95_pct > 10 \/ input.memory_p95_used_pct > 25)
 
 SignalClassification(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -190,8 +192,8 @@ ConsumerResultDomain == ResultDomain \cup {ConsumerRejected(i) : i \in AllInputs
 PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs}
 
 EvidencePayload(input) == <<input.connections_observed, input.lookback_days,
-    input.connections, input.cpu_observed, input.cpu_max_pct, input.memory_observed,
-    input.memory_used_pct, input.quantity, input.age_days>>
+    input.connections, input.cpu_observed, input.cpu_p95_pct, input.memory_observed,
+    input.memory_p95_used_pct, input.quantity, input.age_days>>
 
 VARIABLES phase, call, public_result, consumer_result, history, publication,
           batch_step, batch_seen, batch_key, batch_payload, batch_classification,
@@ -382,8 +384,8 @@ TypeOK ==
         /\ input.connections_observed \in BOOLEAN
         /\ input.cpu_observed \in BOOLEAN
         /\ input.memory_observed \in BOOLEAN
-        /\ input.cpu_max_pct \in CpuDomain
-        /\ input.memory_used_pct \in MemoryDomain
+        /\ input.cpu_p95_pct \in CpuDomain
+        /\ input.memory_p95_used_pct \in MemoryDomain
         /\ input.quantity \in QuantityDomain
         /\ input.finding_matches \in BOOLEAN
         /\ input.consumer_evidence_matches \in BOOLEAN
@@ -415,9 +417,9 @@ EvidenceTypes ==
     /\ ZeroConn.subject = LowCpu.subject
     /\ ZeroConn.period # LowCpu.period
     /\ ZeroConn.connections_observed /\ ZeroConn.connections = 0
-    /\ ZeroConn.cpu_max_pct = 15 /\ ZeroConn.memory_used_pct = 61
+    /\ ZeroConn.cpu_p95_pct = 11 /\ ZeroConn.memory_p95_used_pct = 26
     /\ LowCpu.connections = 3
-    /\ LowCpu.cpu_observed /\ LowCpu.cpu_max_pct = 5 /\ LowCpu.memory_used_pct = 40
+    /\ LowCpu.cpu_observed /\ LowCpu.cpu_p95_pct = 5 /\ LowCpu.memory_p95_used_pct = 20
     /\ ZeroConn.quantity = 1 /\ LowCpu.quantity = 1
     /\ NoRate.rate = Missing
     /\ NoObservation.cpu_observed = FALSE /\ NoObservation.memory_observed = FALSE
@@ -435,6 +437,7 @@ EvidenceTypes ==
 EligibilityIsolatesCheck ==
     /\ Classify(ZeroConn) = "priced"
     /\ Classify(LowCpu) = "priced"
+    /\ Classify(CpuBoundary) = "priced"
     /\ Classify([ZeroConn EXCEPT !.check = "rds.low_cpu_memory_headroom"]) = "not-eligible"
     /\ Classify([LowCpu EXCEPT !.check = "rds.zero_connection_instance"]) = "not-eligible"
     /\ ZeroConn.check # LowCpu.check
@@ -507,6 +510,7 @@ NoUnverifiedPublication ==
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 2
+    /\ Classify(CpuBoundary) = "priced"
     /\ history[1] = Result(ZeroConn) /\ history[1].savings = MonthlyRateMicros
     /\ history[1].input.check = "rds.zero_connection_instance"
     /\ history[2] = Result(LowCpu) /\ history[2].savings = MonthlyRateMicros

@@ -506,7 +506,7 @@ pub(crate) mod consumer {
         );
 
         let mut high_memory = input.clone();
-        high_memory.evidence.memory_used_pct = 61;
+        high_memory.evidence.memory_p95_used_pct = 26;
         let high_memory_rejected = assess_rds(&view, &request(vec![high_memory], priced.clone()));
         assert_eq!(high_memory_rejected.priced_total_monthly_savings(), 0);
         assert!(high_memory_rejected.publication().is_empty());
@@ -554,16 +554,15 @@ pub(crate) mod consumer {
         zero_input.evidence = low_input.evidence;
         let assessment = assess_rds(
             &view,
-            &request(
-                vec![zero_input, low_input],
-                priced_rates(subject, Some(1)),
-            ),
+            &request(vec![zero_input, low_input], priced_rates(subject, Some(1))),
         );
         assert_eq!(assessment.items().len(), 2);
-        assert!(assessment.items().iter().all(|result| matches!(
-            result.classification,
-            Classification::Priced { .. }
-        )));
+        assert!(
+            assessment
+                .items()
+                .iter()
+                .all(|result| matches!(result.classification, Classification::Priced { .. }))
+        );
         assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(

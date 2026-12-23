@@ -58,17 +58,17 @@ fn zero_connection_ev(connections: i128, quantity: i128, age_days: i128) -> RdsE
         lookback_days: 30,
         connections,
         cpu_observed: true,
-        cpu_max_pct: 15,
+        cpu_p95_pct: 11,
         memory_observed: true,
-        memory_used_pct: 61,
+        memory_p95_used_pct: 26,
         quantity,
         age_days,
     }
 }
 
 fn low_cpu_ev(
-    cpu_max_pct: i128,
-    memory_used_pct: i128,
+    cpu_p95_pct: i128,
+    memory_p95_used_pct: i128,
     quantity: i128,
     age_days: i128,
 ) -> RdsEvidence {
@@ -77,9 +77,9 @@ fn low_cpu_ev(
         lookback_days: 30,
         connections: 3,
         cpu_observed: true,
-        cpu_max_pct,
+        cpu_p95_pct,
         memory_observed: true,
-        memory_used_pct,
+        memory_p95_used_pct,
         quantity,
         age_days,
     }
@@ -91,9 +91,9 @@ fn unobserved_zero_connection_ev(quantity: i128, age_days: i128) -> RdsEvidence 
         lookback_days: 30,
         connections: 0,
         cpu_observed: true,
-        cpu_max_pct: 50,
+        cpu_p95_pct: 50,
         memory_observed: true,
-        memory_used_pct: 80,
+        memory_p95_used_pct: 80,
         quantity,
         age_days,
     }
@@ -105,9 +105,9 @@ fn unobserved_low_cpu_ev(quantity: i128, age_days: i128) -> RdsEvidence {
         lookback_days: 30,
         connections: 0,
         cpu_observed: false,
-        cpu_max_pct: 0,
+        cpu_p95_pct: 0,
         memory_observed: false,
-        memory_used_pct: 0,
+        memory_p95_used_pct: 0,
         quantity,
         age_days,
     }
@@ -139,7 +139,7 @@ fn low_cpu_input(subject: &str, quantity: i128) -> RdsInput {
             18,
         ),
         check: CheckId::LowCpuMemoryHeadroom,
-        evidence: low_cpu_ev(5, 40, quantity, 45),
+        evidence: low_cpu_ev(5, 20, quantity, 45),
     }
 }
 
@@ -523,7 +523,7 @@ fn positive_volume_and_cluster_isolate_their_ids() {
         classify(CheckId::LowCpuMemoryHeadroom, vol, policy, rates.clone()),
         Classification::NotEligible
     );
-    let cl = low_cpu_ev(5, 40, 1, 45);
+    let cl = low_cpu_ev(5, 20, 1, 45);
     assert_eq!(
         classify(CheckId::LowCpuMemoryHeadroom, cl, policy, rates.clone()),
         Classification::Priced { monthly_savings: 1 }
@@ -547,6 +547,22 @@ fn positive_volume_and_cluster_isolate_their_ids() {
     assert_eq!(
         CheckId::LowCpuMemoryHeadroom.source_unit(),
         ("rds:DescribeDBInstances+CloudWatch", "db instance-month")
+    );
+}
+
+#[test]
+fn low_cpu_cpu_p95_boundary_is_eligible() {
+    let result = classify(
+        CheckId::LowCpuMemoryHeadroom,
+        low_cpu_ev(10, 20, 1, 45),
+        RdsPolicy::default_policy(),
+        RdsRates::resolved(100),
+    );
+    assert_eq!(
+        result,
+        Classification::Priced {
+            monthly_savings: 100
+        }
     );
 }
 
@@ -578,19 +594,19 @@ fn threshold_exact_and_either_side() {
         ),
         (
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(5, 40, 1, 45),
+            low_cpu_ev(5, 20, 1, 45),
             24,
             24,
         ),
         (
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(3, 40, 1, 45),
+            low_cpu_ev(3, 20, 1, 45),
             23,
             24,
         ),
         (
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(5, 40, 1, 45),
+            low_cpu_ev(5, 20, 1, 45),
             25,
             24,
         ),
@@ -620,6 +636,28 @@ fn threshold_exact_and_either_side() {
     assert_eq!(
         threshold_classification(-1, 10),
         Classification::BelowThreshold { monthly_cost: -1 }
+    );
+}
+
+#[test]
+fn overlapping_signals_preserve_diagnostics_but_price_one_instance_month() {
+    let inputs = vec![
+        zero_connection_input("db-overlap", 1),
+        low_cpu_input("db-overlap", 1),
+    ];
+    let authoritative = inputs.clone();
+    let assessment = assess_against(&request(inputs, RdsRates::resolved(1)), &authoritative);
+
+    assert_eq!(assessment.items().len(), 2);
+    assert!(assessment.items().iter().all(|result| matches!(
+        result.classification,
+        Classification::Priced { monthly_savings: 1 }
+    )));
+    assert_eq!(assessment.priced_total_monthly_savings(), 1);
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(
+        assessment.publication()[0].check,
+        CheckId::ZeroConnectionInstance
     );
 }
 
@@ -697,7 +735,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
     assert_eq!(
         classify(
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(5, 40, 1, 45),
+            low_cpu_ev(5, 20, 1, 45),
             RdsPolicy::default_policy(),
             rates.clone()
         ),
@@ -724,7 +762,7 @@ fn short_observation_window_is_unknown_not_a_negative_signal() {
     );
     let short = RdsEvidence {
         lookback_days: 29,
-        ..low_cpu_ev(5, 40, 1, 45)
+        ..low_cpu_ev(5, 20, 1, 45)
     };
     assert_eq!(
         classify(CheckId::LowCpuMemoryHeadroom, short, policy, rates.clone()),
@@ -821,7 +859,7 @@ fn active_counterexamples_are_not_eligible() {
     assert_eq!(
         classify(
             CheckId::ZeroConnectionInstance,
-            low_cpu_ev(5, 40, 1, 45),
+            low_cpu_ev(5, 20, 1, 45),
             RdsPolicy::default_policy(),
             RdsRates::resolved(1)
         ),
@@ -858,7 +896,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(5, 40, 1, 29),
+            low_cpu_ev(5, 20, 1, 29),
             policy,
             rates.clone()
         ),
@@ -915,7 +953,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::LowCpuMemoryHeadroom,
-            low_cpu_ev(5, 40, 1, 45),
+            low_cpu_ev(5, 20, 1, 45),
             invalid_lookback,
             rates.clone()
         ),
