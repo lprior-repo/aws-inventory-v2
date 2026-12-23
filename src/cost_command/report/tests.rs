@@ -557,3 +557,67 @@ proptest! {
         prop_assert_eq!(render_csv(&other), render_csv(&report));
     }
 }
+
+/// `cost_report` and `lookup_keys` over an `Export` are the pipeline `run`
+/// above, and `report_value` is what `render_json` prints.
+#[test]
+fn cost_report_is_the_pipeline_over_an_export() -> Result<(), Refusal> {
+    let mut stored_line = line("USD", Some(ACCOUNT_A), "us-east-1", "Usage", "1");
+    stored_line.resource = Some("i-0123456789abcdef0");
+    stored_line.rounded = true;
+    let mut other = stored_line.clone();
+    other.resource = Some("i-0fedcba9876543210");
+    other.rounded = false;
+    let parts = vec![
+        vec![stored_line],
+        Vec::new(),
+        vec![
+            other,
+            line("EUR", Some(ACCOUNT_B), "eu-west-1", "Usage", "2"),
+        ],
+    ];
+    let mut number = 0;
+    let export = crate::cost_command::Export {
+        parts: parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| crate::cost_command::Part {
+                file_id: format!("data/part-{index}.parquet"),
+                rows: part
+                    .iter()
+                    .map(|line| {
+                        number += 1;
+                        owned(number, line)
+                    })
+                    .collect(),
+            })
+            .collect(),
+        claimed_rows: 3,
+    };
+    let keys = crate::cost_command::lookup_keys(&export)?;
+    assert_eq!(keys.len(), 2);
+    let stored: BTreeSet<CandidateKey> = keys.iter().take(1).cloned().collect();
+    let report = crate::cost_command::cost_report(&export, "2026-01", Some(&stored))?;
+    assert_eq!(report, run(&parts, Some(&stored))?);
+    assert_eq!(report.parts, 3);
+    assert_eq!(report.candidate.map(|counts| counts.matched), Some(1));
+    let unjoined = crate::cost_command::cost_report(&export, "2026-01", None)?;
+    assert_eq!(unjoined, run(&parts, None)?);
+    assert_eq!(
+        serde_json::from_str::<Value>(&render_json(&report)).ok(),
+        Some(report_value(&report))
+    );
+    let wrong = crate::cost_command::Export {
+        claimed_rows: 4,
+        ..export
+    };
+    assert_eq!(
+        crate::cost_command::lookup_keys(&wrong).map_err(|refusal| refusal.reason),
+        Err(Reason::RowCountMismatch)
+    );
+    assert_eq!(
+        crate::cost_command::cost_report(&wrong, "2026-01", None).map_err(|refusal| refusal.reason),
+        Err(Reason::RowCountMismatch)
+    );
+    Ok(())
+}

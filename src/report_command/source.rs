@@ -72,6 +72,7 @@ fn native_refusal(error: NativeReadError) -> Read<Source> {
 pub(crate) async fn read_database(
     url: &str,
     catalog: &RuntimeCatalog<'_>,
+    plans: &Plans,
     account: Option<&AccountId>,
     now_ms: impl FnOnce() -> anyhow::Result<i64>,
 ) -> Read<Source> {
@@ -87,7 +88,7 @@ pub(crate) async fn read_database(
             Err(error) => return unavailable(error),
         };
         let observed_at_ms = now_ms()?;
-        read_snapshot(snapshot, catalog, account, observed_at_ms).await
+        read_snapshot(snapshot, catalog, plans, account, observed_at_ms).await
     }
     .await;
     reader.close().await;
@@ -97,6 +98,7 @@ pub(crate) async fn read_database(
 async fn read_snapshot(
     mut snapshot: NativeSnapshot,
     catalog: &RuntimeCatalog<'_>,
+    plans: &Plans,
     account: Option<&AccountId>,
     observed_at_ms: i64,
 ) -> Read<Source> {
@@ -111,7 +113,7 @@ async fn read_snapshot(
         Ok(Err(refusal)) => return Ok(Err(refusal)),
         Err(error) => return native_refusal(error),
     };
-    let stored = match read_rows(&mut snapshot, account).await {
+    let stored = match read_rows(&mut snapshot, plans, account).await {
         Ok(Ok(rows)) => rows,
         Ok(Err(refusal)) => return Ok(Err(refusal)),
         Err(error) => return native_refusal(error),
@@ -198,11 +200,15 @@ fn too_many_scopes() -> Refusal {
     )
 }
 
-/// Every page of the selection's latest root-scope outcomes.
+/// Every page of the selection's latest root-scope outcomes, keeping the
+/// rows of root enumeration operations (as `snapshot_rows` does for a
+/// `.snap` file) and counting them against `MAX_SCOPES`.
 async fn read_rows(
     snapshot: &mut NativeSnapshot,
+    plans: &Plans,
     account: Option<&AccountId>,
 ) -> Result<Result<Vec<StoredScopeOutcome>, Refusal>, NativeReadError> {
+    let roots = plans.root_operations();
     let filter = ScopeOutcomeFilter {
         account,
         region: None,
@@ -215,7 +221,11 @@ async fn read_rows(
         let page = snapshot
             .latest_scope_outcomes(&filter, after.as_deref(), MAX_PAGE_LIMIT)
             .await?;
-        rows.extend(page.rows);
+        rows.extend(
+            page.rows
+                .into_iter()
+                .filter(|row| roots.contains(&(row.service.clone(), row.operation.clone()))),
+        );
         if decision::over(rows.len(), MAX_SCOPES) {
             return Ok(Err(too_many_scopes()));
         }

@@ -88,6 +88,9 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         Err(ArgError::Usage(message)) => anyhow::bail!(message),
         Err(ArgError::Refused(refusal)) => return Ok(Err(refusal)),
     };
+    let catalog_bytes = catalog::read_catalog(&options.catalog)?;
+    let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    refuse_on!(queries::check_subjects(&runtime, &request.queries));
     let target = request.output.parent.join(&request.output.name);
     if std::fs::symlink_metadata(&target).is_ok() {
         return Ok(Err(refuse(
@@ -100,9 +103,6 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         "--output's directory {} does not exist",
         request.output.parent.display()
     );
-    let catalog_bytes = catalog::read_catalog(&options.catalog)?;
-    let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
-    refuse_on!(queries::check_subjects(&runtime, &request.queries));
     let export = match (&options.cur_dir, &options.period) {
         (Some(dir), Some(period)) => {
             let export = refuse_on!(cost_command::read_export(dir, period).map_err(cost_refusal));
@@ -121,7 +121,7 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
                     format!("set {name} to a PostgreSQL reader URL"),
                 )));
             };
-            refuse_on!(source::read_database(&url, &runtime, account, now_ms).await?)
+            refuse_on!(source::read_database(&url, &runtime, &plans, account, now_ms).await?)
         }
         SourceArg::History(dir, as_of) => {
             let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
