@@ -868,7 +868,7 @@ async fn model_shaped_cluster_status_payloads_are_counted_by_state() -> TestResu
             )],
             vec![CapturedResource::new(key, record, CapturedDetail::Complete)],
         )?;
-        let (tables, coverage) =
+        let projection =
             library::projection::CapturedProjection::project(&capture, subject)?.into_parts();
         let schema = snapshot_schema()?;
         let pack = InventoryLibrary::new(&schema)?;
@@ -877,8 +877,7 @@ async fn model_shaped_cluster_status_payloads_are_counted_by_state() -> TestResu
                 .ok_or_else(|| std::io::Error::other("subject pack is not registered"))?
                 .run(
                     Question::ByState,
-                    &tables,
-                    &coverage,
+                    &projection,
                     None,
                     None,
                     QueryBudget::default(),

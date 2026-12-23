@@ -1,6 +1,8 @@
 use super::*;
 use crate::query::q03::{EvalRow, Scalar, TruncationReason};
-use inventory_core::inventory::{AccountId, Kind, ResourceId, ResourceKey, ScalarType};
+use inventory_core::inventory::{
+    AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType,
+};
 use inventory_core::record::{FieldId, KeyRef, RecordBuilder, ValueRef};
 use std::sync::Arc;
 
@@ -718,90 +720,69 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
     Ok(())
 }
 
-fn snapshot_resource_row(
-    account: &str,
-    region: &str,
-    id: &str,
-    state: &str,
-    state_observed: bool,
-    complete: bool,
-    reason: Option<&str>,
-) -> Vec<Scalar> {
-    vec![
-        Scalar::Text(account.into()),
-        Scalar::Text(region.into()),
-        Scalar::Text(Subject::Snapshots.catalog_kind().into()),
-        Scalar::Text(id.into()),
-        Scalar::Text(state.into()),
-        Scalar::Boolean(state_observed),
-        Scalar::Boolean(complete),
-        reason.map_or(Scalar::Null, |value| Scalar::Text(value.into())),
+fn snapshot_fixture() -> Result<
+    (SnapshotSchema, inventory_questions::CapturedQuestionFixture),
+    Box<dyn std::error::Error>,
+> {
+    let subject = Subject::Snapshots;
+    let kind = Kind::parse(subject.catalog_kind())?;
+    let state_path = [FieldId::new(26_130)?, FieldId::new(17_136)?];
+    let kind_schema = Arc::new(KindSchema::new(
+        kind.clone(),
+        inventory_core::inventory::SqlName::parse("snapshot")?,
+        vec![inventory_core::inventory::Column::new(
+            state_path.to_vec(),
+            ScalarType::Text,
+        )?],
+    )?);
+    let rows = [
+        ("111111111111", "us-east-1", "snap-a", "completed", true),
+        ("222222222222", "us-west-2", "snap-b", "error", false),
     ]
-}
-
-fn snapshot_coverage(
-    account_a: ScopeStatus,
-    account_b: ScopeStatus,
-) -> Result<CoverageReport, Box<dyn std::error::Error>> {
-    let kind = Kind::parse(Subject::Snapshots.catalog_kind())?;
-    let scopes = vec![
-        ScopeCoverage::new(
-            AccountId::parse("111111111111")?,
-            Region::parse("us-east-1")?,
-            kind.clone(),
-            account_a,
-        ),
-        ScopeCoverage::new(
-            AccountId::parse("222222222222")?,
-            Region::parse("us-west-2")?,
-            kind,
-            account_b,
-        ),
-    ];
-    Ok(CoverageReport::from_scopes(scopes)?)
-}
-
-fn snapshot_fixture()
--> Result<(SnapshotSchema, SnapshotTables, CoverageReport), Box<dyn std::error::Error>> {
-    let schema = inventory_snapshot_schema()?;
-    let tables = SnapshotTables::new(
-        schema.clone(),
-        vec![SnapshotTable::new(
-            INVENTORY_RELATION,
-            vec![
-                snapshot_resource_row(
-                    "111111111111",
-                    "us-east-1",
-                    "snap-a",
-                    "completed",
-                    true,
-                    true,
-                    None,
-                ),
-                snapshot_resource_row(
-                    "222222222222",
-                    "us-west-2",
-                    "snap-b",
-                    "error",
-                    true,
-                    false,
-                    Some("detail-unavailable"),
-                ),
-            ],
+    .into_iter()
+    .map(|(account, region, id, state, complete)| {
+        let key = ResourceKey {
+            account: AccountId::parse(account)?,
+            region: Region::parse(region)?,
+            kind: kind.clone(),
+            id: ResourceId::parse(id)?,
+        };
+        let mut builder = RecordBuilder::new(1024, 16, 4)?;
+        builder.begin_map(None)?;
+        builder.begin_map(Some(KeyRef::Field(state_path[0])))?;
+        builder.scalar(Some(KeyRef::Field(state_path[1])), ValueRef::Text(state))?;
+        builder.end()?;
+        builder.end()?;
+        let detail = if complete {
+            projection::CapturedDetail::Complete
+        } else {
+            projection::CapturedDetail::Missing(projection::DetailMissingReason::Truncated)
+        };
+        Ok(projection::CapturedResource::new(
+            key,
+            builder.finish()?,
+            detail,
+        ))
+    })
+    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let fixture = inventory_questions::CapturedQuestionFixture::two_account(
+        subject,
+        vec![kind_schema],
+        vec![projection::SubjectFieldPath::new(
+            subject,
+            state_path.to_vec(),
         )],
-        QueryProvenance::new("revision-1", 1, [7; 32]),
+        rows,
+        0xA11B_0003,
     )?;
-    Ok((
-        schema,
-        tables,
-        snapshot_coverage(ScopeStatus::Complete, ScopeStatus::Complete)?,
-    ))
+    Ok((inventory_snapshot_schema()?, fixture))
 }
 
 #[tokio::test]
 async fn snapshot_questions_run_against_two_account_fixture()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (schema, tables, coverage) = snapshot_fixture()?;
+    let (schema, fixture) = snapshot_fixture()?;
+    let projection = fixture.project(Subject::Snapshots)?.into_parts();
     let library = InventoryLibrary::new(&schema)?;
     let pack = library
         .pack(Subject::Snapshots)
@@ -812,8 +793,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
         .run(
             Subject::Snapshots,
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -856,8 +836,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
         .run(
             Subject::Snapshots,
             Question::CountByAccount,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -890,8 +869,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
         .run(
             Subject::Snapshots,
             Question::CountByRegion,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -917,8 +895,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
         .run(
             Subject::Snapshots,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -952,8 +929,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
         .run(
             Subject::Snapshots,
             Question::MissingDetails,
-            &tables,
-            &coverage,
+            &projection,
             Some("222222222222"),
             Some("us-west-2"),
             QueryBudget::default(),
@@ -967,7 +943,7 @@ async fn snapshot_questions_run_against_two_account_fixture()
                 Scalar::Text("222222222222".into()),
                 Scalar::Text("us-west-2".into()),
                 Scalar::Text("snap-b".into()),
-                Scalar::Text("detail-unavailable".into()),
+                Scalar::Text("truncated".into()),
             ])]
         ),
         outcome => {
@@ -983,18 +959,15 @@ async fn snapshot_questions_run_against_two_account_fixture()
 #[tokio::test]
 async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_account_match()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (schema, tables, _) = snapshot_fixture()?;
-    let degraded = snapshot_coverage(
-        ScopeStatus::Complete,
-        ScopeStatus::Unknown(CoverageFailure::MissingScope),
-    )?;
+    let (schema, fixture) = snapshot_fixture()?;
+    let adverse = fixture.without_coverage("222222222222")?;
+    let degraded = adverse.project(Subject::Snapshots)?.into_parts();
     let library = InventoryLibrary::new(&schema)?;
 
     let unfiltered = library
         .run(
             Subject::Snapshots,
             Question::CountByAccount,
-            &tables,
             &degraded,
             None,
             None,
@@ -1011,7 +984,6 @@ async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_accou
         .run(
             Subject::Snapshots,
             Question::CountByAccount,
-            &tables,
             &degraded,
             Some("222222222222"),
             None,
@@ -1028,7 +1000,6 @@ async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_accou
         .run(
             Subject::Snapshots,
             Question::Identifiers,
-            &tables,
             &degraded,
             Some("111111111111"),
             None,
