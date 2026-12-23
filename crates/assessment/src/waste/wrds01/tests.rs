@@ -642,13 +642,14 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
     let db1 = rds_resource("AWS::RDS::DBInstance", "db-1").expect("db-1 resource");
     let db2 = rds_resource("AWS::RDS::DBInstance", "db-2").expect("db-2 resource");
     let expected = [
-        (db1.clone(), CheckId::ZeroConnectionInstance, 1),
-        (db1, CheckId::LowCpuMemoryHeadroom, 1),
-        (db2, CheckId::ZeroConnectionInstance, 1),
+        (db1.clone(), CheckId::ZeroConnectionInstance, 1, true),
+        (db1, CheckId::LowCpuMemoryHeadroom, 1, false),
+        (db2, CheckId::ZeroConnectionInstance, 1, true),
     ];
     assert_eq!(results.len(), expected.len());
-    assert_eq!(assessment.publication().len(), expected.len());
-    for (resource, check, savings) in expected {
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 2);
+    for (resource, check, savings, should_publish) in expected {
         let matches: Vec<_> = results
             .iter()
             .filter(|result| result.binding.resource == resource && result.check == check)
@@ -669,17 +670,15 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
             .iter()
             .filter(|result| result.binding.resource == resource && result.check == check)
             .collect();
-        assert_eq!(
-            published.len(),
-            1,
-            "exactly one publication for {resource:?}/{check:?}"
-        );
-        assert_eq!(
-            published[0].classification,
-            Classification::Priced {
-                monthly_savings: savings
-            }
-        );
+        assert_eq!(published.len(), usize::from(should_publish));
+        if should_publish {
+            assert_eq!(
+                published[0].classification,
+                Classification::Priced {
+                    monthly_savings: savings
+                }
+            );
+        }
     }
 }
 
