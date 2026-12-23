@@ -222,6 +222,26 @@ fn bundle_refuses_bad_names_and_mismatched_plans_before_staging() -> TestResult 
     Ok(())
 }
 
+/// A file that already exists in the staging directory is never opened again,
+/// so no write can land in an entry this run did not create.
+#[test]
+fn staging_refuses_a_file_it_did_not_create() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let parent = open_approved_root(&root)?;
+    fs::create_dir(root.join("staged"))?;
+    fs::write(root.join("staged/a.csv"), b"theirs")?;
+    let files: [&[u8]; 1] = [b"ours"];
+    let refused = stage_and_rename_bundle(&root, &parent, "staged", "out", &["a.csv"], &files);
+    assert!(
+        matches!(&refused, Err(DeliveryError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read(root.join("staged/a.csv"))?, b"theirs");
+    assert!(!root.join("out").exists());
+    Ok(())
+}
+
 #[test]
 fn failed_bundle_rename_removes_the_staging_directory() -> TestResult {
     let directory = tempfile::tempdir()?;
