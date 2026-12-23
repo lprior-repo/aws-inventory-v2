@@ -22,6 +22,19 @@ verus! {
         UnallocatedAccount,
     }
 
+    impl<'a> AccountIdentity<'a> {
+        pub(super) fn account_id(self) -> Option<&'a str> {
+            match self {
+                Self::Account(account) => Some(account),
+                Self::UnallocatedAccount => None,
+            }
+        }
+
+        pub(super) fn is_unallocated(self) -> bool {
+            matches!(self, Self::UnallocatedAccount)
+        }
+    }
+
     pub(super) open spec fn identity_account_spec(account_id: Option<&str>) -> AccountIdentity<'_> {
         account_identity(account_id)
     }
