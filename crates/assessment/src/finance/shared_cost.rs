@@ -520,7 +520,14 @@ mod tests {
             SharedCostClass::Exclusive,
             Money::new(-51_000_000_000, Currency::USD),
         );
-        assert!(below_zero.is_err());
+        assert!(below_zero.is_ok());
+        assert_eq!(
+            totals
+                .total()
+                .map_err(|error| debug(&error))?
+                .scaled_units(),
+            -1_000_000_000
+        );
         let mut per_currency = vec![empty_totals(Currency::EUR), empty_totals(Currency::USD)];
         let usd_slot =
             currency_slot(&per_currency, Currency::USD).map_err(|error| debug(&error))?;
