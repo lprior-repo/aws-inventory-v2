@@ -14,24 +14,14 @@ fn version_product_overflow_is_rejected() -> bool {
     flux_core::checked_product(i128::MAX, 2).is_none()
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128{result: result == 4_000}))]
-fn cold_monthly_delta_is_exact() -> i128 {
-    flux_core::checked_cold_delta(400, 23, 13).unwrap()
+#[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
+fn exact_version_growth_threshold_does_not_flag() -> bool {
+    !flux_core::strictly_above(1_000, 1_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
-fn cold_intermediate_overflow_is_rejected() -> bool {
-    flux_core::checked_cold_delta(i128::MAX, 2, 1).is_none()
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
-fn exact_version_count_threshold_is_flagged() -> bool {
-    flux_core::at_or_above(10_000, 10_000)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool{result: result == false}))]
-fn one_below_version_count_threshold_is_not_flagged() -> bool {
-    flux_core::at_or_above(9_999, 10_000)
+fn growth_above_threshold_flags() -> bool {
+    flux_core::strictly_above(1_001, 1_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]

@@ -43,8 +43,8 @@ impl CheckId {
     /// Stable registration key.
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::S3VersionAccumulation => "ws303.s3_version_accumulation",
-            CheckId::S3ColdStandardObjects => "ws303.s3_cold_standard_objects",
+            CheckId::S3VersionAccumulation => "s3.unbounded_version_accumulation",
+            CheckId::S3ColdStandardObjects => "s3.cold_standard_objects",
         }
     }
 }
@@ -66,8 +66,10 @@ pub enum Versioning {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
     pub versioning: Versioning,
-    /// Observed count of noncurrent object versions; `None` when not observed.
-    pub noncurrent_version_count: Option<i128>,
+    /// Noncurrent-version percentage growth for each of the last three
+    /// complete calendar months, in basis points. `None` means a month is
+    /// incomplete or was not observed.
+    pub monthly_growth_basis_points: Option<[i128; 3]>,
     /// Stored GiB of noncurrent versions; `None` when not observed.
     pub noncurrent_version_bytes_gib: Option<i128>,
     /// Stored GiB of STANDARD-class objects; `None` when not observed.
@@ -97,14 +99,8 @@ pub struct Rates {
     authoritative_s3_scope: bool,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(not(inventory_verus))]
 impl Rates {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        noncurrent_rate_spec(result) == None,
-        standard_rate_spec(result) == None,
-        cold_rate_spec(result) == None,
-        !rates_are_authoritative(result),
-    ))]
     pub const fn unresolved() -> Self {
         let result = Self {
             noncurrent_per_gib_month: None,
@@ -120,6 +116,23 @@ impl Rates {
             assert(!rates_are_authoritative(result)) by { reveal(rates_are_authoritative); }
         }
         result
+    }
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    noncurrent_rate_spec(result).is_none(),
+    standard_rate_spec(result).is_none(),
+    cold_rate_spec(result).is_none(),
+    !rates_are_authoritative(result),
+))]
+pub fn unresolved_rates() -> Rates {
+    Rates {
+        noncurrent_per_gib_month: None,
+        standard_per_gib_month: None,
+        cold_per_gib_month: None,
+        authoritative_s3_scope: false,
     }
 }
 
@@ -172,6 +185,24 @@ verus! {
         }
     }
 
+    pub open spec fn monthly_growth_signal_spec(evidence: BucketEvidence) -> Option<i128> {
+        match evidence.monthly_growth_basis_points {
+            None => None,
+            Some(months) => {
+                let month_1 = months[0];
+                let month_2 = months[1];
+                let month_3 = months[2];
+                Some(if month_1 <= month_2 && month_1 <= month_3 {
+                    month_1
+                } else if month_2 <= month_3 {
+                    month_2
+                } else {
+                    month_3
+                })
+            }
+        }
+    }
+
     pub open spec fn option_negative_spec(value: Option<i128>) -> bool {
         match value {
             Some(v) => v < 0,
@@ -179,10 +210,10 @@ verus! {
         }
     }
 
-    /// Non-negative quantity fields.
+    /// Non-negative quantity fields. Monthly growth is a signed change, so a
+/// decrease is valid evidence and naturally remains below the positive threshold.
     pub open spec fn quantities_valid(evidence: BucketEvidence) -> bool {
-        opt_nonneg(evidence.noncurrent_version_count)
-            && opt_nonneg(evidence.noncurrent_version_bytes_gib)
+        opt_nonneg(evidence.noncurrent_version_bytes_gib)
             && opt_nonneg(evidence.standard_object_bytes_gib)
             && opt_nonneg(evidence.days_since_last_access)
             && opt_nonneg(evidence.lookback_coverage_days)
@@ -281,10 +312,10 @@ verus! {
         evidence: BucketEvidence,
         count_threshold: i128,
     ) -> Result<Option<i128>, NotAssessedReason> {
-        match evidence.noncurrent_version_count {
+        match monthly_growth_signal_spec(evidence) {
             None => Err(NotAssessedReason::MissingSignal),
-            Some(count) if count < count_threshold => Ok(None),
-            Some(count) => Ok(Some(count)),
+            Some(growth) if growth <= count_threshold => Ok(None),
+            Some(growth) => Ok(Some(growth)),
         }
     }
 
@@ -319,19 +350,19 @@ verus! {
             Classification::NotAssessed(NotAssessedReason::MissingVersioningState)
         } else if evidence.versioning != Versioning::Enabled {
             Classification::NotEligible
-        } else if evidence.has_noncurrent_expiration_rule == None {
+        } else if evidence.has_noncurrent_expiration_rule.is_none() {
             Classification::NotAssessed(NotAssessedReason::MissingSignal)
         } else if evidence.has_noncurrent_expiration_rule == Some(true) {
             Classification::NotEligible
         } else if !quantities_valid(evidence) {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         } else {
-            match evidence.noncurrent_version_count {
+            match monthly_growth_signal_spec(evidence) {
                 None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                Some(count) if count < count_threshold => {
-                    Classification::BelowThreshold { signal: count }
+                Some(growth) if growth <= count_threshold => {
+                    Classification::BelowThreshold { signal: growth }
                 }
-                Some(count) if count >= count_threshold => {
+                Some(_growth) => {
                     match rates_validation_spec(rates) {
                         Err(reason) => Classification::NotAssessed(reason),
                         Ok(()) => match price_version_accumulation_spec(
@@ -368,7 +399,7 @@ verus! {
                 } => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                 Some(days) if days < days_threshold => Classification::BelowThreshold { signal: days },
                 Some(_) => {
-                    if evidence.has_cold_transition_rule == None {
+                    if evidence.has_cold_transition_rule.is_none() {
                         Classification::NotAssessed(NotAssessedReason::MissingSignal)
                     } else if evidence.has_cold_transition_rule == Some(true) {
                         Classification::NotEligible
@@ -446,14 +477,42 @@ fn option_negative(value: Option<i128>) -> bool {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == monthly_growth_signal_spec(evidence),
+))]
+fn monthly_growth_signal(evidence: BucketEvidence) -> Option<i128> {
+    let result = match evidence.monthly_growth_basis_points {
+        Some(months) => {
+            let month_1 = months[0];
+            let month_2 = months[1];
+            let month_3 = months[2];
+            Some(if month_1 <= month_2 && month_1 <= month_3 {
+                month_1
+            } else if month_2 <= month_3 {
+                month_2
+            } else {
+                month_3
+            })
+        }
+        None => None,
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == monthly_growth_signal_spec(evidence)) by {
+            reveal(monthly_growth_signal_spec);
+        }
+    }
+    result
+}
+
 /// Every quantity must be non-negative; absent means unknown, not zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if quantities_valid(evidence) { Ok(()) } else { Err(NotAssessedReason::InvalidQuantity) },
 ))]
 fn validate_quantities(evidence: BucketEvidence) -> Result<(), NotAssessedReason> {
-    let negative = option_negative(evidence.noncurrent_version_count)
-        || option_negative(evidence.noncurrent_version_bytes_gib)
+    let negative = option_negative(evidence.noncurrent_version_bytes_gib)
         || option_negative(evidence.standard_object_bytes_gib)
         || option_negative(evidence.days_since_last_access)
         || option_negative(evidence.lookback_coverage_days);
@@ -553,10 +612,9 @@ fn price_version_accumulation(
     rates: Rates,
     savings_threshold: i128,
 ) -> Result<Classification, NotAssessedReason> {
-    let bytes = match evidence.noncurrent_version_bytes_gib {
-        Some(bytes) => bytes,
-        None => return Err(NotAssessedReason::MissingQuantity),
-    };
+    let bytes = evidence
+        .noncurrent_version_bytes_gib
+        .ok_or(NotAssessedReason::MissingQuantity)?;
     let rate = match rates.noncurrent_per_gib_month {
         Some(rate) => rate,
         None => return Err(NotAssessedReason::MissingRate),
@@ -566,10 +624,7 @@ fn price_version_accumulation(
     proof! {
         assert(savings_result == version_savings(bytes, rate));
     }
-    let savings = match savings_result {
-        Ok(savings) => savings,
-        Err(reason) => return Err(reason),
-    };
+    let savings = savings_result?;
     let classification = threshold_classification(savings, savings_threshold);
     Ok(classification)
 }
@@ -587,72 +642,74 @@ pub fn classify_version_accumulation(
 ) -> Classification {
     let result = if evidence.retention_protection == Some(true) {
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
-    } else if evidence.versioning == Versioning::Unknown {
-        Classification::NotAssessed(NotAssessedReason::MissingVersioningState)
-    } else if evidence.versioning != Versioning::Enabled {
-        Classification::NotEligible
     } else {
-        match evidence.has_noncurrent_expiration_rule {
-            None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-            Some(true) => Classification::NotEligible,
-            Some(false) => {
-                let quantity_result = validate_quantities(evidence);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(quantity_result == if quantities_valid(evidence) {
-                        Ok(())
-                    } else {
-                        Err(NotAssessedReason::InvalidQuantity)
-                    });
-                    assert(quantities_valid(evidence) == evidence_quantities_valid(evidence));
-                    reveal(evidence_quantities_valid);
-                }
-                match quantity_result {
-                    Err(reason) => Classification::NotAssessed(reason),
-                    Ok(()) => match evidence.noncurrent_version_count {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                        Some(count) if count < count_threshold => {
-                            Classification::BelowThreshold { signal: count }
-                        }
-                        Some(count) if count >= count_threshold => {
-                            let validated_rates = validate_rates(rates);
-                            #[cfg(inventory_verus)]
-                            proof! {
-                                assert(validated_rates == rates_validation_spec(rates));
-                                assert(validated_rates == if !rates_are_authoritative(rates) {
-                                    Err(NotAssessedReason::MissingRate)
-                                } else if rates_valid(rates) {
-                                    Ok(())
-                                } else {
-                                    Err(NotAssessedReason::InvalidRate)
-                                });
+        match evidence.versioning {
+            Versioning::Unknown => {
+                Classification::NotAssessed(NotAssessedReason::MissingVersioningState)
+            }
+            Versioning::Suspended | Versioning::Disabled => Classification::NotEligible,
+            Versioning::Enabled => match evidence.has_noncurrent_expiration_rule {
+                None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                Some(true) => Classification::NotEligible,
+                Some(false) => {
+                    let quantity_result = validate_quantities(evidence);
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        assert(quantity_result == if quantities_valid(evidence) {
+                            Ok(())
+                        } else {
+                            Err(NotAssessedReason::InvalidQuantity)
+                        });
+                        assert(quantities_valid(evidence) == evidence_quantities_valid(evidence));
+                        reveal(evidence_quantities_valid);
+                    }
+                    match quantity_result {
+                        Err(reason) => Classification::NotAssessed(reason),
+                        Ok(()) => match monthly_growth_signal(evidence) {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                            Some(growth) if growth <= count_threshold => {
+                                Classification::BelowThreshold { signal: growth }
                             }
-                            match validated_rates {
-                                Err(reason) => Classification::NotAssessed(reason),
-                                Ok(()) => {
-                                    let priced = price_version_accumulation(
-                                        evidence,
-                                        rates,
-                                        savings_threshold,
-                                    );
-                                    #[cfg(inventory_verus)]
-                                    proof! {
-                                        assert(priced == price_version_accumulation_spec(
+                            Some(_growth) => {
+                                let validated_rates = validate_rates(rates);
+                                #[cfg(inventory_verus)]
+                                proof! {
+                                    assert(validated_rates == rates_validation_spec(rates));
+                                    assert(validated_rates == if !rates_are_authoritative(rates) {
+                                        Err(NotAssessedReason::MissingRate)
+                                    } else if rates_valid(rates) {
+                                        Ok(())
+                                    } else {
+                                        Err(NotAssessedReason::InvalidRate)
+                                    });
+                                }
+                                match validated_rates {
+                                    Err(reason) => Classification::NotAssessed(reason),
+                                    Ok(()) => {
+                                        let priced = price_version_accumulation(
                                             evidence,
                                             rates,
                                             savings_threshold,
-                                        ));
-                                    }
-                                    match priced {
-                                        Ok(classification) => classification,
-                                        Err(reason) => Classification::NotAssessed(reason),
+                                        );
+                                        #[cfg(inventory_verus)]
+                                        proof! {
+                                            assert(priced == price_version_accumulation_spec(
+                                                evidence,
+                                                rates,
+                                                savings_threshold,
+                                            ));
+                                        }
+                                        match priced {
+                                            Ok(classification) => classification,
+                                            Err(reason) => Classification::NotAssessed(reason),
+                                        }
                                     }
                                 }
                             }
-                        }
-                    },
+                        },
+                    }
                 }
-            }
+            },
         }
     };
     #[cfg(inventory_verus)]
@@ -699,7 +756,7 @@ pub fn classify_cold_standard_objects(
             Err(reason) => Classification::NotAssessed(reason),
             Ok(()) => match evidence.days_since_last_access {
                 None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                Some(days)
+                Some(_days)
                     if match evidence.lookback_coverage_days {
                         None => true,
                         Some(coverage) => coverage < days_threshold,
@@ -815,16 +872,17 @@ pub struct PolicyEntry {
     pub signal: &'static str,
     /// Conditions that suppress a match or block cleanup guidance.
     pub exclusions: &'static str,
-    /// Flag threshold on the signal; exact equality flags.
+    /// Numeric signal threshold in the signal's declared units; growth compares
+    /// strictly greater than this value.
     pub signal_threshold: i128,
-    /// Observation lookback the signal must cover, in days.
-    pub lookback_days: i128,
+    /// Observation lookback required by this check.
+    pub lookback: &'static str,
     /// Remediation taken when the check flags.
     pub remediation: &'static str,
 }
 
 #[cfg(not(inventory_verus))]
-pub const VERSION_COUNT_THRESHOLD: i128 = 10_000;
+pub const VERSION_GROWTH_THRESHOLD_BASIS_POINTS: i128 = 1_000;
 #[cfg(not(inventory_verus))]
 pub const COLD_DAYS_THRESHOLD: i128 = 90;
 #[cfg(not(inventory_verus))]
@@ -841,25 +899,25 @@ pub fn policy_for(check: CheckId) -> PolicyEntry {
             check,
             id: check.as_str(),
             eligible_kind: "AWS::S3::Bucket",
-            aws_source: "AWS S3 ListObjectVersions",
-            signal_units: "noncurrent versions",
-            signal: "noncurrent version count without a lifecycle expiration rule",
-            exclusions: "existing noncurrent expiration rule; object-lock retention or legal hold",
-            signal_threshold: VERSION_COUNT_THRESHOLD,
-            lookback_days: LOOKBACK_DAYS,
+            aws_source: "S3 ListObjectVersions plus complete monthly inventory",
+            signal_units: "basis points of noncurrent-version count change/month",
+            signal: "noncurrent version growth strictly above 10% in each of three complete months without an expiration rule",
+            exclusions: "existing noncurrent expiration rule; object-lock retention or legal hold; incomplete calendar month",
+            signal_threshold: VERSION_GROWTH_THRESHOLD_BASIS_POINTS,
+            lookback: "3 consecutive complete calendar months",
             remediation: "add a noncurrent version expiration lifecycle rule",
         },
         CheckId::S3ColdStandardObjects => PolicyEntry {
             check,
             id: check.as_str(),
             eligible_kind: "AWS::S3::Bucket",
-            aws_source: "AWS S3 Inventory with last-access lookback",
-            signal_units: "days since last access",
-            signal: "STANDARD objects untouched within the lookback window",
-            exclusions: "existing STANDARD-to-cold transition rule; object-lock retention or legal hold",
+            aws_source: "S3 Inventory/access logs and s3:GetObject metadata",
+            signal_units: "object age in days, object size in bytes, GB-month",
+            signal: "STANDARD objects untouched for the full 90-day lookback window",
+            exclusions: "active access; retrieval or minimum-duration constraints; existing STANDARD-to-cold transition rule; object-lock retention or legal hold",
             signal_threshold: COLD_DAYS_THRESHOLD,
-            lookback_days: LOOKBACK_DAYS,
-            remediation: "add a STANDARD-to-cold-class transition lifecycle rule",
+            lookback: "90 complete days",
+            remediation: "owner tests a lower storage tier with a matching quote before changing lifecycle policy",
         },
     }
 }

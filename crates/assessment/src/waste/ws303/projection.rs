@@ -10,7 +10,10 @@ use crate::evidence::fact::{AmountBasis, MAX_SUBJECT_KEY_BYTES};
 use crate::evidence::view::FindingView;
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 
-use super::{BucketEvidence, CheckId, Classification, Rates, classify};
+use super::{
+    BucketEvidence, COLD_DAYS_THRESHOLD, CheckId, Classification, NotAssessedReason, Rates,
+    SAVINGS_THRESHOLD, VERSION_GROWTH_THRESHOLD_BASIS_POINTS, classify, ws303_arithmetic,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectionError {
@@ -71,21 +74,30 @@ impl Assessment {
     }
 }
 
-/// Classify real WS303 evidence and bind its non-negative amount basis.
+fn monthly_growth_signal(evidence: BucketEvidence) -> Option<i128> {
+    evidence.monthly_growth_basis_points.map(|growth| {
+        if growth[0] <= growth[1] && growth[0] <= growth[2] {
+            growth[0]
+        } else if growth[1] <= growth[2] {
+            growth[1]
+        } else {
+            growth[2]
+        }
+    })
+}
+
+/// Classify real WS303 evidence and bind its amount basis.
 ///
-/// A below-threshold count or day signal is not a savings delta. Only after
-/// the corresponding signal threshold has been reached can a zero delta bind
-/// `KnownZero`, or a positive delta bind `Gross`. Negative deltas and all
-/// unassessed or ineligible outcomes remain `Absent`.
+/// A hygiene match without a fully evidenced, authoritative price remains an
+/// unpriced Finding with an uncertain zero basis. Below-threshold, missing,
+/// invalid, protected, and ineligible evidence remains explicitly unassessed
+/// or absent; no such outcome implies zero cost.
 pub fn assess(
     check: CheckId,
     evidence: BucketEvidence,
     rates: Rates,
     subject_key: &[u8],
     period: u64,
-    count_threshold: i128,
-    days_threshold: i128,
-    savings_threshold: i128,
 ) -> Result<Assessment, ProjectionError> {
     if subject_key.is_empty() || subject_key.len() > MAX_SUBJECT_KEY_BYTES {
         return Err(ProjectionError::InvalidSubject);
@@ -100,30 +112,26 @@ pub fn assess(
         check,
         evidence,
         rates,
-        count_threshold,
-        days_threshold,
-        savings_threshold,
+        VERSION_GROWTH_THRESHOLD_BASIS_POINTS,
+        COLD_DAYS_THRESHOLD,
+        SAVINGS_THRESHOLD,
     );
     let price_signal_reached = match check {
-        CheckId::S3VersionAccumulation => evidence
-            .noncurrent_version_count
-            .is_some_and(|count| count >= count_threshold),
+        CheckId::S3VersionAccumulation => monthly_growth_signal(evidence).is_some_and(|growth| {
+            ws303_arithmetic::strictly_above(growth, VERSION_GROWTH_THRESHOLD_BASIS_POINTS)
+        }),
         CheckId::S3ColdStandardObjects => evidence
             .days_since_last_access
-            .is_some_and(|days| days >= days_threshold),
+            .is_some_and(|days| days >= COLD_DAYS_THRESHOLD),
     };
     let amount_basis = match classification {
         Classification::Priced { monthly_savings } => AmountBasis::Gross {
             usd_micros: u64::try_from(monthly_savings)
                 .map_err(|_| ProjectionError::AmountOutOfRange)?,
         },
-        Classification::BelowThreshold { signal } if price_signal_reached => match signal.cmp(&0) {
-            std::cmp::Ordering::Greater => AmountBasis::Gross {
-                usd_micros: u64::try_from(signal).map_err(|_| ProjectionError::AmountOutOfRange)?,
-            },
-            std::cmp::Ordering::Equal => AmountBasis::KnownZero,
-            std::cmp::Ordering::Less => AmountBasis::Absent,
-        },
+        Classification::NotAssessed(NotAssessedReason::MissingRate) if price_signal_reached => {
+            AmountBasis::Uncertain { usd_micros: 0 }
+        }
         Classification::BelowThreshold { .. }
         | Classification::NotAssessed(_)
         | Classification::NotEligible => AmountBasis::Absent,

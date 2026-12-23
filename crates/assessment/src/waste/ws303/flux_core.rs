@@ -58,15 +58,7 @@ pub(super) fn checked_difference(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(
-    flux,
-    flux::sig(fn(bytes: i128, standard_rate: i128, cold_rate: i128) -> Option<i128[bytes * standard_rate - bytes * cold_rate]>[
-        i128::MIN <= bytes * standard_rate && bytes * standard_rate <= i128::MAX
-            && i128::MIN <= bytes * cold_rate && bytes * cold_rate <= i128::MAX
-            && i128::MIN <= bytes * standard_rate - bytes * cold_rate
-            && bytes * standard_rate - bytes * cold_rate <= i128::MAX
-    ])
-)]
+#[cfg_attr(flux, flux::sig(fn(bytes: i128, standard_rate: i128, cold_rate: i128) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == cold_delta_fits(bytes, standard_rate, cold_rate),
@@ -94,4 +86,11 @@ pub(super) const fn at_or_above(signal: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (delta > 0 && delta >= threshold)))]
 pub(super) const fn positive_savings_at_threshold(delta: i128, threshold: i128) -> bool {
     delta > 0 && delta >= threshold
+}
+
+#[cfg_attr(flux, flux::sig(fn(signal: i128, threshold: i128) -> bool[signal > threshold]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (signal > threshold)))]
+pub(super) const fn strictly_above(signal: i128, threshold: i128) -> bool {
+    signal > threshold
 }

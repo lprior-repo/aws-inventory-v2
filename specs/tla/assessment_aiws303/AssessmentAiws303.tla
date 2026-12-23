@@ -4,7 +4,7 @@ EXTENDS Naturals, Sequences, Integers
 CONSTANT Scenario
 ASSUME Scenario \in {"happy", "failure", "edge", "recovery"}
 
-VersionThreshold == 10000
+VersionGrowthThresholdBasisPoints == 1000
 ColdThreshold == 90
 MissingNumber == -1000000000
 UnresolvedRates == [authoritative_s3_scope |-> FALSE,
@@ -17,13 +17,13 @@ InvalidColdRates == [UnresolvedRates EXCEPT
   !.cold_per_gib_month = -1]
 
 VersionInput == [check |-> "version", versioning |-> "enabled",
-                 versionCount |-> VersionThreshold, versionBytes |-> 1000,
+                 monthlyGrowth |-> <<1100, 1200, 1010>>, versionCount |-> MissingNumber, versionBytes |-> 1000,
                  expirationRule |-> "absent", days |-> MissingNumber,
                  lookback |-> MissingNumber, coldBytes |-> MissingNumber,
                  coldRule |-> "absent", retention |-> FALSE,
                  rates |-> UnresolvedRates]
-MissingVersionSignal == [VersionInput EXCEPT !.versionCount = MissingNumber]
-NegativeVersionCount == [VersionInput EXCEPT !.versionCount = -1]
+MissingVersionSignal == [VersionInput EXCEPT !.monthlyGrowth = <<1100, 1200, MissingNumber>>]
+NegativeGrowth == [VersionInput EXCEPT !.monthlyGrowth = <<1100, 1200, -1>>]
 ColdInput == [check |-> "cold", versioning |-> "unknown",
               versionCount |-> MissingNumber, versionBytes |-> MissingNumber,
               expirationRule |-> "absent", days |-> ColdThreshold,
@@ -38,7 +38,7 @@ UnknownColdRule == [ColdInput EXCEPT !.coldRule = "unknown"]
 NegativeColdDays == [ColdInput EXCEPT !.days = -1]
 NegativeColdRate == [ColdInput EXCEPT !.rates = InvalidColdRates]
 
-AllInputs == {VersionInput, MissingVersionSignal, NegativeVersionCount,
+AllInputs == {VersionInput, MissingVersionSignal, NegativeGrowth,
               ColdInput, MissingColdDays, MissingColdRule, ShortLookback,
               MissingColdQuantity, UnknownColdRule, NegativeColdDays,
               NegativeColdRate}
@@ -76,6 +76,11 @@ MissingValue(value) == value = MissingNumber
 NegativeNumber(value) == IF value \in Int THEN value # MissingNumber /\ value < 0 ELSE FALSE
 BelowThreshold(value, threshold) == IF value \in Int THEN value < threshold ELSE FALSE
 
+GrowthComplete(growth) == growth \in Seq(Int) /\ Len(growth) = 3 /\ \A month \in DOMAIN growth : growth[month] # MissingNumber
+MinGrowth(growth) ==
+  IF growth[1] <= growth[2] /\ growth[1] <= growth[3] THEN growth[1]
+  ELSE IF growth[2] <= growth[3] THEN growth[2] ELSE growth[3]
+
 VersionClassify(input, at) ==
   IF input.retention THEN Outcome("not-assessed", "retention-protected", at)
   ELSE IF input.versioning = "unknown" THEN
@@ -84,14 +89,13 @@ VersionClassify(input, at) ==
   ELSE IF input.expirationRule = "missing" \/ input.expirationRule = "unknown" THEN
     Outcome("not-assessed", "missing-signal", at)
   ELSE IF input.expirationRule = "present" THEN Outcome("not-eligible", "none", at)
-  ELSE IF input.check = "version"
-          /\ (NegativeNumber(input.versionCount) \/ NegativeNumber(input.versionBytes)) THEN
+  ELSE IF input.check = "version" /\ NegativeNumber(input.versionBytes) THEN
     Outcome("not-assessed", "invalid-quantity", at)
-  ELSE IF input.check = "version" /\ MissingValue(input.versionCount) THEN
+  ELSE IF input.check = "version" /\ ~GrowthComplete(input.monthlyGrowth) THEN
     Outcome("not-assessed", "missing-signal", at)
   ELSE IF input.check = "version" /\ MissingValue(input.versionBytes) THEN
     Outcome("not-assessed", "missing-quantity", at)
-  ELSE IF input.check = "version" /\ BelowThreshold(input.versionCount, VersionThreshold) THEN
+  ELSE IF input.check = "version" /\ MinGrowth(input.monthlyGrowth) <= VersionGrowthThresholdBasisPoints THEN
     Outcome("below-threshold", "none", at)
   ELSE IF input.check = "version" /\ input.rates.authoritative_s3_scope = FALSE THEN
     Outcome("not-assessed", "missing-rate", at)
@@ -172,7 +176,8 @@ TypeOK ==
 
 EvidenceTypes ==
   \A input \in AllInputs :
-  /\ (Classify(input, 1)).classification \in Classifications
+    (input = NegativeGrowth => (Classify(input, 1)).classification = "below-threshold")
+    /\ (Classify(input, 1)).classification \in Classifications
   /\ (Classify(input, 1)).amountBasis = "absent"
   /\ (Classify(input, 1)).coverage \in Coverages
 
@@ -180,6 +185,9 @@ EligibilityIsolatesCheck ==
   \A input \in AllInputs :
     (input.check = "version" => Classify(input, 1) = VersionClassify(input, 1))
     /\ (input.check = "cold" => Classify(input, 1) = ColdClassify(input, 1))
+
+NegativeGrowthIsBelowThreshold ==
+  (Classify(NegativeGrowth, 1)).classification = "below-threshold"
 
 MissingObservationsFailClosed ==
   /\ \A input \in MissingInputs :
