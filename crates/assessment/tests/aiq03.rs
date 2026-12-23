@@ -1102,6 +1102,9 @@ async fn deadline_expires_during_evaluation_and_recovers_after_release() -> Test
             return Err(format!("unexpected result after execution deadline: {other:?}").into());
         }
     }
+    // The paused clock expires idle timers immediately; resume real time for the
+    // independent recovery execution so its worker can finish within its budget.
+    tokio::time::resume();
     match q03::execute_snapshot(
         &snapshot,
         &compiled,
