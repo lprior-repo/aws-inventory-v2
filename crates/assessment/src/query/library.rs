@@ -60,7 +60,7 @@ impl Question {
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        (subject.pack_number() as u32) * 10 + self.ordinal()
+        u32::from(subject.pack_number()) * 10 + self.ordinal()
     }
 
     const fn slug(self) -> &'static str {
