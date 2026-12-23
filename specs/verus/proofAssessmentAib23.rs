@@ -77,6 +77,7 @@ fn credit_zero_group_folds_to_zero_usage_and_net_spend()
     bedrock_core::proof_credit_zero_group_folds_to_zero_usage_and_net_spend()
 }
 
+
 proof fn production_model_evidence_classification_matches_contract(
     model: Option<&str>,
     model_valid: bool,
