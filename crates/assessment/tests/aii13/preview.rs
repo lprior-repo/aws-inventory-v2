@@ -242,7 +242,18 @@ fn iac_i13_byte_previews_preserve_typed_values_null_and_omission_for_all_sources
             &UnknownReason::UnsupportedExpression
         ))
     );
-    assert_eq!(terraform, opentofu);
+    assert_ne!(terraform, opentofu);
+    assert_eq!(
+        terraform_preview.source(),
+        inventory_assessment::iac::declared_config::DeclaredConfigSource::Terraform
+    );
+    let [opentofu_preview] = opentofu.as_ref() else {
+        return Err("expected one OpenTofu state preview".into());
+    };
+    assert_eq!(
+        opentofu_preview.source(),
+        inventory_assessment::iac::declared_config::DeclaredConfigSource::OpenTofu
+    );
     let pulumi_bytes = pulumi_export(json!({
         "enabled": true,
         "nullable": null,
@@ -1043,15 +1054,24 @@ fn iac_i13_terraform_missing_or_null_attributes_reject_and_recover() -> Result<(
             TfStateError::MalformedState
         ))
     );
-    for source in [
-        DeclaredConfigPreviewInput::Terraform(&valid),
-        DeclaredConfigPreviewInput::OpenTofu(&valid),
-    ] {
-        assert_eq!(
-            preview_declared_configurations(source),
-            Ok(accepted.clone())
-        );
-    }
+    let terraform =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(&valid))?;
+    let opentofu =
+        preview_declared_configurations(DeclaredConfigPreviewInput::OpenTofu(&valid))?;
+    assert_eq!(terraform, accepted);
+    assert_eq!(
+        opentofu.first().map(DeclaredConfigPreview::configuration),
+        accepted.first().map(DeclaredConfigPreview::configuration)
+    );
+    assert_ne!(terraform, opentofu);
+    assert_eq!(
+        terraform.first().map(DeclaredConfigPreview::source),
+        Some(inventory_assessment::iac::declared_config::DeclaredConfigSource::Terraform)
+    );
+    assert_eq!(
+        opentofu.first().map(DeclaredConfigPreview::source),
+        Some(inventory_assessment::iac::declared_config::DeclaredConfigSource::OpenTofu)
+    );
     Ok(())
 }
 
