@@ -6,6 +6,7 @@ use catalog_tool::{
         generate::{Generated, Generator},
     },
 };
+use serde_json::Value;
 use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 fn pinned_services() -> Result<BTreeSet<String>> {

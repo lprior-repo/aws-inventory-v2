@@ -82,27 +82,25 @@ use super::{
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-static REVIEWED_ROUTING: LazyLock<
-    Result<BTreeMap<String, BTreeMap<String, super::RequestRouting>>, String>,
-> = LazyLock::new(|| {
-    overlays()
-        .map(|services| {
-            services
-                .into_iter()
-                .map(|service| {
-                    let routes = service
-                        .operations
-                        .into_iter()
-                        .filter_map(|(operation, entry)| {
-                            (entry.routing != super::RequestRouting::Regional)
-                                .then_some((operation.to_string(), entry.routing))
-                        })
-                        .collect();
-                    (service.service, routes)
-                })
-                .collect()
-        })
-        .map_err(|error| error.to_string())
+type ReviewedRouting = BTreeMap<String, BTreeMap<String, super::RequestRouting>>;
+
+static REVIEWED_ROUTING: LazyLock<Result<ReviewedRouting, NameError>> = LazyLock::new(|| {
+    overlays().map(|services| {
+        services
+            .into_iter()
+            .map(|service| {
+                let routes = service
+                    .operations
+                    .into_iter()
+                    .filter_map(|(operation, entry)| {
+                        (entry.routing != super::RequestRouting::Regional)
+                            .then_some((operation.to_string(), entry.routing))
+                    })
+                    .collect();
+                (service.service, routes)
+            })
+            .collect()
+    })
 });
 
 pub(super) fn reviewed_routing(
@@ -114,7 +112,7 @@ pub(super) fn reviewed_routing(
             .get(service)
             .and_then(|routes| routes.get(operation))
             .cloned()),
-        Err(error) => Err(super::OverlayError::Invalid(error.clone())),
+        Err(error) => Err(super::OverlayError::Name(error.clone())),
     }
 }
 
