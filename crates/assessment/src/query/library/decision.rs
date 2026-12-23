@@ -8,7 +8,8 @@ pub use super::decision_core::{
     require_scope_index,
 };
 pub(crate) use super::decision_core::{
-    coverage_scope_result, coverage_scope_step_bytes, native_kind_equality, new_coverage_scope,
+    coverage_scope_matches_text, coverage_scope_result, coverage_scope_step_text,
+    native_kind_equality_text,
 };
 use super::projection::{CoverageReport, ScopeStatus, Subject};
 use inventory_core::inventory::Kind;
@@ -24,17 +25,20 @@ pub fn coverage_complete_by_scopes(
     let (has_matching_scope, all_matching_complete) = report.scopes().iter().fold(
         (false, true),
         |(has_matching_scope, all_matching_complete), scope| {
-            coverage_scope_step_bytes(
+            let scope_matches = coverage_scope_matches_text(
+                scope.kind().as_str(),
+                scope.account().as_str(),
+                scope.region().as_str(),
+                subject.catalog_kind(),
+                account.unwrap_or_default(),
+                account.is_some(),
+                region.unwrap_or_default(),
+                region.is_some(),
+            );
+            coverage_scope_step_text(
                 has_matching_scope,
                 all_matching_complete,
-                new_coverage_scope(
-                    scope.kind().as_str().as_bytes(),
-                    scope.account().as_str().as_bytes(),
-                    scope.region().as_str().as_bytes(),
-                ),
-                subject.catalog_kind().as_bytes(),
-                account.map(|value| value.as_bytes()),
-                region.map(|value| value.as_bytes()),
+                scope_matches,
                 scope.status() == ScopeStatus::Complete,
             )
         },
@@ -66,8 +70,5 @@ pub fn coverage_complete(
 ))]
 #[cfg_attr(flux, flux::sig(fn(subject: Subject, native_kind: &Kind) -> bool{v: v == (native_kind.as_str() == subject.catalog_kind())}))]
 pub fn subject_kind_matches(subject: Subject, native_kind: &Kind) -> bool {
-    native_kind_equality(
-        native_kind.as_str().as_bytes(),
-        subject.catalog_kind().as_bytes(),
-    )
+    native_kind_equality_text(native_kind.as_str(), subject.catalog_kind())
 }

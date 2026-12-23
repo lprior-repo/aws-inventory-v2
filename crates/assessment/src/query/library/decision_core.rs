@@ -63,6 +63,7 @@ pub(crate) fn coverage_result_is_complete(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(subject_matches: bool, account_matches: bool, region_matches: bool) -> bool{result: result == (subject_matches && account_matches && region_matches)}))]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == (subject_matches && account_matches && region_matches),
 ))]
@@ -74,6 +75,10 @@ pub(crate) fn coverage_scope_matches(
     subject_matches && account_matches && region_matches
 }
 
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (
+    bool{v: v == (has_matching_scope || scope_matches)},
+    bool{v: v == (all_matching_complete && (!scope_matches || scope_complete))},
+)))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.0 == (has_matching_scope || scope_matches),
@@ -96,7 +101,7 @@ pub(crate) fn coverage_scope_step(
 #[cfg_attr(inventory_verus, verus_spec(accepted => ensures
     accepted == (has_matching_scope && all_matching_complete),
 ))]
-#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool) -> bool[has_matching_scope && all_matching_complete]))]
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool) -> bool{result: result == (has_matching_scope && all_matching_complete)}))]
 pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_complete: bool) -> bool {
     coverage_result_is_complete(has_matching_scope, all_matching_complete)
 }
@@ -124,6 +129,64 @@ pub(crate) fn native_kind_equality(native_kind: &[u8], expected_kind: &[u8]) -> 
     #[cfg(inventory_verus)]
     proof! { assert(native_kind@ =~= expected_kind@); }
     true
+}
+
+#[cfg_attr(flux, flux::sig(fn(native_kind: &str, expected_kind: &str) -> bool))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (native_kind@ == expected_kind@),))]
+pub(crate) fn native_kind_equality_text(native_kind: &str, expected_kind: &str) -> bool {
+    native_kind == expected_kind
+}
+
+#[cfg_attr(flux, flux::sig(fn(filter: &str, enabled: bool, actual: &str) -> bool))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == (!enabled || filter@ == actual@),))]
+pub(crate) fn optional_text_match(filter: &str, enabled: bool, actual: &str) -> bool {
+    !enabled || filter == actual
+}
+
+#[cfg_attr(flux, flux::sig(fn(scope_kind: &str, scope_account: &str, scope_region: &str, subject_kind: &str, account: &str, account_selected: bool, region: &str, region_selected: bool) -> bool))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(matches => ensures
+    matches == (scope_kind@ == subject_kind@
+        && (!account_selected || account@ == scope_account@)
+        && (!region_selected || region@ == scope_region@)),
+))]
+pub(crate) fn coverage_scope_matches_text(
+    scope_kind: &str,
+    scope_account: &str,
+    scope_region: &str,
+    subject_kind: &str,
+    account: &str,
+    account_selected: bool,
+    region: &str,
+    region_selected: bool,
+) -> bool {
+    native_kind_equality_text(scope_kind, subject_kind)
+        && optional_text_match(account, account_selected, scope_account)
+        && optional_text_match(region, region_selected, scope_region)
+}
+
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (
+    bool{v: v == (has_matching_scope || scope_matches)},
+    bool{v: v == (all_matching_complete && (!scope_matches || scope_complete))},
+)))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.0 == (has_matching_scope || scope_matches),
+    result.1 == (all_matching_complete && (!scope_matches || scope_complete)),
+))]
+pub(crate) fn coverage_scope_step_text(
+    has_matching_scope: bool,
+    all_matching_complete: bool,
+    scope_matches: bool,
+    scope_complete: bool,
+) -> (bool, bool) {
+    if scope_matches {
+        (true, all_matching_complete && scope_complete)
+    } else {
+        (has_matching_scope, all_matching_complete)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -284,12 +347,7 @@ pub(crate) fn coverage_scope_step_bytes(
     region: Option<&[u8]>,
     scope_complete: bool,
 ) -> (bool, bool) {
-    let scope_matches = coverage_scope_matches_bytes(
-        scope,
-        subject_kind,
-        account,
-        region,
-    );
+    let scope_matches = coverage_scope_matches_bytes(scope, subject_kind, account, region);
     coverage_scope_step(
         has_matching_scope,
         all_matching_complete,

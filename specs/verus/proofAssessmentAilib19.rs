@@ -204,7 +204,8 @@ fn endpoint_kind_identity_is_exact() {
     assert(!subnet_matches);
     assert(subnet_step.0);
     assert(subnet_step.1);
-    assert(production_query_core::coverage_scope_result(subnet_step.0, subnet_step.1));
+    let subnet_accepted = production_query_core::coverage_scope_result(subnet_step.0, subnet_step.1);
+    assert(subnet_accepted);
 }
 
 fn repeated_endpoint_identity_requires_equal_payload() {

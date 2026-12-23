@@ -123,7 +123,8 @@ SelectedScopePairs == {<<scope[1], scope[2]>> : scope \in SelectedScopes}
 CoverageComplete == SelectedScopes # {} /\ SelectedScopes \subseteq completeScopes
 InputRows == [index \in 1..Len(inputOrder) |-> ResourceById[inputOrder[index]]]
 EligibleInputIndices == {index \in 1..Len(inputOrder) :
-    <<InputRows[index].account, InputRows[index].region>> \in SelectedScopePairs
+    InputRows[index].kind = CatalogKind
+        /\ <<InputRows[index].account, InputRows[index].region>> \in SelectedScopePairs
         /\ <<InputRows[index].account, InputRows[index].region,
              InputRows[index].kind>> \in SelectedScopes
         /\ <<InputRows[index].account, InputRows[index].region,
@@ -137,6 +138,8 @@ CanonicalInputIndices == SelectSeq(
                       InputRows[earlier].kind, InputRows[earlier].resource_id>>
                     # <<InputRows[index].account, InputRows[index].region,
                          InputRows[index].kind, InputRows[index].resource_id>>)
+CanonicalInputIds == {inputOrder[CanonicalInputIndices[index]]
+    : index \in 1..Len(CanonicalInputIndices)}
 ProjectedRows == [index \in 1..Len(CanonicalInputIndices) |->
     InputRows[CanonicalInputIndices[index]]]
 ProjectedRowIndices == 1..Len(ProjectedRows)
@@ -175,31 +178,34 @@ Run ==
     /\ execution' = IF Admitted THEN "accepted" ELSE "rejected"
     /\ results' = IF Admitted THEN BuiltResults ELSE EmptyResults
     /\ happySeen' = (happySeen \/ (Admitted /\ accountFilter = "all"
-        /\ regionFilter = "all" /\ ~reordered /\ ~repeated
-        /\ BuiltResults = ExpectedResults))
+            /\ regionFilter = "all" /\ ~reordered /\ ~repeated
+            /\ BuiltResults = ExpectedResults))
     /\ adverseRejectedSeen' = (adverseRejectedSeen \/ (adverseSeen
         /\ accountFilter = "all" /\ regionFilter = "all" /\ ~Admitted))
     /\ stableInputsSeen' = (Admitted /\ reordered /\ repeated
         /\ accountFilter = "all" /\ regionFilter = "all"
-        /\ BuiltResults = ExpectedResults)
+            /\ BuiltResults = ExpectedResults)
+    /\ nonEndpointScopeUnknown' = (nonEndpointScopeUnknown \/ (
+        Admitted /\ BuiltResults = ExpectedResults
+        /\ completeScopes = {ScopeA, ScopeB, ScopeC}
+        /\ accountFilter = "all" /\ regionFilter = "all"))
     /\ mixedKindIsExcluded' = (mixedKindIsExcluded \/ (Admitted /\ accountFilter = "all"
-        /\ regionFilter = "all" /\ "subnet-a1" \in inputOrder
-        /\ <<ResourceById["subnet-a1"].account, ResourceById["subnet-a1"].region,
-             ResourceById["subnet-a1"].kind>> \notin SelectedScopes
-        /\ "subnet-a1" \notin {inputOrder[index] : index \in CanonicalInputIndices}
-        /\ BuiltResults = ExpectedResults))
+            /\ regionFilter = "all" /\ "subnet-a1" \in {inputOrder[index] : index \in 1..Len(inputOrder)}
+            /\ <<ResourceById["subnet-a1"].account, ResourceById["subnet-a1"].region,
+                 ResourceById["subnet-a1"].kind>> \notin SelectedScopes
+            /\ "subnet-a1" \notin CanonicalInputIds
+            /\ BuiltResults = ExpectedResults))
     /\ UNCHANGED <<completeScopes, accountFilter, regionFilter, inputOrder,
-                    reordered, repeated, adverseSeen, nonEndpointScopeUnknown>>
+                    reordered, repeated, adverseSeen>>
 
 RemoveNonEndpointScope ==
     /\ completeScopes = AllScopes
     /\ completeScopes' = {ScopeA, ScopeB, ScopeC}
-    /\ nonEndpointScopeUnknown' = TRUE
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<accountFilter, regionFilter, inputOrder, reordered, repeated,
                     adverseSeen, happySeen, adverseRejectedSeen, stableInputsSeen,
-                    mixedKindIsExcluded>>
+                    mixedKindIsExcluded, nonEndpointScopeUnknown>>
 
 
 RemoveOneScope ==
@@ -214,11 +220,12 @@ RemoveOneScope ==
 
 RestoreCoverage ==
     /\ adverseRejectedSeen
-    /\ completeScopes' = AllScopes
-    /\ execution' = "idle"
-    /\ results' = EmptyResults
-    /\ UNCHANGED <<accountFilter, regionFilter, inputOrder, reordered, repeated,
-                    adverseSeen, happySeen, adverseRejectedSeen, stableInputsSeen,
+        /\ completeScopes' = AllScopes
+        /\ adverseSeen' = FALSE
+        /\ execution' = "idle"
+        /\ results' = EmptyResults
+        /\ UNCHANGED <<accountFilter, regionFilter, inputOrder, reordered, repeated,
+                    happySeen, adverseRejectedSeen, stableInputsSeen,
                     mixedKindIsExcluded, nonEndpointScopeUnknown>>
 
 SelectAccountA ==
@@ -354,9 +361,11 @@ NotReachedMixedKindIsExcluded == ~ModelWitnessMixedKindIsExcluded
 ModelWitnessNonEndpointScopeUnknown == nonEndpointScopeUnknown
 NotReachedNonEndpointScopeUnknown == ~ModelWitnessNonEndpointScopeUnknown
 NoMixedKindLeak == execution = "accepted" =>
-    "subnet-a1" \notin {inputOrder[index] : index \in CanonicalInputIndices}
-NonEndpointScopeDoesNotBlockEndpoints == nonEndpointScopeUnknown
-    /\ completeScopes = {ScopeA, ScopeB, ScopeC}
-    /\ accountFilter = "all" /\ regionFilter = "all"
-    /\ execution = "accepted" => results = ExpectedResults
+    "subnet-a1" \notin CanonicalInputIds
+NonEndpointScopeDoesNotBlockEndpoints ==
+    nonEndpointScopeUnknown
+        /\ completeScopes = {ScopeA, ScopeB, ScopeC}
+        /\ accountFilter = "all" /\ regionFilter = "all"
+        /\ execution = "accepted"
+    => results = ExpectedResults
 ====

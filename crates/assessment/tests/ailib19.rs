@@ -635,10 +635,18 @@ async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_m
     let wrong_region_scope =
         fixture.without_coverage_for_kind_at(ACCOUNT_A, WEST, "AWS::EC2::Subnet");
     assert!(wrong_region_scope.is_err());
-    let subnet_adverse = fixture
-        .without_coverage_for_kind_at(ACCOUNT_A, EAST, "AWS::EC2::Subnet")?
-        .project(Subject::Endpoints)?
-        .into_parts();
+    let subnet_adverse =
+        fixture.without_coverage_for_kind_at(ACCOUNT_A, EAST, "AWS::EC2::Subnet")?;
+    assert!(subnet_adverse.capture().scopes().iter().any(|scope| {
+        scope.account().as_str() == ACCOUNT_A
+            && scope.region().as_str() == EAST
+            && scope.kind().as_str() == "AWS::EC2::Subnet"
+            && scope.coverage()
+                == library::projection::CapturedCoverage::Unknown(
+                    library::projection::CoverageFailure::MissingScope,
+                )
+    }));
+    let subnet_adverse = subnet_adverse.project(Subject::Endpoints)?.into_parts();
     for question in Question::ALL {
         assert_rows(
             run_consumer(
