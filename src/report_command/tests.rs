@@ -57,6 +57,21 @@ fn an_entry_created_during_the_run_is_output_exists_whatever_its_type() -> TestR
     Ok(())
 }
 
+/// `NoTruncatedOutput`: output over its limit is a size refusal, not an
+/// I/O failure.
+#[test]
+fn an_output_over_its_limit_is_output_too_large() -> TestResult {
+    let mut output = BoundedReport::new(LIMITS);
+    output.reserve_file()?;
+    let error = output
+        .write_chunk(&[b'x'; (1 << 10) + 1])
+        .err()
+        .ok_or("the limit was exceeded")?;
+    let refused = publication_refusal(error.into(), Path::new("r.json"));
+    assert_eq!(reason(refused), Some(Reason::OutputTooLarge));
+    Ok(())
+}
+
 /// After the rename nothing is a refusal: the output may exist.
 #[test]
 fn an_unconfirmed_publication_is_neither_success_nor_refusal() {
