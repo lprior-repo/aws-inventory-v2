@@ -456,7 +456,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             &metadata_census,
             EVIDENCE_KEY,
         )?];
-        assert_eq!(&changed_metadata_edges[0], original_edge);
+        assert_eq!(changed_metadata_edges[0], *original_edge);
         assert!(!changed_metadata_edges[0]
             .evidence_keys()
             .iter()
@@ -490,7 +490,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             ResolutionStatus::VerifiedResolved
         );
         assert_eq!(changed_verified_relation_edges[0].evidence_keys(), original_edge.evidence_keys());
-        assert_ne!(&changed_verified_relation_edges[0], original_edge);
+        assert_ne!(changed_verified_relation_edges[0], *original_edge);
         let changed_verified_relation_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: graph.coverage(),
             nodes,
@@ -578,12 +578,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             unverified_graph.edges().first().map(|edge| edge.resolution()),
             Some(ResolutionStatus::UnverifiedClaim)
         ));
-        assert!(changed_metadata_graph
-            .edges()
-            .first()
-            .ok_or("changed metadata graph has no edge")?
-            .verified()
-            .is_some());
+        assert!(matches!(
+            changed_metadata_graph.edges().first().map(|edge| edge.resolution()),
+            Some(ResolutionStatus::VerifiedResolved)
+        ));
         assert_eq!(unverified_graph.evidence(), graph.evidence());
         assert!(matches!(
             prepare_published_financial_scene(&publication, &unverified_graph),
@@ -730,11 +728,11 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         )?;
         let accepted = publication
             .get()
-            .ok_or("valid CUR case was not published")?
-            .clone();
+            .ok_or("valid CUR case was not published")?;
         assert_eq!(accepted.availability(), FinancialAvailability::Available);
         assert_eq!(accepted.matched_count(), 1);
         assert_eq!(accepted.unresolved_count(), 0);
+        let accepted_line_count = accepted.line_count();
 
         let error = publication
             .replace(
@@ -809,7 +807,7 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         assert_eq!(recovered.line_count(), 2);
         assert_eq!(recovered.matched_count(), 1);
         assert_eq!(recovered.unresolved_count(), 1);
-        assert_ne!(recovered, accepted);
+        assert_ne!(recovered.line_count(), accepted_line_count);
         let recovered_node = recovered
             .nodes()
             .iter()
@@ -833,7 +831,7 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
             recovered_unattributed.amounts(),
             &[Money::new(7_500_000_000, Currency::USD)]
         );
-        assert_ne!(recovered, accepted);
+        assert_ne!(recovered.line_count(), accepted_line_count);
         Ok(())
     })
 }
