@@ -414,14 +414,13 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             Err(LayoutError::GraphRejected)
         ));
         let coverage_owner = AccountId::parse(ACCOUNT)?;
-        let changed_coverage_ownership = OwnershipView::from_graph(
-            &changed_coverage_graph,
-            &[OwnershipEvidence::Resolved {
-                resource: nodes.first().ok_or("fixture resource missing")?,
-                owner: &coverage_owner,
-                source: EdgeSource::ReviewedRule,
-            }],
-        )?;
+        let changed_coverage_owner = [OwnershipEvidence::Resolved {
+            resource: nodes.first().ok_or("fixture resource missing")?,
+            owner: &coverage_owner,
+            source: EdgeSource::ReviewedRule,
+        }];
+        let changed_coverage_ownership =
+            OwnershipView::from_graph(&changed_coverage_graph, &changed_coverage_owner)?;
         assert!(matches!(
             project_financial(
                 "financial-changed-ownership-coverage",
@@ -640,14 +639,13 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         let superset_resource = superset_nodes
             .first()
             .ok_or("superset resource missing")?;
-        let superset_ownership = OwnershipView::from_graph(
-            &superset_graph,
-            &[OwnershipEvidence::Resolved {
-                resource: superset_resource,
-                owner: &superset_owner,
-                source: EdgeSource::ReviewedRule,
-            }],
-        )?;
+        let superset_ownership_evidence = [OwnershipEvidence::Resolved {
+            resource: superset_resource,
+            owner: &superset_owner,
+            source: EdgeSource::ReviewedRule,
+        }];
+        let superset_ownership =
+            OwnershipView::from_graph(&superset_graph, &superset_ownership_evidence)?;
         assert!(matches!(
             project_financial(
                 "financial-changed-ownership-nodes",
