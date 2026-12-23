@@ -203,7 +203,8 @@ fn late_same_day_publication_is_not_priced() {
         stack_evidence(Some(false)),
         Some(quote(&index, &region, Currency::USD)),
     );
-    let assessments = consume(&[record]);
+    let records = [record];
+    let assessments = consume(&records);
     assert_eq!(
         first(&assessments).classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
@@ -224,7 +225,8 @@ fn incomplete_stack_resource_membership_fails_closed() {
         scope_complete: true,
         relationship_verified: false,
     });
-    let assessments = consume(&[record]);
+    let records = [record];
+    let assessments = consume(&records);
     assert_eq!(
         first(&assessments).classification,
         Classification::NotAssessed(NotAssessedReason::WrongScope)

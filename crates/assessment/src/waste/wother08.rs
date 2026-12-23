@@ -604,8 +604,7 @@ fn quote_scope_matches(quote: StackPriceEvidence<'_>, record: Record<'_>) -> boo
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(amount: i128[@scaled_amount]) -> Result<i128, NotAssessedReason>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    amount >= 0 && amount % 100_000_000 == 0 ==> result.is_ok(),
-    amount >= 0 && amount % 100_000_000 == 0 ==> result.unwrap_or(0i128) == amount / 100_000_000,
+    amount >= 0 && amount % 100_000_000 == 0 ==> result == Ok::<i128, NotAssessedReason>((amount / 100_000_000) as i128),
     amount < 0 ==> result == Err::<i128, NotAssessedReason>(NotAssessedReason::InvalidQuote),
     amount >= 0 && amount % 100_000_000 != 0 ==> result == Err::<i128, NotAssessedReason>(NotAssessedReason::FractionalCentQuote),
 ))]
@@ -757,22 +756,33 @@ pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
 pub const MAX_RECORDS: usize = 10_000;
 
 #[cfg(not(inventory_verus))]
+fn eligible_stack(evidence: StackEvidence) -> bool {
+    PolicyRow::TABLE
+        .iter()
+        .any(|row| classify_core(row.check, evidence, None, *row) != Classification::NotEligible)
+}
+
+#[cfg(not(inventory_verus))]
 pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Assessment<'a>> {
     use std::collections::HashMap;
 
-    let eligible_subjects = records
-        .iter()
-        .filter(|record| eligible_stack(record.evidence))
-        .count();
     let too_many_records = records.len() > MAX_RECORDS;
+    let eligible_subjects = if too_many_records {
+        0
+    } else {
+        records
+            .iter()
+            .filter(|record| eligible_stack(record.evidence))
+            .count()
+    };
     let invalid_policy = too_many_records
         || policy.iter().enumerate().any(|(index, row)| {
             row.expiry_days <= 0
                 || row.min_savings_cents <= 0
                 || policy[..index].iter().any(|prior| prior.check == row.check)
         });
-    let mut grouped = Vec::new();
-    let mut positions = HashMap::new();
+    let mut grouped: Vec<(&Record<'_>, bool)> = Vec::new();
+    let mut positions: HashMap<i128, usize> = HashMap::new();
     grouped.reserve(eligible_subjects);
     positions.reserve(eligible_subjects);
     for record in records {
@@ -796,7 +806,7 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
             None => {
                 let index = grouped.len();
                 positions.insert(record.subject, index);
-                grouped.push((*record, false));
+                grouped.push((record, false));
             }
         }
     }
@@ -829,7 +839,7 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
                         {
                             Err(NotAssessedReason::WrongService)
                         }
-                        Some(quote) if !quote_scope_matches(quote, *first) => {
+                        Some(quote) if !quote_scope_matches(quote, **first) => {
                             Err(NotAssessedReason::WrongScope)
                         }
                         Some(quote) => quoted_monthly_cost_cents(quote),
@@ -1011,8 +1021,8 @@ mod tests {
             resource_dimensions: &RESOURCE_DIMENSIONS,
             evidence,
             membership: Some(StackResourceMembership {
-                stack_id: STACK_ID,
-                resource_id: RESOURCE_ID,
+                stack_id: "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-001",
+                resource_id: "arn:aws:lambda:us-east-1:123456789012:function:sandbox-handler",
                 scope_complete: true,
                 relationship_verified: true,
             }),
