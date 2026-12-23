@@ -1,4 +1,5 @@
 /target/
+/crates/assessment/target/
 *.db
 *.db-shm
 *.db-wal
