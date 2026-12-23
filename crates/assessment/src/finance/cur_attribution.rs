@@ -583,7 +583,7 @@ fn resolve_unique_node<'data, 'scope>(
 fn plan_emits_resource(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> bool {
     if matches!(
         plan.purpose(),
-        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
+        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery | PlanPurpose::RegionDiscovery { .. }
     ) {
         return false;
     }

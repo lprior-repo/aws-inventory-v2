@@ -7,7 +7,9 @@ SnapshotIds == {1, 2, 3, 4}
 SelectedIds == {1, 2, 3}
 EnumerationIds == {1, 2, 3}
 SnapshotTime == [id \in SnapshotIds |->
-  IF id = 1 THEN 100 ELSE IF id = 2 THEN 200 ELSE IF id = 3 THEN 200 ELSE 250]
+  IF Scenario = "enumeration" /\ id = 1 THEN 200
+  ELSE IF Scenario = "enumeration" /\ id = 2 THEN 100
+  ELSE IF id = 1 THEN 100 ELSE IF id = 2 THEN 200 ELSE IF id = 3 THEN 200 ELSE 250]
 OffsetMs == 1000
 RetentionUtcMs == 100
 RetentionLocalMs == RetentionUtcMs + OffsetMs
@@ -244,10 +246,10 @@ IndexSelectionImmutable == indexRecord \in {NoIndex, IndexRecord}
 MetadataEnumerationBounded ==
   /\ metadataCursor = Len(metadataSeen)
   /\ metadataCursor <= Cardinality(EnumerationIds)
-  /\ metadataSeen = SubSeq(<< <<1, SnapshotTime[1]>>, <<2, SnapshotTime[2]>>, <<3, SnapshotTime[3]>> >>, 1, metadataCursor)
+  /\ metadataSeen = SubSeq(<< <<2, SnapshotTime[2]>>, <<1, SnapshotTime[1]>>, <<3, SnapshotTime[3]>> >>, 1, metadataCursor)
 MetadataEnumerationExact ==
   metadataCursor = Cardinality(EnumerationIds) =>
-    metadataSeen = << <<1, SnapshotTime[1]>>, <<2, SnapshotTime[2]>>, <<3, SnapshotTime[3]>> >>
+    metadataSeen = << <<2, SnapshotTime[2]>>, <<1, SnapshotTime[1]>>, <<3, SnapshotTime[3]>> >>
 ExactLookupReturnsOnlyIndexedId ==
   /\ (exactLookupResult.kind = "none" => exactLookupResult.id = 0)
   /\ (exactLookupResult.kind = "found" =>
@@ -291,7 +293,7 @@ ReachedEnumeration ==
   Scenario = "enumeration"
   /\ indexRecord = IndexRecord
   /\ metadataCursor = Cardinality(EnumerationIds)
-  /\ metadataSeen = << <<1, SnapshotTime[1]>>, <<2, SnapshotTime[2]>>, <<3, SnapshotTime[3]>> >>
+  /\ metadataSeen = << <<2, SnapshotTime[2]>>, <<1, SnapshotTime[1]>>, <<3, SnapshotTime[3]>> >>
 
 ReachedExactLookup ==
   Scenario = "lookup-present"
