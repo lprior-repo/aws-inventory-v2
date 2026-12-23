@@ -11,6 +11,27 @@ mod decision_core;
 #[cfg(inventory_verus)]
 verus! {
 
+fn eip_association_classification_matches_reference() {
+    assert(forall|any_identifier: bool, details_complete: bool|
+        decision_core::eip_association_state(any_identifier, details_complete)
+            == (if any_identifier {
+                (Some("associated"), true)
+            } else if details_complete {
+                (Some("unassociated"), true)
+            } else {
+                (None, false)
+            }));
+    assert(forall|association_present: bool, instance_present: bool, network_interface_present: bool|
+        decision_core::eip_has_association_evidence(
+            association_present,
+            instance_present,
+            network_interface_present,
+        ) == (association_present || instance_present || network_interface_present));
+    assert(forall|any_identifier: bool, details_complete: bool|
+        decision_core::eip_state_is_unobserved_excluded(any_identifier, details_complete)
+            == (!any_identifier && !details_complete));
+}
+
 /// Missing or partial selected-scope evidence is rejected by the exact
 /// production admission predicate; empty selection cannot become a zero.
 fn coverage_admission_rejects_unknown_evidence() {

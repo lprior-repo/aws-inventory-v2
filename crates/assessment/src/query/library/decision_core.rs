@@ -51,6 +51,52 @@ pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissi
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(associated => ensures
+    associated == (association_present || instance_present || network_interface_present),
+))]
+#[cfg_attr(flux, flux::sig(fn(association_present: bool, instance_present: bool, network_interface_present: bool) -> bool[association_present || instance_present || network_interface_present]))]
+pub fn eip_has_association_evidence(
+    association_present: bool,
+    instance_present: bool,
+    network_interface_present: bool,
+) -> bool {
+    association_present || instance_present || network_interface_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(state => ensures
+    state == (if any_identifier {
+        (Some("associated"), true)
+    } else if details_complete {
+        (Some("unassociated"), true)
+    } else {
+        (None, false)
+    }),
+))]
+#[cfg_attr(flux, flux::sig(fn(any_identifier: bool, details_complete: bool) -> (Option<&'static str>, bool)))]
+pub fn eip_association_state(
+    any_identifier: bool,
+    details_complete: bool,
+) -> (Option<&'static str>, bool) {
+    if any_identifier {
+        (Some("associated"), true)
+    } else if details_complete {
+        (Some("unassociated"), true)
+    } else {
+        (None, false)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(excluded => ensures
+    excluded == (!any_identifier && !details_complete),
+))]
+#[cfg_attr(flux, flux::sig(fn(any_identifier: bool, details_complete: bool) -> bool[!any_identifier && !details_complete]))]
+pub fn eip_state_is_unobserved_excluded(any_identifier: bool, details_complete: bool) -> bool {
+    !any_identifier && !details_complete
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(complete => ensures
     complete == (has_matching_scope && all_matching_complete),
 ))]

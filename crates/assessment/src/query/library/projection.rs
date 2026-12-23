@@ -1097,18 +1097,14 @@ fn read_state<'a>(
             instance_id,
             network_interface_id,
         } => {
-            let associated = read_text_path(root, association_id)?
-                .is_some_and(|value| !value.is_empty())
-                || read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty())
-                || read_text_path(root, network_interface_id)?
-                    .is_some_and(|value| !value.is_empty());
-            if associated {
-                (Some("associated"), true)
-            } else if complete {
-                (Some("unassociated"), true)
-            } else {
-                (None, false)
-            }
+            let associated = decision::eip_has_association_evidence(
+                read_text_path(root, association_id)?.is_some_and(|value| !value.is_empty()),
+                read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty()),
+                read_text_path(root, network_interface_id)?
+                    .is_some_and(|value| !value.is_empty()),
+            );
+            let (state, observed) = decision::eip_association_state(associated, complete);
+            (state, observed)
         }
     };
     Ok(StateProjection {

@@ -21,8 +21,11 @@ const ACCOUNT_B: &'static str = "222222222222";
 const EAST: &'static str = "us-east-1";
 
 const WEST: &'static str = "us-west-2";
+const BUCKET_REGION_A: &'static str = "us-east-1a";
+const BUCKET_REGION_B: &'static str = "us-east-1b";
 
 const KIND: &'static str = "AWS::S3::Bucket";
+const GLOBAL: &'static str = "global";
 
 #[derive(Clone, Copy)]
 enum Column {
@@ -75,23 +78,20 @@ spec fn fixture_expected(fixture: &Fixture) -> bool {
     expected_row(
         fixture.a1,
         ACCOUNT_A,
-        EAST,
         "bucket-a-one",
-        Some(EAST),
+        Some(BUCKET_REGION_A),
         production_query_core::CapturedDetail::Complete,
     ) && expected_row(
         fixture.a2,
         ACCOUNT_A,
-        WEST,
         "bucket-a-two",
-        Some(WEST),
+        Some(BUCKET_REGION_B),
         production_query_core::CapturedDetail::Missing(
             production_query_core::DetailMissingReason::Truncated,
         ),
     ) && expected_row(
         fixture.b1,
         ACCOUNT_B,
-        EAST,
         "bucket-b-one",
         None,
         production_query_core::CapturedDetail::Missing(
@@ -100,9 +100,8 @@ spec fn fixture_expected(fixture: &Fixture) -> bool {
     ) && expected_row(
         fixture.b2,
         ACCOUNT_B,
-        EAST,
         "bucket-b-two",
-        None,
+        Some(BUCKET_REGION_A),
         production_query_core::CapturedDetail::Complete,
     )
 }
@@ -127,23 +126,21 @@ spec fn account_expected(candidate: &str) -> i64 {
 }
 
 spec fn region_expected(candidate: &str) -> i64 {
-    if candidate@ == EAST@ {
-        3i64
-    } else if candidate@ == WEST@ {
-        1i64
+    if candidate@ == GLOBAL@ {
+        4i64
     } else {
         0i64
     }
 }
 
 spec fn state_expected(key: &StateKey<'_>) -> i64 {
-    if key.account@ == ACCOUNT_A@ && key.region@ == EAST@
-        && production_query_core::optional_text_matches(key.state, Some(EAST)) {
+    if key.account@ == ACCOUNT_A@ && key.region@ == GLOBAL@
+        && production_query_core::optional_text_matches(key.state, Some("us-east-1a")) {
         1i64
-    } else if key.account@ == ACCOUNT_A@ && key.region@ == WEST@
-        && production_query_core::optional_text_matches(key.state, Some(WEST)) {
+    } else if key.account@ == ACCOUNT_A@ && key.region@ == GLOBAL@
+        && production_query_core::optional_text_matches(key.state, Some("us-east-1b")) {
         1i64
-    } else if key.account@ == ACCOUNT_B@ && key.region@ == EAST@ && key.state.is_none() {
+    } else if key.account@ == ACCOUNT_B@ && key.region@ == GLOBAL@ && key.state.is_none() {
         1i64
     } else {
         0i64
@@ -152,19 +149,18 @@ spec fn state_expected(key: &StateKey<'_>) -> i64 {
 
 fn fixture_row(
     account_id: &'static str,
-    region: &'static str,
-    resource_id: &'static str,
     state: Option<&'static str>,
+    resource_id: &'static str,
     detail: production_query_core::CapturedDetail,
 ) -> (row: production_query_core::InventoryRow<'static>)
     ensures
-        expected_row(row, account_id, region, resource_id, state, detail),
+        expected_row(row, account_id, GLOBAL, resource_id, state, detail),
 {
     let complete = production_query_core::project_detail(detail).complete;
     let projected_state = production_query_core::project_text_state(state, complete, true);
     production_query_core::project_inventory_row(
         account_id,
-        region,
+        GLOBAL,
         KIND,
         resource_id,
         projected_state,
@@ -179,23 +175,20 @@ fn fixture() -> (result: Fixture)
     Fixture {
         a1: fixture_row(
             ACCOUNT_A,
-            EAST,
             "bucket-a-one",
-            Some(EAST),
+            Some(BUCKET_REGION_A),
             production_query_core::CapturedDetail::Complete,
         ),
         a2: fixture_row(
             ACCOUNT_A,
-            WEST,
             "bucket-a-two",
-            Some(WEST),
-            production_query_core::CapturedDetail::Missing(
+        Some(BUCKET_REGION_B),
+        production_query_core::CapturedDetail::Missing(
                 production_query_core::DetailMissingReason::Truncated,
             ),
         ),
         b1: fixture_row(
             ACCOUNT_B,
-            EAST,
             "bucket-b-one",
             None,
             production_query_core::CapturedDetail::Missing(
@@ -204,9 +197,8 @@ fn fixture() -> (result: Fixture)
         ),
         b2: fixture_row(
             ACCOUNT_B,
-            EAST,
             "bucket-b-two",
-            None,
+            Some(BUCKET_REGION_A),
             production_query_core::CapturedDetail::Complete,
         ),
     }
@@ -498,13 +490,13 @@ fn identifiers_are_the_exact_four_projected_rows() {
     assert(a2_admitted == Ok(true));
     assert(b1_admitted == Ok(true));
     assert(b2_admitted == Ok(true));
-    assert(rows.a1.account_id@ == ACCOUNT_A@ && rows.a1.region@ == EAST@ && rows.a1.resource_id@
+    assert(rows.a1.account_id@ == ACCOUNT_A@ && rows.a1.region@ == GLOBAL@ && rows.a1.resource_id@
         == "bucket-a-one"@);
-    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == WEST@ && rows.a2.resource_id@
+    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == GLOBAL@ && rows.a2.resource_id@
         == "bucket-a-two"@);
-    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == EAST@ && rows.b1.resource_id@
+    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == GLOBAL@ && rows.b1.resource_id@
         == "bucket-b-one"@);
-    assert(rows.b2.account_id@ == ACCOUNT_B@ && rows.b2.region@ == EAST@ && rows.b2.resource_id@
+    assert(rows.b2.account_id@ == ACCOUNT_B@ && rows.b2.region@ == GLOBAL@ && rows.b2.resource_id@
         == "bucket-b-two"@);
 }
 
@@ -513,23 +505,23 @@ fn account_and_region_counts_come_from_projected_membership() {
     let account_a = count_account(&rows, ACCOUNT_A);
     let account_b = count_account(&rows, ACCOUNT_B);
     let account_missing = count_account(&rows, "333333333333");
-    let region_east = count_region(&rows, EAST);
-    let region_west = count_region(&rows, WEST);
-    let region_missing = count_region(&rows, "eu-west-1");
+    let region_a = count_region(&rows, BUCKET_REGION_A);
+    let region_b = count_region(&rows, BUCKET_REGION_B);
+    let region_missing = count_region(&rows, "us-east-1");
     assert(account_a == Ok(2i64));
     assert(account_b == Ok(2i64));
     assert(account_missing == Ok(0i64));
-    assert(region_east == Ok(3i64));
-    assert(region_west == Ok(1i64));
+    assert(region_a == Ok(2i64));
+    assert(region_b == Ok(1i64));
     assert(region_missing == Ok(0i64));
 }
 
 fn state_counts_exclude_missing_detail_without_merging_null_identities() {
     let rows = fixture();
-    let east_a = StateKey { account: ACCOUNT_A, region: EAST, state: Some(EAST) };
-    let west_a = StateKey { account: ACCOUNT_A, region: WEST, state: Some(WEST) };
-    let observed_null = StateKey { account: ACCOUNT_B, region: EAST, state: None };
-    let wrong_account_null = StateKey { account: ACCOUNT_A, region: WEST, state: None };
+    let east_a = StateKey { account: ACCOUNT_A, region: GLOBAL, state: Some(BUCKET_REGION_A) };
+    let west_a = StateKey { account: ACCOUNT_A, region: GLOBAL, state: Some(BUCKET_REGION_B) };
+    let observed_null = StateKey { account: ACCOUNT_B, region: GLOBAL, state: None };
+    let wrong_account_null = StateKey { account: ACCOUNT_A, region: GLOBAL, state: None };
     let east_a_count = count_state(&rows, &east_a);
     let west_a_count = count_state(&rows, &west_a);
     let observed_null_count = count_state(&rows, &observed_null);
@@ -556,12 +548,12 @@ fn missing_details_are_the_exact_two_projected_rows() {
     assert(a2_missing == Ok(true));
     assert(b1_missing == Ok(true));
     assert(b2_missing == Ok(false));
-    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == WEST@ && rows.a2.resource_id@
+    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == GLOBAL@ && rows.a2.resource_id@
         == "bucket-a-two"@ && production_query_core::optional_text_matches(
         rows.a2.detail_missing_reason,
         Some("truncated"),
     ));
-    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == EAST@ && rows.b1.resource_id@
+    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == GLOBAL@ && rows.b1.resource_id@
         == "bucket-b-one"@ && production_query_core::optional_text_matches(
         rows.b1.detail_missing_reason,
         Some("decode_failed"),
@@ -608,9 +600,8 @@ fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
 fn bucket_admission_rejects_other_kind() {
     let other = fixture_row(
         ACCOUNT_A,
-        EAST,
         "bucket-other",
-        Some(EAST),
+        Some(BUCKET_REGION_A),
         production_query_core::CapturedDetail::Complete,
     );
     let other_admitted = question_admission(&other, Question::Identifiers);
