@@ -16,6 +16,42 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(inventory_verus)]
 verus! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum AccountIdentity<'a> {
+        Account(&'a str),
+        UnallocatedAccount,
+    }
+
+    pub(super) open spec fn identity_account_spec(account_id: Option<&str>) -> AccountIdentity<'_> {
+        account_identity(account_id)
+    }
+
+    pub(super) open spec fn unallocated_account_spec(account: AccountIdentity<'_>) -> bool {
+        match account {
+            AccountIdentity::UnallocatedAccount => true,
+            AccountIdentity::Account(_) => false,
+        }
+    }
+
+    pub(super) open spec fn is_unallocated(account: AccountIdentity<'_>) -> bool {
+        unallocated_account_spec(account)
+    }
+
+    pub(super) open spec fn account_identity(account_id: Option<&str>) -> AccountIdentity<'_> {
+        match account_id {
+            Some(account) => AccountIdentity::Account(account),
+            None => AccountIdentity::UnallocatedAccount,
+        }
+    }
+
+    pub(super) open spec fn scope_totals_conserve_spec(
+        attributed: i128,
+        unallocated: i128,
+        source: i128,
+    ) -> bool {
+        source as int == attributed as int + unallocated as int
+    }
+
     pub(super) open spec fn checked_add_fits(left: i128, right: i128) -> bool {
         i128::MIN as int <= left as int + right as int <= i128::MAX as int
     }
@@ -57,6 +93,51 @@ pub(super) fn checked_add_for_allocation(left: i128, right: i128) -> Option<i128
 ))]
 pub(super) fn checked_add_matches(left: i128, right: i128, expected: i128) -> bool {
     checked_add_for_allocation(left, right) == Some(expected)
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AccountIdentity<'a> {
+    Account(&'a str),
+    UnallocatedAccount,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> AccountIdentity<'a> {
+    pub const fn account_id(self) -> Option<&'a str> {
+        match self {
+            Self::Account(account) => Some(account),
+            Self::UnallocatedAccount => None,
+        }
+    }
+
+    pub const fn is_unallocated(self) -> bool {
+        matches!(self, Self::UnallocatedAccount)
+    }
+}
+
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(account_identity))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == account_identity(account_id),
+    is_unallocated(result) == account_id.is_none(),
+))]
+pub(super) fn identity_for_account_id(account_id: Option<&str>) -> AccountIdentity<'_> {
+    match account_id {
+        Some(account) => AccountIdentity::Account(account),
+        None => AccountIdentity::UnallocatedAccount,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(scope_totals_conserve_spec)
+)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == scope_totals_conserve_spec(attributed, unallocated, source),
+))]
+pub(super) fn scope_totals_conserve(attributed: i128, unallocated: i128, source: i128) -> bool {
+    checked_add_matches(attributed, unallocated, source)
 }
 
 #[cfg(not(inventory_verus))]
