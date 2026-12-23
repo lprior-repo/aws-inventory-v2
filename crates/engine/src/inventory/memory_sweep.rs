@@ -150,18 +150,17 @@ impl MemorySweep {
                 Some(self.account.clone()),
             ));
         }
-        if let Some(plan) = plan {
-            if plan.selection().selected_accounts().first() != Some(account)
+        if let Some(plan) = plan
+            && (plan.selection().selected_accounts().first() != Some(account)
                 || plan.catalog_digest() != self.registry.digest()
                 || plan.encoded_scopes().iter().any(|scope| {
                     super::decode_scope_key(scope)
                         .map_or(true, |decoded| !self.registry.allows(&decoded))
-                })
-            {
-                return Err(StoreError::Invalid(
-                    "sweep plan does not match memory catalog",
-                ));
-            }
+                }))
+        {
+            return Err(StoreError::Invalid(
+                "sweep plan does not match memory catalog",
+            ));
         }
         let started_at_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
