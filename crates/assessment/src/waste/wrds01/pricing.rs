@@ -16,6 +16,7 @@ pub struct RdsPriceAuthority {
     assessment_date: crate::prices::p01::PriceDate,
     index_sha256: [u8; 32],
     monthly_usd_micros: i128,
+    alternative_monthly_usd_micros: Option<i128>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,15 +29,21 @@ pub enum RdsPriceError {
     UnresolvedOffer,
     WrongCurrencyOrUnit,
     InvalidMonthlyConversion,
+    MissingAlternativeOffer,
+}
+
+pub struct RdsOfferQuery<'a> {
+    pub sku: &'a str,
+    pub dimensions: &'a [(&'a str, &'a str)],
+    pub dimension_code: &'a str,
 }
 
 impl RdsRates {
     pub fn from_price_index(
         index: &crate::prices::p02::PriceIndex,
         resource: &ResourceKey,
-        sku: &str,
-        dimensions: &[(&str, &str)],
-        dimension_code: &str,
+        current: RdsOfferQuery<'_>,
+        alternative: RdsOfferQuery<'_>,
         at: crate::prices::p02::PriceInstant,
     ) -> Result<Self, RdsPriceError> {
         if resource.kind.as_str() != "AWS::RDS::DBInstance" {
@@ -47,6 +54,24 @@ impl RdsRates {
         }
         if index.source_date() > at.date() {
             return Err(RdsPriceError::PriceIndexFromFuture);
+        }
+        let RdsOfferQuery {
+            sku,
+            dimensions,
+            dimension_code,
+        } = current;
+        let RdsOfferQuery {
+            sku: alternative_sku,
+            dimensions: alternative_dimensions,
+            dimension_code: alternative_dimension_code,
+        } = alternative;
+        if alternative_dimensions
+            .iter()
+            .find(|(key, _)| *key == "regionCode")
+            .map(|(_, value)| *value)
+            != Some(resource.region.as_str())
+        {
+            return Err(RdsPriceError::RegionMismatch);
         }
         if dimensions
             .iter()
@@ -113,7 +138,7 @@ impl RdsRates {
         }
         let month = UsageQuantity::new(
             Unit::Hours,
-            DecimalScaled::from_scaled(730_i128 * 10_000_000_000),
+            DecimalScaled::from_scaled(720_i128 * 10_000_000_000),
         )
         .map_err(|_| RdsPriceError::InvalidMonthlyConversion)?;
         let monthly_scaled = price_quantity(rate, month)
@@ -124,6 +149,49 @@ impl RdsRates {
             .checked_div(10_000)
             .filter(|_| monthly_scaled % 10_000 == 0 && monthly_scaled > 0)
             .ok_or(RdsPriceError::InvalidMonthlyConversion)?;
+        let alternative_resolved = resolve_rate(
+            index,
+            RateQuery {
+                region: index.region(),
+                sku: alternative_sku,
+                dimensions: alternative_dimensions,
+                term_type: "OnDemand",
+                dimension_code: alternative_dimension_code,
+                currency: Currency::USD,
+                at,
+                tier: 0,
+            },
+        )
+        .map_err(|_| RdsPriceError::MissingAlternativeOffer)?;
+        let alternative_offer = alternative_resolved.offer();
+        let alternative_exact_dimensions = alternative_dimensions.len()
+            == alternative_offer.dimensions().len()
+            && alternative_dimensions.iter().all(|(key, value)| {
+                alternative_offer
+                    .dimensions()
+                    .iter()
+                    .any(|(selected_key, selected_value)| {
+                        selected_key == key && selected_value == value
+                    })
+            });
+        let alternative_rate = alternative_resolved
+            .rate()
+            .as_rate()
+            .filter(|rate| {
+                rate.amount().currency() == Currency::USD
+                    && rate.unit() == Unit::Hours
+                    && alternative_offer.product_family() == Some("Database Instance")
+                    && alternative_exact_dimensions
+            })
+            .ok_or(RdsPriceError::MissingAlternativeOffer)?;
+        let alternative_monthly = price_quantity(alternative_rate, month)
+            .map_err(|_| RdsPriceError::InvalidMonthlyConversion)?
+            .amount()
+            .scaled_units();
+        let alternative_micros = alternative_monthly
+            .checked_div(10_000)
+            .filter(|_| alternative_monthly % 10_000 == 0 && alternative_monthly > 0)
+            .ok_or(RdsPriceError::InvalidMonthlyConversion)?;
         let selected_dimensions = offer
             .dimensions()
             .iter()
@@ -131,6 +199,7 @@ impl RdsRates {
             .collect::<Vec<_>>();
         Ok(Self {
             rate_per_unit: Some(micros),
+            alternative_rate_per_unit: Some(alternative_micros),
             authority: Some(RdsPriceAuthority {
                 resource: resource.clone(),
                 region: resource.region.as_str().to_owned(),
@@ -143,6 +212,7 @@ impl RdsRates {
                 assessment_date: at.date(),
                 index_sha256: *index.source_sha256(),
                 monthly_usd_micros: micros,
+                alternative_monthly_usd_micros: Some(alternative_micros),
             }),
         })
     }
@@ -150,6 +220,7 @@ impl RdsRates {
     pub const fn unresolved() -> Self {
         Self {
             rate_per_unit: None,
+            alternative_rate_per_unit: None,
             authority: None,
         }
     }
@@ -159,6 +230,7 @@ impl RdsRates {
             return false;
         };
         Some(authority.monthly_usd_micros) == self.rate_per_unit
+            && authority.alternative_monthly_usd_micros == self.alternative_rate_per_unit
             && authority.resource == *resource
             && authority.region == resource.region.as_str()
             && authority.currency == *b"USD"
@@ -215,5 +287,9 @@ impl RdsPriceAuthority {
     }
     pub const fn monthly_usd_micros(&self) -> i128 {
         self.monthly_usd_micros
+    }
+
+    pub const fn alternative_monthly_usd_micros(&self) -> Option<i128> {
+        self.alternative_monthly_usd_micros
     }
 }

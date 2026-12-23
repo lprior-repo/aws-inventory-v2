@@ -44,6 +44,17 @@ impl CheckId {
     }
 }
 
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RdsRole {
+    Primary,
+    Read,
+    Standby,
+    DisasterRecovery,
+    Failover,
+    SloHeadroom,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RdsEvidence {
@@ -56,6 +67,16 @@ pub struct RdsEvidence {
     pub memory_p95_used_pct: i128,
     pub quantity: i128,
     pub age_days: i128,
+    #[cfg(not(inventory_verus))]
+    pub instance_state_observed: bool,
+    #[cfg(not(inventory_verus))]
+    pub instance_running: bool,
+    #[cfg(not(inventory_verus))]
+    pub role_observed: bool,
+    #[cfg(not(inventory_verus))]
+    pub role: RdsRole,
+    #[cfg(not(inventory_verus))]
+    pub alternative_class_compatible: bool,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -88,6 +109,8 @@ impl RdsPolicy {
 pub struct RdsRates {
     pub rate_per_unit: Option<i128>,
     #[cfg(not(inventory_verus))]
+    alternative_rate_per_unit: Option<i128>,
+    #[cfg(not(inventory_verus))]
     authority: Option<RdsPriceAuthority>,
 }
 
@@ -96,7 +119,7 @@ mod flux_core;
 #[cfg(not(inventory_verus))]
 mod pricing;
 #[cfg(not(inventory_verus))]
-pub use pricing::{RdsPriceAuthority, RdsPriceError};
+pub use pricing::{RdsOfferQuery, RdsPriceAuthority, RdsPriceError};
 
 #[cfg(any(test, kani, inventory_verus))]
 impl RdsRates {
@@ -105,6 +128,20 @@ impl RdsRates {
         Self {
             rate_per_unit: Some(rate_per_unit),
             #[cfg(not(inventory_verus))]
+            alternative_rate_per_unit: None,
+            #[cfg(not(inventory_verus))]
+            authority: None,
+        }
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub const fn resolved_with_alternative(
+        rate_per_unit: i128,
+        alternative_rate_per_unit: i128,
+    ) -> Self {
+        Self {
+            rate_per_unit: Some(rate_per_unit),
+            alternative_rate_per_unit: Some(alternative_rate_per_unit),
             authority: None,
         }
     }
@@ -327,10 +364,72 @@ pub fn classify(
     rates: RdsRates,
 ) -> Classification {
     #[cfg(not(inventory_verus))]
-    if rates.authority.is_some() {
+    {
+        if rates.authority.is_some() {
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        } else {
+            classify_with_eligibility(check, ev, policy, rates)
+        }
+    }
+    #[cfg(inventory_verus)]
+    classify_impl(check, ev, policy, rates)
+}
+
+#[cfg(not(inventory_verus))]
+fn classify_with_eligibility(
+    check: CheckId,
+    ev: RdsEvidence,
+    policy: RdsPolicy,
+    rates: RdsRates,
+) -> Classification {
+    if !ev.instance_state_observed || !ev.role_observed {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    if !ev.instance_running || ev.role != RdsRole::Primary {
+        return Classification::NotEligible;
+    }
+    if check != CheckId::LowCpuMemoryHeadroom {
+        return classify_impl(check, ev, policy, rates);
+    }
+    let mut evidence_only_rates = rates.clone();
+    evidence_only_rates.rate_per_unit = Some(0);
+    evidence_only_rates.alternative_rate_per_unit = None;
+    match classify_impl(check, ev, policy, evidence_only_rates) {
+        Classification::NotAssessed(reason) => return Classification::NotAssessed(reason),
+        Classification::NotEligible => return Classification::NotEligible,
+        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {}
+    }
+    if !ev.alternative_class_compatible {
         return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }
-    classify_impl(check, ev, policy, rates)
+    let alternative_rate = rates
+        .alternative_rate_per_unit
+        .or_else(|| rates.authority.as_ref()?.alternative_monthly_usd_micros());
+    let Some(alternative_rate) = alternative_rate else {
+        return Classification::NotAssessed(NotAssessedReason::MissingRate);
+    };
+    if alternative_rate < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    let baseline = match rates.rate_per_unit {
+        Some(value) if value >= 0 => value,
+        Some(_) => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+    };
+    if alternative_rate >= baseline {
+        return Classification::NotEligible;
+    }
+    let mut unthresholded_policy = policy;
+    unthresholded_policy.low_cpu_threshold = 0;
+    match classify_impl(check, ev, unthresholded_policy, rates.clone()) {
+        Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
+            let Some(delta) = baseline.checked_sub(alternative_rate) else {
+                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+            };
+            threshold_classification(delta, policy.low_cpu_threshold)
+        }
+        other => other,
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -341,7 +440,7 @@ fn classify_for_resource(
     rates: RdsRates,
     resource: &ResourceKey,
 ) -> Classification {
-    let classification = classify_impl(check, ev, policy, rates.clone());
+    let classification = classify_with_eligibility(check, ev, policy, rates.clone());
     if rates.authority.is_some()
         && !rates.applies_to(resource)
         && matches!(
@@ -539,7 +638,7 @@ fn priced_gate(
         || left.age_days != right.age_days
 ),))]
 pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool {
-    left.connections_observed != right.connections_observed
+    let base_conflict = left.connections_observed != right.connections_observed
         || left.lookback_days != right.lookback_days
         || left.connections != right.connections
         || left.cpu_observed != right.cpu_observed
@@ -547,7 +646,20 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
         || left.memory_observed != right.memory_observed
         || left.memory_p95_used_pct != right.memory_p95_used_pct
         || left.quantity != right.quantity
-        || left.age_days != right.age_days
+        || left.age_days != right.age_days;
+    #[cfg(not(inventory_verus))]
+    {
+        base_conflict
+            || left.instance_state_observed != right.instance_state_observed
+            || left.instance_running != right.instance_running
+            || left.role_observed != right.role_observed
+            || left.role != right.role
+            || left.alternative_class_compatible != right.alternative_class_compatible
+    }
+    #[cfg(inventory_verus)]
+    {
+        base_conflict
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -618,14 +730,7 @@ pub fn classify_batch(
         let is_instance = input.binding.resource.kind.as_str() == "AWS::RDS::DBInstance";
         let rate_scope_valid = rates.applies_to(&input.binding.resource);
         let binding_valid = is_instance && finding_for_result(view, &result).is_some();
-        if !is_instance
-            || (rates.authority.is_some() && !rate_scope_valid)
-            || (!binding_valid
-                && matches!(
-                    result.classification,
-                    Classification::Priced { .. } | Classification::BelowThreshold { .. }
-                ))
-        {
+        if !is_instance || (rates.authority.is_some() && !rate_scope_valid) || !binding_valid {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
         if let Some((existing, state)) =

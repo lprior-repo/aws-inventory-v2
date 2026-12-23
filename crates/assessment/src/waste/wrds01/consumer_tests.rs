@@ -215,7 +215,7 @@ pub(crate) mod consumer {
             ("instanceType", "db.m6g.large"),
             ("regionCode", "us-east-1"),
         ];
-        let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
+        let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}}"#;
         let index = crate::prices::p02::ingest_offer_file(
             inventory_fleet_core::Partition::Aws,
             inventory_core::inventory::Region::parse("us-east-1").expect("region"),
@@ -226,13 +226,24 @@ pub(crate) mod consumer {
         let rate = RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &dimensions,
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &dimensions,
+                dimension_code: "SKU-RDS.term.hourly",
+            },
+            RdsOfferQuery {
+                sku: "SKU-RDS-ALT",
+                dimensions: &[
+                    ("instanceType", "db.m6g.medium"),
+                    ("regionCode", "us-east-1"),
+                ],
+                dimension_code: "SKU-RDS-ALT.term.hourly",
+            },
             at,
         )
         .expect("bound test rate");
-        assert_eq!(rate.rate_per_unit, Some(70_080_000));
+        assert_eq!(rate.rate_per_unit, Some(69_120_000));
+        assert_eq!(rate.alternative_rate_per_unit, Some(36_000_000));
         rate
     }
 
@@ -285,7 +296,10 @@ pub(crate) mod consumer {
         let rates = priced_rates(input_subject, rate);
         let assessment = assess_rds(&view, &request(vec![input], rates));
         let expected_savings = if input_subject == subject && rate.is_some() && quantity == 1 {
-            70_080_000
+            match check {
+                CheckId::ZeroConnectionInstance => 69_120_000,
+                CheckId::LowCpuMemoryHeadroom => 33_120_000,
+            }
         } else {
             0
         };
@@ -343,7 +357,7 @@ pub(crate) mod consumer {
         .expect("priced subject projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,69.120000,USD,monthly,known\r\n")
         );
     }
 
@@ -360,7 +374,7 @@ pub(crate) mod consumer {
         .expect("priced cluster projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,33.120000,USD,monthly,known\r\n")
         );
     }
 
@@ -395,7 +409,7 @@ pub(crate) mod consumer {
         .expect("accepted report projection");
         assert_eq!(
             accepted,
-            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,69.120000,USD,monthly,known\r\n")
         );
         let rejected = project_savings(
             CheckId::ZeroConnectionInstance,
@@ -451,7 +465,7 @@ pub(crate) mod consumer {
         let priced = priced_rates(subject, Some(1));
         let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
         let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
-        assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
+        assert!(accepted_csv.contains(",69.120000,USD,monthly,known\r\n"));
 
         let mut active_input = input.clone();
         active_input.evidence.connections = 3;
@@ -485,7 +499,7 @@ pub(crate) mod consumer {
         let priced = priced_rates(subject, Some(1));
         let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
         let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
-        assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
+        assert!(accepted_csv.contains(",33.120000,USD,monthly,known\r\n"));
 
         let mut unavailable = input.clone();
         unavailable.evidence.memory_observed = false;
@@ -563,7 +577,7 @@ pub(crate) mod consumer {
                 .iter()
                 .all(|result| matches!(result.classification, Classification::Priced { .. }))
         );
-        assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+        assert_eq!(assessment.priced_total_monthly_savings(), 69_120_000);
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(
             assessment.publication()[0].check,
@@ -574,13 +588,13 @@ pub(crate) mod consumer {
         assert_eq!(recommendations[0].check, CheckId::ZeroConnectionInstance);
         assert_eq!(
             consume_assessment(&view, &assessment, true).expect("overlap consumer"),
-            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,69.120000,USD,monthly,known\r\n")
         );
         let duplicate = SavingsRecommendation {
             check: CheckId::LowCpuMemoryHeadroom,
             finding: finding_for_result(&view, &assessment.items()[1]).expect("low result"),
             outcome: SavingsOutcome::Priced {
-                monthly_savings_micros: 70_080_000,
+                monthly_savings_micros: 33_120_000,
             },
         };
         assert!(
@@ -588,7 +602,7 @@ pub(crate) mod consumer {
                 &view,
                 &assessment,
                 &duplicate,
-                Some("70.080000"),
+                Some("33.120000"),
                 "USD",
                 BillingPeriod::Monthly,
             )
@@ -622,10 +636,14 @@ pub(crate) mod consumer {
                     Some(1),
                     true,
                 ).map_err(proptest::test_runner::TestCaseError::fail)?;
-                let expected = if quantity == 1 {
-                    format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
-                } else {
-                    SAVINGS_CSV_HEADER.to_owned()
+                let expected = match (check, quantity) {
+                    (CheckId::ZeroConnectionInstance, 1) => {
+                        format!("{SAVINGS_CSV_HEADER}123456789012,69.120000,USD,monthly,known\r\n")
+                    }
+                    (CheckId::LowCpuMemoryHeadroom, 1) => {
+                        format!("{SAVINGS_CSV_HEADER}123456789012,33.120000,USD,monthly,known\r\n")
+                    }
+                    _ => SAVINGS_CSV_HEADER.to_owned(),
                 };
                 prop_assert_eq!(csv, expected);
             }
@@ -725,7 +743,7 @@ pub(crate) mod consumer {
                     check: CheckId::LowCpuMemoryHeadroom,
                     evidence: unobserved_low_cpu_ev(24, 0),
                 }],
-                RdsRates::resolved(1),
+                RdsRates::resolved_with_alternative(2, 1),
             ),
         );
         let cluster_recommendations = current_recommendations(&cluster_view, &cluster_assessment);

@@ -19,7 +19,7 @@ use inventory_fleet_core::Partition;
 
 const SOURCE: &str = "cur://rds";
 const INSTANCE_TYPE: &str = "db.m6g.large";
-const MONTHLY_MICROS: i128 = 70_080_000;
+const MONTHLY_MICROS: i128 = 69_120_000;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -149,16 +149,26 @@ fn input(
 }
 
 fn resolved_rates(resource: &ResourceKey) -> TestResult<RdsRates> {
-    let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
+    let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}}"#;
     let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, bytes)?;
     let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
     let dimensions = [("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")];
     RdsRates::from_price_index(
         &index,
         resource,
-        "SKU-RDS",
-        &dimensions,
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &dimensions,
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[
+                ("instanceType", "db.m6g.medium"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        },
         at,
     )
     .map_err(|error| std::io::Error::other(format!("{error:?}")))
@@ -176,6 +186,11 @@ fn zero_evidence(connections: i128, quantity: i128) -> RdsEvidence {
         memory_p95_used_pct: 26,
         quantity,
         age_days: 45,
+        instance_state_observed: true,
+        instance_running: true,
+        role_observed: true,
+        role: RdsRole::Primary,
+        alternative_class_compatible: true,
     }
 }
 
@@ -190,6 +205,11 @@ fn low_cpu_evidence(cpu_p95_pct: i128, memory_observed: bool, quantity: i128) ->
         memory_p95_used_pct: 20,
         quantity,
         age_days: 45,
+        instance_state_observed: true,
+        instance_running: true,
+        role_observed: true,
+        role: RdsRole::Primary,
+        alternative_class_compatible: true,
     }
 }
 
@@ -281,13 +301,17 @@ fn exercise_public_consumer(
         .ok_or_else(|| std::io::Error::other("production price authority missing"))?;
     check_eq!(authority.resource(), &key);
     check_eq!(authority.monthly_usd_micros(), MONTHLY_MICROS);
+    check_eq!(authority.alternative_monthly_usd_micros(), Some(36_000_000));
     check!(rates.applies_to(&key));
 
     let valid = match check {
         CheckId::ZeroConnectionInstance => zero_evidence(0, 1),
         CheckId::LowCpuMemoryHeadroom => low_cpu_evidence(5, true, 1),
     };
-    let expected_cost = MONTHLY_MICROS;
+    let expected_cost = match check {
+        CheckId::ZeroConnectionInstance => MONTHLY_MICROS,
+        CheckId::LowCpuMemoryHeadroom => MONTHLY_MICROS - 36_000_000,
+    };
     let threshold = expected_cost
         .checked_add(1)
         .ok_or_else(|| std::io::Error::other("assessment threshold overflow"))?;
@@ -314,6 +338,70 @@ fn exercise_public_consumer(
 
     let accepted = assess(vec![valid_input.clone()]);
     check_eq!(accepted.priced_total_monthly_savings(), expected_cost);
+    for role in [
+        RdsRole::Read,
+        RdsRole::Standby,
+        RdsRole::DisasterRecovery,
+        RdsRole::Failover,
+        RdsRole::SloHeadroom,
+    ] {
+        let mut excluded = valid;
+        excluded.role = role;
+        let rejected = assess(vec![input(check, &key, &finding, excluded)]);
+        check_eq!(rejected.priced_total_monthly_savings(), 0);
+        check!(rejected.publication().is_empty());
+        check_eq!(
+            consume(&view, &rejected, Classification::NotEligible, 0)?,
+            SAVINGS_CSV_HEADER
+        );
+    }
+    let mut stopped = valid;
+    stopped.instance_running = false;
+    let rejected = assess(vec![input(check, &key, &finding, stopped)]);
+    check_eq!(rejected.priced_total_monthly_savings(), 0);
+    check!(rejected.publication().is_empty());
+    check_eq!(
+        consume(&view, &rejected, Classification::NotEligible, 0)?,
+        SAVINGS_CSV_HEADER
+    );
+    for missing in ["state", "role"] {
+        let mut incomplete = valid;
+        match missing {
+            "state" => incomplete.instance_state_observed = false,
+            "role" => incomplete.role_observed = false,
+            _ => unreachable!(),
+        }
+        let rejected = assess(vec![input(check, &key, &finding, incomplete)]);
+        check_eq!(rejected.priced_total_monthly_savings(), 0);
+        check!(rejected.publication().is_empty());
+        check_eq!(
+            consume(
+                &view,
+                &rejected,
+                Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                1,
+            )?,
+            SAVINGS_CSV_HEADER
+        );
+    }
+    let accepted = assess(vec![valid_input.clone()]);
+    check_eq!(accepted.priced_total_monthly_savings(), expected_cost);
+    if check == CheckId::LowCpuMemoryHeadroom {
+        for (compatible, expected_class) in [(
+            false,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+        )] {
+            let mut adverse = valid;
+            adverse.alternative_class_compatible = compatible;
+            let rejected = assess(vec![input(check, &key, &finding, adverse)]);
+            check_eq!(rejected.priced_total_monthly_savings(), 0);
+            check!(rejected.publication().is_empty());
+            check_eq!(
+                consume(&view, &rejected, expected_class, 1)?,
+                SAVINGS_CSV_HEADER
+            );
+        }
+    }
     let accepted_csv = consume(
         &view,
         &accepted,
@@ -604,7 +692,7 @@ fn public_consumer_does_not_duplicate_savings_for_overlapping_rds_checks() -> Te
     let rates = resolved_rates(&key)?;
     let policy = RdsPolicy {
         zero_connection_threshold: MONTHLY_MICROS,
-        low_cpu_threshold: MONTHLY_MICROS,
+        low_cpu_threshold: 1,
         ..RdsPolicy::default_policy()
     };
     let zero = input(
@@ -632,14 +720,14 @@ fn public_consumer_does_not_duplicate_savings_for_overlapping_rds_checks() -> Te
     check_eq!(assessment.publication().len(), 1);
     check_eq!(assessment.priced_total_monthly_savings(), MONTHLY_MICROS);
     check_eq!(
-        assessment.publication()[0].check,
-        CheckId::ZeroConnectionInstance
-    );
-    check_eq!(
         assessment.items()[1].classification,
         Classification::Priced {
-            monthly_savings: MONTHLY_MICROS,
+            monthly_savings: MONTHLY_MICROS - 36_000_000,
         }
+    );
+    check_eq!(
+        assessment.publication()[0].check,
+        CheckId::ZeroConnectionInstance
     );
     Ok(())
 }
@@ -651,7 +739,7 @@ fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() -> TestR
         "db-zero-public",
         23,
         17,
-        "70.080000",
+        "69.120000",
     )?;
     Ok(())
 }
@@ -663,7 +751,7 @@ fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()
         "db-low-public",
         24,
         18,
-        "70.080000",
+        "33.120000",
     )?;
     Ok(())
 }

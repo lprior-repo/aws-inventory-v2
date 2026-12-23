@@ -1,6 +1,5 @@
 use super::*;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-
 fn rds_test_basis(check: CheckId) -> crate::evidence::fact::AmountBasis {
     match check {
         CheckId::ZeroConnectionInstance => crate::evidence::fact::AmountBasis::Gross {
@@ -63,6 +62,11 @@ fn zero_connection_ev(connections: i128, quantity: i128, age_days: i128) -> RdsE
         memory_p95_used_pct: 26,
         quantity,
         age_days,
+        instance_state_observed: true,
+        instance_running: true,
+        role_observed: true,
+        role: RdsRole::Primary,
+        alternative_class_compatible: true,
     }
 }
 
@@ -82,6 +86,11 @@ fn low_cpu_ev(
         memory_p95_used_pct,
         quantity,
         age_days,
+        instance_state_observed: true,
+        instance_running: true,
+        role_observed: true,
+        role: RdsRole::Primary,
+        alternative_class_compatible: true,
     }
 }
 
@@ -96,6 +105,11 @@ fn unobserved_zero_connection_ev(quantity: i128, age_days: i128) -> RdsEvidence 
         memory_p95_used_pct: 80,
         quantity,
         age_days,
+        instance_state_observed: false,
+        instance_running: false,
+        role_observed: false,
+        role: RdsRole::Primary,
+        alternative_class_compatible: false,
     }
 }
 
@@ -110,6 +124,11 @@ fn unobserved_low_cpu_ev(quantity: i128, age_days: i128) -> RdsEvidence {
         memory_p95_used_pct: 0,
         quantity,
         age_days,
+        instance_state_observed: false,
+        instance_running: false,
+        role_observed: false,
+        role: RdsRole::Primary,
+        alternative_class_compatible: false,
     }
 }
 
@@ -173,6 +192,14 @@ fn test_price_index(
                     "regionCode": region,
                 },
             },
+            "SKU-RDS-ALT": {
+                "sku": "SKU-RDS-ALT",
+                "productFamily": "Database Instance",
+                "attributes": {
+                    "instanceType": "db.m6g.medium",
+                    "regionCode": region,
+                },
+            },
         },
         "terms": {
             "OnDemand": {
@@ -191,6 +218,25 @@ fn test_price_index(
                                 "endRange": "Inf",
                                 "appliesTo": [],
                                 "pricePerUnit": { "USD": price },
+                            },
+                        },
+                    },
+                },
+                "SKU-RDS-ALT": {
+                    "SKU-RDS-ALT.term": {
+                        "sku": "SKU-RDS-ALT",
+                        "offerTermCode": "term",
+                        "effectiveDate": "2026-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "SKU-RDS-ALT.term.hourly": {
+                                "rateCode": "SKU-RDS-ALT.term.hourly",
+                                "description": "hourly",
+                                "unit": "Hrs",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": { "USD": "0.05" },
                             },
                         },
                     },
@@ -214,18 +260,30 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
         ("instanceType", "db.m6g.large"),
         ("regionCode", "us-east-1"),
     ];
+    let alt = RdsOfferQuery {
+        sku: "SKU-RDS-ALT",
+        dimensions: &[
+            ("instanceType", "db.m6g.medium"),
+            ("regionCode", "us-east-1"),
+        ],
+        dimension_code: "SKU-RDS-ALT.term.hourly",
+    };
     let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
     let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
     let rates = RdsRates::from_price_index(
         &index,
         &resource,
-        "SKU-RDS",
-        &dimensions,
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &dimensions,
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        alt,
         at,
     )
     .expect("resolved exact regional SKU");
-    assert_eq!(rates.rate_per_unit, Some(70_080_000));
+    assert_eq!(rates.rate_per_unit, Some(69_120_000));
+    assert_eq!(rates.alternative_rate_per_unit, Some(36_000_000));
     assert_eq!(
         classify(
             CheckId::ZeroConnectionInstance,
@@ -247,7 +305,7 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
     );
     assert_eq!(authority.currency(), *b"USD");
     assert_eq!(authority.unit(), crate::prices::p01::Unit::Hours);
-    assert_eq!(authority.monthly_usd_micros(), 70_080_000);
+    assert_eq!(authority.monthly_usd_micros(), 69_120_000);
     assert_eq!(
         authority.index_date(),
         crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date")
@@ -276,16 +334,35 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
     let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
     let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
     let wrong_region = test_price_index("us-west-2", "0.096", "Database Instance", "db.m6g.large");
+    let wrong_region_alt = RdsOfferQuery {
+        sku: "SKU-RDS-ALT",
+        dimensions: &[
+            ("instanceType", "db.m6g.medium"),
+            ("regionCode", "us-west-2"),
+        ],
+        dimension_code: "SKU-RDS-ALT.term.hourly",
+    };
+    let alt = || RdsOfferQuery {
+        sku: "SKU-RDS-ALT",
+        dimensions: &[
+            ("instanceType", "db.m6g.medium"),
+            ("regionCode", "us-east-1"),
+        ],
+        dimension_code: "SKU-RDS-ALT.term.hourly",
+    };
     assert_eq!(
         RdsRates::from_price_index(
             &wrong_region,
             &resource,
-            "SKU-RDS",
-            &[
-                ("instanceType", "db.m6g.large"),
-                ("regionCode", "us-west-2")
-            ],
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &[
+                    ("instanceType", "db.m6g.large"),
+                    ("regionCode", "us-west-2")
+                ],
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            wrong_region_alt,
             at
         ),
         Err(RdsPriceError::RegionMismatch)
@@ -294,9 +371,12 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &[("regionCode", "us-east-1")],
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &[("regionCode", "us-east-1")],
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt(),
             at
         ),
         Err(RdsPriceError::MissingInstanceType)
@@ -305,9 +385,12 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &[("instanceType", ""), ("regionCode", "us-east-1")],
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &[("instanceType", ""), ("regionCode", "us-east-1")],
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt(),
             at
         ),
         Err(RdsPriceError::MissingInstanceType)
@@ -316,9 +399,12 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &region_dimensions,
-            "unknown",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &region_dimensions,
+                dimension_code: "unknown"
+            },
+            alt(),
             at
         ),
         Err(RdsPriceError::UnresolvedOffer)
@@ -327,13 +413,16 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &[
-                ("instanceType", "db.m6g.large"),
-                ("instanceType", "db.m6g.large"),
-                ("regionCode", "us-east-1")
-            ],
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &[
+                    ("instanceType", "db.m6g.large"),
+                    ("instanceType", "db.m6g.large"),
+                    ("regionCode", "us-east-1")
+                ],
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt(),
             at
         ),
         Err(RdsPriceError::UnresolvedOffer)
@@ -343,9 +432,12 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &wrong_family,
             &resource,
-            "SKU-RDS",
-            &region_dimensions,
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &region_dimensions,
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt(),
             at
         ),
         Err(RdsPriceError::WrongProductFamily)
@@ -355,9 +447,12 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &region_dimensions,
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &region_dimensions,
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt(),
             future
         ),
         Err(RdsPriceError::PriceIndexFromFuture)
@@ -365,13 +460,16 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
     let recovered = RdsRates::from_price_index(
         &index,
         &resource,
-        "SKU-RDS",
-        &region_dimensions,
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &region_dimensions,
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        alt(),
         at,
     )
     .expect("valid evidence recovers");
-    assert_eq!(recovered.rate_per_unit, Some(70_080_000));
+    assert_eq!(recovered.rate_per_unit, Some(69_120_000));
 }
 
 fn assess_against(request: &RdsRequest, authoritative: &[RdsInput]) -> RdsAssessment {
@@ -400,17 +498,28 @@ fn assess_authoritative(request: &RdsRequest) -> RdsAssessment {
 fn production_pricing_rejects_wrong_resource_kind() {
     let resource = rds_resource("AWS::RDS::DBCluster", "cluster-1").expect("resource");
     let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
+    let alt = RdsOfferQuery {
+        sku: "SKU-RDS-ALT",
+        dimensions: &[
+            ("instanceType", "db.m6g.medium"),
+            ("regionCode", "us-east-1"),
+        ],
+        dimension_code: "SKU-RDS-ALT.term.hourly",
+    };
     let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
     assert_eq!(
         RdsRates::from_price_index(
             &index,
             &resource,
-            "SKU-RDS",
-            &[
-                ("instanceType", "db.m6g.large"),
-                ("regionCode", "us-east-1")
-            ],
-            "SKU-RDS.term.hourly",
+            RdsOfferQuery {
+                sku: "SKU-RDS",
+                dimensions: &[
+                    ("instanceType", "db.m6g.large"),
+                    ("regionCode", "us-east-1")
+                ],
+                dimension_code: "SKU-RDS.term.hourly"
+            },
+            alt,
             at,
         ),
         Err(RdsPriceError::WrongResourceKind),
@@ -429,12 +538,22 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
     let rates = RdsRates::from_price_index(
         &index,
         &resource,
-        "SKU-RDS",
-        &[
-            ("instanceType", "db.m6g.large"),
-            ("regionCode", "us-east-1"),
-        ],
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &[
+                ("instanceType", "db.m6g.large"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[
+                ("instanceType", "db.m6g.medium"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        },
         at,
     )
     .expect("bound current offer");
@@ -453,17 +572,17 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
     assert_eq!(
         assessment.items()[0].classification,
         Classification::Priced {
-            monthly_savings: 70_080_000
+            monthly_savings: 69_120_000
         }
     );
     assert_eq!(assessment.items()[1].check, CheckId::LowCpuMemoryHeadroom);
     assert_eq!(
         assessment.items()[1].classification,
         Classification::Priced {
-            monthly_savings: 70_080_000
+            monthly_savings: 33_120_000
         }
     );
-    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(assessment.priced_total_monthly_savings(), 69_120_000);
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(
         assessment.publication()[0].check,
@@ -471,15 +590,26 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
     );
 
     let other_resource = rds_resource("AWS::RDS::DBInstance", "db-2").expect("other resource");
+    let alt = RdsOfferQuery {
+        sku: "SKU-RDS-ALT",
+        dimensions: &[
+            ("instanceType", "db.m6g.medium"),
+            ("regionCode", "us-east-1"),
+        ],
+        dimension_code: "SKU-RDS-ALT.term.hourly",
+    };
     let transferred = RdsRates::from_price_index(
         &index,
         &other_resource,
-        "SKU-RDS",
-        &[
-            ("instanceType", "db.m6g.large"),
-            ("regionCode", "us-east-1"),
-        ],
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &[
+                ("instanceType", "db.m6g.large"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        alt,
         at,
     )
     .expect("offer is valid, but bound to other db");
@@ -500,10 +630,10 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
     assert_eq!(
         recovered.items()[0].classification,
         Classification::Priced {
-            monthly_savings: 70_080_000
+            monthly_savings: 69_120_000
         }
     );
-    assert_eq!(recovered.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(recovered.priced_total_monthly_savings(), 69_120_000);
 }
 
 #[test]
@@ -513,10 +643,15 @@ fn positive_volume_and_cluster_isolate_their_ids() {
         low_cpu_threshold: 1,
         ..RdsPolicy::default_policy()
     };
-    let rates = RdsRates::resolved(1);
+    let rates = RdsRates::resolved_with_alternative(2, 1);
     let vol = zero_connection_ev(0, 1, 45);
     assert_eq!(
-        classify(CheckId::ZeroConnectionInstance, vol, policy, rates.clone()),
+        classify(
+            CheckId::ZeroConnectionInstance,
+            vol,
+            policy,
+            RdsRates::resolved(1)
+        ),
         Classification::Priced { monthly_savings: 1 }
     );
     assert_eq!(
@@ -556,7 +691,7 @@ fn low_cpu_cpu_p95_boundary_is_eligible() {
         CheckId::LowCpuMemoryHeadroom,
         low_cpu_ev(10, 20, 1, 45),
         RdsPolicy::default_policy(),
-        RdsRates::resolved(100),
+        RdsRates::resolved_with_alternative(101, 1),
     );
     assert_eq!(
         result,
@@ -619,7 +754,17 @@ fn threshold_exact_and_either_side() {
             Classification::BelowThreshold { monthly_cost: rate }
         };
         assert_eq!(
-            classify(check, evidence, policy, RdsRates::resolved(rate)),
+            classify(
+                check,
+                evidence,
+                policy,
+                match check {
+                    CheckId::ZeroConnectionInstance => RdsRates::resolved(rate),
+                    CheckId::LowCpuMemoryHeadroom => {
+                        RdsRates::resolved_with_alternative(rate + 1, 1)
+                    }
+                }
+            ),
             expected
         );
     }
@@ -646,14 +791,21 @@ fn overlapping_signals_preserve_diagnostics_but_price_one_instance_month() {
         low_cpu_input("db-overlap", 1),
     ];
     let authoritative = inputs.clone();
-    let assessment = assess_against(&request(inputs, RdsRates::resolved(1)), &authoritative);
+    let assessment = assess_against(
+        &request(inputs, RdsRates::resolved_with_alternative(2, 1)),
+        &authoritative,
+    );
 
     assert_eq!(assessment.items().len(), 2);
-    assert!(assessment.items().iter().all(|result| matches!(
-        result.classification,
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::Priced { monthly_savings: 2 }
+    );
+    assert_eq!(
+        assessment.items()[1].classification,
         Classification::Priced { monthly_savings: 1 }
-    )));
-    assert_eq!(assessment.priced_total_monthly_savings(), 1);
+    );
+    assert_eq!(assessment.priced_total_monthly_savings(), 2);
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(
         assessment.publication()[0].check,
@@ -675,18 +827,21 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         low_cpu_input("db-1", 1),
         zero_connection_input("db-2", 1),
     ];
-    let assessment = assess_against(&request(inputs, RdsRates::resolved(1)), &authoritative);
+    let assessment = assess_against(
+        &request(inputs, RdsRates::resolved_with_alternative(2, 1)),
+        &authoritative,
+    );
     let results = assessment.items();
     let db1 = rds_resource("AWS::RDS::DBInstance", "db-1").expect("db-1 resource");
     let db2 = rds_resource("AWS::RDS::DBInstance", "db-2").expect("db-2 resource");
     let expected = [
-        (db1.clone(), CheckId::ZeroConnectionInstance, 1, true),
+        (db1.clone(), CheckId::ZeroConnectionInstance, 2, true),
         (db1, CheckId::LowCpuMemoryHeadroom, 1, false),
-        (db2, CheckId::ZeroConnectionInstance, 1, true),
+        (db2, CheckId::ZeroConnectionInstance, 2, true),
     ];
     assert_eq!(results.len(), expected.len());
     assert_eq!(assessment.publication().len(), 2);
-    assert_eq!(assessment.priced_total_monthly_savings(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 4);
     for (resource, check, savings, should_publish) in expected {
         let matches: Vec<_> = results
             .iter()
@@ -746,7 +901,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
 #[test]
 fn short_observation_window_is_unknown_not_a_negative_signal() {
     let policy = RdsPolicy::default_policy();
-    let rates = RdsRates::resolved(1);
+    let rates = RdsRates::resolved_with_alternative(2, 1);
     let short = RdsEvidence {
         lookback_days: 29,
         ..zero_connection_ev(0, 1, 45)
@@ -778,7 +933,7 @@ fn missing_observation_is_not_assessed() {
                 CheckId::LowCpuMemoryHeadroom,
                 unobserved_low_cpu_ev(1, age_days),
                 RdsPolicy::default_policy(),
-                RdsRates::resolved(1)
+                RdsRates::resolved_with_alternative(2, 1)
             ),
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
@@ -806,7 +961,7 @@ fn missing_observation_is_not_assessed() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(-1, 40, 1, 29),
             RdsPolicy::default_policy(),
-            RdsRates::resolved(1)
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
     );
@@ -834,7 +989,7 @@ fn active_counterexamples_are_not_eligible() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(24, 40, 1, 45),
             RdsPolicy::default_policy(),
-            RdsRates::resolved(1)
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotEligible
     );
@@ -852,7 +1007,7 @@ fn active_counterexamples_are_not_eligible() {
             CheckId::LowCpuMemoryHeadroom,
             zero_connection_ev(0, 1, 45),
             RdsPolicy::default_policy(),
-            RdsRates::resolved(1)
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotEligible
     );
@@ -861,7 +1016,7 @@ fn active_counterexamples_are_not_eligible() {
             CheckId::ZeroConnectionInstance,
             low_cpu_ev(5, 20, 1, 45),
             RdsPolicy::default_policy(),
-            RdsRates::resolved(1)
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotEligible
     );
@@ -898,7 +1053,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 20, 1, 29),
             policy,
-            rates.clone()
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotEligible
     );
@@ -955,7 +1110,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 20, 1, 45),
             invalid_lookback,
-            rates.clone()
+            RdsRates::resolved_with_alternative(2, 1)
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
@@ -1003,11 +1158,11 @@ fn non_unit_quantities_are_invalid() {
 fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     let valid = assess_authoritative(&request(
         vec![zero_connection_input("db-1", 1), low_cpu_input("db-2", 1)],
-        RdsRates::resolved(1),
+        RdsRates::resolved_with_alternative(2, 1),
     ));
     assert_eq!(valid.items().len(), 2);
     assert_eq!(valid.publication().len(), 2);
-    assert_eq!(valid.priced_total_monthly_savings(), 2);
+    assert_eq!(valid.priced_total_monthly_savings(), 3);
     assert!(
         valid
             .publication()
@@ -1035,7 +1190,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
             unavailable,
             low_cpu_input("db-2", 1),
         ],
-        rates: RdsRates::resolved(1),
+        rates: RdsRates::resolved_with_alternative(1, 0),
         policy: RdsPolicy {
             zero_connection_threshold: 1,
             low_cpu_threshold: 10,

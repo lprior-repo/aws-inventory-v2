@@ -183,7 +183,7 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
         ("instanceType", "db.m6g.large"),
         ("regionCode", "us-east-1"),
     ];
-    let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
+    let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}}"#;
     let index = crate::prices::p02::ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
         inventory_core::inventory::Region::parse("us-east-1")?,
@@ -193,9 +193,19 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     let rates = RdsRates::from_price_index(
         &index,
         &resource,
-        "SKU-RDS",
-        &dimensions,
-        "SKU-RDS.term.hourly",
+        RdsOfferQuery {
+            sku: "SKU-RDS",
+            dimensions: &dimensions,
+            dimension_code: "SKU-RDS.term.hourly",
+        },
+        RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[
+                ("instanceType", "db.m6g.medium"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        },
         at,
     )
     .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
@@ -221,10 +231,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
     let assessment = assess_rds(&view, &request(vec![input.clone()], rates.clone()));
-    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(assessment.priced_total_monthly_savings(), 69_120_000);
     assert_eq!(assessment.publication().len(), 1);
     let accepted_csv = consume_assessment(&view, &assessment, true)?;
-    assert!(accepted_csv.contains(",70.080000,USD,monthly,known\r\n"));
+    assert!(accepted_csv.contains(",69.120000,USD,monthly,known\r\n"));
     let other = rds_resource("AWS::RDS::DBInstance", "db-other")?;
     let mut foreign = input.clone();
     foreign.binding.resource = other;
@@ -234,7 +244,7 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
     let rejected_csv = consume_assessment(&view, &rejected, true)?;
     assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
     let recovered = assess_rds(&view, &request(vec![input], rates));
-    assert_eq!(recovered.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(recovered.priced_total_monthly_savings(), 69_120_000);
     assert_eq!(recovered.publication().len(), 1);
     let recovered_csv = consume_assessment(&view, &recovered, true)?;
     assert_eq!(recovered_csv, accepted_csv);
@@ -663,12 +673,21 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
             let forged_first = assess_against(
                 &request(
                     vec![forged.clone(), authentic_input.clone()],
-                    RdsRates::resolved(1),
+                    match check {
+                        CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
+                        CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
+                    },
                 ),
                 &authoritative,
             );
             let authentic_first = assess_against(
-                &request(vec![authentic_input.clone(), forged], RdsRates::resolved(1)),
+                &request(
+                    vec![authentic_input.clone(), forged],
+                    match check {
+                        CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
+                        CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
+                    },
+                ),
                 &authoritative,
             );
             assert_eq!(forged_first, authentic_first);
@@ -716,7 +735,13 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
         };
         let authentic = assess_rds(
             &view,
-            &request(vec![authentic_input.clone()], RdsRates::resolved(1)),
+            &request(
+                vec![authentic_input.clone()],
+                match check {
+                    CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
+                    CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
+                },
+            ),
         );
         assert_eq!(authentic.publication().len(), 1);
         assert_eq!(authentic.priced_total_monthly_savings(), expected_total);
