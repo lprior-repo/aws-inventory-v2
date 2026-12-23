@@ -33,6 +33,98 @@ verus! {
         production::coverage_scope_result(matched, all_complete)
     }
 
+    pub fn scope_step_is_exact(has: bool, all: bool, matches: bool, complete: bool) -> (exact: bool)
+        ensures exact == true,
+    {
+        let result = production::coverage_scope_step(has, all, matches, complete);
+        result.0 == (has || matches) && result.1 == (all && (!matches || complete))
+    }
+
+    pub fn nonmatching_scope_preserves_fold(has: bool, all: bool, complete: bool) -> (exact: bool)
+        ensures exact == true,
+    {
+        let result = production::coverage_scope_step(has, all, false, complete);
+        result.0 == has && result.1 == all
+    }
+
+    fn production_fold_two(
+        first_matches: bool,
+        first_complete: bool,
+        second_matches: bool,
+        second_complete: bool,
+    ) -> (accepted: bool)
+        ensures accepted == ((first_matches || second_matches)
+            && (!first_matches || first_complete)
+            && (!second_matches || second_complete)),
+    {
+        let first = production::coverage_scope_step(false, true, first_matches, first_complete);
+        let second = production::coverage_scope_step(first.0, first.1, second_matches, second_complete);
+        production::coverage_scope_result(second.0, second.1)
+    }
+
+    pub fn fold_order_is_invariant(
+        first_matches: bool,
+        first_complete: bool,
+        second_matches: bool,
+        second_complete: bool,
+    ) -> (same: bool)
+        ensures same == true,
+    {
+        let first = production::coverage_scope_step(false, true, first_matches, first_complete);
+        let forward = production::coverage_scope_step(first.0, first.1, second_matches, second_complete);
+        let second = production::coverage_scope_step(false, true, second_matches, second_complete);
+        let reverse = production::coverage_scope_step(second.0, second.1, first_matches, first_complete);
+        production::coverage_scope_result(forward.0, forward.1)
+            == production::coverage_scope_result(reverse.0, reverse.1)
+    }
+
+    pub fn identity_repeat_is_exact(same_identity: bool, same_payload: bool) -> (exact: bool)
+        ensures exact == true,
+    {
+        let classification = production::classify_identity_repeat(
+            same_identity,
+            same_payload,
+        );
+        if !same_identity {
+            assert(classification == production::IdentityRepeat::New);
+            match classification {
+                production::IdentityRepeat::New => true,
+                production::IdentityRepeat::Duplicate => false,
+                production::IdentityRepeat::Conflict => false,
+            }
+        } else if same_payload {
+            assert(classification == production::IdentityRepeat::Duplicate);
+            match classification {
+                production::IdentityRepeat::New => false,
+                production::IdentityRepeat::Duplicate => true,
+                production::IdentityRepeat::Conflict => false,
+            }
+        } else {
+            assert(classification == production::IdentityRepeat::Conflict);
+            match classification {
+                production::IdentityRepeat::New => false,
+                production::IdentityRepeat::Duplicate => false,
+                production::IdentityRepeat::Conflict => true,
+            }
+        }
+    }
+
+    pub fn projection_safety_is_exact_conjunction(
+        subject_match: bool,
+        contract_valid: bool,
+        coverage_complete: bool,
+        identity_consistent: bool,
+        detail_supported: bool,
+    ) -> (exact: bool)
+        ensures exact == true,
+    {
+        let gate = production::projection_is_safe(
+            subject_match, contract_valid, coverage_complete, identity_consistent, detail_supported,
+        );
+        gate == (subject_match && contract_valid && coverage_complete
+            && identity_consistent && detail_supported)
+    }
+
     pub fn partial_scope_filtering_and_fold() -> (ok: bool)
         ensures ok,
     {
