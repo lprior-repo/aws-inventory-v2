@@ -96,28 +96,32 @@ fn evidence_source(
     input: &FixedAssessmentInput<'_, '_, '_>,
     priced: bool,
 ) -> Result<String, ReportError> {
-    let subject = input.subject;
-    let metric = format!(
-        "cloudwatch://{}/{}/{}",
-        subject.account, subject.region, subject.resource_id
-    );
-    if !priced {
-        return Ok(metric);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory-network-evidence-v1");
+    hasher.update(b"\0account\0");
+    hasher.update(input.subject.account.as_bytes());
+    hasher.update(b"\0region\0");
+    hasher.update(input.subject.region.as_bytes());
+    hasher.update(b"\0resource\0");
+    hasher.update(input.subject.resource_id.as_bytes());
+    if priced {
+        let component = production_component(input.id);
+        let spec = input
+            .query
+            .components
+            .iter()
+            .find(|spec| spec.component == component)
+            .ok_or(FixedAssessmentError::MissingComponentCharge)?;
+        hasher.update(b"\0price-region\0");
+        hasher.update(input.query.region.as_str().as_bytes());
+        hasher.update(b"\0service\0");
+        hasher.update(spec.service_code.as_bytes());
+        hasher.update(b"\0sku\0");
+        hasher.update(spec.sku.as_bytes());
+        hasher.update(b"\0dimension\0");
+        hasher.update(spec.dimension_code.as_bytes());
     }
-    let component = production_component(input.id);
-    let spec = input
-        .query
-        .components
-        .iter()
-        .find(|spec| spec.component == component)
-        .ok_or(FixedAssessmentError::MissingComponentCharge)?;
-    Ok(format!(
-        "{metric};aws-price-list://{}/{}/{}/{}",
-        input.query.region.as_str(),
-        spec.service_code,
-        spec.sku,
-        spec.dimension_code
-    ))
+    Ok(format!("network-evidence://{}", hasher.finalize().to_hex()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,8 +196,10 @@ fn project_assessment<'a>(
         .transpose()?;
     let source = evidence_source(&input, priced.is_some())?;
     let period = match assessment {
-        Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
-            .map_err(|_| ReportError::InvalidPeriod)?,
+        Assessment::Match { matched, .. } if priced.is_some() => {
+            u64::try_from(matched.evidence.interval.end_hour - matched.evidence.interval.start_hour)
+                .map_err(|_| ReportError::InvalidPeriod)?
+        }
         _ => 0,
     };
     let scope = format!("aws/{}", input.subject.account);

@@ -190,7 +190,10 @@ fn specs() -> [ComponentRateSpec<'static>; 4] {
     ]
 }
 
-fn query(region: &Region, components: [ComponentRateSpec<'static>; 4]) -> NetworkingFixedQuery<'_> {
+fn query<'a>(
+    region: &'a Region,
+    components: [ComponentRateSpec<'static>; 4],
+) -> NetworkingFixedQuery<'a> {
     NetworkingFixedQuery {
         partition: Partition::Aws,
         region,
@@ -229,7 +232,7 @@ fn expected_account_row(account: &str, amount: &str, coverage: &str) -> String {
 }
 
 fn assert_nat_series_timestamp_coverage_rejected<'a>(
-    base: FixedAssessmentInput<'a, 'static, 'static>,
+    base: FixedAssessmentInput<'a, '_, '_>,
     timestamps: &[i64],
 ) {
     let names = [
@@ -237,9 +240,16 @@ fn assert_nat_series_timestamp_coverage_rejected<'a>(
         MetricName::BytesInFromDestination,
         MetricName::BytesOutToSource,
         MetricName::BytesOutToDestination,
+        MetricName::ActiveConnectionCount,
     ];
     for index in 0..names.len() {
-        let mut samples = names.map(|name| sample(NAT, name, 0));
+        let mut samples = [
+            sample(NAT, MetricName::BytesInFromSource, 0),
+            sample(NAT, MetricName::BytesInFromDestination, 0),
+            sample(NAT, MetricName::BytesOutToSource, 0),
+            sample(NAT, MetricName::BytesOutToDestination, 0),
+            sample(NAT, MetricName::ActiveConnectionCount, 0),
+        ];
         samples[index] = with_coverage(sample(NAT, names[index], 0), 3600, timestamps);
         let observation = Observation {
             metrics: Some(nat_metrics(NAT, samples)),
@@ -280,11 +290,12 @@ fn incomplete_metrics(id: CheckId, subject: Subject<'static>) -> Option<MetricEv
         .and_then(|count| count.checked_sub(1));
     match &mut metrics {
         MetricEvidence::Nat {
-            bytes_in_from_source: Some(sample),
+            active_connection_count: Some(sample),
             ..
         } => sample.datapoint_count = incomplete_count,
         MetricEvidence::Endpoint {
-            bytes_processed: Some(sample),
+            request_count: Some(sample),
+            ..
         } => sample.datapoint_count = incomplete_count,
         _ => return None,
     }
@@ -332,7 +343,7 @@ fn endpoint_indexed_price_multiplies_by_proven_availability_zone_count() {
         query,
     };
     let assessment = assess_fixed(input).assert_ok("both endpoint AZs are billed");
-    assert_eq!(assessment.savings_minor(), Some(33_600_000_000));
+    assert_eq!(assessment.savings_minor(), Some(144_000_000_000));
     assert_eq!(
         project(
             input,
@@ -347,6 +358,8 @@ fn endpoint_indexed_price_multiplies_by_proven_availability_zone_count() {
 
 #[test]
 fn endpoint_duplicate_azs_bill_distinct_zones_only() {
+    let index = price_index();
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let subject = Subject {
         resource_id: "vpce-0123456789abcdef0",
         ..SUBJECT
@@ -365,13 +378,14 @@ fn endpoint_duplicate_azs_bill_distinct_zones_only() {
             endpoint_zones: Some(evidence),
             ..observation_for_subject(ENDPOINT, subject)
         },
-        index: &price_index(),
-        query: query(&Region::parse(REGION).assert_ok("fixture region"), specs()),
+        index: &index,
+        query: query(&region, specs()),
     };
     let assessment = assess_fixed(input).assert_ok("two subnets in one AZ bill once");
-    assert_eq!(assessment.savings_minor(), Some(16_800_000_000));
+    assert_eq!(assessment.savings_minor(), Some(72_000_000_000));
 }
 
+#[test]
 fn endpoint_missing_or_zero_availability_zones_are_unpriced_without_savings() {
     let index = price_index();
     let region = Region::parse(REGION).assert_ok("fixture region");
@@ -395,30 +409,28 @@ fn endpoint_missing_or_zero_availability_zones_are_unpriced_without_savings() {
         ),
         Err(wnetwork02::EndpointZoneEvidenceError::MissingSubnetIds)
     ));
-    for endpoint_zones in [None] {
-        let input = FixedAssessmentInput {
-            id: ENDPOINT,
-            subject,
-            observation: Observation {
-                endpoint_zones,
-                ..observation_for_subject(ENDPOINT, subject)
-            },
-            index: &index,
-            query,
-        };
-        let assessment = assess_fixed(input).assert_ok("unproven AZ count is unpriced");
-        assert_eq!(assessment.savings_minor(), None);
-        assert!(matches!(
-            assessment,
-            Assessment::Match {
-                matched: Match {
-                    decision: PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity),
-                    ..
-                },
+    let input = FixedAssessmentInput {
+        id: ENDPOINT,
+        subject,
+        observation: Observation {
+            endpoint_zones: None,
+            ..observation_for_subject(ENDPOINT, subject)
+        },
+        index: &index,
+        query,
+    };
+    let assessment = assess_fixed(input).assert_ok("unproven AZ count is unpriced");
+    assert_eq!(assessment.savings_minor(), None);
+    assert!(matches!(
+        assessment,
+        Assessment::Match {
+            matched: Match {
+                decision: PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity),
                 ..
-            }
-        ));
-    }
+            },
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -434,13 +446,7 @@ fn nat_indexed_rates_reject_incomplete_timestamps_in_each_series() {
         index: &index,
         query,
     };
-    let names = [
-        MetricName::BytesInFromSource,
-        MetricName::BytesInFromDestination,
-        MetricName::BytesOutToSource,
-        MetricName::BytesOutToDestination,
-    ];
-    let mut gapped: Vec<i64> = (0..336).map(|index| 360_000 + index * 3_600).collect();
+    let mut gapped: Vec<i64> = (0..720).map(|index| 360_000 + index * 3_600).collect();
     for index in 40..gapped.len() {
         let Some(timestamp) = gapped.get_mut(index) else {
             assert!(false, "NAT fixture gap suffix is in bounds");
@@ -452,7 +458,7 @@ fn nat_indexed_rates_reject_incomplete_timestamps_in_each_series() {
         };
         *timestamp = shifted;
     }
-    let mut duplicated: Vec<i64> = (0..336).map(|index| 360_000 + index * 3_600).collect();
+    let mut duplicated: Vec<i64> = (0..720).map(|index| 360_000 + index * 3_600).collect();
     let Some(previous) = duplicated.get(39).copied() else {
         assert!(false, "NAT fixture contains timestamp 39");
         return;
@@ -474,16 +480,11 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
     let specs = specs();
     let query = query(&region, specs);
     for (id, stable_id, expected, daily) in [
-        (
-            NAT,
-            "wnetwork02.nat_sustained_zero_traffic",
-            151_200_000_000,
-            "1.08",
-        ),
+        (NAT, "network.nat_zero_traffic", 324_000_000_000, "1.08"),
         (
             ENDPOINT,
-            "wnetwork02.endpoint_sustained_zero_traffic",
-            16_800_000_000,
+            "network.endpoint_zero_traffic",
+            72_000_000_000,
             "0.24",
         ),
     ] {
@@ -677,9 +678,17 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             .assert_ok("active counterexample is rejected before savings");
         assert!(matches!(active, Assessment::NoMatch { .. }));
         assert_eq!(active.savings_minor(), None);
+        let report_key = if id == ENDPOINT {
+            ResourceKey {
+                id: ResourceId::parse(subject.resource_id).assert_ok("fixture endpoint resource"),
+                ..key(id)
+            }
+        } else {
+            key(id)
+        };
         let active_report = project_fixed_savings_with_assessment(
             active_input,
-            &key(id),
+            &report_key,
             EvidenceReference::from_bytes([7; 32]),
             1_735_689_600_000,
             true,
@@ -846,8 +855,11 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             }) if identity == expected_rate_identity(id)
         ));
         assert_eq!(recovered.savings_minor(), Some(expected));
-        let recovered_csv = project(input, &key).assert_ok("recovered price has a report row");
-        assert_eq!(recovered_csv, expected_row(daily, "known"));
+        let recovered_csv = project(input, &key);
+        assert_eq!(
+            recovered_csv.as_deref(),
+            Some(expected_row(daily, "known").as_str())
+        );
         let unpriced_report = project_fixed_savings_with_assessment(
             unpriced_input,
             &key,
@@ -890,7 +902,7 @@ fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings()
     };
 
     let assessment = assess_fixed(input).assert_ok("alternative indexed rate is selectable");
-    assert_eq!(assessment.savings_minor(), Some(168_000_000_000));
+    assert_eq!(assessment.savings_minor(), Some(360_000_000_000));
     let Assessment::Match { matched, .. } = assessment else {
         assert!(false, "selected valid rate must produce a priced match");
         return;
@@ -905,7 +917,7 @@ fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings()
     ));
     assert_eq!(
         project(input, &key(NAT)),
-        Some(expected_row("1.20", "known"))
+        Some(expected_row("1.2", "known"))
     );
 }
 
@@ -922,9 +934,9 @@ proptest! {
         block_index in 0usize..2,
     ) {
         let (id, expected_savings, daily) = if id_index == 0 {
-            (NAT, 151_200_000_000, "1.08")
+            (NAT, 324_000_000_000, "1.08")
         } else {
-            (ENDPOINT, 16_800_000_000, "0.24")
+            (ENDPOINT, 72_000_000_000, "0.24")
         };
         let subject = if id == ENDPOINT {
             Subject {
@@ -944,13 +956,15 @@ proptest! {
         };
         let index = price_index();
         let region = Region::parse(REGION).assert_ok("fixture region");
+        let pricing_query = query(&region, specs());
         let input = FixedAssessmentInput {
             id,
             subject,
             observation: observation_for_subject(id, subject),
             index: &index,
-            query: query(&region, specs()),
+            query: pricing_query,
         };
+        let clear_csv = expected_row(daily, "known");
         let clear = project_fixed_savings_with_assessment(
             input,
             &resource,
@@ -961,9 +975,9 @@ proptest! {
         prop_assert!(matches!(
             clear.assessment,
             Assessment::Match { matched: Match { decision: PriceDecision::Priced(_), .. }, .. }
-        ));
+        ), "valid price evidence reaches the report boundary");
         prop_assert_eq!(clear.assessment.savings_minor(), Some(expected_savings));
-        prop_assert_eq!(clear.csv.as_deref(), Some(expected_row(daily, "known").as_str()));
+        prop_assert_eq!(clear.csv.as_deref(), Some(clear_csv.as_str()));
 
         let (protection, retention, block) = if block_index == 0 {
             (Protection::Protected, Retention::None, CleanupBlock::Protected)
@@ -989,9 +1003,10 @@ proptest! {
             blocked.assessment,
             Assessment::Match { matched: Match { decision: PriceDecision::CleanupBlocked(actual), .. }, .. }
                 if actual == block
-        ));
+        ), "cleanup block is preserved");
         prop_assert_eq!(blocked.assessment.savings_minor(), None);
-        prop_assert_eq!(blocked.csv.as_deref(), Some(expected_row("", "unknown").as_str()));
+        let blocked_csv = expected_row("", "unknown");
+        prop_assert_eq!(blocked.csv.as_deref(), Some(blocked_csv.as_str()));
     }
 }
 
@@ -1001,8 +1016,8 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
     let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     for (id, expected_savings, daily) in [
-        (NAT, 151_200_000_000, "1.08"),
-        (ENDPOINT, 16_800_000_000, "0.24"),
+        (NAT, 324_000_000_000, "1.08"),
+        (ENDPOINT, 72_000_000_000, "0.24"),
     ] {
         let subject = if id == ENDPOINT {
             Subject {
@@ -1122,8 +1137,11 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
             key(id)
         };
         assert_eq!(key.id.as_str(), subject.resource_id);
-        let valid_csv = project(valid, &key).assert_ok("valid evidence publishes one priced row");
-        assert_eq!(valid_csv, expected_row(daily, "known"));
+        let valid_csv = project(valid, &key);
+        assert_eq!(
+            valid_csv.as_deref(),
+            Some(expected_row(daily, "known").as_str())
+        );
 
         let rejected = FixedAssessmentInput {
             observation: Observation {
@@ -1132,8 +1150,11 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
             },
             ..valid
         };
-        let rejected_csv = project(rejected, &key).assert_ok("rejected evidence remains explicit");
-        assert_eq!(rejected_csv, expected_row("", "unknown"));
+        let rejected_csv = project(rejected, &key);
+        assert_eq!(
+            rejected_csv.as_deref(),
+            Some(expected_row("", "unknown").as_str())
+        );
         let rejected_assessment =
             assess_fixed(rejected).assert_ok("missing dependency scope precedes pricing");
         assert!(matches!(
@@ -1164,8 +1185,7 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
         assert_eq!(active_assessment.savings_minor(), None);
         assert_eq!(project(active, &key), None);
 
-        let recovered_csv =
-            project(valid, &key).assert_ok("valid evidence recovers after rejection");
+        let recovered_csv = project(valid, &key);
         assert_eq!(recovered_csv, valid_csv);
     }
 }
@@ -1176,7 +1196,10 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
     let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     let nat_key = key(NAT);
-    let endpoint_key = key(ENDPOINT);
+    let endpoint_key = ResourceKey {
+        id: ResourceId::parse("vpce-0123456789abcdef0").assert_ok("fixture endpoint"),
+        ..key(ENDPOINT)
+    };
     let nat = FixedAssessmentInput {
         id: NAT,
         subject: SUBJECT,
@@ -1308,7 +1331,7 @@ fn each_selected_component_is_classified_independently_of_other_unsupported_rate
         query: query(&region, specs()),
     };
     let nat_assessment = assess_fixed(nat_input).assert_ok("valid NAT rate remains usable");
-    assert_eq!(nat_assessment.savings_minor(), Some(75_600_000_000));
+    assert_eq!(nat_assessment.savings_minor(), Some(324_000_000_000));
 
     let endpoint_subject = Subject {
         resource_id: "vpce-0123456789abcdef0",
@@ -1346,17 +1369,17 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
     .assert_ok("unsupported unrelated IPv4 unit indexes");
     let region = Region::parse(REGION).assert_ok("fixture region");
     let components = specs();
-    let query = query(&region, components);
+    let pricing_query = query(&region, components);
     let good_index = price_index();
     let good_nat = FixedAssessmentInput {
         id: NAT,
         subject: SUBJECT,
         observation: observation(NAT),
         index: &good_index,
-        query,
+        query: pricing_query,
     };
     let before = assess_fixed(good_nat).assert_ok("valid NAT evidence prices before rejection");
-    assert_eq!(before.savings_minor(), Some(151_200_000_000));
+    assert_eq!(before.savings_minor(), Some(324_000_000_000));
     assert_eq!(
         project(good_nat, &key(NAT)),
         Some(expected_row("1.08", "known"))
@@ -1366,7 +1389,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         ..good_nat
     };
     let priced = assess_fixed(nat).assert_ok("NAT quote must not inherit unrelated IPv4 failure");
-    assert_eq!(priced.savings_minor(), Some(151_200_000_000));
+    assert_eq!(priced.savings_minor(), Some(324_000_000_000));
     assert_eq!(project(nat, &key(NAT)), Some(expected_row("1.08", "known")));
     let mut adverse_specs = specs();
     for component in &mut adverse_specs {
@@ -1414,7 +1437,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
     ));
     assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
     let recovered = assess_fixed(good_nat).assert_ok("valid NAT evidence recovers after rejection");
-    assert_eq!(recovered.savings_minor(), Some(151_200_000_000));
+    assert_eq!(recovered.savings_minor(), Some(324_000_000_000));
     assert_eq!(
         project(good_nat, &key(NAT)),
         Some(expected_row("1.08", "known"))
@@ -1429,10 +1452,10 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         subject: endpoint_subject,
         observation: observation_for_subject(ENDPOINT, endpoint_subject),
         index: &index,
-        query,
+        query: pricing_query,
     };
     let endpoint_price = assess_fixed(endpoint).assert_ok("endpoint has its own valid rate");
-    assert_eq!(endpoint_price.savings_minor(), Some(16_800_000_000));
+    assert_eq!(endpoint_price.savings_minor(), Some(72_000_000_000));
     let endpoint_key = ResourceKey {
         id: ResourceId::parse(endpoint_subject.resource_id).assert_ok("fixture endpoint"),
         ..key(ENDPOINT)
@@ -1516,13 +1539,14 @@ fn real_consumer_rejects_wrong_service_and_region() {
     });
     assert!(matches!(error, Err(FixedAssessmentError::ServiceMismatch)));
 
+    let wrong_region_subject = Subject {
+        region: "us-west-2",
+        ..SUBJECT
+    };
     let error = assess_fixed(FixedAssessmentInput {
         id: NAT,
-        subject: Subject {
-            region: "us-west-2",
-            ..SUBJECT
-        },
-        observation: observation(NAT),
+        subject: wrong_region_subject,
+        observation: observation_for_subject(NAT, wrong_region_subject),
         index: &index,
         query,
     });

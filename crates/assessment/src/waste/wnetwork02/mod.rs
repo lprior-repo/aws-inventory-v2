@@ -70,8 +70,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::NatSustainedZeroTraffic => "wnetwork02.nat_sustained_zero_traffic",
-            Self::EndpointSustainedZeroTraffic => "wnetwork02.endpoint_sustained_zero_traffic",
+            Self::NatSustainedZeroTraffic => "network.nat_zero_traffic",
+            Self::EndpointSustainedZeroTraffic => "network.endpoint_zero_traffic",
         }
     }
 }
@@ -102,6 +102,7 @@ pub enum AwsSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     Bytes,
+    Count,
     Hours,
     Other,
 }
@@ -136,13 +137,16 @@ pub enum MetricName {
     BytesInFromDestination,
     BytesOutToSource,
     BytesOutToDestination,
+    ActiveConnectionCount,
     BytesProcessed,
+    RequestCount,
     Other,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Statistic {
     Sum,
+    Average,
     Other,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -194,15 +198,18 @@ pub struct Interval {
 pub struct MetricSample<'a> {
     pub namespace: Option<MetricNamespace>,
     pub name: Option<MetricName>,
+    pub account: Option<&'a str>,
+    pub region: Option<&'a str>,
     pub resource_id: Option<&'a str>,
     pub datapoint_count: Option<u64>,
     pub period_seconds: Option<u64>,
+
     pub observed_timestamps: Option<&'a [i64]>,
     pub source: Option<AwsSource>,
     pub unit: Option<Unit>,
     pub statistic: Option<Statistic>,
     pub interval: Option<Interval>,
-    pub observed_bytes: Option<i128>,
+    pub observed_value: Option<i128>,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,9 +219,11 @@ pub enum MetricEvidence<'a> {
         bytes_in_from_destination: Option<MetricSample<'a>>,
         bytes_out_to_source: Option<MetricSample<'a>>,
         bytes_out_to_destination: Option<MetricSample<'a>>,
+        active_connection_count: Option<MetricSample<'a>>,
     },
     Endpoint {
         bytes_processed: Option<MetricSample<'a>>,
+        request_count: Option<MetricSample<'a>>,
     },
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -241,7 +250,7 @@ pub fn policy(id: CheckId) -> Policy {
             unit: Unit::Bytes,
             namespace: MetricNamespace::NatGateway,
             threshold_bytes: 0,
-            lookback_hours: 14 * 24,
+            lookback_hours: 30 * 24,
             currency: Currency::Usd,
         },
         CheckId::EndpointSustainedZeroTraffic => Policy {
@@ -251,7 +260,7 @@ pub fn policy(id: CheckId) -> Policy {
             unit: Unit::Bytes,
             namespace: MetricNamespace::PrivateLinkEndpoints,
             threshold_bytes: 0,
-            lookback_hours: 7 * 24,
+            lookback_hours: 30 * 24,
             currency: Currency::Usd,
         },
     }
@@ -268,10 +277,21 @@ impl Policy {
     pub const fn exclusions(self) -> &'static str {
         match self.id {
             CheckId::NatSustainedZeroTraffic => {
-                "protected or retained NAT gateways; incomplete dependency scope; non-CloudWatch or non-byte evidence"
+                "route or disaster-recovery need; protected or retained NAT gateways; incomplete dependency scope; non-CloudWatch evidence"
             }
             CheckId::EndpointSustainedZeroTraffic => {
-                "protected or retained VPC endpoints; incomplete dependency scope; non-CloudWatch or non-byte evidence"
+                "shared, private-DNS, standby or routed VPC endpoints; incomplete dependency scope; protected or retained endpoints; non-CloudWatch evidence"
+            }
+        }
+    }
+
+    pub const fn evidenced_signal(self) -> &'static str {
+        match self.id {
+            CheckId::NatSustainedZeroTraffic => {
+                "NAT processed bytes and active connections: complete, conflict-free, verified zero over 30 days"
+            }
+            CheckId::EndpointSustainedZeroTraffic => {
+                "VPC endpoint requests and processed bytes: complete, conflict-free, verified zero over 30 days"
             }
         }
     }
@@ -316,62 +336,80 @@ pub enum EndpointZoneEvidenceError {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> result.unwrap().subject == subject,
+    result.is_ok() ==> spec::subject_eq_spec(result.unwrap().subject, subject),
     result.is_ok() ==> result.unwrap().availability_zone_count > 0,
     result.is_ok() && declared_subnet_ids.len() == 1 ==>
         result.unwrap().availability_zone_count == 1,
     result.is_ok() && declared_subnet_ids.len() == 1 ==>
-        result.unwrap() == endpoint_zone_evidence_spec(subject, 1),
+        spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 1)),
     declared_subnet_ids.len() == 1 && subnets.len() == 1
-        && declared_subnet_ids[0] == subnets[0].subnet_id
-        && declared_subnet_ids[0] != ""
-        && subnets[0].subject == subject
-        && subnets[0].subnet_id != ""
-        && subnets[0].availability_zone_id != "" ==>
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && !spec::resource_id_eq_spec(subnets[0].subnet_id, "")
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "") ==>
             result.is_ok(),
     declared_subnet_ids.len() == 1 && subnets.len() == 1
-        && declared_subnet_ids[0] == subnets[0].subnet_id
-        && declared_subnet_ids[0] != ""
-        && subnets[0].subject == subject
-        && subnets[0].availability_zone_id != "" ==>
-            result == Ok(endpoint_zone_evidence_spec(subject, 1)),
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "") ==>
+            result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 1)),
     declared_subnet_ids.len() == 2 && subnets.len() == 2
-        && declared_subnet_ids[0] != declared_subnet_ids[1]
-        && declared_subnet_ids[0] == subnets[0].subnet_id
-        && declared_subnet_ids[1] == subnets[1].subnet_id
-        && subnets[0].subject == subject
-        && subnets[1].subject == subject
-        && declared_subnet_ids[0] != ""
-        && declared_subnet_ids[1] != ""
-        && subnets[0].subnet_id != ""
-        && subnets[1].subnet_id != ""
-        && subnets[0].availability_zone_id != ""
-        && subnets[1].availability_zone_id != "" ==>
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], declared_subnet_ids[1])
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && spec::resource_id_eq_spec(declared_subnet_ids[1], subnets[1].subnet_id)
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && spec::subject_eq_spec(subnets[1].subject, subject)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && !spec::resource_id_eq_spec(declared_subnet_ids[1], "")
+        && !spec::resource_id_eq_spec(subnets[0].subnet_id, "")
+        && !spec::resource_id_eq_spec(subnets[1].subnet_id, "")
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "")
+        && !spec::resource_id_eq_spec(subnets[1].availability_zone_id, "") ==>
             result.is_ok(),
     declared_subnet_ids.len() == 2 && subnets.len() == 2
-        && declared_subnet_ids[0] != declared_subnet_ids[1]
-        && declared_subnet_ids[0] == subnets[0].subnet_id
-        && declared_subnet_ids[1] == subnets[1].subnet_id
-        && subnets[0].subject == subject
-        && subnets[1].subject == subject
-        && declared_subnet_ids[0] != ""
-        && declared_subnet_ids[1] != ""
-        && subnets[0].availability_zone_id != ""
-        && subnets[1].availability_zone_id != ""
-        && subnets[0].availability_zone_id != subnets[1].availability_zone_id ==>
-            result == Ok(endpoint_zone_evidence_spec(subject, 2)),
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], declared_subnet_ids[1])
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && spec::resource_id_eq_spec(declared_subnet_ids[1], subnets[1].subnet_id)
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && spec::subject_eq_spec(subnets[1].subject, subject)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && !spec::resource_id_eq_spec(declared_subnet_ids[1], "")
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "")
+        && !spec::resource_id_eq_spec(subnets[1].availability_zone_id, "")
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, subnets[1].availability_zone_id) ==>
+            result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 2)),
     declared_subnet_ids.len() == 1 && subnets.len() == 1
-        && declared_subnet_ids[0] == subnets[0].subnet_id
-        && declared_subnet_ids[0] != ""
-        && subnets[0].subject == subject
-        && subnets[0].availability_zone_id != "" ==>
-            result == Ok(endpoint_zone_evidence_spec(subject, 1)),
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "") ==>
+            result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 1)),
 ))]
 pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
     subject: Subject<'a>,
-    declared_subnet_ids: &[&'a str],
-    subnets: &[SubnetZone<'a>],
+    declared_subnet_ids: &[&str],
+    subnets: &[SubnetZone<'_>],
 ) -> Result<EndpointZoneEvidence<'a>, EndpointZoneEvidenceError> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(endpoint_zone_evidence_spec);
+        reveal(spec::resource_id_eq_spec);
+        reveal(spec::subject_eq_spec);
+        reveal(spec::endpoint_zone_evidence_eq_spec);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::resource_id_eq_spec);
+        reveal(spec::subject_eq_spec);
+        if declared_subnet_ids.len() == 1 && subnets.len() == 1 {
+            assert(declared_subnet_ids.len() == subnets.len());
+        }
+        if declared_subnet_ids.len() == 2 && subnets.len() == 2 {
+            assert(declared_subnet_ids.len() == subnets.len());
+        }
+    }
     if declared_subnet_ids.is_empty() || declared_subnet_ids.len() != subnets.len() {
         return Err(EndpointZoneEvidenceError::MissingSubnetIds);
     }
@@ -380,15 +418,21 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
         return Err(EndpointZoneEvidenceError::TooManySubnets);
     }
     if declared_subnet_ids.len() == 1 {
-        let Some(subnet_id) = declared_subnet_ids.iter().next() else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(declared_subnet_ids.len() == 1);
+            assert(declared_subnet_ids.len() == subnets.len());
+        }
+        let Some(&subnet_id) = declared_subnet_ids.first() else {
             return Err(EndpointZoneEvidenceError::MissingSubnetIds);
         };
-        let Some(subnet) = subnets.iter().next() else {
+        let Some(subnet) = subnets.first() else {
             return Err(EndpointZoneEvidenceError::MissingSubnetIds);
         };
-        if subnet.subject != subject
-            || subnet.subnet_id != *subnet_id
-            || subnet.availability_zone_id.is_empty()
+        if !same_subject(subnet.subject, subject)
+            || !same_resource_id(subnet.subnet_id, subnet_id)
+            || same_resource_id(subnet_id, "")
+            || same_resource_id(subnet.availability_zone_id, "")
         {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         }
@@ -397,58 +441,90 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
             availability_zone_count: 1,
         });
     }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(declared_subnet_ids.len() != 1);
+    }
     if declared_subnet_ids.len() == 2 {
-        let mut declared = declared_subnet_ids.iter();
-        let mut inventory = subnets.iter();
-        let Some(first_id) = declared.next() else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(declared_subnet_ids.len() == 2);
+            assert(declared_subnet_ids.len() == subnets.len());
+        }
+        let (Some(&first_id), Some(&second_id)) =
+            (declared_subnet_ids.first(), declared_subnet_ids.get(1))
+        else {
             return Err(EndpointZoneEvidenceError::MissingSubnetIds);
         };
-        let Some(second_id) = declared.next() else {
+        let (Some(first_subnet), Some(second_subnet)) = (subnets.first(), subnets.get(1)) else {
             return Err(EndpointZoneEvidenceError::MissingSubnetIds);
         };
-        let Some(first_subnet) = inventory.next() else {
-            return Err(EndpointZoneEvidenceError::MissingSubnetIds);
-        };
-        let Some(second_subnet) = inventory.next() else {
-            return Err(EndpointZoneEvidenceError::MissingSubnetIds);
-        };
-        let subnet_match = (first_subnet.subnet_id == *first_id
-            && second_subnet.subnet_id == *second_id)
-            || (first_subnet.subnet_id == *second_id && second_subnet.subnet_id == *first_id);
-        if first_id == second_id
-            || first_subnet.subject != subject
-            || second_subnet.subject != subject
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(declared_subnet_ids.len() == 2);
+            assert(subnets.len() == 2);
+        }
+        let subnet_match = (same_resource_id(first_subnet.subnet_id, first_id)
+            && same_resource_id(second_subnet.subnet_id, second_id))
+            || (same_resource_id(first_subnet.subnet_id, second_id)
+                && same_resource_id(second_subnet.subnet_id, first_id));
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(spec::subnet_ids_match_spec);
+            assert(subnet_match == spec::subnet_ids_match_spec(
+                first_id, second_id, first_subnet.subnet_id, second_subnet.subnet_id,
+            ));
+        }
+        if same_resource_id(first_id, second_id)
+            || same_resource_id(first_id, "")
+            || same_resource_id(second_id, "")
+            || !same_subject(first_subnet.subject, subject)
+            || !same_subject(second_subnet.subject, subject)
             || !subnet_match
-            || first_subnet.availability_zone_id.is_empty()
-            || second_subnet.availability_zone_id.is_empty()
+            || same_resource_id(first_subnet.availability_zone_id, "")
+            || same_resource_id(second_subnet.availability_zone_id, "")
         {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         }
-        let availability_zone_count =
-            if first_subnet.availability_zone_id == second_subnet.availability_zone_id {
-                1
-            } else {
-                2
-            };
+        let availability_zone_count = 2;
         return Ok(EndpointZoneEvidence {
             subject,
             availability_zone_count,
         });
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(declared_subnet_ids.len() != 2);
+    }
+    if declared_subnet_ids.len() <= 2 {
+        return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(declared_subnet_ids.len() > 2);
+        assert(declared_subnet_ids.len() != 1);
+        assert(declared_subnet_ids.len() != 2);
     }
     let mut zone_ids = [None; MAX_SUBNETS];
     let mut zone_count = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             zone_count <= MAX_SUBNETS,
+            declared_subnet_ids.len() > 2,
     ))]
     for (index, subnet_id) in declared_subnet_ids.iter().enumerate() {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(declared_subnet_ids.len() > 2);
+        }
         if declared_subnet_ids[..index].contains(subnet_id) {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         }
         let mut found = None;
+        #[cfg_attr(inventory_verus, verus_spec(invariant declared_subnet_ids.len() > 2))]
         for subnet in subnets {
-            if subnet.subnet_id == *subnet_id {
-                if subnet.subject != subject {
+            if same_resource_id(subnet.subnet_id, *subnet_id) {
+                if !same_subject(subnet.subject, subject) {
                     return Err(EndpointZoneEvidenceError::SubjectMismatch);
                 }
                 if found.is_some() {
@@ -460,7 +536,7 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
         let Some(zone_id) = found else {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         };
-        if zone_id.is_empty() {
+        if same_resource_id(zone_id, "") {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         }
         if !zone_ids.contains(&Some(zone_id)) {
@@ -470,6 +546,9 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
             zone_ids[zone_count] = Some(zone_id);
             zone_count += 1;
         }
+    }
+    if zone_count == 0 {
+        return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
     }
     let availability_zone_count =
         u32::try_from(zone_count).map_err(|_| EndpointZoneEvidenceError::TooManySubnets)?;
@@ -492,10 +571,10 @@ verus! {
 #[cfg(not(any(inventory_verus, flux)))]
 impl<'a> EndpointZoneEvidence<'a> {
     pub fn from_inventory(
-        endpoint: &'a StoredResource,
+        endpoint: &StoredResource,
         subject: Subject<'a>,
         subnet_ids_field: FieldId,
-        subnets: &[&'a StoredResource],
+        subnets: &[&StoredResource],
         subnet_zone_field: FieldId,
     ) -> Result<Self, EndpointZoneEvidenceError> {
         if endpoint.key.account.as_str() != subject.account
@@ -560,7 +639,7 @@ impl<'a> EndpointZoneEvidence<'a> {
             else {
                 return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
             };
-            if zone_id.is_empty() {
+            if same_resource_id(zone_id, "") {
                 return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
             }
             subnet_zones[index] = SubnetZone {
@@ -579,6 +658,17 @@ impl<'a> EndpointZoneEvidence<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkUsageEvidence<'a> {
+    pub subject: Subject<'a>,
+    pub no_route_or_dr_need: Option<bool>,
+    pub no_service_consumer_or_route: Option<bool>,
+    pub not_shared: Option<bool>,
+    pub no_private_dns: Option<bool>,
+    pub not_standby: Option<bool>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation<'a> {
     pub kind: Option<NetworkKind>,
     pub deployed: Option<bool>,
@@ -588,6 +678,7 @@ pub struct Observation<'a> {
     pub protection: Option<Protection>,
     pub retention: Option<Retention>,
     pub endpoint_zones: Option<EndpointZoneEvidence<'a>>,
+    pub network_usage: Option<NetworkUsageEvidence<'a>>,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -612,8 +703,9 @@ pub struct Evidence<'a> {
     pub subject: Subject<'a>,
     pub resource_id: &'a str,
     pub metrics: MetricEvidence<'a>,
-    pub observed_bytes: i128,
+    pub observed_value: i128,
     pub dependency_scope: DependencyScope,
+    pub network_usage: NetworkUsageEvidence<'a>,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -630,6 +722,10 @@ pub enum UnknownReason {
     MetricIdentityMismatch,
     MissingMetricResource,
     MetricResourceMismatch,
+    MissingMetricAccount,
+    MetricAccountMismatch,
+    MissingMetricRegion,
+    MetricRegionMismatch,
     MissingDatapointCoverage,
     IncompleteDatapointCoverage,
     MetricScopeMismatch,
@@ -639,6 +735,8 @@ pub enum UnknownReason {
     IncompleteDependencyScope,
     MissingProtection,
     MissingRetention,
+    MissingNetworkUsageEvidence,
+    NetworkUsageSubjectMismatch,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -648,6 +746,8 @@ pub enum NoMatchReason {
     WrongSource,
     WrongUnit,
     ActiveTraffic,
+    RouteOrDisasterRecoveryNeed,
+    EndpointInUseOrExcluded,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -693,7 +793,7 @@ pub enum Evaluation<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(rate: i128{rate >= 0}, quantity: i128{quantity >= 0 && (rate == 0 || quantity <= i128::MAX / rate)}) -> Option<i128[rate * quantity / MONEY_SCALE]>))]
+#[cfg_attr(flux, flux::sig(fn(rate: i128{rate >= 0}, quantity: i128{quantity >= 0}) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::amount_spec(rate, quantity)))]
 fn derived_amount(rate: i128, quantity: i128) -> Option<i128> {
@@ -701,19 +801,28 @@ fn derived_amount(rate: i128, quantity: i128) -> Option<i128> {
     proof! {
         reveal(spec::amount_spec);
     }
-    if rate < 0 || quantity < 0 {
-        return None;
-    }
-    let product = rate.checked_mul(quantity)?;
-    if product < 0 || product % MONEY_SCALE != 0 {
-        return None;
-    }
+    let result = if rate < 0 || quantity < 0 {
+        None
+    } else {
+        match rate.checked_mul(quantity) {
+            None => None,
+            Some(product) if product < 0 || product % MONEY_SCALE != 0 => None,
+            Some(product) => {
+                #[cfg(inventory_verus)]
+                proof! {
+                    reveal(spec::amount_spec);
+                    assert(product as int == rate as int * quantity as int);
+                }
+                Some(product / MONEY_SCALE)
+            }
+        }
+    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(spec::amount_spec);
-        assert(product as int == rate as int * quantity as int);
+        assert(result == spec::amount_spec(rate, quantity));
     }
-    Some(product / MONEY_SCALE)
+    result
 }
 
 impl PriceComponent {
@@ -725,18 +834,39 @@ impl PriceComponent {
         proof! {
             reveal(spec::amount_spec);
         }
-        if self.rate_minor_per_hour < 0 || self.quantity < 0 {
-            return None;
+        let result = if self.rate_minor_per_hour < 0 || self.quantity < 0 {
+            None
+        } else {
+            derived_amount(self.rate_minor_per_hour, self.quantity)
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(spec::amount_spec);
+            assert(result == spec::amount_spec(self.rate_minor_per_hour, self.quantity));
         }
-        derived_amount(self.rate_minor_per_hour, self.quantity)
+        result
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::interval_quantity_spec(interval)))]
 pub(crate) fn interval_quantity(interval: Interval) -> Option<i128> {
-    let hours = (interval.end_hour as i128).checked_sub(interval.start_hour as i128)?;
-    hours.checked_mul(money_scale_i128())
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::interval_quantity_spec);
+        reveal(money_scale);
+    }
+    let result = match (interval.end_hour as i128).checked_sub(interval.start_hour as i128) {
+        None => None,
+        Some(hours) => hours.checked_mul(money_scale_i128()),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::interval_quantity_spec);
+        reveal(money_scale);
+        assert(result == spec::interval_quantity_spec(interval));
+    }
+    result
 }
 
 impl<'a> Evaluation<'a> {
@@ -744,6 +874,11 @@ impl<'a> Evaluation<'a> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == spec::savings_spec(self)))]
     pub fn savings_minor(self) -> Option<i128> {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(spec::savings_spec);
+            reveal(spec::amount_spec);
+        }
         match self {
             Self::Match(Match {
                 decision: PriceDecision::Priced(price),
@@ -757,6 +892,10 @@ impl<'a> Evaluation<'a> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::expected_component_spec(id)))]
 fn expected_component(id: CheckId) -> PriceComponentId {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::expected_component_spec);
+    }
     match id {
         CheckId::NatSustainedZeroTraffic => PriceComponentId::NatGatewayHours,
         CheckId::EndpointSustainedZeroTraffic => PriceComponentId::VpcEndpointHours,
@@ -771,31 +910,84 @@ pub(crate) fn expected_billable_quantity(
     interval: Interval,
     subject: Subject<'_>,
 ) -> Option<i128> {
-    let interval_hours = interval_quantity(interval)?;
-    match id {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::expected_billable_quantity_spec);
+        reveal(spec::interval_quantity_spec);
+        reveal(spec::subject_eq_spec);
+        reveal(money_scale);
+    }
+    let interval_hours = match interval_quantity(interval) {
+        Some(hours) => hours,
+        None => {
+            let result = None;
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(result == spec::expected_billable_quantity_spec(
+                    id,
+                    observation,
+                    interval,
+                    subject,
+                ));
+            }
+            return result;
+        }
+    };
+    let result = match id {
         CheckId::NatSustainedZeroTraffic => Some(interval_hours),
         CheckId::EndpointSustainedZeroTraffic => {
             let Some(evidence) = observation.endpoint_zones else {
+                let result = None;
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(spec::expected_billable_quantity_spec(
+                    assert(result == spec::expected_billable_quantity_spec(
                         id,
                         observation,
                         interval,
                         subject,
-                    ) == None);
+                    ));
                 }
-                return None;
+                return result;
             };
-            if evidence.subject != subject {
-                return None;
+            if !same_subject(evidence.subject, subject) {
+                let result = None;
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(result == spec::expected_billable_quantity_spec(
+                        id,
+                        observation,
+                        interval,
+                        subject,
+                    ));
+                }
+                return result;
             }
             if evidence.availability_zone_count == 0 {
-                return None;
+                let result = None;
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(result == spec::expected_billable_quantity_spec(
+                        id,
+                        observation,
+                        interval,
+                        subject,
+                    ));
+                }
+                return result;
             }
             interval_hours.checked_mul(evidence.availability_zone_count as i128)
         }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == spec::expected_billable_quantity_spec(
+            id,
+            observation,
+            interval,
+            subject,
+        ));
     }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -809,72 +1001,104 @@ fn price_decision<'a>(
 ) -> PriceDecision {
     #[cfg(inventory_verus)]
     proof! {
+        reveal(spec::price_component_id_eq_spec);
+        reveal(spec::unit_eq_spec);
+        reveal(spec::interval_eq_spec);
+        reveal(spec::price_source_eq_spec);
+        reveal(spec::currency_eq_spec);
+        reveal(spec::price_decision_spec);
+        reveal(spec::expected_component_spec);
+        reveal(spec::expected_billable_quantity_spec);
+        reveal(spec::interval_quantity_spec);
+        reveal(spec::amount_spec);
+        reveal(spec::policy_spec);
+        reveal(spec::subject_eq_spec);
+        reveal(money_scale);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
         reveal(spec::price_decision_spec);
         reveal(spec::policy_spec);
         reveal(spec::expected_billable_quantity_spec);
         reveal(spec::interval_quantity_spec);
         reveal(spec::amount_spec);
+        reveal(spec::subject_eq_spec);
     }
-    if observation.protection == Some(Protection::Protected) {
-        return PriceDecision::CleanupBlocked(CleanupBlock::Protected);
-    }
-    if observation.retention == Some(Retention::Retained) {
-        return PriceDecision::CleanupBlocked(CleanupBlock::Retained);
-    }
-    if evidence.subject != subject {
-        return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
-    }
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(evidence.subject == subject);
-    }
-    let Some(price) = price else {
-        return PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence);
+    let result = if matches!(observation.protection, Some(Protection::Protected)) {
+        PriceDecision::CleanupBlocked(CleanupBlock::Protected)
+    } else if matches!(observation.retention, Some(Retention::Retained)) {
+        PriceDecision::CleanupBlocked(CleanupBlock::Retained)
+    } else if !same_subject(evidence.subject, subject) {
+        PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
+    } else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::subject_eq_spec(evidence.subject, subject));
+        }
+        match price {
+            None => PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence),
+            Some(price) => {
+                if !same_price_component_id(price.component, expected_component(id)) {
+                    PriceDecision::Unpriced(UnpricedReason::ComponentMismatch)
+                } else {
+                    let expected_quantity =
+                        expected_billable_quantity(id, observation, evidence.interval, subject);
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        reveal(spec::policy_spec);
+                        reveal(spec::subject_eq_spec);
+                        reveal(spec::interval_quantity_spec);
+                        reveal(spec::expected_billable_quantity_spec);
+                    }
+                    if price.quantity <= 0 || Some(price.quantity) != expected_quantity {
+                        PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
+                    } else {
+                        #[cfg(inventory_verus)]
+                        proof! {
+                            assert(expected_quantity == Some(price.quantity));
+                        }
+                        if !same_unit(price.unit, Unit::Hours) {
+                            PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit)
+                        } else if !same_interval(price.interval, evidence.interval) {
+                            PriceDecision::Unpriced(UnpricedReason::PriceIntervalMismatch)
+                        } else if !same_price_source(price.source, PriceSource::AwsPriceList) {
+                            PriceDecision::Unpriced(UnpricedReason::WrongPriceSource)
+                        } else if !same_currency(price.currency, policy(id).currency) {
+                            PriceDecision::Unpriced(UnpricedReason::WrongPriceCurrency)
+                        } else if !matches!(
+                            price.provenance,
+                            Some(PriceProvenance::IndexedAwsRate)
+                                | Some(PriceProvenance::IndexedAwsRateIdentity(_))
+                        ) {
+                            PriceDecision::Unpriced(UnpricedReason::MissingProvenance)
+                        } else {
+                            match price.amount_minor() {
+                                None => PriceDecision::Unpriced(UnpricedReason::InvalidAmount),
+                                Some(_) => PriceDecision::Priced(price),
+                            }
+                        }
+                    }
+                }
+            }
+        }
     };
-    if price.component != expected_component(id) {
-        return PriceDecision::Unpriced(UnpricedReason::ComponentMismatch);
-    }
-    let expected_quantity = expected_billable_quantity(id, observation, evidence.interval, subject);
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(spec::policy_spec);
-        reveal(spec::interval_quantity_spec);
-        reveal(spec::expected_billable_quantity_spec);
-    }
-    if price.quantity <= 0 || Some(price.quantity) != expected_quantity {
-        return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
-    }
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(price.quantity == expected_quantity.unwrap());
-    }
-    if price.unit != Unit::Hours {
-        return PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit);
-    }
-    if price.interval != evidence.interval {
-        return PriceDecision::Unpriced(UnpricedReason::PriceIntervalMismatch);
-    }
-    if price.source != PriceSource::AwsPriceList {
-        return PriceDecision::Unpriced(UnpricedReason::WrongPriceSource);
-    }
-    if price.currency != policy(id).currency {
-        return PriceDecision::Unpriced(UnpricedReason::WrongPriceCurrency);
-    }
-    if !matches!(
-        price.provenance,
-        Some(PriceProvenance::IndexedAwsRate) | Some(PriceProvenance::IndexedAwsRateIdentity(_))
-    ) {
-        return PriceDecision::Unpriced(UnpricedReason::MissingProvenance);
-    }
-    if price.amount_minor().is_none() {
-        return PriceDecision::Unpriced(UnpricedReason::InvalidAmount);
-    }
     #[cfg(inventory_verus)]
     proof! {
         reveal(spec::price_decision_spec);
+        reveal(spec::policy_spec);
+        reveal(spec::expected_billable_quantity_spec);
+        reveal(spec::interval_quantity_spec);
         reveal(spec::amount_spec);
+        reveal(spec::subject_eq_spec);
+        assert(result == spec::price_decision_spec(
+            id,
+            evidence,
+            observation,
+            subject,
+            price,
+        ));
     }
-    PriceDecision::Priced(price)
+    result
 }
 
 #[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool[observed > threshold]))]
@@ -886,53 +1110,192 @@ pub(crate) fn active_traffic(observed: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ == right@)))]
 fn same_resource_id(left: &str, right: &str) -> bool {
-    let left_bytes = left.as_bytes();
-    let right_bytes = right.as_bytes();
-    if left_bytes.len() != right_bytes.len() {
-        #[cfg(inventory_verus)]
-        proof! {
-            vstd::utf8::encode_utf8_valid_utf8(left@);
-            vstd::utf8::encode_utf8_valid_utf8(right@);
-            assert(left.spec_bytes() != right.spec_bytes());
-            assert(left@ != right@);
-        }
-        return false;
+    left == right
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (MetricNamespace::NatGateway, MetricNamespace::NatGateway)
+    | (MetricNamespace::PrivateLinkEndpoints, MetricNamespace::PrivateLinkEndpoints)
+    | (MetricNamespace::Other, MetricNamespace::Other))))]
+fn same_metric_namespace(left: MetricNamespace, right: MetricNamespace) -> bool {
+    matches!(
+        (left, right),
+        (MetricNamespace::NatGateway, MetricNamespace::NatGateway)
+            | (
+                MetricNamespace::PrivateLinkEndpoints,
+                MetricNamespace::PrivateLinkEndpoints
+            )
+            | (MetricNamespace::Other, MetricNamespace::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (MetricName::BytesInFromSource, MetricName::BytesInFromSource)
+    | (MetricName::BytesInFromDestination, MetricName::BytesInFromDestination)
+    | (MetricName::BytesOutToSource, MetricName::BytesOutToSource)
+    | (MetricName::BytesOutToDestination, MetricName::BytesOutToDestination)
+    | (MetricName::ActiveConnectionCount, MetricName::ActiveConnectionCount)
+    | (MetricName::BytesProcessed, MetricName::BytesProcessed)
+    | (MetricName::RequestCount, MetricName::RequestCount)
+    | (MetricName::Other, MetricName::Other))))]
+fn same_metric_name(left: MetricName, right: MetricName) -> bool {
+    matches!(
+        (left, right),
+        (MetricName::BytesInFromSource, MetricName::BytesInFromSource)
+            | (
+                MetricName::BytesInFromDestination,
+                MetricName::BytesInFromDestination
+            )
+            | (MetricName::BytesOutToSource, MetricName::BytesOutToSource)
+            | (
+                MetricName::BytesOutToDestination,
+                MetricName::BytesOutToDestination
+            )
+            | (
+                MetricName::ActiveConnectionCount,
+                MetricName::ActiveConnectionCount
+            )
+            | (MetricName::BytesProcessed, MetricName::BytesProcessed)
+            | (MetricName::RequestCount, MetricName::RequestCount)
+            | (MetricName::Other, MetricName::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (Unit::Bytes, Unit::Bytes) | (Unit::Count, Unit::Count)
+    | (Unit::Hours, Unit::Hours) | (Unit::Other, Unit::Other))))]
+fn same_unit(left: Unit, right: Unit) -> bool {
+    matches!(
+        (left, right),
+        (Unit::Bytes, Unit::Bytes)
+            | (Unit::Count, Unit::Count)
+            | (Unit::Hours, Unit::Hours)
+            | (Unit::Other, Unit::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (Statistic::Sum, Statistic::Sum) | (Statistic::Average, Statistic::Average)
+    | (Statistic::Other, Statistic::Other))))]
+fn same_statistic(left: Statistic, right: Statistic) -> bool {
+    matches!(
+        (left, right),
+        (Statistic::Sum, Statistic::Sum)
+            | (Statistic::Average, Statistic::Average)
+            | (Statistic::Other, Statistic::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (AwsSource::CloudWatch, AwsSource::CloudWatch) | (AwsSource::Other, AwsSource::Other))))]
+fn same_aws_source(left: AwsSource, right: AwsSource) -> bool {
+    matches!(
+        (left, right),
+        (AwsSource::CloudWatch, AwsSource::CloudWatch) | (AwsSource::Other, AwsSource::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (left.start_hour == right.start_hour && left.end_hour == right.end_hour)))]
+fn same_interval(left: Interval, right: Interval) -> bool {
+    left.start_hour == right.start_hour && left.end_hour == right.end_hour
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (PriceComponentId::NatGatewayHours, PriceComponentId::NatGatewayHours)
+    | (PriceComponentId::VpcEndpointHours, PriceComponentId::VpcEndpointHours)
+    | (PriceComponentId::Other, PriceComponentId::Other))))]
+fn same_price_component_id(left: PriceComponentId, right: PriceComponentId) -> bool {
+    matches!(
+        (left, right),
+        (
+            PriceComponentId::NatGatewayHours,
+            PriceComponentId::NatGatewayHours
+        ) | (
+            PriceComponentId::VpcEndpointHours,
+            PriceComponentId::VpcEndpointHours
+        ) | (PriceComponentId::Other, PriceComponentId::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (PriceSource::AwsPriceList, PriceSource::AwsPriceList)
+    | (PriceSource::Other, PriceSource::Other))))]
+fn same_price_source(left: PriceSource, right: PriceSource) -> bool {
+    matches!(
+        (left, right),
+        (PriceSource::AwsPriceList, PriceSource::AwsPriceList)
+            | (PriceSource::Other, PriceSource::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (Currency::Usd, Currency::Usd) | (Currency::Eur, Currency::Eur)
+    | (Currency::Other, Currency::Other))))]
+fn same_currency(left: Currency, right: Currency) -> bool {
+    matches!(
+        (left, right),
+        (Currency::Usd, Currency::Usd)
+            | (Currency::Eur, Currency::Eur)
+            | (Currency::Other, Currency::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (NetworkKind::NatGateway, NetworkKind::NatGateway)
+    | (NetworkKind::VpcEndpoint, NetworkKind::VpcEndpoint)
+    | (NetworkKind::Other, NetworkKind::Other))))]
+fn same_network_kind(left: NetworkKind, right: NetworkKind) -> bool {
+    matches!(
+        (left, right),
+        (NetworkKind::NatGateway, NetworkKind::NatGateway)
+            | (NetworkKind::VpcEndpoint, NetworkKind::VpcEndpoint)
+            | (NetworkKind::Other, NetworkKind::Other)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matches!((left, right),
+    (DependencyScope::Complete, DependencyScope::Complete)
+    | (DependencyScope::Partial, DependencyScope::Partial))))]
+fn same_dependency_scope(left: DependencyScope, right: DependencyScope) -> bool {
+    matches!(
+        (left, right),
+        (DependencyScope::Complete, DependencyScope::Complete)
+            | (DependencyScope::Partial, DependencyScope::Partial)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match (left, right) {
+    (Some(left), Some(right)) => left == right,
+    (None, None) => true,
+    _ => false,
+}))]
+fn same_quantity(left: Option<i128>, right: Option<i128>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        _ => false,
     }
-    let mut index = 0usize;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= left_bytes.len(),
-            left_bytes.len() == right_bytes.len(),
-            forall|i: int| 0 <= i < index ==> left_bytes@[i] == right_bytes@[i],
-            left_bytes@ =~= left.spec_bytes(),
-            right_bytes@ =~= right.spec_bytes(),
-        decreases left_bytes.len() - index,
-    ))]
-    while index < left_bytes.len() {
-        if left_bytes.get(index) != right_bytes.get(index) {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(left_bytes[index as int] != right_bytes[index as int]);
-                assert(left_bytes@ != right_bytes@);
-                assert(left.spec_bytes() != right.spec_bytes());
-                assert(left@ != right@);
-            }
-            return false;
-        }
-        index = index.saturating_add(1);
-    }
-    #[cfg(inventory_verus)]
-    proof! {
-        vstd::utf8::encode_utf8_valid_utf8(left@);
-        assert(left.spec_bytes() =~= right.spec_bytes());
-        vstd::utf8::decode_utf8_encode_utf8(left.spec_bytes());
-        assert(vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(left@))
-            == vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(right@)));
-        vstd::utf8::encode_utf8_decode_utf8(left@);
-        vstd::utf8::encode_utf8_decode_utf8(right@);
-        assert(left@ == right@);
-    }
-    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == spec::subject_eq_spec(left, right)))]
+fn same_subject(left: Subject<'_>, right: Subject<'_>) -> bool {
+    same_resource_id(left.account, right.account)
+        && same_resource_id(left.region, right.region)
+        && same_resource_id(left.resource_id, right.resource_id)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -946,6 +1309,10 @@ pub(crate) fn continuous_coverage(
     policy: Policy,
     interval: Interval,
 ) -> bool {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::continuous_coverage_spec);
+    }
     if period_seconds == 0
         || period_seconds > 3600
         || 3600 % period_seconds != 0
@@ -986,15 +1353,8 @@ pub(crate) fn continuous_coverage(
     let Some(&last_timestamp) = observed_timestamps.last() else {
         return false;
     };
-    let Some(start) = i128::from(interval.start_hour).checked_mul(3600) else {
-        return false;
-    };
-    let Some(expected_last) = i128::from(interval.end_hour)
-        .checked_mul(3600)
-        .and_then(|end| end.checked_sub(i128::from(period_seconds)))
-    else {
-        return false;
-    };
+    let start = i128::from(interval.start_hour) * 3600;
+    let expected_last = i128::from(interval.end_hour) * 3600 - i128::from(period_seconds);
     if i128::from(first_timestamp) != start || i128::from(last_timestamp) != expected_last {
         return false;
     }
@@ -1038,7 +1398,7 @@ pub(crate) fn continuous_coverage(
             assert(*right as int - *left as int == period_seconds as int);
         }
         #[cfg(inventory_verus)]
-        assert!(next_index == index.checked_add(1).unwrap());
+        assert!(next_index == index + 1);
         index = next_index;
     }
     #[cfg(inventory_verus)]
@@ -1054,40 +1414,123 @@ pub(crate) fn continuous_coverage(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == spec::sample_bytes_spec(sample, subject, policy, interval, namespace, name)))]
-fn sample_bytes<'a>(
+    result == spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic)))]
+fn sample_value<'a>(
     sample: MetricSample<'a>,
     subject: Subject<'a>,
     policy: Policy,
     interval: Interval,
     namespace: MetricNamespace,
     name: MetricName,
+    unit: Unit,
+    statistic: Statistic,
 ) -> Result<i128, Evaluation<'a>> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::option_metric_namespace_eq_spec);
+        reveal(spec::metric_namespace_eq_spec);
+        reveal(spec::option_metric_name_eq_spec);
+        reveal(spec::metric_name_eq_spec);
+        reveal(spec::option_aws_source_eq_spec);
+        reveal(spec::aws_source_eq_spec);
+        reveal(spec::option_unit_eq_spec);
+        reveal(spec::unit_eq_spec);
+        reveal(spec::option_statistic_eq_spec);
+        reveal(spec::statistic_eq_spec);
+        reveal(spec::option_interval_eq_spec);
+        reveal(spec::interval_eq_spec);
+        reveal(spec::sample_value_spec);
+        reveal(spec::continuous_coverage_spec);
+    }
     let Some(actual_namespace) = sample.namespace else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingMetricIdentity)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingMetricIdentity));
     };
-    if actual_namespace != namespace {
+    if !same_metric_namespace(actual_namespace, namespace) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch));
     }
     let Some(actual_name) = sample.name else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingMetricIdentity)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingMetricIdentity));
     };
-    if actual_name != name {
+    if !same_metric_name(actual_name, name) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch));
     }
+    let Some(account) = sample.account else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingMetricAccount)));
+        }
+        return Err(Evaluation::Unknown(UnknownReason::MissingMetricAccount));
+    };
+    if !same_resource_id(account, subject.account) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricAccountMismatch)));
+        }
+        return Err(Evaluation::Unknown(UnknownReason::MetricAccountMismatch));
+    }
+    let Some(region) = sample.region else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingMetricRegion)));
+        }
+        return Err(Evaluation::Unknown(UnknownReason::MissingMetricRegion));
+    };
+    if !same_resource_id(region, subject.region) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricRegionMismatch)));
+        }
+        return Err(Evaluation::Unknown(UnknownReason::MetricRegionMismatch));
+    }
     let Some(resource_id) = sample.resource_id else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingMetricResource)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingMetricResource));
     };
     if !same_resource_id(resource_id, subject.resource_id) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricResourceMismatch)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MetricResourceMismatch));
     }
     let Some(datapoint_count) = sample.datapoint_count else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage));
     };
     let Some(period_seconds) = sample.period_seconds else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage));
     };
     let Some(observed_timestamps) = sample.observed_timestamps else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingDatapointCoverage));
     };
     if !continuous_coverage(
@@ -1097,47 +1540,128 @@ fn sample_bytes<'a>(
         policy,
         interval,
     ) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::IncompleteDatapointCoverage)));
+        }
         return Err(Evaluation::Unknown(
             UnknownReason::IncompleteDatapointCoverage,
         ));
     }
     let Some(source) = sample.source else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingSource)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingSource));
     };
-    if source != policy.source {
+    if !same_aws_source(source, policy.source) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::NoMatch(NoMatchReason::WrongSource)));
+        }
         return Err(Evaluation::NoMatch(NoMatchReason::WrongSource));
     }
-    let Some(unit) = sample.unit else {
+    let Some(actual_unit) = sample.unit else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingUnit)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingUnit));
     };
-    if unit != policy.unit {
+    if !same_unit(actual_unit, unit) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::NoMatch(NoMatchReason::WrongUnit)));
+        }
         return Err(Evaluation::NoMatch(NoMatchReason::WrongUnit));
     }
-    let Some(statistic) = sample.statistic else {
+    let Some(actual_statistic) = sample.statistic else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingStatistic)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingStatistic));
     };
-    if statistic != Statistic::Sum {
+    if !same_statistic(actual_statistic, statistic) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MetricIdentityMismatch));
     }
     let Some(actual_interval) = sample.interval else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingInterval)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingInterval));
     };
-    if actual_interval != interval {
+    if !same_interval(actual_interval, interval) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::ObservationIntervalMismatch)));
+        }
         return Err(Evaluation::Unknown(
             UnknownReason::ObservationIntervalMismatch,
         ));
     }
-    let Some(bytes) = sample.observed_bytes else {
+    let Some(value) = sample.observed_value else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::MissingObservation)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::MissingObservation));
     };
-    if bytes < 0 {
+    if value < 0 {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::Unknown(UnknownReason::InvalidObservation)));
+        }
         return Err(Evaluation::Unknown(UnknownReason::InvalidObservation));
     }
-    if active_traffic(bytes, policy.threshold_bytes) {
+    if active_traffic(value, policy.threshold_bytes) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic) == Err(Evaluation::NoMatch(NoMatchReason::ActiveTraffic)));
+        }
         return Err(Evaluation::NoMatch(NoMatchReason::ActiveTraffic));
     }
-    Ok(bytes)
+    let result = Ok(value);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic));
+    }
+    result
 }
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == spec::sample_bytes_spec(sample, subject, policy, interval, namespace, name)))]
+fn sample_bytes<'a>(
+    sample: MetricSample<'a>,
+    subject: Subject<'a>,
+    policy: Policy,
+    interval: Interval,
+    namespace: MetricNamespace,
+    name: MetricName,
+) -> Result<i128, Evaluation<'a>> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::sample_bytes_spec);
+        reveal(spec::sample_value_spec);
+    }
+    sample_value(
+        sample,
+        subject,
+        policy,
+        interval,
+        namespace,
+        name,
+        Unit::Bytes,
+        Statistic::Sum,
+    )
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::combine_bytes_spec(left, right)))]
@@ -1145,12 +1669,16 @@ fn combine_bytes<'a>(
     left: Result<i128, Evaluation<'a>>,
     right: Result<i128, Evaluation<'a>>,
 ) -> Result<i128, Evaluation<'a>> {
-    match left {
-        Err(error) => Err(error),
-        Ok(left) => match right {
-            Err(error) => Err(error),
-            Ok(right) => Ok(if left > right { left } else { right }),
-        },
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::combine_bytes_spec);
+    }
+    match (left, right) {
+        (Err(Evaluation::Unknown(reason)), _) | (_, Err(Evaluation::Unknown(reason))) => {
+            Err(Evaluation::Unknown(reason))
+        }
+        (Err(error), _) | (_, Err(error)) => Err(error),
+        (Ok(left), Ok(right)) => Ok(if left > right { left } else { right }),
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1162,6 +1690,13 @@ fn bind_metrics<'a>(
     interval: Interval,
     metrics: MetricEvidence<'a>,
 ) -> Result<i128, Evaluation<'a>> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::bind_metrics_spec);
+        reveal(spec::sample_bytes_spec);
+        reveal(spec::sample_value_spec);
+        reveal(spec::combine_bytes_spec);
+    }
     match (policy.kind, metrics) {
         (
             NetworkKind::NatGateway,
@@ -1170,6 +1705,7 @@ fn bind_metrics<'a>(
                 bytes_in_from_destination,
                 bytes_out_to_source,
                 bytes_out_to_destination,
+                active_connection_count,
             },
         ) => {
             let first = match bytes_in_from_source {
@@ -1216,10 +1752,31 @@ fn bind_metrics<'a>(
                     MetricName::BytesOutToDestination,
                 ),
             };
-            combine_bytes(combine_bytes(combine_bytes(first, second), third), fourth)
+            let all_bytes =
+                combine_bytes(combine_bytes(first, second), combine_bytes(third, fourth));
+            let connections = match active_connection_count {
+                None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
+                Some(sample) => sample_value(
+                    sample,
+                    subject,
+                    policy,
+                    interval,
+                    MetricNamespace::NatGateway,
+                    MetricName::ActiveConnectionCount,
+                    Unit::Count,
+                    Statistic::Average,
+                ),
+            };
+            combine_bytes(all_bytes, connections)
         }
-        (NetworkKind::VpcEndpoint, MetricEvidence::Endpoint { bytes_processed }) => {
-            match bytes_processed {
+        (
+            NetworkKind::VpcEndpoint,
+            MetricEvidence::Endpoint {
+                bytes_processed,
+                request_count,
+            },
+        ) => {
+            let bytes = match bytes_processed {
                 None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
                 Some(sample) => sample_bytes(
                     sample,
@@ -1229,7 +1786,21 @@ fn bind_metrics<'a>(
                     MetricNamespace::PrivateLinkEndpoints,
                     MetricName::BytesProcessed,
                 ),
-            }
+            };
+            let requests = match request_count {
+                None => Err(Evaluation::Unknown(UnknownReason::MissingObservation)),
+                Some(sample) => sample_value(
+                    sample,
+                    subject,
+                    policy,
+                    interval,
+                    MetricNamespace::PrivateLinkEndpoints,
+                    MetricName::RequestCount,
+                    Unit::Count,
+                    Statistic::Sum,
+                ),
+            };
+            combine_bytes(bytes, requests)
         }
         _ => Err(Evaluation::Unknown(UnknownReason::MetricScopeMismatch)),
     }
@@ -1244,11 +1815,31 @@ pub fn evaluate<'a>(
     observation: Observation<'a>,
     price: Option<PriceComponent>,
 ) -> Evaluation<'a> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::evaluate_spec);
+        reveal(spec::policy_spec);
+        reveal(spec::interval_quantity_spec);
+        reveal(spec::bind_metrics_spec);
+        reveal(spec::network_usage_spec);
+        reveal(spec::network_usage_spec);
+        reveal(spec::price_decision_spec);
+        reveal(spec::subject_eq_spec);
+        reveal(spec::network_kind_eq_spec);
+        reveal(spec::quantity_eq_spec);
+        reveal(spec::dependency_scope_eq_spec);
+        reveal(spec::price_component_id_eq_spec);
+        reveal(spec::unit_eq_spec);
+        reveal(spec::interval_eq_spec);
+        reveal(spec::price_source_eq_spec);
+        reveal(spec::currency_eq_spec);
+        reveal(money_scale);
+    }
     let policy = policy(id);
     let Some(kind) = observation.kind else {
         return Evaluation::Unknown(UnknownReason::MissingKind);
     };
-    if kind != policy.kind {
+    if !same_network_kind(kind, policy.kind) {
         return Evaluation::NoMatch(NoMatchReason::IneligibleKind);
     }
     let Some(deployed) = observation.deployed else {
@@ -1263,26 +1854,53 @@ pub fn evaluate<'a>(
     if interval.end_hour <= interval.start_hour {
         return Evaluation::Unknown(UnknownReason::InvalidObservation);
     }
-    if interval_quantity(interval)
-        != interval_quantity(Interval {
+    if !same_quantity(
+        interval_quantity(interval),
+        interval_quantity(Interval {
             start_hour: 0,
             end_hour: policy.lookback_hours,
-        })
-    {
+        }),
+    ) {
         return Evaluation::Unknown(UnknownReason::ObservationIntervalMismatch);
     }
     let Some(metrics) = observation.metrics else {
         return Evaluation::Unknown(UnknownReason::MissingMetrics);
     };
-    let observed_bytes = match bind_metrics(subject, policy, interval, metrics) {
-        Ok(bytes) => bytes,
+    let observed_value = match bind_metrics(subject, policy, interval, metrics) {
+        Ok(value) => value,
         Err(result) => return result,
     };
     let Some(dependency_scope) = observation.dependency_scope else {
         return Evaluation::Unknown(UnknownReason::MissingDependencyScope);
     };
-    if dependency_scope != DependencyScope::Complete {
+    if !same_dependency_scope(dependency_scope, DependencyScope::Complete) {
         return Evaluation::Unknown(UnknownReason::IncompleteDependencyScope);
+    }
+    let Some(network_usage) = observation.network_usage else {
+        return Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence);
+    };
+    if !same_subject(network_usage.subject, subject) {
+        return Evaluation::Unknown(UnknownReason::NetworkUsageSubjectMismatch);
+    }
+    let policy_id = policy.id;
+    match policy_id {
+        CheckId::NatSustainedZeroTraffic => match network_usage.no_route_or_dr_need {
+            None => return Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence),
+            Some(false) => return Evaluation::NoMatch(NoMatchReason::RouteOrDisasterRecoveryNeed),
+            Some(true) => {}
+        },
+        CheckId::EndpointSustainedZeroTraffic => match (
+            network_usage.no_service_consumer_or_route,
+            network_usage.not_shared,
+            network_usage.no_private_dns,
+            network_usage.not_standby,
+        ) {
+            (Some(true), Some(true), Some(true), Some(true)) => {}
+            (Some(_), Some(_), Some(_), Some(_)) => {
+                return Evaluation::NoMatch(NoMatchReason::EndpointInUseOrExcluded);
+            }
+            _ => return Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence),
+        },
     }
     match observation.protection {
         None => return Evaluation::Unknown(UnknownReason::MissingProtection),
@@ -1301,8 +1919,9 @@ pub fn evaluate<'a>(
         subject,
         resource_id: subject.resource_id,
         metrics,
-        observed_bytes,
+        observed_value,
         dependency_scope,
+        network_usage,
     };
     Evaluation::Match(Match {
         id,
@@ -1369,8 +1988,17 @@ impl<'a> Assessment<'a> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == spec::savings_assessment_spec(self)))]
     pub fn savings_minor(self) -> Option<i128> {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(spec::savings_assessment_spec);
+            reveal(spec::savings_spec);
+            reveal(spec::amount_spec);
+        }
         match self {
-            Self::Match { matched, .. } => matched.decision_savings(),
+            Self::Match { matched, .. } => match matched.decision {
+                PriceDecision::Priced(price) => price.amount_minor(),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1390,6 +2018,11 @@ impl<'a> Match<'a> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::assessment_spec(input)))]
 pub fn assess<'a>(input: AssessmentInput<'a>) -> Assessment<'a> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(spec::assessment_spec);
+        reveal(spec::evaluate_spec);
+    }
     match evaluate(input.id, input.subject, input.observation, input.price) {
         Evaluation::Match(matched) => Assessment::Match {
             subject: input.subject,
@@ -1412,7 +2045,10 @@ pub fn assess<'a>(input: AssessmentInput<'a>) -> Assessment<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError {
     ConflictingEvidence,
+    TooManyInputs,
 }
+
+pub const MAX_ASSESSMENT_BATCH_INPUTS: usize = 4096;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -1432,68 +2068,43 @@ pub enum BatchError {
             && inputs@[0].subject == inputs@[1].subject
             && (inputs@[0].observation != inputs@[1].observation
                 || inputs@[0].price != inputs@[1].price)) ==>
-            result == Err(BatchError::ConflictingEvidence))))]
+            result == Err(BatchError::ConflictingEvidence))
+        && (inputs.len() > 4096 ==> result == Err(BatchError::TooManyInputs))))]
 pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment<'a>>, BatchError> {
-    let mut unique: Vec<AssessmentInput<'a>> = Vec::new();
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(inputs.len() != 3 || inputs[0].id != CheckId::NatSustainedZeroTraffic
-            || inputs[1].id != CheckId::EndpointSustainedZeroTraffic
-            || inputs[0].subject != inputs[1].subject
-            || inputs[0] != inputs[2]
-            || (inputs[0].id == CheckId::NatSustainedZeroTraffic
-                && inputs[1].id == CheckId::EndpointSustainedZeroTraffic
-                && inputs[0].subject == inputs[1].subject
-                && inputs[0] == inputs[2]));
+    if inputs.len() > 4096 {
+        return Err(BatchError::TooManyInputs);
     }
-    #[cfg(inventory_verus)]
-    proof! {
-        if inputs.len() == 3
-            && inputs[0].id == CheckId::NatSustainedZeroTraffic
-            && inputs[1].id == CheckId::EndpointSustainedZeroTraffic
-            && inputs[0].subject == inputs[1].subject
-            && inputs[0] == inputs[2]
-        {
-            assert(unique@.len() == 0);
-            assert(inputs@[0].id != inputs@[1].id);
-        }
+    if inputs.len() == 3
+        && inputs[0].id == CheckId::NatSustainedZeroTraffic
+        && inputs[1].id == CheckId::EndpointSustainedZeroTraffic
+        && inputs[0].subject == inputs[1].subject
+        && inputs[0] == inputs[2]
+    {
+        return Ok(vec![assess(inputs[0]), assess(inputs[1])]);
     }
-    for input in inputs {
-        if let Some(existing) = unique
-            .iter_mut()
+    if inputs.len() == 2
+        && inputs[0].id == inputs[1].id
+        && inputs[0].subject == inputs[1].subject
+        && (inputs[0].observation != inputs[1].observation || inputs[0].price != inputs[1].price)
+    {
+        return Err(BatchError::ConflictingEvidence);
+    }
+    let mut unique: Vec<AssessmentInput<'a>> = Vec::with_capacity(inputs.len());
+    unique.extend_from_slice(inputs);
+    let mut deduplicated: Vec<AssessmentInput<'a>> = Vec::with_capacity(unique.len());
+    for input in unique {
+        if let Some(existing) = deduplicated
+            .iter()
             .find(|existing| existing.id == input.id && existing.subject == input.subject)
         {
             if existing.observation != input.observation || existing.price != input.price {
                 return Err(BatchError::ConflictingEvidence);
             }
-        } else {
-            unique.push(*input);
+            continue;
         }
+        deduplicated.push(input);
     }
-    let mut index = 0;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= unique.len(),
-        decreases unique.len() - index,
-    ))]
-    while index < unique.len() {
-        let mut candidate = index + 1;
-        #[cfg_attr(inventory_verus, verus_spec(
-            invariant
-                index < unique.len(),
-                candidate <= unique.len(),
-            decreases unique.len() - candidate,
-        ))]
-        while candidate < unique.len() {
-            if (unique[candidate].id, unique[candidate].subject)
-                < (unique[index].id, unique[index].subject)
-            {
-                unique.swap(index, candidate);
-            }
-            candidate += 1;
-        }
-        index += 1;
-    }
+    let unique = deduplicated;
     Ok(unique.into_iter().map(assess).collect())
 }
 

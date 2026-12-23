@@ -23,31 +23,14 @@ const fn timestamp_series<const N: usize>(start_hour: i64, period_seconds: i64) 
     let mut timestamps = [0; N];
     let mut index = 0;
     while index < N {
-        let Some(timestamp) = start_hour.checked_mul(3600).and_then(|start| {
-            i64::try_from(index)
-                .ok()?
-                .checked_mul(period_seconds)?
-                .checked_add(start)
-        }) else {
-            assert!(false, "fixed timestamp fixture must fit i64");
-            return timestamps;
-        };
-        let Some(slot) = timestamps.get_mut(index) else {
-            assert!(false, "fixed timestamp fixture index must be in bounds");
-            return timestamps;
-        };
-        *slot = timestamp;
-        let Some(next_index) = index.checked_add(1) else {
-            assert!(false, "fixed timestamp fixture iteration must fit usize");
-            return timestamps;
-        };
-        index = next_index;
+        timestamps[index] = start_hour * 3600 + index as i64 * period_seconds;
+        index += 1;
     }
     timestamps
 }
 
-static NAT_TIMESTAMPS: [i64; 336] = timestamp_series(100, 3600);
-static ENDPOINT_TIMESTAMPS: [i64; 168] = timestamp_series(100, 3600);
+static NAT_TIMESTAMPS: [i64; 720] = timestamp_series(100, 3600);
+static ENDPOINT_TIMESTAMPS: [i64; 720] = timestamp_series(100, 3600);
 
 fn observed_timestamps(id: CheckId) -> &'static [i64] {
     match id {
@@ -90,15 +73,28 @@ fn sample_for_subject(
             ENDPOINT => MetricNamespace::PrivateLinkEndpoints,
         }),
         name: Some(name),
+        account: Some(subject.account),
+        region: Some(subject.region),
         resource_id: Some(subject.resource_id),
         datapoint_count: u64::try_from(policy(id).lookback_hours).ok(),
         period_seconds: Some(3600),
         observed_timestamps: Some(observed_timestamps(id)),
         source: Some(AwsSource::CloudWatch),
-        unit: Some(Unit::Bytes),
-        statistic: Some(Statistic::Sum),
+        unit: Some(match name {
+            MetricName::BytesInFromSource
+            | MetricName::BytesInFromDestination
+            | MetricName::BytesOutToSource
+            | MetricName::BytesOutToDestination
+            | MetricName::BytesProcessed => Unit::Bytes,
+            MetricName::ActiveConnectionCount | MetricName::RequestCount => Unit::Count,
+            MetricName::Other => Unit::Other,
+        }),
+        statistic: Some(match name {
+            MetricName::ActiveConnectionCount => Statistic::Average,
+            _ => Statistic::Sum,
+        }),
         interval: Some(interval(id)),
-        observed_bytes: Some(bytes),
+        observed_value: Some(bytes),
     }
 }
 
@@ -119,18 +115,20 @@ fn with_coverage<'a>(
     }
 }
 
-fn nat_metrics(_id: CheckId, samples: [MetricSample; 4]) -> MetricEvidence {
+fn nat_metrics(_id: CheckId, samples: [MetricSample; 5]) -> MetricEvidence {
     let [
         bytes_in_from_source,
         bytes_in_from_destination,
         bytes_out_to_source,
         bytes_out_to_destination,
+        active_connection_count,
     ] = samples;
     MetricEvidence::Nat {
         bytes_in_from_source: Some(bytes_in_from_source),
         bytes_in_from_destination: Some(bytes_in_from_destination),
         bytes_out_to_source: Some(bytes_out_to_source),
         bytes_out_to_destination: Some(bytes_out_to_destination),
+        active_connection_count: Some(active_connection_count),
     }
 }
 
@@ -147,6 +145,7 @@ fn metrics_for_subject(
                 sample_for_subject(subject, id, MetricName::BytesInFromDestination, bytes),
                 sample_for_subject(subject, id, MetricName::BytesOutToSource, bytes),
                 sample_for_subject(subject, id, MetricName::BytesOutToDestination, bytes),
+                sample_for_subject(subject, id, MetricName::ActiveConnectionCount, bytes),
             ],
         ),
         ENDPOINT => MetricEvidence::Endpoint {
@@ -154,6 +153,12 @@ fn metrics_for_subject(
                 subject,
                 id,
                 MetricName::BytesProcessed,
+                bytes,
+            )),
+            request_count: Some(sample_for_subject(
+                subject,
+                id,
+                MetricName::RequestCount,
                 bytes,
             )),
         },
@@ -246,6 +251,14 @@ fn observation_for_subject(id: CheckId, subject: Subject<'static>) -> Observatio
         retention: Some(Retention::None),
         endpoint_zones: (id == ENDPOINT)
             .then(|| endpoint_zone_evidence(subject, &[("subnet-0123456789abcdef0", "use1-az1")])),
+        network_usage: Some(wnetwork02::NetworkUsageEvidence {
+            subject,
+            no_route_or_dr_need: Some(true),
+            no_service_consumer_or_route: Some(true),
+            not_shared: Some(true),
+            no_private_dns: Some(true),
+            not_standby: Some(true),
+        }),
     }
 }
 
@@ -257,6 +270,12 @@ fn endpoint_observation_with_sample<'a>(sample: MetricSample<'a>) -> Observation
     Observation {
         metrics: Some(MetricEvidence::Endpoint {
             bytes_processed: Some(sample),
+            request_count: Some(sample_for_subject(
+                SUBJECT,
+                ENDPOINT,
+                MetricName::RequestCount,
+                0,
+            )),
         }),
         ..observation(ENDPOINT)
     }
@@ -314,7 +333,7 @@ fn assert_isolated_match(id: CheckId, result: Evaluation<'static>) {
     };
     assert_eq!(matched.id, id);
     assert_eq!(matched.evidence.kind, kind(id));
-    assert_eq!(matched.evidence.observed_bytes, 0);
+    assert_eq!(matched.evidence.observed_value, 0);
     assert_eq!(matched.decision, PriceDecision::Priced(price(id)));
     assert_eq!(result.savings_minor(), Some(expected_savings(id)));
 }
@@ -355,24 +374,28 @@ fn every_nat_direction_is_required_and_any_active_series_rejects_the_match() {
                 bytes_in_from_destination: Some(sample(NAT, MetricName::BytesInFromDestination, 0)),
                 bytes_out_to_source: Some(sample(NAT, MetricName::BytesOutToSource, 0)),
                 bytes_out_to_destination: Some(sample(NAT, MetricName::BytesOutToDestination, 0)),
+                active_connection_count: Some(sample(NAT, MetricName::ActiveConnectionCount, 0)),
             },
             1 => MetricEvidence::Nat {
                 bytes_in_from_source: Some(sample(NAT, MetricName::BytesInFromSource, 0)),
                 bytes_in_from_destination: None,
                 bytes_out_to_source: Some(sample(NAT, MetricName::BytesOutToSource, 0)),
                 bytes_out_to_destination: Some(sample(NAT, MetricName::BytesOutToDestination, 0)),
+                active_connection_count: Some(sample(NAT, MetricName::ActiveConnectionCount, 0)),
             },
             2 => MetricEvidence::Nat {
                 bytes_in_from_source: Some(sample(NAT, MetricName::BytesInFromSource, 0)),
                 bytes_in_from_destination: Some(sample(NAT, MetricName::BytesInFromDestination, 0)),
                 bytes_out_to_source: None,
                 bytes_out_to_destination: Some(sample(NAT, MetricName::BytesOutToDestination, 0)),
+                active_connection_count: Some(sample(NAT, MetricName::ActiveConnectionCount, 0)),
             },
             _ => MetricEvidence::Nat {
                 bytes_in_from_source: Some(sample(NAT, MetricName::BytesInFromSource, 0)),
                 bytes_in_from_destination: Some(sample(NAT, MetricName::BytesInFromDestination, 0)),
                 bytes_out_to_source: Some(sample(NAT, MetricName::BytesOutToSource, 0)),
                 bytes_out_to_destination: None,
+                active_connection_count: Some(sample(NAT, MetricName::ActiveConnectionCount, 0)),
             },
         });
         assert_eq!(
@@ -385,12 +408,13 @@ fn every_nat_direction_is_required_and_any_active_series_rejects_the_match() {
             sample(NAT, MetricName::BytesInFromDestination, 0),
             sample(NAT, MetricName::BytesOutToSource, 0),
             sample(NAT, MetricName::BytesOutToDestination, 0),
+            sample(NAT, MetricName::ActiveConnectionCount, 0),
         ];
         let Some(sample) = samples.get_mut(index) else {
             assert!(false, "test index must select a NAT metric sample");
             return;
         };
-        sample.observed_bytes = Some(1);
+        sample.observed_value = Some(1);
         let mut active = observation(NAT);
         active.metrics = Some(nat_metrics(NAT, samples));
         assert_eq!(
@@ -398,6 +422,110 @@ fn every_nat_direction_is_required_and_any_active_series_rejects_the_match() {
             Evaluation::NoMatch(NoMatchReason::ActiveTraffic)
         );
     }
+}
+
+#[test]
+fn missing_or_adverse_network_reference_evidence_is_non_actionable() {
+    let mut missing = observation(NAT);
+    missing.network_usage = None;
+    assert_eq!(
+        evaluate(NAT, missing, Some(price(NAT))),
+        Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence)
+    );
+
+    let mut nat_required = observation(NAT);
+    if let Some(usage) = nat_required.network_usage.as_mut() {
+        usage.no_route_or_dr_need = Some(false);
+    }
+    assert_eq!(
+        evaluate(NAT, nat_required, Some(price(NAT))),
+        Evaluation::NoMatch(NoMatchReason::RouteOrDisasterRecoveryNeed)
+    );
+
+    for field in 0..4 {
+        let mut endpoint = observation(ENDPOINT);
+        if let Some(usage) = endpoint.network_usage.as_mut() {
+            match field {
+                0 => usage.no_service_consumer_or_route = Some(false),
+                1 => usage.not_shared = Some(false),
+                2 => usage.no_private_dns = Some(false),
+                _ => usage.not_standby = Some(false),
+            }
+        }
+        assert_eq!(
+            evaluate(ENDPOINT, endpoint, Some(price(ENDPOINT))),
+            Evaluation::NoMatch(NoMatchReason::EndpointInUseOrExcluded)
+        );
+    }
+
+    for field in 0..4 {
+        let mut endpoint = observation(ENDPOINT);
+        if let Some(usage) = endpoint.network_usage.as_mut() {
+            match field {
+                0 => usage.no_service_consumer_or_route = None,
+                1 => usage.not_shared = None,
+                2 => usage.no_private_dns = None,
+                _ => usage.not_standby = None,
+            }
+        }
+        assert_eq!(
+            evaluate(ENDPOINT, endpoint, Some(price(ENDPOINT))),
+            Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence)
+        );
+    }
+}
+
+#[test]
+fn missing_connection_or_request_metric_is_not_assessed() {
+    let mut nat = observation(NAT);
+    if let Some(MetricEvidence::Nat {
+        active_connection_count,
+        ..
+    }) = nat.metrics.as_mut()
+    {
+        *active_connection_count = None;
+    }
+    assert_eq!(
+        evaluate(NAT, nat, Some(price(NAT))),
+        Evaluation::Unknown(UnknownReason::MissingObservation)
+    );
+
+    let mut endpoint = observation(ENDPOINT);
+    if let Some(MetricEvidence::Endpoint { request_count, .. }) = endpoint.metrics.as_mut() {
+        *request_count = None;
+    }
+    assert_eq!(
+        evaluate(ENDPOINT, endpoint, Some(price(ENDPOINT))),
+        Evaluation::Unknown(UnknownReason::MissingObservation)
+    );
+}
+
+#[test]
+fn one_active_connection_or_one_endpoint_request_prevents_zero_traffic_match() {
+    let mut nat = observation(NAT);
+    nat.metrics = Some(nat_metrics(
+        NAT,
+        [
+            sample(NAT, MetricName::BytesInFromSource, 0),
+            sample(NAT, MetricName::BytesInFromDestination, 0),
+            sample(NAT, MetricName::BytesOutToSource, 0),
+            sample(NAT, MetricName::BytesOutToDestination, 0),
+            sample(NAT, MetricName::ActiveConnectionCount, 1),
+        ],
+    ));
+    assert_eq!(
+        evaluate(NAT, nat, Some(price(NAT))),
+        Evaluation::NoMatch(NoMatchReason::ActiveTraffic)
+    );
+
+    let mut endpoint = observation(ENDPOINT);
+    if let Some(MetricEvidence::Endpoint { request_count, .. }) = endpoint.metrics.as_mut() {
+        *request_count = Some(sample(ENDPOINT, MetricName::RequestCount, 1));
+    }
+    assert_eq!(
+        evaluate(ENDPOINT, endpoint, Some(price(ENDPOINT))),
+        Evaluation::NoMatch(NoMatchReason::ActiveTraffic)
+    );
 }
 
 #[test]
@@ -420,8 +548,8 @@ fn metric_identity_source_unit_statistic_and_full_interval_are_bound() {
             4 => changed.statistic = None,
             5 => {
                 changed.interval = Some(Interval {
-                    start_hour: 100,
-                    end_hour: 267,
+                    start_hour: 101,
+                    end_hour: 821,
                 })
             }
             _ => unreachable!(),
@@ -429,6 +557,31 @@ fn metric_identity_source_unit_statistic_and_full_interval_are_bound() {
         let mut invalid = observation(ENDPOINT);
         invalid.metrics = Some(MetricEvidence::Endpoint {
             bytes_processed: Some(changed),
+            request_count: Some(sample(ENDPOINT, MetricName::RequestCount, 0)),
+        });
+        assert_eq!(
+            evaluate(ENDPOINT, invalid, Some(price(ENDPOINT))),
+            Evaluation::Unknown(reason)
+        );
+    }
+
+    for (reason, mutate) in [
+        (UnknownReason::MissingMetricAccount, 0),
+        (UnknownReason::MetricAccountMismatch, 1),
+        (UnknownReason::MissingMetricRegion, 2),
+        (UnknownReason::MetricRegionMismatch, 3),
+    ] {
+        let mut changed = sample(ENDPOINT, MetricName::BytesProcessed, 0);
+        match mutate {
+            0 => changed.account = None,
+            1 => changed.account = Some("210987654321"),
+            2 => changed.region = None,
+            _ => changed.region = Some("us-west-2"),
+        }
+        let mut invalid = observation(ENDPOINT);
+        invalid.metrics = Some(MetricEvidence::Endpoint {
+            bytes_processed: Some(changed),
+            request_count: Some(sample(ENDPOINT, MetricName::RequestCount, 0)),
         });
         assert_eq!(
             evaluate(ENDPOINT, invalid, Some(price(ENDPOINT))),
@@ -441,6 +594,7 @@ fn metric_identity_source_unit_statistic_and_full_interval_are_bound() {
     let mut invalid = observation(ENDPOINT);
     invalid.metrics = Some(MetricEvidence::Endpoint {
         bytes_processed: Some(wrong_namespace),
+        request_count: Some(sample(ENDPOINT, MetricName::RequestCount, 0)),
     });
     assert_eq!(
         evaluate(ENDPOINT, invalid, Some(price(ENDPOINT))),
@@ -450,6 +604,7 @@ fn metric_identity_source_unit_statistic_and_full_interval_are_bound() {
     let mut wrong_scope = observation(NAT);
     wrong_scope.metrics = Some(MetricEvidence::Endpoint {
         bytes_processed: Some(sample(NAT, MetricName::BytesProcessed, 0)),
+        request_count: Some(sample(NAT, MetricName::RequestCount, 0)),
     });
     assert_eq!(
         evaluate(NAT, wrong_scope, Some(price(NAT))),
@@ -482,7 +637,9 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
                 };
                 sample.resource_id = None;
             }
-            Some(MetricEvidence::Endpoint { bytes_processed }) => {
+            Some(MetricEvidence::Endpoint {
+                bytes_processed, ..
+            }) => {
                 let Some(sample) = bytes_processed.as_mut() else {
                     assert!(false, "fixture endpoint sample is present");
                     return;
@@ -499,9 +656,9 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
             Evaluation::Unknown(UnknownReason::MissingMetricResource),
         );
 
-        let below_expected_count = u64::try_from(policy(id).lookback_hours)
-            .ok()
-            .and_then(|count| count.checked_sub(1));
+        let expected_count = u64::try_from(policy(id).lookback_hours).ok();
+        let below_expected_count = expected_count.and_then(|count| count.checked_sub(1));
+        let too_many = expected_count.and_then(|count| count.checked_add(1));
         for (count, reason) in [
             (None, UnknownReason::MissingDatapointCoverage),
             (Some(0), UnknownReason::IncompleteDatapointCoverage),
@@ -509,6 +666,7 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
                 below_expected_count,
                 UnknownReason::IncompleteDatapointCoverage,
             ),
+            (too_many, UnknownReason::IncompleteDatapointCoverage),
         ] {
             let mut incomplete = observation(id);
             match incomplete.metrics.as_mut() {
@@ -522,7 +680,9 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
                     };
                     sample.datapoint_count = count;
                 }
-                Some(MetricEvidence::Endpoint { bytes_processed }) => {
+                Some(MetricEvidence::Endpoint {
+                    bytes_processed, ..
+                }) => {
                     let Some(sample) = bytes_processed.as_mut() else {
                         assert!(false, "fixture endpoint sample is present");
                         return;
@@ -556,6 +716,7 @@ fn nat_coverage_rejects_incomplete_series_individually() {
         MetricName::BytesInFromDestination,
         MetricName::BytesOutToSource,
         MetricName::BytesOutToDestination,
+        MetricName::ActiveConnectionCount,
     ]
     .map(|name| {
         let mut changed = valid;
@@ -564,11 +725,20 @@ fn nat_coverage_rejects_incomplete_series_individually() {
             bytes_in_from_destination,
             bytes_out_to_source,
             bytes_out_to_destination,
+            active_connection_count,
         }) = changed.metrics.as_mut()
         else {
             assert!(false, "NAT fixture must use all four metric series");
             return changed;
         };
+        if name == MetricName::ActiveConnectionCount {
+            let Some(connections) = active_connection_count.as_mut() else {
+                assert!(false, "NAT connection metric is present");
+                return changed;
+            };
+            connections.datapoint_count = Some(719);
+            return changed;
+        }
         let sample = match name {
             MetricName::BytesInFromSource => bytes_in_from_source,
             MetricName::BytesInFromDestination => bytes_in_from_destination,
@@ -583,7 +753,7 @@ fn nat_coverage_rejects_incomplete_series_individually() {
             assert!(false, "every required NAT metric is present");
             return changed;
         };
-        sample.datapoint_count = Some(335);
+        sample.datapoint_count = Some(719);
         changed
     });
 
@@ -606,6 +776,127 @@ fn nat_coverage_rejects_incomplete_series_individually() {
             }
         ));
         assert_eq!(assessed.savings_minor(), None);
+    }
+}
+
+#[test]
+fn endpoint_missing_or_zero_availability_zones_never_proves_a_billable_endpoint() {
+    let mut missing = observation(ENDPOINT);
+    missing.endpoint_zones = None;
+    let Evaluation::Match(matched) = evaluate(ENDPOINT, missing, Some(price(ENDPOINT))) else {
+        assert!(
+            false,
+            "valid traffic with missing zone evidence remains a match"
+        );
+        return;
+    };
+    assert_eq!(
+        matched.decision,
+        PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
+    );
+    assert_eq!(matched.decision_savings(), None);
+}
+
+fn assert_nat_incomplete_coverage_leaves_no_savings(name: MetricName, timestamps: &[i64]) {
+    let base = observation(NAT);
+    let Some(MetricEvidence::Nat {
+        bytes_in_from_source,
+        bytes_in_from_destination,
+        bytes_out_to_source,
+        bytes_out_to_destination,
+        active_connection_count,
+    }) = base.metrics
+    else {
+        assert!(
+            false,
+            "NAT fixture must use all four byte series and connections"
+        );
+        return;
+    };
+    let selected = match name {
+        MetricName::BytesInFromSource => bytes_in_from_source,
+        MetricName::BytesInFromDestination => bytes_in_from_destination,
+        MetricName::BytesOutToSource => bytes_out_to_source,
+        MetricName::BytesOutToDestination => bytes_out_to_destination,
+        MetricName::ActiveConnectionCount => active_connection_count,
+        _ => {
+            assert!(false, "selected series is a required NAT metric");
+            return;
+        }
+    };
+    let Some(mut selected) = selected else {
+        assert!(false, "selected NAT sample must be present");
+        return;
+    };
+    selected = with_coverage(selected, 3600, timestamps);
+    let mut changed = base;
+    let Some(MetricEvidence::Nat {
+        bytes_in_from_source,
+        bytes_in_from_destination,
+        bytes_out_to_source,
+        bytes_out_to_destination,
+        active_connection_count,
+    }) = changed.metrics.as_mut()
+    else {
+        assert!(
+            false,
+            "NAT fixture must use all four byte series and connections"
+        );
+        return;
+    };
+    match name {
+        MetricName::BytesInFromSource => *bytes_in_from_source = Some(selected),
+        MetricName::BytesInFromDestination => *bytes_in_from_destination = Some(selected),
+        MetricName::BytesOutToSource => *bytes_out_to_source = Some(selected),
+        MetricName::BytesOutToDestination => *bytes_out_to_destination = Some(selected),
+        MetricName::ActiveConnectionCount => *active_connection_count = Some(selected),
+        _ => {
+            assert!(false, "selected series is a required NAT metric");
+            return;
+        }
+    }
+    let result = evaluate(NAT, changed, Some(price(NAT)));
+    assert_eq!(
+        result,
+        Evaluation::Unknown(UnknownReason::IncompleteDatapointCoverage)
+    );
+    assert_eq!(result.savings_minor(), None);
+    let assessed = assess(AssessmentInput {
+        observation: changed,
+        ..input(NAT)
+    });
+    assert!(matches!(
+        assessed,
+        Assessment::Unknown {
+            reason: UnknownReason::IncompleteDatapointCoverage,
+            ..
+        }
+    ));
+    assert_eq!(assessed.savings_minor(), None);
+}
+
+#[test]
+fn nat_coverage_rejects_gapped_and_duplicate_series_with_no_savings() {
+    for name in [
+        MetricName::BytesInFromSource,
+        MetricName::BytesInFromDestination,
+        MetricName::BytesOutToSource,
+        MetricName::BytesOutToDestination,
+        MetricName::ActiveConnectionCount,
+    ] {
+        let mut gapped = NAT_TIMESTAMPS.to_vec();
+        for timestamp in gapped.iter_mut().skip(40) {
+            *timestamp = timestamp.saturating_add(3600);
+        }
+        assert_nat_incomplete_coverage_leaves_no_savings(name, &gapped);
+
+        let mut duplicated = NAT_TIMESTAMPS.to_vec();
+        if let Some(previous) = duplicated.get(39).copied() {
+            if let Some(current) = duplicated.get_mut(40) {
+                *current = previous;
+            }
+        }
+        assert_nat_incomplete_coverage_leaves_no_savings(name, &duplicated);
     }
 }
 
@@ -674,7 +965,7 @@ fn endpoint_zone_evidence_cannot_be_reused_across_accounts_with_same_resource_id
 
 #[test]
 fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
-    let hours = 168usize;
+    let hours = 720usize;
     let start = 100 * 3600;
 
     let clustered = vec![start; hours];
@@ -728,7 +1019,15 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
         };
         *timestamp = shifted;
     }
-    assert_nat_incomplete_coverage_leaves_no_savings(&gapped_nat);
+    for name in [
+        MetricName::BytesInFromSource,
+        MetricName::BytesInFromDestination,
+        MetricName::BytesOutToSource,
+        MetricName::BytesOutToDestination,
+        MetricName::ActiveConnectionCount,
+    ] {
+        assert_nat_incomplete_coverage_leaves_no_savings(name, &gapped_nat);
+    }
 
     let mut duplicated_nat = NAT_TIMESTAMPS.to_vec();
     let Some(previous) = duplicated_nat.get(39).copied() else {
@@ -740,7 +1039,15 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
         return;
     };
     *timestamp = previous;
-    assert_nat_incomplete_coverage_leaves_no_savings(&duplicated_nat);
+    for name in [
+        MetricName::BytesInFromSource,
+        MetricName::BytesInFromDestination,
+        MetricName::BytesOutToSource,
+        MetricName::BytesOutToDestination,
+        MetricName::ActiveConnectionCount,
+    ] {
+        assert_nat_incomplete_coverage_leaves_no_savings(name, &duplicated_nat);
+    }
     let mut duplicated = ENDPOINT_TIMESTAMPS.to_vec();
     let Some(previous_timestamp) = duplicated.get(39).copied() else {
         assert!(false, "duplicate fixture must contain sample 39");
@@ -774,10 +1081,7 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
         assert!(false, "fixed coverage period fits i64");
         return;
     };
-    let Ok(period_seconds_u64) = u64::try_from(period_seconds) else {
-        assert!(false, "fixed coverage period fits u64");
-        return;
-    };
+    let period_seconds_u64 = period_seconds;
     let higher_frequency: Vec<i64> = (0..sample_count)
         .filter_map(|index| {
             let index = i64::try_from(index).ok()?;
@@ -974,6 +1278,20 @@ fn conflicting_duplicate_rejects_whole_batch() {
 }
 
 #[test]
+fn assessment_batch_enforces_its_input_bound() {
+    let inputs = vec![input(NAT); wnetwork02::MAX_ASSESSMENT_BATCH_INPUTS];
+    let Ok(assessments) = assess_batch(&inputs) else {
+        assert!(false, "batch at its documented bound is accepted");
+        return;
+    };
+    assert_eq!(assessments.len(), 1);
+    assert_eq!(assessments[0].savings_minor(), Some(expected_savings(NAT)));
+
+    let oversized = vec![input(NAT); wnetwork02::MAX_ASSESSMENT_BATCH_INPUTS + 1];
+    assert_eq!(assess_batch(&oversized), Err(BatchError::TooManyInputs));
+}
+
+#[test]
 fn protection_and_retention_block_cleanup_and_savings() {
     for id in [NAT, ENDPOINT] {
         for (protection, retention, block) in [
@@ -1077,4 +1395,5 @@ fn savings_are_rate_derived_and_credible_zero_price_is_not_unknown() {
     }
 }
 
+#[path = "aiwnetwork02/real_price_consumer.rs"]
 mod real_price_consumer;

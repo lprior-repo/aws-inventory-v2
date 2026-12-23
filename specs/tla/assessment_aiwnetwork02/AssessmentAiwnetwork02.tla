@@ -5,37 +5,41 @@ CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "recovery", "zones"}
 ASSUME Scenario \in Scenarios
 
-NatID == "wnetwork02.nat_sustained_zero_traffic"
-EndpointID == "wnetwork02.endpoint_sustained_zero_traffic"
+NatID == "network.nat_zero_traffic"
+EndpointID == "network.endpoint_zero_traffic"
 IDs == {NatID, EndpointID}
 Scale == 1
-LookbackHours(id) == IF id = NatID THEN 336 ELSE 168
+LookbackHours(id) == 720
 IsMissing(value) == value = "missing"
+
+
 
 Subject(id) == [account |-> "123456789012", region |-> "us-east-1", resource_id |-> IF id = NatID THEN "nat-0123456789abcdef0" ELSE "vpce-0123456789abcdef0"]
 IsMetricSample(value) ==
-    IF IsMissing(value) THEN FALSE
-    ELSE IF DOMAIN value # {"namespace", "name", "resource_id", "datapoint_count",
-        "period_seconds", "observed_timestamps", "source", "unit", "statistic", "interval", "observed_bytes"}
+    IF DOMAIN value # {"namespace", "name", "account", "region", "resource_id", "datapoint_count",
+        "period_seconds", "observed_timestamps", "source", "unit", "statistic", "interval", "observed_value"}
     THEN FALSE
     ELSE
-        /\ value.namespace \in STRING \cup {"missing"}
-        /\ value.name \in STRING \cup {"missing"}
-        /\ value.resource_id \in STRING \cup {"missing"}
-        /\ value.datapoint_count \in {"missing"} \cup Int
-        /\ value.period_seconds \in {"missing"} \cup Int
-            /\ (IsMissing(value.observed_timestamps) \/ value.observed_timestamps \in Seq(Int))
-        /\ value.source \in STRING \cup {"missing"}
-        /\ value.unit \in STRING \cup {"missing"}
-        /\ value.statistic \in STRING \cup {"missing"}
-        /\ value.interval \in STRING \cup {"missing"}
-        /\ value.observed_bytes \in {"missing"} \cup Int
+        /\ value.namespace \in STRING
+        /\ value.name \in STRING
+        /\ value.account \in STRING
+        /\ value.region \in STRING
+        /\ (value.resource_id \in STRING \/ value.resource_id = "missing")
+        /\ value.datapoint_count \in Int
+        /\ value.period_seconds \in Int
+        /\ value.observed_timestamps \in Seq(Int)
+        /\ value.source \in STRING
+        /\ value.unit \in STRING
+        /\ value.statistic \in STRING
+        /\ value.interval \in STRING
+        /\ value.observed_value \in Int
 TimestampSeries(id, period) ==
     [index \in 1..(LookbackHours(id) * (3600 \div period)) |->
         100 * 3600 + (index - 1) * period]
 ContinuousCoverage(id, sample) ==
     IF ~IsMetricSample(sample) THEN FALSE
-    ELSE IF IsMissing(sample.period_seconds) THEN FALSE
+    ELSE IF sample.datapoint_count < 0 \/ sample.period_seconds < 1
+        \/ Len(sample.observed_timestamps) = 0 THEN FALSE
     ELSE IF sample.period_seconds < 1 \/ sample.period_seconds > 3600 THEN FALSE
     ELSE IF 3600 % sample.period_seconds # 0 THEN FALSE
     ELSE LET period == sample.period_seconds
@@ -50,39 +54,50 @@ ContinuousCoverage(id, sample) ==
         /\ timestamps[expected] = end - period
         /\ \A index \in 1..(expected - 1):
             timestamps[index + 1] - timestamps[index] = period
-MetricSample(id, namespace, name, observed) ==
-    [namespace |-> namespace, name |-> name, resource_id |-> Subject(id).resource_id,
+MetricSample(id, namespace, name, unit, statistic, observed) ==
+    [namespace |-> namespace, name |-> name, account |-> Subject(id).account,
+     region |-> Subject(id).region, resource_id |-> Subject(id).resource_id,
      datapoint_count |-> LookbackHours(id), period_seconds |-> 3600,
      observed_timestamps |-> TimestampSeries(id, 3600), source |-> "CloudWatch",
-     unit |-> "Bytes", statistic |-> "Sum", interval |-> "valid",
-     observed_bytes |-> observed]
-NatMetric(name) == MetricSample(NatID, "AWS/NATGateway", name, 0)
-EndpointMetric == MetricSample(EndpointID, "AWS/PrivateLinkEndpoints", "BytesProcessed", 0)
+     unit |-> unit, statistic |-> statistic, interval |-> "valid",
+     observed_value |-> observed]
+NatMetric(name) == MetricSample(NatID, "AWS/NATGateway", name, "Bytes", "Sum", 0)
+NatConnectionMetric == MetricSample(NatID, "AWS/NATGateway", "ActiveConnectionCount", "Count", "Average", 0)
+EndpointMetric == MetricSample(EndpointID, "AWS/PrivateLinkEndpoints", "BytesProcessed", "Bytes", "Sum", 0)
+EndpointRequestMetric == MetricSample(EndpointID, "AWS/PrivateLinkEndpoints", "RequestCount", "Count", "Sum", 0)
 NatMetrics ==
     [bytes_in_from_source |-> NatMetric("BytesInFromSource"),
      bytes_in_from_destination |-> NatMetric("BytesInFromDestination"),
      bytes_out_to_source |-> NatMetric("BytesOutToSource"),
-     bytes_out_to_destination |-> NatMetric("BytesOutToDestination")]
-EndpointMetrics == [bytes_processed |-> EndpointMetric]
-IsMetricOrMissing(value) == IF IsMissing(value) THEN TRUE ELSE IsMetricSample(value)
+     bytes_out_to_destination |-> NatMetric("BytesOutToDestination"),
+     active_connection_count |-> NatConnectionMetric]
+EndpointMetrics == [bytes_processed |-> EndpointMetric,
+                    request_count |-> EndpointRequestMetric]
+NetworkUsage(id) ==
+    [subject |-> Subject(id),
+     no_route_or_dr_need |-> "yes",
+     no_service_consumer_or_route |-> "yes",
+     not_shared |-> "yes",
+     no_private_dns |-> "yes",
+     not_standby |-> "yes"]
+IsMetricOrMissing(value) == IsMetricSample(value)
 IsNatMetrics(value) ==
-    IF IsMissing(value) THEN FALSE
-    ELSE IF DOMAIN value # {"bytes_in_from_source", "bytes_in_from_destination",
-        "bytes_out_to_source", "bytes_out_to_destination"} THEN FALSE
+    IF DOMAIN value # {"bytes_in_from_source", "bytes_in_from_destination",
+        "bytes_out_to_source", "bytes_out_to_destination", "active_connection_count"} THEN FALSE
     ELSE
         /\ IsMetricOrMissing(value.bytes_in_from_source)
         /\ IsMetricOrMissing(value.bytes_in_from_destination)
         /\ IsMetricOrMissing(value.bytes_out_to_source)
         /\ IsMetricOrMissing(value.bytes_out_to_destination)
+        /\ IsMetricOrMissing(value.active_connection_count)
 IsEndpointMetrics(value) ==
-    IF IsMissing(value) THEN FALSE
-    ELSE IF DOMAIN value # {"bytes_processed"} THEN FALSE
+    IF DOMAIN value # {"bytes_processed", "request_count"} THEN FALSE
     ELSE IsMetricOrMissing(value.bytes_processed)
+        /\ IsMetricOrMissing(value.request_count)
 IsMetrics(id, value) == IF id = NatID THEN IsNatMetrics(value)
     ELSE IsEndpointMetrics(value)
 IsPrice(value) ==
-    IF IsMissing(value) THEN FALSE
-    ELSE IF DOMAIN value # {"status", "component", "quantity", "unit", "currency",
+    IF DOMAIN value # {"status", "component", "quantity", "unit", "currency",
         "source", "rate_identity", "provenance", "interval", "rate"}
     THEN FALSE
     ELSE
@@ -104,13 +119,12 @@ NatAlternativeFixtureRate == 50
 EndpointZoneEvidence(subject, zones) ==
     [subject_key |-> subject, zones |-> zones]
 IsEndpointZoneEvidence(evidence) ==
-    IF IsMissing(evidence) THEN FALSE
-    ELSE
+    IF DOMAIN evidence # {"subject_key", "zones"} THEN FALSE ELSE
         \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {})
-    \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az1"})
-    \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az2"})
-    \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az1", "use1-az2"})
-    \/ evidence = EndpointZoneEvidence([account |-> "210987654321", region |-> "us-east-1", resource_id |-> "vpce-0123456789abcdef0"], {"use1-az1"})
+        \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az1"})
+        \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az2"})
+        \/ evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az1", "use1-az2"})
+        \/ evidence = EndpointZoneEvidence([account |-> "210987654321", region |-> "us-east-1", resource_id |-> "vpce-0123456789abcdef0"], {"use1-az1"})
 HasEndpointZoneEvidence(input) ==
     IF (IsEndpointZoneEvidence(input.endpoint_zone_evidence))
     THEN input.endpoint_zone_evidence.subject_key = input.subject
@@ -138,6 +152,7 @@ Observation(id, kind, interval, metrics, scope, protection, retention, endpoint_
      interval |-> interval, metrics |-> metrics, scope |-> scope,
      protection |-> protection, retention |-> retention,
      endpoint_zone_evidence |-> endpoint_zone_evidence,
+     network_usage |-> NetworkUsage(id),
      price |-> [status |-> price,
                 component |-> ExpectedPriceComponent(id),
                  rate |-> IF price = "priced"
@@ -151,18 +166,18 @@ Observation(id, kind, interval, metrics, scope, protection, retention, endpoint_
                 provenance |-> IF price = "priced"
                                THEN <<"IndexedAwsRateIdentity",
                                        IF id = NatID THEN "T1/NAT-SKU.T1.SharedRate/SharedRate" ELSE "T1/EP-SKU.T1.SharedRate/SharedRate">>
-                               ELSE <<"missing">>,
+                               ELSE <<>>,
                 interval |-> interval]]
 
-NatZeroPriced == Observation(NatID, "nat", "valid", NatMetrics, "complete", "none", "none", "missing", "priced")
-NatStaleRateIdentity == [NatZeroPriced EXCEPT !.price.provenance = "none"]
+NatZeroPriced == Observation(NatID, "nat", "valid", NatMetrics, "complete", "none", "none", EndpointZoneEvidence(Subject(NatID), {"use1-az1"}), "priced")
+NatStaleRateIdentity == [NatZeroPriced EXCEPT !.price.provenance = <<>>]
 EndpointZeroPriced == Observation(EndpointID, "endpoint", "valid", EndpointMetrics, "complete", "none", "none", EndpointZoneEvidence(Subject(EndpointID), {"use1-az1"}), "priced")
 EndpointSkuAbsent == [EndpointZeroPriced EXCEPT
     !.price.status = "sku-absent",
     !.price.rate_identity = "none",
-    !.price.provenance = "none"]
-EndpointStaleRateIdentity == [EndpointZeroPriced EXCEPT !.price.provenance = "none"]
-EndpointZeroUnpriced == [EndpointZeroPriced EXCEPT !.endpoint_zone_evidence = "missing"]
+    !.price.provenance = <<>>]
+EndpointStaleRateIdentity == [EndpointZeroPriced EXCEPT !.price.provenance = <<>>]
+EndpointZeroUnpriced == [EndpointZeroPriced EXCEPT !.endpoint_zone_evidence = EndpointZoneEvidence([account |-> "missing", region |-> "missing", resource_id |-> "missing"], {})]
 EndpointZeroZeroZones == [EndpointZeroPriced EXCEPT
     !.endpoint_zone_evidence = EndpointZoneEvidence(Subject(EndpointID), {})]
 EndpointWrongZoneSubject == [EndpointZeroPriced EXCEPT
@@ -173,7 +188,7 @@ EndpointTwoZones == [EndpointZeroPriced EXCEPT
 NatSkuAbsent == [NatZeroPriced EXCEPT
     !.price.status = "sku-absent",
     !.price.rate_identity = "none",
-    !.price.provenance = "none"]
+    !.price.provenance = <<>>]
 NatAlternativeRate == [NatZeroPriced EXCEPT
     !.price.rate_identity = "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate",
     !.price.rate = 50,
@@ -181,7 +196,7 @@ NatAlternativeRate == [NatZeroPriced EXCEPT
 NatMismatchedRateProvenance == [NatAlternativeRate EXCEPT
     !.price.provenance = <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.SharedRate/SharedRate">>]
 NatMissingInterval == [NatZeroPriced EXCEPT !.interval = "missing"]
-NatActive == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.observed_bytes = 1]
+NatActive == [NatZeroPriced EXCEPT         !.metrics.bytes_in_from_source.observed_value = 1]
 NatWrongIdentity == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.name = "BytesProcessed"]
 NatShortMetricLookback == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.interval = "short"]
 NatBadPriceQuantity == [NatZeroPriced EXCEPT !.price.quantity = 1]
@@ -194,39 +209,39 @@ EndpointMissingRetention == [EndpointZeroPriced EXCEPT !.retention = "missing"]
 EndpointWrongIdentity == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.name = "BytesInFromSource"]
 EndpointWrongNamespace == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.namespace = "AWS/NATGateway"]
 EndpointShortMetricLookback == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.interval = "short"]
-EndpointNonzeroTraffic == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.observed_bytes = 1]
+EndpointNonzeroTraffic == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.observed_value = 1]
 EndpointBadPriceQuantity == [EndpointZeroPriced EXCEPT !.price.quantity = 1]
 EndpointProtected == [EndpointZeroPriced EXCEPT !.protection = "protected"]
-NatMissingBytesInFromSource == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source = "missing"]
-NatMissingBytesInFromDestination == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_destination = "missing"]
-NatMissingBytesOutToSource == [NatZeroPriced EXCEPT !.metrics.bytes_out_to_source = "missing"]
-NatMissingBytesOutToDestination == [NatZeroPriced EXCEPT !.metrics.bytes_out_to_destination = "missing"]
+NatMissingBytesInFromSource == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.observed_value = -1]
+NatMissingBytesInFromDestination == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_destination.observed_value = -1]
+NatMissingBytesOutToSource == [NatZeroPriced EXCEPT !.metrics.bytes_out_to_source.observed_value = -1]
+NatMissingBytesOutToDestination == [NatZeroPriced EXCEPT !.metrics.bytes_out_to_destination.observed_value = -1]
 NatBadPriceComponent == [NatZeroPriced EXCEPT !.price.component = "VpcEndpointHours"]
 NatBadPriceUnit == [NatZeroPriced EXCEPT !.price.unit = "Bytes"]
 NatBadPriceCurrency == [NatZeroPriced EXCEPT !.price.currency = "EUR"]
 NatBadPriceSource == [NatZeroPriced EXCEPT !.price.source = "Other"]
-NatBadPriceProvenance == [NatZeroPriced EXCEPT !.price.provenance = "Other"]
+NatBadPriceProvenance == [NatZeroPriced EXCEPT !.price.provenance = <<"Other">>]
 EndpointBadPriceComponent == [EndpointZeroPriced EXCEPT !.price.component = "NatGatewayHours"]
 EndpointBadPriceUnit == [EndpointZeroPriced EXCEPT !.price.unit = "Bytes"]
 EndpointBadPriceCurrency == [EndpointZeroPriced EXCEPT !.price.currency = "EUR"]
 EndpointBadPriceSource == [EndpointZeroPriced EXCEPT !.price.source = "Other"]
-EndpointBadPriceProvenance == [EndpointZeroPriced EXCEPT !.price.provenance = "Other"]
+EndpointBadPriceProvenance == [EndpointZeroPriced EXCEPT !.price.provenance = <<"Other">>]
 NatWrongResource == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.resource_id = "another-gateway"]
 EndpointWrongResource == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.resource_id = "another-gateway"]
 NatMissingResource == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.resource_id = "missing"]
 EndpointMissingResource == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.resource_id = "missing"]
-NatMissingDatapoints == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.datapoint_count = "missing"]
-EndpointMissingDatapoints == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.datapoint_count = "missing"]
+NatMissingDatapoints == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.datapoint_count = -1]
+EndpointMissingDatapoints == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.datapoint_count = -1]
 NatShortDatapoints == [NatZeroPriced EXCEPT !.metrics.bytes_in_from_source.datapoint_count = 335]
 EndpointShortDatapoints == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.datapoint_count = 167]
 EndpointCompleteHalfHourly ==
     [EndpointZeroPriced EXCEPT
-        !.metrics.bytes_processed.datapoint_count = 336,
+        !.metrics.bytes_processed.datapoint_count = 1440,
         !.metrics.bytes_processed.period_seconds = 1800,
         !.metrics.bytes_processed.observed_timestamps = TimestampSeries(EndpointID, 1800)]
 EndpointClusteredDatapoints ==
     [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.observed_timestamps =
-        [index \in 1..168 |-> 360000]]
+        [index \in 1..1440 |-> 360000]]
 EndpointGappedDatapoints ==
     LET series == EndpointMetric.observed_timestamps IN
     [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.observed_timestamps =
@@ -261,7 +276,7 @@ Calls ==
                                    EndpointDuplicateDatapoints,
                                    EndpointZeroUnpriced, EndpointWrongZoneSubject, EndpointZeroZeroZones,
                                    EndpointZeroPriced, EndpointTwoZones, EndpointNonzeroTraffic,
-                                   EndpointZeroPriced>>
+                                   EndpointZeroPriced, EndpointNonzeroTraffic, EndpointZeroPriced>>
       [] Scenario = "edge" -> <<EndpointZeroPriced, EndpointProtected>>
        [] Scenario = "recovery" -> <<NatZeroPriced, NatSkuAbsent, NatZeroPriced,
                                      NatAlternativeRate, NatMismatchedRateProvenance,
@@ -280,23 +295,26 @@ MetricStatus(input, sample, namespace, name) ==
     ELSE IF sample.namespace # namespace THEN "MetricIdentityMismatch"
     ELSE IF IsMissing(sample.name) THEN "MissingMetricIdentity"
     ELSE IF sample.name # name THEN "MetricIdentityMismatch"
+    ELSE IF IsMissing(sample.account) THEN "MissingMetricAccount"
+    ELSE IF sample.account # input.subject.account THEN "MetricAccountMismatch"
+    ELSE IF IsMissing(sample.region) THEN "MissingMetricRegion"
+    ELSE IF sample.region # input.subject.region THEN "MetricRegionMismatch"
     ELSE IF IsMissing(sample.resource_id) THEN "MissingMetricResource"
     ELSE IF sample.resource_id # input.subject.resource_id THEN "MetricResourceMismatch"
-    ELSE IF (IsMissing(sample.datapoint_count)
-        \/ IsMissing(sample.period_seconds)
-        \/ IsMissing(sample.observed_timestamps)) THEN "MissingDatapointCoverage"
+    ELSE IF sample.datapoint_count < 0 \/ sample.period_seconds < 1
+        \/ Len(sample.observed_timestamps) = 0 THEN "MissingDatapointCoverage"
     ELSE IF ~ContinuousCoverage(input.id, sample) THEN "IncompleteDatapointCoverage"
     ELSE IF IsMissing(sample.source) THEN "MissingSource"
     ELSE IF sample.source # "CloudWatch" THEN "WrongSource"
     ELSE IF IsMissing(sample.unit) THEN "MissingUnit"
-    ELSE IF sample.unit # "Bytes" THEN "WrongUnit"
+    ELSE IF sample.unit # (IF name = "ActiveConnectionCount" \/ name = "RequestCount" THEN "Count" ELSE "Bytes") THEN "WrongUnit"
     ELSE IF IsMissing(sample.statistic) THEN "MissingStatistic"
-    ELSE IF sample.statistic # "Sum" THEN "MetricIdentityMismatch"
+    ELSE IF sample.statistic # (IF name = "ActiveConnectionCount" THEN "Average" ELSE "Sum") THEN "MetricIdentityMismatch"
     ELSE IF IsMissing(sample.interval) THEN "MissingInterval"
     ELSE IF sample.interval # input.interval THEN "ObservationIntervalMismatch"
-    ELSE IF IsMissing(sample.observed_bytes) THEN "MissingObservation"
-    ELSE IF sample.observed_bytes < 0 THEN "negative"
-    ELSE IF sample.observed_bytes > 0 THEN "active"
+    ELSE IF sample.observed_value = -1 THEN "MissingObservation"
+    ELSE IF sample.observed_value < 0 THEN "negative"
+    ELSE IF sample.observed_value > 0 THEN "active"
     ELSE "ok"
 
 MetricsStatus(input) ==
@@ -310,12 +328,19 @@ MetricsStatus(input) ==
                                      "AWS/NATGateway", "BytesInFromDestination") IN
         IF second # "ok" THEN second ELSE
         LET third == MetricStatus(input, input.metrics.bytes_out_to_source,
-                                    "AWS/NATGateway", "BytesOutToSource") IN
+                                     "AWS/NATGateway", "BytesOutToSource") IN
         IF third # "ok" THEN third ELSE
-            MetricStatus(input, input.metrics.bytes_out_to_destination,
-                         "AWS/NATGateway", "BytesOutToDestination")
-    ELSE MetricStatus(input, input.metrics.bytes_processed,
-                      "AWS/PrivateLinkEndpoints", "BytesProcessed")
+        LET fourth == MetricStatus(input, input.metrics.bytes_out_to_destination,
+                         "AWS/NATGateway", "BytesOutToDestination") IN
+        IF fourth # "ok" THEN fourth ELSE
+            MetricStatus(input, input.metrics.active_connection_count,
+                         "AWS/NATGateway", "ActiveConnectionCount")
+    ELSE
+        LET bytes == MetricStatus(input, input.metrics.bytes_processed,
+                                  "AWS/PrivateLinkEndpoints", "BytesProcessed") IN
+        IF bytes # "ok" THEN bytes ELSE
+            MetricStatus(input, input.metrics.request_count,
+                         "AWS/PrivateLinkEndpoints", "RequestCount")
 
 Observed(input) ==
     IF ~IsMetrics(input.id, input.metrics) THEN "unknown"
@@ -327,11 +352,11 @@ Observed(input) ==
 Unknown(id, reason, input) ==
     [id |-> id, status |-> "unknown", reason |-> reason, evidence |-> "none",
      observed |-> Observed(input), amount_known |-> FALSE, amount |-> 0, cleanup |-> "none",
-     rate_identity |-> "none", provenance |-> "none", quantity |-> 0]
+     rate_identity |-> "none", provenance |-> <<>>, quantity |-> 0]
 NoMatch(id, reason, input) ==
     [id |-> id, status |-> "no-match", reason |-> reason, evidence |-> "none",
      observed |-> Observed(input), amount_known |-> FALSE, amount |-> 0, cleanup |-> "none",
-     rate_identity |-> "none", provenance |-> "none", quantity |-> 0]
+     rate_identity |-> "none", provenance |-> <<>>, quantity |-> 0]
 Matched(input, reason) ==
     [id |-> input.id, status |-> "match", reason |-> reason, evidence |-> "bound",
      observed |-> Observed(input), amount_known |-> reason = "priced",
@@ -339,7 +364,7 @@ Matched(input, reason) ==
      cleanup |-> IF reason = "protected" THEN "protected"
                  ELSE IF reason = "retained" THEN "retained" ELSE "none",
      rate_identity |-> IF reason = "priced" THEN input.price.rate_identity ELSE "none",
-     provenance |-> IF reason = "priced" THEN input.price.provenance ELSE "none",
+     provenance |-> IF reason = "priced" THEN input.price.provenance ELSE <<>>,
      quantity |-> IF reason = "priced" THEN IndexedFixtureQuantity(input) ELSE 0]
 
 PriceDecision(input) ==
@@ -363,14 +388,13 @@ PriceDecision(input) ==
     ELSE IF input.price.source # "AwsPriceList" THEN "unpriced"
     ELSE IF IsMissing(input.price.rate_identity) THEN "unpriced"
     ELSE IF (input.id = NatID /\ input.price.rate_identity \notin {"T1/NAT-SKU.T1.SharedRate/SharedRate", "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate"}) \/ (input.id = EndpointID /\ input.price.rate_identity # "T1/EP-SKU.T1.SharedRate/SharedRate") THEN "unpriced"
-    ELSE IF IsMissing(input.price.provenance) THEN "unpriced"
+    ELSE IF input.price.provenance = <<>> THEN "unpriced"
     ELSE IF Len(input.price.provenance) # 2 THEN "unpriced"
     ELSE IF input.price.provenance[1] # "IndexedAwsRateIdentity" THEN "unpriced"
     ELSE IF input.price.provenance[2] # input.price.rate_identity THEN "unpriced"
     ELSE IF IsMissing(input.price.interval) THEN "unpriced"
     ELSE IF IsMissing(input.interval) THEN "unpriced"
     ELSE IF input.price.interval # input.interval THEN "unpriced"
-    ELSE IF IsMissing(input.price.rate) THEN "unpriced"
     ELSE IF input.price.rate # (IF input.price.rate_identity = "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate"
                                      /\ input.id = NatID
                                  THEN 50
@@ -398,12 +422,26 @@ Evaluate(input) ==
     ELSE IF input.scope # "complete" THEN Unknown(input.id, "IncompleteDependencyScope", input)
     ELSE IF IsMissing(input.protection) THEN Unknown(input.id, "MissingProtection", input)
     ELSE IF IsMissing(input.retention) THEN Unknown(input.id, "MissingRetention", input)
+    ELSE IF input.network_usage.subject # input.subject THEN Unknown(input.id, "NetworkUsageSubjectMismatch", input)
+    ELSE IF input.id = NatID /\ IsMissing(input.network_usage.no_route_or_dr_need)
+        THEN Unknown(input.id, "MissingNetworkUsageEvidence", input)
+    ELSE IF input.id = NatID /\ input.network_usage.no_route_or_dr_need = "no"
+        THEN NoMatch(input.id, "RouteOrDisasterRecoveryNeed", input)
+    ELSE IF input.id = EndpointID /\ (IsMissing(input.network_usage.no_service_consumer_or_route)
+        \/ IsMissing(input.network_usage.not_shared)
+        \/ IsMissing(input.network_usage.no_private_dns)
+        \/ IsMissing(input.network_usage.not_standby))
+        THEN Unknown(input.id, "MissingNetworkUsageEvidence", input)
+    ELSE IF input.id = EndpointID /\ (input.network_usage.no_service_consumer_or_route = "no"
+        \/ input.network_usage.not_shared = "no" \/ input.network_usage.no_private_dns = "no"
+        \/ input.network_usage.not_standby = "no")
+        THEN NoMatch(input.id, "EndpointInUseOrExcluded", input)
     ELSE Matched(input, PriceDecision(input))
 
 NoResult ==
     [id |-> "none", status |-> "none", reason |-> "none", evidence |-> "none",
      observed |-> "unknown", amount_known |-> FALSE, amount |-> 0, cleanup |-> "none",
-     rate_identity |-> "none", provenance |-> "none", quantity |-> 0]
+     rate_identity |-> "none", provenance |-> <<>>, quantity |-> 0]
 
 VARIABLES phase, call, result
 vars == <<phase, call, result>>
@@ -432,20 +470,23 @@ Statuses == {"none", "unknown", "no-match", "match"}
 Reasons == {"none", "MissingKind", "IneligibleKind", "MissingDeployment", "NotDeployed",
             "MissingInterval", "InvalidObservation", "ObservationIntervalMismatch",
             "MissingMetrics", "MissingMetricIdentity", "MetricIdentityMismatch",
+            "MissingMetricAccount", "MetricAccountMismatch", "MissingMetricRegion", "MetricRegionMismatch",
             "MissingMetricResource", "MetricResourceMismatch", "MissingDatapointCoverage",
             "IncompleteDatapointCoverage", "MissingSource", "WrongSource", "MissingUnit",
             "WrongUnit", "MissingStatistic", "MissingObservation", "ActiveTraffic",
             "MissingDependencyScope", "IncompleteDependencyScope", "MissingProtection",
-            "MissingRetention", "priced", "unpriced", "PriceSkuAbsent", "protected", "retained"}
+            "MissingRetention", "MissingNetworkUsageEvidence", "NetworkUsageSubjectMismatch",
+            "RouteOrDisasterRecoveryNeed", "EndpointInUseOrExcluded", "priced", "unpriced",
+            "PriceSkuAbsent", "protected", "retained"}
 ResultDomain ==
     [id: IDs \cup {"none"}, status: Statuses, reason: Reasons,
      evidence: {"none", "bound"}, observed: {"zero", "active", "negative", "unknown"},
-     amount_known: BOOLEAN,      amount: 0..33600, cleanup: {"none", "protected", "retained"},
+     amount_known: BOOLEAN,      amount: 0..36000, cleanup: {"none", "protected", "retained"},
      rate_identity: {"none", "T1/NAT-SKU.T1.SharedRate/SharedRate", "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate", "T1/EP-SKU.T1.SharedRate/SharedRate"},
-     quantity: 0..672,
-     provenance: {"none", <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.SharedRate/SharedRate">>,
-                  <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate">>,
-                  <<"IndexedAwsRateIdentity", "T1/EP-SKU.T1.SharedRate/SharedRate">>}]
+     quantity: 0..1440,
+    provenance: {<<>>, <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.SharedRate/SharedRate">>,
+                 <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate">>,
+                 <<"IndexedAwsRateIdentity", "T1/EP-SKU.T1.SharedRate/SharedRate">>}]
 
 TypeOK ==
     /\ Scenario \in Scenarios
@@ -459,10 +500,10 @@ SelectedRateIdentityIsBound ==
         /\ result.provenance = <<"IndexedAwsRateIdentity", result.rate_identity>>
         /\ result.quantity > 0
         /\ result.quantity = IndexedFixtureQuantity(Calls[IF phase = "done" THEN call ELSE call - 1]))
-    /\ (result.reason = "priced" => result.amount = 15120 \/ result.amount = 1680 \/ result.amount = 3360 \/ result.amount = 16800)
+    /\ (result.reason = "priced" => result.amount = 32400 \/ result.amount = 7200 \/ result.amount = 14400 \/ result.amount = 36000)
     /\ (result.reason \in {"PriceSkuAbsent", "unpriced"} =>
         /\ result.rate_identity = "none"
-        /\ result.provenance = "none"
+        /\ result.provenance = <<>>
         /\ result.quantity = 0)
 
 PriceSkuAbsentHasNoSavings ==
@@ -505,7 +546,7 @@ HappyNatWitness ==
     /\ result = Evaluate(NatZeroPriced)
     /\ result.id = NatID
     /\ result.amount_known
-    /\ result.amount = 15120
+    /\ result.amount = 32400
 
 RecoveryAbsentSkuWitness ==
     /\ Scenario = "recovery"
@@ -517,14 +558,14 @@ RecoveryAbsentSkuWitness ==
     /\ ~result.amount_known
     /\ result.amount = 0
     /\ result.rate_identity = "none"
-    /\ result.provenance = "none"
+    /\ result.provenance = <<>>
 
 EndpointFailureRecoveryAfterAdverseWitness ==
     /\ Scenario = "failure"
-    /\ phase = "ready"
-    /\ call = 48
-    /\ Calls[call - 2] = EndpointNonzeroTraffic
-    /\ Calls[call - 1] = EndpointZeroPriced
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Calls[call - 1] = EndpointNonzeroTraffic
+    /\ Calls[call] = EndpointZeroPriced
     /\ result = Evaluate(EndpointZeroPriced)
     /\ result.id = EndpointID
     /\ result.status = "match"
@@ -534,26 +575,27 @@ EndpointFailureRecoveryAfterAdverseWitness ==
 
 FailureRecoveryAfterAdverseWitness ==
     /\ Scenario = "failure"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Calls[call - 1] = EndpointZeroPriced
-    /\ Calls[call - 1] = NatActive
+    /\ phase = "ready"
+    /\ call = 41
+    /\ Calls[call - 1] = NatZeroPriced
     /\ result = Evaluate(NatZeroPriced)
     /\ result.id = NatID
     /\ result.status = "match"
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.amount = 15120
+    /\ result.amount = 32400
 RecoverySameRateWitness ==
     /\ Scenario = "recovery"
     /\ phase = "ready"
     /\ call = 4
     /\ result.reason = "priced"
-    /\ result.amount = 15120
+    /\ result = Evaluate(NatZeroPriced)
+    /\ result.amount = 32400
     /\ result.rate_identity = "T1/NAT-SKU.T1.SharedRate/SharedRate"
     /\ result.provenance = <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.SharedRate/SharedRate">>
     /\ result.amount_known
-    /\ result.amount = 15120
+    /\ result.amount = 32400
+    /\ result.provenance = <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.SharedRate/SharedRate">>
 
 RecoveryAlternativeRateWitness ==
     /\ Scenario = "recovery"
@@ -561,7 +603,7 @@ RecoveryAlternativeRateWitness ==
     /\ call = 5
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.amount = 16800
+    /\ result.amount = 36000
     /\ result.rate_identity = "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate"
     /\ result.provenance = <<"IndexedAwsRateIdentity", "T1/NAT-SKU.T1.AlternativeRate/AlternativeRate">>
 
@@ -571,14 +613,14 @@ RecoveryMismatchedRateIsUnpricedWitness ==
     /\ call = 6
     /\ result.reason = "unpriced"
     /\ result.rate_identity = "none"
-    /\ result.provenance = "none"
+    /\ result.provenance = <<>>
     /\ ~result.amount_known
 
 
 RecoveryEndpointSkuAbsentWitness ==
     /\ Scenario = "recovery"
     /\ phase = "ready"
-    /\ call = 8
+    /\ call = 9
     /\ result.amount = 0
     /\ result = Evaluate(EndpointSkuAbsent)
     /\ result.id = EndpointID
@@ -586,8 +628,7 @@ RecoveryEndpointSkuAbsentWitness ==
     /\ result.reason = "PriceSkuAbsent"
     /\ ~result.amount_known
     /\ result.rate_identity = "none"
-    /\ result.provenance = "none"
-
+    /\ result.provenance = <<>>
 RecoveryEndpointAfterAdverseWitness ==
     /\ Scenario = "recovery"
     /\ phase = "ready"
@@ -598,8 +639,7 @@ RecoveryEndpointAfterAdverseWitness ==
     /\ result.status = "match"
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.amount = 1680
-
+    /\ result.amount = 7200
 RecoveryEndpointStaleRateIdentityIsUnpricedWitness ==
     /\ Scenario = "recovery"
     /\ phase = "ready"
@@ -611,7 +651,7 @@ RecoveryEndpointStaleRateIdentityIsUnpricedWitness ==
     /\ result.status = "match"
     /\ result.reason = "unpriced"
     /\ result.rate_identity = "none"
-    /\ result.provenance = "none"
+    /\ result.provenance = <<>>
     /\ ~result.amount_known
 
 RecoveryStaleRateIdentityIsUnpricedWitness ==
@@ -624,7 +664,7 @@ RecoveryStaleRateIdentityIsUnpricedWitness ==
     /\ result.status = "match"
     /\ result.reason = "unpriced"
     /\ result.rate_identity = "none"
-    /\ result.provenance = "none"
+    /\ result.provenance = <<>>
     /\ ~result.amount_known
     /\ result.amount = 0
 HappyEndpointWitness ==
@@ -643,7 +683,7 @@ HappyEndpointHalfHourlyWitness ==
     /\ result = Evaluate(EndpointCompleteHalfHourly)
     /\ result.status = "match"
     /\ result.reason = "priced"
-    /\ result.amount = 1680
+    /\ result.amount = 7200
 
 FailureUnknownWitness ==
     /\ Scenario = "failure"
@@ -665,7 +705,7 @@ EndpointMissingZonesWitness ==
     /\ Scenario = "zones"
     /\ phase = "ready"
     /\ call = 2
-    /\ IsMissing(Calls[call - 1].endpoint_zone_evidence)
+    /\ Calls[call - 1].endpoint_zone_evidence = EndpointZoneEvidence([account |-> "missing", region |-> "missing", resource_id |-> "missing"], {})
     /\ result.id = EndpointID
     /\ result.status = "match"
     /\ result.reason = "unpriced"
@@ -705,8 +745,8 @@ EndpointMultiZonesWitness ==
     /\ result.status = "match"
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.quantity = 336
-    /\ result.amount = 3360
+    /\ result.quantity = 1440
+    /\ result.amount = 14400
 EndpointZoneRecoveryWitness ==
     /\ Scenario = "zones"
     /\ phase = "done"
@@ -719,7 +759,7 @@ EndpointZoneRecoveryWitness ==
     /\ result.status = "match"
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.amount = 1680
+    /\ result.amount = 7200
 
 EdgeWitness ==
     /\ Scenario = "edge"
