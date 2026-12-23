@@ -226,28 +226,24 @@ pub open spec fn classify_stale_ami_chain_spec(
                     newest_epoch_day: day,
                     lookback_epoch_day: end,
                 },
-                Observed::Known(day) => {
-                    let age = end as int - day as int;
-                    if age > i64::MAX as int {
-                        CoreOutcome::ArithmeticOverflow
-                    } else {
-                        match live_launch_template_reference {
-                            Observed::Missing | Observed::Partial => {
-                                CoreOutcome::MissingLaunchTemplateReferences
+                Observed::Known(day) => match live_launch_template_reference {
+                    Observed::Missing | Observed::Partial => {
+                        CoreOutcome::MissingLaunchTemplateReferences
+                    }
+                    Observed::Known(true) => CoreOutcome::LiveLaunchTemplateReference,
+                    Observed::Known(false) => {
+                        let age = end as int - day as int;
+                        if age > i64::MAX as int {
+                            CoreOutcome::ArithmeticOverflow
+                        } else if age < STALE_AMI_AGE_DAYS as int {
+                            CoreOutcome::BelowAmiAgeThreshold {
+                                ami_age_days: age as i64,
                             }
-                            Observed::Known(true) => CoreOutcome::LiveLaunchTemplateReference,
-                            Observed::Known(false) => {
-                                if age < STALE_AMI_AGE_DAYS as int {
-                                    CoreOutcome::BelowAmiAgeThreshold {
-                                        ami_age_days: age as i64,
-                                    }
-                                } else {
-                                    chain_outcome
-                                }
-                            }
+                        } else {
+                            chain_outcome
                         }
                     }
-                }
+                },
             },
         },
         other => other,
