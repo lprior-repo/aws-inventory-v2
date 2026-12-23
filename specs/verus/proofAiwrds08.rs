@@ -51,12 +51,12 @@ fn valid_evidence(
                 && scope.dependent_count == 0,
             None => false,
         },
-        result.allocated_storage_gib == Some(10),
+        result.allocated_storage_gib == Some(10i128),
         result.storage_type == Some(wrds08::StorageType::Gp3),
         result.database_engine == Some(wrds08::DatabaseEngine::MySql),
         result.deployment == Some(wrds08::Deployment::Instance),
         result.deletion_protection == Some(false),
-        result.retention_until == Some(0),
+        result.retention_until == Some(0i64),
 {
     RdsEvidence {
         kind: ResourceKind::TemporaryRdsClone,

@@ -1176,8 +1176,8 @@ impl PriceEvidence {
             assert(source_date == self.source_date_spec());
             assert(effective_date == self.effective_date_spec());
             assert(source_digest_nonzero == !digest_is_zero_spec(source_digest));
-            assert(source_date_present == (source_date != (0, 0, 0)));
-            assert(effective_date_present == (effective_date != (0, 0, 0)));
+            assert(source_date_present == (source_date != (0u16, 0u8, 0u8)));
+            assert(effective_date_present == (effective_date != (0u16, 0u8, 0u8)));
             assert(date_order_valid == effective_date_not_after_source_spec(
                 effective_date, source_date,
             ));
@@ -1186,8 +1186,8 @@ impl PriceEvidence {
                     && array_eq_spec(currency, *b"USD")
                     && price_unit_is_gb_month_spec(unit)
                     && !digest_is_zero_spec(source_digest)
-                    && source_date != (0, 0, 0)
-                    && effective_date != (0, 0, 0)
+                    && source_date != (0u16, 0u8, 0u8)
+                    && effective_date != (0u16, 0u8, 0u8)
                     && effective_date_not_after_source_spec(effective_date, source_date)));
             assert(result == quote_metadata_valid_spec(self));
         }
@@ -1302,8 +1302,8 @@ verus! {
         price.identity_verified_spec() && array_eq_spec(price.currency_spec(), *b"USD")
             && price_unit_is_gb_month_spec(price.unit_spec())
             && !digest_is_zero_spec(price.source_digest_spec())
-            && price.source_date_spec() != (0, 0, 0)
-            && price.effective_date_spec() != (0, 0, 0)
+            && price.source_date_spec() != (0u16, 0u8, 0u8)
+            && price.effective_date_spec() != (0u16, 0u8, 0u8)
             && effective_date_not_after_source_spec(
                 price.effective_date_spec(), price.source_date_spec(),
             )
@@ -1358,6 +1358,16 @@ verus! {
 
     pub closed spec fn price_rate_spec(price: PriceEvidence) -> Option<i128> {
         price.usd_micros_per_unit
+    }
+
+    pub open spec fn no_savings_guidance_spec(evidence: RdsEvidence, observed_at: i64) -> Guidance {
+        match evidence.deletion_protection {
+            Some(true) => Guidance::BlockedByProtection,
+            _ => match evidence.retention_until {
+                Some(retention_until) if retention_until > observed_at => Guidance::BlockedByRetention,
+                _ => Guidance::ReviewAndCleanupEligible,
+            },
+        }
     }
 
     #[verifier::opaque]
@@ -1583,7 +1593,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
                     #[cfg(inventory_verus)]
                     proof! {
                         assert(evidence.resource_digest == Some(resource));
-                        assert(evidence.region_digest == None);
+                        assert(evidence.region_digest == None::<[u8; 32]>);
                         reveal(classify_trusted_price_evidence_spec);
                         assert(classify_trusted_price_evidence_spec(evidence, price) == result);
                     }
@@ -1597,7 +1607,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             #[cfg(inventory_verus)]
             proof! {
                 assert(evidence.kind == ResourceKind::TemporaryRdsClone);
-                assert(evidence.resource_digest == None);
+                assert(evidence.resource_digest == None::<[u8; 32]>);
                 reveal(classify_trusted_price_evidence_spec);
                 assert(classify_trusted_price_evidence_spec(evidence, price)
                     == Classification::NotAssessed(NotAssessedReason::MissingResourceIdentity));
@@ -1609,7 +1619,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(state) = evidence.state else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(evidence.state == None);
+            assert(evidence.state == None::<DbState>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingLifecycle));
@@ -1673,7 +1683,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
                 assert(evidence.clone_marker == Some(marker));
                 assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
                 assert(marker.is_temporary_clone);
-                assert(marker.owner_confirmed_disposable == None);
+                assert(marker.owner_confirmed_disposable == None::<bool>);
                 reveal(classify_trusted_price_evidence_spec);
                 assert(classify_trusted_price_evidence_spec(evidence, price)
                     == Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation));
@@ -1837,7 +1847,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(interval) = evidence.observation else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(evidence.observation == None);
+            assert(evidence.observation == None::<ObservationInterval>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval));
@@ -1886,7 +1896,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     let Some(scope) = evidence.dependency_scope else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(evidence.dependency_scope == None);
+            assert(evidence.dependency_scope == None::<DependencyScope>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope));
@@ -1961,7 +1971,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(scope.observed_through >= interval.ended_at);
             assert(!digest_is_zero_spec(scope.scope_digest));
             assert(scope.dependent_count == 0);
-            assert(evidence.allocated_storage_gib == None);
+            assert(evidence.allocated_storage_gib == None::<i128>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price) == Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity));
         }
@@ -1993,7 +2003,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(!digest_is_zero_spec(scope.scope_digest));
             assert(scope.dependent_count == 0);
             assert(evidence.allocated_storage_gib == Some(quantity));
-            assert(evidence.storage_type == None);
+            assert(evidence.storage_type == None::<StorageType>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingStorageType));
@@ -2061,7 +2071,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.allocated_storage_gib == Some(quantity));
             assert(quantity > 0);
             assert(evidence.storage_type == Some(storage_type));
-            assert(evidence.deletion_protection == None);
+            assert(evidence.deletion_protection == None::<bool>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingProtectionObservation));
@@ -2097,7 +2107,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(quantity > 0);
             assert(evidence.storage_type == Some(storage_type));
             assert(evidence.deletion_protection == Some(protected));
-            assert(evidence.retention_until == None);
+            assert(evidence.retention_until == None::<i64>);
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::MissingRetentionObservation));
