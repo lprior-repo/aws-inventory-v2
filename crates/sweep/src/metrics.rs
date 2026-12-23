@@ -423,7 +423,9 @@ fn phase_bucket(nanoseconds: u64) -> usize {
     let bucket = if nanoseconds <= 1 {
         0
     } else {
-        (u64::BITS - nanoseconds.leading_zeros()) as usize - 1
+        usize::try_from(u64::BITS - nanoseconds.leading_zeros())
+            .unwrap_or_default()
+            .saturating_sub(1)
     };
     bucket.min(63)
 }
@@ -586,7 +588,12 @@ pub(crate) fn endpoint_phase_delta(
             old.service == phase.service && old.region == phase.region && old.phase == phase.phase
         });
         let buckets = std::array::from_fn(|index| {
-            phase.buckets[index].saturating_sub(previous.map_or(0, |old| old.buckets[index]))
+            let current_count = phase.buckets.get(index).copied().unwrap_or_default();
+            let previous_count = previous
+                .and_then(|old| old.buckets.get(index))
+                .copied()
+                .unwrap_or_default();
+            current_count.saturating_sub(previous_count)
         });
         let samples = buckets
             .iter()

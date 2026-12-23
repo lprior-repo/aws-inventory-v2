@@ -892,9 +892,11 @@ fn duplicate_source_checksum<'rows, 'data>(
             .then_with(|| left.2.cmp(right.2))
             .then_with(|| left.0.cmp(&right.0))
     });
-    for pair_index in 0..ordered.len().saturating_sub(1) {
-        if ordered[pair_index].1 == ordered[pair_index + 1].1 {
-            return Ok(Some(ordered[pair_index + 1].2));
+    for pair in ordered.windows(2) {
+        if let [(.., prior_checksum, _), (_, next_checksum, next_file_id)] = pair {
+            if prior_checksum == next_checksum {
+                return Ok(Some(*next_file_id));
+            }
         }
     }
     Ok(None)
@@ -1097,7 +1099,7 @@ fn aggregate_contributions<'rows, 'data>(
             assert(key.currency == credits.denomination());
         }
         let total =
-            publish_total(key, charges, credits, start, end).map_err(|e| BillError::Amount(e))?;
+            publish_total(key, charges, credits, start, end).map_err(BillError::Amount)?;
         totals.push(total);
     }
     Ok(BillReconciliation {

@@ -216,6 +216,7 @@ fn verify_record_bytes<'a>(
     Ok(grants)
 }
 
+#[cfg(inventory_verus)]
 pub(super) fn new_for_complete_snapshot<'a>(
     entries: &'a [EndpointEvidence<'a>],
     directory: &SectionDirectory,
@@ -269,6 +270,7 @@ pub(super) fn resource_presence(
     }
 }
 
+#[cfg(inventory_verus)]
 pub(super) fn live_observations<'entries, 'set>(
     evidence: &'set EndpointEvidenceSet<'entries>,
 ) -> impl Iterator<Item = &'entries Observation> + 'set

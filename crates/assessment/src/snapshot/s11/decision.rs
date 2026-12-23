@@ -358,6 +358,7 @@ verus! {
     }
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {

@@ -213,7 +213,7 @@ where
             biased;
             () = shutdown.cancelled() => {
                 call_cancel.cancel();
-                let _ = future.await;
+                drop(future.await);
                 return Ok(());
             }
             result = &mut future => {
@@ -227,14 +227,14 @@ where
             }
             () = &mut deadline => {
                 call_cancel.cancel();
-                let _ = future.await;
+                drop(future.await);
                 return write_error(output, id, -32000, "Tool deadline exceeded").await;
             }
             frame = receiver.recv() => match frame {
                 Some(InputFrame::Json(incoming)) => {
                     if cancellation_matches(&incoming, &id) {
                         call_cancel.cancel();
-                        let _ = future.await;
+                        drop(future.await);
                         return write_error(output, id, -32800, "Request cancelled").await;
                     }
                     process_busy_frame(&incoming, output).await?;
@@ -242,7 +242,7 @@ where
                 Some(InputFrame::Error(message)) => write_error(output, Value::Null, -32700, message).await?,
                 Some(InputFrame::Eof) | None => {
                     call_cancel.cancel();
-                    let _ = future.await;
+                    drop(future.await);
                     return write_error(output, id, -32800, "Input closed during request").await;
                 }
             }
@@ -618,7 +618,10 @@ async fn read_frame(
                 return Err(FrameError::TooLarge);
             }
             frame.try_reserve(count).map_err(|_| FrameError::Io)?;
-            frame.extend_from_slice(&available[..count]);
+            let Some(chunk) = available.get(..count) else {
+                return Err(FrameError::Io);
+            };
+            frame.extend_from_slice(chunk);
             (count, end.is_some())
         };
         reader.consume(count.saturating_add(usize::from(end_of_frame)));

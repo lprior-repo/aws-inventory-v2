@@ -60,7 +60,9 @@ impl Question {
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        (subject.pack_number() as u32) * 10 + self.ordinal()
+        u32::from(subject.pack_number())
+            .saturating_mul(10)
+            .saturating_add(self.ordinal())
     }
 
     const fn slug(self) -> &'static str {
@@ -333,6 +335,7 @@ impl<'schema> InventoryPack<'schema> {
 
     /// Executes one named offline question after the single, proof-bridged
     /// coverage admission decision. Empty account/region binds mean unfiltered.
+    #[expect(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         question: Question,
@@ -395,6 +398,7 @@ impl<'schema> InventoryLibrary<'schema> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
 
+    #[expect(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         subject: Subject,

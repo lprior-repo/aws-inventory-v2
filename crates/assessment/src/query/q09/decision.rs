@@ -119,6 +119,7 @@ pub fn response_size_is_bounded(response_bytes: usize) -> bool {
     response_bytes <= MAX_RESPONSE_BYTES
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(
     flux,
     flux::sig(fn(method: u8) -> bool[method <= METHOD_NAMED_QUERY]),
