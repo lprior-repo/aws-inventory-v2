@@ -226,17 +226,47 @@ fn stale_evidence_between_92_and_96_days_satisfies_the_91_day_lookback() {
 }
 
 #[test]
-fn stale_negative_age_validation_respects_missing_age_precedence() {
+fn invalid_stale_quantities_precede_missing_evidence() {
+    let invalid_age_missing_quantity = stale_ev(None, Some(-1));
     assert_eq!(
         assess(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(None, Some(-1)),
+            invalid_age_missing_quantity,
             rates()
         )
         .outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
             NotAssessedReason::InvalidQuantity
         ))
+    );
+    assert_eq!(
+        classify(
+            CheckId::StaleNoncurrentVersions,
+            invalid_age_missing_quantity,
+            rates()
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+
+    let invalid_quantity_missing_age = stale_ev(Some(-1), None);
+    assert_eq!(
+        assess(
+            CheckId::StaleNoncurrentVersions,
+            invalid_quantity_missing_age,
+            rates()
+        )
+        .outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+        ))
+    );
+    assert_eq!(
+        classify(
+            CheckId::StaleNoncurrentVersions,
+            invalid_quantity_missing_age,
+            rates()
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     assert_eq!(
         assess(
