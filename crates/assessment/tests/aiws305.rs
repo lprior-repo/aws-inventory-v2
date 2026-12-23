@@ -566,7 +566,10 @@ fn transition(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
         retention_active: false,
         destination_gib: None,
         days_unused: None,
-        object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: None, access_log_coverage: AccessLogCoverage::Missing },
+        object_billing: ObjectBillingEvidence {
+            minimum_billable_size_bytes: None,
+            access_log_coverage: AccessLogCoverage::Missing,
+        },
     }
 }
 
@@ -581,7 +584,10 @@ fn replication(gib: Option<i128>, days: Option<i128>) -> BucketEvidence {
         retention_active: false,
         destination_gib: gib,
         days_unused: days,
-        object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: None, access_log_coverage: AccessLogCoverage::Missing },
+        object_billing: ObjectBillingEvidence {
+            minimum_billable_size_bytes: None,
+            access_log_coverage: AccessLogCoverage::Missing,
+        },
     }
 }
 

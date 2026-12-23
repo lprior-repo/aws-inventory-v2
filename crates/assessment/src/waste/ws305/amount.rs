@@ -417,7 +417,10 @@ mod tests {
             retention_active: false,
             destination_gib: None,
             days_unused: None,
-            object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete },
+            object_billing: ObjectBillingEvidence {
+                minimum_billable_size_bytes: Some(131_072),
+                access_log_coverage: AccessLogCoverage::Complete,
+            },
         }
     }
 
@@ -432,7 +435,10 @@ mod tests {
             retention_active: false,
             destination_gib: Some(50),
             days_unused: Some(60),
-            object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete },
+            object_billing: ObjectBillingEvidence {
+                minimum_billable_size_bytes: Some(131_072),
+                access_log_coverage: AccessLogCoverage::Complete,
+            },
         }
     }
 

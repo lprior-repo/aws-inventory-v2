@@ -275,7 +275,9 @@ pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == minimum_billable_size_status_spec(evidence)))]
-pub fn minimum_billable_size_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+pub fn minimum_billable_size_status(
+    evidence: ObjectBillingEvidence,
+) -> Result<(), NotAssessedReason> {
     match evidence.minimum_billable_size_bytes {
         None => Err(NotAssessedReason::MissingMinimumBillableSize),
         Some(size) if size < 0 => Err(NotAssessedReason::InvalidMinimumBillableSize),
@@ -285,7 +287,9 @@ pub fn minimum_billable_size_status(evidence: ObjectBillingEvidence) -> Result<(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == access_log_coverage_status_spec(evidence)))]
-pub fn access_log_coverage_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+pub fn access_log_coverage_status(
+    evidence: ObjectBillingEvidence,
+) -> Result<(), NotAssessedReason> {
     match evidence.access_log_coverage {
         AccessLogCoverage::Complete => Ok(()),
         AccessLogCoverage::Incomplete => Err(NotAssessedReason::IncompleteAccessLogCoverage),
@@ -301,7 +305,9 @@ pub fn transition_billing_status(evidence: ObjectBillingEvidence) -> Result<(), 
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == replication_billing_status_spec(evidence)))]
-pub fn replication_billing_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+pub fn replication_billing_status(
+    evidence: ObjectBillingEvidence,
+) -> Result<(), NotAssessedReason> {
     access_log_coverage_status(evidence)
 }
 
@@ -551,25 +557,18 @@ pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == monthly_usage_numerator_spec(observed_numerator)))]
 pub(crate) fn monthly_usage_numerator(observed_numerator: i128) -> Option<i128> {
-    match observed_numerator.checked_mul(30) {
-        Some(normalized) => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((observed_numerator as int) * 30 == normalized as int);
-                assert(i128::MIN as int <= (observed_numerator as int) * 30);
-                assert((observed_numerator as int) * 30 <= i128::MAX as int);
-            }
-            Some(normalized)
-        }
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert((observed_numerator as int) * 30 < i128::MIN as int
-                    || (observed_numerator as int) * 30 > i128::MAX as int);
-            }
-            None
+    let normalized = observed_numerator.checked_mul(30);
+    #[cfg(inventory_verus)]
+    proof! {
+        if let Some(value) = normalized {
+            assert(i128::MIN as int <= (observed_numerator as int) * 30);
+            assert((observed_numerator as int) * 30 <= i128::MAX as int);
+        } else {
+            assert((observed_numerator as int) * 30 < i128::MIN as int
+                || (observed_numerator as int) * 30 > i128::MAX as int);
         }
     }
+    normalized
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -594,7 +593,6 @@ fn validate_quantities(ev: BucketEvidence) -> Result<(), NotAssessedReason> {
         Ok(())
     }
 }
-
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == match checked_mul_spec(ev.small_object_gib, rate_per_gib_month, NotAssessedReason::MissingSmallObjectGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) } ))]
 #[cfg_attr(flux, flux::sig(fn(ev: BucketEvidence[@small_gib_present, @small_gib, @destination_gib_present, @destination_gib], rate_per_gib_month: i128) -> Result<i128[if small_gib_present { small_gib * rate_per_gib_month } else { 0 }], NotAssessedReason[if small_gib_present { 7 } else { 0 }]>))]
@@ -746,6 +744,7 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
+            #[cfg_attr(not(inventory_verus), allow(unused_variables))]
             let small_gib = match ev.small_object_gib {
                 Some(value) => value,
                 None => {
@@ -822,6 +821,8 @@ pub fn classify_with_policy(
                     proof! {
                         assert(eligible == (replication_configured && replication_only && !ev.cleanup_protected && !ev.retention_active));
                     }
+                    #[cfg(not(inventory_verus))]
+                    let _ = eligible;
                     match scope {
                         ReplicationScope::OtherDependencies => return Classification::NotEligible,
                         ReplicationScope::ReplicationOnly
@@ -865,6 +866,7 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
+            #[cfg_attr(not(inventory_verus), allow(unused_variables))]
             let destination_gib = match ev.destination_gib {
                 Some(value) => value,
                 None => {
@@ -1028,7 +1030,11 @@ mod tests {
         let mut invalid_size = transition_ev(Some(100), Some(45));
         invalid_size.object_billing.minimum_billable_size_bytes = Some(-1);
         assert_eq!(
-            classify(CheckId::SmallObjectTransitionOverhead, invalid_size, rates()),
+            classify(
+                CheckId::SmallObjectTransitionOverhead,
+                invalid_size,
+                rates()
+            ),
             Classification::NotAssessed(NotAssessedReason::InvalidMinimumBillableSize)
         );
 

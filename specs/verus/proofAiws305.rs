@@ -4,7 +4,7 @@ mod ws305;
 
 use vstd::prelude::*;
 use ws305::amount::{
-    exact_classification, priced_amount_micros_from_classification, PricedAmountError,
+    PricedAmountError, exact_classification, priced_amount_micros_from_classification,
 };
 use ws305::monthly_usage_numerator;
 use ws305::*;

@@ -304,7 +304,10 @@ fn same_local_bucket_id_remains_scoped_through_publication() -> Result<(), Box<d
     assert_eq!(
         mismatched_builder.add_section_with_finding_resources(
             mismatched,
-            &[FindingResourceBinding::new(first.finding(), &second_resource)],
+            &[FindingResourceBinding::new(
+                first.finding(),
+                &second_resource
+            )],
         ),
         Err(ViewError::FindingWithoutEvidence)
     );
@@ -319,7 +322,10 @@ fn same_local_bucket_id_remains_scoped_through_publication() -> Result<(), Box<d
     assert_eq!(
         reverse_builder.add_section_with_finding_resources(
             mismatched_reverse,
-            &[FindingResourceBinding::new(second.finding(), &first_resource)],
+            &[FindingResourceBinding::new(
+                second.finding(),
+                &first_resource
+            )],
         ),
         Err(ViewError::FindingWithoutEvidence)
     );

@@ -352,8 +352,8 @@ impl<'a> RateProvenance<'a> {
         {
             return Err(BucketIntakeError::InvalidPriceQuote);
         }
-    let query_at = price_instant_from_unix_millis(observed_at_ms)
-        .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+        let query_at = price_instant_from_unix_millis(observed_at_ms)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
         let mut hasher = Sha256::new();
         hasher.update(b"ws305.component-price-quote.v1\0");
         hasher.update(check.as_str().as_bytes());
@@ -778,9 +778,15 @@ impl ChargeFraction {
             u128::try_from(denominator).map_err(|_| BucketIntakeError::InvalidPriceQuote)?,
         );
         let divisor = i128::try_from(divisor).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
+        let numerator = numerator
+            .checked_div(divisor)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+        let denominator = denominator
+            .checked_div(divisor)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
         Ok(Self {
-            numerator: numerator / divisor,
-            denominator: denominator / divisor,
+            numerator,
+            denominator,
         })
     }
 
@@ -836,9 +842,16 @@ impl ChargeFraction {
         let denominator =
             u128::try_from(self.denominator).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
         let magnitude = self.numerator.unsigned_abs();
-        let quotient = magnitude / denominator;
-        let remainder = magnitude % denominator;
-        let rounded = if remainder >= denominator - remainder {
+        let quotient = magnitude
+            .checked_div(denominator)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+        let remainder = magnitude
+            .checked_rem(denominator)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+        let complement = denominator
+            .checked_sub(remainder)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
+        let rounded = if remainder >= complement {
             quotient
                 .checked_add(1)
                 .ok_or(BucketIntakeError::InvalidPriceQuote)?
@@ -1117,7 +1130,10 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
     match check {
         CheckId::SmallObjectTransitionOverhead => {
             evidence.transition_rule == super::TransitionRule::Observed
-                && evidence.object_billing.minimum_billable_size_bytes.is_some()
+                && evidence
+                    .object_billing
+                    .minimum_billable_size_bytes
+                    .is_some()
                 && !evidence
                     .object_billing
                     .minimum_billable_size_bytes
@@ -1145,10 +1161,10 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
 fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
     match measurement.request_count {
         Some(value) => {
-            hasher.update(&[1]);
+            hasher.update([1]);
             hasher.update(value.to_le_bytes());
         }
-        None => hasher.update(&[0]),
+        None => hasher.update([0]),
     }
     hash_optional_amount(hasher, measurement.retrieval_gib);
     match measurement.observation_days {
@@ -1156,17 +1172,17 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
             hasher.update(&[1]);
             hasher.update(days.to_le_bytes());
         }
-        None => hasher.update(&[0]),
+        None => hasher.update([0]),
     }
 }
 
 fn hash_optional_amount(hasher: &mut Sha256, value: Option<i128>) {
     match value {
         Some(value) => {
-            hasher.update(&[1]);
+            hasher.update([1]);
             hasher.update(value.to_le_bytes());
         }
-        None => hasher.update(&[0]),
+        None => hasher.update([0]),
     }
 }
 
@@ -1192,10 +1208,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
     ]);
     hash_optional_amount(hasher, evidence.destination_gib);
     hash_optional_amount(hasher, evidence.days_unused);
-    hash_optional_amount(
-        hasher,
-        evidence.object_billing.minimum_billable_size_bytes,
-    );
+    hash_optional_amount(hasher, evidence.object_billing.minimum_billable_size_bytes);
     hasher.update([match evidence.object_billing.access_log_coverage {
         super::AccessLogCoverage::Complete => 0,
         super::AccessLogCoverage::Incomplete => 1,
