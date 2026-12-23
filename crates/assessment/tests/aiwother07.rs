@@ -649,7 +649,6 @@ fn external_batch_rejects_conflicting_bindings_and_recovers() -> Result<(), Box<
         2
     );
 
-    // A rejected batch must not poison a later valid batch.
     check_eq!(
         batch_recommendation_inputs(case.check, &duplicate)?.len(),
         1
