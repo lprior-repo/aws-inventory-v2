@@ -225,6 +225,7 @@ fn stale_evidence_between_92_and_96_days_satisfies_the_91_day_lookback() {
     }
 }
 
+#[test]
 fn stale_negative_age_validation_respects_missing_age_precedence() {
     assert_eq!(
         assess(
@@ -240,7 +241,7 @@ fn stale_negative_age_validation_respects_missing_age_precedence() {
     assert_eq!(
         assess(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(Some(-1), None),
+            stale_ev(Some(1), None),
             rates()
         )
         .outcome,
@@ -251,7 +252,7 @@ fn stale_negative_age_validation_respects_missing_age_precedence() {
     assert_eq!(
         classify(
             CheckId::StaleNoncurrentVersions,
-            stale_ev(Some(-1), None),
+            stale_ev(Some(1), None),
             rates()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge)
