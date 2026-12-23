@@ -475,7 +475,10 @@ verus! {
                                     || evidence.retention_status != RetentionStatus::None
                                 {
                                     Classification::Excluded
-                                } else if evidence.measured_monthly_charge_minor.is_some_and(|amount| amount < 0) {
+                                } else if evidence
+                                    .measured_monthly_charge_minor
+                                    .is_some_and(|amount: i128| amount < 0)
+                                {
                                     Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence)
                                 } else if evidence.measured_monthly_charge_minor.is_none()
                                     || evidence.measured_monthly_charge_ref.is_none_or(|reference| {

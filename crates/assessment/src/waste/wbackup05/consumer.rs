@@ -251,7 +251,7 @@ pub(super) fn evidence_source_matches(
             evidence
                 .measured_monthly_charge_ref
                 .is_none_or(|reference| {
-                    resource_evidence_reference_matches(
+                    super::resource_evidence_reference_matches(
                         Some(scope),
                         Some(id),
                         kind,
@@ -260,7 +260,7 @@ pub(super) fn evidence_source_matches(
                     )
                 })
                 && evidence.binding_quote_ref.is_none_or(|reference| {
-                    resource_evidence_reference_matches(
+                    super::resource_evidence_reference_matches(
                         Some(scope),
                         Some(id),
                         kind,
@@ -271,7 +271,7 @@ pub(super) fn evidence_source_matches(
         }
         CheckId::VaultLockExcludedCleanup => {
             evidence.vault_lock_mode_ref.is_none_or(|reference| {
-                resource_evidence_reference_matches(
+                super::resource_evidence_reference_matches(
                     Some(scope),
                     Some(id),
                     kind,
@@ -279,7 +279,7 @@ pub(super) fn evidence_source_matches(
                     Some(reference),
                 )
             }) && evidence.retention_expires_at_ref.is_none_or(|reference| {
-                resource_evidence_reference_matches(
+                super::resource_evidence_reference_matches(
                     Some(scope),
                     Some(id),
                     kind,

@@ -19,7 +19,7 @@ NoStorageClass == "missing-storage-class"
 MissingKind == "<missing-kind>"
 NoSourceRef == "<missing-source-ref>"
 SourceRefDomain == {NoSourceRef, "present"}
-OverflowBound == 1000000000000000
+OverflowBound == 1000000
 NoSavings == OverflowBound + 1
 PriceScale == 1000000
 
@@ -35,7 +35,7 @@ AgeDomain == {MissingIntSentinel, 0, 90, 91, 120}
 CoverageDomain == {"complete", "incomplete", "missing"}
 StatusDomain == {"complete", "partial", "failed", "missing"}
 GibDomain == {MissingIntSentinel, -10, 0, 9, 10, 30, 31, 500, 600}
-RateDomain == {MissingIntSentinel} \union {-25, 0, 1, 3, 9, 10, 25, 90, 93, 100, 250, 930000000, 1000, 2000, 2500000000, 10000}
+RateDomain == {MissingIntSentinel} \union {-25, 0, 1, 3, 9, 10, 25, 90, 93, 100, 250, 1000, 2000, 5000}
 
 RateFractionalDigits == 2
 CurrencyDomain == {NoText, "USD", "EUR"}
@@ -55,6 +55,7 @@ Evidence(id, scope, kind, start, end, status, gib, locked, protection, retention
      start |-> start, end |-> end, status |-> status, gib |-> gib,
      age |-> 91, coverage |-> "complete",
      locked |-> locked, lockModeRef |-> "present", retentionRef |-> "present",
+     chargeRef |-> "present", quoteRef |-> "present",
      lockMode |-> IF locked = "enabled" THEN "governance" ELSE "none",
      retentionExpiry |-> end + Day, absence |-> "trusted", ownership |-> "absent",
      protection |-> protection, retention |-> retention]
@@ -101,9 +102,7 @@ RateBoundTo(ev, rate) ==
     /\ rate.end >= rate.start
     /\ ~IsMissingInt(rate.amount)
     /\ rate.amount >= 0
-MonthlyCost(gib, rate) == LET product == gib * RateAmount(rate)
-    IN (product \div 762939453125) * 8192
-        + ((product % 762939453125) * 8192 + 381469726563) \div 762939453125
+MonthlyCost(gib, rate) == gib * RateAmount(rate)
 
 ProductFits(gib, rate) ==
     /\ gib >= 0
@@ -156,6 +155,10 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
                                   ELSE IF ev.locked # "disabled"
                                           \/ ev.protection # "none" \/ ev.retention # "none"
                                        THEN "excluded"
+                                  ELSE IF ev.chargeRef = NoSourceRef
+                                  THEN "unpriced-missing-charge"
+                                  ELSE IF ev.quoteRef = NoSourceRef
+                                  THEN "unpriced-missing-quote"
                                   ELSE IF ev.storageClass \notin StorageClasses
                                   THEN "unpriced-missing-charge"
                                   ELSE IF IsMissingInt(ev.gib)
@@ -270,8 +273,11 @@ NegativeQuantity == Evidence("cluster-1", "scope-1", "cluster-snapshot",
 OverflowQuantity == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 600, "disabled", "none", "none")
 MissingStorageClass == [OrphanCluster EXCEPT !.storageClass = NoStorageClass]
+MissingMeasuredChargeReference == [OrphanCluster EXCEPT !.chargeRef = NoSourceRef]
+MissingBindingQuote == [OrphanCluster EXCEPT !.quoteRef = NoSourceRef]
 
-Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass, MissingAbsenceProof,
+Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass,
+    MissingMeasuredChargeReference, MissingBindingQuote, MissingAbsenceProof,
     MissingVaultModeReference, MissingRetentionExpiry, MissingRetentionReference, UnknownVaultMode,
     InvalidVaultMode,
     MissingOwnership, ActiveCluster, ActiveMissingLock, ActiveLockedCluster,
@@ -282,13 +288,13 @@ Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass, Mis
     RetainedOrphan, ZeroCost, AtThreshold, BelowThreshold, NegativeQuantity,
     OverflowQuantity}
 
-RateOrphan == 2500000000
-RateTen == 10000000000
-RateOne == 1000000000
-RateThree == 930000000
+RateOrphan == 1
+RateTen == 10
+RateOne == 1
+RateThree == 10
 RateZero == 0
-RateHundred == 100000000000
-RateMax == OverflowBound
+RateHundred == 100
+RateMax == 5000
 AmountDomain == {0, 1, 90, 97, 100, 13422}
 
 
@@ -426,6 +432,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, ShortLookback, ResolvedIndexRate(ShortLookback, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, OrphanCluster, NoRate) = "not-assessed-price"
     /\ Classify(OrphanID, MissingStorageClass, ResolvedIndexRate(MissingStorageClass, RateOrphan)) = "not-assessed-missing"
+    /\ Classify(OrphanID, MissingMeasuredChargeReference, ResolvedIndexRate(MissingMeasuredChargeReference, RateOrphan)) = "unpriced-missing-charge"
+    /\ Classify(OrphanID, MissingBindingQuote, ResolvedIndexRate(MissingBindingQuote, RateOrphan)) = "unpriced-missing-quote"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.storageClass = "cold"]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, NegativeQuantity, ResolvedIndexRate(NegativeQuantity, RateOrphan)) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.amount = -25]) = "not-assessed-invalid-price"

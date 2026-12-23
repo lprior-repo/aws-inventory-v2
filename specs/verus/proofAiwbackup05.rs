@@ -48,7 +48,9 @@ fn evidence(kind: BackupKind) -> BackupEvidence<'static> {
         binding_quote_ref: None,
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("compliance"),
+        vault_lock_mode_ref: Some("backup-source://scope/vault-lock-mode"),
         retention_expires_at_ms: Some(1_767_225_600_000),
+        retention_expires_at_ref: Some("backup-source://scope/retention-expires-at"),
         kind: Some(kind),
         observation_interval: Some(
             ObservationInterval { started_at_ms: 0, observed_at_ms: 45i64 * 86_400_000i64 },
