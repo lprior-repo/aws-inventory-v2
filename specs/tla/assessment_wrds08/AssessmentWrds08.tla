@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "adverse", "recovery", "dependency", "active", "protected", "retained", "interval-adverse", "owner-adverse", "tomorrow", "owner-unknown", "boundary", "boundary-below"}
+Scenarios == {"happy", "adverse", "recovery", "dependency", "active", "protected", "retained", "interval-adverse", "owner-adverse", "tomorrow", "owner-unknown", "boundary", "boundary-below", "lookback"}
 Phases == {"idle", "assessed"}
 Outcomes == {"unknown", "not-eligible", "priced"}
 Guidances == {"unknown", "blocked-protection", "blocked-retention", "review-cleanup"}
@@ -30,6 +30,7 @@ Init ==
       atExpiryThreshold |-> (Scenario = "boundary"),
       oldExpiry |-> (Scenario # "tomorrow" /\ Scenario # "boundary-below" /\ Scenario # "boundary"),
       interval |-> TRUE,
+      sufficientLookback |-> (Scenario # "lookback"),
       scope |-> TRUE,
       resourceBound |-> TRUE,
       regionBound |-> TRUE,
@@ -171,7 +172,7 @@ Assess ==
         /\ outcome' =
             IF ~e.kind THEN "not-eligible"
             ELSE IF ~e.available \/ ~e.tempCloneMarker \/ ~e.ownerKnown \/ ~e.sourcedExpiry \/ ~e.expiryCoverage \/ ~e.interval
-                     \/ ~e.scope \/ ~e.resourceBound \/ ~e.regionBound \/ ~e.scopeBound
+                     \/ ~e.scope \/ ~e.sufficientLookback \/ ~e.resourceBound \/ ~e.regionBound \/ ~e.scopeBound
                      \/ ~e.unitBound \/ ~e.currencyBound \/ ~e.sourceDateValid \/ ~e.effectiveDateValid
                      \/ ~e.exactOffer \/ ~e.indexedRate \/ ~e.currencyUsd \/ ~e.unitGbMonth
                      \/ ~e.datedSource \/ ~e.exactSkuScope
@@ -203,7 +204,7 @@ TypeOK ==
   /\ guidance \in Guidances
   /\ evidence \in [kind: BOOLEAN, available: BOOLEAN, tempCloneMarker: BOOLEAN,
       ownerKnown: BOOLEAN, ownerConfirmed: BOOLEAN, sourcedExpiry: BOOLEAN, expiryCoverage: BOOLEAN, atExpiryThreshold: BOOLEAN, oldExpiry: BOOLEAN, interval: BOOLEAN,
-      scope: BOOLEAN, resourceBound: BOOLEAN, regionBound: BOOLEAN, scopeBound: BOOLEAN,
+      sufficientLookback: BOOLEAN, scope: BOOLEAN, resourceBound: BOOLEAN, regionBound: BOOLEAN, scopeBound: BOOLEAN,
       unitBound: BOOLEAN, currencyBound: BOOLEAN, sourceDateValid: BOOLEAN,
       effectiveDateValid: BOOLEAN, noDependencies: BOOLEAN, quantity: BOOLEAN,
       price: BOOLEAN, quoteBound: BOOLEAN, exactOffer: BOOLEAN, indexedRate: BOOLEAN,
@@ -224,7 +225,7 @@ RequiredEvidenceForSuccess == publication =>
   /\ evidence.resourceBound /\ evidence.regionBound /\ evidence.scopeBound
   /\ evidence.unitBound /\ evidence.currencyBound /\ evidence.sourceDateValid /\ evidence.effectiveDateValid
   /\ evidence.kind /\ evidence.available /\ evidence.tempCloneMarker /\ evidence.ownerKnown /\ evidence.ownerConfirmed /\ evidence.sourcedExpiry /\ evidence.expiryCoverage /\ (evidence.oldExpiry \/ evidence.atExpiryThreshold) /\ evidence.interval
-  /\ evidence.scope /\ evidence.noDependencies /\ evidence.quantity /\ evidence.price /\ evidence.quoteBound
+  /\ evidence.scope /\ evidence.sufficientLookback /\ evidence.noDependencies /\ evidence.quantity /\ evidence.price /\ evidence.quoteBound
   /\ evidence.exactOffer /\ evidence.indexedRate /\ evidence.currencyUsd /\ evidence.unitGbMonth
   /\ evidence.datedSource /\ evidence.exactSkuScope
   /\ ~evidence.active
@@ -243,7 +244,12 @@ NotReachedHappy == ~HappyReached
 TomorrowExpiryRejected == Scenario = "tomorrow" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
 BoundaryAccepted == Scenario = "boundary" /\ phase = "assessed" => outcome = "priced" /\ publication
 BoundaryBelowRejected == Scenario = "boundary-below" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
+LookbackIsShort == Scenario = "lookback" => ~evidence.sufficientLookback
 NotReachedBoundaryAccepted == ~(Scenario = "boundary" /\ phase = "assessed" /\ outcome = "priced" /\ publication)
+InsufficientLookbackBlocksPublication == Scenario = "lookback" /\ phase = "assessed" => outcome = "unknown" /\ ~publication
+LookbackIsRequiredForPublication == Scenario = "lookback" => ~publication
+NotReachedInsufficientLookback == ~(Scenario = "lookback" /\ phase = "assessed" /\ outcome = "unknown" /\ ~publication)
+InsufficientLookbackIsUnknown == Scenario = "lookback" /\ phase = "assessed" => outcome = "unknown" /\ ~publication
 NotReachedBoundaryBelow == ~(Scenario = "boundary-below" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication)
 NotReachedTomorrowExpiryRejected == ~(Scenario = "tomorrow" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication)
 NotReachedAdverseAfterSuccess == ~AdverseAfterPriorSuccess

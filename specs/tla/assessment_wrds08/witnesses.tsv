@@ -15,3 +15,6 @@ AssessmentWrds08.interval-recovery.expect-violation.cfg	12	Invariant NotReachedI
 AssessmentWrds08.protected.expect-violation.cfg	12	Invariant NotReachedProtectedGuidance is violated.
 AssessmentWrds08.retained.expect-violation.cfg	12	Invariant NotReachedRetainedGuidance is violated.
 AssessmentWrds08.dependency.expect-violation.cfg	12	Invariant NotReachedDependency is violated.
+AssessmentWrds08.lookback.expect-violation.cfg	12	Invariant NotReachedInsufficientLookback is violated.
+AssessmentWrds08.dependency.safety.cfg	12	Invariant DependencyBlocksPublication holds.
+AssessmentWrds08.lookback.safety.cfg	12	Invariant InsufficientLookbackIsUnknown holds.

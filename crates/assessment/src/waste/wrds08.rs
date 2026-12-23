@@ -524,6 +524,114 @@ pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
         && facts.scaled_usd_exact
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == price_admission_admitted_spec(facts),
+    match result {
+        Some(price) => price.resource_digest_spec() == resource_digest
+            && price.region_digest_spec() == region_digest
+            && price.source_digest_spec() == source_digest
+            && price.source_date_spec() == source_date
+            && price.effective_date_spec() == effective_date
+            && price.effective_at_spec() == effective_at
+            && price.effective_until_spec() == effective_until
+            && price.storage_type_spec() == storage_type
+            && price.database_engine_spec() == database_engine
+            && price.deployment_spec() == deployment
+            && price.scope_digest_spec() == scope_digest
+            && price.rate_spec() == Some(usd_micros_per_unit)
+            && price.identity_verified_spec()
+            && price.currency_spec() == *b"USD"
+            && price.unit_spec() == PriceUnit::GbMonth,
+        None => true,
+    },
+))]
+pub(crate) fn price_evidence_if_admitted(
+    facts: PriceAdmissionFacts,
+    resource_digest: [u8; 32],
+    region_digest: [u8; 32],
+    source_digest: [u8; 32],
+    source_date: (u16, u8, u8),
+    effective_date: (u16, u8, u8),
+    effective_at: i64,
+    effective_until: Option<i64>,
+    storage_type: StorageType,
+    database_engine: DatabaseEngine,
+    deployment: Deployment,
+    scope_digest: [u8; 32],
+    usd_micros_per_unit: i128,
+) -> Option<PriceEvidence> {
+    if price_admission_admitted(facts) {
+        Some(construct_admitted_price_evidence(
+            resource_digest,
+            region_digest,
+            source_digest,
+            source_date,
+            effective_date,
+            effective_at,
+            effective_until,
+            storage_type,
+            database_engine,
+            deployment,
+            scope_digest,
+            usd_micros_per_unit,
+        ))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.resource_digest_spec() == resource_digest,
+    result.region_digest_spec() == region_digest,
+    result.source_digest_spec() == source_digest,
+    result.source_date_spec() == source_date,
+    result.effective_date_spec() == effective_date,
+    result.effective_at_spec() == effective_at,
+    result.effective_until_spec() == effective_until,
+    result.identity_verified_spec(),
+    result.currency_spec() == *b"USD",
+    result.storage_type_spec() == storage_type,
+    result.database_engine_spec() == database_engine,
+    result.deployment_spec() == deployment,
+    result.scope_digest_spec() == scope_digest,
+    result.unit_spec() == PriceUnit::GbMonth,
+    result.rate_spec() == Some(usd_micros_per_unit),
+))]
+pub(crate) fn construct_admitted_price_evidence(
+    resource_digest: [u8; 32],
+    region_digest: [u8; 32],
+    source_digest: [u8; 32],
+    source_date: (u16, u8, u8),
+    effective_date: (u16, u8, u8),
+    effective_at: i64,
+    effective_until: Option<i64>,
+    storage_type: StorageType,
+    database_engine: DatabaseEngine,
+    deployment: Deployment,
+    scope_digest: [u8; 32],
+    usd_micros_per_unit: i128,
+) -> PriceEvidence {
+    PriceEvidence {
+        resource_digest,
+        region_digest,
+        source_digest,
+        source_date,
+        effective_date,
+        effective_at,
+        effective_until,
+        identity_verified: true,
+        currency: *b"USD",
+        storage_type,
+        database_engine,
+        deployment,
+        scope_digest,
+        unit: PriceUnit::GbMonth,
+        usd_micros_per_unit: Some(usd_micros_per_unit),
+    }
+}
+
 impl PriceEvidence {
     #[cfg(not(inventory_verus))]
     pub fn from_resolved_rate(
@@ -654,43 +762,41 @@ impl PriceEvidence {
             rate_date_within_interval,
             scaled_usd_exact,
         };
-        if !price_admission_admitted(admission) {
-            return None;
-        }
         let resource_digest = resource_digest?;
         let storage_type = storage_type?;
         let database_engine = database_engine?;
         let deployment = deployment?;
         let scope = scope?;
+        if !price_admission_admitted(admission) {
+            return None;
+        }
         let rate = rate?;
         let effective_at = effective_at?;
         let scaled_usd = scaled_usd?;
         let usd_micros_per_unit = scaled_usd / 10_000;
-        Some(Self {
+        price_evidence_if_admitted(
+            admission,
             resource_digest,
-            region_digest: expected_region,
-            source_digest: *index.source_sha256(),
-            source_date: (
+            expected_region,
+            *index.source_sha256(),
+            (
                 index.source_date().year(),
                 index.source_date().month(),
                 index.source_date().day(),
             ),
-            effective_date: (
+            (
                 rate.rate_date().year(),
                 rate.rate_date().month(),
                 rate.rate_date().day(),
             ),
             effective_at,
             effective_until,
-            identity_verified: true,
-            currency: *b"USD",
             storage_type,
             database_engine,
             deployment,
-            scope_digest: scope.scope_digest,
-            unit: PriceUnit::GbMonth,
-            usd_micros_per_unit: Some(usd_micros_per_unit),
-        })
+            scope.scope_digest,
+            usd_micros_per_unit,
+        )
     }
 }
 
@@ -1098,10 +1204,13 @@ pub enum PriceUnit {
 
 #[cfg(not(inventory_verus))]
 pub const EXPIRY_THRESHOLD_SECONDS: i64 = 24 * 60 * 60;
+#[cfg(not(inventory_verus))]
+pub const LOOKBACK_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 #[cfg(inventory_verus)]
 verus! {
     pub const EXPIRY_THRESHOLD_SECONDS: i64 = 86_400;
+    pub const LOOKBACK_SECONDS: i64 = 2_592_000;
 
     pub open spec fn clone_expiry_eligible_spec(expires_at: i64, now: i64) -> bool {
         expires_at as int <= now as int - EXPIRY_THRESHOLD_SECONDS as int
@@ -1285,6 +1394,8 @@ verus! {
                                 } else if expiry.observed_at > interval.started_at
                                     || expiry.observed_through < interval.ended_at {
                                     Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage)
+                                } else if (interval.ended_at as int - interval.started_at as int) < LOOKBACK_SECONDS as int {
+                                    Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
                                 } else if !clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at) {
                                     Classification::NotEligible
                                 } else { match evidence.dependency_scope {
@@ -1369,6 +1480,7 @@ pub struct PolicySpec {
     pub aws_source: &'static str,
     pub quantity_unit: &'static str,
     pub evidenced_signal: &'static str,
+    pub lookback_seconds: i64,
     pub exclusions: &'static str,
     pub remediation: &'static str,
 }
@@ -1388,6 +1500,7 @@ pub const POLICY: PolicySpec = PolicySpec {
     aws_source: "rds:DescribeDBClusters/DescribeDBInstances + owner expiry tag + complete child/replica scope",
     quantity_unit: "expiry days, instance-hours, GiB-month",
     evidenced_signal: "owner-confirmed disposable clone with expires_at <= observation time minus one day",
+    lookback_seconds: LOOKBACK_SECONDS,
     exclusions: "live child or replica references and owner retention",
     remediation: "owner reviews exact remaining billed instance/storage quote; never auto-delete",
 };
@@ -1404,6 +1517,7 @@ pub enum NotAssessedReason {
     MissingObservationInterval,
     InvalidObservationInterval,
     IncompleteObservationCoverage,
+    InsufficientLookback,
     MissingDependencyScope,
     InvalidDependencyScope,
     MissingStorageQuantity,
@@ -1751,6 +1865,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
                 == Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage));
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage);
+    }
+    if (interval.ended_at as i128 - interval.started_at as i128) < LOOKBACK_SECONDS as i128 {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(classify_trusted_price_evidence_spec);
+            assert(classify_trusted_price_evidence_spec(evidence, price)
+                == Classification::NotAssessed(NotAssessedReason::InsufficientLookback));
+        }
+        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
     if expiry.expires_at as i128 > interval.ended_at as i128 - EXPIRY_THRESHOLD_SECONDS as i128 {
         #[cfg(inventory_verus)]

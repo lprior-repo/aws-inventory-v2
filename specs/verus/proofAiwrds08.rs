@@ -27,27 +27,27 @@ fn valid_evidence(
         ),
         result.expiry == Some(
             ExpiryEvidence {
-                expires_at: 400,
-                observed_at: 86_400,
-                observed_through: 172_800,
+                expires_at: 2_505_600,
+                observed_at: 0,
+                observed_through: 2_592_000,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),
         result.observation == Some(
-            ObservationInterval { started_at: 86_400, ended_at: 87_400, complete: true },
+            ObservationInterval { started_at: 0, ended_at: 2_592_000, complete: true },
         ),
         result.dependency_scope == Some(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 172_800,
+                observed_through: 2_592_000,
                 complete: true,
                 dependent_count: 0,
             },
         ),
         match result.dependency_scope {
             Some(scope) => scope.complete && scope.resource_digest == resource_digest
-                && scope.observed_through >= 172_800 && scope.scope_digest[0] != 0
+                && scope.observed_through >= 2_592_000 && scope.scope_digest[0] != 0
                 && scope.dependent_count == 0,
             None => false,
         },
@@ -68,20 +68,20 @@ fn valid_evidence(
         ),
         expiry: Some(
             ExpiryEvidence {
-                expires_at: 400,
-                observed_at: 86_400,
-                observed_through: 172_800,
+                expires_at: 2_505_600,
+                observed_at: 0,
+                observed_through: 2_592_000,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),
         observation: Some(
-            ObservationInterval { started_at: 86_400, ended_at: 87_400, complete: true },
+            ObservationInterval { started_at: 0, ended_at: 2_592_000, complete: true }
         ),
         dependency_scope: Some(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 172_800,
+                observed_through: 2_592_000,
                 complete: true,
                 dependent_count: 0,
             },
@@ -110,7 +110,7 @@ fn dependent_resource_counterexample_is_not_eligible() {
             DependencyScope {
                 resource_digest,
                 scope_digest: [10u8;32],
-                observed_through: 172_800,
+                observed_through: 2_592_000,
                 complete: true,
                 dependent_count: 1,
             },
@@ -146,9 +146,9 @@ fn active_counterexample_is_not_eligible() {
     let evidence = RdsEvidence {
         expiry: Some(
             ExpiryEvidence {
-                expires_at: 172_801,
-                observed_at: 86_400,
-                observed_through: 172_800,
+                expires_at: 2_592_001,
+                observed_at: 0,
+                observed_through: 2_592_000,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),
@@ -297,6 +297,65 @@ fn missing_interval_is_unknown() {
     assert(result == Classification::NotAssessed(
         wrds08::NotAssessedReason::MissingObservationInterval,
     ));
+}
+
+fn admitted_price_constructor_is_linked_to_the_admission_gate() {
+    let all_admitted = wrds08::PriceAdmissionFacts {
+        resource_present: true,
+        region_present: true,
+        region_digest_matches: true,
+        storage_type_present: true,
+        database_engine_present: true,
+        deployment_present: true,
+        usage_type_present: true,
+        scope_present: true,
+        interval_present: true,
+        interval_valid: true,
+        scope_valid: true,
+        publication_resolved: true,
+        publication_not_after_interval: true,
+        rate_resolved: true,
+        effective_window_resolved: true,
+        effective_window_contains: true,
+        identity_matches: true,
+        source_date_within_interval: true,
+        rate_date_within_interval: true,
+        scaled_usd_exact: true,
+    };
+    let price = wrds08::price_evidence_if_admitted(
+        all_admitted,
+        [1u8; 32],
+        [2u8; 32],
+        [3u8; 32],
+        (2026, 1, 1),
+        (2026, 1, 1),
+        100,
+        None,
+        wrds08::StorageType::Gp3,
+        wrds08::DatabaseEngine::MySql,
+        wrds08::Deployment::Instance,
+        [4u8; 32],
+        1_000_000,
+    );
+    proof! { reveal(wrds08::price_admission_admitted_spec); }
+    assert(price.is_some());
+    let rejected = wrds08::PriceAdmissionFacts { identity_matches: false, ..all_admitted };
+    let no_price = wrds08::price_evidence_if_admitted(
+        rejected,
+        [1u8; 32],
+        [2u8; 32],
+        [3u8; 32],
+        (2026, 1, 1),
+        (2026, 1, 1),
+        100,
+        None,
+        wrds08::StorageType::Gp3,
+        wrds08::DatabaseEngine::MySql,
+        wrds08::Deployment::Instance,
+        [4u8; 32],
+        1_000_000,
+    );
+    assert(no_price.is_none());
 }
 
 } // verus!

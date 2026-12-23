@@ -3,18 +3,17 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::waste::wrds08::{
     AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
-    DbState, DependencyScope, Deployment, ExpiryEvidence, ExpirySource, Guidance,
-    NotAssessedReason, ObservationInterval, EXPIRY_THRESHOLD_SECONDS, POLICY, PriceEvidence,
-    RdsEvidence, ResourceKind,
-    StorageType, assess_resolved_observation, project_consumer,
+    DbState, DependencyScope, Deployment, EXPIRY_THRESHOLD_SECONDS, ExpiryEvidence, ExpirySource,
+    Guidance, NotAssessedReason, ObservationInterval, POLICY, PriceEvidence, RdsEvidence,
+    ResourceKind, StorageType, assess_resolved_observation, project_consumer,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 
 const STARTED_AT: i64 = 1_800_000_000;
-const SKU: &str = "RDS-STORAGE-SKU";
-const RATE_CODE: &str = "RDS-STORAGE-SKU.ONDEMAND.STORAGE";
+const SKU: &str = "S";
+const RATE_CODE: &str = "S.ONDEMAND.STORAGE";
 const RATE_DIMENSIONS: [(&str, &str); 4] = [
     ("regionCode", "us-east-1"),
     ("usagetype", "RDS:GP3-Storage"),
@@ -23,7 +22,7 @@ const RATE_DIMENSIONS: [(&str, &str); 4] = [
 ];
 
 fn observation_end() -> i64 {
-    STARTED_AT + EXPIRY_THRESHOLD_SECONDS
+    STARTED_AT + POLICY.lookback_seconds
 }
 
 fn evidence(subject: [u8; 32]) -> RdsEvidence {
@@ -70,8 +69,8 @@ fn offer_index(region: Region) -> PriceIndex {
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T00:00:00Z",
         "products": {
-            "RDS-STORAGE-SKU": {
-                "sku": "RDS-STORAGE-SKU",
+            "S": {
+                "sku": "S",
                 "productFamily": "Database Storage",
                 "attributes": {
                     "regionCode": "us-east-1",
@@ -83,15 +82,15 @@ fn offer_index(region: Region) -> PriceIndex {
         },
         "terms": {
             "OnDemand": {
-                "RDS-STORAGE-SKU": {
-                    "RDS-STORAGE-SKU.ONDEMAND": {
-                        "sku": "RDS-STORAGE-SKU",
+                "S": {
+                    "S.ONDEMAND": {
+                        "sku": "S",
                         "offerTermCode": "ONDEMAND",
                         "effectiveDate": "2026-01-01",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "RDS-STORAGE-SKU.ONDEMAND.STORAGE": {
-                                "rateCode": "RDS-STORAGE-SKU.ONDEMAND.STORAGE",
+                            "S.ONDEMAND.STORAGE": {
+                                "rateCode": "S.ONDEMAND.STORAGE",
                                 "description": "RDS GP3 storage",
                                 "unit": "GB-Mo",
                                 "beginRange": "0",
@@ -270,36 +269,42 @@ fn stopped_temporary_clone_remains_eligible_for_storage_cost_assessment() {
 }
 
 #[test]
-fn complete_short_observation_is_sufficient_without_a_lookback_floor() {
+fn public_boundary_observation_lookback_is_exact() {
     let region = Region::parse("us-east-1").expect("valid fixture region");
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
     let subject = [9; 32];
-    let mut short = evidence(subject);
-    let end = STARTED_AT + EXPIRY_THRESHOLD_SECONDS;
-    short.observation = Some(ObservationInterval {
-        started_at: end - 1,
-        ended_at: end,
+    let mut exact = evidence(subject);
+    let exact_end = STARTED_AT + POLICY.lookback_seconds;
+    exact.observation = Some(ObservationInterval {
+        started_at: STARTED_AT,
+        ended_at: exact_end,
         complete: true,
     });
-    short.expiry.as_mut().expect("expiry observed").observed_at = end - 1;
-    short
-        .expiry
-        .as_mut()
-        .expect("expiry observed")
-        .observed_through = end;
-    short
-        .dependency_scope
-        .as_mut()
-        .expect("scope observed")
-        .observed_through = end;
+    exact.expiry.as_mut().expect("expiry observed").observed_through = exact_end;
+    exact.dependency_scope.as_mut().expect("scope observed").observed_through = exact_end;
     assert_published(
-        &assess(short, &region, rate),
-        short,
+        &assess(exact, &region, rate),
+        exact,
         Classification::Priced {
             monthly_cost_micros: 10_000_000,
             guidance: Guidance::ReviewAndCleanupEligible,
         },
+    );
+
+    let mut too_short = exact;
+    let short_end = STARTED_AT + POLICY.lookback_seconds - 1;
+    too_short.observation = Some(ObservationInterval {
+        started_at: STARTED_AT,
+        ended_at: short_end,
+        complete: true,
+    });
+    too_short.expiry.as_mut().expect("expiry observed").observed_through = short_end;
+    too_short.dependency_scope.as_mut().expect("scope observed").observed_through = short_end;
+    assert_unpublished(
+        &assess(too_short, &region, rate),
+        too_short,
+        Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
     );
 }
 

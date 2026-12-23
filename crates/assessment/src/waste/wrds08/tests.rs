@@ -67,8 +67,8 @@ fn resolved_consumer(
             "regionCode":"us-east-1","usagetype":"RDS:GP3-Storage",
             "databaseEngine":"MySQL","deploymentOption":"Single-AZ"}}},
         "terms":{"OnDemand":{"S":{"S.ondemand":{"sku":"S","offerTermCode":"ondemand",
-            "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.dim":{
-                "rateCode":"S.dim","description":"DB storage","unit":"GB-Mo",
+            "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.ondemand.dim":{
+                "rateCode":"S.ondemand.dim","description":"DB storage","unit":"GB-Mo",
                 "beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0","EUR":"0.8"}}}}}}}
     });
     let bytes = test_ok(serde_json::to_vec(&source));
@@ -86,7 +86,7 @@ fn resolved_consumer(
             sku: "S",
             dimensions: &dimensions,
             term_type: "OnDemand",
-            dimension_code: "S.dim",
+            dimension_code: "S.ondemand.dim",
             currency,
             at: PriceInstant::midnight(date),
             tier: 0,
@@ -111,18 +111,18 @@ fn evidence_only() -> AssessmentInput {
             expiry: Some(ExpiryEvidence {
                 expires_at: BASE_TIME,
                 observed_at: BASE_TIME,
-                observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+                observed_through: BASE_TIME + LOOKBACK_SECONDS,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             }),
             observation: Some(ObservationInterval {
                 started_at: BASE_TIME,
-                ended_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+                ended_at: BASE_TIME + LOOKBACK_SECONDS,
                 complete: true,
             }),
             dependency_scope: Some(DependencyScope {
                 resource_digest: SUBJECT,
                 scope_digest: [10; 32],
-                observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+                observed_through: BASE_TIME + LOOKBACK_SECONDS,
                 complete: true,
                 dependent_count: 0,
             }),
@@ -215,6 +215,7 @@ fn public_boundary_prices_only_the_expired_clone_and_repeats_stably() {
         policy.evidenced_signal,
         "owner-confirmed disposable clone with expires_at <= observation time minus one day"
     );
+    assert_eq!(policy.lookback_seconds, LOOKBACK_SECONDS);
     assert_eq!(
         policy.exclusions,
         "live child or replica references and owner retention"
@@ -366,9 +367,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active = accepted.evidence;
     active.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+        expires_at: BASE_TIME + LOOKBACK_SECONDS,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+        observed_through: BASE_TIME + LOOKBACK_SECONDS,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     assert_eq!(
@@ -377,9 +378,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active_input = accepted;
     active_input.evidence.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+        expires_at: BASE_TIME + LOOKBACK_SECONDS,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
+        observed_through: BASE_TIME + LOOKBACK_SECONDS,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     let active_consumer = project_consumer(&[active_input]);
@@ -570,8 +571,8 @@ fn future_intraday_index_publication_is_rejected_at_same_date() {
             "regionCode":"us-east-1","usagetype":"RDS:GP3-Storage",
             "databaseEngine":"MySQL","deploymentOption":"Single-AZ"}}},
         "terms":{"OnDemand":{"S":{"S.ondemand":{"sku":"S","offerTermCode":"ondemand",
-            "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.dim":{
-                "rateCode":"S.dim","description":"DB storage","unit":"GB-Mo",
+            "effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.ondemand.dim":{
+                "rateCode":"S.ondemand.dim","description":"DB storage","unit":"GB-Mo",
                 "beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0"}}}}}}}
     });
     let bytes = test_ok(serde_json::to_vec(&publication));
@@ -589,7 +590,7 @@ fn future_intraday_index_publication_is_rejected_at_same_date() {
             sku: "S",
             dimensions: &dimensions,
             term_type: "OnDemand",
-            dimension_code: "S.dim",
+            dimension_code: "S.ondemand.dim",
             currency: crate::prices::p01::Currency::USD,
             at: PriceInstant::midnight(test_ok(PriceDate::parse("2027-03-16"))),
             tier: 0,
@@ -644,12 +645,21 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         Classification::NotEligible
     );
     let mut below_expiry_boundary = priced_valid();
+    let observation_ended_at = BASE_TIME + LOOKBACK_SECONDS;
     if let Some(expiry) = below_expiry_boundary.evidence.expiry.as_mut() {
-        expiry.expires_at += 1;
+        expiry.expires_at = observation_ended_at - EXPIRY_THRESHOLD_SECONDS + 1;
     }
     assert_eq!(
         classify(below_expiry_boundary.evidence, below_expiry_boundary.price),
         Classification::NotEligible
+    );
+    let mut just_eligible = priced_valid();
+    if let Some(expiry) = just_eligible.evidence.expiry.as_mut() {
+        expiry.expires_at = BASE_TIME + LOOKBACK_SECONDS - EXPIRY_THRESHOLD_SECONDS;
+    }
+    assert_eq!(
+        classify(just_eligible.evidence, just_eligible.price),
+        priced()
     );
     let below_expiry_consumer = project_consumer(&[below_expiry_boundary]);
     assert_eq!(below_expiry_consumer.items().len(), 1);
@@ -671,7 +681,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         Classification::NotEligible
     );
     let mut at_expiry_boundary = priced_valid();
-    let ended = BASE_TIME + EXPIRY_THRESHOLD_SECONDS;
+    let ended = BASE_TIME + LOOKBACK_SECONDS;
     if let Some(expiry) = at_expiry_boundary.evidence.expiry.as_mut() {
         expiry.expires_at = ended - EXPIRY_THRESHOLD_SECONDS;
         expiry.observed_through = ended;
@@ -967,7 +977,7 @@ fn consumer_projection_has_no_stale_publication_and_recovers_after_rejection() {
 
     let mut active = accepted;
     if let Some(expiry) = active.evidence.expiry.as_mut() {
-        expiry.expires_at += EXPIRY_THRESHOLD_SECONDS + 1;
+        expiry.expires_at = BASE_TIME + LOOKBACK_SECONDS;
     }
     let counterexample = project_consumer(&[active]);
     assert!(counterexample.publication().is_empty());
