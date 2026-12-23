@@ -54,13 +54,14 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
 ];
 
 impl Question {
+    #[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
         value == u32::from(subject.pack_number()) * 10 + self.ordinal(),
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        u32::from(subject.pack_number()) * 10 + self.ordinal()
+        (subject.pack_number() as u32) * 10 + self.ordinal()
     }
 
     const fn slug(self) -> &'static str {
