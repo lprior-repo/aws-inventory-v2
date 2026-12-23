@@ -172,7 +172,8 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
     eur.row_number = 63;
     eur.currency = Some("EUR");
 
-    let bare_resource = row(64, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let mut bare_resource = row(64, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    bare_resource.bedrock_model = Some(model);
     let mut arn_resource = bare_resource;
     arn_resource.row_number = 65;
     arn_resource.resource_id = Some(
