@@ -21,7 +21,11 @@ verus! {
             scope.account@ == account@,
             scope.region@ == region@,
     {
-        production::new_coverage_scope(LOG_GROUP_KIND, account, region)
+        production::CoverageScope {
+            kind: LOG_GROUP_KIND,
+            account,
+            region,
+        }
     }
 
     fn coverage_step<'a>(
