@@ -39,7 +39,7 @@ pub enum Command {
     #[command(about = "Run one bounded, read-only PostgreSQL statement using a reader role")]
     Sql(SqlArgs),
 
-    #[command(about = "List, inspect, and run bundled offline named sample queries")]
+    #[command(about = "List, inspect, and run bundled samples and inventory library questions")]
     Query {
         #[command(subcommand)]
         command: QueryCommand,
@@ -91,6 +91,139 @@ pub enum Command {
         #[command(subcommand)]
         command: IacCommand,
     },
+    #[command(
+        about = "Total a local AWS CUR 2.0 export per currency, account, region and charge category, with no AWS calls"
+    )]
+    Cost(CostArgs),
+    #[command(
+        about = "Write the stored inventory as one new .snap file for local as-of queries, with no AWS calls"
+    )]
+    Snapshot(SnapshotArgs),
+    #[command(
+        about = "Write one client report (JSON, a CSV bundle or a PDF) from one inventory source, with optional cost and query sections, with no AWS calls"
+    )]
+    Report(ReportArgs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ReportFormat {
+    Json,
+    Csv,
+    Pdf,
+}
+
+#[derive(Args, Debug)]
+pub struct ReportArgs {
+    #[arg(long, value_enum)]
+    pub format: ReportFormat,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "New file (.json, .pdf) or new directory (csv) in an existing directory; never replaced"
+    )]
+    pub output: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Catalog file; must equal the inventory's reviewed catalog"
+    )]
+    pub catalog: PathBuf,
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with_all = ["history_dir", "as_of_local_ms"],
+        required_unless_present = "history_dir",
+        help = "Environment variable holding a PostgreSQL reader URL: read one snapshot of the inventory"
+    )]
+    pub database_env: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "as_of_local_ms",
+        help = "Directory of .snap files written by aws-inventory snapshot"
+    )]
+    pub history_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "history_dir",
+        allow_negative_numbers = true,
+        help = "Use the latest .snap file at or before this local time (epoch milliseconds)"
+    )]
+    pub as_of_local_ms: Option<i64>,
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "Report one account; required above 4,096 resources or scopes"
+    )]
+    pub account: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "period",
+        help = "CUR 2.0 export directory: add the cost section (all accounts)"
+    )]
+    pub cur_dir: Option<PathBuf>,
+    #[arg(long, value_parser = parse_period, requires = "cur_dir", help = "Billing period, YYYY-MM")]
+    pub period: Option<String>,
+    #[arg(
+        long = "query",
+        value_name = "ID",
+        help = "Inventory library question to answer (Q11..Q205); repeat for more, at most 16; needs --database-env"
+    )]
+    pub queries: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum CostFormat {
+    Json,
+    Csv,
+}
+
+#[derive(Args, Debug)]
+#[command(
+    about = "One billing period of a CUR 2.0 Parquet export as a cost report on standard output"
+)]
+pub struct CostArgs {
+    #[arg(
+        long,
+        help = "Export directory holding data/BILLING_PERIOD=... and metadata/BILLING_PERIOD=..."
+    )]
+    pub cur_dir: PathBuf,
+    #[arg(long, value_parser = parse_period, help = "Billing period, YYYY-MM")]
+    pub period: String,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Environment variable holding a PostgreSQL reader URL; adds a candidate match of bill lines against stored resources"
+    )]
+    pub database_env: Option<String>,
+    #[arg(long, value_enum, default_value_t = CostFormat::Json)]
+    pub format: CostFormat,
+}
+
+fn parse_period(value: &str) -> Result<String, String> {
+    inventory_assessment::finance::cur_line::BillingPeriod::parse(value)
+        .map(|period| period.as_str().to_owned())
+        .map_err(|error| error.to_string())
+}
+
+#[derive(Args, Debug)]
+pub struct SnapshotArgs {
+    #[arg(
+        long,
+        default_value = "INVENTORY_READER_DATABASE_URL",
+        help = "Environment variable holding the PostgreSQL reader URL"
+    )]
+    pub database_env: String,
+    #[arg(
+        long,
+        default_value = "catalog/aws-api.catalog",
+        help = "Catalog file; must equal the inventory's reviewed catalog"
+    )]
+    pub catalog: PathBuf,
+    #[arg(long, help = "Directory of .snap files that sql --local-history reads")]
+    pub history_dir: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -160,23 +293,32 @@ pub struct McpArgs {
 
 #[derive(Subcommand)]
 pub enum QueryCommand {
-    #[command(about = "List locally bundled named queries")]
+    #[command(about = "List the bundled sample queries and the inventory library questions")]
     List,
     #[command(about = "Show a query definition and its validated plan hash")]
     Show {
-        #[arg(
-            value_name = "QUERY",
-            help = "Query ID (Q1) or exact bundled query name"
-        )]
+        #[arg(value_name = "QUERY", help = "Query ID (Q1, Q11) or exact query name")]
         query: String,
     },
-    #[command(about = "Execute a query against the bundled offline sample snapshot")]
+    #[command(
+        about = "Execute a bundled sample offline, or a library question against stored inventory"
+    )]
     Execute {
         #[arg(
             value_name = "QUERY",
-            help = "Query ID (Q1) or exact bundled query name"
+            help = "Query ID (Q1, Q11) or exact query name (sample_resources, ailib01.identifiers)"
         )]
         query: String,
+        #[arg(
+            long,
+            value_name = "NAME",
+            help = "Environment variable holding the PostgreSQL reader URL (library questions)"
+        )]
+        database_env: Option<String>,
+        #[arg(long, value_name = "ACCOUNT", help = "Only this 12-digit account")]
+        account: Option<String>,
+        #[arg(long, value_name = "REGION", help = "Only this region (or global)")]
+        region: Option<String>,
     },
 }
 
@@ -205,13 +347,29 @@ pub struct SqlArgs {
     pub as_of_local_ms: Option<i64>,
     #[arg(long, requires = "history_dir", default_value_t = 0, allow_negative_numbers = true, value_parser = clap::value_parser!(i32).range(-50_400..=50_400), help = "Fixed offset east of UTC used only to normalize local request time")]
     pub timezone_offset_seconds: i32,
-    #[arg(long, requires = "history_dir", help = "Catalog file matching the supplied local snapshots")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Catalog file matching the supplied local snapshots"
+    )]
     pub history_catalog: Option<PathBuf>,
-    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS account")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Restrict local snapshot query to this AWS account"
+    )]
     pub account: Option<String>,
-    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS region")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Restrict local snapshot query to this AWS region"
+    )]
     pub region: Option<String>,
-    #[arg(long, requires = "history_dir", help = "Explicitly authorize querying the caller-selected local file set")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Explicitly authorize querying the caller-selected local file set"
+    )]
     pub local_history: bool,
 }
 

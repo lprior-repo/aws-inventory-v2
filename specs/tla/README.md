@@ -27,11 +27,15 @@ local to each module and configuration.
 The runner resolves same-name modules, unique prefixes, single-module
 directories and explicit historical names. It ignores generated TTrace
 modules. Positive cases require successful, exhaustive TLC completion.
-Each area's `witnesses.tsv` lists, per configuration file name, the TLC exit
-code (11, 12 or 13) and exact first diagnostic for historical regressions,
-negative controls and reachability probes. Every `.expect-violation.cfg`
-needs an explicit entry. There is no shared manifest; add rows to the
-area's own file.
+Each area's `witnesses.tsv` lists, per configuration file name, either the
+TLC exit code (11, 12 or 13) and exact first diagnostic for historical
+regressions, negative controls and reachability probes, or exit code 0 and
+a human-readable label for a positive witness. Exit-0 rows require TLC exit
+0 and its exhaustive no-error completion line; the label is descriptive and
+is not matched against the log. A config ending in `.expect-violation.cfg`
+must declare the expected violation and cannot use an exit-0 row. Every
+such config needs an explicit entry. There is no shared manifest; add rows
+to the area's own file.
 An unrelated exception, parse failure,
 timeout or unexpectedly passing witness fails the run.
 
@@ -66,6 +70,9 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 | `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |
 | `writer_owner/` | In-process writer task ownership and shutdown | `crates/inventory-writer/src/owner.rs` |
 | [assessment_aio09](assessment_aio09/) | EKS extended-support lifecycle pricing, evidence admission and rate recovery | `crates/assessment/src/ops/eks_extended_cost.rs` |
+| [cost_command](cost_command/) | `cost` command: CUR 2.0 export read, exact cost conversion, per-currency conservation and candidate join | `src/cost_command.rs` (planned) |
+| [query_library](query_library/) | `query list/show/execute` and MCP `named_query` over the 100 library questions: one-snapshot capture, honest scope coverage, refuse-not-truncate | `src/query_command.rs`, `src/mcp_command.rs` (planned) |
+| [client_report](client_report/) | `report --format json\|csv\|pdf`: one source (PostgreSQL snapshot or as-of `.snap`), estate classification, cost section and library query answers, refuse-not-truncate, no-replace atomic output | `src/report_command.rs` (planned) |
 | `memory_queue/` | In-memory work queue backend | `crates/engine/src/inventory/memory_queue.rs` |
 | `cadence_scheduler/` | Cadence scheduler (Idle/Pass/Stopped) | `crates/engine/src/cadence/scheduler.rs` |
 | `schema_state/` | Schema install (Absent/Incomplete/Ready) | `crates/engine/src/inventory/postgres/schema.rs` |
