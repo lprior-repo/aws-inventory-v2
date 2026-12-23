@@ -117,11 +117,16 @@ MismatchedKindMemoryDb ==
     [IdleMemoryDb EXCEPT !.inventory_key = [kind |-> "route53-health-check", subject |-> 7001]]
 
 VARIABLES phase, call, public_result, consumer_result, history, publication,
-          batch_case, batch_phase, batch_input, batch_result, batch_output_count,
+          batch_case, batch_phase, batch_input, batch_result, batch_rejected_input,
+          batch_rejected_result, batch_output_count, batch_retry_attempts,
+          batch_retry_pending, batch_valid_retry_supplied, batch_valid_retry_accepted,
           batch_recovery_count, batch_completed
 vars == <<phase, call, public_result, consumer_result, history, publication>>
 BatchVars == <<batch_case, batch_phase, batch_input, batch_result,
-               batch_output_count, batch_recovery_count, batch_completed>>
+               batch_rejected_input, batch_rejected_result, batch_output_count,
+               batch_retry_attempts, batch_retry_pending,
+               batch_valid_retry_supplied, batch_valid_retry_accepted,
+               batch_recovery_count, batch_completed>>
 
 BatchEntry(subject, region, keySubject, keyRegion, signal, reference) ==
     [subject |-> subject, region |-> region,
@@ -168,21 +173,34 @@ BatchIsAmbiguous(batch) ==
         /\ BatchEntryConflict(batch[leftIndex], batch[rightIndex])
 
 BatchOutputCount(batch) ==
-    IF batch[1].key_subject = batch[2].key_subject
-       /\ batch[1].key_region = batch[2].key_region
-    THEN 1 ELSE Len(batch)
+    IF Len(batch) = 1 THEN 1
+    ELSE IF batch[1].key_subject = batch[2].key_subject
+            /\ batch[1].key_region = batch[2].key_region
+         THEN 1 ELSE Len(batch)
 
-BatchRecovery == BatchSameKeyDuplicate
+BatchCallerValidRetryA == <<BatchEntry(7999, 7, 7999, 7, 0, "caller-valid-a")>>
+BatchCallerValidRetryB == <<BatchEntry(8999, 9, 8999, 9, 0, "caller-valid-b")>>
+BatchValidRetryInputs == {BatchCallerValidRetryA, BatchCallerValidRetryB}
+BatchRetryInputs(rejectedBatch) == {rejectedBatch} \cup BatchValidRetryInputs
 
 BatchVariables == <<batch_case, batch_phase, batch_input, batch_result,
-                    batch_output_count, batch_recovery_count, batch_completed>>
+                    batch_rejected_input, batch_rejected_result, batch_output_count,
+                    batch_retry_attempts, batch_retry_pending,
+                    batch_valid_retry_supplied, batch_valid_retry_accepted,
+                    batch_recovery_count, batch_completed>>
 
 BatchInit ==
     /\ batch_case = 1
     /\ batch_phase = "submit"
     /\ batch_input = <<>>
     /\ batch_result = "none"
+    /\ batch_rejected_input = <<>>
+    /\ batch_rejected_result = "none"
     /\ batch_output_count = 0
+    /\ batch_retry_attempts = 0
+    /\ batch_retry_pending = FALSE
+    /\ batch_valid_retry_supplied = FALSE
+    /\ batch_valid_retry_accepted = FALSE
     /\ batch_recovery_count = 0
     /\ batch_completed = 0
 
@@ -195,34 +213,69 @@ SubmitBatch ==
        IN /\ batch_input' = batch
           /\ batch_result' = IF BatchIsAmbiguous(batch)
                                 THEN "rejected" ELSE "accepted"
+          /\ batch_rejected_input' = IF BatchIsAmbiguous(batch)
+                                        THEN batch ELSE batch_rejected_input
+          /\ batch_rejected_result' = IF BatchIsAmbiguous(batch)
+                                        THEN "rejected" ELSE batch_rejected_result
+          /\ batch_valid_retry_supplied' = FALSE
+          /\ batch_valid_retry_accepted' = FALSE
+          /\ batch_retry_attempts' = 0
           /\ batch_output_count' = 0
-          /\ batch_phase' = IF BatchIsAmbiguous(batch) THEN "recover" ELSE "verify"
-    /\ UNCHANGED <<batch_case, batch_recovery_count, batch_completed>>
+          /\ batch_phase' = IF BatchIsAmbiguous(batch) THEN "retry_wait" ELSE "verify"
+    /\ UNCHANGED <<batch_case, batch_retry_pending,
+                   batch_recovery_count, batch_completed>>
 
-RecoverBatch ==
-    /\ batch_phase = "recover"
+CallerRetry(retryBatch) ==
+    /\ batch_phase = "retry_wait"
     /\ batch_result = "rejected"
-    /\ batch_output_count = 0
-    /\ BatchIsAmbiguous(batch_input)
-    /\ batch_input' = BatchRecovery
-    /\ batch_result' = "recovered"
+    /\ batch_rejected_result = "rejected"
+    /\ BatchIsAmbiguous(batch_rejected_input)
+    /\ retryBatch \in BatchRetryInputs(batch_rejected_input)
+    /\ (retryBatch = batch_rejected_input => batch_retry_attempts < 2)
+    /\ batch_input' = retryBatch
+    /\ batch_result' = "none"
     /\ batch_output_count' = 0
-    /\ batch_recovery_count' = batch_recovery_count + 1
-    /\ batch_phase' = "verify"
-    /\ UNCHANGED <<batch_case, batch_completed>>
+    /\ batch_retry_attempts' = batch_retry_attempts
+                                      + IF retryBatch = batch_rejected_input THEN 1 ELSE 0
+    /\ batch_retry_pending' = (retryBatch \in BatchValidRetryInputs)
+    /\ batch_valid_retry_supplied' = (batch_valid_retry_supplied
+                                      \/ (retryBatch \in BatchValidRetryInputs))
+    /\ batch_phase' = "retry_process"
+    /\ UNCHANGED <<batch_case, batch_rejected_input, batch_rejected_result,
+                   batch_valid_retry_accepted, batch_recovery_count, batch_completed>>
+
+ProcessRetry ==
+    /\ batch_phase = "retry_process"
+    /\ batch_result = "none"
+    /\ batch_output_count = 0
+    /\ batch_result' = IF BatchIsAmbiguous(batch_input)
+                          THEN "rejected" ELSE "accepted"
+    /\ batch_output_count' = 0
+    /\ batch_phase' = IF BatchIsAmbiguous(batch_input)
+                        THEN "retry_wait" ELSE "verify"
+    /\ UNCHANGED <<batch_case, batch_input, batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_retry_pending,
+                   batch_valid_retry_supplied, batch_valid_retry_accepted,
+                   batch_recovery_count, batch_completed>>
 
 VerifyBatch ==
     /\ batch_phase = "verify"
-    /\ batch_result \in {"accepted", "recovered"}
+    /\ batch_result = "accepted"
     /\ ~BatchIsAmbiguous(batch_input)
     /\ batch_output_count = 0
     /\ batch_output_count' = BatchOutputCount(batch_input)
     /\ batch_completed' = batch_completed + 1
+    /\ batch_valid_retry_accepted' = (batch_valid_retry_accepted \/ batch_retry_pending)
+    /\ batch_recovery_count' = batch_recovery_count + IF batch_retry_pending THEN 1 ELSE 0
+    /\ batch_retry_pending' = FALSE
     /\ batch_phase' = "advance"
-    /\ UNCHANGED <<batch_case, batch_input, batch_result, batch_recovery_count>>
+    /\ UNCHANGED <<batch_case, batch_input, batch_result,
+                   batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_valid_retry_supplied>>
 
 AdvanceBatch ==
     /\ batch_phase = "advance"
+    /\ batch_result = "accepted"
     /\ ~BatchIsAmbiguous(batch_input)
     /\ batch_output_count = BatchOutputCount(batch_input)
     /\ IF batch_case = BatchCaseLimit
@@ -233,15 +286,28 @@ AdvanceBatch ==
     /\ batch_input' = <<>>
     /\ batch_result' = "none"
     /\ batch_output_count' = 0
-    /\ UNCHANGED <<batch_recovery_count, batch_completed>>
+    /\ UNCHANGED <<batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_retry_pending,
+                   batch_valid_retry_supplied, batch_valid_retry_accepted,
+                   batch_recovery_count, batch_completed>>
 
 BatchTerminal ==
     /\ batch_phase = "done"
     /\ UNCHANGED BatchVariables
 
-BatchStep == SubmitBatch \/ RecoverBatch \/ VerifyBatch \/ AdvanceBatch \/ BatchTerminal
+BatchStep == SubmitBatch
+             \/ (\E retryBatch \in BatchRetryInputs(batch_rejected_input) : CallerRetry(retryBatch))
+             \/ ProcessRetry \/ VerifyBatch \/ AdvanceBatch \/ BatchTerminal
 BatchRecoveryCompletes ==
-    <> (batch_phase = "done" /\ batch_recovery_count = 4 /\ batch_completed = BatchCaseLimit)
+    ( [] (batch_phase = "retry_wait"
+          => <> (batch_phase = "retry_process" /\ batch_retry_pending)) )
+    => <> (batch_phase = "done" /\ batch_recovery_count = 4
+           /\ batch_completed = BatchCaseLimit)
+ValidCallerRetryEventuallyAccepted ==
+    [] (batch_retry_pending => <> batch_valid_retry_accepted)
+BatchInvalidRetriesRemainRejected ==
+    [] (batch_phase = "retry_wait" /\ batch_input = batch_rejected_input
+        => batch_result = "rejected" /\ batch_output_count = 0)
 
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
@@ -401,37 +467,62 @@ CombinedNext == (Next /\ UNCHANGED BatchVars) \/ (BatchNext /\ UNCHANGED vars)
 BatchSafetySpec == Init /\ [][BatchNext /\ UNCHANGED vars]_<<vars, BatchVars>>
 SafetySpec == Init /\ [][CombinedNext]_<<vars, BatchVars>>
 Spec == SafetySpec /\ WF_vars(Evaluate)
-        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count>>(SubmitBatch)
-        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
-                batch_recovery_count>>(RecoverBatch)
-        /\ WF_<<batch_phase, batch_output_count, batch_completed>>(VerifyBatch)
         /\ WF_<<batch_phase, batch_case, batch_input, batch_result,
-                batch_output_count>>(AdvanceBatch)
+                batch_rejected_input, batch_rejected_result,
+                batch_output_count>>(SubmitBatch)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_rejected_input, batch_rejected_result,
+                batch_valid_retry_accepted, batch_retry_pending,
+                batch_recovery_count>>(ProcessRetry)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_completed, batch_valid_retry_accepted,
+                batch_retry_pending, batch_recovery_count>>(VerifyBatch)
+        /\ WF_<<batch_phase, batch_case, batch_input, batch_result,
+                batch_output_count, batch_completed>>(AdvanceBatch)
 
 BatchConflictSafety ==
     /\ batch_case \in 1..BatchCaseLimit
-    /\ (batch_phase = "submit" => batch_input = <<>> /\ batch_result = "none")
-    /\ batch_phase \in {"submit", "recover", "verify", "advance", "done"}
-    /\ batch_result \in {"none", "accepted", "rejected", "recovered"}
-    /\ batch_input \in ({<<>>} \cup BatchCaseSet)
+    /\ batch_phase \in {"submit", "retry_wait", "retry_process", "verify", "advance", "done"}
+    /\ batch_result \in {"none", "accepted", "rejected"}
+    /\ batch_rejected_result \in {"none", "rejected"}
+    /\ batch_input \in ({<<>>} \cup BatchCaseSet \cup BatchValidRetryInputs)
+    /\ batch_rejected_input \in ({<<>>} \cup BatchCaseSet)
     /\ batch_output_count \in {0, 1, 2}
+    /\ batch_retry_attempts \in 0..(2 * BatchCaseLimit)
+    /\ batch_retry_pending \in BOOLEAN
+    /\ batch_valid_retry_supplied \in BOOLEAN
+    /\ batch_valid_retry_accepted \in BOOLEAN
     /\ batch_recovery_count \in 0..BatchCaseLimit
     /\ batch_completed \in 0..BatchCaseLimit
-    /\ (batch_result = "rejected" => batch_phase = "recover")
-    /\ (batch_result = "accepted" => batch_phase \in {"verify", "advance"})
-    /\ (batch_result = "recovered" => batch_phase \in {"verify", "advance"})
-    /\ (batch_phase = "verify" /\ batch_result \in {"accepted", "recovered"}
-        => ~BatchIsAmbiguous(batch_input) /\ batch_output_count = 0)
-    /\ (batch_phase = "recover" => batch_result = "rejected"
-        /\ BatchIsAmbiguous(batch_input))
-    /\ (batch_phase = "advance" => ~BatchIsAmbiguous(batch_input)
+    /\ (batch_phase = "submit" => batch_input = <<>> /\ batch_result = "none")
+    /\ (batch_phase = "retry_wait" => batch_result = "rejected"
+        /\ batch_rejected_result = "rejected"
+        /\ BatchIsAmbiguous(batch_input)
+        /\ batch_input = batch_rejected_input
+        /\ BatchIsAmbiguous(batch_rejected_input))
+    /\ (batch_phase = "retry_process" => batch_result = "none"
+        /\ batch_rejected_result = "rejected" /\ batch_output_count = 0)
+    /\ (batch_phase = "retry_process" /\ batch_retry_pending
+        => batch_input \in BatchValidRetryInputs)
+    /\ (batch_phase = "verify" => batch_result = "accepted"
+        /\ ~BatchIsAmbiguous(batch_input) /\ batch_output_count = 0)
+    /\ (batch_phase = "advance" => batch_result = "accepted"
+        /\ ~BatchIsAmbiguous(batch_input)
         /\ batch_output_count = BatchOutputCount(batch_input)
         /\ batch_completed > 0)
     /\ (batch_phase = "done" => batch_recovery_count = 4
         /\ batch_completed = BatchCaseLimit)
     /\ (batch_phase = "advance" => batch_output_count \in {1, 2})
+    /\ (batch_retry_pending => batch_valid_retry_supplied
+        /\ batch_phase \in {"retry_process", "verify"})
+    /\ (batch_valid_retry_accepted => batch_valid_retry_supplied
+        /\ batch_rejected_result = "rejected")
+    /\ (batch_valid_retry_accepted => batch_recovery_count > 0)
+    /\ (batch_phase = "advance" /\ batch_valid_retry_accepted
+        => batch_input \in BatchValidRetryInputs
+           /\ batch_output_count = 1)
+    /\ (batch_recovery_count <= batch_completed)
     /\ (batch_case = BatchCaseLimit /\ batch_phase = "advance"
-        /\ batch_result = "accepted"
         => batch_input = BatchDistinctRegions /\ batch_output_count = 2)
 
 InventoryBindingRequired ==
