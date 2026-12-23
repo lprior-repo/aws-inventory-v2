@@ -1,125 +1,56 @@
-#[cfg(not(inventory_verus))]
 use sha2::{Digest, Sha256};
 
-#[cfg(not(inventory_verus))]
-fn update_optional_i128(hasher: &mut Sha256, value: Option<i128>) {
-    match value {
-        Some(value) => {
-            hasher.update([1]);
-            hasher.update(value.to_le_bytes());
-        }
-        None => hasher.update([0]),
-    }
-}
-
-#[cfg(not(inventory_verus))]
 use super::{
-    CheckId, Classification, MAX_WS304_OBJECTS, NotAssessedReason, ObjectEvidence, Ws304Policy,
-    Ws304Rates, classify_ws304_core, row_for, ws304_classification_from_core,
-    ws304_consumer_core_input,
+    CheckId, CheckResult, Disposition, EconomicEffect, MAX_WS304_OBJECTS, NoEconomicClaimReason,
+    NotAssessedReason, ObjectEvidence, QuoteSource, evaluate_check, row_for,
 };
-#[cfg(not(inventory_verus))]
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FindingLog,
-    MAX_LOG_ENTRIES, MAX_SUBJECT_KEY_BYTES, ObservationInput, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FactError,
+    FindingLog, ObservationInput, ReasonCode,
 };
-#[cfg(not(inventory_verus))]
-use crate::evidence::view::AssessmentView;
-#[cfg(not(inventory_verus))]
-use crate::report::csv::savings::{MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER};
-#[cfg(not(inventory_verus))]
+use crate::evidence::view::{AssessmentView, FindingView};
+use crate::report::csv::savings::{
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsProjectionError, SavingsRecommendationInput,
+    encode_savings_csv,
+};
 use crate::report::redaction::ShareSafeReport;
 
-#[cfg(not(inventory_verus))]
-pub fn classify(
-    check: CheckId,
-    ev: ObjectEvidence,
-    policy: Ws304Policy,
-    _rates: Ws304Rates,
-) -> Classification {
-    let input = ws304_consumer_core_input(check, ev, policy);
-    ws304_classification_from_core(classify_ws304_core(input))
-}
+pub const WS304_RULE_VERSION: &[u8] = b"2";
+const OBSERVED_AT_MS: u64 = 0;
+const CONFIDENCE_PERMILLE: u16 = 1000;
 
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PricingUnavailableReason {
-    NoAuthoritativeCatalogQuote,
-}
-
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PricingEvidenceStatus {
     NotRequired,
-    Unavailable(PricingUnavailableReason),
+    SyntheticFixture,
 }
 
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws304Item {
     pub subject_id: i128,
     pub check: CheckId,
-    pub classification: Classification,
-    pricing_evidence: PricingEvidenceStatus,
+    pub result: CheckResult,
+    pub pricing_evidence: PricingEvidenceStatus,
     evidence: ObjectEvidence,
 }
 
-#[cfg(all(test, not(inventory_verus)))]
 impl Ws304Item {
-    pub(super) const fn test_item(
-        subject_id: i128,
-        check: CheckId,
-        classification: Classification,
-    ) -> Self {
-        Self {
-            subject_id,
-            check,
-            classification,
-            pricing_evidence: PricingEvidenceStatus::Unavailable(
-                PricingUnavailableReason::NoAuthoritativeCatalogQuote,
-            ),
-            evidence: ObjectEvidence {
-                subject_id,
-                resource_kind: super::ResourceKind::Object,
-                storage_class: super::StorageClass::StandardIa,
-                scope_complete: true,
-                stored_gib: None,
-                last_accessed_days_ago: None,
-                retrieval_cost_month: None,
-                retention_locked: false,
-            },
-        }
+    pub fn evidence(&self) -> ObjectEvidence {
+        self.evidence
     }
 }
 
-#[cfg(not(inventory_verus))]
-impl Ws304Item {
-    pub const fn classification(self) -> Classification {
-        self.classification
-    }
-
-    pub const fn pricing_evidence(self) -> PricingEvidenceStatus {
-        self.pricing_evidence
-    }
-}
-
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EvaluationError {
     #[error("ws304 has {actual} objects, maximum {max}")]
     TooManyObjects { actual: usize, max: usize },
-    #[error("ws304 evaluation allocation failed")]
-    Allocation,
     #[error("conflicting ws304 evidence for subject {subject_id}")]
     ConflictingEvidence { subject_id: i128 },
+    #[error("ws304 evaluation allocation failed")]
+    Allocation,
 }
 
-#[cfg(not(inventory_verus))]
-pub fn evaluate_ws304(
-    evidence: &[ObjectEvidence],
-    policy: &Ws304Policy,
-    rates: &Ws304Rates,
-) -> Result<Vec<Ws304Item>, EvaluationError> {
+pub fn evaluate_ws304(evidence: &[ObjectEvidence]) -> Result<Vec<Ws304Item>, EvaluationError> {
     if evidence.len() > MAX_WS304_OBJECTS {
         return Err(EvaluationError::TooManyObjects {
             actual: evidence.len(),
@@ -137,380 +68,297 @@ pub fn evaluate_ws304(
     let mut seen = Vec::<ObjectEvidence>::new();
     seen.try_reserve_exact(evidence.len())
         .map_err(|_| EvaluationError::Allocation)?;
-    for ev in evidence {
-        if let Some(index) = seen
+    for object in evidence {
+        if let Some(previous) = seen
             .iter()
-            .position(|previous| previous.subject_id == ev.subject_id)
+            .find(|item| item.subject_id == object.subject_id)
         {
-            if seen.get(index) != Some(ev) {
+            if previous != object {
                 return Err(EvaluationError::ConflictingEvidence {
-                    subject_id: ev.subject_id,
+                    subject_id: object.subject_id,
                 });
             }
             continue;
         }
-        seen.push(*ev);
+        seen.push(*object);
         for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
-            let classification = classify(check, *ev, *policy, *rates);
+            let result = evaluate_check(check, *object);
+            if result.disposition == Disposition::NoFinding(super::NoFindingReason::NotEligible) {
+                continue;
+            }
+            let pricing_evidence = match result.economic_effect {
+                EconomicEffect::AvoidableSavings {
+                    quote_source: QuoteSource::SyntheticFixture,
+                    ..
+                } => PricingEvidenceStatus::SyntheticFixture,
+                EconomicEffect::AvoidableSavings {
+                    quote_source: QuoteSource::Catalog,
+                    ..
+                } => PricingEvidenceStatus::NotRequired,
+                EconomicEffect::NoEconomicClaim(_) => PricingEvidenceStatus::NotRequired,
+            };
             items.push(Ws304Item {
-                subject_id: ev.subject_id,
+                subject_id: object.subject_id,
                 check,
-                classification,
-                pricing_evidence: match classification {
-                    Classification::NotAssessed(NotAssessedReason::MissingRate) => {
-                        PricingEvidenceStatus::Unavailable(
-                            PricingUnavailableReason::NoAuthoritativeCatalogQuote,
-                        )
-                    }
-                    _ => PricingEvidenceStatus::NotRequired,
-                },
-                evidence: *ev,
+                result,
+                pricing_evidence,
+                evidence: *object,
             });
         }
     }
     Ok(items)
 }
 
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsLine {
     pub subject_id: i128,
     pub check: CheckId,
-    pub monthly_savings: i128,
+    pub amount_micros: u64,
 }
 
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct SavingsPublication {
     pub lines: Vec<SavingsLine>,
-    pub total_monthly_savings: i128,
+    pub total_amount_micros: u64,
 }
 
-#[cfg(not(inventory_verus))]
-pub fn publish_ws304_savings(_items: &[Ws304Item]) -> SavingsPublication {
-    SavingsPublication::default()
-}
-
-pub const WS304_RULE_VERSION: &[u8] = b"1";
-
-#[cfg(not(inventory_verus))]
-fn ws304_evidence_reference(
-    check: CheckId,
-    evidence: ObjectEvidence,
-    period: u64,
-) -> EvidenceReference {
-    let mut hasher = Sha256::new();
-    hasher.update(b"aws-inventory-v2/ws304-observation/v2\0");
-    hasher.update(check.as_str().as_bytes());
-    hasher.update(evidence.subject_id.to_le_bytes());
-    hasher.update([match evidence.resource_kind {
-        super::ResourceKind::Object => 0,
-        super::ResourceKind::Bucket => 1,
-        super::ResourceKind::MultipartUpload => 2,
-    }]);
-    hasher.update([match evidence.storage_class {
-        super::StorageClass::Standard => 0,
-        super::StorageClass::StandardIa => 1,
-        super::StorageClass::OneZoneIa => 2,
-        super::StorageClass::GlacierFlexibleRetrieval => 3,
-        super::StorageClass::DeepArchive => 4,
-    }]);
-    hasher.update([u8::from(evidence.scope_complete)]);
-    update_optional_i128(&mut hasher, evidence.stored_gib);
-    update_optional_i128(&mut hasher, evidence.last_accessed_days_ago);
-    update_optional_i128(&mut hasher, evidence.retrieval_cost_month);
-    hasher.update([u8::from(evidence.retention_locked)]);
-    hasher.update(period.to_le_bytes());
-    EvidenceReference::from_bytes(hasher.finalize().into())
-}
-
-#[cfg(not(inventory_verus))]
-fn ws304_subject_key(subject_id: i128) -> Result<Vec<u8>, Ws304IntakeError> {
-    let text = subject_id.to_string();
-    let key_len =
-        b"s3-obj-"
-            .len()
-            .checked_add(text.len())
-            .ok_or(Ws304IntakeError::SubjectTooLong {
-                len: usize::MAX,
-                max: MAX_SUBJECT_KEY_BYTES,
-            })?;
-    let mut key = Vec::new();
-    key.try_reserve_exact(key_len)
-        .map_err(|_| Ws304IntakeError::Allocation)?;
-    key.extend_from_slice(b"s3-obj-");
-    key.extend_from_slice(text.as_bytes());
-    if key.len() > MAX_SUBJECT_KEY_BYTES {
-        return Err(Ws304IntakeError::SubjectTooLong {
-            len: key.len(),
-            max: MAX_SUBJECT_KEY_BYTES,
-        });
+pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
+    let mut publication = SavingsPublication::default();
+    for item in items {
+        if let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result.economic_effect
+        {
+            publication.lines.push(SavingsLine {
+                subject_id: item.subject_id,
+                check: item.check,
+                amount_micros,
+            });
+            let Some(total) = publication.total_amount_micros.checked_add(amount_micros) else {
+                return SavingsPublication::default();
+            };
+            publication.total_amount_micros = total;
+        }
     }
-    Ok(key)
+    publication
 }
 
-#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceReference {
+    let mut hash = Sha256::new();
+    hash.update(b"aws-inventory-v2/ws304/v2\0");
+    hash.update(check.as_str().as_bytes());
+    hash.update(evidence.subject_id.to_le_bytes());
+    hash.update([evidence.storage_class as u8]);
+    hash.update([
+        u8::from(evidence.scope_complete),
+        u8::from(evidence.retention_locked),
+    ]);
+    hash.update(period.to_le_bytes());
+    for value in [
+        evidence.object_age_days.map(u64::from),
+        evidence.access_log_days_complete.map(u64::from),
+        evidence.accesses_in_window,
+        evidence.retrieval_log_days_complete.map(u64::from),
+        evidence.retrieval_volume_milligiB,
+        evidence.billed_gib_month_milli,
+        evidence.current_rate_micros_per_gib_month,
+        evidence.candidate_rate_micros_per_gib_month,
+        evidence.retrieval_rate_micros_per_gib,
+        evidence.minimum_duration_days.map(u64::from),
+        evidence.remaining_minimum_charge_micros,
+    ] {
+        match value {
+            Some(value) => {
+                hash.update([1]);
+                hash.update(value.to_le_bytes());
+            }
+            None => hash.update([0]),
+        }
+    }
+    EvidenceReference::from_bytes(hash.finalize().into())
+}
+
+fn subject_key(subject_id: i128) -> Vec<u8> {
+    let mut key = b"s3-obj-".to_vec();
+    key.extend_from_slice(subject_id.to_string().as_bytes());
+    key
+}
+
+fn envelope_parts(result: CheckResult) -> (CoverageClass, ReasonCode, AmountBasis) {
+    match result.disposition {
+        Disposition::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        | Disposition::NotAssessed(NotAssessedReason::IncompleteAccessLogs { .. })
+        | Disposition::NotAssessed(NotAssessedReason::IncompleteRetrievalLogs { .. }) => (
+            CoverageClass::Partial,
+            ReasonCode::PartialCoverage,
+            AmountBasis::Incremental { usd_micros: 0 },
+        ),
+        Disposition::NotAssessed(_) => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+        Disposition::Finding { .. } => match result.economic_effect {
+            EconomicEffect::AvoidableSavings { amount_micros, .. } => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Gross {
+                    usd_micros: amount_micros,
+                },
+            ),
+            EconomicEffect::NoEconomicClaim(_) => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            ),
+        },
+        Disposition::NoFinding(_) => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+        ),
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum Ws304IntakeError {
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 finding log rejected the observation: {0}")
-    )]
-    Log(#[cfg_attr(not(inventory_verus), source)] crate::evidence::fact::FactError),
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 subject key has {len} bytes, max {max}")
-    )]
-    SubjectTooLong { len: usize, max: usize },
-    #[cfg_attr(not(inventory_verus), error("ws304 finding log allocation failed"))]
+    #[error("ws304 finding log rejected the observation: {0}")]
+    Log(#[from] FactError),
+    #[error("ws304 intake allocation failed")]
     Allocation,
-    #[cfg_attr(
-        not(inventory_verus),
-        error("ws304 report evidence is not bound to the requested period and report")
-    )]
-    UnboundReportEvidence,
 }
 
-#[cfg(not(inventory_verus))]
-const fn intake_error(error: crate::evidence::fact::FactError) -> Ws304IntakeError {
-    Ws304IntakeError::Log(error)
-}
-
-#[cfg(not(inventory_verus))]
 pub fn record_ws304_findings(
     log: &mut FindingLog,
     items: &[Ws304Item],
     period: u64,
     account_scope: &[u8],
 ) -> Result<(), Ws304IntakeError> {
-    if items.len() > MAX_LOG_ENTRIES {
-        return Err(Ws304IntakeError::Log(
-            crate::evidence::fact::FactError::LogFull {
-                capacity: MAX_LOG_ENTRIES,
-            },
-        ));
-    }
-    let mut subject_keys = Vec::new();
-    subject_keys
-        .try_reserve_exact(items.len())
+    let mut keys = Vec::new();
+    keys.try_reserve_exact(items.len())
         .map_err(|_| Ws304IntakeError::Allocation)?;
     for item in items {
-        subject_keys.push(ws304_subject_key(item.subject_id)?);
+        keys.push(subject_key(item.subject_id));
     }
     let mut inputs = Vec::new();
     inputs
         .try_reserve_exact(items.len())
         .map_err(|_| Ws304IntakeError::Allocation)?;
-    for (item, subject_key) in items.iter().zip(&subject_keys) {
-        let (coverage, reason, amount_basis) = ws304_envelope_parts(item.classification);
+    for (item, key) in items.iter().zip(&keys) {
+        let (coverage_class, reason_code, amount_basis) = envelope_parts(item.result);
         inputs.push(ObservationInput {
             rule_id: item.check.as_str().as_bytes(),
             rule_version: WS304_RULE_VERSION,
-            subject_key,
+            subject_key: key,
             evidence_source: row_for(item.check).aws_source.as_bytes(),
-            evidence_reference: ws304_evidence_reference(item.check, item.evidence, period),
+            evidence_reference: reference(item.check, item.evidence, period),
             period,
-            context: EvidenceContext::known(Eligibility::Eligible, account_scope)
-                .map_err(intake_error)?,
-            coverage_class: coverage,
-            reason_code: reason,
-            observed_at_ms: WS304_OBSERVED_AT_MS,
-            confidence_permille: if coverage == CoverageClass::Unreadable {
-                WS304_CONFIDENCE_PERMILLE - 1
+            context: EvidenceContext::known(Eligibility::Eligible, account_scope)?,
+            coverage_class,
+            reason_code,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: if coverage_class == CoverageClass::Unreadable {
+                CONFIDENCE_PERMILLE - 1
             } else {
-                WS304_CONFIDENCE_PERMILLE
+                CONFIDENCE_PERMILLE
             },
             amount_basis,
         });
     }
-    log.record_observations_atomic(&inputs)
-        .map_err(intake_error)
+    log.record_observations_atomic(&inputs)?;
+    Ok(())
 }
 
-#[cfg(not(inventory_verus))]
-pub(crate) const WS304_OBSERVED_AT_MS: u64 = 0;
-#[cfg(not(inventory_verus))]
-const WS304_CONFIDENCE_PERMILLE: u16 = 1000;
-
-#[cfg(not(inventory_verus))]
-fn ws304_envelope_parts(
-    classification: Classification,
-) -> (CoverageClass, ReasonCode, AmountBasis) {
-    match classification {
-        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
-            CoverageClass::Partial,
-            ReasonCode::PartialCoverage,
-            AmountBasis::Absent,
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation) => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
-        ),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        | Classification::NotAssessed(NotAssessedReason::InvalidRate)
-        | Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        | Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) => (
-            CoverageClass::Unreadable,
-            ReasonCode::SourceUnreadable,
-            AmountBasis::Absent,
-        ),
-        Classification::Priced { .. } | Classification::BelowThreshold { .. } => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
-        ),
-        Classification::NotAssessed(_) | Classification::NotEligible => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
-        ),
-    }
-}
-
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ws304ReportProjection<'a> {
     pub savings_csv: String,
     pub items: &'a [Ws304Item],
 }
 
-#[cfg(not(inventory_verus))]
-pub fn project_ws304_report<'items>(
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    items: &'items [Ws304Item],
-    period: u64,
-) -> Result<Ws304ReportProjection<'items>, Ws304IntakeError> {
-    let savings_csv = project_ws304_savings(view, safe_report, items, period)?;
-    Ok(Ws304ReportProjection { savings_csv, items })
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectionError {
+    #[error("ws304 item has no matching report finding")]
+    UnboundEvidence,
+    #[error("ws304 projection allocation failed")]
+    Allocation,
+    #[error("savings recommendation input is invalid: {0}")]
+    Input(#[from] crate::report::csv::savings::SavingsInputError),
+    #[error("savings CSV projection failed: {0}")]
+    Savings(#[from] SavingsProjectionError),
 }
 
-#[cfg(not(inventory_verus))]
-const WS304_MAX_REPORT_FINDINGS: usize =
-    crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
-
-#[cfg(not(inventory_verus))]
-fn bind_report_items(
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    items: &[Ws304Item],
-    period: u64,
-) -> Result<(), Ws304IntakeError> {
-    if items.len() > MAX_SAVINGS_RECOMMENDATIONS {
-        return Err(Ws304IntakeError::Allocation);
-    }
-    if view
-        .sections()
-        .iter()
-        .chain(view.historical_sections())
-        .flat_map(|section| section.findings().iter())
-        .nth(WS304_MAX_REPORT_FINDINGS)
-        .is_some()
-        || safe_report
-            .findings()
-            .nth(WS304_MAX_REPORT_FINDINGS)
-            .is_some()
-    {
-        return Err(Ws304IntakeError::UnboundReportEvidence);
-    }
-
-    for (item_index, item) in items.iter().enumerate() {
-        if items.get(..item_index).is_some_and(|prior_items| {
-            prior_items
-                .iter()
-                .any(|prior| prior.subject_id == item.subject_id && prior.check == item.check)
-        }) {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-        let subject_key = ws304_subject_key(item.subject_id)?;
-        let mut matches = view
-            .sections()
-            .iter()
-            .chain(view.historical_sections())
-            .flat_map(|section| section.findings().iter().copied())
-            .take(WS304_MAX_REPORT_FINDINGS)
-            .enumerate()
-            .filter(|(_, finding)| {
-                finding.finding().rule_id() == item.check.as_str().as_bytes()
-                    && finding.finding().subject_key() == subject_key
-                    && finding.finding().period() == period
-            });
-        let (ordinal, finding) = matches
-            .next()
-            .ok_or(Ws304IntakeError::UnboundReportEvidence)?;
-        if matches.next().is_some() {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-        let (coverage, reason, amount_basis) = ws304_envelope_parts(item.classification);
-        let envelope = finding.finding().envelope();
-        if finding.finding().selected_provenance().evidence_reference()
-            != ws304_evidence_reference(item.check, item.evidence, period)
-            || envelope.coverage_class() != coverage
-            || envelope.reason_code() != reason
-            || envelope.amount_basis() != amount_basis
-        {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-        let report_ordinal =
-            u32::try_from(ordinal).map_err(|_| Ws304IntakeError::UnboundReportEvidence)?;
-        if !safe_report.finding_matches(
-            report_ordinal,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
-        ) {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-        let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
-        let safe_finding = safe_report
-            .findings()
-            .take(WS304_MAX_REPORT_FINDINGS)
-            .nth(ordinal)
-            .ok_or(Ws304IntakeError::UnboundReportEvidence)?;
-        let safe_rule_matches = safe_finding
-            .rule_id()
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|bytes| {
-                bytes.len() == item.check.as_str().len()
-                    && bytes
-                        .iter()
-                        .zip(item.check.as_str().as_bytes())
-                        .all(|(actual, expected)| actual.as_u64() == Some(u64::from(*expected)))
-            });
-        if safe_finding.period() != Some(period)
-            || !safe_rule_matches
-            || !safe_finding.resource_matches(finding.resource())
-            || (redacted_identity && safe_finding.report_local_id() != Some(report_ordinal))
-            || (!redacted_identity && safe_finding.report_local_id().is_some())
-        {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-        if finding.finding().subject_key() != subject_key
-            || finding.resource().id.as_str().as_bytes() != subject_key
-        {
-            return Err(Ws304IntakeError::UnboundReportEvidence);
-        }
-    }
-    Ok(())
+fn format_amount(amount_micros: u64) -> String {
+    let whole = amount_micros / 1_000_000;
+    let fraction = amount_micros % 1_000_000;
+    format!("{whole}.{fraction:06}")
 }
 
-#[cfg(not(inventory_verus))]
 pub fn project_ws304_savings(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     items: &[Ws304Item],
     period: u64,
-) -> Result<String, Ws304IntakeError> {
-    if items.len() > MAX_SAVINGS_RECOMMENDATIONS {
-        return Err(Ws304IntakeError::Allocation);
+) -> Result<String, ProjectionError> {
+    let mut findings = Vec::<FindingView<'_>>::new();
+    findings
+        .try_reserve_exact(items.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    let mut amounts = Vec::new();
+    amounts
+        .try_reserve_exact(items.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    for item in items {
+        let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result.economic_effect
+        else {
+            continue;
+        };
+        let key = subject_key(item.subject_id);
+        let finding = view
+            .sections()
+            .iter()
+            .flat_map(|section| section.findings().iter().copied())
+            .find(|finding| {
+                finding.finding().rule_id() == item.check.as_str().as_bytes()
+                    && finding.finding().subject_key() == key
+                    && finding.finding().period() == period
+                    && finding.finding().selected_provenance().evidence_reference()
+                        == reference(item.check, item.evidence, period)
+            })
+            .ok_or(ProjectionError::UnboundEvidence)?;
+        findings.push(finding);
+        amounts.push(format_amount(amount_micros));
     }
-    bind_report_items(view, safe_report, items, period)?;
-    if items
-        .iter()
-        .any(|item| matches!(item.classification, Classification::Priced { .. }))
-    {
-        return Err(Ws304IntakeError::Allocation);
+    let mut recommendations = Vec::new();
+    recommendations
+        .try_reserve_exact(findings.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    for (finding, amount) in findings.iter().zip(&amounts) {
+        recommendations.push(SavingsRecommendationInput::new(
+            *finding,
+            Some(amount),
+            "USD",
+            BillingPeriod::Monthly,
+        )?);
     }
-    Ok(SAVINGS_CSV_HEADER.to_owned())
+    if recommendations.is_empty() {
+        return Ok(SAVINGS_CSV_HEADER.to_owned());
+    }
+    Ok(encode_savings_csv(view, safe_report, &recommendations)?)
+}
+
+pub fn project_ws304_report<'items>(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    items: &'items [Ws304Item],
+    period: u64,
+) -> Result<Ws304ReportProjection<'items>, ProjectionError> {
+    Ok(Ws304ReportProjection {
+        savings_csv: project_ws304_savings(view, safe_report, items, period)?,
+        items,
+    })
+}
+
+pub fn no_economic_claim_reason(item: &Ws304Item) -> Option<NoEconomicClaimReason> {
+    match item.result.economic_effect {
+        EconomicEffect::NoEconomicClaim(reason) => Some(reason),
+        EconomicEffect::AvoidableSavings { .. } => None,
+    }
 }

@@ -1,58 +1,29 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg_attr(flux, flux::sig(fn(quantity_present: bool, gib: i128, threshold_hundredths_month: i128) -> u8{reason: (!quantity_present => reason == 4) && (quantity_present && gib < 0 => reason == 1) && (quantity_present && 0 <= gib && threshold_hundredths_month < 0 => reason == 3) && (quantity_present && 0 <= gib && 0 <= threshold_hundredths_month => reason == 5)}))]
+#[cfg_attr(flux, flux::sig(fn(age_days: u32, log_days: u8, accesses: u64) -> bool[age_days >= 30 && log_days >= 90 && accesses == 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (!quantity_present ==> result == 4)
-    && (quantity_present && gib < 0 ==> result == 1)
-    && (quantity_present && 0 <= gib && threshold_hundredths_month < 0 ==> result == 3)
-    && (quantity_present && 0 <= gib && 0 <= threshold_hundredths_month ==> result == 5),
+    result == (age_days >= 30 && log_days >= 90 && accesses == 0),
 ))]
-pub(super) fn cold_ia_reason(
-    quantity_present: bool,
-    gib: i128,
-    threshold_hundredths_month: i128,
-) -> u8 {
-    if !quantity_present {
-        4
-    } else if gib < 0 {
-        1
-    } else if threshold_hundredths_month < 0 {
-        3
-    } else {
-        5
-    }
+pub(super) fn cold_ia_predicate(age_days: u32, log_days: u8, accesses: u64) -> bool {
+    age_days >= 30 && log_days >= 90 && accesses == 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(quantity_present: bool, gib: i128, retrieval_present: bool, retrieval_hundredths_month: i128, threshold_hundredths_month: i128) -> u8{reason: (!quantity_present => reason == 4) && (quantity_present && gib < 0 => reason == 1) && (quantity_present && 0 <= gib && !retrieval_present => reason == 7) && (quantity_present && 0 <= gib && retrieval_present && retrieval_hundredths_month < 0 => reason == 1) && (quantity_present && 0 <= gib && retrieval_present && 0 <= retrieval_hundredths_month && threshold_hundredths_month < 0 => reason == 3) && (quantity_present && 0 <= gib && retrieval_present && 0 <= retrieval_hundredths_month && 0 <= threshold_hundredths_month => reason == 5)}))]
+#[cfg_attr(flux, flux::sig(fn(age_days: u32, minimum_days: u32) -> bool[age_days >= minimum_days]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (!quantity_present ==> result == 4)
-    && (quantity_present && gib < 0 ==> result == 1)
-    && (quantity_present && 0 <= gib && !retrieval_present ==> result == 7)
-    && (quantity_present && 0 <= gib && retrieval_present && retrieval_hundredths_month < 0 ==> result == 1)
-    && (quantity_present && 0 <= gib && retrieval_present && 0 <= retrieval_hundredths_month && threshold_hundredths_month < 0 ==> result == 3)
-    && (quantity_present && 0 <= gib && retrieval_present && 0 <= retrieval_hundredths_month && 0 <= threshold_hundredths_month ==> result == 5),
+    result == (age_days >= minimum_days),
 ))]
-pub(super) fn archive_reason(
-    quantity_present: bool,
-    gib: i128,
-    retrieval_present: bool,
-    retrieval_hundredths_month: i128,
-    threshold_hundredths_month: i128,
-) -> u8 {
-    if !quantity_present {
-        4
-    } else if gib < 0 {
-        1
-    } else if !retrieval_present {
-        7
-    } else if retrieval_hundredths_month < 0 {
-        1
-    } else if threshold_hundredths_month < 0 {
-        3
-    } else {
-        5
-    }
+pub(super) fn archive_age_predicate(age_days: u32, minimum_days: u32) -> bool {
+    age_days >= minimum_days
+}
+
+#[cfg_attr(flux, flux::sig(fn(current_cost: u64, alternative_cost: u64) -> bool[current_cost > alternative_cost]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (current_cost > alternative_cost),
+))]
+pub(super) fn positive_cost_delta(current_cost: u64, alternative_cost: u64) -> bool {
+    current_cost > alternative_cost
 }
