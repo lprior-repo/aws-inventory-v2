@@ -9,16 +9,13 @@ pub enum FinancialAvailability {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[cfg_attr(not(any(inventory_verus, flux)), derive(thiserror::Error))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AmountError {
-    #[cfg_attr(not(inventory_verus), error("CUR amount is missing"))]
     #[cfg_attr(flux, flux::variant(AmountError[0]))]
     #[cfg_attr(not(any(inventory_verus, flux)), error("CUR amount is missing"))]
     Missing,
-    #[cfg_attr(not(inventory_verus), error("CUR amount is invalid"))]
     #[cfg_attr(flux, flux::variant(AmountError[1]))]
     #[cfg_attr(not(any(inventory_verus, flux)), error("CUR amount is invalid"))]
     Invalid,
