@@ -35,6 +35,11 @@ pub enum CheckId {
     OverallocatedEphemeralStorage,
 }
 
+/// Required metric cadence: CloudWatch Lambda metrics are read at one sample
+/// per hour, so a complete lookback requires lookback_seconds / 3600 samples.
+#[cfg(not(inventory_verus))]
+const METRIC_PERIOD_SECONDS: i128 = 3_600;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -442,7 +447,13 @@ pub fn classify_with_policy_lookback(
     if !flux_core::lookback_is_complete(e.observation_seconds, check.lookback_seconds()) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
-    if e.expected_metric_samples == 0 || e.expected_metric_samples != e.observed_metric_samples {
+    let required_samples =
+        flux_core::required_sample_count(check.lookback_seconds(), METRIC_PERIOD_SECONDS);
+    if !flux_core::metric_samples_complete(
+        e.expected_metric_samples as i128,
+        e.observed_metric_samples as i128,
+        required_samples,
+    ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage);
     }
     classify(check, e, rates)
@@ -492,7 +503,13 @@ pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classi
     if e.observation_seconds < 2_592_000 {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
-    if e.expected_metric_samples == 0 || e.expected_metric_samples != e.observed_metric_samples {
+    let required_samples =
+        flux_core::required_sample_count(check.lookback_seconds(), METRIC_PERIOD_SECONDS);
+    if !flux_core::metric_samples_complete(
+        e.expected_metric_samples as i128,
+        e.observed_metric_samples as i128,
+        required_samples,
+    ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage);
     }
     let quantities_admissible = match check {
@@ -930,8 +947,15 @@ fn complete_evidence(
         (
             observation.expected_metric_samples,
             observation.observed_metric_samples,
+            observation.observation_seconds,
         ),
-        (Some(expected), Some(observed)) if expected > 0 && expected == observed
+        (Some(expected), Some(observed), Some(seconds))
+            if seconds > 0
+                && flux_core::metric_samples_complete(
+                    expected as i128,
+                    observed as i128,
+                    flux_core::required_sample_count(check.lookback_seconds(), METRIC_PERIOD_SECONDS),
+                )
     );
     if !metric_samples_complete {
         return Err(NotAssessedReason::IncompleteMetricCoverage);

@@ -471,6 +471,30 @@ fn public_bound_consumer_rejects_missing_metric_samples() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn public_bound_consumer_rejects_equal_but_insufficient_metric_samples()
+-> Result<(), Box<dyn Error>> {
+    let check = CheckId::OverallocatedEphemeralStorage;
+    let fixture = bound_fixture(check)?;
+    let view = view_for(&fixture)?;
+    let safe = safe_report(&view)?;
+    let mut equal_insufficient = fixture.input.clone();
+    equal_insufficient.evidence.expected_metric_samples = Some(1);
+    equal_insufficient.evidence.observed_metric_samples = Some(1);
+    let assessment = assess_lambda([equal_insufficient]);
+    assert_eq!(
+        assessment.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+    );
+    assert_eq!(assessment.publication().count(), 0);
+    assert!(recommendations(&view, &assessment).is_empty());
+    assert_eq!(
+        savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)?,
+        SAVINGS_CSV_HEADER
+    );
+    Ok(())
+}
+
+#[test]
 fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), Box<dyn Error>> {
     for check in [
         CheckId::LowMeasuredMemory,

@@ -90,6 +90,37 @@ pub(super) fn lookback_is_complete(observation_seconds: i128, lookback_seconds: 
     observation_seconds >= lookback_seconds
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    observation_seconds >= 0 && period_seconds > 0 && observation_seconds % period_seconds == 0
+        ==> result == (observation_seconds / period_seconds),
+))]
+#[cfg_attr(flux, flux::sig(fn(observation_seconds: i128, period_seconds: i128) -> i128[if period_seconds > 0 && observation_seconds >= 0 { observation_seconds / period_seconds } else { 0 }]))]
+pub(super) fn required_sample_count(observation_seconds: i128, period_seconds: i128) -> i128 {
+    if period_seconds > 0 && observation_seconds >= 0 {
+        observation_seconds / period_seconds
+    } else {
+        0
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (
+    expected_samples > 0
+        && observed_samples == expected_samples
+        && observed_samples >= required_samples
+)))]
+#[cfg_attr(flux, flux::sig(fn(expected_samples: i128, observed_samples: i128, required_samples: i128) -> bool[expected_samples > 0 && observed_samples == expected_samples && observed_samples >= required_samples]))]
+pub(super) fn metric_samples_complete(
+    expected_samples: i128,
+    observed_samples: i128,
+    required_samples: i128,
+) -> bool {
+    expected_samples > 0
+        && observed_samples == expected_samples
+        && observed_samples >= required_samples
+}
+
 #[cfg_attr(flux, flux::sig(fn(allocated_present: bool, measured_present: bool, billed_present: bool) -> bool[allocated_present && measured_present && billed_present]))]
 pub(super) fn memory_required_evidence_present(
     allocated_present: bool,

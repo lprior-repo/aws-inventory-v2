@@ -988,6 +988,67 @@ fn full_interval_with_incomplete_metric_samples_is_not_assessed() {
 }
 
 #[test]
+fn equal_but_insufficient_metric_samples_are_not_assessed() {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let mut equal_insufficient = deployed_input("fn-equal-insufficient-samples", check);
+        equal_insufficient.evidence.expected_metric_samples = Some(1);
+        equal_insufficient.evidence.observed_metric_samples = Some(1);
+        let result = assess_lambda([equal_insufficient]);
+        assert_eq!(
+            sole(&result).classification(),
+            Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+        );
+        assert_eq!(sole(&result).monthly_savings(), None);
+        assert_eq!(result.publication().count(), 0);
+        assert_eq!(result.recommendations().count(), 0);
+    }
+}
+
+#[test]
+fn equal_metric_samples_one_below_required_are_not_assessed() {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let mut short = deployed_input("fn-one-sample-short", check);
+        short.evidence.expected_metric_samples = Some(719);
+        short.evidence.observed_metric_samples = Some(719);
+        let result = assess_lambda([short]);
+        assert_eq!(
+            sole(&result).classification(),
+            Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+        );
+        assert_eq!(sole(&result).monthly_savings(), None);
+        assert_eq!(result.publication().count(), 0);
+        assert_eq!(result.recommendations().count(), 0);
+    }
+}
+
+#[test]
+fn metric_samples_at_required_boundary_are_assessed() {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let mut boundary = deployed_input("fn-required-boundary-samples", check);
+        boundary.evidence.expected_metric_samples = Some(720);
+        boundary.evidence.observed_metric_samples = Some(720);
+        let result = assess_lambda([boundary]);
+        assert_eq!(
+            sole(&result).classification(),
+            match expected_savings(check) {
+                Some(monthly_savings) => Classification::Priced { monthly_savings },
+                None =>
+                    Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote,),
+            }
+        );
+    }
+}
+
+#[test]
 fn equal_allocation_suppresses_pricing_and_later_input_recovers() {
     for check in [
         CheckId::LowMeasuredMemory,

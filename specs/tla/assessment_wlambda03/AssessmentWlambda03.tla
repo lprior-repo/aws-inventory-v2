@@ -2,13 +2,15 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "storage", "failure", "edge", "conflict"}
+Scenarios == {"happy", "storage", "failure", "edge", "conflict", "insufficient"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"low-measured-memory", "overallocated-ephemeral-storage"}
 Classifications == {"priced", "not-assessed", "not-eligible"}
 Missing == -1
 Lookback == 2592000
+MetricPeriod == 3600
+RequiredSamples == Lookback \div MetricPeriod
 ArithmeticLimit == 2147483647
 
 CheckedProduct(left, right) ==
@@ -35,6 +37,8 @@ Storage == Base("overallocated-ephemeral-storage", 10240, 2560, 200, Lookback, 1
 StorageNearMiss == [Storage EXCEPT !.measured = 2561]
 StorageMissingMetrics == [Storage EXCEPT !.measured = Missing]
 StorageGappedMetrics == [Storage EXCEPT !.observed_samples = 719]
+StorageInsufficientSamples == [Storage EXCEPT
+    !.expected_samples = 1, !.observed_samples = 1]
 StorageConflict == [Storage EXCEPT !.measured = 2559]
 StorageShortLookback == [Storage EXCEPT !.observation = Lookback - 1]
 StorageMissingQuote == [Storage EXCEPT !.quote = FALSE]
@@ -47,7 +51,7 @@ AllInputs == {Memory, MemoryNearMiss, MemoryMissingMetrics, MemoryShortLookback,
               StorageNearMiss, StorageMissingMetrics, StorageGappedMetrics,
               StorageConflict, StorageShortLookback,
               StorageMissingQuote, StorageZeroSavings, StorageRoundedToZero,
-              StoragePositiveSavings}
+              StoragePositiveSavings, StorageInsufficientSamples}
 
 Calls == CASE Scenario = "happy" -> <<Memory>>
           [] Scenario = "storage" -> <<Storage>>
@@ -55,10 +59,14 @@ Calls == CASE Scenario = "happy" -> <<Memory>>
           [] Scenario = "edge" -> <<StorageZeroSavings, StorageRoundedToZero,
                                     StoragePositiveSavings>>
           [] Scenario = "conflict" -> <<Storage, StorageConflict>>
+          [] Scenario = "insufficient" -> <<StorageInsufficientSamples>>
 CallLimit == IF Scenario = "conflict" THEN 1 ELSE Len(Calls)
 
 Complete(input) == input.observation >= Lookback
-MetricSamplesComplete(input) == input.expected_samples > 0 /\ input.expected_samples = input.observed_samples
+MetricSamplesComplete(input) ==
+    /\ input.expected_samples > 0
+    /\ input.expected_samples = input.observed_samples
+    /\ input.observed_samples >= RequiredSamples
 Signal(input) == input.measured <= input.allocated \div 4
 RawSavings(input) ==
     LET numerator == CheckedProduct(
@@ -320,6 +328,16 @@ EdgeWitness ==
     /\ history[2].classification = "not-eligible"
     /\ history[3].classification = "priced"
     /\ publication = <<1>>
+
+InsufficientSamplesWitness ==
+    /\ Scenario = "insufficient" /\ phase = "done" /\ Len(history) = 1
+    /\ history[1] = Result(StorageInsufficientSamples)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ history[1].input.expected_samples = 1
+    /\ history[1].input.observed_samples = 1
+
+NotReachedInsufficientSamples == ~InsufficientSamplesWitness
 
 NotReachedHappy == ~HappyWitness
 NotReachedStorage == ~StorageWitness
