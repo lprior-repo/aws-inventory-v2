@@ -30,6 +30,7 @@ fn decode_report(mut bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
 }
 
 mod aix05_portable;
+mod asof_sql_cli;
 mod catalog_models;
 mod cost_cli;
 mod fleet_e2e;
@@ -45,7 +46,6 @@ mod read_support;
 mod report_cli;
 mod snapshot_cli;
 mod sql_cli;
-mod asof_sql_cli;
 mod sweep_ctrl_c;
 mod sweep_dependencies;
 mod sweep_e2e;
