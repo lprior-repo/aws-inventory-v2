@@ -14,16 +14,29 @@ pub struct DailyIncomingObservation {
     pub incoming_bytes: Observed<u64>,
 }
 
-pub const STALE_LOOKBACK_DAYS: usize = 90;
+#[cfg(not(inventory_verus))]
+macro_rules! cloudwatch_verus_const {
+    ($($item:item)*) => { $($item)* };
+}
+
+#[cfg(inventory_verus)]
+macro_rules! cloudwatch_verus_const {
+    ($($item:item)*) => { verus! { $($item)* } };
+}
+
+cloudwatch_verus_const! {
+    pub const STALE_LOOKBACK_DAYS: usize = 90;
+}
 
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn daily_window_matches_policy_spec(
         day_count: usize,
+        expected_days: usize,
         dates_contiguous: bool,
         last_day_matches: bool,
     ) -> bool {
-        day_count == 90 && dates_contiguous && last_day_matches
+        day_count == expected_days && dates_contiguous && last_day_matches
     }
 
     pub open spec fn stale_storage_qualifies_spec(
@@ -50,9 +63,13 @@ pub fn is_excluded(exemption: bool, security_or_audit: bool) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(day_count: usize, expected_days: usize, dates_contiguous: bool, last_day_matches: bool) -> bool{result: result == (day_count == expected_days && dates_contiguous && last_day_matches)}))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(daily_window_matches_policy_spec)
+)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches),
+    result == daily_window_matches_policy_spec(day_count, expected_days, dates_contiguous, last_day_matches),
 ))]
 pub fn daily_window_matches_policy(
     day_count: usize,
@@ -63,6 +80,10 @@ pub fn daily_window_matches_policy(
     day_count == expected_days && dates_contiguous && last_day_matches
 }
 
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(stale_storage_qualifies_spec)
+)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == stale_storage_qualifies_spec(stored_bytes, daily_window_is_zero),

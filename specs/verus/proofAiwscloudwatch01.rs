@@ -16,9 +16,19 @@ pub proof fn stale_window_policy_rejects_incomplete_evidence(
     last_day_matches: bool,
 )
     requires day_count != STALE_LOOKBACK_DAYS || !dates_contiguous || !last_day_matches,
-    ensures !daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches),
+    ensures !daily_window_matches_policy_spec(
+        day_count,
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ),
 {
-    assert(!daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches));
+    assert(!daily_window_matches_policy_spec(
+        day_count,
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ));
 }
 
 pub proof fn stale_window_policy_accepts_complete_window(
@@ -27,9 +37,19 @@ pub proof fn stale_window_policy_accepts_complete_window(
     last_day_matches: bool,
 )
     requires day_count == STALE_LOOKBACK_DAYS && dates_contiguous && last_day_matches,
-    ensures daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches),
+    ensures daily_window_matches_policy_spec(
+        day_count,
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ),
 {
-    assert(daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches));
+    assert(daily_window_matches_policy_spec(
+        day_count,
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ));
 }
 
 pub proof fn stale_storage_zero_bytes_rejected(window_is_zero: bool)
@@ -64,16 +84,43 @@ pub proof fn stale_storage_positive_boundary_cannot_be_weakened(
         == (stored_bytes > 0));
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-fn witness_production_policy_boundaries() {
-    assert(!daily_window_matches_policy(89, 90, true, true));
-    assert(!daily_window_matches_policy(90, 90, false, true));
-    assert(!daily_window_matches_policy(90, 90, true, false));
-    assert(daily_window_matches_policy(90, 90, true, true));
-    assert(!stale_storage_qualifies(0, true));
-    assert(!stale_storage_qualifies(1, false));
-    assert(stale_storage_qualifies(1, true));
-    assert(stale_storage_qualifies(u64::MAX, true));
+exec fn witness_production_policy_boundaries() {
+    let incomplete_count = daily_window_matches_policy(
+        STALE_LOOKBACK_DAYS - 1,
+        STALE_LOOKBACK_DAYS,
+        true,
+        true,
+    );
+    assert(!incomplete_count);
+    let discontinuous = daily_window_matches_policy(
+        STALE_LOOKBACK_DAYS,
+        STALE_LOOKBACK_DAYS,
+        false,
+        true,
+    );
+    assert(!discontinuous);
+    let wrong_end = daily_window_matches_policy(
+        STALE_LOOKBACK_DAYS,
+        STALE_LOOKBACK_DAYS,
+        true,
+        false,
+    );
+    assert(!wrong_end);
+    let complete = daily_window_matches_policy(
+        STALE_LOOKBACK_DAYS,
+        STALE_LOOKBACK_DAYS,
+        true,
+        true,
+    );
+    assert(complete);
+    let empty_storage = stale_storage_qualifies(0, true);
+    assert(!empty_storage);
+    let active_window = stale_storage_qualifies(1, false);
+    assert(!active_window);
+    let qualifying_storage = stale_storage_qualifies(1, true);
+    assert(qualifying_storage);
+    let maximum_storage = stale_storage_qualifies(u64::MAX, true);
+    assert(maximum_storage);
 }
 
 
