@@ -1,0 +1,5 @@
+AssessmentWec205.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec205.scope-recovery.expect-violation.cfg	12	Invariant NotReachedScopeRecovery is violated.
+AssessmentWec205.repeated-evidence.expect-violation.cfg	12	Invariant NotReachedRepeatedEvidence is violated.
+AssessmentWec205.invalid-quantity.expect-violation.cfg	12	Invariant NotReachedInvalidQuantity is violated.
+AssessmentWec205.exclusions.expect-violation.cfg	12	Invariant NotReachedExclusion is violated.
