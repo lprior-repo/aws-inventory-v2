@@ -25,33 +25,33 @@ pub fn alias_evidence(
     )
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[true])]
 pub fn negative_fraction_truncates_toward_zero() -> bool {
     lambda_flux_core::truncated_micros(-9_999) == 0
         && lambda_flux_core::truncated_micros(-10_000) == -1
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[true])]
 pub fn deployed_architecture_price_delta() -> bool {
     lambda_flux_core::truncated_micros(200_i128 * 10_000 * (3 - 2)) == 200
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[true])]
 pub fn exact_ten_percent_discount_is_accepted() -> bool {
     lambda_flux_core::discount_qualified(100, 90)
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[false])]
 pub fn positive_delta_below_ten_percent_is_rejected() -> bool {
     lambda_flux_core::discount_qualified(100, 91)
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[false])]
 pub fn less_than_ten_percent_is_not_qualified() -> bool {
     lambda_flux_core::discount_qualified(100, 92)
 }
 
-#[flux::sig(fn() -> bool)]
+#[flux::sig(fn() -> bool[true])]
 pub fn exact_ten_percent_delta_is_accepted() -> bool {
     lambda_flux_core::discount_qualified(100, 90) && lambda_flux_core::discount_qualified(10, 8)
 }

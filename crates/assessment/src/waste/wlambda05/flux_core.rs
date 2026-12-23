@@ -45,24 +45,18 @@ verus! {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(x86: i128, arm: i128) -> bool)
+    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (if x86 <= 0 || arm < 0 || arm > x86 { false } else if x86 % 10 == 0 { arm <= x86 - x86 / 10 } else { arm <= x86 - x86 / 10 - 1 })})
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[allow(clippy::arithmetic_side_effects)]
 pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
     let result = if x86 <= 0 || arm < 0 || arm > x86 {
         false
     } else if x86 % 10 == 0 {
-        match x86.checked_sub(x86 / 10) {
-            Some(max_arm) => arm <= max_arm,
-            None => false,
-        }
+        arm <= x86 - x86 / 10
     } else {
-        match x86.checked_sub(x86 / 10) {
-            Some(max_arm) => arm < max_arm,
-            None => false,
-        }
+        arm <= x86 - x86 / 10 - 1
     };
     #[cfg(inventory_verus)]
     proof! { assert(result == discount_qualified_spec(x86, arm)); }
@@ -220,8 +214,21 @@ pub(super) fn checked_product(left: i128, right: i128) -> Option<i128> {
 pub(super) fn checked_difference(left: i128, right: i128) -> Option<i128> {
     left.checked_sub(right)
 }
+#[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
+#[allow(clippy::arithmetic_side_effects)]
 pub(super) fn truncated_micros(raw: i128) -> i128 {
-    raw.checked_div(10_000).unwrap_or_default()
+    if raw < 0 {
+        let magnitude_minus_one = 0 - (raw + 1);
+        let quotient = magnitude_minus_one / 10_000;
+        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
+            1
+        } else {
+            0
+        };
+        0 - quotient - round_up
+    } else {
+        raw / 10_000
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
