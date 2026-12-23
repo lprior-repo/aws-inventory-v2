@@ -64,5 +64,21 @@ path = "tests/aib21.rs"
 name = "aib24"
 path = "tests/aib24.rs"
 
+[[test]]
+name = "aiwbalancing04"
+path = "tests/aiwbalancing04.rs"
+
+[[test]]
+name = "aio26"
+path = "tests/aio26.rs"
+
+[[test]]
+name = "aiws308"
+path = "tests/waste_ws308.rs"
+
+[[test]]
+name = "aiwcontainers01"
+path = "tests/aiwcontainers01.rs"
+
 [lints]
 workspace = true
