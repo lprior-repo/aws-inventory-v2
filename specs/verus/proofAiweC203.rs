@@ -195,6 +195,64 @@ fn witness_burstable_premium_requires_target_but_stays_unassessed() -> (result: 
     result
 }
 
+proof fn witness_burstable_caller_cost_threshold_edges_never_yield_savings() {
+    let check = CheckId::BurstableCreditPremium;
+    let deployed = burstable_profile_spec();
+    let target = Some(current_burstable_alternative_profile_spec());
+    let config = config_spec();
+
+    let below_facts = EvidenceFacts {
+        credit_cost_scaled: Some(9_999_999_999i128),
+        ..burst_full_spec()
+    };
+    let below = classify(check, deployed, target, below_facts, config);
+    proof! {
+        assert(below == classify_spec(check, deployed, target, below_facts, config));
+        reveal(classify_spec);
+        reveal(eligible_spec);
+        reveal(observation_hours_spec);
+        reveal(target_matches_spec);
+        reveal(burstable_classification_spec);
+    }
+    assert(below.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditCharge,
+    ));
+
+    let at_facts = EvidenceFacts {
+        credit_cost_scaled: Some(10_000_000_000i128),
+        ..burst_full_spec()
+    };
+    let at = classify(check, deployed, target, at_facts, config);
+    proof! {
+        assert(at == classify_spec(check, deployed, target, at_facts, config));
+        reveal(classify_spec);
+        reveal(eligible_spec);
+        reveal(observation_hours_spec);
+        reveal(target_matches_spec);
+        reveal(burstable_classification_spec);
+    }
+    assert(at.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditCharge,
+    ));
+
+    let above_facts = EvidenceFacts {
+        credit_cost_scaled: Some(10_000_000_001i128),
+        ..burst_full_spec()
+    };
+    let above = classify(check, deployed, target, above_facts, config);
+    proof! {
+        assert(above == classify_spec(check, deployed, target, above_facts, config));
+        reveal(classify_spec);
+        reveal(eligible_spec);
+        reveal(observation_hours_spec);
+        reveal(target_matches_spec);
+        reveal(burstable_classification_spec);
+    }
+    assert(above.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditCharge,
+    ));
+}
+
 fn witness_missing_target_price_not_assessed() {
     let facts = EvidenceFacts { target_cost_scaled: None, ..legacy_full_spec() };
     let check = CheckId::LegacyGenerationPriceGap;

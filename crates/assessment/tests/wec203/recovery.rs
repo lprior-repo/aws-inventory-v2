@@ -218,7 +218,7 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         index: &index,
         region: &region,
     };
-    for hour_count in [19, 20, 21] {
+    for charge_scaled in [UNIT_SCALED - 1, UNIT_SCALED, UNIT_SCALED + 1] {
         let evidence = case.evidence(
             EvidenceSubject {
                 resource: &key,
@@ -226,10 +226,10 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             },
             Some(BURSTABLE_ALTERNATIVE_TYPE),
             Some(legacy_window()),
-            None,
+            Some(hours(40)?),
             Some(credit_charge(
-                hours(hour_count)?,
-                UNIT_SCALED,
+                hours(1)?,
+                charge_scaled,
                 Currency::USD,
                 Unit::Hours,
             )?),
@@ -238,15 +238,90 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
         ensure_eq!(
             outcome.classification(),
-            Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
         );
         ensure_eq!(outcome.savings_scaled(), None);
         ensure_eq!(
             wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
             None,
         );
+        let (_, csv) = publish(
+            CheckId::BurstableCreditPremium,
+            &evidence,
+            &key,
+            b"aws.ec2.instance-description+aws.cur.line-item",
+        )?;
+        ensure!(csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     }
     Ok(())
+}
+
+#[test]
+fn burstable_caller_quote_stays_unpriced_after_duplicate_conflict_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNIT_SCALED + 1,
+        Currency::USD,
+        Unit::Hours,
+    )?);
+    let conflicting = Ec2Evidence {
+        observation: None,
+        ..valid.clone()
+    };
+    assert_conflicting_duplicate_recovers(
+        CheckId::BurstableCreditPremium,
+        &valid,
+        &conflicting,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+        None,
+    )
+}
+
+#[test]
+fn burstable_caller_quote_stays_unpriced_after_invalid_observation_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNIT_SCALED + 1,
+        Currency::USD,
+        Unit::Hours,
+    )?);
+    let rejected = Ec2Evidence {
+        observation: None,
+        ..valid.clone()
+    };
+    let counterexample = Ec2Evidence {
+        inventory_observation: super::instance_observation(&key, CURRENT_TYPE)?,
+        deployed_instance_type: CURRENT_TYPE,
+        ..valid.clone()
+    };
+    assert_valid_adverse_counterexample_and_recovery(
+        CheckId::BurstableCreditPremium,
+        &valid,
+        &rejected,
+        &counterexample,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+        None,
+    )
 }
 
 fn assert_conflicting_duplicate_recovers(
@@ -264,10 +339,12 @@ fn assert_conflicting_duplicate_recovers(
             format!("123456789012,{amount},USD,monthly,known\r\n")
         }
         (CheckId::BurstableCreditPremium, None) => {
-            ensure_eq!(
-                accepted,
-                Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
-            );
+            let reason = if valid.credit.is_some() {
+                NotAssessedReason::MissingCreditCharge
+            } else {
+                NotAssessedReason::MissingCreditHours
+            };
+            ensure_eq!(accepted, Classification::NotAssessed(reason));
             "123456789012,,USD,monthly,unknown\r\n".to_owned()
         }
         _ => return Err("expected amount contract does not match check ID".into()),
