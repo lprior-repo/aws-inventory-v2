@@ -72,5 +72,9 @@ path = "tests/aiwbalancing04.rs"
 name = "aio26"
 path = "tests/aio26.rs"
 
+[[test]]
+name = "aiws308"
+path = "tests/waste_ws308.rs"
+
 [lints]
 workspace = true
