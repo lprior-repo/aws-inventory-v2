@@ -1,11 +1,14 @@
 use serde_json::Value;
 use std::{
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
 };
 
 use super::read_support::{Fixture, TestResult};
 
+/// Sends each frame after the reply to the one before, then closes stdin: the
+/// server runs one request at a time, and stops at end of input without
+/// answering a request still running.
 fn invoke(url: &str, frames: &[&str]) -> TestResult<std::process::Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["mcp", "--database-env", "INVENTORY_READER_DATABASE_URL"])
@@ -19,12 +22,19 @@ fn invoke(url: &str, frames: &[&str]) -> TestResult<std::process::Output> {
         .stderr(Stdio::piped())
         .spawn()?;
     let mut input = child.stdin.take().ok_or("MCP stdin unavailable")?;
+    let mut replies = BufReader::new(child.stdout.take().ok_or("MCP stdout unavailable")?);
+    let mut stdout = Vec::new();
     for frame in frames {
         input.write_all(frame.as_bytes())?;
         input.write_all(b"\n")?;
+        if replies.read_until(b'\n', &mut stdout)? == 0 {
+            break;
+        }
     }
     drop(input);
-    Ok(child.wait_with_output()?)
+    replies.read_to_end(&mut stdout)?;
+    let output = child.wait_with_output()?;
+    Ok(std::process::Output { stdout, ..output })
 }
 
 fn response_lines(output: &std::process::Output) -> TestResult<Vec<Value>> {
@@ -125,10 +135,8 @@ async fn exercise(fixture: &Fixture) -> TestResult {
         return Err(format!("hostile method was not rejected: {denied}").into());
     }
     let recovered = tool_payload(responses.get(2).ok_or("missing recovery response")?)?;
-    let prior_row = prior.pointer("/rows/0/key/region").and_then(Value::as_str);
-    let recovered_row = recovered
-        .pointer("/rows/0/key/region")
-        .and_then(Value::as_str);
+    let prior_row = prior.pointer("/rows/0/region").and_then(Value::as_str);
+    let recovered_row = recovered.pointer("/rows/0/region").and_then(Value::as_str);
     if prior.get("status").and_then(Value::as_str) != Some("complete")
         || recovered.get("status").and_then(Value::as_str) != Some("complete")
         || prior_row == recovered_row
@@ -209,13 +217,15 @@ fn assert_path_result(path: Value) -> TestResult {
     Ok(())
 }
 
+/// Sweep `two` began after `one` and did not observe the scope `one` had
+/// completed, so both scopes on this page name `two`.
 fn assert_history_page(history: Value) -> TestResult {
     let history_ids = history
         .get("evidence_ids")
         .and_then(Value::as_array)
         .ok_or("missing history evidence IDs")?;
     if history.get("status").and_then(Value::as_str) != Some("truncated")
-        || history_ids != &vec![serde_json::json!("one"), serde_json::json!("two")]
+        || history_ids != &vec![serde_json::json!("two"), serde_json::json!("two")]
     {
         return Err(format!("unexpected history result: {history}").into());
     }
