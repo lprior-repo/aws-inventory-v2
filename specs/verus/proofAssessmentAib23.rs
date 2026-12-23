@@ -74,41 +74,6 @@ fn production_model_evidence_classification_matches_contract(
     bedrock_core::classify_model_input(model, model_valid, inference_scope)
 }
 
-proof fn credit_zero_group_folds_to_zero_usage_and_net_spend()
-    ensures
-        match bedrock_core::proof_credit_zero_group_folds_to_zero_usage_and_net_spend() {
-            Ok(total) =>
-                total.model_known
-                    && total.usage_units == 0
-                    && total.spend_units == 75
-                    && total.source_count == 3
-                    && bedrock_core::fold_currencies_agree(total.currency, [85u8, 83u8, 68u8]),
-            Err(_) => false,
-        },
-{
-    bedrock_core::proof_credit_zero_group_folds_to_zero_usage_and_net_spend();
-}
-
-proof fn currency_mismatch_between_group_members_is_reported()
-    ensures
-        match bedrock_core::proof_currency_mismatch_between_group_members_is_reported() {
-            Err(bedrock_core::SpendFoldError::CurrencyMismatch { row_number }) =>
-                row_number == 7,
-            _ => false,
-        },
-{
-    bedrock_core::proof_currency_mismatch_between_group_members_is_reported();
-}
-
-proof fn overflow_in_group_accumulation_is_reported_at_its_row()
-    ensures
-        match bedrock_core::proof_overflow_in_group_accumulation_is_reported_at_its_row() {
-            Err(bedrock_core::SpendFoldError::Overflow { row_number }) => row_number == 9,
-            _ => false,
-        },
-{
-    bedrock_core::proof_overflow_in_group_accumulation_is_reported_at_its_row();
-}
 
 fn main() {
 }

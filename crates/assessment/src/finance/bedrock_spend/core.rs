@@ -475,7 +475,7 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
 
 #[cfg(inventory_verus)]
 verus! {
-    closed spec fn credit_zero_lines() -> Seq<SpendFoldLine> {
+    pub(super) closed spec fn credit_zero_lines() -> Seq<SpendFoldLine> {
         seq![
             SpendFoldLine {
                 model_known: true,
@@ -504,7 +504,7 @@ verus! {
         ]
     }
 
-    closed spec fn mixed_currency_lines() -> Seq<SpendFoldLine> {
+    pub(super) closed spec fn mixed_currency_lines() -> Seq<SpendFoldLine> {
         seq![
             SpendFoldLine {
                 model_known: true,
@@ -533,7 +533,7 @@ verus! {
         ]
     }
 
-    closed spec fn overflow_lines() -> Seq<SpendFoldLine> {
+    pub(super) closed spec fn overflow_lines() -> Seq<SpendFoldLine> {
         seq![
             SpendFoldLine {
                 model_known: true,
