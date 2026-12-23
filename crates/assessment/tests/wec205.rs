@@ -1,7 +1,7 @@
 use inventory_assessment::waste::wec205::{
-    AsgSignal, Assessment, Evidence, Exclusion, NotAssessedReason, Observation, Outcome, PolicyId,
-    ReportEvidence, ReportState, ReservationSignal, SignalEvidence, SubjectId, SubjectKind,
-    UnpricedReason, assess_all, consume, consume_report, consume_subjects,
+    AsgSignal, Assessment, COMPLETE_30_DAY_COVERAGE, Evidence, Exclusion, NotAssessedReason,
+    Observation, Outcome, PolicyId, ReportEvidence, ReportState, ReservationSignal, SignalEvidence,
+    SubjectId, SubjectKind, UnpricedReason, assess_all, consume, consume_report, consume_subjects,
 };
 
 fn reservation() -> Evidence {
@@ -10,11 +10,13 @@ fn reservation() -> Evidence {
         kind: SubjectKind::CapacityReservation,
         observation: Some(Observation {
             lookback_days: Some(30),
+            covered_days: Some(COMPLETE_30_DAY_COVERAGE),
             dependency_scope_complete: true,
         }),
         reservation: Some(ReservationSignal {
             reserved_units: Some(4),
             peak_used_units: Some(0),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         asg: None,
         exclusion: None,
@@ -27,12 +29,16 @@ fn asg() -> Evidence {
         kind: SubjectKind::AutoScalingGroup,
         observation: Some(Observation {
             lookback_days: Some(30),
+            covered_days: Some(COMPLETE_30_DAY_COVERAGE),
             dependency_scope_complete: true,
         }),
         reservation: None,
         asg: Some(AsgSignal {
             min_size: Some(6),
-            peak_in_service: Some(2),
+            peak_scheduled_demand: Some(2),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
         }),
         exclusion: None,
     }
@@ -68,7 +74,7 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
             outcome: Outcome::Unpriced {
                 evidence: SignalEvidence::OverprovisionedAsg {
                     min_size: 6,
-                    peak_in_service: 2,
+                    peak_scheduled_demand: 2,
                     lookback_days: 30
                 },
                 excess_units: 4,
@@ -101,7 +107,8 @@ fn check_public_consumer_exact_lookback_boundary_for_both_ids() -> Result<(), St
     ] {
         let short = Evidence {
             observation: Some(Observation {
-                lookback_days: Some(13),
+                lookback_days: Some(29),
+                covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                 dependency_scope_complete: true,
             }),
             ..accepted
@@ -135,7 +142,8 @@ fn check_public_consumer_exact_lookback_boundary_for_both_ids() -> Result<(), St
 
         let boundary = Evidence {
             observation: Some(Observation {
-                lookback_days: Some(14),
+                lookback_days: Some(30),
+                covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                 dependency_scope_complete: true,
             }),
             ..accepted
@@ -177,11 +185,158 @@ fn public_consumer_enforces_exact_lookback_boundary_for_both_ids() {
 }
 
 #[test]
+fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
+    for id in [
+        PolicyId::UnusedCapacityReservation,
+        PolicyId::OverprovisionedAsgFloor,
+    ] {
+        let valid = match id {
+            PolicyId::UnusedCapacityReservation => reservation(),
+            PolicyId::OverprovisionedAsgFloor => asg(),
+        };
+        let negative = Evidence {
+            observation: Some(Observation {
+                lookback_days: Some(-1),
+                ..valid.observation.unwrap()
+            }),
+            ..valid
+        };
+        assert_eq!(
+            consume(id, negative).outcome,
+            Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        let row = consume_report(&[negative])
+            .rows()
+            .iter()
+            .find(|row| row.policy_id == id)
+            .copied();
+        assert_eq!(row.map(|row| row.state), Some(ReportState::NotAssessed));
+        assert_eq!(
+            row.and_then(|row| row.not_assessed_reason),
+            Some(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(row.and_then(|row| row.signal), None);
+        assert_eq!(row.and_then(|row| row.excess_units), None);
+
+        let invalid_quantity = match id {
+            PolicyId::UnusedCapacityReservation => [
+                Evidence {
+                    reservation: Some(ReservationSignal {
+                        reserved_units: Some(0),
+                        peak_used_units: Some(0),
+                        ..valid.reservation.unwrap()
+                    }),
+                    ..valid
+                },
+                Evidence {
+                    reservation: Some(ReservationSignal {
+                        reserved_units: Some(1),
+                        peak_used_units: Some(2),
+                        ..valid.reservation.unwrap()
+                    }),
+                    ..valid
+                },
+            ],
+            PolicyId::OverprovisionedAsgFloor => [
+                Evidence {
+                    asg: Some(AsgSignal {
+                        min_size: Some(-1),
+                        ..valid.asg.unwrap()
+                    }),
+                    ..valid
+                },
+                Evidence {
+                    asg: Some(AsgSignal {
+                        peak_scheduled_demand: Some(-1),
+                        ..valid.asg.unwrap()
+                    }),
+                    ..valid
+                },
+            ],
+        };
+        for invalid in invalid_quantity {
+            assert_eq!(
+                consume(id, invalid).outcome,
+                Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
+            );
+            let row = consume_report(&[invalid])
+                .rows()
+                .iter()
+                .find(|row| row.policy_id == id)
+                .copied();
+            assert_eq!(row.map(|row| row.state), Some(ReportState::NotAssessed));
+            assert_eq!(
+                row.and_then(|row| row.not_assessed_reason),
+                Some(NotAssessedReason::InvalidQuantity)
+            );
+            assert_eq!(row.and_then(|row| row.signal), None);
+            assert_eq!(row.and_then(|row| row.excess_units), None);
+        }
+
+        let partial = match id {
+            PolicyId::UnusedCapacityReservation => Evidence {
+                reservation: Some(ReservationSignal {
+                    usage_coverage: Some(COMPLETE_30_DAY_COVERAGE - 1),
+                    ..valid.reservation.unwrap()
+                }),
+                ..valid
+            },
+            PolicyId::OverprovisionedAsgFloor => Evidence {
+                asg: Some(AsgSignal {
+                    schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE - 1),
+                    ..valid.asg.unwrap()
+                }),
+                ..valid
+            },
+        };
+        assert_eq!(
+            consume(id, partial).outcome,
+            Outcome::NotAssessed(NotAssessedReason::ShortObservation)
+        );
+    }
+
+    let missing_schedule = Evidence {
+        asg: Some(AsgSignal {
+            schedule_coverage: None,
+            ..asg().asg.unwrap()
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, missing_schedule).outcome,
+        Outcome::NotAssessed(NotAssessedReason::MissingSignal)
+    );
+    let missing_health = Evidence {
+        asg: Some(AsgSignal {
+            health_policy_complete: false,
+            ..asg().asg.unwrap()
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, missing_health).outcome,
+        Outcome::NotAssessed(NotAssessedReason::MissingHealthPolicy)
+    );
+    let failover = Evidence {
+        asg: Some(AsgSignal {
+            failover_reserve: Some(true),
+            ..asg().asg.unwrap()
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, failover).outcome,
+        Outcome::Excluded(Exclusion::FailoverReserve)
+    );
+}
+
+#[test]
 fn public_consumer_keeps_nonzero_reservation_usage_as_no_match() {
     let active = Evidence {
         reservation: Some(ReservationSignal {
             reserved_units: Some(4),
             peak_used_units: Some(1),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -193,10 +348,35 @@ fn public_consumer_keeps_nonzero_reservation_usage_as_no_match() {
 
 #[test]
 fn public_consumer_rejects_negative_quantities() {
+    let zero_reserved = Evidence {
+        reservation: Some(ReservationSignal {
+            reserved_units: Some(0),
+            peak_used_units: Some(0),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+        }),
+        ..reservation()
+    };
+    assert_eq!(
+        consume(PolicyId::UnusedCapacityReservation, zero_reserved).outcome,
+        Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+    let used_over_reserved = Evidence {
+        reservation: Some(ReservationSignal {
+            reserved_units: Some(1),
+            peak_used_units: Some(2),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+        }),
+        ..reservation()
+    };
+    assert_eq!(
+        consume(PolicyId::UnusedCapacityReservation, used_over_reserved).outcome,
+        Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
     let negative_used = Evidence {
         reservation: Some(ReservationSignal {
             reserved_units: Some(1),
             peak_used_units: Some(-1),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -208,7 +388,10 @@ fn public_consumer_rejects_negative_quantities() {
     let negative_peak = Evidence {
         asg: Some(AsgSignal {
             min_size: Some(1),
-            peak_in_service: Some(-1),
+            peak_scheduled_demand: Some(-1),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
         }),
         ..asg()
     };
@@ -277,6 +460,7 @@ fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority()
             Evidence {
                 observation: Some(Observation {
                     lookback_days: Some(30),
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: false,
                 }),
                 ..reservation()
@@ -293,6 +477,7 @@ fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority()
             Evidence {
                 observation: Some(Observation {
                     lookback_days: Some(30),
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: false,
                 }),
                 ..asg()
@@ -300,7 +485,7 @@ fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority()
             asg(),
             SignalEvidence::OverprovisionedAsg {
                 min_size: 6,
-                peak_in_service: 2,
+                peak_scheduled_demand: 2,
                 lookback_days: 30,
             },
         ),
@@ -331,6 +516,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
                 reservation: Some(ReservationSignal {
                     reserved_units: Some(4),
                     peak_used_units: None,
+                    usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
                 }),
                 ..reservation()
             },
@@ -353,6 +539,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 observation: Some(Observation {
                     lookback_days: None,
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: true,
                 }),
                 ..reservation()
@@ -366,6 +553,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 observation: Some(Observation {
                     lookback_days: Some(30),
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: false,
                 }),
                 ..reservation()
@@ -380,6 +568,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
                 reservation: Some(ReservationSignal {
                     reserved_units: Some(4),
                     peak_used_units: Some(1),
+                    usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
                 }),
                 ..reservation()
             },
@@ -392,7 +581,10 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 asg: Some(AsgSignal {
                     min_size: None,
-                    peak_in_service: Some(2),
+                    peak_scheduled_demand: Some(2),
+                    schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+                    health_policy_complete: true,
+                    failover_reserve: Some(false),
                 }),
                 ..asg()
             },
@@ -415,6 +607,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 observation: Some(Observation {
                     lookback_days: None,
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: true,
                 }),
                 ..asg()
@@ -428,6 +621,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 observation: Some(Observation {
                     lookback_days: Some(30),
+                    covered_days: Some(COMPLETE_30_DAY_COVERAGE),
                     dependency_scope_complete: false,
                 }),
                 ..asg()
@@ -441,7 +635,10 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             Evidence {
                 asg: Some(AsgSignal {
                     min_size: Some(2),
-                    peak_in_service: Some(2),
+                    peak_scheduled_demand: Some(2),
+                    schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+                    health_policy_complete: true,
+                    failover_reserve: Some(false),
                 }),
                 ..asg()
             },
@@ -461,7 +658,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
                     },
                     PolicyId::OverprovisionedAsgFloor => SignalEvidence::OverprovisionedAsg {
                         min_size: 6,
-                        peak_in_service: 2,
+                        peak_scheduled_demand: 2,
                         lookback_days: 30
                     },
                 },
@@ -577,7 +774,7 @@ fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
             state: ReportState::Unpriced,
             signal: Some(SignalEvidence::OverprovisionedAsg {
                 min_size: 6,
-                peak_in_service: 2,
+                peak_scheduled_demand: 2,
                 lookback_days: 30,
             }),
             excess_units: Some(4),
@@ -591,6 +788,7 @@ fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
     let incomplete_asg = Evidence {
         observation: Some(Observation {
             lookback_days: Some(30),
+            covered_days: Some(COMPLETE_30_DAY_COVERAGE),
             dependency_scope_complete: false,
         }),
         ..asg()
@@ -641,7 +839,7 @@ fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
         recovered_asg_row.and_then(|row| row.signal),
         Some(SignalEvidence::OverprovisionedAsg {
             min_size: 6,
-            peak_in_service: 2,
+            peak_scheduled_demand: 2,
             lookback_days: 30,
         })
     );
@@ -651,6 +849,7 @@ fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
         reservation: Some(ReservationSignal {
             reserved_units: Some(4),
             peak_used_units: None,
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -715,6 +914,7 @@ fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
         reservation: Some(ReservationSignal {
             reserved_units: Some(5),
             peak_used_units: Some(0),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -785,7 +985,7 @@ fn public_consumer_protection_and_retention_preserve_each_policy_and_recover() {
             asg(),
             SignalEvidence::OverprovisionedAsg {
                 min_size: 6,
-                peak_in_service: 2,
+                peak_scheduled_demand: 2,
                 lookback_days: 30,
             },
         ),
@@ -876,6 +1076,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         reservation: Some(ReservationSignal {
             reserved_units: Some(4),
             peak_used_units: Some(1),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -904,8 +1105,11 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
 
     let active_asg = Evidence {
         asg: Some(AsgSignal {
-            min_size: Some(2),
-            peak_in_service: Some(2),
+            min_size: Some(4),
+            peak_scheduled_demand: Some(2),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
         }),
         ..asg()
     };
@@ -934,8 +1138,11 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
 
     let demand_above_floor = Evidence {
         asg: Some(AsgSignal {
-            min_size: Some(2),
-            peak_in_service: Some(3),
+            min_size: Some(3),
+            peak_scheduled_demand: Some(3),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
         }),
         ..asg()
     };
@@ -943,10 +1150,121 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         consume(PolicyId::OverprovisionedAsgFloor, demand_above_floor).outcome,
         Outcome::NoMatch
     );
+    let scheduled_demand_three = Evidence {
+        asg: Some(AsgSignal {
+            min_size: Some(4),
+            peak_scheduled_demand: Some(3),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
+        }),
+        ..asg()
+    };
+    assert_eq!(
+        consume(PolicyId::OverprovisionedAsgFloor, scheduled_demand_three).outcome,
+        Outcome::NoMatch
+    );
 }
 
 #[test]
-fn batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflicts() {
+fn public_batch_consumer_rejects_other_and_conflicting_observations() {
+    let other = Evidence {
+        kind: SubjectKind::Other,
+        ..reservation()
+    };
+    for id in [
+        PolicyId::UnusedCapacityReservation,
+        PolicyId::OverprovisionedAsgFloor,
+    ] {
+        assert_eq!(consume(id, other).outcome, Outcome::NotEligible);
+    }
+    let both_types_same_subject = [
+        reservation(),
+        Evidence {
+            subject_id: SubjectId(101),
+            ..asg()
+        },
+    ];
+    let mixed = consume_subjects(&both_types_same_subject);
+    assert_eq!(mixed.len(), 2);
+    assert_eq!(mixed[0].id, PolicyId::UnusedCapacityReservation);
+    assert_eq!(
+        mixed[0].outcome,
+        consume(PolicyId::UnusedCapacityReservation, reservation()).outcome
+    );
+    assert_eq!(mixed[1].id, PolicyId::OverprovisionedAsgFloor);
+    assert_eq!(
+        mixed[1].outcome,
+        consume(PolicyId::OverprovisionedAsgFloor, asg()).outcome
+    );
+    let other_rows = consume_subjects(&[other]);
+    assert_eq!(other_rows.len(), 2);
+    assert!(
+        other_rows
+            .iter()
+            .all(|row| row.outcome == Outcome::NotEligible)
+    );
+    let other_report = consume_report(&[other]);
+    assert!(other_report.rows().iter().all(|row| {
+        row.state == ReportState::NotEligible && row.signal.is_none() && row.excess_units.is_none()
+    }));
+    let mut sorted_other = other_report.rows().to_vec();
+    sorted_other.sort_by_key(|row| row.policy_id);
+    assert!(sorted_other.iter().all(|row| {
+        row.subject_id == other.subject_id
+            && row.state == ReportState::NotEligible
+            && row.signal.is_none()
+            && row.excess_units.is_none()
+    }));
+
+    let short_observation = Evidence {
+        observation: Some(Observation {
+            lookback_days: Some(29),
+            ..reservation().observation.unwrap()
+        }),
+        ..reservation()
+    };
+    for rows in [
+        [reservation(), short_observation],
+        [short_observation, reservation()],
+    ] {
+        let outcomes = consume_subjects(&rows);
+        assert_eq!(
+            outcomes[0].outcome,
+            Outcome::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+    }
+    let protected = Evidence {
+        exclusion: Some(Exclusion::Protection),
+        ..reservation()
+    };
+    for rows in [[reservation(), protected], [protected, reservation()]] {
+        let outcomes = consume_subjects(&rows);
+        assert_eq!(
+            outcomes[0].outcome,
+            Outcome::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+    }
+    let incomplete_scope = Evidence {
+        observation: Some(Observation {
+            dependency_scope_complete: false,
+            ..reservation().observation.unwrap()
+        }),
+        ..reservation()
+    };
+    for rows in [
+        [reservation(), incomplete_scope],
+        [incomplete_scope, reservation()],
+    ] {
+        let outcomes = consume_subjects(&rows);
+        assert_eq!(
+            outcomes[0].outcome,
+            Outcome::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+    }
+}
+
+fn public_batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflicts() {
     let rows = [reservation(), reservation(), asg(), asg()];
     let results = consume_subjects(&rows);
     assert_eq!(results.len(), 4);
@@ -995,7 +1313,7 @@ fn batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflict
         Some(Outcome::Unpriced {
             evidence: SignalEvidence::OverprovisionedAsg {
                 min_size: 6,
-                peak_in_service: 2,
+                peak_scheduled_demand: 2,
                 lookback_days: 30
             },
             excess_units: 4,
@@ -1007,6 +1325,7 @@ fn batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflict
         reservation: Some(ReservationSignal {
             reserved_units: Some(3),
             peak_used_units: Some(0),
+            usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
         }),
         ..reservation()
     };
@@ -1032,7 +1351,10 @@ fn batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflict
     let asg_conflict = Evidence {
         asg: Some(AsgSignal {
             min_size: Some(7),
-            peak_in_service: Some(2),
+            peak_scheduled_demand: Some(2),
+            schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+            health_policy_complete: true,
+            failover_reserve: Some(false),
         }),
         ..asg()
     };
@@ -1095,7 +1417,7 @@ proptest::proptest! {
                     Some(excess_units) => Outcome::Unpriced {
                         evidence: SignalEvidence::OverprovisionedAsg {
                             min_size,
-                            peak_in_service: peak,
+                            peak_scheduled_demand: peak,
                             lookback_days: 30,
                         },
                         excess_units,
@@ -1111,6 +1433,7 @@ proptest::proptest! {
             reservation: Some(ReservationSignal {
                 reserved_units: Some(left),
                 peak_used_units: Some(right),
+                usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
             }),
             ..reservation()
         };
@@ -1119,6 +1442,7 @@ proptest::proptest! {
             reservation: Some(ReservationSignal {
                 reserved_units: Some(right),
                 peak_used_units: Some(left),
+                usage_coverage: Some(COMPLETE_30_DAY_COVERAGE),
             }),
             ..reservation()
         };
@@ -1126,7 +1450,10 @@ proptest::proptest! {
             subject_id: SubjectId(201),
             asg: Some(AsgSignal {
                 min_size: Some(left),
-                peak_in_service: Some(right),
+                peak_scheduled_demand: Some(right),
+                schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+                health_policy_complete: true,
+                failover_reserve: Some(false),
             }),
             ..asg()
         };
@@ -1134,7 +1461,10 @@ proptest::proptest! {
             subject_id: SubjectId(202),
             asg: Some(AsgSignal {
                 min_size: Some(right),
-                peak_in_service: Some(left),
+                peak_scheduled_demand: Some(left),
+                schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
+                health_policy_complete: true,
+                failover_reserve: Some(false),
             }),
             ..asg()
         };

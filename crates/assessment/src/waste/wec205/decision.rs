@@ -4,19 +4,23 @@ use vstd::prelude::*;
 #[path = "flux_core.rs"]
 mod flux_core;
 
+pub use flux_core::COMPLETE_30_DAY_COVERAGE;
 pub(crate) use flux_core::{
-    asg_excess_units, observation_admissible, reservation_excess_units, threshold_met,
+    asg_excess_units, observation_admissible, reservation_excess_units,
+    scheduled_demand_within_ceiling, threshold_met,
 };
 #[cfg(not(inventory_verus))]
-pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 14;
+pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 30;
 #[cfg(inventory_verus)]
 verus! {
-pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 14;
+pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 30;
 }
+pub(crate) const ASG_SCHEDULED_DEMAND_CEILING: i128 = 2;
+pub(crate) const MIN_ASG_FLOOR_UNITS: i128 = 4;
 #[cfg(inventory_verus)]
 use flux_core::{
     asg_excess_units_spec, observation_admissible_spec, reservation_excess_units_spec,
-    threshold_met_spec,
+    scheduled_demand_within_ceiling_spec, threshold_met_spec,
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -39,6 +43,8 @@ pub enum Kind {
 pub enum Exclusion {
     Protection,
     Retention,
+    ScheduledReserve,
+    FailoverReserve,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -48,6 +54,7 @@ pub enum Reason {
     ShortObservation,
     IncompleteDependencyScope,
     MissingSignal,
+    MissingHealthPolicy,
     InvalidQuantity,
     ArithmeticOverflow,
 }
@@ -58,11 +65,16 @@ pub struct Input {
     pub check: Check,
     pub kind: Kind,
     pub lookback_days: Option<i128>,
+    pub covered_days: Option<u32>,
+    pub usage_coverage: Option<u32>,
+    pub schedule_coverage: Option<u32>,
     pub dependency_scope_complete: bool,
     pub reserved_units: Option<i128>,
     pub peak_used_units: Option<i128>,
     pub min_size: Option<i128>,
-    pub peak_in_service: Option<i128>,
+    pub peak_scheduled_demand: Option<i128>,
+    pub health_policy_complete: bool,
+    pub failover_reserve: Option<bool>,
     pub exclusion: Option<Exclusion>,
     pub threshold_units: i128,
 }
@@ -79,7 +91,7 @@ pub enum Outcome {
     },
     AsgExcess {
         min_size: i128,
-        peak_in_service: i128,
+        peak_scheduled_demand: i128,
         lookback_days: i128,
         excess_units: i128,
     },
@@ -95,6 +107,10 @@ pub(crate) open spec fn required_lookback_days_spec() -> i128 {
     REQUIRED_LOOKBACK_DAYS
 }
 
+pub(crate) open spec fn asg_scheduled_demand_ceiling_spec() -> i128 {
+    ASG_SCHEDULED_DEMAND_CEILING
+}
+
 pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
     let eligible = match (input.check, input.kind) {
         (Check::Reservation, Kind::Reservation) | (Check::Asg, Kind::Asg) => true,
@@ -105,60 +121,96 @@ pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
     } else {
         match input.exclusion {
             Some(exclusion) => Outcome::Excluded(exclusion),
-            None => match input.lookback_days {
-                None => Outcome::NotAssessed(Reason::MissingObservation),
-                Some(days) if days < 0 => Outcome::NotAssessed(Reason::InvalidQuantity),
-                Some(days) if days < required_lookback_days_spec() => {
+            None => match (input.lookback_days, input.covered_days) {
+                (None, _) | (_, None) => Outcome::NotAssessed(Reason::MissingObservation),
+                (Some(lookback), Some(covered))
+                    if lookback < 0 || covered > COMPLETE_30_DAY_COVERAGE =>
+                {
+                    Outcome::NotAssessed(Reason::InvalidQuantity)
+                }
+                (Some(lookback), Some(covered))
+                    if lookback != required_lookback_days_spec()
+                        || covered != COMPLETE_30_DAY_COVERAGE =>
+                {
                     Outcome::NotAssessed(Reason::ShortObservation)
-                },
-                Some(_) if !input.dependency_scope_complete => {
+                }
+                (Some(_), Some(_)) if !input.dependency_scope_complete => {
                     Outcome::NotAssessed(Reason::IncompleteDependencyScope)
-                },
-                Some(days) => match input.check {
+                }
+                (Some(lookback), Some(_)) => match input.check {
                     Check::Reservation => match (input.reserved_units, input.peak_used_units) {
                         (None, _) | (_, None) => Outcome::NotAssessed(Reason::MissingSignal),
-                        (Some(reserved), Some(used)) => {
-                            if reserved <= 0 || used < 0 || used > reserved {
+                        (Some(reserved), Some(used)) => match input.usage_coverage {
+                            None => Outcome::NotAssessed(Reason::MissingSignal),
+                            Some(coverage) if coverage > COMPLETE_30_DAY_COVERAGE => {
                                 Outcome::NotAssessed(Reason::InvalidQuantity)
-                            } else if used != 0 {
-                                Outcome::NoMatch
-                            } else if reserved < input.threshold_units {
-                                Outcome::NoMatch
-                            } else {
-                                Outcome::ReservationExcess {
-                                    reserved_units: reserved,
-                                    peak_used_units: used,
-                                    lookback_days: days,
-                                    excess_units: reserved,
-                                }
                             }
-                        },
-                    },
-                    Check::Asg => match (input.min_size, input.peak_in_service) {
-                        (None, _) | (_, None) => Outcome::NotAssessed(Reason::MissingSignal),
-                        (Some(min_size), Some(peak)) => {
-                            if min_size < 0 || peak < 0 {
-                                Outcome::NotAssessed(Reason::InvalidQuantity)
-                            } else if min_size <= peak {
-                                Outcome::NoMatch
-                            } else {
-                                match asg_excess_units_spec(min_size, peak) {
-                                    None => Outcome::NotAssessed(Reason::ArithmeticOverflow),
-                                    Some(excess) => {
-                                        if excess < input.threshold_units {
-                                            Outcome::NoMatch
-                                        } else {
-                                            Outcome::AsgExcess {
-                                                min_size,
-                                                peak_in_service: peak,
-                                                lookback_days: days,
-                                                excess_units: excess,
-                                            }
-                                        }
+                            Some(coverage) if coverage != COMPLETE_30_DAY_COVERAGE => {
+                                Outcome::NotAssessed(Reason::ShortObservation)
+                            }
+                            Some(_) => {
+                                if reserved <= 0 || used < 0 || used > reserved {
+                                    Outcome::NotAssessed(Reason::InvalidQuantity)
+                                } else if used != 0 {
+                                    Outcome::NoMatch
+                                } else if reserved < input.threshold_units {
+                                    Outcome::NoMatch
+                                } else {
+                                    Outcome::ReservationExcess {
+                                        reserved_units: reserved,
+                                        peak_used_units: used,
+                                        lookback_days: lookback,
+                                        excess_units: reserved,
                                     }
                                 }
                             }
                         },
+                    },
+                    Check::Asg => match (
+                        input.min_size,
+                        input.peak_scheduled_demand,
+                        input.failover_reserve,
+                    ) {
+                        (None, _, _) | (_, None, _) | (_, _, None) => {
+                            Outcome::NotAssessed(Reason::MissingSignal)
+                        }
+                        (Some(_), Some(_), Some(true)) => {
+                            Outcome::Excluded(Exclusion::FailoverReserve)
+                        }
+                        (Some(min_size), Some(demand), Some(false)) => match input.schedule_coverage {
+                            None => Outcome::NotAssessed(Reason::MissingSignal),
+                            Some(coverage) if coverage > COMPLETE_30_DAY_COVERAGE => {
+                                Outcome::NotAssessed(Reason::InvalidQuantity)
+                            }
+                            Some(coverage) if coverage != COMPLETE_30_DAY_COVERAGE => {
+                                Outcome::NotAssessed(Reason::ShortObservation)
+                            }
+                            Some(_) => {
+                                if min_size < 0 || demand < 0 {
+                                    Outcome::NotAssessed(Reason::InvalidQuantity)
+                                } else if !input.health_policy_complete {
+                                    Outcome::NotAssessed(Reason::MissingHealthPolicy)
+                                } else if min_size < MIN_ASG_FLOOR_UNITS
+                                    || !threshold_met_spec(min_size, input.threshold_units)
+                                    || !scheduled_demand_within_ceiling_spec(
+                                        demand,
+                                        asg_scheduled_demand_ceiling_spec(),
+                                    )
+                                {
+                                    Outcome::NoMatch
+                                } else {
+                                    match asg_excess_units_spec(min_size, demand) {
+                                        None => Outcome::NotAssessed(Reason::ArithmeticOverflow),
+                                        Some(excess) => Outcome::AsgExcess {
+                                            min_size,
+                                            peak_scheduled_demand: demand,
+                                            lookback_days: lookback,
+                                            excess_units: excess,
+                                        },
+                                    }
+                                }
+                            }
+                        }
                     },
                 },
             },
@@ -180,6 +232,7 @@ pub(crate) fn classify(input: Input) -> Outcome {
         reveal(observation_admissible_spec);
         reveal(reservation_excess_units_spec);
         reveal(asg_excess_units_spec);
+        reveal(scheduled_demand_within_ceiling_spec);
         reveal(threshold_met_spec);
     }
     let eligible = matches!(
@@ -192,19 +245,22 @@ pub(crate) fn classify(input: Input) -> Outcome {
     if let Some(exclusion) = input.exclusion {
         return Outcome::Excluded(exclusion);
     }
-    let days = match input.lookback_days {
-        Some(days) => days,
-        None => return Outcome::NotAssessed(Reason::MissingObservation),
+    let (lookback_days, covered_days) = match (input.lookback_days, input.covered_days) {
+        (Some(lookback_days), Some(covered_days)) => (lookback_days, covered_days),
+        _ => return Outcome::NotAssessed(Reason::MissingObservation),
     };
-    if days < 0 {
+    if lookback_days < 0 || covered_days > COMPLETE_30_DAY_COVERAGE {
         return Outcome::NotAssessed(Reason::InvalidQuantity);
     }
     if !observation_admissible(
-        days,
+        lookback_days,
+        covered_days,
         REQUIRED_LOOKBACK_DAYS,
         input.dependency_scope_complete,
     ) {
-        return if days < REQUIRED_LOOKBACK_DAYS {
+        return if lookback_days != REQUIRED_LOOKBACK_DAYS
+            || covered_days != COMPLETE_30_DAY_COVERAGE
+        {
             Outcome::NotAssessed(Reason::ShortObservation)
         } else {
             Outcome::NotAssessed(Reason::IncompleteDependencyScope)
@@ -216,6 +272,16 @@ pub(crate) fn classify(input: Input) -> Outcome {
                 (Some(reserved), Some(used)) => (reserved, used),
                 _ => return Outcome::NotAssessed(Reason::MissingSignal),
             };
+            let usage_coverage = match input.usage_coverage {
+                Some(coverage) => coverage,
+                None => return Outcome::NotAssessed(Reason::MissingSignal),
+            };
+            if usage_coverage > COMPLETE_30_DAY_COVERAGE {
+                return Outcome::NotAssessed(Reason::InvalidQuantity);
+            }
+            if usage_coverage != COMPLETE_30_DAY_COVERAGE {
+                return Outcome::NotAssessed(Reason::ShortObservation);
+            }
             if reserved <= 0 || used < 0 || used > reserved {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
@@ -229,32 +295,52 @@ pub(crate) fn classify(input: Input) -> Outcome {
             Outcome::ReservationExcess {
                 reserved_units: reserved,
                 peak_used_units: used,
-                lookback_days: days,
+                lookback_days,
                 excess_units: excess,
             }
         }
         Check::Asg => {
-            let (min_size, peak) = match (input.min_size, input.peak_in_service) {
-                (Some(min_size), Some(peak)) => (min_size, peak),
+            let (min_size, demand) = match (input.min_size, input.peak_scheduled_demand) {
+                (Some(min_size), Some(demand)) => (min_size, demand),
                 _ => return Outcome::NotAssessed(Reason::MissingSignal),
             };
-            if min_size < 0 || peak < 0 {
+            let failover_reserve = match input.failover_reserve {
+                Some(failover_reserve) => failover_reserve,
+                None => return Outcome::NotAssessed(Reason::MissingSignal),
+            };
+            if failover_reserve {
+                return Outcome::Excluded(Exclusion::FailoverReserve);
+            }
+            let schedule_coverage = match input.schedule_coverage {
+                Some(coverage) => coverage,
+                None => return Outcome::NotAssessed(Reason::MissingSignal),
+            };
+            if schedule_coverage > COMPLETE_30_DAY_COVERAGE {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
-            if min_size <= peak {
+            if schedule_coverage != COMPLETE_30_DAY_COVERAGE {
+                return Outcome::NotAssessed(Reason::ShortObservation);
+            }
+            if min_size < 0 || demand < 0 {
+                return Outcome::NotAssessed(Reason::InvalidQuantity);
+            }
+            if !input.health_policy_complete {
+                return Outcome::NotAssessed(Reason::MissingHealthPolicy);
+            }
+            if min_size < MIN_ASG_FLOOR_UNITS
+                || !threshold_met(min_size, input.threshold_units)
+                || !scheduled_demand_within_ceiling(demand, ASG_SCHEDULED_DEMAND_CEILING)
+            {
                 return Outcome::NoMatch;
             }
-            let excess = match asg_excess_units(min_size, peak) {
+            let excess = match asg_excess_units(min_size, demand) {
                 Some(excess) => excess,
                 None => return Outcome::NotAssessed(Reason::ArithmeticOverflow),
             };
-            if !threshold_met(excess, input.threshold_units) {
-                return Outcome::NoMatch;
-            }
             Outcome::AsgExcess {
                 min_size,
-                peak_in_service: peak,
-                lookback_days: days,
+                peak_scheduled_demand: demand,
+                lookback_days,
                 excess_units: excess,
             }
         }

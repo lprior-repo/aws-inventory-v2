@@ -2,75 +2,118 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"reservation", "asg", "failure", "edge", "scope-recovery", "active", "same-evidence-repeat", "invalid-quantity", "exclusions"}
+Scenarios == {"reservation", "asg", "asg-evidence", "failure", "edge", "scope-recovery", "active", "same-evidence-repeat", "invalid-quantity", "exclusions"}
 ASSUME Scenario \in Scenarios
 
-ReservationID == "wec205.unused_capacity_reservation"
-AsgID == "wec205.overprovisioned_asg_floor"
+ReservationID == "ec2.unused_capacity_reservation"
+AsgID == "ec2.overprovisioned_asg_floor"
 Missing == -1
-RequiredDays == 14
+RequiredDays == 30
+CompleteCoverage == 1073741823
 ThresholdUnits == 1
 SubjectId == 101
 
 ReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                      used |-> 0, minSize |-> Missing, peak |-> Missing,
-                     days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                     days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                     scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                     scope |-> TRUE, exclusion |-> "none"]
 AsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
-             used |-> Missing, minSize |-> 6, peak |-> 2,
-             days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+             used |-> Missing, minSize |-> 4, peak |-> 2,
+             days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+             scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+             scope |-> TRUE, exclusion |-> "none"]
 ReservationEdgeInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 1,
                           used |-> 0, minSize |-> Missing, peak |-> Missing,
-                          days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                          days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                          scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                          scope |-> TRUE, exclusion |-> "none"]
 AsgEdgeInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
-                 used |-> Missing, minSize |-> 3, peak |-> 2,
-                 days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                 used |-> Missing, minSize |-> 4, peak |-> 3,
+                 days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                 scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                 scope |-> TRUE, exclusion |-> "none"]
 ActiveReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                            used |-> 1, minSize |-> Missing, peak |-> Missing,
-                           days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                           days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                           scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                           scope |-> TRUE, exclusion |-> "none"]
 ActiveAsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
-                   used |-> Missing, minSize |-> 2, peak |-> 3,
-                   days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                   used |-> Missing, minSize |-> 4, peak |-> 3,
+                   days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                   scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                   scope |-> TRUE, exclusion |-> "none"]
 MissingInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                  used |-> 0, minSize |-> Missing, peak |-> Missing,
-                 days |-> Missing, scope |-> TRUE, exclusion |-> "none"]
+                 days |-> Missing, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                 scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                 scope |-> TRUE, exclusion |-> "none"]
 IncompleteScopeInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                          used |-> 0, minSize |-> Missing, peak |-> Missing,
-                         days |-> 30, scope |-> FALSE, exclusion |-> "none"]
+                         days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                         scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                         scope |-> FALSE, exclusion |-> "none"]
 IncompleteAsgScopeInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
                             used |-> Missing, minSize |-> 6, peak |-> 2,
-                            days |-> 30, scope |-> FALSE, exclusion |-> "none"]
+                            days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                            scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                            scope |-> FALSE, exclusion |-> "none"]
 InvalidReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 0,
                             used |-> 0, minSize |-> Missing, peak |-> Missing,
-                            days |-> 30, scope |-> TRUE, exclusion |-> "none"]
+                            days |-> -1, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                            scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                            scope |-> TRUE, exclusion |-> "none"]
+MissingAsgScheduleInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                            used |-> Missing, minSize |-> 4, peak |-> 2,
+                            days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                            scheduleCoverage |-> 0, health |-> TRUE, failover |-> FALSE,
+                            scope |-> TRUE, exclusion |-> "none"]
+MissingAsgHealthInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                           used |-> Missing, minSize |-> 4, peak |-> 2,
+                           days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                           scheduleCoverage |-> CompleteCoverage, health |-> FALSE, failover |-> FALSE,
+                           scope |-> TRUE, exclusion |-> "none"]
+FailoverAsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
+                     used |-> Missing, minSize |-> 4, peak |-> 2,
+                     days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                     scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> TRUE,
+                     scope |-> TRUE, exclusion |-> "none"]
 
 ProtectedReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                                used |-> 0, minSize |-> Missing, peak |-> Missing,
-                               days |-> 30, scope |-> TRUE, exclusion |-> "protection"]
+                               days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                               scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                               scope |-> TRUE, exclusion |-> "protection"]
 RetainedAsgInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg", reserved |-> Missing,
                      used |-> Missing, minSize |-> 6, peak |-> 2,
-                     days |-> 30, scope |-> TRUE, exclusion |-> "retention"]
+                     days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
+                     scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
+                     scope |-> TRUE, exclusion |-> "retention"]
 
 ExpectedKind(id) == IF id = ReservationID THEN "reservation" ELSE "asg"
 Excess(i) == IF i.id = ReservationID THEN i.reserved ELSE i.minSize - i.peak
 InvalidQuantity(i) ==
     IF i.id = ReservationID
-    THEN i.reserved <= 0 \/ i.used < 0 \/ i.used > i.reserved
-    ELSE i.minSize < 0 \/ i.peak < 0
+    THEN i.reserved <= 0 \/ i.used < 0 \/ i.used > i.reserved \/ i.days < 0
+    ELSE i.minSize < 0 \/ i.peak < 0 \/ i.days < 0
 QualifyingSignal(i) ==
     IF i.id = ReservationID
     THEN i.used = 0
-    ELSE i.minSize > i.peak
+    ELSE i.minSize >= 4 /\ i.peak <= 2
 
 Classify(i) ==
     IF i.kind # ExpectedKind(i.id) THEN "not-eligible"
     ELSE IF i.exclusion = "protection" THEN "excluded-protection"
     ELSE IF i.exclusion = "retention" THEN "excluded-retention"
+    ELSE IF i.exclusion = "failover" THEN "excluded-failover"
     ELSE IF i.days = Missing THEN "not-assessed"
-    ELSE IF i.days < RequiredDays THEN "not-assessed"
+    ELSE IF i.days < 0 THEN "not-assessed-invalid"
+    ELSE IF i.days # RequiredDays \/ i.covered # CompleteCoverage THEN "not-assessed-short"
     ELSE IF ~i.scope THEN "not-assessed"
-    ELSE IF (i.id = ReservationID /\ (i.reserved = Missing \/ i.used = Missing))
-         \/ (i.id = AsgID /\ (i.minSize = Missing \/ i.peak = Missing))
+    ELSE IF (i.id = ReservationID /\ (i.reserved = Missing \/ i.used = Missing \/ i.usageCoverage # CompleteCoverage))
+         \/ (i.id = AsgID /\ (i.minSize = Missing \/ i.peak = Missing \/ i.scheduleCoverage # CompleteCoverage \/ ~i.health))
          THEN "not-assessed"
+    ELSE IF i.id = AsgID /\ i.failover THEN "excluded-failover"
     ELSE IF InvalidQuantity(i) THEN "not-assessed"
     ELSE IF ~QualifyingSignal(i) THEN "no-match"
     ELSE IF Excess(i) < ThresholdUnits THEN "no-match"
@@ -96,6 +139,7 @@ Calls ==
       [] Scenario = "scope-recovery" -> <<IncompleteScopeInput, ReservationInput,
                                              IncompleteAsgScopeInput, AsgInput>>
       [] Scenario = "active" -> <<ActiveReservationInput, ActiveAsgInput>>
+      [] Scenario = "asg-evidence" -> <<MissingAsgScheduleInput, MissingAsgHealthInput, FailoverAsgInput>>
       [] Scenario = "same-evidence-repeat" -> <<ReservationInput, ReservationInput>>
       [] Scenario = "invalid-quantity" -> <<InvalidReservationInput>>
       [] Scenario = "exclusions" -> <<ProtectedReservationInput, RetainedAsgInput>>
@@ -103,6 +147,7 @@ CallLimit == Len(Calls)
 InputDomain == {ReservationInput, AsgInput, MissingInput, IncompleteScopeInput,
                 IncompleteAsgScopeInput, ReservationEdgeInput, AsgEdgeInput,
                 ActiveReservationInput, ActiveAsgInput, InvalidReservationInput,
+                MissingAsgScheduleInput, MissingAsgHealthInput, FailoverAsgInput,
                 ProtectedReservationInput, RetainedAsgInput}
 ResultDomain == {NoResult} \cup
     {ResultForPolicy(i, id) : i \in InputDomain, id \in PolicyIdSet}
@@ -263,7 +308,7 @@ ScopeRecoveryWitness ==
 InvalidQuantityWitness ==
     Scenario = "invalid-quantity" /\ phase = "done" /\ Len(history) = 1
     /\ history[1].id = ReservationID
-    /\ history[1].classification = "not-assessed" /\ history[1].excess = 0
+    /\ history[1].classification = "not-assessed-invalid" /\ history[1].excess = 0
 InvalidQuantityReached == <>InvalidQuantityWitness
 NotReachedInvalidQuantity == ~InvalidQuantityWitness
 NotReachedExclusion == ~ExclusionWitness
@@ -295,6 +340,12 @@ ScopeRecoveryRemainsUnitOnlyWitness ==
     /\ "savings" \notin DOMAIN history[4]
 ScopeRecoveryRemainsUnitOnlyReached == <>ScopeRecoveryRemainsUnitOnlyWitness
 AsgReached == <>AsgWitness
+AsgEvidenceWitness ==
+    Scenario = "asg-evidence" /\ phase = "done" /\ Len(history) = 3
+    /\ history[1].classification = "not-assessed-short" /\ history[1].excess = 0
+    /\ history[2].classification = "not-assessed" /\ history[2].excess = 0
+    /\ history[3].classification = "excluded-failover" /\ history[3].excess = 0
+AsgEvidenceReached == <>AsgEvidenceWitness
 FailureReached == <>FailureWitness
 ScopeRecoveryReached == <>ScopeRecoveryWitness
 ActiveCounterexampleReached == <>ActiveCounterexampleWitness

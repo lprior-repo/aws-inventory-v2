@@ -1,25 +1,36 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+pub const COMPLETE_30_DAY_COVERAGE: u32 = 0x3fff_ffff;
+
 #[cfg(inventory_verus)]
 verus! {
 
-pub(crate) open spec fn observation_admissible_spec(days: i128, required_days: i128, complete: bool) -> bool {
-    days >= required_days && complete
+pub(crate) open spec fn observation_admissible_spec(
+    lookback_days: i128,
+    covered_days: u32,
+    required_days: i128,
+    complete: bool,
+) -> bool {
+    lookback_days == required_days && covered_days == COMPLETE_30_DAY_COVERAGE && complete
 }
 
 pub(crate) open spec fn reservation_excess_units_spec(reserved: i128, used: i128) -> i128 {
     if used == 0 { reserved } else { 0 }
 }
 
-pub(crate) open spec fn asg_excess_units_spec(min_size: i128, peak: i128) -> Option<i128> {
-    if i128::MIN as int <= min_size as int - peak as int
-        && min_size as int - peak as int <= i128::MAX as int
+pub(crate) open spec fn asg_excess_units_spec(min_size: i128, demand: i128) -> Option<i128> {
+    if i128::MIN as int <= min_size as int - demand as int
+        && min_size as int - demand as int <= i128::MAX as int
     {
-        Some((min_size as int - peak as int) as i128)
+        Some((min_size as int - demand as int) as i128)
     } else {
         None
     }
+}
+
+pub(crate) open spec fn scheduled_demand_within_ceiling_spec(demand: i128, ceiling: i128) -> bool {
+    demand <= ceiling
 }
 
 pub(crate) open spec fn threshold_met_spec(excess: i128, threshold: i128) -> bool {
@@ -34,15 +45,23 @@ pub(crate) open spec fn threshold_met_spec(excess: i128, threshold: i128) -> boo
     verifier::when_used_as_spec(observation_admissible_spec)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == observation_admissible_spec(days, required_days, dependency_scope_complete),
+    result == observation_admissible_spec(
+        lookback_days,
+        covered_days,
+        required_days,
+        dependency_scope_complete,
+    ),
 ))]
-#[cfg_attr(flux, flux::sig(fn(days: i128, required_days: i128, dependency_scope_complete: bool) -> bool{v: v == (days >= required_days && dependency_scope_complete)}))]
+#[cfg_attr(flux, flux::sig(fn(lookback_days: i128, covered_days: u32, required_days: i128, dependency_scope_complete: bool) -> bool{v: v == (lookback_days == required_days && covered_days == 1073741823 && dependency_scope_complete)}))]
 pub(crate) fn observation_admissible(
-    days: i128,
+    lookback_days: i128,
+    covered_days: u32,
     required_days: i128,
     dependency_scope_complete: bool,
 ) -> bool {
-    days >= required_days && dependency_scope_complete
+    lookback_days == required_days
+        && covered_days == COMPLETE_30_DAY_COVERAGE
+        && dependency_scope_complete
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -67,14 +86,27 @@ pub(crate) fn reservation_excess_units(reserved_units: i128, peak_used_units: i1
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(asg_excess_units_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
-    min_size >= 0 && peak >= 0 && peak < min_size,
-    ensures result == asg_excess_units_spec(min_size, peak),
+    min_size >= 4 && demand >= 0 && demand <= 2,
+    ensures result == asg_excess_units_spec(min_size, demand),
 ))]
-#[cfg_attr(flux, flux::sig(fn(min_size: i128, peak: i128) -> Option<i128{v: v == min_size - peak}>[
-    i128::MIN <= min_size - peak && min_size - peak <= i128::MAX
+#[cfg_attr(flux, flux::sig(fn(min_size: i128, demand: i128) -> Option<i128{v: v == min_size - demand}>[
+    i128::MIN <= min_size - demand && min_size - demand <= i128::MAX
 ]))]
-pub(crate) fn asg_excess_units(min_size: i128, peak: i128) -> Option<i128> {
-    min_size.checked_sub(peak)
+pub(crate) fn asg_excess_units(min_size: i128, demand: i128) -> Option<i128> {
+    min_size.checked_sub(demand)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(scheduled_demand_within_ceiling_spec)
+)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == scheduled_demand_within_ceiling_spec(demand, ceiling),
+))]
+#[cfg_attr(flux, flux::sig(fn(demand: i128, ceiling: i128) -> bool{v: v == (demand <= ceiling)}))]
+pub(crate) fn scheduled_demand_within_ceiling(demand: i128, ceiling: i128) -> bool {
+    demand <= ceiling
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

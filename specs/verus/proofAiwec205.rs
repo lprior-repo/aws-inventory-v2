@@ -13,37 +13,46 @@ exec fn reservation_input(scope_complete: bool) -> (result: Input)
     ensures
         result.check == Check::Reservation,
         result.kind == Kind::Reservation,
-        result.lookback_days == Some(30),
+        result.lookback_days == Some(30i128),
         result.dependency_scope_complete == scope_complete,
         result.reserved_units == Some(4),
         result.peak_used_units == Some(0),
         result.min_size == None,
-        result.peak_in_service == None,
+        result.peak_scheduled_demand == None,
         result.exclusion == None,
         result.threshold_units == 1,
 {
     Input {
         check: Check::Reservation,
         kind: Kind::Reservation,
-        lookback_days: Some(30),
+        lookback_days: Some(30i128),
+        covered_days: Some(decision::COMPLETE_30_DAY_COVERAGE),
+        usage_coverage: Some(decision::COMPLETE_30_DAY_COVERAGE),
+        schedule_coverage: None,
         dependency_scope_complete: scope_complete,
         reserved_units: Some(4),
         peak_used_units: Some(0),
         min_size: None,
-        peak_in_service: None,
+        peak_scheduled_demand: None,
+        health_policy_complete: false,
+        failover_reserve: None,
         exclusion: None,
         threshold_units: 1,
     }
 }
 
-exec fn asg_input(min_size: i128, peak_in_service: i128, scope_complete: bool) -> (result: Input)
+exec fn asg_input(min_size: i128, peak_scheduled_demand: i128, scope_complete: bool) -> (result: Input)
     ensures
         result.check == Check::Asg,
         result.kind == Kind::Asg,
-        result.lookback_days == Some(30),
+        result.lookback_days == Some(30i128),
+        result.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE),
+        result.schedule_coverage == Some(decision::COMPLETE_30_DAY_COVERAGE),
+        result.health_policy_complete,
+        result.failover_reserve == Some(false),
         result.dependency_scope_complete == scope_complete,
         result.min_size == Some(min_size),
-        result.peak_in_service == Some(peak_in_service),
+        result.peak_scheduled_demand == Some(peak_scheduled_demand),
         result.reserved_units == None,
         result.peak_used_units == None,
         result.exclusion == None,
@@ -52,12 +61,17 @@ exec fn asg_input(min_size: i128, peak_in_service: i128, scope_complete: bool) -
     Input {
         check: Check::Asg,
         kind: Kind::Asg,
-        lookback_days: Some(30),
+        lookback_days: Some(30i128),
+        covered_days: Some(decision::COMPLETE_30_DAY_COVERAGE),
+        usage_coverage: None,
+        schedule_coverage: Some(decision::COMPLETE_30_DAY_COVERAGE),
         dependency_scope_complete: scope_complete,
         reserved_units: None,
         peak_used_units: None,
         min_size: Some(min_size),
-        peak_in_service: Some(peak_in_service),
+        peak_scheduled_demand: Some(peak_scheduled_demand),
+        health_policy_complete: true,
+        failover_reserve: Some(false),
         exclusion: None,
         threshold_units: 1,
     }
@@ -67,11 +81,11 @@ exec fn unused_reservation_has_no_price_component() {
     let input = reservation_input(true);
     assert(input.check == Check::Reservation);
     assert(input.kind == Kind::Reservation);
-    assert(input.lookback_days == Some(30));
+    assert(input.lookback_days == Some(30i128));
     assert(input.dependency_scope_complete == true);
     assert(input.reserved_units == Some(4));
     assert(input.threshold_units == 1);
-    assert(REQUIRED_LOOKBACK_DAYS == 14);
+    assert(REQUIRED_LOOKBACK_DAYS == 30);
     assert(input.peak_used_units == Some(0));
     let result = decision::classify(input);
     assert(result == decision::classify_spec(input));
@@ -105,17 +119,17 @@ exec fn asg_excess_is_unit_evidence_only() {
     let input = asg_input(6, 2, true);
     assert(input.check == Check::Asg);
     assert(input.kind == Kind::Asg);
-    assert(input.lookback_days == Some(30));
+    assert(input.lookback_days == Some(30i128));
     assert(input.dependency_scope_complete == true);
     assert(input.min_size == Some(6));
     assert(input.threshold_units == 1);
-    assert(REQUIRED_LOOKBACK_DAYS == 14);
-    assert(input.peak_in_service == Some(2));
+    assert(REQUIRED_LOOKBACK_DAYS == 30);
+    assert(input.peak_scheduled_demand == Some(2));
     let result = decision::classify(input);
     assert(result == decision::classify_spec(input));
     assert(result == Outcome::AsgExcess {
         min_size: 6,
-        peak_in_service: 2,
+        peak_scheduled_demand: 2,
         lookback_days: 30,
         excess_units: 4,
     });
@@ -133,7 +147,7 @@ exec fn asg_scope_recovery_remains_unpriced() {
     assert(recovered_result == decision::classify_spec(recovered_input));
     assert(recovered_result == Outcome::AsgExcess {
         min_size: 6,
-        peak_in_service: 2,
+        peak_scheduled_demand: 2,
         lookback_days: 30,
         excess_units: 4,
     });
@@ -170,10 +184,17 @@ exec fn both_qualifying_decisions_are_unpriced_unit_only() {
     });
     assert(asg_result == Outcome::AsgExcess {
         min_size: 6,
-        peak_in_service: 2,
+        peak_scheduled_demand: 2,
         lookback_days: 30,
         excess_units: 4,
     });
+}
+
+exec fn scheduled_demand_three_is_a_near_miss() {
+    let input = asg_input(4, 3, true);
+    let result = decision::classify(input);
+    assert(result == decision::classify_spec(input));
+    assert(result == Outcome::NoMatch);
 }
 
 exec fn active_reservation_counterexample_never_matches() {
