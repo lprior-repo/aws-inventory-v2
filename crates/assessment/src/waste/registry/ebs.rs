@@ -131,7 +131,8 @@ impl<'a> Inventory<'a> {
         }
         let mut scoped: BTreeMap<_, References<'_>> = candidates
             .into_iter()
-            .filter_map(|(scope, complete)| complete.then(|| (scope, References::default())))
+            .filter(|(_, complete)| *complete)
+            .map(|(scope, _)| (scope, References::default()))
             .collect();
         for (resource, record) in records {
             let Some(references) = scoped.get_mut(&scope(resource)) else {

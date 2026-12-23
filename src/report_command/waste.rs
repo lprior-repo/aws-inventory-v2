@@ -179,23 +179,17 @@ impl<'a> Waste<'a> {
             evidence_reference: EvidenceReference::from_bytes(*content.as_bytes()),
             period: savings.map_or(observed_at_ms, |claim| {
                 let (year, month) = claim.month();
-                u64::from(year) * 100 + u64::from(month)
+                (u64::from(year) << 8) | u64::from(month)
             }),
             context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-            coverage_class: if savings.is_some() {
-                CoverageClass::Fresh
-            } else {
-                CoverageClass::NoCoverage
-            },
-            reason_code: if savings.is_some() {
-                ReasonCode::None
-            } else {
-                ReasonCode::FieldAbsent
-            },
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
             observed_at_ms,
             confidence_permille: 1000,
-            amount_basis: savings.map_or(AmountBasis::Absent, |claim| AmountBasis::Incremental {
-                usd_micros: claim.usd_micros.get(),
+            amount_basis: savings.map_or(AmountBasis::Uncertain { usd_micros: 0 }, |claim| {
+                AmountBasis::Incremental {
+                    usd_micros: claim.usd_micros.get(),
+                }
             }),
         })?;
         Ok(())

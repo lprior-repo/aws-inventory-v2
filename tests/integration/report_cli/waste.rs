@@ -12,6 +12,7 @@ fn snapshot_record(
     id: &str,
     snapshot_type: Option<&str>,
     protection: Option<&str>,
+    created: Option<i64>,
 ) -> TestResult<Record> {
     let missing = || anyhow::anyhow!("fixture needs the native snapshot schema");
     let (service, operation, timestamp) = if snapshot_type.is_some() {
@@ -72,13 +73,16 @@ fn snapshot_record(
             .map(|member| Key::Field(member.id))
             .ok_or_else(missing)
     };
-    let mut members = std::collections::BTreeMap::from([
-        (Key::Field(*id_field), RecordValue::Text(id.to_owned())),
-        (
+    let mut members = std::collections::BTreeMap::from([(
+        Key::Field(*id_field),
+        RecordValue::Text(id.to_owned()),
+    )]);
+    if let Some(seconds) = created {
+        members.insert(
             member(timestamp)?,
-            RecordValue::Time(Time::new(1_700_000_000, 0)?),
-        ),
-    ]);
+            RecordValue::Time(Time::new(seconds, 0)?),
+        );
+    }
     if let Some(snapshot_type) = snapshot_type {
         members.insert(
             member("SnapshotType")?,
@@ -101,6 +105,68 @@ fn snapshot_record(
         );
     }
     Ok(Record::encode(&RecordValue::Map(members))?)
+}
+
+fn image_record(runtime: &RuntimeCatalog<'_>, id: &str, snapshot: &str) -> TestResult<Record> {
+    let missing = || anyhow::anyhow!("fixture needs the native AMI schema");
+    let plan = runtime
+        .lookup("ec2", "DescribeImages")
+        .ok_or_else(missing)?;
+    let service = plan.service();
+    let member = |target, name| {
+        let Target::Shape(shape) = target else {
+            return Err(missing());
+        };
+        service
+            .shape(shape)?
+            .ok_or_else(missing)?
+            .members()?
+            .find_map(|member| {
+                member
+                    .ok()
+                    .filter(|member| member.name().ok() == Some(name))
+            })
+            .ok_or_else(missing)
+    };
+    let element = |target| {
+        let Target::Shape(shape) = target else {
+            return Err(missing());
+        };
+        service
+            .shape(shape)?
+            .ok_or_else(missing)?
+            .element()?
+            .ok_or_else(missing)
+    };
+    let image = element(member(plan.operation().output()?, "Images")?.target)?;
+    let mappings = member(image, "BlockDeviceMappings")?;
+    let ebs = member(element(mappings.target)?, "Ebs")?;
+    let snapshot_id = member(ebs.target, "SnapshotId")?.id;
+    Ok(Record::encode(&RecordValue::Map(
+        [
+            (
+                Key::Field(member(image, "ImageId")?.id),
+                RecordValue::Text(id.to_owned()),
+            ),
+            (
+                Key::Field(mappings.id),
+                RecordValue::List(vec![RecordValue::Map(
+                    [(
+                        Key::Field(ebs.id),
+                        RecordValue::Map(
+                            [(
+                                Key::Field(snapshot_id),
+                                RecordValue::Text(snapshot.to_owned()),
+                            )]
+                            .into(),
+                        ),
+                    )]
+                    .into(),
+                )]),
+            ),
+        ]
+        .into(),
+    ))?)
 }
 
 #[tokio::test]
@@ -128,27 +194,57 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
     let manual = format!("arn:aws:rds:{EAST}:{A}:snapshot:old-manual");
     let automated = format!("arn:aws:rds:{EAST}:{A}:snapshot:old-automated");
     let unknown = format!("arn:aws:rds:{EAST}:{A}:snapshot:old-protection-unknown");
-    for (arn, snapshot_type, protection) in [
-        (&manual, "manual", Some("unprotected")),
-        (&automated, "automated", None),
-        (&unknown, "manual", None),
+    let day_90 = format!("arn:aws:rds:{EAST}:{A}:snapshot:day-90");
+    let undated = format!("arn:aws:rds:{EAST}:{A}:snapshot:undated");
+    // The classifier uses UTC calendar days, not rounded elapsed durations.
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+    )?;
+    let date_91 = now
+        .div_euclid(86_400)
+        .checked_sub(91)
+        .and_then(|day| day.checked_mul(86_400))
+        .ok_or_else(|| anyhow::anyhow!("clock before fixture epoch"))?;
+    let date_90 = date_91
+        .checked_add(86_400)
+        .ok_or_else(|| anyhow::anyhow!("fixture date overflow"))?;
+    for (arn, snapshot_type, protection, created) in [
+        (&manual, "manual", Some("unprotected"), Some(date_91)),
+        (&day_90, "manual", Some("unprotected"), Some(date_90)),
+        (&automated, "automated", None, Some(date_91)),
+        (&unknown, "manual", None, Some(date_91)),
+        (&undated, "manual", Some("unprotected"), None),
     ] {
         store(
             pool,
             KIND,
             A,
             arn,
-            &snapshot_record(&runtime, arn, Some(snapshot_type), protection)?,
+            &snapshot_record(&runtime, arn, Some(snapshot_type), protection, created)?,
         )
         .await?;
     }
     const EBS_ID: &str = "snap-0123456789abcdef0";
+    const REFERENCED: &str = "snap-0123456789abcdef1";
+    const IMAGE: &str = "ami-0123456789abcdef0";
+    for id in [EBS_ID, REFERENCED] {
+        store(
+            pool,
+            "AWS::EC2::Snapshot",
+            A,
+            id,
+            &snapshot_record(&runtime, id, None, Some("unprotected"), Some(date_91))?,
+        )
+        .await?;
+    }
     store(
         pool,
-        "AWS::EC2::Snapshot",
+        "AWS::ApiOnly::Ec2Image",
         A,
-        EBS_ID,
-        &snapshot_record(&runtime, EBS_ID, None, Some("unprotected"))?,
+        IMAGE,
+        &image_record(&runtime, IMAGE, REFERENCED)?,
     )
     .await?;
     observe(
@@ -174,11 +270,13 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
         .iter()
         .filter(|row| row["check_id"] == CHECK)
         .collect::<Vec<_>>();
-    check_eq!(results.len(), 3);
+    check_eq!(results.len(), 5);
     for (id, expected) in [
         (&manual, "Finding"),
         (&automated, "NoFinding"),
         (&unknown, "NotAssessed"),
+        (&day_90, "NoFinding"),
+        (&undated, "NotAssessed"),
     ] {
         check!(
             results
@@ -187,6 +285,16 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
             "expected {expected} for {id}: {results:?}"
         );
     }
+    let missing_date = results
+        .iter()
+        .find(|row| row["resource"]["id"] == undated)
+        .ok_or_else(|| anyhow::anyhow!("missing undated result"))?;
+    check!(
+        missing_date["reason"]
+            .as_str()
+            .is_some_and(|text| text.contains("SnapshotCreateTime")),
+        "missing creation-time reason: {missing_date}"
+    );
     let ebs = rows
         .iter()
         .find(|row| row["check_id"] == "backup.unreferenced_ebs_snapshot")
@@ -221,6 +329,14 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(
         section["findings"][0]["resource"],
         json!({"account": A, "region": EAST, "kind": KIND, "id": manual})
+    );
+    check_eq!(section["status"], json!("partial"));
+    let envelope = &section["findings"][0]["envelope"];
+    check_eq!(envelope["coverage"], json!("fresh"));
+    check_eq!(envelope["reason"], json!("none"));
+    check_eq!(
+        envelope["amount_basis"],
+        json!({"state": "uncertain", "usd_micros": 0})
     );
 
     let csv = fixture.out("waste-csv");
@@ -260,6 +376,13 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
                 && row["resource"]["id"] == EBS_ID
                 && row["disposition"] == "Finding"),
         "complete same-region EBS scope should allow an unpriced finding"
+    );
+    check!(
+        rows.iter()
+            .any(|row| row["check_id"] == "backup.unreferenced_ebs_snapshot"
+                && row["resource"]["id"] == REFERENCED
+                && row["disposition"] == "NoFinding"),
+        "the AMI reference should rule out the finding"
     );
     Ok(())
 }
