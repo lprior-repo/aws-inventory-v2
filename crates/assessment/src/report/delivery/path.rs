@@ -60,6 +60,18 @@ pub enum DeliveryError {
     Io(#[source] io::Error),
     #[error("report was published but its destination directory could not be synchronized")]
     PublicationIndeterminate(#[source] io::Error),
+    #[error("report output already exists and is never replaced")]
+    TargetExists,
+}
+
+/// Whether publication may replace an existing output entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Clobber {
+    /// Plain `renameat`: an existing regular file is replaced.
+    Replace,
+    /// `renameat2(RENAME_NOREPLACE)`: an existing entry of any type is
+    /// `TargetExists`, also when another process creates it meanwhile.
+    Never,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,7 +356,21 @@ pub fn publish_report(
 ) -> Result<PublishedReport, DeliveryError> {
     let bytes = validate_report(&report, limits)?;
     let approved = resolve_output_path(destination, requested)?;
-    publish_approved_bytes(approved, bytes)
+    publish_approved_bytes(approved, bytes, Clobber::Replace)
+}
+
+/// `publish_report` that never replaces: an existing `requested` entry, or
+/// one created by another process before the rename, is `TargetExists`, and
+/// the staged file is removed.
+pub fn publish_report_new(
+    destination: impl AsRef<Path>,
+    requested: &str,
+    report: PreparedReport,
+    limits: OutputLimits,
+) -> Result<PublishedReport, DeliveryError> {
+    let bytes = validate_report(&report, limits)?;
+    let approved = resolve_output_path(destination, requested)?;
+    publish_approved_bytes(approved, bytes, Clobber::Never)
 }
 
 fn publish_approved_report(
@@ -353,18 +379,20 @@ fn publish_approved_report(
     limits: OutputLimits,
 ) -> Result<PublishedReport, DeliveryError> {
     let bytes = validate_report(&report, limits)?;
-    publish_approved_bytes(approved, bytes)
+    publish_approved_bytes(approved, bytes, Clobber::Replace)
 }
 
 fn publish_approved_bytes(
     approved: ApprovedOutputPath,
     bytes: &[u8],
+    clobber: Clobber,
 ) -> Result<PublishedReport, DeliveryError> {
     let published_identity = publish_handle_relative(
         &approved.parent_path,
         &approved.parent,
         &approved.file_name,
         bytes,
+        clobber,
     )?;
     let parent_identity = file_identity(&approved.parent).map_err(|_| {
         DeliveryError::PublicationIndeterminate(io::Error::other(
@@ -386,11 +414,18 @@ fn publish_handle_relative(
     parent: &File,
     target: &str,
     bytes: &[u8],
+    clobber: Clobber,
 ) -> Result<FileIdentity, DeliveryError> {
     ensure_approved_parent_current(parent_path, parent)?;
     let staged = create_staged_file(parent, bytes)?;
-    let publication =
-        publish_staged_file(parent_path, parent, &staged.name, target, staged.identity);
+    let publication = publish_staged_file(
+        parent_path,
+        parent,
+        &staged.name,
+        target,
+        staged.identity,
+        clobber,
+    );
     match publication {
         Ok(()) => Ok(staged.identity),
         Err(publication_error) => {
@@ -414,12 +449,7 @@ struct StagedFile {
 fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, DeliveryError> {
     use rustix::fs::{Mode, OFlags, openat, unlinkat};
 
-    let nonce = NEXT_TEMPORARY_ID
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-            current.checked_add(1)
-        })
-        .map_err(|_| DeliveryError::Io(io::Error::other("report staging identity exhausted")))?;
-    let staged_name = format!(".inventory-report-{}-{nonce}.tmp", std::process::id());
+    let staged_name = staging_name("tmp")?;
     let flags = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
     let mut staged = match openat(parent, staged_name.as_str(), flags, Mode::RUSR | Mode::WUSR) {
         Ok(file) => File::from(file),
@@ -456,16 +486,29 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
 }
 
 #[cfg(target_os = "linux")]
+fn staging_name(suffix: &str) -> Result<String, DeliveryError> {
+    let nonce = NEXT_TEMPORARY_ID
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current.checked_add(1)
+        })
+        .map_err(|_| DeliveryError::Io(io::Error::other("report staging identity exhausted")))?;
+    Ok(format!(
+        ".inventory-report-{}-{nonce}.{suffix}",
+        std::process::id()
+    ))
+}
+
+#[cfg(target_os = "linux")]
 fn publish_staged_file(
     parent_path: &Path,
     parent: &File,
     staged: &str,
     target: &str,
     staged_identity: FileIdentity,
+    clobber: Clobber,
 ) -> Result<(), DeliveryError> {
-    use rustix::fs::renameat;
-
     match rustix::fs::statat(parent, target, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) if clobber == Clobber::Never => return Err(DeliveryError::TargetExists),
         Ok(stat)
             if rustix::fs::FileType::from_raw_mode(stat.st_mode)
                 != rustix::fs::FileType::RegularFile =>
@@ -477,7 +520,26 @@ fn publish_staged_file(
         Err(error) => return Err(DeliveryError::Io(error.into())),
     }
     ensure_approved_parent_current(parent_path, parent)?;
-    renameat(parent, staged, parent, target).map_err(|error| DeliveryError::Io(error.into()))?;
+    rename_entry(parent, staged, target, clobber)?;
+    finish_publication(
+        parent_path,
+        parent,
+        target,
+        staged_identity,
+        rustix::fs::FileType::RegularFile,
+    )
+}
+
+/// After the rename: the parent is still the approved one, is fsynced, and
+/// `target` is the staged entry. Any failure is `PublicationIndeterminate`.
+#[cfg(target_os = "linux")]
+fn finish_publication(
+    parent_path: &Path,
+    parent: &File,
+    target: &str,
+    staged_identity: FileIdentity,
+    file_type: rustix::fs::FileType,
+) -> Result<(), DeliveryError> {
     ensure_approved_parent_current(parent_path, parent).map_err(|_| {
         DeliveryError::PublicationIndeterminate(io::Error::other(
             "approved report parent path changed after publication",
@@ -491,7 +553,7 @@ fn publish_staged_file(
             "approved report parent path changed after publication",
         ))
     })?;
-    if target_identity(parent, target).map_err(|_| {
+    if target_identity(parent, target, file_type).map_err(|_| {
         DeliveryError::PublicationIndeterminate(io::Error::other(
             "published report target could not be confirmed",
         ))
@@ -502,6 +564,29 @@ fn publish_staged_file(
         )));
     }
     Ok(())
+}
+
+/// The one rename of a publication; with `Never`, `EEXIST` is `TargetExists`.
+#[cfg(target_os = "linux")]
+fn rename_entry(
+    parent: &File,
+    staged: &str,
+    target: &str,
+    clobber: Clobber,
+) -> Result<(), DeliveryError> {
+    use rustix::fs::{RenameFlags, renameat, renameat_with};
+
+    let renamed = match clobber {
+        Clobber::Replace => renameat(parent, staged, parent, target),
+        Clobber::Never => renameat_with(parent, staged, parent, target, RenameFlags::NOREPLACE),
+    };
+    match renamed {
+        Ok(()) => Ok(()),
+        Err(rustix::io::Errno::EXIST) if clobber == Clobber::Never => {
+            Err(DeliveryError::TargetExists)
+        }
+        Err(error) => Err(DeliveryError::Io(error.into())),
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -551,10 +636,14 @@ fn open_published_file(_: &File, _: &str, _: FileIdentity) -> Result<File, Deliv
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
 #[cfg(target_os = "linux")]
-fn target_identity(parent: &File, target: &str) -> Result<FileIdentity, DeliveryError> {
+fn target_identity(
+    parent: &File,
+    target: &str,
+    file_type: rustix::fs::FileType,
+) -> Result<FileIdentity, DeliveryError> {
     let metadata = rustix::fs::statat(parent, target, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
         .map_err(|error| DeliveryError::PublicationIndeterminate(error.into()))?;
-    if rustix::fs::FileType::from_raw_mode(metadata.st_mode) != rustix::fs::FileType::RegularFile {
+    if rustix::fs::FileType::from_raw_mode(metadata.st_mode) != file_type {
         return Err(DeliveryError::Path(PathError::NonFileTarget));
     }
     Ok(FileIdentity {
@@ -584,9 +673,177 @@ fn publish_handle_relative(
     _: &File,
     _: &str,
     _: &[u8],
+    _: Clobber,
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
+/// A single new entry name under `destination`: the component rules of
+/// `classify_path` without the extension rule (a bundle directory has none).
+/// A caller checks `--output` with it before building the report.
+pub fn entry_name_valid(name: &str) -> bool {
+    !is_absolute_path(name)
+        && !name.contains(['/', '\\'])
+        && name != ".."
+        && is_platform_safe_component(name)
+}
+
+/// The files of one multi-file `PreparedReport` as a new directory
+/// `destination/dir_name`, file `i` named `names[i]`: a private staging
+/// directory (0700) holding each file (`O_EXCL`, written, fsynced), fsynced
+/// itself, then published with one `RENAME_NOREPLACE` rename and an fsync of
+/// `destination`. The directory appears whole or not at all; an existing
+/// entry is `TargetExists`; a failure before the rename removes the staging
+/// directory. `byte_len` of the result is the bundle's total size.
+pub fn publish_bundle_new(
+    destination: impl AsRef<Path>,
+    dir_name: &str,
+    report: &PreparedReport,
+    limits: OutputLimits,
+    names: &[&str],
+) -> Result<PublishedReport, DeliveryError> {
+    if !entry_name_valid(dir_name) {
+        return Err(PathError::InvalidComponent.into());
+    }
+    let mut files = Vec::new();
+    files
+        .try_reserve_exact(names.len())
+        .map_err(|_| DeliveryError::Io(io::Error::other("bundle allocation failed")))?;
+    for (index, name) in names.iter().enumerate() {
+        parse_requested_path(name)?;
+        if name.contains(['/', '\\']) || names.iter().take(index).any(|other| other == name) {
+            return Err(PathError::InvalidComponent.into());
+        }
+        files.push(report.file(index).ok_or(DeliveryError::PlanMismatch)?);
+    }
+    if plan_delivery(&files, limits)? != report.plan() {
+        return Err(DeliveryError::PlanMismatch);
+    }
+    let byte_len = files
+        .iter()
+        .map(|bytes| bytes.len())
+        .fold(0usize, usize::saturating_add);
+    let root_path = fs::canonicalize(destination).map_err(PathError::Io)?;
+    if !fs::metadata(&root_path).map_err(PathError::Io)?.is_dir() {
+        return Err(PathError::DestinationNotDirectory.into());
+    }
+    publish_bundle_linux(&root_path, dir_name, names, &files, byte_len)
+}
+
+#[cfg(target_os = "linux")]
+fn publish_bundle_linux(
+    root_path: &Path,
+    dir_name: &str,
+    names: &[&str],
+    files: &[&[u8]],
+    byte_len: usize,
+) -> Result<PublishedReport, DeliveryError> {
+    let parent = open_approved_root(root_path)?;
+    match rustix::fs::statat(&parent, dir_name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) => return Err(DeliveryError::TargetExists),
+        Err(rustix::io::Errno::NOENT) => {}
+        Err(error) => return Err(DeliveryError::Io(error.into())),
+    }
+    let staged = staging_name("dir")?;
+    rustix::fs::mkdirat(&parent, staged.as_str(), rustix::fs::Mode::RWXU)
+        .map_err(|error| DeliveryError::Io(error.into()))?;
+    let published = stage_and_rename_bundle(root_path, &parent, &staged, dir_name, names, files);
+    let identity = match published {
+        Ok(identity) => identity,
+        Err(error) => return Err(remove_staged_bundle(&parent, &staged, names, error)),
+    };
+    finish_publication(
+        root_path,
+        &parent,
+        dir_name,
+        identity,
+        rustix::fs::FileType::Directory,
+    )?;
+    let parent_identity = file_identity(&parent).map_err(|_| {
+        DeliveryError::PublicationIndeterminate(io::Error::other(
+            "published report parent identity could not be confirmed",
+        ))
+    })?;
+    Ok(PublishedReport {
+        file_name: dir_name.to_owned(),
+        parent,
+        parent_identity,
+        file_identity: identity,
+        byte_len,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn stage_and_rename_bundle(
+    root_path: &Path,
+    parent: &File,
+    staged: &str,
+    dir_name: &str,
+    names: &[&str],
+    files: &[&[u8]],
+) -> Result<FileIdentity, DeliveryError> {
+    use rustix::fs::{Mode, OFlags, openat};
+
+    let directory = File::from(
+        openat(parent, staged, DIRECTORY_FLAGS, Mode::empty())
+            .map_err(|error| DeliveryError::Io(error.into()))?,
+    );
+    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
+    for (name, bytes) in names.iter().zip(files) {
+        let mut file = File::from(
+            openat(&directory, *name, flags, Mode::RUSR | Mode::WUSR)
+                .map_err(|error| DeliveryError::Io(error.into()))?,
+        );
+        file.write_all(bytes)
+            .and_then(|()| file.flush())
+            .and_then(|()| file.sync_all())
+            .map_err(DeliveryError::Io)?;
+    }
+    directory.sync_all().map_err(DeliveryError::Io)?;
+    let identity = file_identity(&directory)?;
+    ensure_approved_parent_current(root_path, parent)?;
+    rename_entry(parent, staged, dir_name, Clobber::Never)?;
+    Ok(identity)
+}
+
+/// Removes the staging directory and its files after a failure before the
+/// rename; a cleanup failure is reported with the original error.
+#[cfg(target_os = "linux")]
+fn remove_staged_bundle(
+    parent: &File,
+    staged: &str,
+    names: &[&str],
+    error: DeliveryError,
+) -> DeliveryError {
+    use rustix::fs::{AtFlags, Mode, openat, unlinkat};
+
+    let cleanup = openat(parent, staged, DIRECTORY_FLAGS, Mode::empty()).and_then(|directory| {
+        for name in names {
+            match unlinkat(&directory, *name, AtFlags::empty()) {
+                Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        unlinkat(parent, staged, AtFlags::REMOVEDIR)
+    });
+    match cleanup {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => error,
+        Err(cleanup_error) => DeliveryError::Io(io::Error::other(format!(
+            "{error}; report staging cleanup failed: {cleanup_error}"
+        ))),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn publish_bundle_linux(
+    _: &Path,
+    _: &str,
+    _: &[&str],
+    _: &[&[u8]],
+    _: usize,
+) -> Result<PublishedReport, DeliveryError> {
+    Err(DeliveryError::Path(PathError::UnsupportedPlatform))
+}
+
 pub fn write_view_summary(
     destination: impl AsRef<Path>,
     requested: &str,
@@ -596,3 +853,6 @@ pub fn write_view_summary(
     let report = prepare_view_summary(view, limits)?;
     publish_report(destination, requested, report, limits)
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
