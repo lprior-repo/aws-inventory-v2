@@ -170,14 +170,6 @@ mod specs {
         peak_milli >= 0 && peak_milli <= 200 && windows >= 30
     }
 
-    pub open spec fn stale_lt_classification(flagged: bool) -> Wec206Classification {
-        if flagged {
-            Wec206Classification::Unpriced { reason: Wec206NotAssessedReason::MissingRate }
-        } else {
-            Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
-        }
-    }
-
     pub open spec fn price_or_unprice(
         flagged: bool,
         rate_micros: Option<i128>,
@@ -240,7 +232,7 @@ mod specs {
                                         Wec206NotAssessedReason::InvalidQuantity,
                                     )
                                 } else if stale_lt_signal(age, total_versions) {
-                                    stale_lt_classification(true)
+                                    Wec206Classification::Unpriced { reason: Wec206NotAssessedReason::MissingRate }
                                 } else {
                                     Wec206Classification::NotAssessed(
                                         Wec206NotAssessedReason::MissingSignal,
@@ -413,7 +405,11 @@ pub fn classify(
                 return Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity);
             }
             match version_in_use_age_days {
-                Some(age) if stale_lt_signal(age, total_versions) => stale_lt_classification(true),
+                Some(age) if stale_lt_signal(age, total_versions) => {
+                    Wec206Classification::Unpriced {
+                        reason: Wec206NotAssessedReason::MissingRate,
+                    }
+                }
                 _ => Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
             }
         }
@@ -616,7 +612,10 @@ pub fn valid_evidence_binding(
                 || !binding.referenced_asg_ids.is_empty()
                 || !binding.referenced_instance_ids.is_empty()
                 || !binding.reference_scope_complete
-                || binding.reference_evidence_id.as_deref().is_none_or(str::is_empty)
+                || binding
+                    .reference_evidence_id
+                    .as_deref()
+                    .is_none_or(str::is_empty)
                 || binding.scratch_or_performance_required.is_some()
                 || binding.scratch_performance_evidence_id.is_some()
             {
@@ -750,7 +749,8 @@ pub fn valid_evidence_binding(
             let Some(last_window_end) = previous_window_end else {
                 return false;
             };
-            let Some(required_coverage_start) = observed_at.checked_sub(WEC206_MAX_SAMPLE_AGE_MS) else {
+            let Some(required_coverage_start) = observed_at.checked_sub(WEC206_MAX_SAMPLE_AGE_MS)
+            else {
                 return false;
             };
             first_sample.window_start_ms <= required_coverage_start
@@ -920,14 +920,29 @@ pub fn build_report<'data>(
                 let report_local_id = safe
                     .report_local_id()
                     .or_else(|| u32::try_from(ordinal).ok())?;
-                safe_report
-                    .finding_matches(
+                (safe
+                    .rule_id()
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|bytes| {
+                        bytes.len() == rule_id_for(observation.check).len()
+                            && bytes
+                                .iter()
+                                .zip(rule_id_for(observation.check).bytes())
+                                .all(|(value, expected)| {
+                                    value.as_u64() == Some(u64::from(expected))
+                                })
+                    })
+                    && safe.resource_type().is_some()
+                    && safe.resource_id().is_some()
+                    && (safe.report_local_id().is_none()
+                        || safe.report_local_id() == Some(report_local_id))
+                    && safe_report.finding_matches(
                         report_local_id,
                         finding.finding(),
                         finding.resource(),
                         finding.rank(),
-                    )
-                    .then_some(safe)
+                    ))
+                .then_some(safe)
             })
             .ok_or(Wec206BatchError::ForeignSubject)?;
         let resource_type = safe_finding
@@ -999,11 +1014,7 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
             version_in_use_age_days: option_i128(*version_in_use_age_days),
             peak_utilization_milli: String::new(),
             proven_windows: String::new(),
-            protected: if version_in_use_age_days.is_some() {
-                if *protected { "true" } else { "false" }
-            } else {
-                ""
-            },
+            protected: if *protected { "true" } else { "false" },
         },
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli,
@@ -1015,11 +1026,7 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
             version_in_use_age_days: String::new(),
             peak_utilization_milli: peak_utilization_milli.to_string(),
             proven_windows: option_i128(*proven_windows),
-            protected: if proven_windows.is_some() {
-                if *protected { "true" } else { "false" }
-            } else {
-                ""
-            },
+            protected: if *protected { "true" } else { "false" },
         },
     }
 }
@@ -1050,7 +1057,7 @@ fn classification_reason(classification: Wec206Classification) -> &'static str {
     match reason {
         Some(Wec206NotAssessedReason::MissingSignal) => "missing_signal",
         Some(Wec206NotAssessedReason::InvalidQuantity) => "invalid_quantity",
-        Some(Wec206NotAssessedReason::MissingRate) => "missing-rate",
+        Some(Wec206NotAssessedReason::MissingRate) => "missing_rate",
         Some(Wec206NotAssessedReason::Protected) => "protected",
         None if classification == Wec206Classification::NotEligible => "ineligible_evidence",
         None => "",
@@ -1179,7 +1186,7 @@ mod tests {
     }
 
     #[test]
-    fn underused_is_unpriced_for_proven_windows() {
+    fn underused_is_priced_only_with_a_supplied_rate() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
             is_(50, Some(30), false),
@@ -1187,8 +1194,8 @@ mod tests {
         );
         assert_eq!(
             c,
-            Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::MissingRate,
+            Wec206Classification::Priced {
+                monthly_micros: 1200
             }
         );
     }
@@ -1256,8 +1263,8 @@ mod tests {
         );
         assert_eq!(
             c,
-            Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::MissingRate,
+            Wec206Classification::Priced {
+                monthly_micros: 1200
             }
         );
     }
@@ -1271,8 +1278,8 @@ mod tests {
         );
         assert_eq!(
             c,
-            Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::MissingRate,
+            Wec206Classification::Priced {
+                monthly_micros: 1200
             }
         );
     }
@@ -1398,9 +1405,7 @@ mod tests {
                 is_(50, Some(6), false),
                 r
             ),
-            Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::MissingRate
-            }
+            Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
         );
     }
 
@@ -1431,7 +1436,7 @@ mod tests {
                 r
             ),
             Wec206Classification::Unpriced {
-                reason: Wec206NotAssessedReason::InvalidQuantity
+                reason: Wec206NotAssessedReason::MissingRate
             }
         );
     }

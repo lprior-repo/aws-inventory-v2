@@ -31,7 +31,7 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wec206::{
     Wec206Check, Wec206Classification, Wec206Evidence, Wec206NotAssessedReason, Wec206Rates,
-    classify, classify_intake, priced_amount_decimal,
+    Wec206ScopedEvidence, classify, classify_intake, priced_amount_decimal,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -730,13 +730,13 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         csv_rows.next(),
         Some(
-            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
     check_eq!(
         csv_rows.next(),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,30,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,30,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
     check_eq!(csv_rows.next(), None);
@@ -769,7 +769,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         missing_age_report.csv.lines().nth(1),
         Some(
-            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,false,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -801,7 +801,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         missing_interval_report.csv.lines().nth(1),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,false,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -934,7 +934,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         protected_report.csv.lines().nth(1),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,true,not_assessed,protected,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,30,true,not_assessed,protected,,USD,monthly"
         ),
     );
     let protected_template = scoped_inputs(
@@ -1418,7 +1418,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
 
@@ -1502,7 +1502,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
-            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,false,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -1587,7 +1587,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.stale_launch_template_resources,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -2142,15 +2142,15 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
 
     macro_rules! rejects_binding_and_recovers {
-        ($finding:expr, $view_finding:expr, $valid:expr, $context:expr, $mutate:block) => {{
-            let mut invalid = $valid.clone();
+        ($finding:expr, $view_finding:expr, $valid:expr, $context:expr, $invalid:ident, $mutate:block) => {{
+            let mut $invalid = $valid.clone();
             $mutate
             amount_buffer = Some("stale-result".to_owned());
             check_eq!(
                 recommendation_for_finding(
                     $finding,
                     $view_finding,
-                    invalid,
+                    $invalid,
                     $context,
                     "USD",
                     BillingPeriod::Monthly,
@@ -2190,6 +2190,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.region = "us-west-2".to_owned();
         }
@@ -2199,6 +2200,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.scope_complete = false;
         }
@@ -2208,6 +2210,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.deployed_version_id.clear();
         }
@@ -2217,6 +2220,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.source_operation = "DescribeInstances".to_owned();
         }
@@ -2226,6 +2230,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.deployment_evidence_id.clear();
         }
@@ -2235,6 +2240,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.measurement_evidence_id.clear();
         }
@@ -2244,6 +2250,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.version_in_use_id = Some("18".to_owned());
         }
@@ -2253,6 +2260,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.version_in_use_id = Some(String::new());
         }
@@ -2262,6 +2270,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.version_in_use_id = None;
         }
@@ -2271,6 +2280,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.is_default_version = Some(true);
         }
@@ -2280,6 +2290,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.is_default_version = None;
         }
@@ -2289,6 +2300,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.referenced_asg_ids.push("asg-17".to_owned());
         }
@@ -2298,6 +2310,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid
                 .binding
@@ -2310,6 +2323,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.reference_evidence_id = None;
         }
@@ -2319,6 +2333,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.reference_evidence_id = Some(String::new());
         }
@@ -2328,6 +2343,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.reference_scope_complete = false;
         }
@@ -2337,6 +2353,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.scratch_performance_evidence_id = Some(String::new());
         }
@@ -2346,6 +2363,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.scratch_performance_evidence_id = Some("scratch-evidence".to_owned());
         }
@@ -2355,15 +2373,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
-        {
-            invalid.binding.scratch_performance_evidence_id = None;
-        }
-    );
-    rejects_binding_and_recovers!(
-        &priced_f,
-        view_finding,
-        valid_lt_binding,
-        valid_lt_context,
+        invalid,
         {
             invalid.binding.scratch_or_performance_required = Some(true);
         }
@@ -2373,6 +2383,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         view_finding,
         valid_lt_binding,
         valid_lt_context,
+        invalid,
         {
             invalid.binding.scratch_or_performance_required = Some(false);
         }
@@ -2392,6 +2403,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.source_operation = "DescribeInstances".to_owned();
         }
@@ -2401,6 +2413,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.deployment_evidence_id.clear();
         }
@@ -2410,6 +2423,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.measurement_evidence_id.clear();
         }
@@ -2419,6 +2433,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2433,6 +2448,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2447,6 +2463,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2461,6 +2478,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2475,6 +2493,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2489,6 +2508,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2503,6 +2523,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let previous_end = invalid
                 .binding
@@ -2523,6 +2544,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.region = "us-west-2".to_owned();
         }
@@ -2532,6 +2554,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.scope_complete = false;
         }
@@ -2541,6 +2564,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.deployed_version_id.clear();
         }
@@ -2550,6 +2574,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.source_operation = "GetMetricStatistics".to_owned();
         }
@@ -2559,6 +2584,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.account_id = "999999999999".to_owned();
         }
@@ -2568,6 +2594,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.deployed_version_id.clear();
         }
@@ -2577,6 +2604,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.deployment_evidence_id.clear();
         }
@@ -2586,6 +2614,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.measurement_evidence_id.clear();
         }
@@ -2595,6 +2624,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.version_in_use_id = Some("i-other".to_owned());
         }
@@ -2604,6 +2634,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.version_created_at_ms = Some(1);
         }
@@ -2613,6 +2644,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.scratch_or_performance_required = Some(true);
         }
@@ -2622,6 +2654,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.reference_scope_complete = true;
         }
@@ -2631,6 +2664,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.scratch_or_performance_required = None;
         }
@@ -2640,6 +2674,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.scratch_performance_evidence_id = None;
         }
@@ -2649,6 +2684,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.scratch_performance_evidence_id = Some(String::new());
         }
@@ -2658,6 +2694,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.is_default_version = Some(false);
         }
@@ -2667,6 +2704,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             invalid.binding.reference_scope_complete = true;
         }
@@ -2676,6 +2714,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2690,6 +2729,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2704,6 +2744,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2718,6 +2759,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2732,6 +2774,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2746,6 +2789,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2760,6 +2804,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2774,6 +2819,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2788,6 +2834,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2802,6 +2849,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2816,13 +2864,14 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
                 .samples
                 .first_mut()
                 .ok_or("missing sample")?;
-            sample.observed_at_ms += 1;
+            sample.observed_at_ms = sample.window_end_ms - 1;
         }
     );
     rejects_binding_and_recovers!(
@@ -2830,6 +2879,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2846,6 +2896,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let observation = invalid
                 .binding
@@ -2856,15 +2907,16 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
                 .samples
                 .first_mut()
                 .ok_or("missing sample")?;
-            sample.window_end_ms = observation - WEC206_MAX_SAMPLE_AGE_MS - 1;
+            sample.window_end_ms = observation - 30 * 24 * 60 * 60 * 1_000 - 1;
             sample.window_start_ms = sample.window_end_ms - sample.cadence_ms;
             sample.observed_at_ms = sample.window_end_ms;
+            let window_end_ms = sample.window_end_ms;
             let next = invalid
                 .binding
                 .samples
                 .get_mut(1)
                 .ok_or("missing second sample")?;
-            next.window_start_ms = sample.window_end_ms;
+            next.window_start_ms = window_end_ms;
         }
     );
     rejects_binding_and_recovers!(
@@ -2872,6 +2924,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2886,6 +2939,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2900,6 +2954,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         storage_view_finding,
         valid_storage_binding,
         valid_storage_context,
+        invalid,
         {
             let sample = invalid
                 .binding
@@ -2929,7 +2984,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             &mut amount_buffer,
         )
         .err(),
-        Some(Wec206IntakeError::IneligibleEvidence),
+        Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
     check_eq!(amount_buffer, None);
 
@@ -3184,7 +3239,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
 
@@ -3268,7 +3323,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,missing,,not_assessed,missing_signal,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,missing,false,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
@@ -3353,7 +3408,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing-rate,,USD,monthly"
+            "ec2.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,30,false,unpriced,missing_rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -3491,7 +3546,7 @@ fn wec206_public_storage_binding_rejects_twenty_nine_days() -> Result<(), Box<dy
 
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config {
-        cases: 24,
+        cases: 1024,
         rng_seed: proptest::test_runner::RngSeed::Fixed(0x206_2026),
         ..proptest::test_runner::Config::default()
     })]
