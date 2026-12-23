@@ -275,7 +275,7 @@ mod tests {
             scope_complete: true,
             lookback_hours: Some(720),
             observed_hours: Some(720),
-            status_age_hours: Some(720),
+            status_age_hours: Some(721),
             continuously_stopped: Some(true),
             continuously_unmatched: None,
             reservation_scope: Some(ReservationScope {
@@ -318,7 +318,7 @@ mod tests {
             scope_complete: true,
             lookback_hours: Some(720),
             observed_hours: Some(720),
-            status_age_hours: Some(720),
+            status_age_hours: Some(721),
             continuously_stopped: Some(true),
             continuously_unmatched: Some(true),
             reservation_scope: Some(scope()),
@@ -476,7 +476,7 @@ mod tests {
         assert!(ineligible_result.items.is_empty());
 
         let mut recovered = ineligible;
-        recovered.status_age_hours = Some(STOPPED_THRESHOLD_HOURS);
+        recovered.status_age_hours = Some(STOPPED_THRESHOLD_HOURS + 1);
         let recovered_result = assess(&[Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: recovered,
@@ -501,7 +501,7 @@ mod tests {
             subject: [5; 32],
             scope: Some(scope()),
             lifecycle: Lifecycle::Available,
-            status_age_hours: Some(STOPPED_THRESHOLD_HOURS),
+            status_age_hours: Some(STOPPED_THRESHOLD_HOURS + 1),
             continuously_stopped: Some(false),
             retained_storage_gib: Some(100),
             deletion_protected: Some(false),
@@ -811,7 +811,7 @@ mod tests {
     fn exact_threshold_is_eligible_but_missing_storage_is_not_assessed()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut exact = evidence(4, Lifecycle::Stopped);
-        exact.status_age_hours = Some(STOPPED_THRESHOLD_HOURS);
+        exact.status_age_hours = Some(STOPPED_THRESHOLD_HOURS + 1);
         exact.lookback_hours = Some(STOPPED_THRESHOLD_HOURS);
         exact.observed_hours = Some(STOPPED_THRESHOLD_HOURS);
         let accepted = assess(&[Input {

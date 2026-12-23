@@ -27,7 +27,7 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         result.scope_complete,
         result.lookback_hours == Some(720),
         result.observed_hours == Some(720),
-        result.status_age_hours == Some(720),
+        result.status_age_hours == Some(721),
         result.continuously_stopped == Some(true),
         result.continuously_unmatched == Some(true),
         result.reservation_scope == Some(scope_spec()),
@@ -78,7 +78,7 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         scope_complete: true,
         lookback_hours: Some(720),
         observed_hours: Some(720),
-        status_age_hours: Some(720),
+        status_age_hours: Some(721),
         continuously_stopped: Some(true),
         continuously_unmatched: Some(true),
         reservation_scope: Some(scope()),
@@ -165,8 +165,11 @@ fn exec_witness_stopped_rds_retention() -> (result: Classification)
         }
     let e = evidence(2, Lifecycle::Stopped);
     let result = decision::classify(CheckId::StoppedRetainedCapacity, e);
+    let exact_age = Evidence { status_age_hours: Some(720), ..e };
+    let exact_age_result = decision::classify(CheckId::StoppedRetainedCapacity, exact_age);
     let unmatched = decision::classify(CheckId::UnmatchedReservedDb, e);
     proof {
+        assert(exact_age_result == Classification::NotEligible);
         assert(result == (Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
         }));

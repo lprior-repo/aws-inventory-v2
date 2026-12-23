@@ -283,7 +283,7 @@ pub(super) mod tests {
             subject: *key.digest().as_bytes(),
             scope: Some(scope()),
             lifecycle,
-            status_age_hours: Some(720),
+            status_age_hours: Some(721),
             continuously_stopped: Some(true),
             retained_storage_gib: Some(100),
             deletion_protected: Some(false),
