@@ -18,8 +18,8 @@ use crate::report::csv::savings::{
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, ShareSafeReport, share_view};
 
-pub const FSX_STALE_CAPACITY_ID: &str = "wother03.fsx_stale_capacity";
-pub const KINESIS_EMPTY_STREAM_ID: &str = "wother03.kinesis_empty_stream";
+pub const FSX_STALE_CAPACITY_ID: &str = "other.stale_fsx_capacity";
+pub const KINESIS_EMPTY_STREAM_ID: &str = "other.empty_kinesis_stream";
 pub const LOOKBACK_MS: u64 = 30 * 24 * 60 * 60 * 1_000;
 
 const FSX_KIND: &str = "AWS::FSx::FileSystem";

@@ -5,7 +5,7 @@ EXTENDS Naturals, FiniteSets
 \* strings during TLC fingerprinting and comparison.
 CONSTANT Missing
 
-Ids == {"wother03.fsx_stale_capacity", "wother03.kinesis_empty_stream"}
+Ids == {"other.stale_fsx_capacity", "other.empty_kinesis_stream"}
 Kinds == {"AWS::FSx::FileSystem", "AWS::Kinesis::Stream"}
 Sources == {"fsx.free-storage-capacity", "kinesis.incoming"}
 Modes == {"provisioned", "on_demand", "not_kinesis"}
@@ -18,7 +18,7 @@ Classifier(id, kind, source, binding, interval, scope, fsxFreePct,
   IF ~binding THEN <<"unknown", "wrong_binding">>
   ELSE IF ~interval THEN <<"unknown", "incomplete_interval">>
   ELSE IF ~scope THEN <<"unknown", "incomplete_scope">>
-  ELSE IF id = "wother03.fsx_stale_capacity"
+  ELSE IF id = "other.stale_fsx_capacity"
        THEN IF kind # "AWS::FSx::FileSystem" \/ source # "fsx.free-storage-capacity"
             THEN <<"unknown", "wrong_binding">>
             ELSE IF fsxFreePct = Missing THEN <<"unknown", "missing_field">>
@@ -26,7 +26,7 @@ Classifier(id, kind, source, binding, interval, scope, fsxFreePct,
                       ELSE IF protected THEN <<"not_matched", "none">>
                            ELSE IF fsxFreePct >= 80 THEN <<"observed", "none">>
                                 ELSE <<"not_matched", "none">>
-  ELSE IF id = "wother03.kinesis_empty_stream"
+  ELSE IF id = "other.empty_kinesis_stream"
        THEN IF kind # "AWS::Kinesis::Stream" \/ source # "kinesis.incoming"
             THEN <<"unknown", "wrong_binding">>
             ELSE IF bytes = Missing \/ records = Missing \/ mode \notin {"provisioned", "on_demand"}
@@ -74,7 +74,7 @@ Classify ==
      IN         /\ outcome' = result[1]
         /\ reason' = result[2]
         /\ amount' = "none"
-        /\ reportedShards' = IF result[1] = "observed" /\ id = "wother03.kinesis_empty_stream"
+        /\ reportedShards' = IF result[1] = "observed" /\ id = "other.empty_kinesis_stream"
                              THEN IF mode = "on_demand" THEN 0 ELSE shards
                              ELSE "none"
   /\ UNCHANGED <<id, kind, source, binding, interval, scope, fsxFreePct,
@@ -105,27 +105,27 @@ TypeOK ==
 NoFalsePositive ==
   outcome = "observed" =>
     /\ binding /\ interval /\ scope
-    /\ IF id = "wother03.fsx_stale_capacity"
+    /\ IF id = "other.stale_fsx_capacity"
        THEN kind = "AWS::FSx::FileSystem" /\ source = "fsx.free-storage-capacity"
             /\ fsxFreePct >= 80 /\ ~protected
        ELSE kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
             /\ bytes = 0 /\ records = 0 /\ consumers = 0 /\ ~protected
             /\ retention <= 24 /\ (mode = "on_demand" \/ ShardsPositive(shards))
-ObservedKinesisIsUnpriced == outcome = "observed" /\ id = "wother03.kinesis_empty_stream" =>
+ObservedKinesisIsUnpriced == outcome = "observed" /\ id = "other.empty_kinesis_stream" =>
   IF mode = "provisioned" THEN reason = "missing_price" ELSE reason = "unsupported_dimension"
-UnpricedHasNoAmount == outcome = "observed" /\ id = "wother03.kinesis_empty_stream" => amount = "none"
+UnpricedHasNoAmount == outcome = "observed" /\ id = "other.empty_kinesis_stream" => amount = "none"
 ObservedKinesisPreservesModeShardRule ==
-  outcome = "observed" /\ id = "wother03.kinesis_empty_stream" =>
+  outcome = "observed" /\ id = "other.empty_kinesis_stream" =>
     reportedShards = IF mode = "on_demand" THEN 0 ELSE shards
 ReachedFsxBoundary ==
-  /\ id = "wother03.fsx_stale_capacity"
+  /\ id = "other.stale_fsx_capacity"
   /\ kind = "AWS::FSx::FileSystem"
   /\ source = "fsx.free-storage-capacity"
   /\ binding /\ interval /\ scope
   /\ fsxFreePct = 80 /\ protected = FALSE
   /\ outcome = "observed" /\ reason = "none"
 ReachedKinesisHappy ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream"
   /\ source = "kinesis.incoming"
   /\ binding /\ interval /\ scope
@@ -133,7 +133,7 @@ ReachedKinesisHappy ==
   /\ consumers = 0 /\ protected = FALSE /\ retention = 24
   /\ outcome = "observed" /\ reason = "missing_price"
 ReachedOnDemand ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream"
   /\ source = "kinesis.incoming"
   /\ binding /\ interval /\ scope
@@ -141,30 +141,30 @@ ReachedOnDemand ==
   /\ consumers = 0 /\ protected = FALSE /\ retention = 24
   /\ outcome = "observed" /\ reason = "unsupported_dimension"
 ReachedIncompleteInterval ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ binding /\ ~interval /\ scope
   /\ outcome = "unknown" /\ reason = "incomplete_interval"
 ReachedIncompleteScope ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ binding /\ interval /\ ~scope
   /\ outcome = "unknown" /\ reason = "incomplete_scope"
 ReachedMissingField ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ binding /\ interval /\ scope
   /\ bytes = 0 /\ records = Missing /\ mode = "provisioned"
   /\ outcome = "unknown" /\ reason = "missing_field"
 ReachedActiveCounterexample ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ binding /\ interval /\ scope
   /\ bytes = 0 /\ records = 0 /\ shards = 3 /\ mode = "provisioned"
   /\ consumers = 1 /\ protected = FALSE /\ retention = 24
   /\ outcome = "not_matched" /\ reason = "none"
 ReachedWrongBinding ==
-  /\ id = "wother03.kinesis_empty_stream"
+  /\ id = "other.empty_kinesis_stream"
   /\ kind = "AWS::Kinesis::Stream" /\ source = "kinesis.incoming"
   /\ ~binding /\ interval /\ scope
   /\ outcome = "unknown" /\ reason = "wrong_binding"

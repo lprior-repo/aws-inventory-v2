@@ -3,8 +3,8 @@
 `AssessmentWother03.tla` is a finite safety and reachability model for the two
 actual finding IDs:
 
-- `wother03.fsx_stale_capacity`
-- `wother03.kinesis_empty_stream`
+- `other.stale_fsx_capacity`
+- `other.empty_kinesis_stream`
 
 It models evidence binding, complete interval and dependency scope, required
 fields, the FSx 80% free-capacity boundary, and the Kinesis empty-stream gate.
