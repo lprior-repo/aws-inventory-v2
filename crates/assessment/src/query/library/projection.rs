@@ -190,6 +190,23 @@ impl SubjectFieldPath {
         Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
     }
 
+    /// SQS: the `FifoQueue` entry of the `Attributes` string map, whose
+    /// entries the sweep stores under name keys.
+    pub fn queue_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
+        Self {
+            subject: Subject::Queues,
+            path: Box::new([]),
+            extractor: StateExtractor::NamedStringLabel {
+                parent_map_path: parent_map_path.into_boxed_slice(),
+                field_name: "FifoQueue",
+                true_value: "true",
+                true_label: "fifo",
+                false_value: "false",
+                false_label: "standard",
+            },
+        }
+    }
+
     pub fn topic_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Topics,
@@ -794,10 +811,14 @@ fn validate_subject_fields(
                 validate_field_path(schema, path, inventory_core::inventory::ScalarType::Text)?
             }
             StateExtractor::NamedStringLabel {
-                parent_map_path, ..
+                parent_map_path,
+                field_name,
+                ..
             } => {
-                if field.subject != Subject::Topics
-                    || parent_map_path.as_ref() != [FieldId::new(2_003)?]
+                if !matches!(
+                    (field.subject, *field_name),
+                    (Subject::Topics, "FifoTopic") | (Subject::Queues, "FifoQueue")
+                ) || parent_map_path.as_ref() != [FieldId::new(2_003)?]
                 {
                     return Err(ProjectionError::InvalidSubjectField);
                 }
@@ -1089,7 +1110,11 @@ fn read_state<'a>(
         } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
             let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
-            let observed = mapped.is_some() || (value.is_none() && complete);
+            // A topic without `FifoTopic` and with complete detail is an
+            // observed absent value; a queue always needs the attribute (as
+            // `queue_fifo`).
+            let observed = mapped.is_some()
+                || (value.is_none() && complete && field.subject == Subject::Topics);
             (mapped, observed)
         }
         StateExtractor::EipAssociation {

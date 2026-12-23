@@ -469,7 +469,9 @@ pub fn encode_scope_key(scope: &ScopeKey) -> Result<Vec<u8>, PageChargeError> {
     }
 }
 
-fn put_scope_text(encoded: &mut Vec<u8>, value: &str) -> Result<(), PageChargeError> {
+/// Appends one length-prefixed scope key field (4-byte big-endian length, then
+/// the UTF-8 bytes), exactly as `encode_scope_key` writes it.
+pub fn put_scope_text(encoded: &mut Vec<u8>, value: &str) -> Result<(), PageChargeError> {
     let length = u32::try_from(value.len()).map_err(|_| PageChargeError::Identity)?;
     encoded.extend_from_slice(&length.to_be_bytes());
     encoded.extend_from_slice(value.as_bytes());
