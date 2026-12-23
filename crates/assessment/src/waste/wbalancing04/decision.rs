@@ -75,15 +75,18 @@ pub enum Retention {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(start_ms: int, end_ms: int, daily_buckets: int, complete: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interval {
+    #[cfg_attr(flux, flux::field(i64[start_ms]))]
     pub start_ms: i64,
+    #[cfg_attr(flux, flux::field(i64[end_ms]))]
     pub end_ms: i64,
+    #[cfg_attr(flux, flux::field(u32[daily_buckets]))]
     pub daily_buckets: u32,
+    #[cfg_attr(flux, flux::field(bool[complete]))]
     pub complete: bool,
 }
-
-pub const THIRTY_DAYS_MS: i64 = 2_592_000_000;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,37 +212,77 @@ pub enum Decision {
 
 pub use self::decide_from_signal as decide;
 
+#[cfg_attr(flux, flux::sig(fn(interval: Interval) -> bool{v: v == (interval.start_ms >= 0 && interval.end_ms > interval.start_ms && interval.end_ms - interval.start_ms == 2_592_000_000 && interval.complete && interval.daily_buckets == 30)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_matches_spec(interval)))]
+#[allow(clippy::arithmetic_side_effects)]
 pub fn interval_matches(interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
-        && interval.end_ms.checked_sub(interval.start_ms) == Some(THIRTY_DAYS_MS)
+        && interval.end_ms - interval.start_ms == 2_592_000_000
         && interval.complete
         && interval.daily_buckets == 30
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == schedule_qualifies_spec(schedule)))]
+#[cfg(not(inventory_verus))]
 pub fn schedule_qualifies(schedule: [u8; 30]) -> bool {
-    schedule.iter().all(|hours| (12..=24).contains(hours))
+    schedule.iter().all(|hours| off_hours_qualifies(*hours))
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub fn schedule_qualifies(schedule: [u8; 30]) -> (result: bool)
+        ensures result == schedule_qualifies_spec(schedule)
+    {
+        let mut day: usize = 0;
+        while day < 30
+            invariant
+                day <= 30 && forall|prior: int| 0 <= prior < day ==> off_hours_qualifies_spec(schedule[prior]),
+            decreases 30 - day,
+        {
+            if !off_hours_qualifies(schedule[day]) {
+                assert(!schedule_qualifies_spec(schedule));
+                return false;
+            }
+            day += 1;
+        }
+        true
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(hours: u8) -> bool{v: v == (12 <= hours && hours <= 24)}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == off_hours_qualifies_spec(hours)))]
+#[allow(clippy::manual_range_contains)]
+pub fn off_hours_qualifies(hours: u8) -> bool {
+    hours >= 12 && hours <= 24
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == signal_spec(check, *evidence)))]
 pub fn signal(check: CheckId, evidence: &Evidence) -> Signal {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(signal_spec);
+        reveal(interval_matches_spec);
+        reveal(schedule_qualifies_spec);
+        reveal(off_hours_qualifies_spec);
+    }
     if !evidence.subject_present {
         return Signal::Unknown(UnknownReason::MissingSubject);
     }
     if !evidence.evidence_id_present {
         return Signal::Unknown(UnknownReason::MissingEvidenceId);
     }
-    let Some(provenance) = evidence.provenance else {
-        return Signal::Unknown(UnknownReason::MissingProvenance);
+    let (provenance, source) = match (evidence.provenance, evidence.source) {
+        (None, _) | (Some(Provenance::Unknown), _) => {
+            return Signal::Unknown(UnknownReason::MissingProvenance);
+        }
+        (_, None) | (_, Some(AwsSource::Unknown)) => {
+            return Signal::Unknown(UnknownReason::MissingSource);
+        }
+        (Some(provenance), Some(source)) => (provenance, source),
     };
-    if provenance == Provenance::Unknown {
-        return Signal::Unknown(UnknownReason::MissingProvenance);
-    }
     let expected_source = match check {
         CheckId::OrphanedClassicLb => AwsSource::ClassicElbAndDns,
         CheckId::NonprodOffHoursLb => AwsSource::AppOrNetworkElbAndSchedule,
@@ -248,12 +291,6 @@ pub fn signal(check: CheckId, evidence: &Evidence) -> Signal {
         CheckId::OrphanedClassicLb => Provenance::ClassicElbAndDns,
         CheckId::NonprodOffHoursLb => Provenance::LoadBalancerAndSchedule,
     };
-    let Some(source) = evidence.source else {
-        return Signal::Unknown(UnknownReason::MissingSource);
-    };
-    if source == AwsSource::Unknown {
-        return Signal::Unknown(UnknownReason::MissingSource);
-    }
     if source != expected_source || provenance != expected_provenance {
         return Signal::NoMatch(NoMatchReason::WrongSource);
     }
@@ -380,80 +417,90 @@ verus! {
         forall|day: int| 0 <= day < 30 ==> 12 <= schedule[day] && schedule[day] <= 24
     }
 
+    pub open spec fn off_hours_qualifies_spec(hours: u8) -> bool {
+        12 <= hours && hours <= 24
+    }
+
     pub open spec fn signal_spec(check: CheckId, evidence: Evidence) -> Signal {
         if !evidence.subject_present {
             Signal::Unknown(UnknownReason::MissingSubject)
         } else if !evidence.evidence_id_present {
             Signal::Unknown(UnknownReason::MissingEvidenceId)
-        } else if evidence.provenance.is_none() || evidence.provenance == Some(Provenance::Unknown) {
-            Signal::Unknown(UnknownReason::MissingProvenance)
-        } else if evidence.source.is_none() || evidence.source == Some(AwsSource::Unknown) {
-            Signal::Unknown(UnknownReason::MissingSource)
         } else {
-            let expected_source = match check {
-                CheckId::OrphanedClassicLb => AwsSource::ClassicElbAndDns,
-                CheckId::NonprodOffHoursLb => AwsSource::AppOrNetworkElbAndSchedule,
-            };
-            let expected_provenance = match check {
-                CheckId::OrphanedClassicLb => Provenance::ClassicElbAndDns,
-                CheckId::NonprodOffHoursLb => Provenance::LoadBalancerAndSchedule,
-            };
-            if evidence.source != Some(expected_source) || evidence.provenance != Some(expected_provenance) {
-                Signal::NoMatch(NoMatchReason::WrongSource)
-            } else if evidence.kind == Kind::Unknown {
-                Signal::Unknown(UnknownReason::ConflictingEvidence)
-            } else {
-                let kind_matches = match check {
-                    CheckId::OrphanedClassicLb => evidence.kind == Kind::Classic,
-                    CheckId::NonprodOffHoursLb => evidence.kind == Kind::Application || evidence.kind == Kind::Network,
-                };
-                if !kind_matches {
-                    Signal::NoMatch(NoMatchReason::WrongKind)
-                } else {
-                    match evidence.interval {
-                        None => Signal::Unknown(UnknownReason::MissingInterval),
-                        Some(interval) => {
-                            if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
-                                Signal::Unknown(UnknownReason::InvalidInterval)
-                            } else if !interval_matches_spec(interval) {
-                                Signal::Unknown(UnknownReason::IncompleteInterval)
-                            } else if evidence.protection == Protection::Unknown {
-                                Signal::Unknown(UnknownReason::UnknownProtection)
-                            } else if evidence.retention == Retention::Unknown {
-                                Signal::Unknown(UnknownReason::UnknownRetention)
-                            } else if evidence.protection == Protection::Enabled {
-                                Signal::Blocked(BlockedReason::Protection)
-                            } else if evidence.retention == Retention::Enabled {
-                                Signal::Blocked(BlockedReason::Retention)
-                            } else if evidence.health_check_only || evidence.standby || evidence.ha_dr_exception || (check == CheckId::NonprodOffHoursLb && evidence.business_hours_exception) {
-                                Signal::NoMatch(NoMatchReason::ExcludedRole)
-                            } else if evidence.active_counterexample {
-                                Signal::NoMatch(NoMatchReason::ActiveCounterexample)
-                            } else {
-                                match check {
-                                    CheckId::OrphanedClassicLb => match evidence.dependency_scope {
-                                        None => Signal::Unknown(UnknownReason::MissingDependencyScope),
-                                        Some(DependencyScope::Partial) => Signal::Unknown(UnknownReason::IncompleteDependencyScope),
-                                        Some(DependencyScope::Complete) => match evidence.registered_targets {
-                                            None => Signal::Unknown(UnknownReason::MissingRegisteredTargets),
-                                            Some(targets) if targets > 0 => Signal::NoMatch(NoMatchReason::RegisteredTargets),
-                                            Some(_) => match evidence.dns_service_references {
-                                                None => Signal::Unknown(UnknownReason::MissingDnsServiceReferences),
-                                                Some(references) if references > 0 => Signal::NoMatch(NoMatchReason::DependencyReferences),
-                                                Some(_) => Signal::Match,
+            match (evidence.provenance, evidence.source) {
+                (None, _) | (Some(Provenance::Unknown), _) => {
+                    Signal::Unknown(UnknownReason::MissingProvenance)
+                }
+                (_, None) | (_, Some(AwsSource::Unknown)) => {
+                    Signal::Unknown(UnknownReason::MissingSource)
+                }
+                (Some(provenance), Some(source)) => {
+                    let expected_source = match check {
+                        CheckId::OrphanedClassicLb => AwsSource::ClassicElbAndDns,
+                        CheckId::NonprodOffHoursLb => AwsSource::AppOrNetworkElbAndSchedule,
+                    };
+                    let expected_provenance = match check {
+                        CheckId::OrphanedClassicLb => Provenance::ClassicElbAndDns,
+                        CheckId::NonprodOffHoursLb => Provenance::LoadBalancerAndSchedule,
+                    };
+                    if source != expected_source || provenance != expected_provenance {
+                        Signal::NoMatch(NoMatchReason::WrongSource)
+                    } else if evidence.kind == Kind::Unknown {
+                        Signal::Unknown(UnknownReason::ConflictingEvidence)
+                    } else {
+                        let kind_matches = match check {
+                            CheckId::OrphanedClassicLb => evidence.kind == Kind::Classic,
+                            CheckId::NonprodOffHoursLb => evidence.kind == Kind::Application || evidence.kind == Kind::Network,
+                        };
+                        if !kind_matches {
+                            Signal::NoMatch(NoMatchReason::WrongKind)
+                        } else {
+                            match evidence.interval {
+                                None => Signal::Unknown(UnknownReason::MissingInterval),
+                                Some(interval) => {
+                                    if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
+                                        Signal::Unknown(UnknownReason::InvalidInterval)
+                                    } else if !interval_matches_spec(interval) {
+                                        Signal::Unknown(UnknownReason::IncompleteInterval)
+                                    } else if evidence.protection == Protection::Unknown {
+                                        Signal::Unknown(UnknownReason::UnknownProtection)
+                                    } else if evidence.retention == Retention::Unknown {
+                                        Signal::Unknown(UnknownReason::UnknownRetention)
+                                    } else if evidence.protection == Protection::Enabled {
+                                        Signal::Blocked(BlockedReason::Protection)
+                                    } else if evidence.retention == Retention::Enabled {
+                                        Signal::Blocked(BlockedReason::Retention)
+                                    } else if evidence.health_check_only || evidence.standby || evidence.ha_dr_exception || (check == CheckId::NonprodOffHoursLb && evidence.business_hours_exception) {
+                                        Signal::NoMatch(NoMatchReason::ExcludedRole)
+                                    } else if evidence.active_counterexample {
+                                        Signal::NoMatch(NoMatchReason::ActiveCounterexample)
+                                    } else {
+                                        match check {
+                                            CheckId::OrphanedClassicLb => match evidence.dependency_scope {
+                                                None => Signal::Unknown(UnknownReason::MissingDependencyScope),
+                                                Some(DependencyScope::Partial) => Signal::Unknown(UnknownReason::IncompleteDependencyScope),
+                                                Some(DependencyScope::Complete) => match evidence.registered_targets {
+                                                    None => Signal::Unknown(UnknownReason::MissingRegisteredTargets),
+                                                    Some(targets) if targets > 0 => Signal::NoMatch(NoMatchReason::RegisteredTargets),
+                                                    Some(_) => match evidence.dns_service_references {
+                                                        None => Signal::Unknown(UnknownReason::MissingDnsServiceReferences),
+                                                        Some(references) if references > 0 => Signal::NoMatch(NoMatchReason::DependencyReferences),
+                                                        Some(_) => Signal::Match,
+                                                    },
+                                                },
                                             },
-                                        },
-                                    },
-                                    CheckId::NonprodOffHoursLb => match evidence.environment {
-                                        None => Signal::Unknown(UnknownReason::MissingEnvironment),
-                                        Some(Environment::Production) => Signal::NoMatch(NoMatchReason::WrongEnvironment),
-                                        Some(Environment::Nonproduction) => match evidence.schedule_off_hours_per_day {
-                                            None => Signal::Unknown(UnknownReason::MissingSchedule),
-                                            Some(schedule) if exists|day: int| 0 <= day < 30 && schedule[day] > 24 => Signal::Unknown(UnknownReason::InvalidSchedule),
-                                            Some(schedule) if !schedule_qualifies_spec(schedule) => Signal::NoMatch(NoMatchReason::OffHoursBelowMinimum),
-                                            Some(_) => Signal::Match,
-                                        },
-                                    },
+                                            CheckId::NonprodOffHoursLb => match evidence.environment {
+                                                None => Signal::Unknown(UnknownReason::MissingEnvironment),
+                                                Some(Environment::Production) => Signal::NoMatch(NoMatchReason::WrongEnvironment),
+                                                Some(Environment::Nonproduction) => match evidence.schedule_off_hours_per_day {
+                                                    None => Signal::Unknown(UnknownReason::MissingSchedule),
+                                                    Some(schedule) if exists|day: int| 0 <= day < 30 && schedule[day] > 24 => Signal::Unknown(UnknownReason::InvalidSchedule),
+                                                    Some(schedule) if !schedule_qualifies_spec(schedule) => Signal::NoMatch(NoMatchReason::OffHoursBelowMinimum),
+                                                    Some(_) => Signal::Match,
+                                                },
+                                            },
+                                        }
+                                    }
                                 }
                             }
                         }

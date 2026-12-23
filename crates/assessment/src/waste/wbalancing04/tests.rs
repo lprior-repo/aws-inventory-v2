@@ -219,3 +219,80 @@ fn pack_deduplicates_and_recovers_after_incomplete_evidence() {
         Decision::Blocked(BlockedReason::Retention)
     );
 }
+
+fn resource_key(id: &str) -> inventory_core::inventory::ResourceKey {
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid account"),
+        region: Region::parse("us-east-1").expect("valid region"),
+        kind: Kind::parse("aws::elasticloadbalancing::classic").expect("valid kind"),
+        id: ResourceId::parse(id).expect("valid resource id"),
+    }
+}
+
+#[test]
+fn scoped_log_records_only_matching_resource_and_deduplicates() {
+    use crate::evidence::fact::{DedupOutcome, EvidenceReference, STABLE_ID_BYTES};
+    use inventory_core::inventory::{AccountId, Region};
+
+    let account = AccountId::parse("123456789012").expect("valid account");
+    let region = Region::parse("us-east-1").expect("valid region");
+    let mut log = BalancingLog::new(account, region);
+    let resource = resource_key("classic-lb");
+    let reference = EvidenceReference::from_bytes([7; STABLE_ID_BYTES]);
+
+    assert_eq!(
+        log.record(&resource, &classic(), reference),
+        Ok(Some(DedupOutcome::Added))
+    );
+    assert!(matches!(
+        log.record(&resource, &classic(), reference),
+        Ok(Some(DedupOutcome::Duplicate { .. }))
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.findings()[0].subject_key(), b"classic-lb");
+    assert_eq!(
+        log.findings()[0].rule_id(),
+        b"balancing.orphaned_classic_lb"
+    );
+}
+
+#[test]
+fn scoped_log_rejects_mixed_account_region_and_resource_identity() {
+    use crate::evidence::fact::{EvidenceReference, STABLE_ID_BYTES};
+    use inventory_core::inventory::{AccountId, Region};
+
+    let account = AccountId::parse("123456789012").expect("valid account");
+    let region = Region::parse("us-east-1").expect("valid region");
+    let mut log = BalancingLog::new(account, region);
+    let reference = EvidenceReference::from_bytes([9; STABLE_ID_BYTES]);
+    let resource = resource_key("classic-lb");
+
+    let other_account = inventory_core::inventory::ResourceKey {
+        account: AccountId::parse("210987654321").expect("valid account"),
+        ..resource.clone()
+    };
+    assert_eq!(
+        log.record(&other_account, &classic(), reference),
+        Err(LogError::MixedAccount)
+    );
+    let other_region = inventory_core::inventory::ResourceKey {
+        region: Region::parse("us-west-2").expect("valid region"),
+        ..resource.clone()
+    };
+    assert_eq!(
+        log.record(&other_region, &classic(), reference),
+        Err(LogError::MixedRegion)
+    );
+    let mut mismatched = classic();
+    mismatched.subject = Some("different-lb".into());
+    assert_eq!(
+        log.record(&resource, &mismatched, reference),
+        Err(LogError::ResourceMismatch)
+    );
+    let mut unknown = classic();
+    unknown.dependency_scope = None;
+    assert_eq!(log.record(&resource, &unknown, reference), Ok(None));
+    assert!(log.is_empty());
+}

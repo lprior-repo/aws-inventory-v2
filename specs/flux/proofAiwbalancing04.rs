@@ -43,12 +43,10 @@ pub fn one_day_schedule_threshold(hours: u8) -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn twelve_hours_each_day_is_accepted() -> bool {
-    decision::schedule_qualifies([12; 30])
+    decision::off_hours_qualifies(12)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 pub fn eleven_hours_on_one_day_is_rejected() -> bool {
-    let mut schedule = [12; 30];
-    schedule[29] = 11;
-    decision::schedule_qualifies(schedule)
+    decision::off_hours_qualifies(11)
 }

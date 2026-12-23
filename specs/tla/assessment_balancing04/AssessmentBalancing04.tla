@@ -35,7 +35,7 @@ Calls == CASE Scenario = "happy" -> <<Classic, Offhours>>
     [] Scenario = "offhours-hadr" -> <<[Offhours EXCEPT !.hadr = TRUE]>>
     [] Scenario = "health-check-only" -> <<[Classic EXCEPT !.healthCheckOnly = TRUE]>>
     [] Scenario = "standby" -> <<[Offhours EXCEPT !.standby = TRUE]>>
-    [] Scenario = "business-hours-exception" -> <<[Offhours EXCEPT !.businessHoursException = TRUE]>>
+    [] Scenario = "business-hours-exception" -> <<Classic, [Offhours EXCEPT !.businessHoursException = TRUE]>>
     [] Scenario = "interval-buckets" -> <<[Classic EXCEPT !.days = 29]>>
 
 CallLimit == Len(Calls)
@@ -120,23 +120,26 @@ ExpectedResults == CASE Scenario = "happy" -> <<Assessment(Classic, "finding"), 
     [] Scenario = "offhours-hadr" -> <<Assessment([Offhours EXCEPT !.hadr = TRUE], "no-finding")>>
     [] Scenario = "health-check-only" -> <<Assessment([Classic EXCEPT !.healthCheckOnly = TRUE], "no-finding")>>
     [] Scenario = "standby" -> <<Assessment([Offhours EXCEPT !.standby = TRUE], "no-finding")>>
-    [] Scenario = "business-hours-exception" -> <<Assessment([Offhours EXCEPT !.businessHoursException = TRUE], "no-finding")>>
+    [] Scenario = "business-hours-exception" -> <<Assessment(Classic, "finding"), Assessment([Offhours EXCEPT !.businessHoursException = TRUE], "no-finding")>>
     [] Scenario = "interval-buckets" -> <<Assessment([Classic EXCEPT !.days = 29], "not-assessed")>>
 OutcomeMatches == phase = "done" => results = ExpectedResults
 StablePolicyTable == ContractIDs
 ScheduleThresholdBoundary == OffhoursQualified(Offhours) /\ ~OffhoursQualified(ShortSchedule)
 ProtectionBlocksCleanup == Scenario # "protected" \/ (phase = "done" => result = "excluded")
 MissingEvidenceIsUnknown == Scenario \in {"missing-scope", "missing-schedule", "missing-environment"} => (phase = "done" => result = "not-assessed")
+BusinessHoursExceptionBlocksOnlyOffhours == Scenario # "business-hours-exception" \/ (phase = "done" => results = ExpectedResults /\ results[1].decision = "finding" /\ results[2].decision = "no-finding")
+HealthCheckOnlyIsExcluded == Scenario # "health-check-only" \/ (phase = "done" => result = "no-finding")
+StandbyIsExcluded == Scenario # "standby" \/ (phase = "done" => result = "no-finding")
 HistoryMatchesCalls == phase = "done" => Len(resultsHistory) = CallLimit /\ Len(results) = CallLimit
 ConsumerBoundaryMatchesPublic == phase = "done" => consumerHistory = resultsHistory
 NoStaleUnpricedItemAfterRejectedAssessment == Scenario # "recovery" \/ (phase = "done" => results = <<Assessment([Classic EXCEPT !.scope = "partial"], "not-assessed"), Assessment(Classic, "finding")>> /\ consumerHistory = <<"not-assessed", "finding">>)
 OneItemPerSubjectAndID == \A index \in 1..Len(results) : results[index].id \in {OrphanID, OffhoursID}
 IntervalBucketsRequireExactLookback == Scenario # "interval-buckets" \/ (phase = "done" => result = "not-assessed")
-NotReachedHappy == Scenario # "happy" \/ phase = "done"
-NotReachedFailure == Scenario # "missing-schedule" \/ phase = "done"
-NotReachedEdge == Scenario # "short-schedule" \/ phase = "done"
-NotReachedMissing == Scenario # "missing-scope" \/ phase = "done"
-NotReachedConflict == Scenario # "dns" \/ phase = "done"
-NotReachedActive == Scenario # "active" \/ phase = "done"
+NotReachedHappy == Scenario # "happy" \/ phase # "done"
+NotReachedFailure == Scenario # "missing-schedule" \/ phase # "done"
+NotReachedEdge == Scenario # "short-schedule" \/ phase # "done"
+NotReachedMissing == Scenario # "missing-scope" \/ phase # "done"
+NotReachedConflict == Scenario # "dns" \/ phase # "done"
+NotReachedActive == Scenario # "active" \/ phase # "done"
 
 ====

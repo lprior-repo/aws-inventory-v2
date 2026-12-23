@@ -1,6 +1,11 @@
 mod decision;
+#[cfg(not(inventory_verus))]
+mod log;
 #[cfg(test)]
 mod tests;
+
+#[cfg(not(inventory_verus))]
+pub use log::{BalancingLog, LogError};
 
 pub use decision::{
     AwsSource, BlockedReason, CheckId, Decision, DependencyScope, Environment, Evidence, Interval,
@@ -191,13 +196,19 @@ struct Group {
 
 type SubjectKey = (CheckId, String);
 
+struct GroupCollection {
+    groups: BTreeMap<SubjectKey, Group>,
+    evidence_identities: BTreeMap<String, BTreeSet<SubjectKey>>,
+    exact_duplicates: usize,
+}
+
 pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
     if observations.len() > MAX_PACK_OBSERVATIONS {
         return Err(PackError::TooManyObservations);
     }
-    let (groups, evidence_identities, exact_duplicates) = collect_groups(observations)?;
-    let mut conflicted = groups;
-    for identities in evidence_identities.values() {
+    let collected = collect_groups(observations)?;
+    let mut conflicted = collected.groups;
+    for identities in collected.evidence_identities.values() {
         if identities.len() > 1 {
             for (check, subject) in identities {
                 if let Some(group) = conflicted.get_mut(&(*check, subject.clone())) {
@@ -251,20 +262,11 @@ pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
     }
     Ok(Pack {
         assessments,
-        exact_duplicates,
+        exact_duplicates: collected.exact_duplicates,
     })
 }
 
-fn collect_groups(
-    observations: &[Observation],
-) -> Result<
-    (
-        BTreeMap<SubjectKey, Group>,
-        BTreeMap<String, BTreeSet<SubjectKey>>,
-        usize,
-    ),
-    PackError,
-> {
+fn collect_groups(observations: &[Observation]) -> Result<GroupCollection, PackError> {
     let mut groups: BTreeMap<SubjectKey, Group> = BTreeMap::new();
     let mut evidence_identities: BTreeMap<String, BTreeSet<SubjectKey>> = BTreeMap::new();
     let mut exact_duplicates = 0usize;
@@ -298,7 +300,11 @@ fn collect_groups(
                 .insert((observation.check, subject.to_owned()));
         }
     }
-    Ok((groups, evidence_identities, exact_duplicates))
+    Ok(GroupCollection {
+        groups,
+        evidence_identities,
+        exact_duplicates,
+    })
 }
 
 fn usable(value: Option<&String>) -> Option<&str> {

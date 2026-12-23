@@ -1,8 +1,19 @@
 use inventory_assessment::waste::wbalancing04::{
-    AwsSource, BlockedReason, CheckId, Decision, DependencyScope, Environment, Interval, Kind,
-    NoMatchReason, Observation, Protection, Provenance, Retention, UnknownReason, assess,
-    assess_pack,
+    AwsSource, BalancingLog, BlockedReason, CheckId, Decision, DependencyScope, Environment,
+    Interval, Kind, NoMatchReason, Observation, Protection, Provenance, Retention, UnknownReason,
+    assess, assess_pack,
 };
+
+fn resource_key(id: &str) -> inventory_core::inventory::ResourceKey {
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid account"),
+        region: Region::parse("us-east-1").expect("valid region"),
+        kind: Kind::parse("aws::elasticloadbalancing::classic").expect("valid kind"),
+        id: ResourceId::parse(id).expect("valid resource id"),
+    }
+}
 
 fn interval() -> Interval {
     Interval {
@@ -172,6 +183,64 @@ fn protection_and_health_check_exception_are_not_reclaimable_findings() {
     assert_eq!(
         assess(&business_hours).decision,
         Decision::NoMatch(NoMatchReason::ExcludedRole)
+    );
+}
+
+#[test]
+fn public_log_keeps_findings_scoped_and_binds_resource_id() {
+    use inventory_assessment::evidence::fact::{DedupOutcome, EvidenceReference, STABLE_ID_BYTES};
+    use inventory_core::inventory::{AccountId, Region};
+
+    let account = AccountId::parse("123456789012").expect("valid account");
+    let region = Region::parse("us-east-1").expect("valid region");
+    let mut log = BalancingLog::new(account, region);
+    let observation = classic();
+    let resource = resource_key("classic-integration");
+    let reference = EvidenceReference::from_bytes([13; STABLE_ID_BYTES]);
+
+    assert_eq!(
+        log.record(&resource, &observation, reference),
+        Ok(Some(DedupOutcome::Added))
+    );
+    assert!(matches!(
+        log.record(&resource, &observation, reference),
+        Ok(Some(DedupOutcome::Duplicate { .. }))
+    ));
+    let offhours_observation = offhours();
+    let offhours_resource = resource_key("application-integration");
+    assert_eq!(
+        log.record(
+            &offhours_resource,
+            &offhours_observation,
+            EvidenceReference::from_bytes([14; STABLE_ID_BYTES]),
+        ),
+        Ok(Some(DedupOutcome::Added))
+    );
+    assert_eq!(log.len(), 2);
+    assert_eq!(log.findings()[0].subject_key(), b"classic-integration");
+    assert_eq!(
+        log.findings()[0].rule_id(),
+        b"balancing.orphaned_classic_lb"
+    );
+    assert_eq!(log.findings()[1].subject_key(), b"application-integration");
+    assert_eq!(
+        log.findings()[1].rule_id(),
+        b"balancing.nonprod_off_hours_lb"
+    );
+
+    let other_account = inventory_core::inventory::ResourceKey {
+        account: AccountId::parse("210987654321").expect("valid account"),
+        ..resource.clone()
+    };
+    assert_eq!(
+        log.record(&other_account, &observation, reference),
+        Err(inventory_assessment::waste::wbalancing04::LogError::MixedAccount)
+    );
+    let mut mismatch = observation;
+    mismatch.subject = Some("other-resource".into());
+    assert_eq!(
+        log.record(&resource, &mismatch, reference),
+        Err(inventory_assessment::waste::wbalancing04::LogError::ResourceMismatch)
     );
 }
 
