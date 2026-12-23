@@ -146,9 +146,15 @@ fn valid() -> AssessmentInput {
 #[cfg(not(inventory_verus))]
 #[test]
 fn gib_month_price_conversion_rounds_up_and_checks_overflow() {
-    assert_eq!(flux_core::checked_gib_month_cost(10, 1_000_000), Some(10_737_419));
+    assert_eq!(
+        flux_core::checked_gib_month_cost(10, 1_000_000),
+        Some(10_737_419)
+    );
     assert_eq!(flux_core::checked_gib_month_cost(1, 1), Some(2));
-    assert_eq!(flux_core::checked_gib_month_cost(i128::MAX, i128::MAX), None);
+    assert_eq!(
+        flux_core::checked_gib_month_cost(i128::MAX, i128::MAX),
+        None
+    );
 }
 
 fn priced_valid() -> AssessmentInput {
