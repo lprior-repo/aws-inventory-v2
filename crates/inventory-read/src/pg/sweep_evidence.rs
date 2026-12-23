@@ -2,6 +2,7 @@ use super::{Snapshot, freshness::outcome};
 use crate::error::StoreError;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use sqlx::Row;
+use std::sync::LazyLock;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct SweepMetadata {
@@ -67,8 +68,37 @@ impl Snapshot {
         scope: &inventory_core::inventory::ScopeKey,
     ) -> Result<Option<LatestScopeObservation>, StoreError> {
         let scope_key = encode_scope_key(scope)?;
-        let row = sqlx::query(
-            "WITH observations AS ( \
+        let row = sqlx::query(sqlx::AssertSqlSafe(LATEST_FOR_KEY_PARAMETER.as_str()))
+            .bind(scope_key)
+            .fetch_optional(&mut *self.tx)
+            .await?;
+        row.map(|row| {
+            let observed_at_ms: i64 = row.try_get("observed_at")?;
+            let last_complete_at_ms: Option<i64> = row.try_get("last_complete_at")?;
+            if observed_at_ms < 0 || last_complete_at_ms.is_some_and(|time| time < 0) {
+                return Err(StoreError::StoredRow);
+            }
+            Ok(LatestScopeObservation {
+                sweep_id: row.try_get("sweep_id")?,
+                outcome: outcome(row.try_get("outcome")?)?,
+                observed_at_ms,
+                last_complete_at_ms,
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn rollback(self) -> Result<(), StoreError> {
+        self.tx.rollback().await?;
+        Ok(())
+    }
+}
+
+/// The latest observation of the scope key `{key}` (a SQL expression):
+/// newest `observed_at`, then retained order, and a tied `complete` without
+/// retained order demoted to `unobserved`. `latest_scope_observation` and
+/// `latest_scope_outcomes` both use this one text.
+const LATEST_FOR_KEY: &str = "WITH observations AS ( \
                  SELECT o.sweep_id,o.outcome, \
                         CASE WHEN o.outcome='unobserved' \
                              THEN GREATEST(o.observed_at,COALESCE(s.started_at,o.observed_at)) \
@@ -80,7 +110,7 @@ impl Snapshot {
                  LEFT JOIN inventory.retained_sweeps r ON r.sweep_id=o.sweep_id \
                  LEFT JOIN inventory.retained_sweep_lineages l \
                    ON l.account=r.account AND l.partition=r.partition \
-                 WHERE o.scope_key=$1 \
+                 WHERE o.scope_key={key} \
              ), lineage_groups AS ( \
                  SELECT observed_at, \
                         count(*) FILTER (WHERE retained_sequence IS NULL OR NOT lineage_trusted \
@@ -105,38 +135,18 @@ impl Snapshot {
                          THEN 'unobserved' ELSE latest.outcome END AS outcome, \
                     latest.observed_at,latest.sweep_id, \
                     (SELECT max(observed_at) FROM inventory.scope_outcomes \
-                     WHERE scope_key=$1 AND outcome='complete') AS last_complete_at \
+                     WHERE scope_key={key} AND outcome='complete') AS last_complete_at \
              FROM (SELECT * FROM ordered \
                    ORDER BY observed_at DESC, \
                        CASE WHEN retained_order_complete THEN retained_sequence END DESC NULLS LAST, \
                        CASE WHEN NOT retained_order_complete AND outcome<>'complete' THEN 1 ELSE 0 END DESC, \
                        sweep_id COLLATE \"C\" DESC \
-                   LIMIT 1) latest",
-        )
-        .bind(scope_key)
-        .fetch_optional(&mut *self.tx)
-        .await?;
-        row.map(|row| {
-            let observed_at_ms: i64 = row.try_get("observed_at")?;
-            let last_complete_at_ms: Option<i64> = row.try_get("last_complete_at")?;
-            if observed_at_ms < 0 || last_complete_at_ms.is_some_and(|time| time < 0) {
-                return Err(StoreError::StoredRow);
-            }
-            Ok(LatestScopeObservation {
-                sweep_id: row.try_get("sweep_id")?,
-                outcome: outcome(row.try_get("outcome")?)?,
-                observed_at_ms,
-                last_complete_at_ms,
-            })
-        })
-        .transpose()
-    }
+                   LIMIT 1) latest";
 
-    pub async fn rollback(self) -> Result<(), StoreError> {
-        self.tx.rollback().await?;
-        Ok(())
-    }
-}
+pub(super) static LATEST_FOR_KEY_PARAMETER: LazyLock<String> =
+    LazyLock::new(|| LATEST_FOR_KEY.replace("{key}", "$1"));
+pub(super) static LATEST_FOR_KEY_IN_LATERAL: LazyLock<String> =
+    LazyLock::new(|| LATEST_FOR_KEY.replace("{key}", "k.scope_key"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LatestScopeObservation {
