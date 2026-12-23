@@ -24,7 +24,8 @@ PipeLookback == 90
 
 PipelineNoQuoteFields == [sku |-> "none", dimension |-> "none",
     service |-> "AWSCodePipeline", currency |-> "USD", unit |-> "pipeline-month",
-    region |-> "us-east-1", rateDate |-> "2026-01-01", sourceDate |-> "2026-12-01"]
+    region |-> "us-east-1", rateDate |-> "2026-01-01", rateDay |-> 20260101,
+    sourceDate |-> "2026-12-01", sourceSha256 |-> "none"]
 
 DmsInput(subject, dependents, days, qty, rateUnit, quoteValid, fields, protection) ==
     [check |-> "dms", subject |-> subject, kind |-> "dms", dependents |-> dependents,
