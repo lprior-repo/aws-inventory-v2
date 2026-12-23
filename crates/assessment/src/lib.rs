@@ -53,6 +53,7 @@ pub mod waste {
     pub mod wbackup01;
     pub mod wbackup04;
     pub mod wbalancing02;
+    pub mod wbalancing04;
     pub mod wcloudwatch04;
     pub mod wcontainers03;
     pub mod wdynamodb01;
@@ -69,6 +70,7 @@ pub mod waste {
     pub mod wnetwork08;
     pub mod wother06;
     pub mod wother07;
+    pub mod wrds03;
     pub mod wrds07;
     pub mod ws301;
     pub mod ws307;
@@ -147,7 +149,9 @@ pub mod ops {
     pub mod networking_cost;
     pub mod o22;
     pub mod o24;
+    pub mod o26;
     pub mod quota_forecast;
+    pub mod quota_pressure_report;
     pub mod quota_trend;
     pub mod quota_usage_window;
     pub mod quota_utilization;
