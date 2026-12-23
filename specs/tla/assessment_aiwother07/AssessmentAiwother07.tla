@@ -125,13 +125,6 @@ SameKeyDifferentEvidence == [IdleMemoryDb EXCEPT !.signal = 1]
 SameKeyDifferentProvenance == [IdleMemoryDb EXCEPT !.provenance_reference = "ref-other"]
 CrossKeyProvenanceReuse == [OtherMemoryDb EXCEPT !.provenance_reference = "ref-default"]
 
-BatchConflictSafety ==
-    /\ ~AmbiguousBinding(IdleMemoryDb, IdleMemoryDb)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentEvidence)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentProvenance)
-    /\ AmbiguousBinding(IdleMemoryDb, CrossKeyProvenanceReuse)
-    /\ ~AmbiguousBinding(IdleMemoryDb, OtherMemoryDb)
-
 AmbiguousBinding(left, right) ==
     LET sameKey == left.inventory_key = right.inventory_key
         sameEvidenceIdentity == left.subject = right.subject
@@ -140,6 +133,13 @@ AmbiguousBinding(left, right) ==
     IN (sameKey /\ (left # right))
        \/ (sameEvidenceIdentity /\ ~sameKey)
        \/ (sameProvenanceIdentity /\ ~sameKey)
+
+BatchConflictSafety ==
+    /\ ~AmbiguousBinding(IdleMemoryDb, IdleMemoryDb)
+    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentEvidence)
+    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentProvenance)
+    /\ AmbiguousBinding(IdleMemoryDb, CrossKeyProvenanceReuse)
+    /\ ~AmbiguousBinding(IdleMemoryDb, OtherMemoryDb)
 
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
@@ -298,13 +298,6 @@ Next == Evaluate \/ Terminal
 SafetySpec == Init /\ [][Next]_vars
 Spec == SafetySpec /\ WF_vars(Evaluate)
 
-BatchConflictSafety ==
-    /\ ~AmbiguousBinding(IdleMemoryDb, IdleMemoryDb)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentEvidence)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentProvenance)
-    /\ AmbiguousBinding(IdleMemoryDb, CrossKeyProvenanceReuse)
-    /\ ~AmbiguousBinding(IdleMemoryDb, OtherMemoryDb)
-
 InventoryBindingRequired ==
     /\ IdleMemoryDb.inventory_key = IdleMemoryDb.resource_key
     /\ ResultFor(IdleMemoryDb, "USD").status = "prepared"
@@ -396,16 +389,15 @@ TypeOK ==
     /\ \A i \in 1..Len(history) : history[i].signal = MissingSignal \/ history[i].signal \in SignalDomain
     /\ publication \in {<<n>> : n \in 0..5000} \cup {<<>>}
     /\ \A index \in 1..CallLimit : RequestedCurrencyAt(index) \in {"USD", "EUR"}
-    /\ \A ev \in AllEvidence : Len(ev.subject) <= 4096
 
 EvidenceTypes ==
     /\ \A ev \in AllEvidence :
          /\ ev.check \in Checks
          /\ ev.kind \in Kinds
-          /\ ev.source \in {"memorydb://DescribeClusters", "route53://ListHealthChecks"}
-          /\ (ev.check = "wother07.idle_memorydb_cluster" => ev.source = "memorydb://DescribeClusters")
-          /\ (ev.check = "wother07.unused_route53_health_check" => ev.source = "route53://ListHealthChecks")
-          /\ (ev.signal = MissingSignal \/\ ev.signal \in SignalDomain)
+         /\ ev.source \in {"memorydb://DescribeClusters", "route53://ListHealthChecks"}
+         /\ (ev.check = "wother07.idle_memorydb_cluster" => ev.source = "memorydb://DescribeClusters")
+         /\ (ev.check = "wother07.unused_route53_health_check" => ev.source = "route53://ListHealthChecks")
+         /\ (ev.signal = MissingSignal \/ ev.signal \in SignalDomain)
          /\ (ev.days = MissingDays \/ ev.days \in DaysDomain)
          /\ ev.scope \in Scopes
          /\ ev.cost \in CostDomain

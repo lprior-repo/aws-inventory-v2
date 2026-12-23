@@ -96,14 +96,14 @@ pub fn route53_negative_window_is_rejected() -> bool {
     flux_core::observation_window_is_invalid(i128::MIN)
 }
 
-#[flux::sig(fn(cost: i128{cost >= 0}, threshold: i128{threshold > 0}) -> bool[cost > 0 && cost >= threshold])]
+#[flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold])]
 pub fn nonnegative_cost_threshold_obligation(cost: i128, threshold: i128) -> bool {
-    flux_core::cost_meets_price_threshold(cost, threshold) == (cost > 0 && cost >= threshold)
+    flux_core::cost_meets_price_threshold(cost, threshold)
 }
 
-#[flux::sig(fn(signal: i128{signal >= 0}, max_signal: i128{max_signal >= 0}) -> bool[signal > max_signal])]
+#[flux::sig(fn(signal: i128, max_signal: i128{max_signal >= 0}) -> bool[signal > max_signal])]
 pub fn adjacent_signal_obligation(signal: i128, max_signal: i128) -> bool {
-    flux_core::signal_exceeds_max(signal, max_signal) == (signal > max_signal)
+    flux_core::signal_exceeds_max(signal, max_signal)
 }
 
 #[flux::sig(fn() -> bool[true])]
