@@ -36,9 +36,9 @@ Base(id, provisioned, hours, invocations, peak, memory, metered, requiredFloor, 
      rateRegion |-> PriceRegion, rateDate |-> PriceDate,
      rateSku |-> PriceSku, rateOffer |-> PriceOffer, rateGroup |-> PriceGroup]
 Idle == Base("lambda.idle_provisioned_concurrency", 10, 720, 0, Missing, 128,
-             3_240_000, HasRequiredFloor, 2_500)
+             3240000, HasRequiredFloor, 2500)
 Excess == Base("lambda.excess_provisioned_concurrency", 10, 720, Missing, 8, 128,
-               648_000, HasRequiredFloor, 2_500)
+               648000, HasRequiredFloor, 2500)
 WrongSubject == [Idle EXCEPT !.deployed = OtherSubject]
 WrongSkuRate == [Idle EXCEPT !.rateSku = "OTHER-SKU"]
 WrongOfferRate == [Idle EXCEPT !.rateOffer = "OTHER-OFFER"]
@@ -71,7 +71,7 @@ WrongKind == [Idle EXCEPT !.kind = "other"]
 NoRate == [Idle EXCEPT !.rate = Missing]
 NonpositiveRate == [Idle EXCEPT !.rate = 0]
 TinyPositive == [Idle EXCEPT !.metered = 1]
-AtExcessBoundary == [Excess EXCEPT !.peak = 8, !.metered = 648_000]
+AtExcessBoundary == [Excess EXCEPT !.peak = 8, !.metered = 648000]
 Retained == Idle
 NearMiss == [Excess EXCEPT !.peak = 9]
 RequiredFloorExcess == [Excess EXCEPT !.requiredFloor = TRUE]
@@ -202,18 +202,18 @@ ConflictingEvidenceRejected ==
 ExactDuplicateRetainedOnce ==
     /\ BatchClassify(Idle, <<Idle, Idle>>) = "priced"
     /\ SumSavings(<<Idle, Idle>>, 2) = Delta(Idle)
-ExactQuantityPricing == /\ Classify(TinyPositive) = "priced" /\ Delta(TinyPositive) = 2_500
+ExactQuantityPricing == /\ Classify(TinyPositive) = "priced" /\ Delta(TinyPositive) = 2500
                        /\ Classify(Below) = "not-eligible" /\ Delta(Below) = 0
                        /\ Classify(NearMiss) = "not-eligible"
                        /\ Classify(AtExcessBoundary) = "priced"
-                       /\ Delta(AtExcessBoundary) = 1_620_000_000
+                       /\ Delta(AtExcessBoundary) = 1620000000
                        /\ Classify(NonpositiveRate) = "not-eligible"
 ThresholdBoundary == /\ Classify(NearMiss) = "not-eligible"
-                    /\ Classify(AtExcessBoundary) = "priced"
-                    /\ Delta(AtExcessBoundary) = 1_620_000_000
+                     /\ Classify(AtExcessBoundary) = "priced"
+                     /\ Delta(AtExcessBoundary) = 1620000000
 BoundaryEvidence == /\ Idle.source = "lambda:GetProvisionedConcurrencyConfig+CloudWatch:Invocations"
                     /\ Excess.source = "lambda:GetProvisionedConcurrencyConfig+CloudWatch:ConcurrentExecutions"
-                    /\ Idle.hours = MonthlyHours /\ Idle.metered = 3_240_000
+                    /\ Idle.hours = MonthlyHours /\ Idle.metered = 3240000
                     /\ Excess.peak = 8 /\ Excess.provisioned = 10
 RequiredFloorExcluded == /\ Classify(Retained) = "priced"
                         /\ Classify(RequiredFloorExcess) = "not-eligible"
@@ -285,9 +285,9 @@ HistoryMatches == /\ (phase = "ready" => Len(history) = call - 1)
                       THEN <<history[i].input.id, history[i].savings>> ELSE <<>>
 HappyWitness == Scenario = "happy" /\ phase = "done" /\ Len(history) = 4
                 /\ history[1] = Result(Idle) /\ history[2] = Result(Excess)
-                /\ history[3] = Result(Idle) /\ history[4] = Result(Excess)
-                /\ current = history[4] /\ consumer = current
-                /\ publication = <<Excess.id, 1_620_000_000>>
+                 /\ history[3] = Result(Idle) /\ history[4] = Result(Excess)
+                 /\ current = history[4] /\ consumer = current
+                 /\ publication = <<Excess.id, 1620000000>>
 AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = CallLimit
                   /\ history[1] = Result(Idle) /\ history[1].classification = "priced"
                   /\ history[2] = Result(WrongSubject)
@@ -295,8 +295,8 @@ AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = CallL
                   /\ history[2].diagnostic.reason = "InvalidBinding"
                   /\ publicationHistory[2] = <<>>
                   /\ history[3] = Result(Idle) /\ history[3].classification = "priced"
-                  /\ history[3].savings = 8_100_000_000
-                  /\ publicationHistory[3] = <<Idle.id, 8_100_000_000>>
+                  /\ history[3].savings = 8100000000
+                  /\ publicationHistory[3] = <<Idle.id, 8100000000>>
                   /\ history[CallLimit - 3] = Result(Hot)
                   /\ history[CallLimit - 3].classification = "not-eligible"
                   /\ history[CallLimit - 3].savings = 0
@@ -307,8 +307,8 @@ AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = CallL
                   /\ publicationHistory[CallLimit - 2] = <<>>
                   /\ history[CallLimit - 1] = Result(Excess)
                   /\ history[CallLimit - 1].classification = "priced"
-                  /\ history[CallLimit - 1].savings = 1_620_000_000
-                  /\ publicationHistory[CallLimit - 1] = <<Excess.id, 1_620_000_000>>
+                  /\ history[CallLimit - 1].savings = 1620000000
+                  /\ publicationHistory[CallLimit - 1] = <<Excess.id, 1620000000>>
                   /\ history[CallLimit] = Result(MissingExcessDeploymentScope)
                   /\ history[CallLimit].classification = "not-assessed"
                   /\ history[CallLimit].savings = 0
@@ -318,9 +318,9 @@ AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = CallL
 BoundaryWitness == Scenario = "boundary" /\ phase = "done" /\ Len(history) = 3
                    /\ history[1] = Result(NearMiss) /\ history[1].classification = "not-eligible"
                    /\ history[1].savings = 0
-                   /\ history[2] = Result(TinyPositive) /\ history[2].savings = 2_500
-                   /\ history[3] = Result(AtExcessBoundary) /\ history[3].savings = 1_620_000_000
-                   /\ publication = <<AtExcessBoundary.id, 1_620_000_000>>
+                   /\ history[2] = Result(TinyPositive) /\ history[2].savings = 2500
+                   /\ history[3] = Result(AtExcessBoundary) /\ history[3].savings = 1620000000
+                   /\ publication = <<AtExcessBoundary.id, 1620000000>>
                    /\ current = history[3] /\ consumer = current
 RecoveryWitness == Scenario = "recovery" /\ phase = "done" /\ Len(history) = 3
                   /\ history[1] = Result(Excess)
@@ -331,9 +331,9 @@ RecoveryWitness == Scenario = "recovery" /\ phase = "done" /\ Len(history) = 3
                   /\ history[2].diagnostic.field = "lookback_hours"
                   /\ history[2].diagnostic.reason = "MissingLookbackHours"
                   /\ history[3] = Result(Excess)
-                  /\ history[3].classification = "priced" /\ history[3].savings = 1_620_000_000
+                  /\ history[3].classification = "priced" /\ history[3].savings = 1620000000
                   /\ current = history[3] /\ consumer = current
-                  /\ publication = <<Excess.id, 1_620_000_000>>
+                  /\ publication = <<Excess.id, 1620000000>>
 NotReachedHappy == ~HappyWitness
 NotReachedAdverse == ~AdverseWitness
 NotReachedBoundary == ~BoundaryWitness

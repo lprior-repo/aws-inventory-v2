@@ -87,6 +87,7 @@ pub(super) fn deployed_identity_matches(
 pub struct LambdaPolicy;
 
 impl LambdaPolicy {
+    #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn default_policy() -> Self {
         Self
     }
@@ -478,7 +479,9 @@ pub(super) fn rate_is_invalid(rate: ResolvedRate, e: LambdaEvidence) -> bool {
 ))]
 fn positive_pricing_classification(delta: i128) -> Classification {
     if delta > 0 {
-        Classification::Priced { monthly_savings: delta }
+        Classification::Priced {
+            monthly_savings: delta,
+        }
     } else {
         Classification::NotEligible
     }
@@ -536,7 +539,7 @@ pub(super) fn idle_observation_is_idle(invocations: i128, present: bool) -> bool
 }
 
 #[cfg_attr(flux, flux::sig(fn(peak: i128, provisioned: i128, has_peak: bool, has_provisioned: bool) -> bool{result:
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && match provisioned.checked_sub(peak) { Some(spare) => spare >= 2, None => false })
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && provisioned >= peak && provisioned - peak >= 2)
 }))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -661,10 +664,7 @@ pub(super) fn classify_bound_resource(
     let initial_classification = classify(check, e, policy, rate);
     let mut classification = initial_classification;
     if !deployed_identity_matches
-        && matches!(
-            classification,
-            Classification::Priced { .. }
-        )
+        && matches!(classification, Classification::Priced { .. })
     {
         classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }

@@ -34,7 +34,6 @@ const EXCESS_DELTA: i128 = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR *
 const IDLE_ID: &str = "lambda.idle_provisioned_concurrency";
 const EXCESS_ID: &str = "lambda.excess_provisioned_concurrency";
 
-
 struct Fixture {
     input: LambdaInput,
     finding: Finding,
@@ -84,8 +83,12 @@ fn fixture(
         observed_peak_concurrency,
         memory_mib: Some(MEMORY_MIB),
         metered_gb_seconds: Some(match check {
-            CheckId::IdleProvisionedConcurrency => 10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR,
-            CheckId::ExcessProvisionedConcurrency => 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR,
+            CheckId::IdleProvisionedConcurrency => {
+                10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR
+            }
+            CheckId::ExcessProvisionedConcurrency => {
+                2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR
+            }
         }),
         region_digest: Some(region_binding(&region)),
         deployed_resource_digest: Some(*resource.digest().as_bytes()),
@@ -265,7 +268,9 @@ fn assert_priced(
     assert_eq!(&item.evidence, evidence);
     assert_eq!(
         item.classification,
-        Classification::Priced { monthly_savings: delta }
+        Classification::Priced {
+            monthly_savings: delta
+        }
     );
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(assessment.priced_total_monthly_savings(), delta);
@@ -548,19 +553,41 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
 
 #[test]
 fn idle_requires_complete_coverage_and_excludes_required_capacity() -> Result<(), Box<dyn Error>> {
-    let fixture = fixture(CheckId::IdleProvisionedConcurrency, "fn-idle-boundary", 51, 51)?;
+    let fixture = fixture(
+        CheckId::IdleProvisionedConcurrency,
+        "fn-idle-boundary",
+        51,
+        51,
+    )?;
     let key = fixture.input.binding.resource.clone();
     let view = view_for(&fixture.finding, &key)?;
     let (rate, _) = rates()?;
     let valid = fixture.input.clone();
 
-    let accepted = assess_lambda(&view, &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate));
-    assert_priced(&accepted, CheckId::IdleProvisionedConcurrency, IDLE_ID, "fn-idle-boundary", &valid.evidence, IDLE_DELTA);
+    let accepted = assess_lambda(
+        &view,
+        &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate),
+    );
+    assert_priced(
+        &accepted,
+        CheckId::IdleProvisionedConcurrency,
+        IDLE_ID,
+        "fn-idle-boundary",
+        &valid.evidence,
+        IDLE_DELTA,
+    );
 
     let mut incomplete = valid.clone();
     incomplete.evidence.lookback_hours = Some(719);
-    let incomplete = assess_lambda(&view, &request(vec![incomplete], LambdaPolicy::default_policy(), rate));
-    assert_not_assessed(&incomplete, CheckId::IdleProvisionedConcurrency, NotAssessedReason::IncompleteScope);
+    let incomplete = assess_lambda(
+        &view,
+        &request(vec![incomplete], LambdaPolicy::default_policy(), rate),
+    );
+    assert_not_assessed(
+        &incomplete,
+        CheckId::IdleProvisionedConcurrency,
+        NotAssessedReason::IncompleteScope,
+    );
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);
@@ -569,14 +596,22 @@ fn idle_requires_complete_coverage_and_excludes_required_capacity() -> Result<()
 
     let mut active = valid.clone();
     active.evidence.observed_invocations = Some(1);
-    let active = assess_lambda(&view, &request(vec![active], LambdaPolicy::default_policy(), rate));
+    let active = assess_lambda(
+        &view,
+        &request(vec![active], LambdaPolicy::default_policy(), rate),
+    );
     assert_not_eligible(&view, &active, CheckId::IdleProvisionedConcurrency);
     Ok(())
 }
 
 #[test]
 fn excess_uses_peak_spare_and_ignores_invocation_observations() -> Result<(), Box<dyn Error>> {
-    let fixture = fixture(CheckId::ExcessProvisionedConcurrency, "fn-excess-boundary", 52, 52)?;
+    let fixture = fixture(
+        CheckId::ExcessProvisionedConcurrency,
+        "fn-excess-boundary",
+        52,
+        52,
+    )?;
     let key = fixture.input.binding.resource.clone();
     let view = view_for(&fixture.finding, &key)?;
     let (rate, _) = rates()?;
@@ -586,20 +621,40 @@ fn excess_uses_peak_spare_and_ignores_invocation_observations() -> Result<(), Bo
     valid.evidence.metered_gb_seconds = Some(2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR);
     valid.evidence.observed_invocations = None;
 
-    let accepted = assess_lambda(&view, &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate));
+    let accepted = assess_lambda(
+        &view,
+        &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate),
+    );
     let expected = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR * RATE_MICROS;
-    assert_priced(&accepted, CheckId::ExcessProvisionedConcurrency, EXCESS_ID, "fn-excess-boundary", &valid.evidence, expected);
+    assert_priced(
+        &accepted,
+        CheckId::ExcessProvisionedConcurrency,
+        EXCESS_ID,
+        "fn-excess-boundary",
+        &valid.evidence,
+        expected,
+    );
 
     let mut near_miss = valid.clone();
     near_miss.evidence.observed_peak_concurrency = Some(9);
     near_miss.evidence.metered_gb_seconds = Some(MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR);
-    let near_miss = assess_lambda(&view, &request(vec![near_miss], LambdaPolicy::default_policy(), rate));
+    let near_miss = assess_lambda(
+        &view,
+        &request(vec![near_miss], LambdaPolicy::default_policy(), rate),
+    );
     assert_not_eligible(&view, &near_miss, CheckId::ExcessProvisionedConcurrency);
 
     let mut missing_peak = valid.clone();
     missing_peak.evidence.observed_peak_concurrency = None;
-    let missing_peak = assess_lambda(&view, &request(vec![missing_peak], LambdaPolicy::default_policy(), rate));
-    assert_not_assessed(&missing_peak, CheckId::ExcessProvisionedConcurrency, NotAssessedReason::MissingPeakObservation);
+    let missing_peak = assess_lambda(
+        &view,
+        &request(vec![missing_peak], LambdaPolicy::default_policy(), rate),
+    );
+    assert_not_assessed(
+        &missing_peak,
+        CheckId::ExcessProvisionedConcurrency,
+        NotAssessedReason::MissingPeakObservation,
+    );
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);

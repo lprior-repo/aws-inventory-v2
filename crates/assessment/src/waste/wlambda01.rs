@@ -82,8 +82,7 @@ pub fn resolve_published_rate(
     let Some(rate_scaled_usd) = selected else {
         return unpriced();
     };
-    let Some(rate_micros_per_gb_second) =
-        decision::rate_micros_per_gb_second(rate_scaled_usd)
+    let Some(rate_micros_per_gb_second) = decision::rate_micros_per_gb_second(rate_scaled_usd)
     else {
         return unpriced();
     };
@@ -233,30 +232,40 @@ pub fn classify_batch(
         results.push(result);
         binding_validity.push(binding_valid);
     }
-    for left in 0..results.len() {
-        for right in left + 1..results.len() {
-            let (a, b) = (&results[left], &results[right]);
-            if a.binding.resource == b.binding.resource
-                && a.check != b.check
-                && (a.evidence.resource_kind != b.evidence.resource_kind
-                    || a.evidence.provisioned_concurrency != b.evidence.provisioned_concurrency
-                    || a.evidence.lookback_hours != b.evidence.lookback_hours
-                    || a.evidence.observed_invocations != b.evidence.observed_invocations
-                    || a.evidence.observed_peak_concurrency != b.evidence.observed_peak_concurrency
-                    || a.evidence.metered_gb_seconds != b.evidence.metered_gb_seconds
-                    || a.evidence.required_floor_excluded != b.evidence.required_floor_excluded
-                    || a.evidence.memory_mib != b.evidence.memory_mib
-                    || a.evidence.region_digest != b.evidence.region_digest
-                    || a.evidence.deployed_resource_digest != b.evidence.deployed_resource_digest)
+    let mut remaining_results = results.as_mut_slice();
+    let mut remaining_validity = binding_validity.as_mut_slice();
+    while let (Some((first, rest_results)), Some((first_valid, rest_validity))) = (
+        remaining_results.split_first_mut(),
+        remaining_validity.split_first_mut(),
+    ) {
+        for (other, other_valid) in rest_results.iter_mut().zip(rest_validity.iter_mut()) {
+            if first.binding.resource == other.binding.resource
+                && first.check != other.check
+                && (first.evidence.resource_kind != other.evidence.resource_kind
+                    || first.evidence.provisioned_concurrency
+                        != other.evidence.provisioned_concurrency
+                    || first.evidence.lookback_hours != other.evidence.lookback_hours
+                    || first.evidence.observed_invocations != other.evidence.observed_invocations
+                    || first.evidence.observed_peak_concurrency
+                        != other.evidence.observed_peak_concurrency
+                    || first.evidence.metered_gb_seconds != other.evidence.metered_gb_seconds
+                    || first.evidence.required_floor_excluded
+                        != other.evidence.required_floor_excluded
+                    || first.evidence.memory_mib != other.evidence.memory_mib
+                    || first.evidence.region_digest != other.evidence.region_digest
+                    || first.evidence.deployed_resource_digest
+                        != other.evidence.deployed_resource_digest)
             {
-                results[left].classification =
+                first.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                results[right].classification =
+                other.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                binding_validity[left] = false;
-                binding_validity[right] = false;
+                *first_valid = false;
+                *other_valid = false;
             }
         }
+        remaining_results = rest_results;
+        remaining_validity = rest_validity;
     }
     results
 }

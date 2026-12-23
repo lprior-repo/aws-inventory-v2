@@ -102,6 +102,7 @@ fn lambda_offer_index_with_memory_and_group(
     let source = serde_json::to_vec(&source).expect("serialize Lambda offer file");
     crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &source)
         .expect("well-formed Lambda offer file")
+}
 
 #[test]
 fn published_rate_rejects_quote_for_different_memory_size() {
