@@ -249,7 +249,6 @@ const fn cleanup_allowed(protected: bool) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     #[cfg(inventory_verus)]
