@@ -134,8 +134,8 @@ fn project(
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "containers-waste",
-        status: SectionStatus::Complete,
-        findings: std::slice::from_ref(finding),
+        status: SectionStatus::Partial,
+        findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
