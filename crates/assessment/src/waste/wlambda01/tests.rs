@@ -1130,7 +1130,7 @@ fn same_subject_different_checks_are_distinct_without_double_counting() {
 #[test]
 fn conflicting_cross_check_current_observations_reject_both_claims() {
     let idle = idle_input("fn-contradiction", 10, 720, 0);
-    let excess = excess_input("fn-contradiction", 9, 719, Some(3));
+    let excess = excess_input("fn-contradiction", 10, 719, Some(3));
     let request = request(vec![idle, excess], resolved());
     let assessment = assess_authoritative(&request);
     assert!(assessment.items().iter().all(|item| {
