@@ -779,6 +779,10 @@ fn report_byte_limit_rejects_output_without_stale_partial_result() -> Result<(),
             ResourceCoverageEvidence::new(resource, Eligibility::Eligible, true, EVIDENCE)
         })
         .collect::<Vec<_>>();
+    let source_links = resources
+        .iter()
+        .map(|resource| (resource, EVIDENCE))
+        .collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "inventory",
@@ -795,7 +799,7 @@ fn report_byte_limit_rejects_output_without_stale_partial_result() -> Result<(),
         resource_coverage: &resource_coverage,
         expected_scopes: ScopeDenominator::Unknown,
         scope_outcomes: &[],
-        source_links: &[],
+        source_links: &source_links,
         scope_explanations: &[],
         observed_at_ms: 15,
     })?;
