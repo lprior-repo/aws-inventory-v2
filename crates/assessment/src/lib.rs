@@ -73,6 +73,7 @@ pub mod waste {
     pub mod webs02;
     pub mod webs04;
     pub mod webs05;
+    pub mod webs06;
     pub mod wec202;
     pub mod wec203;
     pub mod wec205;
@@ -93,12 +94,12 @@ pub mod waste {
     pub mod wrds06;
     pub mod wrds07;
     pub mod ws301;
+    pub mod ws302;
     pub mod ws303;
     pub mod ws304;
     pub mod ws306;
     pub mod ws307;
     pub mod ws308;
-    pub mod ws302;
 }
 pub mod experience {
     pub mod x05;
