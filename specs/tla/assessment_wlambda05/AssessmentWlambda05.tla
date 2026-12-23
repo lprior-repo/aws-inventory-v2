@@ -384,8 +384,9 @@ EvidenceTypes ==
         /\ evidence_input.check \in Checks
         /\ evidence_input.fn.arch \in Architectures
         /\ evidence_input.bindingMatches \in BOOLEAN
-        /\ evidence_input.fn.aliasState \in AliasStates
-        /\ evidence_input.fn.invocations90d \in {-2, -1, 0, 1}
+        /\ (evidence_input.check = "expired-test-alias" =>
+            /\ evidence_input.fn.aliasState \in AliasStates
+            /\ evidence_input.fn.invocations90d \in {-2, -1, 0, 1})
 
 EligibilityIsolatesCheck ==
     \A eligibility_input \in AllInputs :
