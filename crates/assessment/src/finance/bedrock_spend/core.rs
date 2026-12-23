@@ -264,6 +264,22 @@ verus! {
                 && fold_currencies_differ(lines[index].currency, lines[0].currency)
     }
 
+    pub(super) closed spec fn fold_currency_error_first(
+        lines: Seq<SpendFoldLine>,
+        row_number: usize,
+    ) -> bool {
+        exists |index: int|
+            1 <= index < lines.len()
+                && #[trigger] lines[index].row_number == row_number
+                && fold_currencies_differ(lines[index].currency, lines[0].currency)
+                && forall |prior: int| 1 <= prior < index
+                    ==> fold_currencies_agree(lines[prior].currency, lines[0].currency)
+                && forall |prior: int| 1 <= prior < index
+                    ==> !fold_sum_out_of_range(fold_usage_sum(lines, prior))
+                        && !fold_sum_out_of_range(fold_spend_sum(lines, prior))
+                        && fold_currencies_agree(lines[prior].currency, lines[0].currency)
+    }
+
     pub(super) closed spec fn fold_sum_out_of_range(value: int) -> bool {
         !((i128::MIN as int) <= value <= (i128::MAX as int))
     }
@@ -281,6 +297,26 @@ verus! {
                     || fold_sum_out_of_range(
                         fold_spend_sum(lines, index) + lines[index].spend_units as int,
                     ))
+    }
+
+    pub(super) closed spec fn fold_overflow_error_first(
+        lines: Seq<SpendFoldLine>,
+        row_number: usize,
+    ) -> bool {
+        exists |index: int|
+            1 <= index < lines.len()
+                && #[trigger] lines[index].row_number == row_number
+                && fold_currencies_agree(lines[index].currency, lines[0].currency)
+                && (fold_sum_out_of_range(
+                        fold_usage_sum(lines, index) + lines[index].usage_units as int,
+                    )
+                    || fold_sum_out_of_range(
+                        fold_spend_sum(lines, index) + lines[index].spend_units as int,
+                    ))
+                && forall |prior: int| 1 <= prior < index
+                    ==> fold_currencies_agree(lines[prior].currency, lines[0].currency)
+                        && !fold_sum_out_of_range(fold_usage_sum(lines, prior))
+                        && !fold_sum_out_of_range(fold_spend_sum(lines, prior))
     }
 
     pub(super) closed spec fn fold_total_reconciles(
@@ -306,15 +342,18 @@ verus! {
             Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
             Err(SpendFoldError::InvalidGroup) => false,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
-                fold_currency_error(lines@, row_number),
+                fold_currency_error_first(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>
-                fold_overflow_error(lines@, row_number),
+                fold_overflow_error_first(lines@, row_number),
         },
+    forall |row_number: usize| fold_overflow_error_first(lines@, row_number)
+        ==> result == Err(SpendFoldError::Overflow { row_number }),
     result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
-    result.is_ok() ==> forall |index: int| 1 <= index <= lines@.len()
-        ==> !fold_sum_out_of_range(fold_usage_sum(lines@, index))
-            && !fold_sum_out_of_range(fold_spend_sum(lines@, index)),
+    forall |row_number: usize| fold_currency_error_first(lines@, row_number)
+        ==> result == Err(SpendFoldError::CurrencyMismatch { row_number }),
+    forall |row_number: usize| fold_overflow_error_first(lines@, row_number)
+        ==> result == Err(SpendFoldError::Overflow { row_number }),
 ))]
 pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal, SpendFoldError> {
     let Some(first) = lines.first().copied() else {
@@ -343,6 +382,9 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
             fold_currencies_agree(total.currency, lines@[0].currency),
             forall |candidate: int| 1 <= candidate < index
                 ==> fold_currencies_agree(lines@[candidate].currency, lines@[0].currency),
+            forall |candidate: int| 1 <= candidate < index
+                ==> !fold_sum_out_of_range(fold_usage_sum(lines@, candidate))
+                    && !fold_sum_out_of_range(fold_spend_sum(lines@, candidate)),
             total.source_count == index,
             total.usage_units as int == fold_usage_sum(lines@, index as int),
             total.spend_units as int == fold_spend_sum(lines@, index as int),
@@ -472,8 +514,18 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
             assert(prefix =~= prev_prefix.push(line_view));
             assert(fold_usage_prefix(prefix) == fold_usage_prefix(prev_prefix) + line_view.usage_units as int);
             assert(fold_spend_prefix(prefix) == fold_spend_prefix(prev_prefix) + line_view.spend_units as int);
-            assert(!fold_sum_out_of_range(fold_usage_sum(lines@, index as int)));
-            assert(!fold_sum_out_of_range(fold_spend_sum(lines@, index as int)));
+            assert(!fold_sum_out_of_range(fold_usage_sum(lines@, index as int))) by {
+                reveal(fold_sum_out_of_range);
+                assert(i128::MIN as int <= total.usage_units as int
+                    && total.usage_units as int <= i128::MAX as int);
+                assert(fold_usage_sum(lines@, index as int) == total.usage_units as int);
+            }
+            assert(!fold_sum_out_of_range(fold_spend_sum(lines@, index as int))) by {
+                reveal(fold_sum_out_of_range);
+                assert(i128::MIN as int <= total.spend_units as int
+                    && total.spend_units as int <= i128::MAX as int);
+                assert(fold_spend_sum(lines@, index as int) == total.spend_units as int);
+            }
         }
     }
     #[cfg(inventory_verus)]
@@ -746,6 +798,7 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            assert(fold_currency_error_first(lines@, 7));
             assert(result == Err(SpendFoldError::CurrencyMismatch { row_number: 7 }));
             assert(result.is_err());
         }
@@ -787,6 +840,7 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            assert(fold_overflow_error_first(lines@, 9));
             assert(result == Err(SpendFoldError::Overflow { row_number: 9 }));
             assert(result.is_err());
         }
