@@ -3,7 +3,7 @@ use super::core::assess_batch_by;
 use super::*;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    FindingLog, ObservationKey, ReasonCode,
+    FindingLog, ObservationKey, ReasonCode, ResourceScope,
 };
 use crate::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
@@ -1675,8 +1675,7 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result()
 
         let mut removed = first;
         removed.interval = None;
-        let after_removal =
-            assess_batch_by(&[removed], &[first_price], compare_observation_keys)?;
+        let after_removal = assess_batch_by(&[removed], &[first_price], compare_observation_keys)?;
         assert_eq!(item_at(&after_removal.items, 0)?.amount_minor(), None);
         let recovered = assess_batch_by(&[first], &[first_price], compare_observation_keys)?;
         assert_eq!(
@@ -1809,14 +1808,30 @@ fn report_finding_with_evidence(
     report_finding_observed_at(id, resource, period, evidence, 1)
 }
 
-fn compare_observation_keys(left: &ObservationKey, right: &ObservationKey) -> std::cmp::Ordering {
-    left.stable_id()
-        .as_bytes()
-        .cmp(right.stable_id().as_bytes())
-        .then_with(|| left.period().cmp(&right.period()))
+trait SubjectSortKey {
+    fn compare(left: &Self, right: &Self) -> std::cmp::Ordering;
 }
 
-fn reversed_comparison(left: &ObservationKey, right: &ObservationKey) -> std::cmp::Ordering {
+impl SubjectSortKey for u64 {
+    fn compare(left: &Self, right: &Self) -> std::cmp::Ordering {
+        left.cmp(right)
+    }
+}
+
+impl SubjectSortKey for ObservationKey {
+    fn compare(left: &Self, right: &Self) -> std::cmp::Ordering {
+        left.stable_id()
+            .as_bytes()
+            .cmp(right.stable_id().as_bytes())
+            .then_with(|| left.period().cmp(&right.period()))
+    }
+}
+
+fn compare_observation_keys<S: SubjectSortKey>(left: &S, right: &S) -> std::cmp::Ordering {
+    S::compare(left, right)
+}
+
+fn reversed_comparison<S: SubjectSortKey>(left: &S, right: &S) -> std::cmp::Ordering {
     compare_observation_keys(right, left)
 }
 

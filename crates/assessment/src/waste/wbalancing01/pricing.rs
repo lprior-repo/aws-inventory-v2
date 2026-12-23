@@ -122,6 +122,17 @@ pub fn proven_price<'index, 'spec>(
         .copied()
         .find(|spec| spec.component == NetworkingComponent::LoadBalancer)
         .ok_or(PricingAdapterError::MissingLoadBalancerSpec)?;
+    let offer = index
+        .sku(spec.sku, spec.dimensions)
+        .ok_or(PricingAdapterError::MissingLoadBalancerRate)?;
+    let mut matching_rates = offer.rates_at_instant(evidence.at).filter(|rate| {
+        rate.dimension_code() == spec.dimension_code
+            && rate.term_type() == spec.term_type
+            && rate.as_rate().is_some()
+    });
+    if matching_rates.next() != Some(component.rate()) || matching_rates.next().is_some() {
+        return Err(PricingAdapterError::MissingLoadBalancerRate);
+    }
     let rate = component.rate();
     let scalar = rate.as_rate().ok_or(PricingAdapterError::UnsupportedUnit)?;
     if scalar.unit() != Unit::Hours {

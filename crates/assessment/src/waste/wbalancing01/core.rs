@@ -66,7 +66,7 @@ verus! {
                 }) by (compute);
                 assert((left == right)
                     == (left.stable_id == right.stable_id && left.period == right.period)) by (compute);
-                assert(left.stable_id == right.stable_id && left.period == right.period
+                assert((left.stable_id == right.stable_id && left.period == right.period)
                     == (left.identity_model() == right.identity_model())) by (compute);
             }
             *left == *right

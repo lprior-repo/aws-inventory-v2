@@ -4,7 +4,9 @@ use vstd::prelude::*;
 mod fact_decision;
 pub mod evidence {
     pub mod fact {
-        pub use crate::fact_decision::{ObservationKey, observation_key_fields, observation_keys_match};
+        pub use crate::fact_decision::{
+            ObservationKey, observation_key_fields, observation_keys_match,
+        };
     }
 }
 use crate::evidence::fact::ObservationKey;

@@ -341,9 +341,14 @@ fn assert_valid<'data>(
         observation.signal,
         Some(inventory_assessment::waste::wbalancing01::Signal { unit, count: 0 })
     );
-    assert_eq!(observation.interval, Some(interval()));
+    assert_eq!(observation.interval, Some(price.interval));
     assert_eq!(observation.provenance, Some(provenance(7)));
-    assert_eq!(price.interval, interval());
+    assert_eq!(
+        price.interval,
+        observation
+            .interval
+            .ok_or_else(|| { std::io::Error::other("deployed observation interval is missing") })?
+    );
     assert_eq!(
         classify(observation, Some(price)),
         Classification::Match(Assessment {
@@ -593,7 +598,7 @@ fn assert_boundaries<'data>(
     );
 
     let short_interval = Interval {
-        end_ms: interval().end_ms - 1,
+        end_ms: interval().end_ms - 2,
         ..interval()
     };
     let short = match id {

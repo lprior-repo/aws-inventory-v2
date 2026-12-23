@@ -8,11 +8,10 @@ mod identity;
 mod pricing;
 #[cfg(not(inventory_verus))]
 mod producer;
-#[path = "wbalancing01/threshold.rs"]
-mod threshold;
 #[cfg(not(inventory_verus))]
 mod report;
-
+#[path = "wbalancing01/threshold.rs"]
+mod threshold;
 #[cfg(not(inventory_verus))]
 pub use consumer::{
     BatchSavingsError, DeployedAssessmentError, DeployedPolicyInput, DeployedSavingsError,
