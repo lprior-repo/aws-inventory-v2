@@ -116,30 +116,132 @@ MismatchedMemoryDb ==
 MismatchedKindMemoryDb ==
     [IdleMemoryDb EXCEPT !.inventory_key = [kind |-> "route53-health-check", subject |-> 7001]]
 
-OtherMemoryDb ==
-    [IdleMemoryDb EXCEPT !.subject = 7002,
-                         !.resource_key = [kind |-> "memorydb-cluster", subject |-> 7002],
-                         !.inventory_key = [kind |-> "memorydb-cluster", subject |-> 7002],
-                         !.provenance_reference = "ref-other"]
-SameKeyDifferentEvidence == [IdleMemoryDb EXCEPT !.signal = 1]
-SameKeyDifferentProvenance == [IdleMemoryDb EXCEPT !.provenance_reference = "ref-other"]
-CrossKeyProvenanceReuse == [OtherMemoryDb EXCEPT !.provenance_reference = "ref-default"]
+VARIABLES phase, call, public_result, consumer_result, history, publication,
+          batch_case, batch_phase, batch_input, batch_result, batch_output_count,
+          batch_recovery_count, batch_completed
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+BatchVars == <<batch_case, batch_phase, batch_input, batch_result,
+               batch_output_count, batch_recovery_count, batch_completed>>
 
-AmbiguousBinding(left, right) ==
-    LET sameKey == left.inventory_key = right.inventory_key
+BatchEntry(subject, region, keySubject, keyRegion, signal, reference) ==
+    [subject |-> subject, region |-> region,
+     key_subject |-> keySubject, key_region |-> keyRegion,
+     signal |-> signal, source |-> "memorydb://DescribeClusters",
+     provenance_reference |-> reference]
+
+BatchBase == BatchEntry(7001, 1, 7001, 1, 0, "ref-default")
+BatchSameKeyDuplicate == <<BatchBase, BatchBase>>
+BatchSameKeyEvidenceConflict ==
+    <<BatchBase, BatchEntry(7001, 1, 7001, 1, 1, "ref-default")>>
+BatchSameKeyProvenanceConflict ==
+    <<BatchBase, BatchEntry(7001, 1, 7001, 1, 0, "ref-other")>>
+BatchCrossKeyIdentityReuse ==
+    <<BatchBase, BatchEntry(7001, 1, 7002, 1, 0, "ref-other")>>
+BatchCrossKeyProvenanceReuse ==
+    <<BatchBase, BatchEntry(7002, 1, 7002, 1, 0, "ref-default")>>
+BatchDistinctRegions ==
+    <<BatchBase, BatchEntry(7001, 2, 7001, 2, 0, "ref-region-2")>>
+
+BatchCases == <<BatchSameKeyDuplicate,
+                BatchSameKeyEvidenceConflict,
+                BatchSameKeyProvenanceConflict,
+                BatchCrossKeyIdentityReuse,
+                BatchCrossKeyProvenanceReuse,
+                BatchDistinctRegions>>
+BatchCaseLimit == Len(BatchCases)
+BatchCaseSet == {BatchCases[index] : index \in 1..BatchCaseLimit}
+
+BatchEntryConflict(left, right) ==
+    LET sameKey == left.key_subject = right.key_subject
+                   /\ left.key_region = right.key_region
         sameEvidenceIdentity == left.subject = right.subject
+                               /\ left.region = right.region
         sameProvenanceIdentity == left.source = right.source
-                               /\ left.provenance_reference = right.provenance_reference
-    IN (sameKey /\ (left # right))
+                                  /\ left.provenance_reference = right.provenance_reference
+    IN (sameKey /\ left # right)
        \/ (sameEvidenceIdentity /\ ~sameKey)
        \/ (sameProvenanceIdentity /\ ~sameKey)
 
-BatchConflictSafety ==
-    /\ ~AmbiguousBinding(IdleMemoryDb, IdleMemoryDb)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentEvidence)
-    /\ AmbiguousBinding(IdleMemoryDb, SameKeyDifferentProvenance)
-    /\ AmbiguousBinding(IdleMemoryDb, CrossKeyProvenanceReuse)
-    /\ ~AmbiguousBinding(IdleMemoryDb, OtherMemoryDb)
+BatchIsAmbiguous(batch) ==
+    \E leftIndex, rightIndex \in 1..Len(batch) :
+        leftIndex < rightIndex
+        /\ BatchEntryConflict(batch[leftIndex], batch[rightIndex])
+
+BatchOutputCount(batch) ==
+    IF batch[1].key_subject = batch[2].key_subject
+       /\ batch[1].key_region = batch[2].key_region
+    THEN 1 ELSE Len(batch)
+
+BatchRecovery == BatchSameKeyDuplicate
+
+BatchVariables == <<batch_case, batch_phase, batch_input, batch_result,
+                    batch_output_count, batch_recovery_count, batch_completed>>
+
+BatchInit ==
+    /\ batch_case = 1
+    /\ batch_phase = "submit"
+    /\ batch_input = <<>>
+    /\ batch_result = "none"
+    /\ batch_output_count = 0
+    /\ batch_recovery_count = 0
+    /\ batch_completed = 0
+
+SubmitBatch ==
+    /\ batch_phase = "submit"
+    /\ batch_case \in 1..BatchCaseLimit
+    /\ batch_input = <<>>
+    /\ batch_result = "none"
+    /\ LET batch == BatchCases[batch_case]
+       IN /\ batch_input' = batch
+          /\ batch_result' = IF BatchIsAmbiguous(batch)
+                                THEN "rejected" ELSE "accepted"
+          /\ batch_output_count' = 0
+          /\ batch_phase' = IF BatchIsAmbiguous(batch) THEN "recover" ELSE "verify"
+    /\ UNCHANGED <<batch_case, batch_recovery_count, batch_completed>>
+
+RecoverBatch ==
+    /\ batch_phase = "recover"
+    /\ batch_result = "rejected"
+    /\ batch_output_count = 0
+    /\ BatchIsAmbiguous(batch_input)
+    /\ batch_input' = BatchRecovery
+    /\ batch_result' = "recovered"
+    /\ batch_output_count' = 0
+    /\ batch_recovery_count' = batch_recovery_count + 1
+    /\ batch_phase' = "verify"
+    /\ UNCHANGED <<batch_case, batch_completed>>
+
+VerifyBatch ==
+    /\ batch_phase = "verify"
+    /\ batch_result \in {"accepted", "recovered"}
+    /\ ~BatchIsAmbiguous(batch_input)
+    /\ batch_output_count = 0
+    /\ batch_output_count' = BatchOutputCount(batch_input)
+    /\ batch_completed' = batch_completed + 1
+    /\ batch_phase' = "advance"
+    /\ UNCHANGED <<batch_case, batch_input, batch_result, batch_recovery_count>>
+
+AdvanceBatch ==
+    /\ batch_phase = "advance"
+    /\ ~BatchIsAmbiguous(batch_input)
+    /\ batch_output_count = BatchOutputCount(batch_input)
+    /\ IF batch_case = BatchCaseLimit
+       THEN /\ batch_phase' = "done"
+            /\ batch_case' = batch_case
+       ELSE /\ batch_phase' = "submit"
+            /\ batch_case' = batch_case + 1
+    /\ batch_input' = <<>>
+    /\ batch_result' = "none"
+    /\ batch_output_count' = 0
+    /\ UNCHANGED <<batch_recovery_count, batch_completed>>
+
+BatchTerminal ==
+    /\ batch_phase = "done"
+    /\ UNCHANGED BatchVariables
+
+BatchStep == SubmitBatch \/ RecoverBatch \/ VerifyBatch \/ AdvanceBatch \/ BatchTerminal
+BatchRecoveryCompletes ==
+    <> (batch_phase = "done" /\ batch_recovery_count = 4 /\ batch_completed = BatchCaseLimit)
 
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
@@ -262,8 +364,6 @@ ConsumerResultDomain == {NoConsumerResult}
     \cup {ResultFor(ev, "USD") : ev \in AllEvidence}
     \cup {ResultFor(ev, "EUR") : ev \in AllEvidence}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -273,6 +373,7 @@ Init ==
     /\ consumer_result = NoConsumerResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ BatchInit
 
 Evaluate ==
     /\ phase = "ready"
@@ -295,8 +396,43 @@ Terminal ==
     /\ UNCHANGED vars
 
 Next == Evaluate \/ Terminal
-SafetySpec == Init /\ [][Next]_vars
+BatchNext == BatchStep
+CombinedNext == (Next /\ UNCHANGED BatchVars) \/ (BatchNext /\ UNCHANGED vars)
+BatchSafetySpec == Init /\ [][BatchNext /\ UNCHANGED vars]_<<vars, BatchVars>>
+SafetySpec == Init /\ [][CombinedNext]_<<vars, BatchVars>>
 Spec == SafetySpec /\ WF_vars(Evaluate)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count>>(SubmitBatch)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_recovery_count>>(RecoverBatch)
+        /\ WF_<<batch_phase, batch_output_count, batch_completed>>(VerifyBatch)
+        /\ WF_<<batch_phase, batch_case, batch_input, batch_result,
+                batch_output_count>>(AdvanceBatch)
+
+BatchConflictSafety ==
+    /\ batch_case \in 1..BatchCaseLimit
+    /\ (batch_phase = "submit" => batch_input = <<>> /\ batch_result = "none")
+    /\ batch_phase \in {"submit", "recover", "verify", "advance", "done"}
+    /\ batch_result \in {"none", "accepted", "rejected", "recovered"}
+    /\ batch_input \in ({<<>>} \cup BatchCaseSet)
+    /\ batch_output_count \in {0, 1, 2}
+    /\ batch_recovery_count \in 0..BatchCaseLimit
+    /\ batch_completed \in 0..BatchCaseLimit
+    /\ (batch_result = "rejected" => batch_phase = "recover")
+    /\ (batch_result = "accepted" => batch_phase \in {"verify", "advance"})
+    /\ (batch_result = "recovered" => batch_phase \in {"verify", "advance"})
+    /\ (batch_phase = "verify" /\ batch_result \in {"accepted", "recovered"}
+        => ~BatchIsAmbiguous(batch_input) /\ batch_output_count = 0)
+    /\ (batch_phase = "recover" => batch_result = "rejected"
+        /\ BatchIsAmbiguous(batch_input))
+    /\ (batch_phase = "advance" => ~BatchIsAmbiguous(batch_input)
+        /\ batch_output_count = BatchOutputCount(batch_input)
+        /\ batch_completed > 0)
+    /\ (batch_phase = "done" => batch_recovery_count = 4
+        /\ batch_completed = BatchCaseLimit)
+    /\ (batch_phase = "advance" => batch_output_count \in {1, 2})
+    /\ (batch_case = BatchCaseLimit /\ batch_phase = "advance"
+        /\ batch_result = "accepted"
+        => batch_input = BatchDistinctRegions /\ batch_output_count = 2)
 
 InventoryBindingRequired ==
     /\ IdleMemoryDb.inventory_key = IdleMemoryDb.resource_key
