@@ -1,6 +1,10 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+pub(crate) const LOG_GROUP_CATALOG_KIND: &str = "AWS::Logs::LogGroup";
+pub(crate) const EC2_INSTANCE_CATALOG_KIND: &str = "AWS::EC2::Instance";
+pub(crate) const LOG_GROUP_PACK_NUMBER: u8 = 16;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Question {
@@ -284,12 +288,7 @@ pub(crate) fn coverage_scope_step_bytes(
     region: Option<&[u8]>,
     scope_complete: bool,
 ) -> (bool, bool) {
-    let scope_matches = coverage_scope_matches_bytes(
-        scope,
-        subject_kind,
-        account,
-        region,
-    );
+    let scope_matches = coverage_scope_matches_bytes(scope, subject_kind, account, region);
     coverage_scope_step(
         has_matching_scope,
         all_matching_complete,

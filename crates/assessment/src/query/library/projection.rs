@@ -84,7 +84,7 @@ impl Subject {
             Self::Queues => 13,
             Self::Topics => 14,
             Self::Containers => 15,
-            Self::LogGroups => 16,
+            Self::LogGroups => super::decision_core::LOG_GROUP_PACK_NUMBER,
             Self::Backups => 17,
             Self::Certificates => 18,
             Self::Endpoints => 19,
@@ -119,7 +119,7 @@ impl Subject {
 
     pub const fn catalog_kind(self) -> &'static str {
         match self {
-            Self::Instances => "AWS::EC2::Instance",
+            Self::Instances => super::decision_core::EC2_INSTANCE_CATALOG_KIND,
             Self::Volumes => "AWS::EC2::Volume",
             Self::Snapshots => "AWS::EC2::Snapshot",
             Self::Vpcs => "AWS::EC2::VPC",
@@ -134,7 +134,7 @@ impl Subject {
             Self::Queues => "AWS::SQS::Queue",
             Self::Topics => "AWS::SNS::Topic",
             Self::Containers => "AWS::ECS::Cluster",
-            Self::LogGroups => "AWS::Logs::LogGroup",
+            Self::LogGroups => super::decision_core::LOG_GROUP_CATALOG_KIND,
             Self::Backups => "AWS::Backup::BackupVault",
             Self::Certificates => "AWS::ACM::Certificate",
             Self::Endpoints => "AWS::EC2::VPCEndpoint",

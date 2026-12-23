@@ -10,19 +10,16 @@ use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
-    const LOG_GROUP_KIND: &'static [u8; 19] = &[65, 87, 83, 58, 58, 76, 111, 103, 115, 58, 58, 76, 111, 103, 71, 114, 111, 117, 112];
-    const EC2_INSTANCE_KIND: &'static [u8; 18] = &[65, 87, 83, 58, 58, 69, 67, 50, 58, 58, 73, 110, 115, 116, 97, 110, 99, 101];
-    const LOG_GROUP_PACK: u32 = 16;
 
     fn scope<'a>(account: &'a [u8], region: &'a [u8], _complete: bool)
         -> (scope: production::CoverageScope<'a>)
         ensures
-            scope.kind@ == LOG_GROUP_KIND@,
+            scope.kind@ == production::LOG_GROUP_CATALOG_KIND.as_bytes()@,
             scope.account@ == account@,
             scope.region@ == region@,
     {
         production::CoverageScope {
-            kind: LOG_GROUP_KIND,
+            kind: production::LOG_GROUP_CATALOG_KIND.as_bytes(),
             account,
             region,
         }
@@ -38,14 +35,14 @@ verus! {
     ) -> (result: (bool, bool))
         ensures
             result.0 == (found || production::coverage_scope_match_spec(
-                scope, LOG_GROUP_KIND, account, region,
+                scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region,
             )),
             result.1 == (complete_all && (!production::coverage_scope_match_spec(
-                scope, LOG_GROUP_KIND, account, region,
+                scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region,
             ) || scope_complete)),
     {
         production::coverage_scope_step_bytes(
-            found, complete_all, scope, LOG_GROUP_KIND, account, region, scope_complete,
+            found, complete_all, scope, production::LOG_GROUP_CATALOG_KIND.as_bytes(), account, region, scope_complete,
         )
     }
 
@@ -55,31 +52,41 @@ verus! {
         production::coverage_scope_result(found, complete_all)
     }
 
-    // The exact catalog kind currently bound to Subject::LogGroups is compared
-    // using the production byte equality routine used by subject_kind_matches.
+    // Subject::LogGroups uses this shared production constant for its catalog
+    // kind; the witness checks its concrete binding with the production byte
+    // equality routine used by subject_kind_matches.
     pub fn log_group_kind_binding() -> (ok: bool)
         ensures ok,
     {
-        let log_group = LOG_GROUP_KIND;
-        let ec2_instance = EC2_INSTANCE_KIND;
-        let matches_log_group = production::native_kind_equality(log_group, LOG_GROUP_KIND);
-        let rejects_instance = !production::native_kind_equality(ec2_instance, LOG_GROUP_KIND);
+        let log_group = production::LOG_GROUP_CATALOG_KIND.as_bytes();
+        let other_kind = production::EC2_INSTANCE_CATALOG_KIND.as_bytes();
+        assert(production::LOG_GROUP_CATALOG_KIND == "AWS::Logs::LogGroup");
+        assert(production::EC2_INSTANCE_CATALOG_KIND == "AWS::EC2::Instance");
+        let matches_log_group = production::native_kind_equality(log_group, log_group);
+        let rejects_other_kind = !production::native_kind_equality(other_kind, log_group);
         assert(matches_log_group);
-        assert(rejects_instance);
+        assert(rejects_other_kind);
         true
     }
 
-    // Question IDs derive from the production Question ordinals and the
-    // production Subject::LogGroups pack number (16).
+    // Question IDs derive from the production Question ordinals and the shared
+    // pack number consumed by Subject::LogGroups.
     pub fn log_group_question_ids() -> (ok: bool)
         ensures ok,
     {
-        let base = LOG_GROUP_PACK * 10;
-        let first_id = base + 1;
-        let second_id = base + 2;
-        let third_id = base + 3;
-        let fourth_id = base + 4;
-        let fifth_id = base + 5;
+        let pack = production::LOG_GROUP_PACK_NUMBER as u32;
+        assert(pack == 16);
+        assert(production::Question::Identifiers.ordinal() == 1);
+        assert(production::Question::CountByAccount.ordinal() == 2);
+        assert(production::Question::CountByRegion.ordinal() == 3);
+        assert(production::Question::ByState.ordinal() == 4);
+        assert(production::Question::MissingDetails.ordinal() == 5);
+        let base = pack * 10;
+        let first_id = base + production::Question::Identifiers.ordinal();
+        let second_id = base + production::Question::CountByAccount.ordinal();
+        let third_id = base + production::Question::CountByRegion.ordinal();
+        let fourth_id = base + production::Question::ByState.ordinal();
+        let fifth_id = base + production::Question::MissingDetails.ordinal();
         assert(first_id == 161);
         assert(second_id == 162);
         assert(third_id == 163);
