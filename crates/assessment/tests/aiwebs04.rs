@@ -214,11 +214,11 @@ fn exact_negative_and_protection_controls_survive_public_boundary()
     );
     assert_eq!(
         findings[1].disposition,
-        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
+        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
     );
     assert_eq!(
         findings[2].disposition,
-        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
     assert_eq!(
         findings[3].disposition,
