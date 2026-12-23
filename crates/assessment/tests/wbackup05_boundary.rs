@@ -396,11 +396,10 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
     };
     let price_index = backup_price_index("0.25")?;
     let lookup = monthly_price_lookup();
-    let progressive_index =
-        backup_price_index_with_tiers(
-            "0.05",
-            Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "100", "0.03")),
-        )?;
+    let progressive_index = backup_price_index_with_tiers(
+        "0.05",
+        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "100", "0.03")),
+    )?;
     let progressive_rows = [(
         CheckId::OrphanedClusterSnapshot,
         finding_view,
@@ -1282,7 +1281,11 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
     assert_eq!(recommendation.finding_id(), finding_view.stable_id());
     assert_eq!(recommendation.evidence_period(), PERIOD);
     assert!(matches!(
-        encode_savings_csv(&view, &safe_report(&view, true)?, &[recommendation, recommendation]),
+        encode_savings_csv(
+            &view,
+            &safe_report(&view, true)?,
+            &[recommendation, recommendation]
+        ),
         Err(inventory_assessment::report::csv::savings::SavingsProjectionError::UnboundEvidence)
     ));
     let safe = safe_report(&view, true)?;
@@ -1497,7 +1500,10 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
     assert_eq!(orphan.outcome, Classification::NotMatched);
 
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(b"backup://rp/vault-7", b"backup.vault_lock_cleanup_excluded")?;
+    let finding = report_finding(
+        b"backup://rp/vault-7",
+        b"backup.vault_lock_cleanup_excluded",
+    )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let mut amount_out = String::from("stale");
@@ -1522,7 +1528,10 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
 fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicates()
 -> Result<(), Box<dyn Error>> {
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(b"backup://rp/vault-7", b"backup.vault_lock_cleanup_excluded")?;
+    let finding = report_finding(
+        b"backup://rp/vault-7",
+        b"backup.vault_lock_cleanup_excluded",
+    )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view, true)?;
@@ -1985,11 +1994,10 @@ fn tiered_price_cannot_promote_hygiene_to_a_billing_claim() -> Result<(), Box<dy
     let mut evidence = priced_orphan();
     evidence.stored_gib = Some(1);
     evidence.rate = None;
-    let index =
-        backup_price_index_with_tiers(
-            "0.01",
-            Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.01073741824", "1.00")),
-        )?;
+    let index = backup_price_index_with_tiers(
+        "0.01",
+        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.01073741824", "1.00")),
+    )?;
     let lookup = monthly_price_lookup();
     let rows = [(
         CheckId::OrphanedClusterSnapshot,
