@@ -99,28 +99,14 @@ fn array_equals<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
     result == storage_type_eq_spec(left, right),
 ))]
 fn storage_type_eq(left: StorageType, right: StorageType) -> bool {
-    let result = match left {
-        StorageType::Gp2 => match right {
-            StorageType::Gp2 => true,
-            _ => false,
-        },
-        StorageType::Gp3 => match right {
-            StorageType::Gp3 => true,
-            _ => false,
-        },
-        StorageType::Io1 => match right {
-            StorageType::Io1 => true,
-            _ => false,
-        },
-        StorageType::Io2 => match right {
-            StorageType::Io2 => true,
-            _ => false,
-        },
-        StorageType::Magnetic => match right {
-            StorageType::Magnetic => true,
-            _ => false,
-        },
-    };
+    let result = matches!(
+        (left, right),
+        (StorageType::Gp2, StorageType::Gp2)
+            | (StorageType::Gp3, StorageType::Gp3)
+            | (StorageType::Io1, StorageType::Io1)
+            | (StorageType::Io2, StorageType::Io2)
+            | (StorageType::Magnetic, StorageType::Magnetic)
+    );
     #[cfg(inventory_verus)]
     proof! {
         reveal(storage_type_eq_spec);
@@ -134,36 +120,19 @@ fn storage_type_eq(left: StorageType, right: StorageType) -> bool {
     result == database_engine_eq_spec(left, right),
 ))]
 fn database_engine_eq(left: DatabaseEngine, right: DatabaseEngine) -> bool {
-    let result = match left {
-        DatabaseEngine::AuroraMySql => match right {
-            DatabaseEngine::AuroraMySql => true,
-            _ => false,
-        },
-        DatabaseEngine::AuroraPostgres => match right {
-            DatabaseEngine::AuroraPostgres => true,
-            _ => false,
-        },
-        DatabaseEngine::MySql => match right {
-            DatabaseEngine::MySql => true,
-            _ => false,
-        },
-        DatabaseEngine::Postgres => match right {
-            DatabaseEngine::Postgres => true,
-            _ => false,
-        },
-        DatabaseEngine::MariaDb => match right {
-            DatabaseEngine::MariaDb => true,
-            _ => false,
-        },
-        DatabaseEngine::Oracle => match right {
-            DatabaseEngine::Oracle => true,
-            _ => false,
-        },
-        DatabaseEngine::SqlServer => match right {
-            DatabaseEngine::SqlServer => true,
-            _ => false,
-        },
-    };
+    let result = matches!(
+        (left, right),
+        (DatabaseEngine::AuroraMySql, DatabaseEngine::AuroraMySql)
+            | (
+                DatabaseEngine::AuroraPostgres,
+                DatabaseEngine::AuroraPostgres
+            )
+            | (DatabaseEngine::MySql, DatabaseEngine::MySql)
+            | (DatabaseEngine::Postgres, DatabaseEngine::Postgres)
+            | (DatabaseEngine::MariaDb, DatabaseEngine::MariaDb)
+            | (DatabaseEngine::Oracle, DatabaseEngine::Oracle)
+            | (DatabaseEngine::SqlServer, DatabaseEngine::SqlServer)
+    );
     #[cfg(inventory_verus)]
     proof! {
         reveal(database_engine_eq_spec);
@@ -177,24 +146,13 @@ fn database_engine_eq(left: DatabaseEngine, right: DatabaseEngine) -> bool {
     result == deployment_eq_spec(left, right),
 ))]
 fn deployment_eq(left: Deployment, right: Deployment) -> bool {
-    let result = match left {
-        Deployment::Instance => match right {
-            Deployment::Instance => true,
-            _ => false,
-        },
-        Deployment::MultiAzInstance => match right {
-            Deployment::MultiAzInstance => true,
-            _ => false,
-        },
-        Deployment::Aurora => match right {
-            Deployment::Aurora => true,
-            _ => false,
-        },
-        Deployment::MultiAzCluster => match right {
-            Deployment::MultiAzCluster => true,
-            _ => false,
-        },
-    };
+    let result = matches!(
+        (left, right),
+        (Deployment::Instance, Deployment::Instance)
+            | (Deployment::MultiAzInstance, Deployment::MultiAzInstance)
+            | (Deployment::Aurora, Deployment::Aurora)
+            | (Deployment::MultiAzCluster, Deployment::MultiAzCluster)
+    );
     #[cfg(inventory_verus)]
     proof! {
         reveal(deployment_eq_spec);
@@ -208,10 +166,8 @@ fn deployment_eq(left: Deployment, right: Deployment) -> bool {
     result == database_engine_matches_spec(observed, expected),
 ))]
 fn database_engine_matches(observed: Option<DatabaseEngine>, expected: DatabaseEngine) -> bool {
-    let result = match observed {
-        Some(observed_engine) => database_engine_eq(observed_engine, expected),
-        None => false,
-    };
+    let result =
+        observed.is_some_and(|observed_engine| database_engine_eq(observed_engine, expected));
     #[cfg(inventory_verus)]
     proof! {
         reveal(database_engine_matches_spec);
@@ -236,10 +192,8 @@ fn database_engine_matches(observed: Option<DatabaseEngine>, expected: DatabaseE
     result == deployment_matches_spec(observed, expected),
 ))]
 fn deployment_matches(observed: Option<Deployment>, expected: Deployment) -> bool {
-    let result = match observed {
-        Some(observed_deployment) => deployment_eq(observed_deployment, expected),
-        None => false,
-    };
+    let result =
+        observed.is_some_and(|observed_deployment| deployment_eq(observed_deployment, expected));
     #[cfg(inventory_verus)]
     proof! {
         reveal(deployment_matches_spec);
@@ -546,6 +500,7 @@ pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
         None => true,
     },
 ))]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn price_evidence_if_admitted(
     facts: PriceAdmissionFacts,
     resource_digest: [u8; 32],
@@ -599,6 +554,7 @@ pub(crate) fn price_evidence_if_admitted(
     result.unit_spec() == PriceUnit::GbMonth,
     result.rate_spec() == Some(usd_micros_per_unit),
 ))]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn construct_admitted_price_evidence(
     resource_digest: [u8; 32],
     region_digest: [u8; 32],
@@ -1876,7 +1832,11 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage);
     }
-    if (interval.ended_at as i128 - interval.started_at as i128) < LOOKBACK_SECONDS as i128 {
+    if !interval
+        .started_at
+        .checked_add(LOOKBACK_SECONDS)
+        .is_some_and(|minimum_end| interval.ended_at >= minimum_end)
+    {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
@@ -1885,7 +1845,11 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
-    if expiry.expires_at as i128 > interval.ended_at as i128 - EXPIRY_THRESHOLD_SECONDS as i128 {
+    if interval
+        .ended_at
+        .checked_sub(EXPIRY_THRESHOLD_SECONDS)
+        .is_some_and(|threshold| expiry.expires_at > threshold)
+    {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
@@ -2393,11 +2357,12 @@ impl ConsumerAssessment {
 pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
     let items = assess_batch(inputs);
     let mut publication = Vec::new();
-    for item in &items {
-        if matches!(item.classification, Classification::FindingUnpriced { .. }) {
-            publication.push(*item);
-        }
-    }
+    publication.extend(
+        items
+            .iter()
+            .filter(|item| matches!(item.classification, Classification::FindingUnpriced { .. }))
+            .copied(),
+    );
     ConsumerAssessment { items, publication }
 }
 
