@@ -43,6 +43,14 @@ pub fn daily_window_matches_policy(
     day_count == expected_days && dates_contiguous && last_day_matches
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (stored_bytes > 0 && daily_window_is_zero),
+))]
+pub fn stale_storage_qualifies(stored_bytes: u64, daily_window_is_zero: bool) -> bool {
+    stored_bytes > 0 && daily_window_is_zero
+}
+
 pub fn daily_observations_are_zero(
     observations: &[DailyIncomingObservation],
     window_end: i64,

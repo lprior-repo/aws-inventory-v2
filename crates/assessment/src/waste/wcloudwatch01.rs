@@ -620,7 +620,9 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
             PredicateObserved::IncomingBytes(0),
         );
     }
-    if !flux_core::daily_observations_are_zero(&evidence.daily_incoming_bytes, window_end) {
+    let daily_window_is_zero =
+        flux_core::daily_observations_are_zero(&evidence.daily_incoming_bytes, window_end);
+    if !daily_window_is_zero {
         return not_assessed(
             id,
             evidence,
@@ -640,11 +642,11 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
             );
         }
     };
-    if stored_bytes == 0 {
+    if !flux_core::stale_storage_qualifies(stored_bytes, daily_window_is_zero) {
         return no_finding(
             id,
             evidence,
-            PredicateObserved::StoredBytes(0),
+            PredicateObserved::StoredBytes(stored_bytes),
             PredicateObserved::StoredBytes(1),
         );
     }

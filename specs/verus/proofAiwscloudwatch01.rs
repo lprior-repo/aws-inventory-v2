@@ -6,61 +6,37 @@ use vstd::prelude::*;
 
 verus! {
 
-pub open spec fn positive_billed_bytes(bytes: u64) -> bool {
-    bytes > 0
-}
-
-pub open spec fn complete_stale_window(days: usize, contiguous: bool, ends_at_window: bool) -> bool {
-    days == 90 && contiguous && ends_at_window
-}
-
-pub open spec fn stale_positive(stored_bytes: u64, no_positive_daily_ingest: bool) -> bool {
-    stored_bytes > 0 && no_positive_daily_ingest
-}
-
-pub proof fn positive_billed_bytes_uses_strictly_positive_boundary(bytes: u64)
-    requires bytes > 0
-    ensures positive_billed_bytes(bytes),
+pub proof fn stale_storage_zero_bytes_rejected(window_is_zero: bool)
+    ensures !stale_storage_qualifies(0, window_is_zero),
 {
-    assert(bytes > 0);
+    assert(!stale_storage_qualifies(0, window_is_zero));
 }
 
-pub proof fn contract_requires_billed_bytes_and_stale_window(stored_bytes: u64, billed_bytes: u64)
-    requires stored_bytes > 0 && billed_bytes > 0
-    ensures stored_bytes > 0 && positive_billed_bytes(billed_bytes),
+pub proof fn stale_storage_requires_zero_window(stored_bytes: u64)
+    requires stored_bytes > 0,
+    ensures !stale_storage_qualifies(stored_bytes, false),
 {
-    assert(stored_bytes > 0);
-    assert(positive_billed_bytes(billed_bytes));
+    assert(!stale_storage_qualifies(stored_bytes, false));
 }
 
-pub proof fn zero_billed_bytes_is_not_positive()
-    ensures !positive_billed_bytes(0),
+pub proof fn stale_storage_positive_and_zero_window_qualifies(stored_bytes: u64)
+    requires stored_bytes > 0,
+    ensures stale_storage_qualifies(stored_bytes, true),
 {
-    assert(!(0u64 > 0));
+    assert(stale_storage_qualifies(stored_bytes, true));
 }
 
-pub proof fn complete_window_requires_90_days(days: usize, contiguous: bool, ends_at_window: bool)
-    ensures complete_stale_window(days, contiguous, ends_at_window)
-        == (days == 90 && contiguous && ends_at_window),
-{
-    assert(complete_stale_window(days, contiguous, ends_at_window)
-        == (days == 90 && contiguous && ends_at_window));
-}
-
-pub proof fn zero_stored_bytes_do_not_qualify(no_positive_daily_ingest: bool)
-    ensures !stale_positive(0, no_positive_daily_ingest),
-{
-    assert(!(0u64 > 0 && no_positive_daily_ingest));
-}
-
-pub proof fn positive_stored_bytes_with_stale_window_qualify(
+pub proof fn stale_storage_positive_boundary_cannot_be_weakened(
     stored_bytes: u64,
-    no_positive_daily_ingest: bool,
+    daily_window_is_zero: bool,
 )
-    requires stored_bytes > 0 && no_positive_daily_ingest
-    ensures stale_positive(stored_bytes, no_positive_daily_ingest),
+    requires daily_window_is_zero,
+    ensures stale_storage_qualifies(stored_bytes, daily_window_is_zero)
+        == (stored_bytes > 0),
 {
-    assert(stale_positive(stored_bytes, no_positive_daily_ingest));
+    assert(stale_storage_qualifies(stored_bytes, daily_window_is_zero)
+        == (stored_bytes > 0));
 }
+
 
 }

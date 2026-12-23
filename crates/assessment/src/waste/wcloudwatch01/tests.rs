@@ -1,5 +1,13 @@
 use super::*;
 
+#[test]
+fn stale_storage_qualification_uses_positive_stored_bytes_and_zero_window() {
+    assert!(!flux_core::stale_storage_qualifies(0, true));
+    assert!(!flux_core::stale_storage_qualifies(1, false));
+    assert!(flux_core::stale_storage_qualifies(1, true));
+    assert!(flux_core::stale_storage_qualifies(u64::MAX, true));
+}
+
 fn evidence() -> LogGroupEvidence {
     LogGroupEvidence {
         account: "synthetic-account".to_owned(),
@@ -176,6 +184,19 @@ fn stale_billed_storage_positive_requires_complete_90_day_evidence_and_quote() {
     assert_eq!(
         negative.economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
+    );
+}
+
+#[test]
+fn stale_billed_storage_requires_positive_stored_bytes() {
+    let mut zero_stored = evidence();
+    zero_stored.stored_bytes = Observed::Known(0);
+    assert_eq!(
+        evaluate_stale_billed_log_storage(&zero_stored).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::StoredBytes(0),
+            threshold_or_counterexample: PredicateObserved::StoredBytes(1),
+        })
     );
 }
 
