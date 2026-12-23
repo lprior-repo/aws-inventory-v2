@@ -658,10 +658,9 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     if quote.currency != Currency::USD {
         return Err(NotAssessedReason::WrongCurrency);
     }
-    let publication_at = crate::prices::p02::PriceInstant::parse(
-        quote.index.publication_timestamp(),
-    )
-    .map_err(|_| NotAssessedReason::StaleQuote)?;
+    let publication_at =
+        crate::prices::p02::PriceInstant::parse(quote.index.publication_timestamp())
+            .map_err(|_| NotAssessedReason::StaleQuote)?;
     if publication_at > quote.assessment_at {
         return Err(NotAssessedReason::StaleQuote);
     }
@@ -768,9 +767,9 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
     let too_many_records = records.len() > MAX_RECORDS;
     let invalid_policy = too_many_records
         || policy.iter().enumerate().any(|(index, row)| {
-        row.expiry_days <= 0
-            || row.min_savings_cents <= 0
-            || policy[..index].iter().any(|prior| prior.check == row.check)
+            row.expiry_days <= 0
+                || row.min_savings_cents <= 0
+                || policy[..index].iter().any(|prior| prior.check == row.check)
         });
     let mut grouped = Vec::new();
     let mut positions = HashMap::new();

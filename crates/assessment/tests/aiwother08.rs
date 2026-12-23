@@ -234,7 +234,10 @@ fn incomplete_stack_resource_membership_fails_closed() {
 #[test]
 fn invalid_or_duplicate_policy_rows_fail_closed_without_duplicate_results() {
     let record = record(1, stack_evidence(Some(false)), None);
-    let invalid = [PolicyRow { expiry_days: -1, ..PolicyRow::CLEANUP }];
+    let invalid = [PolicyRow {
+        expiry_days: -1,
+        ..PolicyRow::CLEANUP
+    }];
     let assessments = inventory_assessment::waste::wother08::assess_table(&[record], &invalid);
     assert_eq!(assessments.len(), 1);
     assert_eq!(
