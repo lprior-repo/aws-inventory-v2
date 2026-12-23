@@ -347,7 +347,7 @@ mod tests {
     fn boundary_keeps_ids_isolated_and_duplicate_subjects_once()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut before = evidence(3, Lifecycle::Stopped);
-        before.status_age_hours = Some(720);
+        before.status_age_hours = Some(719);
         let rejected = assess(&[Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: before,
