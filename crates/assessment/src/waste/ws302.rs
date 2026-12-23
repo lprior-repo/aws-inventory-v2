@@ -559,13 +559,16 @@ pub open spec fn marker_quantities_valid(ev: BucketEvidence) -> bool {
 
 pub open spec fn marker_evidence_eligible(ev: BucketEvidence, minimum: i128) -> bool {
     ev.version_listing_complete == Some(true)
+        && ev.expired_marker_lifecycle_enabled == Some(true)
         && ev.expired_marker_cleanup_action_enabled == Some(true)
         && ev.expired_markers_are_current == Some(true)
         && ev.no_remaining_object_versions == Some(true)
         && opt_nonneg(ev.expired_delete_marker_count)
         && opt_nonneg(ev.individually_qualified_expired_delete_marker_count)
         && match (ev.expired_delete_marker_count, ev.individually_qualified_expired_delete_marker_count) {
-            (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
+            (Some(total), Some(qualified)) => {
+                total > 0 && qualified > 0 && qualified >= minimum && qualified <= total
+            }
             _ => false,
         }
 }
@@ -608,7 +611,8 @@ pub open spec fn classify_with_policy_spec(
                                 Some(_) if age < policy.lookback_days => Classification::NotEligible,
                                 Some(qualified)
                                     if age >= policy.lookback_days
-                                        && gib >= 0
+                                        && gib > 0
+                                        && qualified > 0
                                         && qualified >= policy.minimum_billable_quantity
                                         && qualified <= gib =>
                                 {
@@ -630,6 +634,9 @@ pub open spec fn classify_with_policy_spec(
                     ) {
                         (None, _) | (_, None) => {
                             Classification::NotAssessed(NotAssessedReason::MissingMarkerCount)
+                        }
+                        (Some(total), Some(qualified)) if total == 0 || qualified == 0 => {
+                            Classification::NotEligible
                         }
                         (Some(total), Some(qualified)) => match ev.expired_marker_lifecycle_enabled {
                             None => Classification::NotAssessed(
@@ -819,7 +826,9 @@ pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool 
             ev.expired_delete_marker_count,
             ev.individually_qualified_expired_delete_marker_count,
         ) {
-            (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
+            (Some(total), Some(qualified)) => {
+                total > 0 && qualified > 0 && qualified >= minimum && qualified <= total
+            }
             _ => false,
         };
     let result = listing_complete && lifecycle && current && no_remaining && count_qualified;
@@ -835,7 +844,9 @@ pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool 
             ev.expired_delete_marker_count,
             ev.individually_qualified_expired_delete_marker_count,
         ) {
-            (Some(total), Some(qualified)) => qualified >= minimum && qualified <= total,
+            (Some(total), Some(qualified)) => {
+                total > 0 && qualified > 0 && qualified >= minimum && qualified <= total
+            }
             _ => false,
         }));
         reveal(marker_evidence_eligible);

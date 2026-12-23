@@ -54,14 +54,15 @@ pub struct MarkerEvidenceInput {
     pub no_remaining: bool,
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: StaleEvidenceInput[@listing_complete, @age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (listing_complete && age_present && gib_present && age >= 0 && gib >= 0 && age >= lookback && qualified_gib_present && qualified_gib >= 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
+#[cfg_attr(flux, flux::sig(fn(input: StaleEvidenceInput[@listing_complete, @age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (listing_complete && age_present && gib_present && age >= 0 && gib > 0 && age >= lookback && qualified_gib_present && qualified_gib > 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
 #[cfg_attr(flux, flux::allow(unused))]
 pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
     input.version_listing_complete
         && input.age_present
         && input.gib_present
         && input.age_days >= 0
-        && input.noncurrent_gib >= 0
+        && input.noncurrent_gib > 0
+        && input.age_qualified_gib > 0
         && input.age_days >= input.lookback_days
         && input.qualified_gib_present
         && input.age_qualified_gib >= 0
@@ -69,7 +70,7 @@ pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
         && input.age_qualified_gib >= input.minimum_gib
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count >= 0 && qualified_count >= 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
+#[cfg_attr(flux, flux::sig(fn(input: MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count > 0 && qualified_count > 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
 #[cfg_attr(flux, flux::allow(unused))]
 pub fn marker_evidence_eligible(input: MarkerEvidenceInput) -> bool {
     input.version_listing_complete
@@ -81,6 +82,8 @@ pub fn marker_evidence_eligible(input: MarkerEvidenceInput) -> bool {
         && input.qualified_count_present
         && input.count >= 0
         && input.qualified_count >= 0
+        && input.count > 0
+        && input.qualified_count > 0
         && input.qualified_count <= input.count
         && input.qualified_count >= input.minimum_count
         && input.current_present

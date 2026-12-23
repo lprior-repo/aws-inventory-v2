@@ -267,7 +267,7 @@ fn witness_invalid_secondary_quantities_precede_missing_primary_quantities() {
         VersioningState::Enabled,
         BucketProtection::Unprotected,
         None,
-        Some(-1),
+        Some(0),
         None,
         None,
         None,
@@ -543,6 +543,25 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
         ),
         Some(true),
         Some(true),
+    );
+    let below_minimum_qualified_markers = with_marker_conditions(
+        ev_with_qualified_markers(
+            VersioningState::Enabled,
+            BucketProtection::Unprotected,
+            None,
+            None,
+            None,
+            Some(2500),
+            Some(0),
+            Some(true),
+        ),
+        Some(true),
+        Some(true),
+    );
+    assert_classification!(
+        CheckId::ExpiredDeleteMarkers,
+        below_minimum_qualified_markers,
+        Classification::NotEligible,
     );
     assert_classification!(
         CheckId::ExpiredDeleteMarkers,

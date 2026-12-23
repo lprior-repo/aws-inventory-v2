@@ -113,7 +113,7 @@ AllInputs == {StaleExample, MixedAgeStale, MarkerExample, MissingAge, MissingGib
               ObjectLockMarker, LegalHoldMarker, RestoreMarker,
               MixedAgeBelowMinimumStale, MixedAgeQualifyingStale, MixedQualifiedMarkers,
               InsufficientQualifiedMarkers, BelowMinimumQualifiedStale,
-              MissingCleanupAction, DisabledCleanupAction}
+              MissingCleanupAction, MissingLifecycle, DisabledCleanupAction}
 
 Eligible(input) == input.versioning = "enabled" /\ input.protection = "unprotected"
 ValidCheck(input) == input.check \in Checks
@@ -180,6 +180,7 @@ Classify(input) ==
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ MarkerCountInvalid(input) THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ (input.count = Missing \/ input.qualified_count = Missing) THEN "not-assessed"
+    ELSE IF input.check = MarkerRuleId /\ (input.count = 0 \/ input.qualified_count = 0) THEN "not-eligible"
     ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleMissing THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleDisabled THEN "not-eligible"
     ELSE IF MarkerCleanupMissing(input) THEN "not-assessed"
@@ -250,7 +251,7 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<StaleExample>>
       [] Scenario = "failure" -> <<MarkerExample, MissingCurrentStatus, MarkerExample, MissingRemainingVersions, MarkerExample, MissingCurrentStatus>>
-      [] Scenario = "edge" -> <<MinimumMarkers, BelowMinimumMarkers, MissingCleanupAction, DisabledCleanupAction, MarkerExample, NotCurrentMarker, MarkerExample, RemainingVersionsExist>>
+      [] Scenario = "edge" -> <<MinimumMarkers, BelowMinimumMarkers, MissingLifecycle, MissingCleanupAction, DisabledCleanupAction, MarkerExample, NotCurrentMarker, RemainingVersionsExist>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -499,7 +500,8 @@ ConsumerBoundaryMatchesPublic ==
                    /\ (MarkerStatusMissing(public_result.evidence)
                        \/ public_result.evidence.count = Missing
                        \/ public_result.evidence.qualified_count = Missing
-                       \/ public_result.evidence.lifecycle_enabled = LifecycleMissing))
+                        \/ public_result.evidence.lifecycle_enabled = LifecycleMissing
+                        \/ public_result.evidence.cleanup_action_enabled = LifecycleMissing))
               THEN /\ consumer_result = public_result
                    /\ consumer_status = "unknown"
               ELSE /\ consumer_result = public_result
@@ -623,34 +625,35 @@ EdgeWitness ==
         /\ history[2].evidence.count = 1
         /\ history[2].evidence.qualified_count = 0
         /\ history[2].savings = NoPrice
-        /\ history[3] = Result(MissingCleanupAction)
+        /\ history[3] = Result(MissingLifecycle)
         /\ history[3].classification = "not-assessed"
         /\ history[3].id = MarkerRuleId
-        /\ history[3].unpriced_reason = "MissingMarkerCleanupAction"
-        /\ history[3].evidence.cleanup_action_enabled = LifecycleMissing
+        /\ history[3].unpriced_reason = "MissingMarkerLifecycle"
+        /\ history[3].evidence.lifecycle_enabled = LifecycleMissing
         /\ history[3].savings = NoPrice
-        /\ history[4] = Result(DisabledCleanupAction)
-        /\ history[4].classification = "not-eligible"
+        /\ history[4] = Result(MissingCleanupAction)
+        /\ history[4].classification = "not-assessed"
         /\ history[4].id = MarkerRuleId
-        /\ history[4].unpriced_reason = "NotEligible"
-        /\ history[4].evidence.cleanup_action_enabled = LifecycleDisabled
+        /\ history[4].unpriced_reason = "MissingMarkerCleanupAction"
+        /\ history[4].evidence.cleanup_action_enabled = LifecycleMissing
         /\ history[4].savings = NoPrice
-        /\ history[5] = Result(MarkerExample)
-        /\ history[5].classification = "not-assessed"
+        /\ history[5] = Result(DisabledCleanupAction)
+        /\ history[5].classification = "not-eligible"
         /\ history[5].id = MarkerRuleId
-        /\ history[5].unpriced_reason = "MissingMarkerRate"
+        /\ history[5].unpriced_reason = "NotEligible"
+        /\ history[5].evidence.cleanup_action_enabled = LifecycleDisabled
         /\ history[5].savings = NoPrice
-        /\ history[6] = Result(NotCurrentMarker)
-        /\ history[6].classification = "not-eligible"
+        /\ history[6] = Result(MarkerExample)
+        /\ history[6].classification = "not-assessed"
         /\ history[6].id = MarkerRuleId
-        /\ history[6].unpriced_reason = "NotEligible"
-        /\ history[6].evidence.markers_current = "false"
-        /\ history[6].evidence.no_remaining_versions = "true"
+        /\ history[6].unpriced_reason = "MissingMarkerRate"
         /\ history[6].savings = NoPrice
-        /\ history[7] = Result(MarkerExample)
-        /\ history[7].classification = "not-assessed"
+        /\ history[7] = Result(NotCurrentMarker)
+        /\ history[7].classification = "not-eligible"
         /\ history[7].id = MarkerRuleId
-        /\ history[7].unpriced_reason = "MissingMarkerRate"
+        /\ history[7].unpriced_reason = "NotEligible"
+        /\ history[7].evidence.markers_current = "false"
+        /\ history[7].evidence.no_remaining_versions = "true"
         /\ history[7].savings = NoPrice
         /\ history[8] = Result(RemainingVersionsExist)
         /\ history[8].classification = "not-eligible"

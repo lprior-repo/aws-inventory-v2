@@ -1779,7 +1779,8 @@ fn incomplete_version_listing_cannot_create_a_consumer_finding() -> Result<(), B
 }
 
 #[test]
-fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result<(), Box<dyn Error>> {
+fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result<(), Box<dyn Error>>
+{
     let resource = resource_key()?;
     for age in [90, 91, 92] {
         let evidence = BucketEvidence {
@@ -1857,7 +1858,6 @@ fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result
         BucketProtection::LegalHoldActive,
         BucketProtection::RestoreInProgress,
     ] {
-        let stale = stale_at_age(Some(95), protection);
         for (check, evidence, period) in [
             (
                 CheckId::StaleNoncurrentVersions,

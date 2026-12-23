@@ -1,26 +1,22 @@
-
-#[cfg(not(inventory_verus))]
-use super::flux_core::{
-    MarkerEvidenceInput, StaleEvidenceInput, marker_evidence_eligible, stale_evidence_eligible,
-};
-#[cfg(not(inventory_verus))]
 use super::{CheckId, Classification, NotAssessedReason, VersioningState};
 
 #[cfg(not(inventory_verus))]
 macro_rules! stale_evidence_is_eligible {
-    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {
-        stale_evidence_eligible(StaleEvidenceInput {
-            version_listing_complete: $versioning == Some(true),
-            age_present: $age.is_some(),
-            age_days: $age.unwrap_or_default(),
-            gib_present: $gib.is_some(),
-            noncurrent_gib: $gib.unwrap_or_default(),
-            qualified_gib_present: $qualified.is_some(),
-            age_qualified_gib: $qualified.unwrap_or_default(),
-            lookback_days: $policy.lookback_days,
-            minimum_gib: $policy.minimum_billable_quantity,
-        })
-    };
+    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {{
+        crate::waste::ws302::flux_core::stale_evidence_eligible(
+            crate::waste::ws302::flux_core::StaleEvidenceInput {
+                version_listing_complete: $versioning == Some(true),
+                age_present: $age.is_some(),
+                age_days: $age.unwrap_or_default(),
+                gib_present: $gib.is_some(),
+                noncurrent_gib: $gib.unwrap_or_default(),
+                qualified_gib_present: $qualified.is_some(),
+                age_qualified_gib: $qualified.unwrap_or_default(),
+                lookback_days: $policy.lookback_days,
+                minimum_gib: $policy.minimum_billable_quantity,
+            },
+        )
+    }};
 }
 
 #[cfg(inventory_verus)]
@@ -30,8 +26,9 @@ macro_rules! stale_evidence_is_eligible {
             && $age.is_some()
             && $age.unwrap_or_default() >= $policy.lookback_days
             && $gib.is_some()
-            && $gib.unwrap_or_default() >= 0
+            && $gib.unwrap_or_default() > 0
             && $qualified.is_some()
+            && $qualified.unwrap_or_default() > 0
             && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
             && $qualified.unwrap_or_default() <= $gib.unwrap_or_default()
     };
@@ -39,24 +36,26 @@ macro_rules! stale_evidence_is_eligible {
 
 #[cfg(not(inventory_verus))]
 macro_rules! marker_evidence_is_eligible {
-    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
-        marker_evidence_eligible(MarkerEvidenceInput {
-            version_listing_complete: $versioning == Some(true),
-            lifecycle_present: $lifecycle.is_some(),
-            lifecycle_enabled: $lifecycle == Some(true),
-            cleanup_present: $cleanup.is_some(),
-            cleanup_enabled: $cleanup == Some(true),
-            count_present: $total.is_some(),
-            count: $total.unwrap_or_default(),
-            qualified_count_present: $qualified.is_some(),
-            qualified_count: $qualified.unwrap_or_default(),
-            minimum_count: $policy.minimum_billable_quantity,
-            current_present: $current.is_some(),
-            current: $current == Some(true),
-            no_remaining_present: $remaining.is_some(),
-            no_remaining: $remaining == Some(true),
-        })
-    };
+    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {{
+        crate::waste::ws302::flux_core::marker_evidence_eligible(
+            crate::waste::ws302::flux_core::MarkerEvidenceInput {
+                version_listing_complete: $versioning == Some(true),
+                lifecycle_present: $lifecycle.is_some(),
+                lifecycle_enabled: $lifecycle == Some(true),
+                cleanup_present: $cleanup.is_some(),
+                cleanup_enabled: $cleanup == Some(true),
+                count_present: $total.is_some(),
+                count: $total.unwrap_or_default(),
+                qualified_count_present: $qualified.is_some(),
+                qualified_count: $qualified.unwrap_or_default(),
+                minimum_count: $policy.minimum_billable_quantity,
+                current_present: $current.is_some(),
+                current: $current == Some(true),
+                no_remaining_present: $remaining.is_some(),
+                no_remaining: $remaining == Some(true),
+            },
+        )
+    }};
 }
 
 #[cfg(inventory_verus)]
@@ -66,7 +65,9 @@ macro_rules! marker_evidence_is_eligible {
             && $lifecycle == Some(true)
             && $cleanup == Some(true)
             && $total.is_some()
+            && $total.unwrap_or_default() > 0
             && $qualified.is_some()
+            && $qualified.unwrap_or_default() > 0
             && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
             && $current == Some(true)
             && $remaining == Some(true)
