@@ -602,6 +602,13 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
         assert!(documentation.input_units.contains("region"));
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
+        if question == Question::ByState {
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("native EKS cluster `status` field")
+            );
+        }
         let actual_schema = documentation
             .result_schema
             .iter()

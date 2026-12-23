@@ -410,12 +410,12 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert!(
         example
             .description
-            .contains("complete detail with absent Status forms a NULL group")
+            .contains("complete detail with absent `status` forms a NULL group")
     );
     assert!(
         example
             .description
-            .contains("absent Status with incomplete detail is unobserved and excluded")
+            .contains("absent `status` with incomplete detail is unobserved and excluded")
     );
     Ok(())
 }
@@ -494,12 +494,12 @@ async fn assert_all_answers(
             assert!(
                 documentation
                     .eligibility
-                    .contains("complete detail with absent Status forms a NULL group")
+                    .contains("complete detail with absent `status` forms a NULL group")
             );
             assert!(
                 documentation
                     .eligibility
-                    .contains("absent Status with incomplete detail is unobserved and excluded")
+                    .contains("absent `status` with incomplete detail is unobserved and excluded")
             );
         }
         let rows = expected(question);
