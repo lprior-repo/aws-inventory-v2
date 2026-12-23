@@ -189,7 +189,7 @@ pub(super) fn fixture() -> FixtureResult<CapturedQuestionFixture> {
 fn capture_with_scope_failure(
     fixture: &CapturedQuestionFixture,
     failure: CoverageFailure,
-) -> TestResult<(SnapshotTables, library::projection::CoverageReport)> {
+) -> TestResult<library::projection::BoundProjection> {
     let source = fixture.capture();
     let mut matched_scope = false;
     let scopes = source
@@ -841,8 +841,7 @@ pub(super) async fn assert_degraded_coverage_rejected(
         CoverageFailure::Failed,
         CoverageFailure::Truncated,
     ] {
-        let degraded = capture_with_scope_failure(fixture, failure)?;
-        let projection = degraded.project(Subject::Backups)?.into_parts();
+        let projection = capture_with_scope_failure(fixture, failure)?;
         assert_rejected(direct, library, &projection, None, None).await?;
     }
     Ok(())

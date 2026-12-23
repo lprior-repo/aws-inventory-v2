@@ -580,6 +580,7 @@ async fn invalid_topic_fifo_label_is_not_observed_or_grouped() -> TestResult {
     )?;
     let projection = CapturedProjection::project(&capture, Subject::Topics)?.into_parts();
     let table = projection.tables()
+        .tables()
         .first()
         .ok_or_else(|| std::io::Error::other("topic projection has no inventory table"))?;
     let projected = table
