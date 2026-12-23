@@ -304,6 +304,7 @@ async fn insert_plan_scopes(
     Ok(())
 }
 
+#[cfg(feature = "memory-shadow")]
 pub(in crate::inventory::postgres) async fn record_memory_plan(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sweep: &SweepId,
@@ -317,7 +318,9 @@ pub(in crate::inventory::postgres) async fn record_memory_plan(
             crate::inventory::decode_scope_key(scope).map_or(true, |scope| !registry.allows(&scope))
         })
     {
-        return Err(StoreError::Invalid("memory shadow sweep plan does not match"));
+        return Err(StoreError::Invalid(
+            "memory shadow sweep plan does not match",
+        ));
     }
     let partition: Option<String> = sqlx::query_scalar(
         "SELECT partition FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2 FOR UPDATE",
@@ -327,7 +330,9 @@ pub(in crate::inventory::postgres) async fn record_memory_plan(
     .fetch_optional(&mut **tx)
     .await?;
     if partition.as_deref() != Some(plan.selection().partition().as_str()) {
-        return Err(StoreError::Invalid("memory shadow sweep partition does not match"));
+        return Err(StoreError::Invalid(
+            "memory shadow sweep partition does not match",
+        ));
     }
     insert_plan(tx, sweep, plan).await?;
     crate::inventory::postgres::completion::record_plan_start(tx, sweep, account, plan).await
