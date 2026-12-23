@@ -189,7 +189,6 @@ Classify(input) ==
     ELSE IF MarkerCurrentRejected(input) THEN "not-eligible"
     ELSE IF MarkerRemainingMissing(input) THEN "not-assessed"
     ELSE IF MarkerRemainingRejected(input) THEN "not-eligible"
-    ELSE IF input.check = MarkerRuleId /\ (input.count = 0 \/ input.qualified_count < MarkerMinimumBillableQuantity) THEN "not-eligible"
     ELSE IF ~HasSignal(input) THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ input.qualified_gib = Missing THEN "not-assessed"
