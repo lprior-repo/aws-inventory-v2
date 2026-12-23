@@ -47,9 +47,8 @@ pub const fn state_field(subject: Subject) -> StateField {
         ]),
         Subject::LoadBalancers => StateField::Text(&["State", "Code"]),
         Subject::Databases => StateField::Text(&["DBInstanceStatus"]),
-        Subject::Clusters | Subject::Containers | Subject::Certificates => {
-            StateField::Text(&["Status"])
-        }
+        Subject::Clusters | Subject::Containers => StateField::Text(&["status"]),
+        Subject::Certificates => StateField::Text(&["Status"]),
         Subject::Buckets => StateField::Text(&["BucketRegion"]),
         // `Attributes` is a string map: the sweep stores `FifoQueue` under a
         // name key, so it is read by name, as SNS's `FifoTopic` is. (The
