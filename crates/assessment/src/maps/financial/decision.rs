@@ -29,7 +29,7 @@ pub(crate) enum AmountInput {
     Missing,
     #[cfg_attr(flux, flux::variant(AmountInput[1, 0]))]
     Invalid,
-    #[cfg_attr(flux, flux::variant((i128) -> AmountInput[2, amount]))]
+    #[cfg_attr(flux, flux::variant((i128[@amount]) -> AmountInput[2, amount]))]
     Valid(i128),
 }
 

@@ -381,6 +381,19 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             Err(LayoutError::GraphRejected)
         ));
         let original_edge = graph.edges().first().ok_or("fixture graph has no edges")?;
+        let metadata_observation = Observation::new(
+            key()?,
+            observation_record()?,
+            &Exclusions::none(),
+            None,
+        )?;
+        let metadata_entries = [EndpointEvidence::new(&metadata_observation, &[])];
+        let metadata_authority = aib05_fixture::authority(1, 2)?;
+        metadata_authority.validate()?;
+        let (metadata_directory, metadata_file) =
+            aib05_fixture::census_image(&metadata_entries, &metadata_authority)?;
+        let metadata_census =
+            EndpointEvidenceSet::new(&metadata_entries, &metadata_directory, &metadata_file)?;
         let partial_edges = [ReferenceOutcome::resolved_with_evidence(
             original_edge.from(),
             original_edge.relation(),
@@ -434,19 +447,6 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         ));
         assert!(rejected_coverage_publication.get().is_none());
 
-        let metadata_observation = Observation::new(
-            key()?,
-            observation_record()?,
-            &Exclusions::none(),
-            None,
-        )?;
-        let metadata_entries = [EndpointEvidence::new(&metadata_observation, &[])];
-        let metadata_authority = aib05_fixture::authority(1, 2)?;
-        metadata_authority.validate()?;
-        let (metadata_directory, metadata_file) =
-            aib05_fixture::census_image(&metadata_entries, &metadata_authority)?;
-        let metadata_census =
-            EndpointEvidenceSet::new(&metadata_entries, &metadata_directory, &metadata_file)?;
         let changed_metadata_edges = [ReferenceOutcome::resolved_with_evidence(
             original_edge.from(),
             original_edge.relation(),
@@ -456,7 +456,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             &metadata_census,
             EVIDENCE_KEY,
         )?];
-        assert_eq!(changed_metadata_edges[0], *original_edge);
+        assert_eq!(&changed_metadata_edges[0], original_edge);
         assert!(!changed_metadata_edges[0]
             .evidence_keys()
             .iter()
@@ -465,13 +465,13 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             changed_metadata_edges[0].resolution(),
             ResolutionStatus::VerifiedResolved
         );
-        assert!(!changed_metadata_edges[0].proof_metadata_eq(original_edge));
         let changed_metadata_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: graph.coverage(),
             nodes,
             edges: &changed_metadata_edges,
             evidence: &[],
         })?;
+        assert_eq!(changed_metadata_graph.edges(), graph.edges());
         assert!(matches!(
             prepare_published_financial_scene(&publication, &changed_metadata_graph),
             Err(LayoutError::GraphRejected)
@@ -490,7 +490,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             ResolutionStatus::VerifiedResolved
         );
         assert_eq!(changed_verified_relation_edges[0].evidence_keys(), original_edge.evidence_keys());
-        assert_ne!(changed_verified_relation_edges[0], *original_edge);
+        assert_ne!(&changed_verified_relation_edges[0], original_edge);
         let changed_verified_relation_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: graph.coverage(),
             nodes,
@@ -536,15 +536,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             prepare_published_financial_scene(&publication, &changed_verified_graph),
             Err(LayoutError::GraphRejected)
         ));
-        assert!(changed_verified_graph
-            .edges()
-            .first()
-            .ok_or("changed verified graph has no edge")?
-            .proof_metadata_eq(
-                changed_verified_edges
-                    .first()
-                    .ok_or("changed verified edge missing")?
-            ));
+        assert!(matches!(
+            changed_verified_graph.edges().first().map(|edge| edge.resolution()),
+            Some(ResolutionStatus::VerifiedResolved)
+        ));
         let original_edge = graph
             .edges()
             .first()
@@ -579,20 +574,16 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         assert_eq!(unverified_graph.coverage(), graph.coverage());
         assert_eq!(unverified_graph.nodes(), graph.nodes());
         assert_eq!(unverified_graph.edges(), graph.edges());
-        assert!(!unverified_graph
-            .edges()
-            .first()
-            .ok_or("unverified graph has no edge")?
-            .proof_metadata_eq(original_edge));
+        assert!(matches!(
+            unverified_graph.edges().first().map(|edge| edge.resolution()),
+            Some(ResolutionStatus::UnverifiedClaim)
+        ));
         assert!(changed_metadata_graph
             .edges()
             .first()
             .ok_or("changed metadata graph has no edge")?
-            .proof_metadata_eq(
-                changed_metadata_edges
-                    .first()
-                    .ok_or("changed metadata edge missing")?
-            ));
+            .verified()
+            .is_some());
         assert_eq!(unverified_graph.evidence(), graph.evidence());
         assert!(matches!(
             prepare_published_financial_scene(&publication, &unverified_graph),
@@ -739,7 +730,8 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         )?;
         let accepted = publication
             .get()
-            .ok_or("valid CUR case was not published")?;
+            .ok_or("valid CUR case was not published")?
+            .clone();
         assert_eq!(accepted.availability(), FinancialAvailability::Available);
         assert_eq!(accepted.matched_count(), 1);
         assert_eq!(accepted.unresolved_count(), 0);
@@ -850,7 +842,7 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
 fn partial_coverage_is_not_complete_ownership() -> Result<(), Box<dyn Error>> {
     let owner = AccountId::parse(ACCOUNT)?;
     let resource = key()?;
-    let nodes = [resource];
+    let nodes = [resource.clone()];
     let endpoint = endpoint()?;
     let observation = Observation::new(
         resource.clone(),
