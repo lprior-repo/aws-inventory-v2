@@ -1,0 +1,4 @@
+case	deployed	preview	stack_complete	expiry_ms	now_ms	inventory_complete	owner_tag	references_complete	retain	legal_hold	resource_count	expected
+positive	true	true	true	1000	86401000	true	present	true	false	false	2	owner-review; no savings
+near-miss	true	true	true	1000	86400000	true	present	true	false	false	2	no-finding
+missing-inventory	true	true	true	1000	86401000	false	present	true	false	false	2	unknown; no savings
