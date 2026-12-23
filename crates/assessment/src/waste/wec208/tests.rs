@@ -20,11 +20,8 @@ fn evidence<'a>(resource: &'a ResourceKey, hours: i128) -> Evidence<'a> {
         eligible_usage: Some(Cur2UsageEvidence {
             resource,
             period: 202612,
-            eligible_hours: UsageQuantity::new(
-                Unit::Hours,
-                DecimalScaled::from_scaled(hours),
-            )
-            .expect("valid usage fixture"),
+            eligible_hours: UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(hours))
+                .expect("valid usage fixture"),
             cur_complete: Some(true),
             attributed_amortized_plan_charge_usd_micros: None,
         }),
@@ -55,40 +52,40 @@ fn zero_usage_is_the_only_finding_and_any_positive_usage_is_a_near_miss() {
 #[test]
 fn incomplete_scope_usage_window_and_ownership_are_not_assessed() {
     let resource = resource();
-    let mut evidence = evidence(&resource, 0);
-    evidence.coverage_scope = CoverageScope::Unknown;
+    let mut input = evidence(&resource, 0);
+    input.coverage_scope = CoverageScope::Unknown;
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::MissingCoverageScope)
     );
-    evidence = evidence(&resource, 0);
-    evidence.lookback_hours = Some(719);
+    input = evidence(&resource, 0);
+    input.lookback_hours = Some(719);
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::IncompleteLookback)
     );
-    evidence = evidence(&resource, 0);
-    evidence.eligible_usage = None;
+    input = evidence(&resource, 0);
+    input.eligible_usage = None;
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::MissingEligibleUsage)
     );
-    evidence = evidence(&resource, 0);
-    evidence.eligible_usage.as_mut().unwrap().cur_complete = None;
+    input = evidence(&resource, 0);
+    input.eligible_usage.as_mut().unwrap().cur_complete = None;
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::MissingCurCoverage)
     );
-    evidence = evidence(&resource, 0);
-    evidence.eligible_usage.as_mut().unwrap().cur_complete = Some(false);
+    input = evidence(&resource, 0);
+    input.eligible_usage.as_mut().unwrap().cur_complete = Some(false);
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::IncompleteCurCoverage)
     );
-    evidence = evidence(&resource, 0);
-    evidence.future_workload_owner = None;
+    input = evidence(&resource, 0);
+    input.future_workload_owner = None;
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::MissingWorkloadOwnership)
     );
 }
@@ -96,21 +93,21 @@ fn incomplete_scope_usage_window_and_ownership_are_not_assessed() {
 #[test]
 fn active_plan_and_protection_boundaries_are_explicit() {
     let resource = resource();
-    let mut evidence = evidence(&resource, 0);
-    evidence.active_plan = None;
+    let mut input = evidence(&resource, 0);
+    input.active_plan = None;
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::MissingPlanStatus)
     );
-    evidence = evidence(&resource, 0);
-    evidence.exclusion = Some(Exclusion::Protection);
+    input = evidence(&resource, 0);
+    input.exclusion = Some(Exclusion::Protection);
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::Protected)
     );
-    evidence.exclusion = Some(Exclusion::Retention);
+    input.exclusion = Some(Exclusion::Retention);
     assert_eq!(
-        assess(CheckId::UnscopedSavingsPlanCoverage, &evidence),
+        assess(CheckId::UnscopedSavingsPlanCoverage, &input),
         Outcome::NotAssessed(NotAssessedReason::Retained)
     );
 }

@@ -77,7 +77,7 @@ pub struct Assessment<'a> {
     pub outcome: Outcome,
 }
 
-pub fn assess(id: CheckId, evidence: &Evidence<'_>) -> Outcome {
+pub fn assess(_id: CheckId, evidence: &Evidence<'_>) -> Outcome {
     if let Some(reason) = evidence.exclusion {
         return Outcome::NotAssessed(match reason {
             Exclusion::Protection => NotAssessedReason::Protected,
@@ -107,7 +107,8 @@ pub fn assess(id: CheckId, evidence: &Evidence<'_>) -> Outcome {
     let Some(usage) = evidence.eligible_usage else {
         return Outcome::NotAssessed(NotAssessedReason::MissingEligibleUsage);
     };
-    if usage.resource != evidence.resource || evidence.subject_key != evidence.resource.id.as_str() {
+    if usage.resource != evidence.resource || evidence.subject_key != evidence.resource.id.as_str()
+    {
         return Outcome::NotAssessed(NotAssessedReason::MissingResourceBinding);
     }
     if evidence.coverage_period != Some(usage.period) {
@@ -117,7 +118,7 @@ pub fn assess(id: CheckId, evidence: &Evidence<'_>) -> Outcome {
         return Outcome::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let scaled_hours = usage.eligible_hours.amount().scaled_units();
-    if scaled_hours < 0 || scaled_hours > REQUIRED_LOOKBACK_HOURS * 10_000_000_000 {
+    if !(0..=REQUIRED_LOOKBACK_HOURS * 10_000_000_000).contains(&scaled_hours) {
         return Outcome::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let Some(cur_complete) = usage.cur_complete else {
@@ -135,9 +136,9 @@ pub fn assess(id: CheckId, evidence: &Evidence<'_>) -> Outcome {
     if decision::eligible_usage_is_zero(scaled_hours) {
         let effect = match usage.attributed_amortized_plan_charge_usd_micros {
             Some(usd_micros) => EconomicEffect::IncurredCost { usd_micros },
-            None => EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::FixedCommitmentNotAvoidable,
-            ),
+            None => {
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::FixedCommitmentNotAvoidable)
+            }
         };
         Outcome::Finding(effect)
     } else {
@@ -195,20 +196,20 @@ pub fn publish_batch<'a>(
     log: &mut FindingLog,
 ) -> Result<Vec<Option<String>>, PublicationError> {
     for request in requests {
-        if let Some(coverage_period) = request.evidence.coverage_period {
-            if coverage_period != request.observation.period {
-                invalidate_mislabeled_observation(
-                    request.id,
-                    request.evidence,
-                    request.observation,
-                    coverage_period,
-                    log,
-                )?;
-                return Err(PublicationError::ObservationPeriodMismatch {
-                    observation_period: request.observation.period,
-                    coverage_period,
-                });
-            }
+        if let Some(coverage_period) = request.evidence.coverage_period
+            && coverage_period != request.observation.period
+        {
+            invalidate_mislabeled_observation(
+                request.id,
+                request.evidence,
+                request.observation,
+                coverage_period,
+                log,
+            )?;
+            return Err(PublicationError::ObservationPeriodMismatch {
+                observation_period: request.observation.period,
+                coverage_period,
+            });
         }
     }
     let mut output = Vec::new();
@@ -232,14 +233,14 @@ pub fn publish<'a>(
     observation: PublicationMetadata,
     log: &mut FindingLog,
 ) -> Result<Option<String>, PublicationError> {
-    if let Some(coverage_period) = evidence.coverage_period {
-        if coverage_period != observation.period {
-            invalidate_mislabeled_observation(id, evidence, observation, coverage_period, log)?;
-            return Err(PublicationError::ObservationPeriodMismatch {
-                observation_period: observation.period,
-                coverage_period,
-            });
-        }
+    if let Some(coverage_period) = evidence.coverage_period
+        && coverage_period != observation.period
+    {
+        invalidate_mislabeled_observation(id, evidence, observation, coverage_period, log)?;
+        return Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: observation.period,
+            coverage_period,
+        });
     }
     if !decision::text_is_present(evidence.subject_key) {
         return Ok(None);
@@ -355,16 +356,16 @@ fn invalidate_mislabeled_observation<'a>(
 #[derive(Default)]
 struct CsvRow {
     output: String,
-    fields: usize,
+    first: bool,
 }
 
 impl CsvRow {
     fn push(&mut self, value: &str) -> Result<(), FieldError> {
-        if self.fields != 0 {
+        if !self.first {
             self.output.push(',');
         }
         append_field(&mut self.output, value)?;
-        self.fields += 1;
+        self.first = false;
         Ok(())
     }
 
@@ -379,16 +380,28 @@ fn finding_text(bytes: &[u8]) -> Result<&str, PublicationError> {
 }
 
 fn hex_digit(nibble: u8) -> char {
-    let digit = nibble & 0x0f;
-    if digit <= 9 {
-        char::from(b'0' + digit)
-    } else {
-        char::from(b'a' + (digit - 10))
+    match nibble & 0x0f {
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        9 => '9',
+        10 => 'a',
+        11 => 'b',
+        12 => 'c',
+        13 => 'd',
+        14 => 'e',
+        _ => 'f',
     }
 }
 
 fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
+    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
     for byte in bytes {
         output.push(hex_digit(byte >> 4));
         output.push(hex_digit(byte & 0x0f));
@@ -450,9 +463,7 @@ fn amount_fields(value: crate::evidence::fact::AmountBasis) -> (&'static str, St
 fn outcome_fields(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
         Outcome::Finding(EconomicEffect::IncurredCost { .. }) => ("finding", "incurred_cost"),
-        Outcome::Finding(EconomicEffect::NoEconomicClaim(reason)) => {
-            ("finding", reason.as_str())
-        }
+        Outcome::Finding(EconomicEffect::NoEconomicClaim(reason)) => ("finding", reason.as_str()),
         Outcome::NoFinding(reason) => ("no_finding", reason.as_str()),
         Outcome::NotAssessed(reason) => ("not_assessed", reason.as_str()),
         Outcome::NotEligible => ("not_eligible", ""),
@@ -483,7 +494,10 @@ fn encode_csv(
     let evidence_reference = hex(provenance.evidence_reference().as_bytes());
     let stable_id = hex(finding.stable_id().as_bytes());
     let identity_id = hex(finding.observation_key().stable_id().as_bytes());
-    let mut row = CsvRow::default();
+    let mut row = CsvRow {
+        output: String::new(),
+        first: true,
+    };
     row.push(finding_text(finding.rule_id())?)?;
     row.push(finding_text(finding.rule_version())?)?;
     row.push(resource.id.as_str())?;

@@ -7,7 +7,7 @@ use inventory_assessment::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn resource() -> TestResult<ResourceKey> {
     Ok(ResourceKey {
@@ -42,7 +42,8 @@ fn evidence<'a>(resource: &'a ResourceKey, usage_scaled_hours: i128) -> TestResu
 }
 
 #[test]
-fn deployed_ec2_unscoped_zero_usage_flags_without_savings_and_positive_usage_does_not() -> TestResult {
+fn deployed_ec2_unscoped_zero_usage_flags_without_savings_and_positive_usage_does_not()
+-> TestResult<()> {
     let resource = resource()?;
     let zero = evidence(&resource, 0)?;
     let results = assess_all(&zero);
@@ -63,7 +64,7 @@ fn deployed_ec2_unscoped_zero_usage_flags_without_savings_and_positive_usage_doe
 }
 
 #[test]
-fn exact_cur_cost_is_incurred_cost_only_and_never_avoidable_savings() -> TestResult {
+fn exact_cur_cost_is_incurred_cost_only_and_never_avoidable_savings() -> TestResult<()> {
     let resource = resource()?;
     let mut input = evidence(&resource, 0)?;
     input
@@ -73,13 +74,15 @@ fn exact_cur_cost_is_incurred_cost_only_and_never_avoidable_savings() -> TestRes
         .attributed_amortized_plan_charge_usd_micros = Some(720_000);
     assert_eq!(
         assess(CheckId::UnscopedSavingsPlanCoverage, &input),
-        Outcome::Finding(EconomicEffect::IncurredCost { usd_micros: 720_000 })
+        Outcome::Finding(EconomicEffect::IncurredCost {
+            usd_micros: 720_000
+        })
     );
     Ok(())
 }
 
 #[test]
-fn incomplete_cur_coverage_and_missing_owner_remain_unknown() -> TestResult {
+fn incomplete_cur_coverage_and_missing_owner_remain_unknown() -> TestResult<()> {
     let resource = resource()?;
     let mut input = evidence(&resource, 0)?;
     input

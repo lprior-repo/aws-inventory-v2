@@ -1,3 +1,6 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::verus_verify;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[path = "flux_core.rs"]
 mod flux_core;
@@ -5,9 +8,14 @@ mod flux_core;
 pub use flux_core::{CheckId, CoverageScope};
 
 impl CheckId {
+    #[cfg(not(inventory_verus))]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         b"ec2.unscoped_savings_plan_coverage"
     }
+}
+
+pub fn text_is_present(value: &str) -> bool {
+    !value.is_empty()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -46,10 +54,6 @@ impl NotAssessedReason {
             Self::Retained => "retained",
         }
     }
-}
-
-pub fn text_is_present(value: &str) -> bool {
-    !value.is_empty()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

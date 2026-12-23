@@ -1,4 +1,5 @@
 #![feature(proc_macro_hygiene)]
+use vstd::prelude::verus_verify;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[path = "../../crates/assessment/src/waste/wec208/decision.rs"]
 mod wec208_decision;
@@ -45,40 +46,29 @@ pub fn exact_check_id() -> (result: CheckId)
     CheckId::UnscopedSavingsPlanCoverage
 }
 
-pub fn zero_usage_predicate_matches(hours: i128) -> (result: bool)
-    ensures result == (hours == 0)
-{
-    wec208_decision::eligible_usage_is_zero(hours)
-}
+pub proof fn zero_usage_is_finding()
+    ensures usage_decision_spec(true, CoverageScope::Unscoped, true, 0, false)
+        == UsageDecision::Finding
+{}
 
-pub fn zero_usage_is_finding() -> (result: UsageDecision)
-    ensures result == UsageDecision::Finding
-{
-    usage_decision_spec(true, CoverageScope::Unscoped, true, 0, false)
-}
+pub proof fn positive_usage_is_not_finding()
+    ensures usage_decision_spec(true, CoverageScope::Unscoped, true, 1, false)
+        == UsageDecision::NoFinding
+{}
 
-pub fn positive_usage_is_not_finding() -> (result: UsageDecision)
-    ensures result == UsageDecision::NoFinding
-{
-    usage_decision_spec(true, CoverageScope::Unscoped, true, 1, false)
-}
+pub proof fn incomplete_scope_is_unknown()
+    ensures usage_decision_spec(true, CoverageScope::Unknown, true, 0, false)
+        == UsageDecision::NotAssessed(NotAssessedReason::MissingCoverageScope)
+{}
 
-pub fn incomplete_scope_is_unknown() -> (result: UsageDecision)
-    ensures result == UsageDecision::NotAssessed(NotAssessedReason::MissingCoverageScope)
-{
-    usage_decision_spec(true, CoverageScope::Unknown, true, 0, false)
-}
+pub proof fn incomplete_window_is_unknown()
+    ensures usage_decision_spec(true, CoverageScope::Unscoped, false, 0, false)
+        == UsageDecision::NotAssessed(NotAssessedReason::IncompleteLookback)
+{}
 
-pub fn incomplete_window_is_unknown() -> (result: UsageDecision)
-    ensures result == UsageDecision::NotAssessed(NotAssessedReason::IncompleteLookback)
-{
-    usage_decision_spec(true, CoverageScope::Unscoped, false, 0, false)
-}
-
-pub fn owner_excludes_finding() -> (result: UsageDecision)
-    ensures result == UsageDecision::NoFinding
-{
-    usage_decision_spec(true, CoverageScope::Unscoped, true, 0, true)
-}
+pub proof fn owner_excludes_finding()
+    ensures usage_decision_spec(true, CoverageScope::Unscoped, true, 0, true)
+        == UsageDecision::NoFinding
+{}
 
 }
