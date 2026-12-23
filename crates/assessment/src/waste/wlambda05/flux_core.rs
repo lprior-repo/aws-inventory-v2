@@ -33,20 +33,22 @@ use vstd::prelude::{verus_spec, verus_verify};
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
+        let discount = x86 - arm;
         x86 > 0 && arm >= 0 && arm <= x86
-            && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 }
+            && (discount > x86 / 10 || x86 % 10 == 0 && discount == x86 / 10)
     }
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 })})
+    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (x86 > 0 && arm >= 0 && arm <= x86 && ((x86 - arm) > x86 / 10 || x86 % 10 == 0 && x86 - arm == x86 / 10))})
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
 pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
-    let minimum_delta = x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 };
-    let result = x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= minimum_delta;
+    let discount = x86 - arm;
+    let result = x86 > 0 && arm >= 0 && arm <= x86
+        && (discount > x86 / 10 || x86 % 10 == 0 && discount == x86 / 10);
     #[cfg(inventory_verus)]
     proof! { assert(result == discount_qualified_spec(x86, arm)); }
     result
