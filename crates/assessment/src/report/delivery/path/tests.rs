@@ -61,6 +61,20 @@ fn new_report_never_replaces_an_existing_entry_and_leaves_no_staging() -> TestRe
     Ok(())
 }
 
+/// A killed run leaves its staging entry under the documented name, and the
+/// next report into the same directory neither collides with it nor removes it.
+#[test]
+fn a_leftover_staging_file_does_not_block_the_next_report() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let leftover = staging_name("tmp")?;
+    assert!(leftover.starts_with(".inventory-report-"), "{leftover}");
+    fs::write(directory.path().join(&leftover), b"killed")?;
+    publish_report_new(directory.path(), "a.json", prepared(&[b"one"])?, LIMITS)?;
+    assert_eq!(entries(directory.path())?, [leftover.as_str(), "a.json"]);
+    assert_eq!(fs::read(directory.path().join(&leftover))?, b"killed");
+    Ok(())
+}
+
 #[test]
 fn no_replace_rename_refuses_a_target_created_after_the_check() -> TestResult {
     let directory = tempfile::tempdir()?;
