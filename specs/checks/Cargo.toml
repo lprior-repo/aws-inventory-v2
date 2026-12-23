@@ -133,3 +133,15 @@ path = "../verus/check_air15.rs"
 name = "air15-flux"
 path = "../verus/check_air15_flux.rs"
 
+[[bin]]
+name = "aiwec206-flux"
+path = "src/aiwec206_flux.rs"
+
+[[bin]]
+name = "aiwec206-verus"
+path = "src/aiwec206_verus.rs"
+
+[[bin]]
+name = "aiwec206-tla"
+path = "../tla/assessment_wec206/check.rs"
+
