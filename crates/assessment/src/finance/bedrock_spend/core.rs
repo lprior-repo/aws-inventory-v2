@@ -340,9 +340,9 @@ verus! {
             Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
             Err(SpendFoldError::InvalidGroup) => false,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
-                fold_currency_error_first(lines@, row_number),
+                fold_currency_error(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>
-                fold_overflow_error_first(lines@, row_number),
+                fold_overflow_error(lines@, row_number),
         },
     result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
