@@ -267,12 +267,20 @@ verus! {
             && left as int + right as int <= i128::MAX as int
     }
 
-    pub open spec fn matches_matching_spec(
+    pub open spec fn matches_candidate_spec(
         d: DestinationIngestion,
         fingerprint: i128,
         period: i128,
     ) -> bool {
         d.billed && d.source_fingerprint == fingerprint && d.period_day == period
+    }
+
+    pub open spec fn matches_matching_spec(
+        d: DestinationIngestion,
+        fingerprint: i128,
+        period: i128,
+    ) -> bool {
+        matches_candidate_spec(d, fingerprint, period) && d.ingested_bytes > 0
     }
 
     pub open spec fn validate_destination_spec(d: DestinationIngestion) -> Result<(), NotAssessedReason> {
@@ -282,6 +290,9 @@ verus! {
             match d.billed_gb_month {
                 None => Err(NotAssessedReason::MissingBilledQuantity),
                 Some(gb) if gb < 0 => Err(NotAssessedReason::InvalidQuantity),
+                Some(gb) if d.ingested_bytes == 0 && gb > 0 => {
+                    Err(NotAssessedReason::InvalidQuantity)
+                }
                 Some(_) => Ok(()),
             }
         }
@@ -362,18 +373,20 @@ verus! {
                 Err(reason) => Err(reason),
                 Ok(()) => {
                     let d = destinations[end - 1];
-                    if matches_matching_spec(d, fingerprint, period)
-                        && duplicate_group_prefix_spec(
-                            destinations,
-                            end - 1,
-                            fingerprint,
-                            period,
-                            d.group_id,
-                        )
-                    {
-                        Err(NotAssessedReason::DuplicateDestination)
-                    } else if matches_matching_spec(d, fingerprint, period) {
-                        validate_destination_spec(d)
+                    if matches_candidate_spec(d, fingerprint, period) {
+                        if matches_matching_spec(d, fingerprint, period)
+                            && duplicate_group_prefix_spec(
+                                destinations,
+                                end - 1,
+                                fingerprint,
+                                period,
+                                d.group_id,
+                            )
+                        {
+                            Err(NotAssessedReason::DuplicateDestination)
+                        } else {
+                            validate_destination_spec(d)
+                        }
                     } else {
                         Ok(())
                     }
@@ -516,53 +529,59 @@ verus! {
                             }
                             LinkCoverage::Complete => {
                                 let destinations = evidence.destinations@;
-                                let count = count_prefix_spec(
+                                match validate_prefix_spec(
                                     destinations,
                                     destinations.len() as int,
                                     evidence.primary_fingerprint,
                                     period,
-                                );
-                                if count < DUPLICATE_MIN_DESTINATIONS as int {
-                                    Classification::BelowThreshold {
-                                        observed: count as i128,
-                                        threshold: DUPLICATE_MIN_DESTINATIONS as i128,
-                                    }
-                                } else {
-                                    match validate_prefix_spec(
-                                        destinations,
-                                        destinations.len() as int,
-                                        evidence.primary_fingerprint,
-                                        period,
-                                    ) {
-                                        Err(reason) => Classification::NotAssessed(reason),
-                                        Ok(()) => match evidence.primary_group_id {
-                                            None => Classification::NotAssessed(
-                                                NotAssessedReason::MissingPrimaryDestination,
-                                            ),
-                                            Some(primary_group)
-                                                if !duplicate_group_prefix_spec(
-                                                    destinations,
-                                                    destinations.len() as int,
-                                                    evidence.primary_fingerprint,
-                                                    period,
-                                                    primary_group,
-                                                ) => Classification::NotAssessed(
+                                ) {
+                                    Err(reason) => Classification::NotAssessed(reason),
+                                    Ok(()) => {
+                                        let count = count_prefix_spec(
+                                            destinations,
+                                            destinations.len() as int,
+                                            evidence.primary_fingerprint,
+                                            period,
+                                        );
+                                        if count < DUPLICATE_MIN_DESTINATIONS as int {
+                                            Classification::BelowThreshold {
+                                                observed: count as i128,
+                                                threshold: DUPLICATE_MIN_DESTINATIONS as i128,
+                                            }
+                                        } else {
+                                            match evidence.primary_group_id {
+                                                None => Classification::NotAssessed(
                                                     NotAssessedReason::MissingPrimaryDestination,
                                                 ),
-                                            Some(primary_group) => {
-                                                match incremental_prefix_spec(
-                                                    destinations,
-                                                    destinations.len() as int,
-                                                    primary_group,
-                                                    evidence.primary_fingerprint,
-                                                    period,
-                                                    0,
-                                                ) {
-                                                    Err(reason) => Classification::NotAssessed(reason),
-                                                    Ok(quantity) => price_incremental_spec(quantity, rate),
+                                                Some(primary_group)
+                                                    if !duplicate_group_prefix_spec(
+                                                        destinations,
+                                                        destinations.len() as int,
+                                                        evidence.primary_fingerprint,
+                                                        period,
+                                                        primary_group,
+                                                    ) => Classification::NotAssessed(
+                                                        NotAssessedReason::MissingPrimaryDestination,
+                                                    ),
+                                                Some(primary_group) => {
+                                                    match incremental_prefix_spec(
+                                                        destinations,
+                                                        destinations.len() as int,
+                                                        primary_group,
+                                                        evidence.primary_fingerprint,
+                                                        period,
+                                                        0,
+                                                    ) {
+                                                        Err(reason) => {
+                                                            Classification::NotAssessed(reason)
+                                                        }
+                                                        Ok(quantity) => {
+                                                            price_incremental_spec(quantity, rate)
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        },
+                                        }
                                     }
                                 }
                             }
@@ -611,10 +630,18 @@ fn checked_add(left: i128, right: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == matches_candidate_spec(*d, fingerprint, period),
+))]
+fn matches_candidate(d: &DestinationIngestion, fingerprint: i128, period: i128) -> bool {
+    d.billed && d.source_fingerprint == fingerprint && d.period_day == period
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == matches_matching_spec(*d, fingerprint, period),
 ))]
 fn matches_matching(d: &DestinationIngestion, fingerprint: i128, period: i128) -> bool {
-    d.billed && d.source_fingerprint == fingerprint && d.period_day == period
+    matches_candidate(d, fingerprint, period) && d.ingested_bytes > 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -628,6 +655,7 @@ fn validate_destination(d: &DestinationIngestion) -> Result<(), NotAssessedReaso
         match d.billed_gb_month {
             None => Err(NotAssessedReason::MissingBilledQuantity),
             Some(gb) if gb < 0 => Err(NotAssessedReason::InvalidQuantity),
+            Some(gb) if d.ingested_bytes == 0 && gb > 0 => Err(NotAssessedReason::InvalidQuantity),
             Some(_) => Ok(()),
         }
     }
@@ -820,13 +848,14 @@ fn validate_duplicate_matching(
                 d
             }
         };
-        if result.is_ok() && matches_matching(&d, fingerprint, period) {
-            result =
-                if duplicate_group_seen_before(evidence, index, fingerprint, period, d.group_id) {
-                    Err(NotAssessedReason::DuplicateDestination)
-                } else {
-                    validate_destination(&d)
-                };
+        if result.is_ok() && matches_candidate(&d, fingerprint, period) {
+            result = if matches_matching(&d, fingerprint, period)
+                && duplicate_group_seen_before(evidence, index, fingerprint, period, d.group_id)
+            {
+                Err(NotAssessedReason::DuplicateDestination)
+            } else {
+                validate_destination(&d)
+            };
         }
         index = index.saturating_add(1);
     }
@@ -996,6 +1025,10 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
         }
         LinkCoverage::Complete => {}
     }
+    if let Err(reason) = validate_duplicate_matching(evidence, evidence.primary_fingerprint, period)
+    {
+        return Classification::NotAssessed(reason);
+    }
     let count = count_matching(evidence, evidence.primary_fingerprint, period);
     #[cfg(inventory_verus)]
     proof! {
@@ -1016,10 +1049,6 @@ fn duplicate_classify(evidence: &DuplicateIngestionEvidence, rate: Option<i128>)
             observed: usize_to_i128(count),
             threshold: usize_to_i128(DUPLICATE_MIN_DESTINATIONS),
         };
-    }
-    if let Err(reason) = validate_duplicate_matching(evidence, evidence.primary_fingerprint, period)
-    {
-        return Classification::NotAssessed(reason);
     }
     let Some(primary_group) =
         duplicate_primary_group(evidence, evidence.primary_fingerprint, period)
@@ -1113,12 +1142,108 @@ fn verified_one_destination_is_below_threshold() -> Classification {
     let result = duplicate_classify(&evidence, Some(4));
     proof! {
         reveal(duplicate_classify_spec);
+        reveal_with_fuel(validate_prefix_spec, 2);
         reveal_with_fuel(count_prefix_spec, 2);
+        reveal(validate_destination_spec);
+        reveal(matches_candidate_spec);
+        reveal(matches_matching_spec);
+        reveal(duplicate_group_prefix_spec);
         assert(result == (Classification::BelowThreshold { observed: 1, threshold: 2 }));
     }
     result
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (Classification::BelowThreshold { observed: 0, threshold: 2 }),
+))]
+fn verified_zero_byte_destinations_are_not_duplicates() -> Classification {
+    let evidence = DuplicateIngestionEvidence {
+        supplier_resource_digest: [0; 32],
+        supplier_source_digest: [0; 32],
+        primary_fingerprint: 7,
+        primary_group_id: None,
+        link_coverage: LinkCoverage::Complete,
+        replication_status: ReplicationStatus::ConfirmedNotReplicated,
+        observation_period_day: Some(100),
+        destinations: vec![
+            DestinationIngestion {
+                group_id: 1,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 0,
+                billed_gb_month: Some(0),
+            },
+            DestinationIngestion {
+                group_id: 2,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 0,
+                billed_gb_month: Some(0),
+            },
+        ],
+    };
+    let result = duplicate_classify(&evidence, Some(4));
+    proof! {
+        reveal(duplicate_classify_spec);
+        reveal_with_fuel(validate_prefix_spec, 3);
+        reveal(validate_destination_spec);
+        reveal(matches_candidate_spec);
+        reveal(matches_matching_spec);
+        reveal_with_fuel(count_prefix_spec, 3);
+        assert(result == (Classification::BelowThreshold { observed: 0, threshold: 2 }));
+    }
+    result
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+))]
+fn verified_zero_bytes_with_positive_billing_conflicts() -> Classification {
+    let evidence = DuplicateIngestionEvidence {
+        supplier_resource_digest: [0; 32],
+        supplier_source_digest: [0; 32],
+        primary_fingerprint: 7,
+        primary_group_id: Some(1),
+        link_coverage: LinkCoverage::Complete,
+        replication_status: ReplicationStatus::ConfirmedNotReplicated,
+        observation_period_day: Some(100),
+        destinations: vec![
+            DestinationIngestion {
+                group_id: 1,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 0,
+                billed_gb_month: Some(2),
+            },
+            DestinationIngestion {
+                group_id: 2,
+                source_fingerprint: 7,
+                billed: true,
+                period_day: 100,
+                ingested_bytes: 0,
+                billed_gb_month: Some(1),
+            },
+        ],
+    };
+    let result = duplicate_classify(&evidence, Some(4));
+    proof! {
+        reveal(duplicate_classify_spec);
+        reveal_with_fuel(validate_prefix_spec, 3);
+        reveal(validate_destination_spec);
+        reveal(matches_candidate_spec);
+        reveal(matches_matching_spec);
+        reveal_with_fuel(count_prefix_spec, 3);
+        assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+    }
+    result
+}
 #[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

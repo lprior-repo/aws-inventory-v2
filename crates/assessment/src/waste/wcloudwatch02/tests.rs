@@ -41,6 +41,7 @@ fn dup_ev(destinations: Vec<DestinationIngestion>) -> DuplicateIngestionEvidence
             destination.billed
                 && destination.source_fingerprint == 7
                 && destination.period_day == 100
+                && destination.ingested_bytes > 0
         })
         .map(|destination| destination.group_id);
     DuplicateIngestionEvidence {
@@ -553,6 +554,53 @@ fn duplicate_zero_incremental_gb_month_is_hygiene_only() {
         4,
     );
     assert_eq!(c, Classification::HygieneOnly);
+}
+
+#[test]
+fn duplicate_zero_ingested_bytes_do_not_create_a_finding() {
+    let ev = dup_ev(vec![
+        DestinationIngestion {
+            ingested_bytes: 0,
+            ..ingest(1, 7, true, 100, Some(0))
+        },
+        DestinationIngestion {
+            ingested_bytes: 0,
+            ..ingest(2, 7, true, 100, Some(0))
+        },
+    ]);
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            4,
+        ),
+        Classification::BelowThreshold {
+            observed: 0,
+            threshold: 2
+        }
+    );
+}
+
+#[test]
+fn duplicate_zero_bytes_with_positive_billed_quantity_is_not_assessed() {
+    let ev = dup_ev(vec![
+        DestinationIngestion {
+            ingested_bytes: 0,
+            ..ingest(1, 7, true, 100, Some(2))
+        },
+        DestinationIngestion {
+            ingested_bytes: 0,
+            ..ingest(2, 7, true, 100, Some(1))
+        },
+    ]);
+    assert_eq!(
+        classify(
+            CheckId::DuplicateIngestion,
+            CloudWatchEvidence::Ingestion(ev),
+            4,
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
 }
 
 #[test]

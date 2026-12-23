@@ -61,8 +61,11 @@ GroupSentinel == 1000000
 DebugEv(tag, age, bytes, gb) ==
     [kind |-> "debug", tag |-> tag, retention |-> "eligible",
      age |-> age, bytes |-> bytes, gb |-> gb]
+DestBytes(id, fp, billed, period, ingestedBytes, gb) ==
+    [id |-> id, fp |-> fp, billed |-> billed, period |-> period,
+     ingestedBytes |-> ingestedBytes, gb |-> gb]
 Dest(id, fp, billed, period, gb) ==
-    [id |-> id, fp |-> fp, billed |-> billed, period |-> period, gb |-> gb]
+    DestBytes(id, fp, billed, period, 1000, gb)
 DupConfirmedEv(period, coverage, primary, dests) ==
     [kind |-> "dup", period |-> period, primary |-> primary,
      coverage |-> coverage, replication |-> "confirmed-not-replicated", dests |-> dests]
@@ -168,6 +171,18 @@ DupSingleInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      ev |-> DupConfirmedEv(100, "complete", 1, <<Dest(1, 7, TRUE, 100, 2)>>),
      rate |-> 4, quote |-> "USD"]
+DupZeroBytesInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupConfirmedEv(100, "complete", 1,
+             <<DestBytes(1, 7, TRUE, 100, 0, 0),
+               DestBytes(2, 7, TRUE, 100, 0, 0)>>),
+     rate |-> 4, quote |-> "USD"]
+DupZeroBytesConflictInput ==
+    [check |-> "cloudwatch.duplicate_ingestion",
+     ev |-> DupConfirmedEv(100, "complete", 1,
+             <<DestBytes(1, 7, TRUE, 100, 0, 2),
+               DestBytes(2, 7, TRUE, 100, 0, 1)>>),
+     rate |-> 4, quote |-> "USD"]
 DupDistinctFpInput ==
     [check |-> "cloudwatch.duplicate_ingestion",
      ev |-> DupConfirmedEv(100, "complete", 1,
@@ -267,7 +282,8 @@ AllInputs ==
     {DebugInput, DebugBoundaryInput, DebugWrongRegionInput, DebugMissingAgeInput, DebugMissingTagInput,
      DebugProductionInput, DebugActiveRetentionInput, DebugSecurityExceptionInput,
      DebugUnknownRetentionInput, DebugMissingRateInput, DebugInvalidAgeInput,
-     DupInput, DupSingleInput, DupDistinctFpInput, DupDifferentPeriodInput,
+     DupInput, DupSingleInput, DupZeroBytesInput, DupZeroBytesConflictInput,
+     DupDistinctFpInput, DupDifferentPeriodInput,
      DupUnbilledInput, DupMissingPeriodInput, DupPartialCoverageInput,
      DupMissingRateInput, DupIntentionalReplicationInput,
      DupUnknownReplicationInput, DupThreeCopiesInput, DupDuplicateGroupInput,
@@ -280,8 +296,24 @@ AllInputs ==
      CrossDupUnderDebugInput, CrossBoundFindingInput, CrossStaleBatchInput,
      CrossMatchedBatchInput}
 
-Matches(d, period) ==
+CandidateMatches(d, period) ==
     d.fp = 7 /\ d.billed /\ d.period = period
+
+Matches(d, period) ==
+    CandidateMatches(d, period) /\ d.ingestedBytes > 0
+
+RECURSIVE InvalidCandidate(_, _, _)
+InvalidCandidate(s, i, period) ==
+    IF i > Len(s) THEN FALSE
+    ELSE IF CandidateMatches(s[i], period) /\
+            (s[i].ingestedBytes < 0 \/ s[i].gb < 0
+             \/ (s[i].ingestedBytes = 0 /\ s[i].gb > 0))
+    THEN TRUE
+    ELSE InvalidCandidate(s, i + 1, period)
+
+InvalidEvidence(ev) ==
+    IF ev.period = MissingObservation THEN FALSE
+    ELSE InvalidCandidate(ev.dests, 1, ev.period)
 
 Matching(ev) ==
     IF ev.period = MissingObservation
@@ -352,6 +384,7 @@ Classify(input) ==
             ELSE IF input.ev.replication = "unknown" THEN "not-assessed"
             ELSE IF input.ev.period = MissingObservation THEN "not-assessed"
             ELSE IF input.ev.coverage # "complete" THEN "not-assessed"
+            ELSE IF InvalidEvidence(input.ev) THEN "not-assessed"
             ELSE IF MatchingCount(input.ev) < DuplicateMinDestinations THEN "below-threshold"
             ELSE IF DuplicateGroupIds(input.ev) THEN "not-assessed"
             ELSE IF ~PrimaryIsMatching(input.ev) THEN "not-assessed"
@@ -403,7 +436,7 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<DebugInput, DupInput>>
       [] Scenario = "failure" -> <<DebugInput, DebugMissingAgeInput, DebugUnpricedInput>>
-      [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput>>
+      [] Scenario = "edge" -> <<DebugBoundaryInput, DupSingleInput, DupZeroBytesInput, DupZeroBytesConflictInput>>
       [] Scenario = "recovery" -> <<DupInput, DupIntentionalReplicationInput, DupUnknownReplicationInput, DupDuplicateGroupInput, DupInput>>
       [] Scenario = "debug-recovery" -> <<DebugInput, DebugMissingAgeInput, DebugInput>>
       [] Scenario = "protection-exclusion" -> <<DebugInput, DebugActiveRetentionInput, DebugSecurityExceptionInput, DebugUnknownRetentionInput>>
@@ -483,7 +516,10 @@ EvidenceTypes ==
                /\ input.ev.period \in {MissingObservation} \cup 0..1000
                /\ input.ev.coverage \in Coverages
                /\ input.ev.replication \in ReplicationStates
-               /\ input.ev.primary \in {-1} \cup 1..1000)
+               /\ input.ev.primary \in {-1} \cup 1..1000
+               /\ \A i \in 1..Len(input.ev.dests) :
+                    input.ev.dests[i].ingestedBytes \in 0..100000
+                    /\ input.ev.dests[i].gb \in 0..1000)
 
 DebugWrongRegionIsNotAssessed ==
     /\ Classify(DebugMissingQuoteInput) = "not-assessed"
@@ -549,6 +585,13 @@ DebugThresholdEitherSide ==
     /\ Classify(DebugWrongRegionInput) = "not-assessed"
     /\ Classify(DebugWrongServiceInput) = "not-assessed"
     /\ Classify(DebugWrongTermInput) = "not-assessed"
+
+DuplicateZeroBytesSafety ==
+    /\ Classify(DupZeroBytesInput) = "below-threshold"
+    /\ MatchingCount(DupZeroBytesInput.ev) = 0
+    /\ PricedComponent(DupZeroBytesInput).quantity = 0
+    /\ Classify(DupZeroBytesConflictInput) = "not-assessed"
+    /\ PricedComponent(DupZeroBytesConflictInput).quantity = 0
 
 DuplicateThresholdEitherSide ==
     /\ Classify(DupSingleInput) = "below-threshold"
@@ -735,7 +778,7 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
+    /\ Len(history) = 4
     /\ history[1] = Result(DebugBoundaryInput)
     /\ history[1].classification = "below-threshold"
     /\ history[1].component.quantity = 0
@@ -743,9 +786,16 @@ EdgeWitness ==
     /\ history[2].classification = "below-threshold"
     /\ history[2].component.id = ""
     /\ history[2].component.quantity = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<>>
+    /\ history[3] = Result(DupZeroBytesInput)
+    /\ history[3].classification = "below-threshold"
+    /\ history[3].component.quantity = 0
+    /\ history[4] = Result(DupZeroBytesConflictInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].component.quantity = 0
+    /\ public_result = history[4]
+    /\ consumer_result = history[4]
+    /\ publication = <<[id |-> "cloudwatch.duplicate_ingestion", quantity |-> 0,
+                         currency |-> "USD", status |-> "unknown"]>>
 
 ScopedResource(account, region, kind, id) ==
     [account |-> account, region |-> region, kind |-> kind, id |-> id]

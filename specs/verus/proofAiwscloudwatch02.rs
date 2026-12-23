@@ -301,6 +301,34 @@ exec fn witness_duplicate_threshold_either_side() {
     );
 }
 
+exec fn witness_zero_byte_destinations_do_not_duplicate() {
+    assert_classifier_result!(
+        CheckId::DuplicateIngestion,
+        dup_ev(
+            Some(100),
+            None,
+            LinkCoverage::Complete,
+            vec![dest(1, 7, true, 100, 0, Some(0)), dest(2, 7, true, 100, 0, Some(0))],
+        ),
+        Some(4),
+        Classification::BelowThreshold { observed: 0, threshold: 2 },
+    );
+}
+
+exec fn witness_zero_bytes_with_positive_billing_conflict() {
+    assert_classifier_result!(
+        CheckId::DuplicateIngestion,
+        dup_ev(
+            Some(100),
+            Some(1),
+            LinkCoverage::Complete,
+            vec![dest(1, 7, true, 100, 0, Some(2)), dest(2, 7, true, 100, 0, Some(1))],
+        ),
+        Some(4),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+    );
+}
+
 exec fn witness_repeated_destination_rejected() {
     assert_classifier_result!(
         CheckId::DuplicateIngestion,
