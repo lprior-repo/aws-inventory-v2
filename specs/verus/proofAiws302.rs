@@ -1,4 +1,5 @@
 #![feature(proc_macro_hygiene)]
+#![feature(let_chains)]
 #[path = "../../crates/assessment/src/waste/ws302.rs"]
 mod ws302;
 

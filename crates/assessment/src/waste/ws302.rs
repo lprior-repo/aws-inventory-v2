@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(not(inventory_verus))]
+#[path = "ws302/flux_core.rs"]
 mod flux_core;
 
 #[macro_use]
@@ -476,55 +476,6 @@ pub fn policy_for_verified(check: CheckId) -> CheckPolicy {
     *policy_for(check)
 }
 
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == policy_matches_spec(policy, check),
-))]
-fn policy_matches_exec(policy: CheckPolicy, check: CheckId) -> bool {
-    let expected = policy_for_verified(check);
-    let result = policy.id == expected.id
-        && policy.check == expected.check
-        && policy.eligible_kind == expected.eligible_kind
-        && policy.aws_source == expected.aws_source
-        && policy.evidenced_signal == expected.evidenced_signal
-        && policy.priced_quantity_units == expected.priced_quantity_units
-        && policy.pricing_unit_authority == expected.pricing_unit_authority
-        && policy.pricing_authority == expected.pricing_authority
-        && policy.pricing_source == expected.pricing_source
-        && policy.pricing_effective_date == expected.pricing_effective_date
-        && policy.pricing_scope == expected.pricing_scope
-        && policy.pricing_currency == expected.pricing_currency
-        && policy.minimum_billable_quantity == expected.minimum_billable_quantity
-        && policy.lookback_days == expected.lookback_days
-        && policy.threshold == expected.threshold
-        && policy.exclusions == expected.exclusions
-        && policy.remediation == expected.remediation;
-    proof! {
-        reveal(policy_matches_spec);
-        reveal(policy_for_spec);
-        assert(expected.id@ == policy_for_spec(check).id@);
-        assert(expected.check == policy_for_spec(check).check);
-        assert(expected.eligible_kind@ == policy_for_spec(check).eligible_kind@);
-        assert(expected.aws_source@ == policy_for_spec(check).aws_source@);
-        assert(expected.evidenced_signal@ == policy_for_spec(check).evidenced_signal@);
-        assert(expected.priced_quantity_units@ == policy_for_spec(check).priced_quantity_units@);
-        assert(expected.pricing_unit_authority@ == policy_for_spec(check).pricing_unit_authority@);
-        assert(expected.pricing_authority@ == policy_for_spec(check).pricing_authority@);
-        assert(expected.pricing_source@ == policy_for_spec(check).pricing_source@);
-        assert(expected.pricing_effective_date@ == policy_for_spec(check).pricing_effective_date@);
-        assert(expected.pricing_scope@ == policy_for_spec(check).pricing_scope@);
-        assert(expected.pricing_currency@ == policy_for_spec(check).pricing_currency@);
-        assert(expected.minimum_billable_quantity == policy_for_spec(check).minimum_billable_quantity);
-        assert(expected.lookback_days == policy_for_spec(check).lookback_days);
-        assert(expected.threshold@ == policy_for_spec(check).threshold@);
-        assert(expected.exclusions@ == policy_for_spec(check).exclusions@);
-        assert(expected.remediation@ == policy_for_spec(check).remediation@);
-        assert(result == policy_matches_spec(policy, check));
-    }
-    result
-}
-
 pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     match value {
         Some(v) => v >= 0,
@@ -736,55 +687,7 @@ pub open spec fn assessment_matches_spec(
 
 }
 #[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, ev, rates),
-))]
-pub fn classify(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Classification {
-    let policy = policy_for_verified(check);
-    classify_with_policy(check, ev, rates, policy)
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if !policy_matches_spec(policy, check) {
-        Classification::NotEligible
-    } else {
-        classify_with_policy_spec(check, ev, policy)
-    },
-))]
-pub fn classify_with_policy(
-    check: CheckId,
-    ev: BucketEvidence,
-    rates: S3Rates,
-    policy: CheckPolicy,
-) -> Classification {
-    let policy_matches = policy_matches_exec(policy, check);
-    let result = classify_body!(
-        policy_matches,
-        ev.protection == BucketProtection::Unprotected,
-        check,
-        ev,
-        policy
-    );
-    proof! {
-        assert(policy_matches == policy_matches_spec(policy, check));
-        assert(result == if policy_matches {
-            classify_with_policy_spec(check, ev, policy)
-        } else {
-            Classification::NotEligible
-        }) by {
-            reveal(classify_with_policy_spec);
-            reveal(policy_for_spec);
-            reveal(stale_quantities_valid);
-            reveal(marker_quantities_valid);
-            reveal(marker_evidence_eligible);
-        }
-    }
-    result
-}
+classify_entry_points!(policy_for_verified, flux_core);
 
 #[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]

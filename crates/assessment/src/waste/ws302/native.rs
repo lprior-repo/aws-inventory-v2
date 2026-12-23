@@ -1,3 +1,5 @@
+use super::flux_core;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     StaleNoncurrentVersions,
@@ -193,24 +195,11 @@ pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     }
 }
 
-pub fn classify(check: CheckId, ev: BucketEvidence, _rates: S3Rates) -> Classification {
-    classify_with_policy(check, ev, _rates, *policy_for(check))
+fn policy_for_verified(check: CheckId) -> CheckPolicy {
+    *policy_for(check)
 }
 
-pub fn classify_with_policy(
-    check: CheckId,
-    ev: BucketEvidence,
-    _rates: S3Rates,
-    policy: CheckPolicy,
-) -> Classification {
-    classify_body!(
-        policy == *policy_for(check),
-        ev.protection == BucketProtection::Unprotected,
-        check,
-        ev,
-        policy
-    )
-}
+classify_entry_points!(policy_for_verified, flux_core);
 
 pub fn cleanup_guidance(
     _classification: Classification,

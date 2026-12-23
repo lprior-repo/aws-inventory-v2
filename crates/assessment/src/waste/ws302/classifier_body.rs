@@ -1,79 +1,138 @@
-#[cfg(not(inventory_verus))]
 macro_rules! stale_evidence_is_eligible {
-    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {{
-        crate::waste::ws302::flux_core::stale_evidence_eligible(
-            crate::waste::ws302::flux_core::StaleEvidenceInput {
-                version_listing_complete: $versioning == Some(true),
-                age_present: $age.is_some(),
-                age_days: $age.unwrap_or_default(),
-                gib_present: $gib.is_some(),
-                noncurrent_gib: $gib.unwrap_or_default(),
-                qualified_gib_present: $qualified.is_some(),
-                age_qualified_gib: $qualified.unwrap_or_default(),
-                lookback_days: $policy.lookback_days,
-                minimum_gib: $policy.minimum_billable_quantity,
-            },
-        )
+    ($flux_core:ident; $versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {{
+        $flux_core::stale_evidence_eligible($flux_core::StaleEvidenceInput {
+            version_listing_complete: $versioning == Some(true),
+            age_present: $age.is_some(),
+            age_days: $age.unwrap_or_default(),
+            gib_present: $gib.is_some(),
+            noncurrent_gib: $gib.unwrap_or_default(),
+            qualified_gib_present: $qualified.is_some(),
+            age_qualified_gib: $qualified.unwrap_or_default(),
+            lookback_days: $policy.lookback_days,
+            minimum_gib: $policy.minimum_billable_quantity,
+        })
     }};
 }
 
-#[cfg(inventory_verus)]
-macro_rules! stale_evidence_is_eligible {
-    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {
-        $versioning == Some(true)
-            && $age.is_some()
-            && $age.unwrap_or_default() >= $policy.lookback_days
-            && $gib.is_some()
-            && $gib.unwrap_or_default() > 0
-            && $qualified.is_some()
-            && $qualified.unwrap_or_default() > 0
-            && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
-            && $qualified.unwrap_or_default() <= $gib.unwrap_or_default()
-    };
-}
-
-#[cfg(not(inventory_verus))]
 macro_rules! marker_evidence_is_eligible {
-    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {{
-        crate::waste::ws302::flux_core::marker_evidence_eligible(
-            crate::waste::ws302::flux_core::MarkerEvidenceInput {
-                version_listing_complete: $versioning == Some(true),
-                lifecycle_present: $lifecycle.is_some(),
-                lifecycle_enabled: $lifecycle == Some(true),
-                cleanup_present: $cleanup.is_some(),
-                cleanup_enabled: $cleanup == Some(true),
-                count_present: $total.is_some(),
-                count: $total.unwrap_or_default(),
-                qualified_count_present: $qualified.is_some(),
-                qualified_count: $qualified.unwrap_or_default(),
-                minimum_count: $policy.minimum_billable_quantity,
-                current_present: $current.is_some(),
-                current: $current == Some(true),
-                no_remaining_present: $remaining.is_some(),
-                no_remaining: $remaining == Some(true),
-            },
-        )
+    ($flux_core:ident; $versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {{
+        $flux_core::marker_evidence_eligible($flux_core::MarkerEvidenceInput {
+            version_listing_complete: $versioning == Some(true),
+            lifecycle_present: $lifecycle.is_some(),
+            lifecycle_enabled: $lifecycle == Some(true),
+            cleanup_present: $cleanup.is_some(),
+            cleanup_enabled: $cleanup == Some(true),
+            count_present: $total.is_some(),
+            count: $total.unwrap_or_default(),
+            qualified_count_present: $qualified.is_some(),
+            qualified_count: $qualified.unwrap_or_default(),
+            minimum_count: $policy.minimum_billable_quantity,
+            current_present: $current.is_some(),
+            current: $current == Some(true),
+            no_remaining_present: $remaining.is_some(),
+            no_remaining: $remaining == Some(true),
+        })
     }};
 }
 
-#[cfg(inventory_verus)]
-macro_rules! marker_evidence_is_eligible {
-    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
-        $versioning == Some(true)
-            && $lifecycle == Some(true)
-            && $cleanup == Some(true)
-            && $total.is_some()
-            && $total.unwrap_or_default() > 0
-            && $qualified.is_some()
-            && $qualified.unwrap_or_default() > 0
-            && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
-            && $current == Some(true)
-            && $remaining == Some(true)
+macro_rules! classify_entry_points {
+    ($policy_for:ident, $flux_core:ident) => {
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[cfg_attr(inventory_verus, verus_spec(result => ensures
+            result == policy_matches_spec(policy, check),
+        ))]
+        fn policy_matches_exec(policy: CheckPolicy, check: CheckId) -> bool {
+            let expected = $policy_for(check);
+            let result = policy.id == expected.id
+                && policy.check == expected.check
+                && policy.eligible_kind == expected.eligible_kind
+                && policy.aws_source == expected.aws_source
+                && policy.evidenced_signal == expected.evidenced_signal
+                && policy.priced_quantity_units == expected.priced_quantity_units
+                && policy.pricing_unit_authority == expected.pricing_unit_authority
+                && policy.pricing_authority == expected.pricing_authority
+                && policy.pricing_source == expected.pricing_source
+                && policy.pricing_effective_date == expected.pricing_effective_date
+                && policy.pricing_scope == expected.pricing_scope
+                && policy.pricing_currency == expected.pricing_currency
+                && policy.minimum_billable_quantity == expected.minimum_billable_quantity
+                && policy.lookback_days == expected.lookback_days
+                && policy.threshold == expected.threshold
+                && policy.exclusions == expected.exclusions
+                && policy.remediation == expected.remediation;
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(policy_matches_spec);
+                reveal(policy_for_spec);
+                assert(expected.id@ == policy_for_spec(check).id@);
+                assert(expected.check == policy_for_spec(check).check);
+                assert(expected.eligible_kind@ == policy_for_spec(check).eligible_kind@);
+                assert(expected.aws_source@ == policy_for_spec(check).aws_source@);
+                assert(expected.evidenced_signal@ == policy_for_spec(check).evidenced_signal@);
+                assert(expected.priced_quantity_units@ == policy_for_spec(check).priced_quantity_units@);
+                assert(expected.pricing_unit_authority@ == policy_for_spec(check).pricing_unit_authority@);
+                assert(expected.pricing_authority@ == policy_for_spec(check).pricing_authority@);
+                assert(expected.pricing_source@ == policy_for_spec(check).pricing_source@);
+                assert(expected.pricing_effective_date@ == policy_for_spec(check).pricing_effective_date@);
+                assert(expected.pricing_scope@ == policy_for_spec(check).pricing_scope@);
+                assert(expected.pricing_currency@ == policy_for_spec(check).pricing_currency@);
+                assert(expected.minimum_billable_quantity == policy_for_spec(check).minimum_billable_quantity);
+                assert(expected.lookback_days == policy_for_spec(check).lookback_days);
+                assert(expected.threshold@ == policy_for_spec(check).threshold@);
+                assert(expected.exclusions@ == policy_for_spec(check).exclusions@);
+                assert(expected.remediation@ == policy_for_spec(check).remediation@);
+                assert(result == policy_matches_spec(policy, check));
+            }
+            result
+        }
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[cfg_attr(inventory_verus, verus_spec(result => ensures
+            result == classify_spec(check, ev, rates),
+        ))]
+        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
+        pub fn classify(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Classification {
+            classify_with_policy(check, ev, rates, $policy_for(check))
+        }
+
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[cfg_attr(inventory_verus, verus_spec(result => ensures
+            result == if !policy_matches_spec(policy, check) {
+                Classification::NotEligible
+            } else {
+                classify_with_policy_spec(check, ev, policy)
+            },
+        ))]
+        pub fn classify_with_policy(
+            check: CheckId,
+            ev: BucketEvidence,
+            _rates: S3Rates,
+            policy: CheckPolicy,
+        ) -> Classification {
+            let policy_matches = policy_matches_exec(policy, check);
+            let result = classify_body!(
+                policy_matches,
+                ev.protection == BucketProtection::Unprotected,
+                check,
+                ev,
+                policy,
+                $flux_core
+            );
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(policy_matches == policy_matches_spec(policy, check));
+                assert(result == if !policy_matches_spec(policy, check) {
+                    Classification::NotEligible
+                } else {
+                    classify_with_policy_spec(check, ev, policy)
+                });
+            }
+            result
+        }
     };
 }
 
 macro_rules! classify_body {
-    ($valid_policy:expr, $eligible_protection:expr, $check:expr, $ev:expr, $policy:expr) => {{
+    ($valid_policy:expr, $eligible_protection:expr, $check:expr, $ev:expr, $policy:expr, $flux_core:ident) => {{
         if !$valid_policy {
             Classification::NotEligible
         } else if $ev.versioning != VersioningState::Enabled || !($eligible_protection) {
@@ -112,7 +171,8 @@ macro_rules! classify_body {
                                         Classification::NotEligible
                                     }
                                     Some(qualified)
-                                        if stale_evidence_is_eligible!(
+                                        if         stale_evidence_is_eligible!(
+            $flux_core;
                                             $ev.version_listing_complete,
                                             Some(age),
                                             Some(gib),
@@ -179,6 +239,7 @@ macro_rules! classify_body {
                                                 Some(false) => super::Classification::NotEligible,
                                                 Some(true) => {
                                                     let eligible = marker_evidence_is_eligible!(
+                                                        $flux_core;
                                                         $ev.version_listing_complete,
                                                         $ev.expired_marker_lifecycle_enabled,
                                                         $ev.expired_marker_cleanup_action_enabled,
