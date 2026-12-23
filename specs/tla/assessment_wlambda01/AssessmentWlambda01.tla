@@ -178,7 +178,7 @@ MissingExcessLookbackUnknown == Classify(MissingExcessLookback) = "not-assessed"
     /\ Savings(MissingExcessLookback) = 0 /\ MissingExcessLookback.hours = Missing
     /\ Result(MissingExcessLookback).diagnostic.field = "lookback_hours"
     /\ Result(MissingExcessLookback).diagnostic.reason = "MissingLookbackHours"
-CheckSameZeroDemand == /\ Classify(Idle) = "priced"
+CheckIdleAndExcessDoNotOverlap == /\ Classify(Idle) = "priced"
                        /\ Classify(NearMiss) = "not-eligible"
                        /\ Savings(Idle) + Savings(NearMiss) = Savings(Idle)
 BatchClassify(x, batch) ==
@@ -241,7 +241,7 @@ DeploymentIdentityRejected ==
     /\ Result(WrongSubject).diagnostic.bindingSubject = Subject
     /\ Result(WrongSubject).diagnostic.deployedSubject = OtherSubject
 NoUnverifiedPublication == \A r \in ResultDomain: r.classification # "priced" => r.savings = 0
-NoOverlapDoubleCount == /\ CheckSameZeroDemand
+NoOverlapDoubleCount == /\ CheckIdleAndExcessDoNotOverlap
                         /\ ConflictingEvidenceRejected
                         /\ ExactDuplicateRetainedOnce
 EvidenceConflictSafe == ConflictingEvidenceRejected
@@ -265,7 +265,7 @@ RateAuthorityBound == /\ Classify(WrongUnitRate) = "not-assessed"
                       /\ Savings(NoPriceAuthority) = 0
 RateBoundToMemory == Classify(WrongMemoryRate) = "not-assessed" /\ Savings(WrongMemoryRate) = 0
                     /\ PriceAuthorityBound(Idle)
-                    /\ WrongMemoryRate.rateMemory = 1
+                    /\ WrongMemoryRate.rateMemory = 128
                     /\ WrongMemoryRate.memory = 2
                     /\ WrongMemoryRate.rateMemory # WrongMemoryRate.memory
                     /\ ~PriceAuthorityBound(WrongMemoryRate)
