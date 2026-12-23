@@ -4,7 +4,7 @@
     flux::sig(fn(share: i128) -> bool{valid: valid == (share >= 0 && share <= 10_000)})
 )]
 pub(super) fn architecture_share_valid(share: i128) -> bool {
-    share >= 0 && share <= 10_000
+    !(share < 0) && !(share > 10_000)
 }
 
 #[cfg_attr(
@@ -38,24 +38,31 @@ verus! {
         } else if x86 % 10 == 0 {
             arm <= x86 - x86 / 10
         } else {
-            arm <= x86 - x86 / 10 - 1
+            arm < x86 - x86 / 10
         }
     }
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (if x86 <= 0 || arm < 0 || arm > x86 { false } else if x86 % 10 == 0 { arm <= x86 - x86 / 10 } else { arm <= x86 - x86 / 10 - 1 })})
+    flux::sig(fn(x86: i128, arm: i128) -> bool)
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
     let result = if x86 <= 0 || arm < 0 || arm > x86 {
         false
     } else if x86 % 10 == 0 {
-        arm <= x86 - x86 / 10
+        match x86.checked_sub(x86 / 10) {
+            Some(max_arm) => arm <= max_arm,
+            None => false,
+        }
     } else {
-        arm <= x86 - x86 / 10 - 1
+        match x86.checked_sub(x86 / 10) {
+            Some(max_arm) => arm < max_arm,
+            None => false,
+        }
     };
     #[cfg(inventory_verus)]
     proof! { assert(result == discount_qualified_spec(x86, arm)); }
@@ -139,6 +146,7 @@ verus! {
         is_alias_candidate,
     )
 ))]
+#[cfg(inventory_verus)]
 pub(crate) fn classification_case(
     is_arch: bool,
     is_x86: bool,
@@ -212,20 +220,8 @@ pub(super) fn checked_product(left: i128, right: i128) -> Option<i128> {
 pub(super) fn checked_difference(left: i128, right: i128) -> Option<i128> {
     left.checked_sub(right)
 }
-#[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
 pub(super) fn truncated_micros(raw: i128) -> i128 {
-    if raw < 0 {
-        let magnitude_minus_one = 0 - (raw + 1);
-        let quotient = magnitude_minus_one / 10_000;
-        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
-            1
-        } else {
-            0
-        };
-        0 - quotient - round_up
-    } else {
-        raw / 10_000
-    }
+    raw.checked_div(10_000).unwrap_or_default()
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

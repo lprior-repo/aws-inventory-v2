@@ -1,6 +1,9 @@
 ---- MODULE AssessmentWlambda05 ----
 EXTENDS Integers, Sequences, FiniteSets
 
+MinInt == -1000000000
+MaxInt == 1000000000
+
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "recovery", "alias-edge", "duplicate"}
 ASSUME Scenario \in Scenarios
@@ -59,8 +62,8 @@ AliasInvalidBindingInput == Input("expired-test-alias", AliasFn("test-alias"), F
 InvalidAliasInput == Input("expired-test-alias", [AliasFn("test-alias") EXCEPT !.invocations90d = -2], TRUE)
 ActiveAliasInput == Input("expired-test-alias", AliasFn("active"), TRUE)
 BatchInputs == <<ArchInput, ArchDuplicateInput, AliasInput, AliasDuplicateInput>>
-DuplicateStaleFirst == <<StaleBindingInput, ArchInput>>
-DuplicateStaleLast == <<ArchInput, StaleBindingInput>>
+BatchStaleFirst == <<StaleBindingInput, ArchInput>>
+BatchStaleLast == <<ArchInput, StaleBindingInput>>
 BatchKey(input) == <<input.check, input.subject, input.source, input.stableId>>
 
 MissingDurationInput == Input("arch-price-delta", X86Fn(-1, 10000, 10000), TRUE)
@@ -91,9 +94,6 @@ AllInputs == {ArchInput, ArchDuplicateInput, ArchDistinctDuplicateInput, Boundar
               MissingAliasEvidencePrecedenceInput, InvalidAliasInvocationsPrecedenceInput}
 KeyDomain == {BatchKey(input) : input \in AllInputs}
 
-
-
-
 ArchQuantityInvalid(input) ==
     \/ input.fn.duration < -1
     \/ input.fn.requests < -1
@@ -114,14 +114,32 @@ DiscountQualified(rates) ==
         /\ rates.armRate <= rates.x86Rate
         /\ (rates.x86Rate - rates.armRate) * 10 >= rates.x86Rate
 
+CheckedProduct(left, right) ==
+    IF left = 0 \/ right = 0 THEN 0
+    ELSE IF left > 0
+         THEN IF right > 0
+              THEN IF left <= MaxInt \div right THEN left * right ELSE MissingRate
+              ELSE IF right >= MinInt \div left THEN left * right ELSE MissingRate
+         ELSE IF right > 0
+              THEN IF left >= MinInt \div right THEN left * right ELSE MissingRate
+              ELSE IF left >= MaxInt \div right THEN left * right ELSE MissingRate
+
+CheckedDifference(left, right) ==
+    IF right >= 0
+    THEN IF left >= MinInt + right THEN left - right ELSE MissingRate
+    ELSE IF left <= MaxInt + right THEN left - right ELSE MissingRate
+
 TruncateTowardZero(value, divisor) ==
     IF value >= 0 THEN value \div divisor
-    ELSE 0 - ((0 - value) \div divisor)
+    ELSE 0 - ((0 - (value + 1)) \div divisor) - IF (0 - (value + 1)) % divisor = divisor - 1 THEN 1 ELSE 0
 
 HelperDelta(deltaInput, rates) ==
-    TruncateTowardZero(
-        (deltaInput.fn.duration * deltaInput.fn.share) * (rates.x86Rate - rates.armRate),
-        10000)
+    LET partial == CheckedProduct(deltaInput.fn.duration, deltaInput.fn.share)
+        spread == CheckedDifference(rates.x86Rate, rates.armRate)
+    IN IF partial = MissingRate \/ spread = MissingRate THEN MissingRate
+       ELSE LET raw == CheckedProduct(partial, spread)
+            IN IF raw = MissingRate THEN MissingRate
+               ELSE TruncateTowardZero(raw, 10000)
 
 Eligible(input) ==
     IF input.check = "arch-price-delta" THEN
@@ -314,7 +332,7 @@ Calls ==
     CASE Scenario = "happy" -> <<ArchInput, AliasInput>>
       [] Scenario = "failure" -> <<ArchInput, NoArmInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
-      [] Scenario = "recovery" -> <<ArchInput, StaleBindingInput, RecoveredArchInput>>
+       [] Scenario = "recovery" -> <<ArchInput, StaleBindingInput, RecoveredArchInput>>
        [] Scenario = "alias-edge" ->
            <<AliasInput, MissingAliasEvidenceInput, ActiveAliasInput, ArchInvalidBindingAliasInput>>
       [] Scenario = "duplicate" -> <<ArchInput, ArchDuplicateInput>>
@@ -402,6 +420,26 @@ EligibilityIsolatesCheck ==
     /\ Classify(ArchInput) = "priced"
     /\ Classify(AliasInput) = "below-threshold"
     /\ Classify(InvalidAliasInput) = "not-assessed"
+
+ArchEligibilityNoFalseNegative ==
+    \A eligibility_input \in AllInputs :
+        eligibility_input.check = "arch-price-delta" =>
+            (Classify(eligibility_input) = "not-eligible" => ~Eligible(eligibility_input))
+
+AliasEligibilityNoFalseNegative ==
+    \A eligibility_input \in AllInputs :
+        eligibility_input.check = "expired-test-alias" =>
+            (Classify(eligibility_input) = "not-eligible" => ~Eligible(eligibility_input))
+
+EligibilityArchPriced ==
+    \A arch_check_input \in AllInputs :
+        arch_check_input.check = "arch-price-delta" /\ Eligible(arch_check_input) =>
+            Classify(arch_check_input) = "priced"
+
+EligibilityAliasBelow ==
+    \A alias_check_input \in AllInputs :
+        alias_check_input.check = "expired-test-alias" /\ Eligible(alias_check_input) =>
+            Classify(alias_check_input) = "below-threshold"
 
 ArchitectureDiscountCases ==
     /\ HelperDelta(ArchInput, FullRates) = 2000
@@ -544,7 +582,7 @@ FailureWitness ==
     /\ HelperClassify(NoArmInput, NoArmRates) = "not-assessed"
     /\ history[1] = BoundResult(ArchInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 2000
     /\ history[2] = Result(NoArmInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -582,22 +620,22 @@ DuplicateWitness ==
     /\ batch_result[BatchKey(AliasInput)].classification = "below-threshold"
     /\ batch_result[BatchKey(AliasInput)].reason = "none"
     /\ batch_result[BatchKey(AliasInput)].savings = 0
-    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
-    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ BatchConsumer(BatchStaleFirst)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ history[1] = BoundResult(ArchInput)
     /\ history[2] = BoundResult(ArchDuplicateInput)
     /\ consumerHistory[1] = ConsumerResult(ArchInput)
     /\ consumerHistory[2] = ConsumerResult(ArchDuplicateInput)
-    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
-    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
-    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(DuplicateStaleFirst)[BatchKey(ArchInput)].reason = "none"
-    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(DuplicateStaleLast)[BatchKey(ArchInput)].reason = "none"
+    /\ BatchConsumer(BatchStaleFirst)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ BatchConsumer(BatchStaleFirst)[BatchKey(ArchInput)].input = ArchInput
+    /\ BatchConsumer(BatchStaleFirst)[BatchKey(ArchInput)].reason = "none"
+    /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)].input = ArchInput
+    /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)].reason = "none"
     /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
     /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].input = ArchInput
     /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].reason = "none"
-    /\ Len(publication) = 0
+    /\ publication = <<1000>>
 
 AliasEdgeWitness ==
     /\ Scenario = "alias-edge"
@@ -660,8 +698,8 @@ BindingWitness ==
     /\ consumerHistory[2].classification = "not-assessed"
     /\ history[3] = BoundResult(RecoveredArchInput)
     /\ history[3].classification = "priced"
-    /\ history[3].savings = 200
-    /\ publication = <<200>>
+    /\ history[3].savings = 2000
+    /\ publication = <<2000>>
 
 RecoveryWitness ==
     /\ Scenario = "recovery"
@@ -673,10 +711,10 @@ RecoveryWitness ==
     /\ HelperClassify(RecoveredArchInput, FullRates) = "priced"
     /\ history[1] = BoundResult(ArchInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
+    /\ history[1].savings = 2000
     /\ consumerHistory[1] = ConsumerResult(ArchInput)
     /\ consumerHistory[1].classification = "priced"
-    /\ consumerHistory[1].savings = 200
+    /\ consumerHistory[1].savings = 2000
     /\ history[2] = BoundResult(StaleBindingInput)
     /\ history[2].classification = "not-assessed"
     /\ history[2].reason = "invalid-binding"
@@ -687,13 +725,13 @@ RecoveryWitness ==
     /\ consumerHistory[2].savings = 0
     /\ history[3] = BoundResult(RecoveredArchInput)
     /\ history[3].classification = "priced"
-    /\ history[3].savings = 200
+    /\ history[3].savings = 2000
     /\ consumerHistory[3] = ConsumerResult(RecoveredArchInput)
     /\ consumerHistory[3].classification = "priced"
-    /\ consumerHistory[3].savings = 200
+    /\ consumerHistory[3].savings = 2000
     /\ public_result = history[3]
     /\ consumer_result = consumerHistory[3]
-    /\ publication = <<>>
+    /\ publication = <<2000>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

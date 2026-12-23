@@ -17,8 +17,8 @@ proof fn exactly_ten_percent_price_delta_is_priced()
             FunctionEvidence {
                 architecture: wlambda05::Architecture::X86_64,
                 architecture_compatible: Some(true),
-                duration_gb_seconds: Some(1),
-                requests: Some(1),
+                duration_gb_seconds: Some(1i128),
+                requests: Some(1i128),
                 arch_share_scaled: Some(10_000),
                 alias_name: None,
                 alias_invocations_90d: None,
@@ -37,8 +37,8 @@ proof fn exactly_ten_percent_price_delta_is_priced()
         FunctionEvidence {
             architecture: wlambda05::Architecture::X86_64,
             architecture_compatible: Some(true),
-            duration_gb_seconds: Some(1),
-            requests: Some(1),
+            duration_gb_seconds: Some(1i128),
+            requests: Some(1i128),
             arch_share_scaled: Some(10_000),
             alias_name: None,
             alias_invocations_90d: None,
@@ -61,8 +61,8 @@ proof fn positive_price_delta_is_priced()
             FunctionEvidence {
                 architecture: wlambda05::Architecture::X86_64,
                 architecture_compatible: Some(true),
-                duration_gb_seconds: Some(1),
-                requests: Some(1),
+                duration_gb_seconds: Some(1i128),
+                requests: Some(1i128),
                 arch_share_scaled: Some(10_000),
                 alias_name: None,
                 alias_invocations_90d: None,
@@ -81,8 +81,8 @@ proof fn positive_price_delta_is_priced()
         FunctionEvidence {
             architecture: wlambda05::Architecture::X86_64,
             architecture_compatible: Some(true),
-            duration_gb_seconds: Some(1),
-            requests: Some(1),
+            duration_gb_seconds: Some(1i128),
+            requests: Some(1i128),
             arch_share_scaled: Some(10_000),
             alias_name: None,
             alias_invocations_90d: None,
@@ -104,8 +104,8 @@ proof fn positive_delta_below_ten_percent_is_rejected()
             FunctionEvidence {
                 architecture: wlambda05::Architecture::X86_64,
                 architecture_compatible: Some(true),
-                duration_gb_seconds: Some(1),
-                requests: Some(1),
+                duration_gb_seconds: Some(1i128),
+                requests: Some(1i128),
                 arch_share_scaled: Some(10_000),
                 alias_name: None,
                 alias_invocations_90d: None,
@@ -125,7 +125,7 @@ proof fn positive_delta_below_ten_percent_is_rejected()
             architecture: wlambda05::Architecture::X86_64,
             architecture_compatible: Some(true),
             duration_gb_seconds: Some(200),
-            requests: Some(1),
+            requests: Some(1i128),
             arch_share_scaled: Some(10_000),
             alias_name: None,
             alias_invocations_90d: None,
@@ -144,7 +144,7 @@ proof fn positive_delta_below_ten_percent_is_rejected()
 proof fn alias_requires_complete_nonproduction_zero_invocation_evidence(evidence: FunctionEvidence)
     requires
         match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
-        evidence.alias_invocations_90d == Some(0),
+        evidence.alias_invocations_90d == Some(0i128),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(false),
         evidence.alias_has_event_source_mapping == Some(false),
@@ -193,7 +193,7 @@ proof fn incomplete_alias_evidence_is_not_assessed()
 proof fn active_invocation_excludes_test_alias(evidence: FunctionEvidence)
     requires
         match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
-        evidence.alias_invocations_90d == Some(1),
+        evidence.alias_invocations_90d == Some(1i128),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(false),
         evidence.alias_has_event_source_mapping == Some(false),
@@ -206,7 +206,7 @@ proof fn active_invocation_excludes_test_alias(evidence: FunctionEvidence)
 proof fn production_reference_excludes_test_alias(evidence: FunctionEvidence)
     requires
         match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
-        evidence.alias_invocations_90d == Some(0),
+        evidence.alias_invocations_90d == Some(0i128),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(true),
         evidence.alias_has_event_source_mapping == Some(false),

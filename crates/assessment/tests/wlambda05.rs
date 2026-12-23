@@ -25,15 +25,15 @@ use serde_json::json;
 
 const SOURCE: &[u8] = b"lambda://get-function-configuration+cur";
 const SUBJECT: &[u8] = b"lambda-function-123";
-const RULE: &[u8] = b"wlambda05.arch_price_delta";
-const ALIAS_RULE: &[u8] = b"wlambda05.expired_test_alias";
+const RULE: &[u8] = b"lambda.architecture_price_delta";
+const ALIAS_RULE: &[u8] = b"lambda.expired_test_aliases";
 const ALIAS_SOURCE: &[u8] = b"lambda://list-aliases";
 const OBSERVED_AT: u64 = 1_735_689_600_000;
 const PRICE_REGION: &str = "us-east-1";
 
 fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     let mut products = serde_json::Map::new();
-    let mut terms = serde_json::Map::new();
+    let mut sku_terms = serde_json::Map::new();
     for (sku, architecture, amount) in [
         ("LAMBDA-X86-SKU", "x86_64", "0.000020000"),
         ("LAMBDA-ARM-SKU", "arm64", "0.000018000"),
@@ -41,7 +41,8 @@ fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dy
         if architecture == "arm64" && !include_arm {
             continue;
         }
-        let dimension_code = format!("{sku}.GB-Second.SharedRate");
+        let term_key = format!("{sku}.OnDemand");
+        let dimension_code = format!("{term_key}.SharedRate");
         products.insert(
             sku.to_owned(),
             json!({
@@ -54,8 +55,9 @@ fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dy
                 }
             }),
         );
-        terms.insert(
-            format!("{sku}.OnDemand"),
+        let mut offer = serde_json::Map::new();
+        offer.insert(
+            term_key,
             json!({
                 "sku": sku,
                 "offerTermCode": "OnDemand",
@@ -74,12 +76,13 @@ fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dy
                 }
             }),
         );
+        sku_terms.insert(sku.to_owned(), serde_json::Value::Object(offer));
     }
     let source = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
         "publicationDate": "2025-01-02T00:00:00Z",
         "products": products,
-        "terms": {"OnDemand": terms}
+        "terms": {"OnDemand": sku_terms}
     }))?;
     let index = ingest_offer_file(Partition::Aws, Region::parse(PRICE_REGION)?, &source)?;
     Ok((index, source))
@@ -174,50 +177,47 @@ fn view_for_findings<'a>(
     findings: &[&'a Finding],
     resource: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let _first = findings.first().ok_or("at least one finding is required")?;
-    let status = if findings
-        .iter()
-        .any(|finding| matches!(finding.selected_context().scope(), ResourceScope::Unknown))
-    {
-        SectionStatus::Partial
-    } else {
-        SectionStatus::Complete
-    };
-    let coverage = findings
-        .iter()
-        .map(|finding| {
-            ResourceCoverageEvidence::new(
-                resource,
-                Eligibility::Eligible,
-                true,
-                finding.evidence_source(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let source_links = findings
-        .iter()
-        .map(|finding| (resource, finding.evidence_source()))
-        .collect::<Vec<_>>();
+    if findings.is_empty() {
+        return Err("at least one finding is required".into());
+    }
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "lambda",
-        status,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: OBSERVED_AT,
-    })?;
+    for (index, finding) in findings.iter().enumerate() {
+        let Some(section_id) = ["lambda-arch", "lambda-alias"].get(index).copied() else {
+            return Err("test view has more than two findings".into());
+        };
+        let status = if matches!(finding.selected_context().scope(), ResourceScope::Unknown) {
+            SectionStatus::Partial
+        } else {
+            SectionStatus::Complete
+        };
+        let section_findings = [*finding];
+        let source_links = [(resource, finding.evidence_source())];
+        let coverage = [ResourceCoverageEvidence::new(
+            resource,
+            Eligibility::Eligible,
+            true,
+            finding.evidence_source(),
+        )];
+        builder.add_section(SectionInput {
+            id: section_id,
+            status,
+            findings: &section_findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT,
+        })?;
+    }
     Ok(builder.finish())
 }
 
@@ -320,11 +320,6 @@ fn set_alias_evidence(input: &mut LambdaInput, evidence: FunctionEvidence) {
     input.binding.observed_alias_has_event_source_mapping = evidence.alias_has_event_source_mapping;
 }
 
-fn set_architecture_compatibility(input: &mut LambdaInput, compatible: Option<bool>) {
-    input.evidence.architecture_compatible = compatible;
-    input.binding.observed_architecture_compatible = compatible;
-}
-
 fn set_unbound_alias_evidence(input: &mut LambdaInput, evidence: FunctionEvidence) {
     input.evidence = evidence;
 }
@@ -366,7 +361,8 @@ fn current_evidence_binding_rejects_replaced_observation_then_recovers()
             reason: NotAssessedReason::MissingRate,
         }
     );
-    require_eq!(priced_amount_text(initial_recommendation).as_deref(), None);
+    let initial_amount = priced_amount_text(initial_recommendation);
+    require_eq!(initial_amount.as_deref(), None);
     require!(
         savings_input(
             &initial_view,
@@ -492,7 +488,7 @@ fn consumer_missing_evidence_and_invalid_quantities_keep_precedence() -> Result<
     let arch_finding = finding(35, 75)?;
     let arch_view = view_for(&arch_finding, &resource)?;
     let mut request = request(&arch_finding, &resource);
-    let input = assert_at_mut(&mut request.inputs, 0)?;
+    let mut input = assert_at_mut(&mut request.inputs, 0)?;
     input.evidence.duration_gb_seconds = None;
     input.evidence.requests = Some(-1);
     let assessment = assess_lambda(&arch_view, &request);
@@ -668,8 +664,8 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     let alias_recommendation = assert_at(&projected, 1)?;
     assert_eq!(alias_recommendation.check_id().as_bytes(), ALIAS_RULE);
     assert_eq!(
-        alias_recommendation.subject_id(),
-        alias_finding.subject_id()
+        alias_recommendation.subject_id().as_bytes(),
+        alias_finding.subject_key()
     );
     assert_eq!(alias_recommendation.finding.resource(), &resource);
     assert_eq!(alias_recommendation.outcome, SavingsOutcome::BelowThreshold);
@@ -955,7 +951,6 @@ fn consumer_alias_evidence_requires_contract_and_recovers_after_near_miss()
     Ok(())
 }
 
-#[test]
 proptest! {
         #![proptest_config(ProptestConfig {
             cases: 24,
@@ -1106,6 +1101,10 @@ proptest! {
             let expected_recommendation_count = if matches!(
                 expected_alias_classification,
                 inventory_assessment::waste::wlambda05::Classification::NotEligible
+                    | inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+                        NotAssessedReason::MissingAliasEvidence
+                            | NotAssessedReason::InvalidQuantity
+                    )
             ) {
                 0
             } else {
@@ -1145,6 +1144,31 @@ proptest! {
 }
 
 #[test]
+fn consumer_alias_missing_and_invalid_evidence_are_not_published_as_guidance()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = alias_finding(47, 87)?;
+    let view = view_for(&finding, &resource)?;
+    let mut request = alias_request(&finding, &resource);
+    let cases = [
+        alias_evidence_with("test-cleanup", None, Some(true), Some(false), Some(false)),
+        alias_evidence_with(
+            "test-cleanup",
+            Some(-1),
+            Some(true),
+            Some(false),
+            Some(false),
+        ),
+    ];
+    for evidence in cases {
+        set_alias_evidence(assert_at_mut(&mut request.inputs, 0)?, evidence);
+        let assessment = assess_lambda(&view, &request);
+        assert!(current_recommendations(&view, &assessment).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     let initial = alias_finding(30, 70)?;
@@ -1165,7 +1189,13 @@ fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Er
         alias_request_with_policy(&initial, &resource, LambdaPolicy::default_policy());
     set_unbound_alias_evidence(
         assert_at_mut(&mut mismatched_request.inputs, 0)?,
-        alias_evidence("test-cleanup", Some(46)),
+        alias_evidence_with(
+            "test-cleanup",
+            Some(46),
+            Some(true),
+            Some(false),
+            Some(false),
+        ),
     );
     let mismatched_assessment = assess_lambda(&initial_view, &mismatched_request);
     assert_eq!(
@@ -1187,14 +1217,25 @@ fn consumer_alias_binding_is_verified_before_guidance() -> Result<(), Box<dyn Er
         alias_request_with_policy(&initial, &resource, LambdaPolicy::default_policy());
     set_unbound_alias_evidence(
         assert_at_mut(&mut active_request.inputs, 0)?,
-        alias_evidence("live", Some(0)),
+        alias_evidence_with("live", Some(0), Some(true), Some(false), Some(false)),
     );
     let active_assessment = assess_lambda(&initial_view, &active_request);
     assert_eq!(
         assert_at(active_assessment.items(), 0)?.classification,
-        inventory_assessment::waste::wlambda05::Classification::NotEligible
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::InvalidBinding,
+        )
     );
-    assert!(current_recommendations(&initial_view, &active_assessment).is_empty());
+    assert_eq!(
+        assert_at(
+            &current_recommendations(&initial_view, &active_assessment),
+            0
+        )?
+        .outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::InvalidBinding,
+        }
+    );
 
     let replaced = alias_finding(31, 71)?;
     let replaced_view = view_for(&replaced, &resource)?;
@@ -1298,7 +1339,10 @@ fn consumer_scope_conflicts_reject_in_both_orders_for_both_ids() -> Result<(), B
                 [&unknown, &known]
             };
             let view = view_for_findings(&findings, &resource)?;
-            let assessment = assess_lambda(&view, &request_for(&known, &resource, check, evidence));
+            let assessment = assess_lambda(
+                &view,
+                &request_for(&known, &resource, check, evidence.clone()),
+            );
             let projected = current_recommendations(&view, &assessment);
 
             for recommendation in &projected {

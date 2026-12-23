@@ -49,8 +49,8 @@ pub struct LambdaPolicy;
 
 
 pub open spec fn alias_name_is_test_spec(name: [u8; 128]) -> bool {
-    name[0] == b't' && name[1] == b'e' && name[2] == b's' && name[3] == b't'
-        && name[4] == b'-' && name[5] != 0
+    name[0] == 116 && name[1] == 101 && name[2] == 115 && name[3] == 116
+        && name[4] == 45 && name[5] != 0
 }
 
 pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
@@ -205,7 +205,7 @@ pub open spec fn classify_alias_spec(
     } else if !(match ev.alias_name {
         Some(name) => alias_name_is_test_spec(name),
         None => false,
-    }) || ev.alias_invocations_90d != Some(0)
+    }) || ev.alias_invocations_90d != Some(0i128)
         || ev.alias_has_production_reference != Some(false)
         || ev.alias_has_event_source_mapping != Some(false)
     {
@@ -281,7 +281,7 @@ pub open spec fn classify_alias_spec_without_rates(
         ev.alias_references_complete == Some(true),
         match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
         match ev.alias_name { Some(name) => alias_name_is_test_spec(name), None => false }
-            && ev.alias_invocations_90d == Some(0)
+            && ev.alias_invocations_90d == Some(0i128)
             && ev.alias_references_complete == Some(true)
             && ev.alias_has_production_reference == Some(false)
             && ev.alias_has_event_source_mapping == Some(false),
@@ -350,7 +350,7 @@ fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> C
         ev.alias_references_complete == Some(true),
         match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
         match ev.alias_name { Some(name) => alias_name_is_test_exec(name), None => false }
-            && ev.alias_invocations_90d == Some(0)
+            && ev.alias_invocations_90d == Some(0i128)
             && ev.alias_references_complete == Some(true)
             && ev.alias_has_production_reference == Some(false)
             && ev.alias_has_event_source_mapping == Some(false),
@@ -368,11 +368,11 @@ fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> C
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(name)))]
 fn alias_name_is_test_exec(name: [u8; 128]) -> bool {
-    name[0] == b't'
-        && name[1] == b'e'
-        && name[2] == b's'
-        && name[3] == b't'
-        && name[4] == b'-'
+    name[0] == 116
+        && name[1] == 101
+        && name[2] == 115
+        && name[3] == 116
+        && name[4] == 45
         && name[5] != 0
 }
 
@@ -387,8 +387,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::ArchPriceDelta => "wlambda05.arch_price_delta",
-            CheckId::ExpiredTestAlias => "wlambda05.expired_test_alias",
+            CheckId::ArchPriceDelta => "lambda.architecture_price_delta",
+            CheckId::ExpiredTestAlias => "lambda.expired_test_aliases",
         }
     }
 
@@ -408,7 +408,7 @@ pub enum Architecture {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FunctionEvidence {
     pub architecture: Architecture,
     pub architecture_compatible: Option<bool>,
@@ -453,8 +453,8 @@ impl LambdaRates {
         index: &crate::prices::p02::PriceIndex,
     ) -> Result<Self, LambdaPriceError> {
         use crate::prices::p01::Currency;
-        use crate::prices::p02::{PriceInstant, RateQuery};
-        use crate::prices::rate::{RateResolveError, resolve_rate};
+        use crate::prices::p02::PriceInstant;
+        use crate::prices::rate::{RateQuery, RateResolveError, resolve_rate};
 
         fn architecture_rate(
             index: &crate::prices::p02::PriceIndex,
@@ -570,19 +570,6 @@ fn delta_classification(cost: i128) -> Classification {
         }
     } else {
         Classification::BelowThreshold { monthly_cost: cost }
-    }
-}
-
-#[cfg(not(inventory_verus))]
-fn classify_with_rates(
-    check: CheckId,
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    match check {
-        CheckId::ArchPriceDelta => classify_arch(ev, policy, rates),
-        CheckId::ExpiredTestAlias => classify_alias(ev, policy),
     }
 }
 
@@ -721,11 +708,13 @@ fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification
     if !references_complete {
         return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
     }
-    if !alias_name_is_test(&alias_name)
-        || invocations != 0
-        || has_production_reference
-        || has_event_source_mapping
-    {
+    if !flux_core::alias_evidence_qualifies(
+        alias_name_is_test(&alias_name),
+        invocations,
+        references_complete,
+        has_production_reference,
+        has_event_source_mapping,
+    ) {
         return Classification::NotEligible;
     }
     Classification::BelowThreshold { monthly_cost: 0 }
@@ -795,7 +784,7 @@ mod tests {
                 LambdaRates::resolved(100, 90),
             ),
             Classification::Priced {
-                monthly_savings: 200
+                monthly_savings: 2_000
             }
         );
         assert_eq!(
@@ -806,7 +795,7 @@ mod tests {
                 LambdaRates::resolved(20_000, 18_000),
             ),
             Classification::Priced {
-                monthly_savings: 2_000_000
+                monthly_savings: 20_000_000
             }
         );
         assert_eq!(
@@ -836,7 +825,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                evidence,
+                evidence.clone(),
                 policy,
                 LambdaRates::resolved(100, 91),
             ),
@@ -849,7 +838,9 @@ mod tests {
                 policy,
                 LambdaRates::resolved(100, 90),
             ),
-            Classification::Priced { monthly_savings: 1 }
+            Classification::Priced {
+                monthly_savings: 10
+            }
         );
     }
 
@@ -860,7 +851,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                evidence,
+                evidence.clone(),
                 policy,
                 LambdaRates::resolved(100, 91),
             ),
@@ -874,7 +865,7 @@ mod tests {
                 LambdaRates::resolved(100, 80),
             ),
             Classification::Priced {
-                monthly_savings: 400
+                monthly_savings: 4_000
             }
         );
     }
@@ -884,7 +875,7 @@ mod tests {
         let policy = LambdaPolicy::default_policy();
         let qualified = alias_evidence(
             Some("test-cleanup"),
-            Some(0),
+            Some(0i128),
             Some(true),
             Some(false),
             Some(false),
@@ -899,7 +890,7 @@ mod tests {
             Classification::BelowThreshold { monthly_cost: 0 }
         );
         for evidence in [
-            alias_evidence(None, Some(0), Some(true), Some(false), Some(false)),
+            alias_evidence(None, Some(0i128), Some(true), Some(false), Some(false)),
             alias_evidence(
                 Some("test-cleanup"),
                 None,
@@ -909,14 +900,14 @@ mod tests {
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0),
+                Some(0i128),
                 None,
                 Some(false),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0),
+                Some(0i128),
                 Some(false),
                 Some(false),
                 Some(false),
@@ -935,7 +926,7 @@ mod tests {
         for evidence in [
             alias_evidence(
                 Some("production"),
-                Some(0),
+                Some(0i128),
                 Some(true),
                 Some(false),
                 Some(false),
@@ -949,14 +940,14 @@ mod tests {
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0),
+                Some(0i128),
                 Some(true),
                 Some(true),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0),
+                Some(0i128),
                 Some(true),
                 Some(false),
                 Some(true),

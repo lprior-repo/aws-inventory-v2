@@ -288,6 +288,16 @@ pub fn recommendations<'view>(
         .items
         .iter()
         .filter(|result| !matches!(result.classification, Classification::NotEligible))
+        .filter(|result| {
+            result.check != CheckId::ExpiredTestAlias
+                || !matches!(
+                    result.classification,
+                    Classification::NotAssessed(
+                        NotAssessedReason::MissingAliasEvidence
+                            | NotAssessedReason::InvalidQuantity
+                    )
+                )
+        })
         .filter_map(|result| {
             let finding = finding_for_result(view, result)?;
             Some(SavingsRecommendation {
