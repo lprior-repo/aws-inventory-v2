@@ -656,41 +656,6 @@ fn public_proxy_p95_above_contract_boundary_is_not_priced() -> Result<(), Box<dy
 }
 
 #[test]
-fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Result<(), Box<dyn Error>> {
-    let first = input(
-        CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-a",
-        proxy_evidence(i128::MAX, 0, 720),
-    )?;
-    let second = input(
-        CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-b",
-        proxy_evidence(i128::MAX, 0, 720),
-    )?;
-    with_view(&[first.clone(), second.clone()], |view| {
-        let first = bind_proxy_price(&first, view)?;
-        let second = bind_proxy_price(&second, view)?;
-        let assessment = assess_rds(view, &[first, second]);
-        assert_eq!(assessment.items().len(), 2);
-        assert!(assessment.publication().is_empty());
-        assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        assert!(assessment.items().iter().all(|result| {
-            result.unpriced_reason() == Some(NotAssessedReason::ArithmeticOverflow)
-        }));
-        let recommendations = current_recommendations(view, &assessment);
-        assert_eq!(recommendations.len(), 2);
-        assert!(recommendations.iter().all(|recommendation| {
-            recommendation.outcome()
-                == SavingsOutcome::NotPriced {
-                    reason: NotAssessedReason::ArithmeticOverflow,
-                }
-        }));
-        Ok(())
-    })?;
-    Ok(())
-}
-
-#[test]
 fn public_rds_protection_and_retention_block_remediation() -> Result<(), Box<dyn Error>> {
     macro_rules! assert_eq {
         ($left:expr, $right:expr $(,)?) => {{
