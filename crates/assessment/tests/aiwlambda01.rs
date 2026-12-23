@@ -167,14 +167,14 @@ fn rates() -> Result<(ResolvedRate, ResolvedRate), Box<dyn Error>> {
         "terms": {
             "OnDemand": {
                 "LAMBDA-TEST": {
-                    "LAMBDA-ONDEMAND": {
+                    "LAMBDA-TEST.LAMBDA-ONDEMAND": {
                         "sku": "LAMBDA-TEST",
                         "offerTermCode": "LAMBDA-ONDEMAND",
                         "effectiveDate": "2026-01-01T00:00:00Z",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second": {
-                                "rateCode": "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second",
+                            "LAMBDA-TEST.LAMBDA-ONDEMAND.GB-Second": {
+                                "rateCode": "LAMBDA-TEST.LAMBDA-ONDEMAND.GB-Second",
                                 "description": "Lambda GB-second",
                                 "unit": "GB-Second",
                                 "beginRange": "0",

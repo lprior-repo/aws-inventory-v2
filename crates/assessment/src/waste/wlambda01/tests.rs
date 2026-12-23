@@ -78,14 +78,14 @@ fn lambda_offer_index_with_memory_and_group(
         "terms": {
             "OnDemand": {
                 "LAMBDA-TEST": {
-                    "LAMBDA-ONDEMAND": {
+                    "LAMBDA-TEST.LAMBDA-ONDEMAND": {
                         "sku": "LAMBDA-TEST",
                         "offerTermCode": "LAMBDA-ONDEMAND",
                         "effectiveDate": "2026-01-01T00:00:00Z",
                         "termAttributes": {},
                         "priceDimensions": {
-                            "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second": {
-                                "rateCode": "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second",
+                            "LAMBDA-TEST.LAMBDA-ONDEMAND.GB-Second": {
+                                "rateCode": "LAMBDA-TEST.LAMBDA-ONDEMAND.GB-Second",
                                 "description": "Lambda GB-second",
                                 "unit": unit,
                                 "beginRange": "0",
@@ -1439,7 +1439,7 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
     .expect("first finding");
     let second = lambda_finding_with_reference(
         input.check.finding_rule_id(),
-        b"1",
+        b"2",
         "fn-ambiguous",
         EvidenceReference::from_bytes([99; 32]),
         input.binding.period,
