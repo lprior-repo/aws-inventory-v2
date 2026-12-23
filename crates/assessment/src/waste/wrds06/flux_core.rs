@@ -14,7 +14,10 @@ fn exact_rate_micros(scaled: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(scaled_rate: i128{scaled_rate >= 0}, basis_multiplier: i128{basis_multiplier >= 0 && (basis_multiplier == 0 || scaled_rate <= i128::MAX / basis_multiplier)}) -> Option<i128[scaled_rate * basis_multiplier / 10_000]>[scaled_rate * basis_multiplier % 10_000 == 0]))]
 pub fn per_instance_rate_micros(scaled_rate: i128, basis_multiplier: i128) -> Option<i128> {
-    let per_instance = super::core::checked_product(scaled_rate, basis_multiplier)?;
+    let per_instance = match super::core::checked_product(scaled_rate, basis_multiplier) {
+        Some(value) => value,
+        None => return None,
+    };
     exact_rate_micros(per_instance)
 }
 
