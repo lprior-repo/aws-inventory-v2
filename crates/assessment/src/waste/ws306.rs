@@ -69,12 +69,6 @@ pub enum NotAssessedReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EconomicEffect {
-    Unpriced,
-    HygieneOnly,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordedAssessment {
     pub check: CheckId,
     pub classification: Classification,

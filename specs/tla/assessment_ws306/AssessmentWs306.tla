@@ -24,23 +24,23 @@ ReplicaPositive == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 1, "replica-a")
 ReplicaNearMiss == Replica(TRUE, TRUE, FALSE, TRUE, FALSE, 1, "replica-b")
 ReplicaRequiredDR == Replica(TRUE, TRUE, TRUE, TRUE, TRUE, 1, "replica-c")
 ReplicaZeroQuantity == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 0, "replica-d")
-ReplicaMissingIdentity == Replica(TRUE, UNKNOWN, TRUE, TRUE, FALSE, 1, "replica-e")
-ReplicaMissingOwner == Replica(TRUE, TRUE, TRUE, UNKNOWN, FALSE, 1, "replica-f")
+ReplicaMissingIdentity == Replica(TRUE, Unknown, TRUE, TRUE, FALSE, 1, "replica-e")
+ReplicaMissingOwner == Replica(TRUE, TRUE, TRUE, Unknown, FALSE, 1, "replica-f")
 ReplicaOwnerRejected == Replica(TRUE, TRUE, TRUE, FALSE, FALSE, 1, "replica-h")
-ReplicaMissingDomain == Replica(TRUE, TRUE, UNKNOWN, TRUE, FALSE, 1, "replica-i")
-ReplicaMissingQuantity == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, UNKNOWN, "replica-j")
+ReplicaMissingDomain == Replica(TRUE, TRUE, Unknown, TRUE, FALSE, 1, "replica-i")
+ReplicaMissingQuantity == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, Unknown, "replica-j")
 ReplicaIncomplete == Replica(FALSE, TRUE, TRUE, TRUE, FALSE, 1, "replica-g")
 ReplicaRecovery == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 1, "replica-g")
 ExportExpired == Export(TRUE, TRUE, TRUE, 31, "none", "inactive", "export-a")
 ExportFuture == Export(TRUE, TRUE, TRUE, 0, "none", "inactive", "export-b")
 ExportOwnerRejected == Export(TRUE, TRUE, FALSE, 31, "none", "inactive", "export-i")
-ExportMissingExpiry == Export(TRUE, TRUE, TRUE, UNKNOWN, "none", "inactive", "export-j")
+ExportMissingExpiry == Export(TRUE, TRUE, TRUE, Unknown, "none", "inactive", "export-j")
 ExportConsumer == Export(TRUE, TRUE, TRUE, 31, "present", "inactive", "export-c")
 ExportIncompleteClosure == Export(TRUE, TRUE, TRUE, 31, "unknown", "inactive", "export-d")
 ExportActiveRetention == Export(TRUE, TRUE, TRUE, 31, "none", "active", "export-e")
-ExportMissingOwner == Export(TRUE, TRUE, UNKNOWN, 31, "none", "inactive", "export-f")
+ExportMissingOwner == Export(TRUE, TRUE, Unknown, 31, "none", "inactive", "export-f")
 ExportIncomplete == Export(FALSE, TRUE, TRUE, 31, "none", "inactive", "export-g")
-ExportMissingPrefix == Export(TRUE, UNKNOWN, TRUE, 31, "none", "inactive", "export-h")
+ExportMissingPrefix == Export(TRUE, Unknown, TRUE, 31, "none", "inactive", "export-h")
 
 Inputs == {ReplicaPositive, ReplicaNearMiss, ReplicaRequiredDR, ReplicaZeroQuantity,
            ReplicaMissingIdentity, ReplicaMissingOwner, ReplicaOwnerRejected, ReplicaMissingDomain,
@@ -50,15 +50,15 @@ Inputs == {ReplicaPositive, ReplicaNearMiss, ReplicaRequiredDR, ReplicaZeroQuant
 
 Classify(input) ==
     IF input.check = "s3.duplicate_replica_tier_premium"
-    THEN IF ~input.complete \/ input.identity = UNKNOWN \/ input.domain = UNKNOWN \/
-            input.owner = UNKNOWN \/ input.requiredDR = UNKNOWN \/ input.quantity = UNKNOWN
+    THEN IF ~input.complete \/ input.identity = Unknown \/ input.domain = Unknown \/
+            input.owner = Unknown \/ input.requiredDR = Unknown \/ input.quantity = Unknown
          THEN "not-assessed"
          ELSE IF input.owner = FALSE \/ input.identity = FALSE \/ input.domain = FALSE \/
                  input.requiredDR = TRUE \/ input.quantity = 0
               THEN "no-finding"
               ELSE "finding"
-    ELSE IF ~input.complete \/ input.prefix = UNKNOWN \/ input.owner = UNKNOWN \/
-            input.age = UNKNOWN \/ input.consumers = "unknown" \/ input.retention = "unknown"
+    ELSE IF ~input.complete \/ input.prefix = Unknown \/ input.owner = Unknown \/
+            input.age = Unknown \/ input.consumers = "unknown" \/ input.retention = "unknown"
          THEN "not-assessed"
          ELSE IF input.owner = FALSE \/ input.prefix = FALSE \/ input.consumers = "present" \/
                  input.retention = "active" \/ input.age < 31

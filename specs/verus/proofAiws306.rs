@@ -37,15 +37,15 @@ fn zero_duplicate_quantity_is_not_a_finding() {
 }
 
 fn exact_expiry_boundary_is_a_finding() {
-    assert(expired_at_least_31_days(0, 31 * 24 * 60 * 60 * 1000));
+    assert(expired_at_least_31_days(0u64, 2_678_400_000u64));
 }
 
 fn one_millisecond_short_is_not_a_finding() {
-    assert(!expired_at_least_31_days(0, 31 * 24 * 60 * 60 * 1000 - 1));
+    assert(!expired_at_least_31_days(0u64, 2_678_399_999u64));
 }
 
 fn future_expiry_is_not_a_finding() {
-    assert(!expired_at_least_31_days(1, 31 * 24 * 60 * 60 * 1000));
+    assert(!expired_at_least_31_days(1u64, 2_678_400_000u64));
 }
 
 fn expiry_subtraction_is_saturating_for_future_deadlines() {
