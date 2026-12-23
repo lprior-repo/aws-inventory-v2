@@ -471,7 +471,6 @@ fn negative_lookback_is_invalid_quantity() {
 }
 
 #[test]
-
 fn positive_savings_classification() {
     assert_eq!(
         threshold_classification(100),

@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use super::*;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,

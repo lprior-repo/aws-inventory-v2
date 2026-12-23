@@ -794,7 +794,7 @@ fn exec_witness_aurora_priced() -> (result: Classification)
     result
 }
 
-fn exec_witness_proxy_below_threshold() -> (result: Classification)
+fn exec_witness_proxy_positive_savings() -> (result: Classification)
     ensures
         result == (Classification::Priced { monthly_savings: 99 }),
 {
