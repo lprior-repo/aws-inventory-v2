@@ -1,6 +1,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(flux)]
+use std::option::Option;
+
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn weighted_amount_fits(rate: i128, quantity: i128) -> bool {
