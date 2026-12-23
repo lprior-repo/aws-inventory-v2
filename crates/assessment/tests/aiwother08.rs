@@ -1,8 +1,9 @@
 use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::waste::wother08::{
-    Assessment, CheckId, Classification, Environment, MonthlyUsage, NotAssessedReason, PolicyRow,
-    Record, StackEvidence, StackPriceEvidence, StackResourceMembership, StackState, assess,
+    Assessment, CheckId, Classification, Environment, InventoryCompleteness, MonthlyUsage,
+    NotAssessedReason, OwnerEvidence, PolicyRow, Record, StackEvidence, StackPriceEvidence,
+    StackResourceInventory, StackResourceMembership, StackState, assess,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -123,6 +124,12 @@ fn record<'a>(
             scope_complete: true,
             relationship_verified: true,
         }),
+        stack_inventory: StackResourceInventory {
+            stack_id: STACK_ID,
+            resource_ids: &[RESOURCE_ID],
+            resource_evidence: InventoryCompleteness::Complete,
+            owner_evidence: OwnerEvidence::Complete { exempt: false },
+        },
         price,
     }
 }
@@ -208,6 +215,95 @@ fn late_same_day_publication_is_not_priced() {
     assert_eq!(
         first(&assessments).classification,
         Classification::NotAssessed(NotAssessedReason::StaleQuote)
+    );
+}
+
+#[test]
+fn production_consumer_requires_complete_stack_owner_and_resource_evidence() {
+    let complete = record(4, stack_evidence(Some(false)), None);
+    let mut missing_resources = complete;
+    missing_resources.stack_inventory.resource_evidence = InventoryCompleteness::Missing;
+    assert_eq!(
+        first(&consume(&[missing_resources])).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStackResourceInventory)
+    );
+
+    let mut incomplete_resources = complete;
+    incomplete_resources.stack_inventory.resource_evidence = InventoryCompleteness::Incomplete;
+    assert_eq!(
+        first(&consume(&[incomplete_resources])).classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteStackResourceInventory)
+    );
+
+    let mut missing_owner = complete;
+    missing_owner.stack_inventory.owner_evidence = OwnerEvidence::Missing;
+    assert_eq!(
+        first(&consume(&[missing_owner])).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStackOwnerEvidence)
+    );
+
+    let mut incomplete_owner = complete;
+    incomplete_owner.stack_inventory.owner_evidence = OwnerEvidence::Incomplete;
+    assert_eq!(
+        first(&consume(&[incomplete_owner])).classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteStackOwnerInventory)
+    );
+
+    let mut exempt = complete;
+    exempt.stack_inventory.owner_evidence = OwnerEvidence::Complete { exempt: true };
+    assert_eq!(
+        first(&consume(&[exempt])).classification,
+        Classification::NotAssessed(NotAssessedReason::OwnerExempt)
+    );
+}
+
+#[test]
+fn consumer_fails_closed_without_stack_resource_and_owner_evidence() {
+    let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-11-01", "USD");
+    let complete = record(
+        5,
+        stack_evidence(Some(false)),
+        Some(quote(&index, &region, Currency::USD)),
+    );
+    let mut missing = complete;
+    missing.stack_inventory.resource_evidence = InventoryCompleteness::Missing;
+    missing.stack_inventory.owner_evidence = OwnerEvidence::Missing;
+    let records = [missing];
+    let assessments = consume(&records);
+    assert_eq!(
+        assessments,
+        vec![
+            Assessment {
+                subject: 5,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredCleanup,
+                classification: Classification::NotAssessed(
+                    NotAssessedReason::MissingStackResourceInventory
+                ),
+            },
+            Assessment {
+                subject: 5,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredRetained,
+                classification: Classification::NotAssessed(
+                    NotAssessedReason::MissingStackResourceInventory
+                ),
+            },
+        ]
+    );
+    assert!(assessments.iter().all(|assessment| {
+        matches!(
+            assessment.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingStackResourceInventory)
+        )
+    }));
+    assert_eq!(
+        first(&consume(&[complete])).classification,
+        Classification::Priced {
+            monthly_savings: 2500
+        }
     );
 }
 

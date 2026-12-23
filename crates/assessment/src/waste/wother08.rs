@@ -188,6 +188,11 @@ pub enum NotAssessedReason {
     InvalidCost,
     MissingCost,
     MissingProtection,
+    MissingStackResourceInventory,
+    IncompleteStackResourceInventory,
+    MissingStackOwnerEvidence,
+    IncompleteStackOwnerInventory,
+    OwnerExempt,
     ConflictingEvidence,
     QuoteUnavailable,
     InvalidQuote,
@@ -394,6 +399,7 @@ pub struct Record<'a> {
     pub resource_dimensions: &'a [(&'a str, &'a str)],
     pub evidence: StackEvidence,
     pub membership: Option<StackResourceMembership<'a>>,
+    pub stack_inventory: StackResourceInventory<'a>,
     pub price: Option<StackPriceEvidence<'a>>,
 }
 
@@ -404,6 +410,31 @@ pub struct StackResourceMembership<'a> {
     pub resource_id: &'a str,
     pub scope_complete: bool,
     pub relationship_verified: bool,
+}
+
+/// Evidence required to assess a stack-level expiry check. A complete inventory
+/// includes every resource in the stack and observed owner-exemption state.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StackResourceInventory<'a> {
+    pub stack_id: &'a str,
+    pub resource_ids: &'a [&'a str],
+    pub resource_evidence: InventoryCompleteness,
+    pub owner_evidence: OwnerEvidence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InventoryCompleteness {
+    Missing,
+    Incomplete,
+    Complete,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnerEvidence {
+    Missing,
+    Incomplete,
+    Complete { exempt: bool },
 }
 
 #[cfg(not(inventory_verus))]
@@ -763,6 +794,18 @@ fn eligible_stack(evidence: StackEvidence) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+fn stack_inventory_is_complete(record: &Record<'_>) -> bool {
+    let inventory = record.stack_inventory;
+    inventory.stack_id == record.stack_id
+        && inventory.resource_evidence == InventoryCompleteness::Complete
+        && matches!(
+            inventory.owner_evidence,
+            OwnerEvidence::Complete { exempt: false }
+        )
+        && inventory.resource_ids.contains(&record.resource_id)
+}
+
+#[cfg(not(inventory_verus))]
 pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Assessment<'a>> {
     use std::collections::HashMap;
 
@@ -798,6 +841,7 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
                     || first.resource_dimensions != record.resource_dimensions
                     || first.evidence != record.evidence
                     || first.membership != record.membership
+                    || first.stack_inventory != record.stack_inventory
                     || first.price != record.price
                 {
                     grouped[index].1 = true;
@@ -825,6 +869,35 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
                 Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             } else if *conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            } else if !stack_inventory_is_complete(first) {
+                match first.stack_inventory {
+                    inventory if inventory.resource_evidence == InventoryCompleteness::Missing => {
+                        Classification::NotAssessed(
+                            NotAssessedReason::MissingStackResourceInventory,
+                        )
+                    }
+                    inventory
+                        if inventory.resource_evidence == InventoryCompleteness::Incomplete =>
+                    {
+                        Classification::NotAssessed(
+                            NotAssessedReason::IncompleteStackResourceInventory,
+                        )
+                    }
+                    inventory if inventory.owner_evidence == OwnerEvidence::Missing => {
+                        Classification::NotAssessed(NotAssessedReason::MissingStackOwnerEvidence)
+                    }
+                    inventory if inventory.owner_evidence == OwnerEvidence::Incomplete => {
+                        Classification::NotAssessed(
+                            NotAssessedReason::IncompleteStackOwnerInventory,
+                        )
+                    }
+                    inventory
+                        if inventory.owner_evidence == OwnerEvidence::Complete { exempt: true } =>
+                    {
+                        Classification::NotAssessed(NotAssessedReason::OwnerExempt)
+                    }
+                    _ => Classification::NotAssessed(NotAssessedReason::WrongScope),
+                }
             } else if row.check == CheckId::SandboxStackExpiredCleanup {
                 let no_price = classify_core(row.check, first.evidence, None, *row);
                 if no_price != Classification::Unpriced(NotAssessedReason::MissingCost) {
@@ -1026,6 +1099,12 @@ mod tests {
                 scope_complete: true,
                 relationship_verified: true,
             }),
+            stack_inventory: StackResourceInventory {
+                stack_id: "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-001",
+                resource_ids: &["arn:aws:lambda:us-east-1:123456789012:function:sandbox-handler"],
+                resource_evidence: InventoryCompleteness::Complete,
+                owner_evidence: OwnerEvidence::Complete { exempt: false },
+            },
             price: if evidence.monthly_cost_cents.is_some() {
                 Some(priced_evidence())
             } else {
