@@ -3,8 +3,6 @@ use super::{Classification, MlEvidence};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-const ZERO_DIGEST_32: [u8; 32] = [0; 32];
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthlyBoundary {
@@ -379,6 +377,29 @@ fn is_region_code(prefix: &str) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+fn is_ml_instance_size(size: &str) -> bool {
+    matches!(
+        size,
+        "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "metal"
+    ) || size.strip_suffix("xlarge").is_some_and(|multiplier| {
+        !multiplier.is_empty()
+            && multiplier.as_bytes().iter().all(u8::is_ascii_digit)
+            && multiplier.parse::<u32>().is_ok_and(|value| value > 1)
+    })
+}
+
+#[cfg(not(inventory_verus))]
+fn is_ml_instance_family(family: &str) -> bool {
+    matches!(
+        family,
+        "t" | "m" | "c" | "r" | "i" | "g" | "p" | "inf" | "trn" | "ml" | "dl"
+    ) || ["t", "m", "c", "r", "i", "g", "p"].iter().any(|prefix| {
+        family.strip_prefix(prefix).is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.as_bytes().iter().all(u8::is_ascii_digit)
+        })
+    })
+}
+#[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
     let usage = match usage.split_once('-') {
         Some((prefix, suffix)) if has_usage_region_prefix(prefix, region) => suffix,
@@ -394,13 +415,7 @@ fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
             let Some((family, size)) = instance.split_once('.') else {
                 return false;
             };
-            family
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_lowercase)
-                && family.as_bytes().iter().all(u8::is_ascii_lowercase)
-                && !size.is_empty()
-                && size.as_bytes().iter().all(u8::is_ascii_lowercase)
+            is_ml_instance_family(family) && is_ml_instance_size(size)
         }
     }
 }

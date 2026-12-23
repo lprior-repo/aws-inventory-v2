@@ -89,9 +89,9 @@ spec fn bedrock_evidence(spend: i128, usage: Option<i128>) -> MlEvidence {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
@@ -118,9 +118,9 @@ fn production_bedrock_evidence(spend: i128, usage: Option<i128>) -> (e: MlEviden
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
@@ -138,9 +138,9 @@ fn production_notebook_evidence(spend: i128, usage: Option<i128>) -> (e: MlEvide
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
@@ -148,63 +148,55 @@ fn production_notebook_evidence(spend: i128, usage: Option<i128>) -> (e: MlEvide
 
 fn witness_bedrock_candidate_from_supplied_usage() {
     let evidence = production_bedrock_evidence(50_000_000, Some(0));
-    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100) == result);
+    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence) == result);
     assert(result == Classification::Candidate { lookback_spend_usd_micros: 50_000_000 });
     let unbound = MlEvidence {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
         ..evidence
     };
-    let unbound_result = classify(CheckId::UnusedProvisionedBedrockThroughput, unbound, 100);
+    let unbound_result = classify(CheckId::UnusedProvisionedBedrockThroughput, unbound);
     assert(unbound_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
     ));
     let wrong_period = MlEvidence {
-        spend_window_end: Some(744),
-        lookback_hours: Some(743),
+        spend_window_start: Some(2),
+        spend_window_end: Some(722),
+        lookback_hours: Some(LOOKBACK_HOURS),
         ..evidence
     };
     let wrong_period_result = classify(
         CheckId::UnusedProvisionedBedrockThroughput,
         wrong_period,
-        100,
     );
     assert(wrong_period_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
     ));
     let wrong_window = MlEvidence {
-        usage_window_start: Some(25),
-        usage_window_end: Some(769),
+        usage_window_start: Some(2),
+        usage_window_end: Some(722),
         ..evidence
     };
-    let wrong_window_result = classify(
-        CheckId::UnusedProvisionedBedrockThroughput,
-        wrong_window,
-        100,
-    );
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, wrong_window, 100)
+    let wrong_window_result = classify(CheckId::UnusedProvisionedBedrockThroughput, wrong_window);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, wrong_window)
         == wrong_window_result);
     assert(wrong_window_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
     ));
     let incomplete_window = MlEvidence { usage_window_end: None, ..evidence };
-    let incomplete_window_result = classify(
-        CheckId::UnusedProvisionedBedrockThroughput,
-        incomplete_window,
-        100,
-    );
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, incomplete_window, 100)
+    let incomplete_window_result = classify(CheckId::UnusedProvisionedBedrockThroughput, incomplete_window);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, incomplete_window)
         == incomplete_window_result);
     assert(incomplete_window_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
     ));
     let shifted_window = MlEvidence {
-        usage_window_start: Some(25),
-        usage_window_end: Some(769),
+        usage_window_start: Some(3),
+        usage_window_end: Some(723),
         ..evidence
     };
-    let shifted_result = classify(CheckId::UnusedProvisionedBedrockThroughput, shifted_window, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, shifted_window, 100)
+    let shifted_result = classify(CheckId::UnusedProvisionedBedrockThroughput, shifted_window);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, shifted_window)
         == shifted_result);
     assert(shifted_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
@@ -213,26 +205,26 @@ fn witness_bedrock_candidate_from_supplied_usage() {
 
 fn witness_notebook_candidate_from_supplied_usage() {
     let evidence = production_notebook_evidence(12_340_000, Some(0));
-    let result = classify(CheckId::InactiveNotebook, evidence, 100);
+    let result = classify(CheckId::InactiveNotebook, evidence);
     assert(result == Classification::Candidate { lookback_spend_usd_micros: 12_340_000 });
 }
 
 fn witness_id_isolation() {
     let notebook = production_notebook_evidence(12_340_000, Some(0));
     let bedrock = production_bedrock_evidence(50_000_000, Some(0));
-    let notebook_for_bedrock = classify(CheckId::UnusedProvisionedBedrockThroughput, notebook, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, notebook, 100)
+    let notebook_for_bedrock = classify(CheckId::UnusedProvisionedBedrockThroughput, notebook);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, notebook)
         == notebook_for_bedrock);
     assert(notebook_for_bedrock == Classification::NotEligible);
-    let bedrock_for_notebook = classify(CheckId::InactiveNotebook, bedrock, 100);
-    assert(classify_spec(CheckId::InactiveNotebook, bedrock, 100) == bedrock_for_notebook);
+    let bedrock_for_notebook = classify(CheckId::InactiveNotebook, bedrock);
+    assert(classify_spec(CheckId::InactiveNotebook, bedrock) == bedrock_for_notebook);
     assert(bedrock_for_notebook == Classification::NotEligible);
 }
 
 fn witness_missing_usage_not_assessed() {
     let evidence = production_bedrock_evidence(50_000_000, None);
-    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100) == result);
+    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence) == result);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingUsageObservation));
 
     let missing_usage_identity = MlEvidence {
@@ -243,9 +235,8 @@ fn witness_missing_usage_not_assessed() {
     let missing_identity_result = classify(
         CheckId::UnusedProvisionedBedrockThroughput,
         missing_usage_identity,
-        100,
     );
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, missing_usage_identity, 100)
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, missing_usage_identity)
         == missing_identity_result);
     assert(missing_identity_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
@@ -267,8 +258,8 @@ fn witness_missing_lookback_not_assessed() {
         lookback_hours: None,
         retention_guard: false,
     };
-    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100) == result);
+    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence) == result);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookback));
     assert(classify_spec(
         CheckId::UnusedProvisionedBedrockThroughput,
@@ -286,7 +277,6 @@ fn witness_missing_lookback_not_assessed() {
             lookback_hours: None,
             retention_guard: false,
         },
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::MissingLookback));
 }
 
@@ -299,14 +289,14 @@ fn witness_zero_lookback_not_assessed() {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
         usage_lookback_hours: Some(0),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
+        spend_window_end: Some(1),
         lookback_hours: Some(0),
         retention_guard: false,
     };
-    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100) == result);
+    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence) == result);
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     assert(classify_spec(
         CheckId::UnusedProvisionedBedrockThroughput,
@@ -318,13 +308,12 @@ fn witness_zero_lookback_not_assessed() {
             usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
             usage_lookback_hours: Some(0),
             usage_window_start: Some(1),
-            usage_window_end: Some(2),
+            usage_window_end: Some(1),
             spend_window_start: Some(1),
-            spend_window_end: Some(2),
+            spend_window_end: Some(1),
             lookback_hours: Some(0),
             retention_guard: false,
         },
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
@@ -337,14 +326,14 @@ fn witness_missing_spend_not_assessed() {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
-    let result = classify(CheckId::InactiveNotebook, evidence, 100);
-    assert(classify_spec(CheckId::InactiveNotebook, evidence, 100) == result);
+    let result = classify(CheckId::InactiveNotebook, evidence);
+    assert(classify_spec(CheckId::InactiveNotebook, evidence) == result);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingCommittedSpend));
     assert(classify_spec(
         CheckId::InactiveNotebook,
@@ -354,15 +343,14 @@ fn witness_missing_spend_not_assessed() {
             committed_spend_usd_micros: None,
             observed_usage_events: Some(0),
             usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
-            usage_lookback_hours: Some(744),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(745),
+            usage_window_end: Some(721),
             spend_window_start: Some(1),
-            spend_window_end: Some(745),
-            lookback_hours: Some(744),
+            spend_window_end: Some(721),
+            lookback_hours: Some(LOOKBACK_HOURS),
             retention_guard: false,
         },
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::MissingCommittedSpend));
 }
 
@@ -375,14 +363,14 @@ fn witness_bedrock_synthetic_classification_fixture() {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
-    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100) == result);
+    let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, evidence) == result);
     assert(result == Classification::Candidate { lookback_spend_usd_micros: 50_000_000 });
 }
 
@@ -395,14 +383,14 @@ fn witness_notebook_synthetic_classification_fixture() {
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
         usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        usage_window_end: Some(721),
         spend_window_start: Some(1),
-        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
-    let result = classify(CheckId::InactiveNotebook, evidence, 100);
-    assert(classify_spec(CheckId::InactiveNotebook, evidence, 100) == result);
+    let result = classify(CheckId::InactiveNotebook, evidence);
+    assert(classify_spec(CheckId::InactiveNotebook, evidence) == result);
     assert(result == Classification::Candidate { lookback_spend_usd_micros: 12_340_000 });
 }
 
@@ -415,36 +403,31 @@ fn witness_missing_identity_not_assessed() {
             committed_spend_usd_micros: Some(50_000_000),
             observed_usage_events: Some(0),
             usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
-            usage_lookback_hours: Some(744),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(745),
+            usage_window_end: Some(721),
             spend_window_start: Some(1),
-            spend_window_end: Some(745),
-            lookback_hours: Some(744),
+            spend_window_end: Some(721),
+            lookback_hours: Some(LOOKBACK_HOURS),
             retention_guard: false,
         },
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
 }
 
 fn witness_active_counterexample_not_eligible() {
     let active_notebook_evidence = production_notebook_evidence(12_340_000, Some(42));
-    let active_notebook = classify(CheckId::InactiveNotebook, active_notebook_evidence, 100);
-    assert(classify_spec(CheckId::InactiveNotebook, active_notebook_evidence, 100)
+    let active_notebook = classify(CheckId::InactiveNotebook, active_notebook_evidence);
+    assert(classify_spec(CheckId::InactiveNotebook, active_notebook_evidence)
         == active_notebook);
     assert(active_notebook == Classification::NotEligible);
     let active_bedrock_evidence = production_bedrock_evidence(50_000_000, Some(1));
-    let active_bedrock = classify(
-        CheckId::UnusedProvisionedBedrockThroughput,
-        active_bedrock_evidence,
-        100,
-    );
-    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, active_bedrock_evidence, 100)
+    let active_bedrock = classify(CheckId::UnusedProvisionedBedrockThroughput, active_bedrock_evidence);
+    assert(classify_spec(CheckId::UnusedProvisionedBedrockThroughput, active_bedrock_evidence)
         == active_bedrock);
     assert(active_bedrock == Classification::NotEligible);
     let recovered_notebook_evidence = production_notebook_evidence(12_340_000, Some(0));
-    let recovered_notebook = classify(CheckId::InactiveNotebook, recovered_notebook_evidence, 100);
-    assert(classify_spec(CheckId::InactiveNotebook, recovered_notebook_evidence, 100)
+    let recovered_notebook = classify(CheckId::InactiveNotebook, recovered_notebook_evidence);
+    assert(classify_spec(CheckId::InactiveNotebook, recovered_notebook_evidence)
         == recovered_notebook);
     assert(recovered_notebook == Classification::Candidate {
         lookback_spend_usd_micros: 12_340_000,
@@ -460,65 +443,50 @@ fn witness_retention_guard_blocks_guidance() {
             committed_spend_usd_micros: Some(50_000_000),
             observed_usage_events: Some(0),
             usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
-            usage_lookback_hours: Some(744),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(745),
+            usage_window_end: Some(721),
             spend_window_start: Some(1),
-            spend_window_end: Some(745),
-            lookback_hours: Some(744),
+            spend_window_end: Some(721),
+            lookback_hours: Some(LOOKBACK_HOURS),
             retention_guard: true,
         },
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::RetentionProtected));
 }
 
-proof fn witness_threshold_either_side_symbolic(delta: i128, threshold: i128)
-    ensures
-        either_side_spec(delta, threshold),
-{
-    assert(either_side_spec(delta, threshold));
+
+fn witness_positive_spend_boundary() {
+    let zero = positive_spend_classification(0);
+    let negative = positive_spend_classification(-1i128);
+    let positive = positive_spend_classification(1);
+    assert(zero == Classification::BelowThreshold { delta: 0 });
+    assert(negative == Classification::BelowThreshold { delta: -1i128 });
+    assert(positive == Classification::Candidate { lookback_spend_usd_micros: 1 });
+    assert(positive_spend_classification_spec(0) == zero);
+    assert(positive_spend_classification_spec(-1i128) == negative);
+    assert(positive_spend_classification_spec(1) == positive);
 }
 
-fn witness_threshold_boundary() {
-    let exact = threshold_classification(100, 100);
-    let below = threshold_classification(99, 100);
-    let above = threshold_classification(101, 100);
-    assert(exact == Classification::Candidate { lookback_spend_usd_micros: 100 });
-    assert(below == Classification::BelowThreshold { delta: 99 });
-    assert(above == Classification::Candidate { lookback_spend_usd_micros: 101 });
-    assert(threshold_classification_spec(100, 100) == exact);
-    assert(threshold_classification_spec(99, 100) == below);
-    assert(threshold_classification_spec(101, 100) == above);
-    assert(threshold_classification_spec(100, 100) == Classification::Candidate {
-        lookback_spend_usd_micros: 100,
-    });
-    assert(threshold_classification_spec(99, 100) == Classification::BelowThreshold { delta: 99 });
-    assert(threshold_classification_spec(101, 100) == Classification::Candidate {
-        lookback_spend_usd_micros: 101,
-    });
+fn witness_zero_spend_is_not_a_candidate() {
+    assert(positive_spend_classification_spec(0) == Classification::BelowThreshold { delta: 0 });
+    let candidate = positive_spend_classification(0);
+    assert(candidate == Classification::BelowThreshold { delta: 0 });
+    assert(positive_spend_classification_spec(0) == candidate);
 }
 
-fn witness_zero_delta_zero_threshold() {
-    assert(threshold_classification_spec(0, 0) == Classification::BelowThreshold { delta: 0 });
-    assert(threshold_classification_spec(-5i128, -10i128) == Classification::BelowThreshold {
-        delta: -5i128,
-    });
-}
-
-proof fn candidate_equals_supplied_spend(e: MlEvidence, threshold: i128)
+proof fn candidate_equals_supplied_spend(e: MlEvidence)
     requires
-        classify_spec(CheckId::UnusedProvisionedBedrockThroughput, e, threshold) == (
+        classify_spec(CheckId::UnusedProvisionedBedrockThroughput, e) == (
         Classification::Candidate {
             lookback_spend_usd_micros: e.committed_spend_usd_micros.unwrap_or(0),
         }),
     ensures
         e.committed_spend_usd_micros.is_some(),
         e.committed_spend_usd_micros.unwrap_or(0) > 0,
-        e.committed_spend_usd_micros.unwrap_or(0) >= threshold,
         e.observed_usage_events == Some(0i128),
 {
     reveal_with_fuel(classify_spec, 1);
-    reveal_with_fuel(threshold_classification_spec, 1);
+    reveal_with_fuel(positive_spend_classification_spec, 1);
     reveal_with_fuel(unused_delta_spec, 1);
     reveal(quantities_valid_spec);
     reveal(opt_nonneg_spec);
@@ -559,7 +527,7 @@ spec fn monthly_witness(spend: i128, rate: i128) -> consumer::MonthlyEvidence {
 
 fn witness_consumer_adverse_rejection_and_recovery() {
     let valid_evidence = production_notebook_evidence(12_340_000, Some(0));
-    let valid_result = classify(CheckId::InactiveNotebook, valid_evidence, 100);
+    let valid_result = classify(CheckId::InactiveNotebook, valid_evidence);
     assert(valid_result == Classification::Candidate { lookback_spend_usd_micros: 12_340_000 });
     let adverse_quantity = consumer::candidate_quantity(
         valid_result,
@@ -570,7 +538,7 @@ fn witness_consumer_adverse_rejection_and_recovery() {
     );
     assert(adverse_quantity == None::<i128>);
     let adverse_evidence = production_notebook_evidence(12_340_000, None);
-    let adverse_result = classify(CheckId::InactiveNotebook, adverse_evidence, 100);
+    let adverse_result = classify(CheckId::InactiveNotebook, adverse_evidence);
     assert(adverse_result == Classification::NotAssessed(
         NotAssessedReason::MissingUsageObservation,
     ));
@@ -609,13 +577,13 @@ fn witness_consumer_adverse_rejection_and_recovery() {
     );
     assert(adverse_quantity_with_monthly == None::<i128>);
     let recovered_evidence = production_notebook_evidence(12_340_000, Some(0));
-    let recovered_result = classify(CheckId::InactiveNotebook, recovered_evidence, 100);
+    let recovered_result = classify(CheckId::InactiveNotebook, recovered_evidence);
     assert(recovered_result == Classification::Candidate { lookback_spend_usd_micros: 12_340_000 });
 }
 
 proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     reveal(classify_spec);
-    reveal(threshold_classification_spec);
+    reveal(positive_spend_classification_spec);
     reveal(unused_delta_spec);
     reveal(quantities_valid_spec);
     reveal(opt_nonneg_spec);
@@ -781,9 +749,9 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
 
     let evidence = notebook_evidence(12_340_000, Some(0));
     let missing_usage_identity = MlEvidence { usage_deployed_resource_digest: None, ..evidence };
-    assert(classify_spec(CheckId::InactiveNotebook, missing_usage_identity, 100)
+    assert(classify_spec(CheckId::InactiveNotebook, missing_usage_identity)
         == Classification::NotAssessed(NotAssessedReason::MissingUsageObservation));
-    let valid = classify_spec(CheckId::InactiveNotebook, evidence, 100);
+    let valid = classify_spec(CheckId::InactiveNotebook, evidence);
     let monthly = monthly_witness_with_parts(
         DEPLOYED_DIGEST_8,
         12_340_000,
@@ -826,7 +794,7 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     ) == Some(12_340_001i128));
 
     let adverse_evidence = notebook_evidence(12_340_000, None);
-    let adverse = classify_spec(CheckId::InactiveNotebook, adverse_evidence, 100);
+    let adverse = classify_spec(CheckId::InactiveNotebook, adverse_evidence);
     let rejected = consumer::candidate_quantity_spec(
         adverse,
         adverse_evidence,
@@ -837,7 +805,7 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     assert(rejected == None::<i128>);
 
     let recovered_evidence = notebook_evidence(12_340_000, Some(0));
-    let recovered = classify_spec(CheckId::InactiveNotebook, recovered_evidence, 100);
+    let recovered = classify_spec(CheckId::InactiveNotebook, recovered_evidence);
     assert(consumer::candidate_quantity_spec(
         recovered,
         recovered_evidence,
@@ -846,7 +814,7 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         Some(monthly),
     ) == Some(12_340_000i128));
 
-    let forged_quantity = classify_spec(CheckId::InactiveNotebook, evidence, 100);
+    let forged_quantity = classify_spec(CheckId::InactiveNotebook, evidence);
     assert(consumer::candidate_quantity_spec(forged_quantity, evidence, 1, 202601, Some(monthly))
         == None::<i128>);
 

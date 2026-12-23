@@ -19,14 +19,14 @@ use vstd::prelude::*;
     ((check == 1 && kind == 1) || (check == 2 && kind == 2))
         && identity_present && !retention_guard && spend_known && spend > 0
         && usage_known && usage == 0 && usage_binding_matches
-        && hours_known && hours > 0 && spend > 0
+        && hours_known && hours == 720
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (((check == 1 && kind == 1) || (check == 2 && kind == 2))
         && identity_present && !retention_guard && spend_known && spend > 0
         && usage_known && usage == 0 && usage_binding_matches
-        && hours_known && hours > 0 && spend > 0),
+        && hours_known && hours == 720),
 ))]
 pub(crate) fn eligible_for_savings(
     check: u8,
@@ -50,8 +50,7 @@ pub(crate) fn eligible_for_savings(
         && usage == 0
         && usage_binding_matches
         && hours_known
-        && hours > 0
-        && spend > 0
+        && hours == 720
 }
 
 #[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount / 10_000]>[scaled_amount >= 0 && scaled_amount % 10_000 == 0]))]
@@ -66,11 +65,6 @@ pub(crate) fn monthly_spend_usd_micros(scaled_amount: i128) -> Option<i128> {
     } else {
         Some(scaled_amount / 10_000)
     }
-}
-
-#[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> bool[scaled_amount > 0 && scaled_amount <= i128::MAX / 1_000_000]))]
-pub(crate) fn rate_product_fits(scaled_amount: i128) -> bool {
-    scaled_amount > 0 && scaled_amount <= i128::MAX / 1_000_000
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -133,13 +127,4 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
 ))]
 pub(crate) fn kind_eligible(check: u8, kind: u8) -> bool {
     (check == 1 && kind == 1) || (check == 2 && kind == 2)
-}
-
-#[cfg_attr(flux, flux::sig(fn(delta: i128) -> bool[delta > 0]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (delta > 0),
-))]
-pub(crate) fn threshold_eligible(delta: i128) -> bool {
-    delta > 0
 }
