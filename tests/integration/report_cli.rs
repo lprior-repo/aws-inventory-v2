@@ -367,6 +367,11 @@ async fn setup(url: &str, pool: &PgPool) -> TestResult<Fixture> {
     })
 }
 
+fn clock_ms() -> TestResult<u64> {
+    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    Ok(u64::try_from(elapsed.as_millis())?)
+}
+
 async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let fixture = setup(url, pool).await?;
     let cost = fixture.cost_args()?;
@@ -378,8 +383,15 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     extra.extend([
         "--query", "Q11", "--query", "Q12", "--query", "Q21", "--query", "Q31",
     ]);
+    let before = clock_ms()?;
     published(&fixture.database("json", &path, &extra)?)?;
+    let after = clock_ms()?;
     let client = json_report(&path)?;
+    let read_at = client["source"]["snapshot_time_ms"].as_u64();
+    check!(
+        read_at.is_some_and(|ms| (before..=after).contains(&ms)),
+        "snapshot time {read_at:?}, run {before}..={after}"
+    );
     let estate = &client["estate"];
     let sum: u64 = ["deployed", "excluded", "unknown", "unreadable"]
         .iter()
