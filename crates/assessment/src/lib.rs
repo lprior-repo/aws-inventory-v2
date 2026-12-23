@@ -69,6 +69,7 @@ pub mod waste {
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother06;
+    pub mod wlambda02;
     pub mod wother07;
     pub mod wrds03;
     pub mod wrds07;
