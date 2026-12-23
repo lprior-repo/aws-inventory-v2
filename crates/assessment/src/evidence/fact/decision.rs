@@ -817,50 +817,104 @@ verus! {
             && observed.0.reason_code != ReasonCode::SuppressionExpired
     }
 
-    pub(crate) proof fn ordinary_fresh_model_witness<C>(evidence: Evidence<C>)
-        requires
-            evidence.coverage_class is Fresh,
-            evidence.reason_code is None,
-            !(evidence.amount_basis is Absent),
+    pub proof fn ordinary_fresh_model_witness() -> (evidence: Evidence<EvidenceContext>)
         ensures ordinary_fresh_model(evidence),
     {
+        let evidence: Evidence<EvidenceContext> = Evidence {
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 20,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        };
+        evidence
     }
 
-    pub(crate) proof fn ordinary_stale_model_witness<C>(evidence: Evidence<C>)
-        requires
-            evidence.coverage_class is Stale,
-            evidence.reason_code is StaleWindow,
-            evidence.amount_basis is Gross,
+    pub proof fn ordinary_stale_model_witness() -> (evidence: Evidence<EvidenceContext>)
         ensures ordinary_stale_model(evidence),
     {
+        let evidence: Evidence<EvidenceContext> = Evidence {
+            coverage_class: CoverageClass::Stale,
+            reason_code: ReasonCode::StaleWindow,
+            observed_at_ms: 10,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        };
+        evidence
     }
 
-    pub(crate) proof fn ordinary_stale_model_near_miss<C>(evidence: Evidence<C>)
-        requires
-            evidence.coverage_class is Stale,
-            evidence.reason_code != ReasonCode::StaleWindow,
-            evidence.amount_basis is Gross,
+    pub proof fn ordinary_stale_model_near_miss() -> (evidence: Evidence<EvidenceContext>)
         ensures !ordinary_stale_model(evidence),
     {
+        let evidence: Evidence<EvidenceContext> = Evidence {
+            coverage_class: CoverageClass::Stale,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 10,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        };
+        evidence
     }
 
-    pub(crate) proof fn competing_recovery_model_witness<C>(prior: Evidence<C>, new: Evidence<C>)
-        requires
-            prior.observed_at_ms != new.observed_at_ms,
-            prior.amount_basis == new.amount_basis,
-            ordinary_stale_model(prior),
-            ordinary_fresh_model(new),
-        ensures competing_recovery_model(prior, new),
+    pub proof fn competing_recovery_model_witness()
+        -> (pair: (Evidence<EvidenceContext>, Evidence<EvidenceContext>))
+        ensures
+            ordinary_stale_model(pair.0),
+            ordinary_fresh_model(pair.1),
+            competing_recovery_model(pair.0, pair.1),
     {
+        let prior: Evidence<EvidenceContext> = Evidence {
+            coverage_class: CoverageClass::Stale,
+            reason_code: ReasonCode::StaleWindow,
+            observed_at_ms: 10,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        };
+        let new: Evidence<EvidenceContext> = Evidence {
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 20,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        };
+        (prior, new)
     }
 
-    pub(crate) proof fn recovery_supersedes_witness(observed: SnapshotEnvelope, at: u64)
-        requires
-            observed.0.observed_at_ms < at,
-            observed.0.reason_code != ReasonCode::RuleVersionMismatch,
-            observed.0.reason_code != ReasonCode::SuppressionExpired,
-        ensures recovery_supersedes(observed, at),
+    pub proof fn recovery_supersedes_witness() -> (observed: SnapshotEnvelope)
+        ensures recovery_supersedes(observed, 21),
     {
+        let observed = SnapshotEnvelope(Evidence {
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 20,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            context: EvidenceContext {
+                eligibility: Eligibility::Eligible,
+                scope: ResourceScope::Unknown,
+            },
+        });
+        observed
     }
 }
 
