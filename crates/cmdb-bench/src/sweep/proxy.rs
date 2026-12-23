@@ -200,6 +200,7 @@ pub(crate) struct Front {
     observer: SnapshotHandle,
 }
 impl Front {
+    #[cfg(test)]
     pub(crate) async fn start(
         upstream: &str,
         ca: &Path,
@@ -279,7 +280,11 @@ impl Front {
             if complete_window && outcome.is_ok() {
                 tokio::select! {
                     () = shutdown.cancelled() => (),
-                    () = tokio::time::sleep_until(started + Duration::from_millis(10_100)) => (),
+                    () = tokio::time::sleep_until(
+                        started
+                            .checked_add(Duration::from_millis(10_100))
+                            .unwrap_or_else(Instant::now),
+                    ) => (),
                 }
             }
             cancel.cancel();
@@ -316,7 +321,11 @@ impl Front {
             if complete_window && outcome.is_ok() {
                 tokio::select! {
                     () = shutdown.cancelled() => (),
-                    () = tokio::time::sleep_until(started + Duration::from_millis(10_100)) => (),
+                    () = tokio::time::sleep_until(
+                        started
+                            .checked_add(Duration::from_millis(10_100))
+                            .unwrap_or_else(Instant::now),
+                    ) => (),
                 }
             }
             cancel.cancel();
