@@ -6,6 +6,9 @@ use inventory_assessment::finance::cur_attribution::{
 };
 use inventory_assessment::finance::cur_line::{CurField, CurParseError};
 use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
+use inventory_assessment::finance::gpu_sagemaker_spend::{
+    ComputeSpendAttribution, aggregate_attributed_gpu_sagemaker,
+};
 use inventory_assessment::finance::resource_identity::UnmatchedReason;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::prices::p01::Currency;
@@ -28,10 +31,14 @@ const KIND: &str = "AWS::EC2::Instance";
 const ID: &str = "i-0123ABcd";
 const EVIDENCE_KEY: &[&str] = &["assessment-aib05-reference"];
 
+#[path = "test_support/aib05_absence.rs"]
+mod aib05_absence;
 #[macro_use]
 #[path = "support/checks.rs"]
 mod checks;
 mod aib05_fixture;
+#[path = "ais18_fixture.rs"]
+mod inventory_committed_fixture;
 
 fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn Error>> {
     Ok(RuntimeCatalog::from_bytes(include_bytes!(
