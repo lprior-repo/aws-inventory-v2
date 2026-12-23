@@ -116,6 +116,7 @@ pub open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     } else if e.observed_usage_events.is_none()
         || e.usage_deployed_resource_digest.is_none()
+        || e.usage_deployed_resource_digest != e.deployed_resource_digest
         || e.usage_lookback_hours.is_none()
         || e.usage_window_start.is_none()
         || e.usage_window_end.is_none()
@@ -353,6 +354,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
     }
     if e.observed_usage_events.is_none()
         || e.usage_deployed_resource_digest.is_none()
+        || e.usage_deployed_resource_digest != e.deployed_resource_digest
         || e.usage_lookback_hours.is_none()
         || e.usage_window_start.is_none()
         || e.usage_window_end.is_none()
@@ -391,7 +393,8 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
                 None => (false, 0),
             };
             let identity_present = e.deployed_resource_digest.is_some();
-            let usage_binding_matches = e.usage_lookback_hours == e.lookback_hours
+            let usage_binding_matches = e.usage_deployed_resource_digest == e.deployed_resource_digest
+                && e.usage_lookback_hours == e.lookback_hours
                 && e.usage_window_start == e.spend_window_start
                 && e.usage_window_end == e.spend_window_end;
             let kind = match e.kind {
