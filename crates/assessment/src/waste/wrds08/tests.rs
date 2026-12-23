@@ -143,6 +143,14 @@ fn valid() -> AssessmentInput {
     evidence_only()
 }
 
+#[cfg(not(inventory_verus))]
+#[test]
+fn gib_month_price_conversion_rounds_up_and_checks_overflow() {
+    assert_eq!(flux_core::checked_gib_month_cost(10, 1_000_000), Some(10_737_419));
+    assert_eq!(flux_core::checked_gib_month_cost(1, 1), Some(2));
+    assert_eq!(flux_core::checked_gib_month_cost(i128::MAX, i128::MAX), None);
+}
+
 fn priced_valid() -> AssessmentInput {
     let input = evidence_only();
     let result = resolved_consumer(input, crate::prices::p01::Currency::USD);
@@ -155,7 +163,7 @@ fn priced_valid() -> AssessmentInput {
 
 fn priced() -> Classification {
     Classification::Priced {
-        monthly_cost_micros: 10_000_000,
+        monthly_cost_micros: 10_737_419,
         guidance: Guidance::ReviewAndCleanupEligible,
     }
 }
@@ -784,7 +792,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
     assert_eq!(
         classify(protected.evidence, protected.price),
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::BlockedByProtection,
         }
     );
@@ -812,7 +820,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
             .checked_first()
             .classification,
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::BlockedByProtection,
         }
     );
@@ -821,7 +829,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
     assert_eq!(
         classify(retained.evidence, retained.price),
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::BlockedByRetention,
         }
     );
@@ -849,7 +857,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
             .checked_first()
             .classification,
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::BlockedByRetention,
         }
     );

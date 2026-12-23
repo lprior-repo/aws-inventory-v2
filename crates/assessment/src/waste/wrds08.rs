@@ -1430,11 +1430,11 @@ verus! {
                                                                 } else { match price.rate_spec() {
                                                                     None => Classification::NotAssessed(NotAssessedReason::MissingPrice),
                                                                     Some(rate) => if rate <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPrice) }
-                                                                    else { match quantity as int * rate as int {
-                                                                        product if product < i128::MIN as int || product > i128::MAX as int =>
+                                                                    else { match (quantity as int * rate as int * 1_073_741_824 + 999_999_999) / 1_000_000_000 {
+                                                                        converted if converted < i128::MIN as int || converted > i128::MAX as int =>
                                                                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                                        product => Classification::Priced {
-                                                                            monthly_cost_micros: product as i128,
+                                                                        converted => Classification::Priced {
+                                                                            monthly_cost_micros: converted as i128,
                                                                             guidance: if protected { Guidance::BlockedByProtection }
                                                                                 else if retention_until > interval.ended_at { Guidance::BlockedByRetention }
                                                                                 else { Guidance::ReviewAndCleanupEligible },
@@ -2296,7 +2296,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::NotAssessed(NotAssessedReason::InvalidPrice)); }
         return Classification::NotAssessed(NotAssessedReason::InvalidPrice);
     }
-    let Some(monthly_cost) = flux_core::checked_product(quantity, rate) else {
+    let Some(monthly_cost) = flux_core::checked_gib_month_cost(quantity, rate) else {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)); }
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);

@@ -186,7 +186,7 @@ fn public_resolved_boundary_is_subject_local_and_recovers_after_rejections() {
         let accepted_evidence = evidence(subject);
         let accepted = assess(accepted_evidence, &region, rate);
         let expected = Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::ReviewAndCleanupEligible,
         };
         assert_published(&accepted, accepted_evidence, expected);
@@ -262,7 +262,7 @@ fn stopped_temporary_clone_remains_eligible_for_storage_cost_assessment() {
         &assess(stopped, &region, rate),
         stopped,
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::ReviewAndCleanupEligible,
         },
     );
@@ -281,13 +281,21 @@ fn public_boundary_observation_lookback_is_exact() {
         ended_at: exact_end,
         complete: true,
     });
-    exact.expiry.as_mut().expect("expiry observed").observed_through = exact_end;
-    exact.dependency_scope.as_mut().expect("scope observed").observed_through = exact_end;
+    exact
+        .expiry
+        .as_mut()
+        .expect("expiry observed")
+        .observed_through = exact_end;
+    exact
+        .dependency_scope
+        .as_mut()
+        .expect("scope observed")
+        .observed_through = exact_end;
     assert_published(
         &assess(exact, &region, rate),
         exact,
         Classification::Priced {
-            monthly_cost_micros: 10_000_000,
+            monthly_cost_micros: 10_737_419,
             guidance: Guidance::ReviewAndCleanupEligible,
         },
     );
@@ -299,8 +307,16 @@ fn public_boundary_observation_lookback_is_exact() {
         ended_at: short_end,
         complete: true,
     });
-    too_short.expiry.as_mut().expect("expiry observed").observed_through = short_end;
-    too_short.dependency_scope.as_mut().expect("scope observed").observed_through = short_end;
+    too_short
+        .expiry
+        .as_mut()
+        .expect("expiry observed")
+        .observed_through = short_end;
+    too_short
+        .dependency_scope
+        .as_mut()
+        .expect("scope observed")
+        .observed_through = short_end;
     assert_unpublished(
         &assess(too_short, &region, rate),
         too_short,
@@ -314,7 +330,7 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
     let priced = |guidance| Classification::Priced {
-        monthly_cost_micros: 10_000_000,
+        monthly_cost_micros: 10_737_419,
         guidance,
     };
 

@@ -14,15 +14,26 @@ pub(crate) fn observation_interval_valid(started_at: i64, ended_at: i64, complet
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(quantity: i128, rate: i128) -> Option<i128{v: v == quantity * rate}>[i128::MIN <= quantity * rate && quantity * rate <= i128::MAX])
+    flux::sig(fn(quantity: i128, rate: i128) -> Option<i128{v: v == (quantity * rate * 1_073_741_824 + 999_999_999) / 1_000_000_000}>[quantity > 0 && rate > 0 && quantity * rate <= i128::MAX && (quantity * rate * 1_073_741_824 + 999_999_999) / 1_000_000_000 <= i128::MAX])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (i128::MIN as int <= quantity as int * rate as int <= i128::MAX as int),
-    result.is_some() ==> result->Some_0 as int == quantity as int * rate as int,
+    result.is_some() == (quantity > 0 && rate > 0
+        && quantity as int * rate as int <= i128::MAX as int
+        && (quantity as int * rate as int * 1_073_741_824 + 999_999_999) / 1_000_000_000 <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == (quantity as int * rate as int * 1_073_741_824 + 999_999_999) / 1_000_000_000,
 ))]
-pub(crate) fn checked_product(quantity: i128, rate: i128) -> Option<i128> {
-    quantity.checked_mul(rate)
+pub(crate) fn checked_gib_month_cost(quantity: i128, rate: i128) -> Option<i128> {
+    if quantity <= 0 || rate <= 0 {
+        return None;
+    }
+    let product = quantity.checked_mul(rate)?;
+    let whole = (product / 1_000_000_000).checked_mul(1_073_741_824)?;
+    let remainder = (product % 1_000_000_000).checked_mul(1_073_741_824)?;
+    let fractional = remainder
+        .checked_add(999_999_999)?
+        .checked_div(1_000_000_000)?;
+    whole.checked_add(fractional)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
