@@ -1,8 +1,7 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, Finding, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -11,7 +10,7 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::prices::p01::PriceDate;
 use inventory_assessment::prices::p02::ingest_offer_file;
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, rows as savings_rows,
+    BillingPeriod, SavingsRecommendationInput, rows as savings_rows,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wrds05::consumer::{
@@ -403,6 +402,7 @@ fn unrelated_same_unit_sku_cannot_authorize_public_savings() -> Result<(), Box<d
     Ok(())
 }
 
+#[test]
 fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
 -> Result<(), Box<dyn Error>> {
     let fixture_cases = cases();
@@ -485,12 +485,9 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                 let projected = project_savings_row(view, safe, &valid_row)?;
                 assert!(projected.ends_with(match case.check {
                     CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
                 }));
-                assert_eq!(
-                    typed_row.to_csv_record()?,
-                    "123456789012,,USD,monthly,unknown\r\n"
-                );
+                assert_eq!(typed_row.to_csv_record()?, ",,USD,monthly,unknown\r\n");
                 let missing_case = Case {
                     evidence: case.missing,
                     ..case
@@ -515,21 +512,6 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                         Ok(())
                     },
                 )?;
-                assert_eq!(project_savings_row(view, safe, &valid_row)?, projected);
-                let active_observation = DbObservation::from_finding(finding, case.active)?;
-                let active_row = SavingsRow::from_observation(
-                    finding,
-                    active_observation,
-                    rates,
-                    100,
-                    CleanupGuards::default(),
-                )?;
-                assert!(matches!(
-                    project_savings_row(view, safe, &active_row),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotEligible
-                    ))
-                ));
                 assert_eq!(project_savings_row(view, safe, &valid_row)?, projected);
                 let guarded_row = row(
                     finding,

@@ -6,14 +6,14 @@ use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_AMOUNT_BYTES, MAX_SAVINGS_CSV_OUTPUT_BYTES,
     MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput,
-    encode_savings_csv, rows as savings_rows,
+    encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
 use inventory_core::inventory::ResourceKey;
 
 use super::{
-    AssessmentInput, CheckId, Classification, CleanupGuards, DbEvidence, NotAssessedReason, Rates,
-    assess_batch, check_from_finding_rule, monthly_rate_micros,
+    CheckId, Classification, CleanupGuards, DbEvidence, Rates, check_from_finding_rule,
+    monthly_rate_micros,
 };
 
 #[path = "consumer/binding.rs"]
@@ -687,7 +687,6 @@ pub(crate) mod consumer_tests {
     use super::{
         BillingPeriod, BoundDbEvidence, SavingsProjectionError, SavingsRecommendationInput,
         SavingsRow, project_savings_batch, project_savings_observation, project_savings_row,
-        savings_rows,
     };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -699,6 +698,7 @@ pub(crate) mod consumer_tests {
     };
     use crate::prices::p01::{Currency, PriceDate};
     use crate::prices::p02::ingest_offer_file;
+    use crate::report::csv::savings::rows as savings_rows;
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
