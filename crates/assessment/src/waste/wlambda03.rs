@@ -94,6 +94,7 @@ pub enum NotAssessedReason {
     MissingDependencyScope,
     DependencyScopeMismatch,
     MissingDurationArchitectureQuote,
+    IncompleteMetricCoverage,
     ConflictingEvidence,
     InvalidPolicy,
 }
@@ -123,6 +124,8 @@ pub struct LambdaEvidence {
     pub measured_storage_mb: i128,
     pub billed_gb_seconds: i128,
     pub observation_seconds: i128,
+    pub expected_metric_samples: u64,
+    pub observed_metric_samples: u64,
 }
 
 #[cfg(inventory_verus)]
@@ -402,6 +405,8 @@ impl LambdaRateQuote {
         && e.measured_memory_mb == 256
         && e.billed_gb_seconds == 200
         && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 720
         && rates.quote.is_some()
         && rates.quote->Some_0.check == CheckId::LowMeasuredMemory
         && rates.quote->Some_0.usd_scaled_units_per_gb_second == 10_000
@@ -411,10 +416,20 @@ impl LambdaRateQuote {
         && e.measured_storage_mb == 2_560
         && e.billed_gb_seconds == 200
         && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 720
         && rates.quote.is_some()
         && rates.quote->Some_0.check == CheckId::OverallocatedEphemeralStorage
         && rates.quote->Some_0.usd_scaled_units_per_gb_second == 10_000
         ==> result == (Classification::Priced { monthly_savings: 150 }),
+    check == CheckId::OverallocatedEphemeralStorage
+        && e.allocated_storage_mb == 10_240
+        && e.measured_storage_mb == 2_560
+        && e.billed_gb_seconds == 200
+        && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 719
+        ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
 pub fn classify_with_policy_lookback(
     check: CheckId,
@@ -427,6 +442,9 @@ pub fn classify_with_policy_lookback(
     if !flux_core::lookback_is_complete(e.observation_seconds, check.lookback_seconds()) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
+    if e.expected_metric_samples == 0 || e.expected_metric_samples != e.observed_metric_samples {
+        return Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage);
+    }
     classify(check, e, rates)
 }
 
@@ -437,6 +455,8 @@ pub fn classify_with_policy_lookback(
         && e.measured_memory_mb == 256
         && e.billed_gb_seconds == 200
         && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 720
         && rates.quote.is_some()
         && rates.quote->Some_0.check == CheckId::LowMeasuredMemory
         && rates.quote->Some_0.usd_scaled_units_per_gb_second == 10_000
@@ -446,62 +466,108 @@ pub fn classify_with_policy_lookback(
         && e.measured_storage_mb == 2_560
         && e.billed_gb_seconds == 200
         && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 720
         && rates.quote.is_some()
         && rates.quote->Some_0.check == CheckId::OverallocatedEphemeralStorage
         && rates.quote->Some_0.usd_scaled_units_per_gb_second == 10_000
         ==> result == (Classification::Priced { monthly_savings: 150 }),
+    check == CheckId::OverallocatedEphemeralStorage
+        && e.allocated_storage_mb == 10_240
+        && e.measured_storage_mb == 2_560
+        && e.billed_gb_seconds == 200
+        && e.observation_seconds == 2_592_000
+        && e.expected_metric_samples == 720
+        && e.observed_metric_samples == 719
+        ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
-pub fn classify(
-    check: CheckId,
-    e: LambdaEvidence,
-    rates: LambdaRates,
-) -> Classification {
+pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classification {
     let (allocated, measured) = match check {
         CheckId::LowMeasuredMemory => (e.allocated_memory_mb, e.measured_memory_mb),
         CheckId::OverallocatedEphemeralStorage => (e.allocated_storage_mb, e.measured_storage_mb),
     };
-    if e.observation_seconds <= 0 {
+    if !flux_core::observation_is_admissible(e.observation_seconds) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
     if e.observation_seconds < 2_592_000 {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
-    let quantities_admissible =
-        allocated > 0 && measured >= 0 && measured <= allocated && e.billed_gb_seconds >= 0;
+    if e.expected_metric_samples == 0 || e.expected_metric_samples != e.observed_metric_samples {
+        return Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage);
+    }
+    let quantities_admissible = match check {
+        CheckId::LowMeasuredMemory => {
+            flux_core::low_memory_quantities_admissible(allocated, measured, e.billed_gb_seconds)
+        }
+        CheckId::OverallocatedEphemeralStorage => {
+            flux_core::ephemeral_storage_quantities_admissible(
+                allocated,
+                measured,
+                e.billed_gb_seconds,
+            )
+        }
+    };
     if !quantities_admissible {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if allocated.checked_mul(10_000).is_none()
-        || e.billed_gb_seconds
-            .checked_mul(allocated - measured)
-            .is_none()
+    let Some(excess) = allocated.checked_sub(measured) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        if check == CheckId::LowMeasuredMemory
+            && e.allocated_memory_mb == 1_024
+            && e.measured_memory_mb == 256
+            && e.billed_gb_seconds == 200
+        {
+            assert(allocated == 1_024);
+            assert(excess == 768);
+            assert(allocated.checked_mul(10_000).is_some());
+            assert(e.billed_gb_seconds.checked_mul(excess).is_some());
+        }
+        if check == CheckId::OverallocatedEphemeralStorage
+            && e.allocated_storage_mb == 10_240
+            && e.measured_storage_mb == 2_560
+            && e.billed_gb_seconds == 200
+        {
+            assert(allocated == 10_240);
+            assert(excess == 7_680);
+            assert(allocated.checked_mul(10_000).is_some());
+            assert(e.billed_gb_seconds.checked_mul(excess).is_some());
+            assert(check != CheckId::LowMeasuredMemory);
+            assert(measured <= allocated / 4);
+        }
+    }
+    if allocated.checked_mul(10_000).is_none() || e.billed_gb_seconds.checked_mul(excess).is_none()
     {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     }
     if !flux_core::lookback_is_complete(e.observation_seconds, check.lookback_seconds()) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
-    if check == CheckId::OverallocatedEphemeralStorage {
-        if let Some(rate) = rates.rate_for_check(check) {
-            let Some(numerator) = e.billed_gb_seconds.checked_mul(allocated - measured) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            if numerator.checked_mul(rate).is_none() {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            }
+    #[cfg(not(inventory_verus))]
+    if matches!(check, CheckId::OverallocatedEphemeralStorage)
+        && let Some(rate) = rates.rate_for_check(check)
+    {
+        let Some(numerator) = e.billed_gb_seconds.checked_mul(excess) else {
+            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+        };
+        if numerator.checked_mul(rate).is_none() {
+            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
         }
     }
     let signal_matches = measured <= allocated / 4;
     if !signal_matches {
         return Classification::NotEligible;
     }
-    if check == CheckId::LowMeasuredMemory {
+    if matches!(check, CheckId::LowMeasuredMemory) {
         return Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote);
     }
     #[cfg(not(inventory_verus))]
     if let Some(reason) = rates.failure {
         return Classification::NotAssessed(reason);
     }
+    #[cfg(not(inventory_verus))]
     let rate = match rates.rate_for_check(check) {
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -528,10 +594,12 @@ pub fn classify(
             Some(rate) => rate,
             None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
         },
-        _ => return Classification::NotAssessed(match check {
-            CheckId::LowMeasuredMemory => NotAssessedReason::MissingDurationArchitectureQuote,
-            CheckId::OverallocatedEphemeralStorage => NotAssessedReason::MissingRate,
-        }),
+        _ => {
+            return Classification::NotAssessed(match check {
+                CheckId::LowMeasuredMemory => NotAssessedReason::MissingDurationArchitectureQuote,
+                CheckId::OverallocatedEphemeralStorage => NotAssessedReason::MissingRate,
+            });
+        }
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -552,11 +620,10 @@ pub fn classify(
             assert(allocated == 10_240);
             assert(measured == 2_560);
             assert(rate == 10_000);
-            assert(flux_core::measured_delta_spec(200, 10_240, 2_560, 10_000) == Some(150i128));
+            assert(flux_core::measured_delta_spec(200, 10_240, 2_560, 10_000) == Some(150i128)) by (compute);
         }
     }
-    let savings_result =
-        flux_core::measured_delta(allocated, measured, e.billed_gb_seconds, rate);
+    let savings_result = flux_core::measured_delta(allocated, measured, e.billed_gb_seconds, rate);
     #[cfg(inventory_verus)]
     proof! {
         if check == CheckId::OverallocatedEphemeralStorage
@@ -615,8 +682,6 @@ where
 {
     assess_lambda(inputs)
 }
-
-#[cfg(not(inventory_verus))]
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -709,6 +774,8 @@ pub struct LambdaObservation {
     pub measured_storage_mb: Option<i128>,
     pub billed_gb_seconds: Option<i128>,
     pub observation_seconds: Option<i128>,
+    pub expected_metric_samples: Option<u64>,
+    pub observed_metric_samples: Option<u64>,
 }
 
 #[cfg(not(inventory_verus))]
@@ -797,6 +864,8 @@ impl LambdaAssessment {
             !cleanup_excluded(item.input(), item.input().check.policy())
                 && item.classification
                     != Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+                && item.classification
+                    != Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
                 && matches!(
                     item.classification,
                     Classification::Priced { .. } | Classification::NotAssessed(_)
@@ -813,10 +882,7 @@ impl LambdaAssessment {
 
 #[cfg(not(inventory_verus))]
 fn unused_dimension(value: Option<i128>) -> i128 {
-    match value {
-        Some(value) => value,
-        None => 0,
-    }
+    value.unwrap_or_default()
 }
 
 #[cfg(not(inventory_verus))]
@@ -860,6 +926,22 @@ fn complete_evidence(
     let observation_seconds = observation
         .observation_seconds
         .ok_or(NotAssessedReason::MissingObservation)?;
+    let metric_samples_complete = matches!(
+        (
+            observation.expected_metric_samples,
+            observation.observed_metric_samples,
+        ),
+        (Some(expected), Some(observed)) if expected > 0 && expected == observed
+    );
+    if !metric_samples_complete {
+        return Err(NotAssessedReason::IncompleteMetricCoverage);
+    }
+    let expected_metric_samples = observation
+        .expected_metric_samples
+        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
+    let observed_metric_samples = observation
+        .observed_metric_samples
+        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
     Ok(LambdaEvidence {
         allocated_memory_mb: match check {
             CheckId::LowMeasuredMemory => allocated,
@@ -883,6 +965,8 @@ fn complete_evidence(
         },
         billed_gb_seconds,
         observation_seconds,
+        expected_metric_samples,
+        observed_metric_samples,
     })
 }
 
@@ -952,6 +1036,8 @@ fn same_relevant_input(left: &LambdaInput, right: &LambdaInput) -> bool {
     dimensions_match
         && left.evidence.billed_gb_seconds == right.evidence.billed_gb_seconds
         && left.evidence.observation_seconds == right.evidence.observation_seconds
+        && left.evidence.expected_metric_samples == right.evidence.expected_metric_samples
+        && left.evidence.observed_metric_samples == right.evidence.observed_metric_samples
         && (left.check == CheckId::LowMeasuredMemory || left.rates == right.rates)
         && left.binding == right.binding
         && left.dependency_scope == right.dependency_scope
@@ -968,11 +1054,12 @@ fn adverse_reason_priority(reason: NotAssessedReason) -> Option<u8> {
         NotAssessedReason::MissingDependencyScope => Some(2),
         NotAssessedReason::DependencyScopeMismatch => Some(3),
         NotAssessedReason::IncompleteLookback => Some(4),
-        NotAssessedReason::InvalidQuantity => Some(5),
-        NotAssessedReason::InvalidPolicy => Some(6),
-        NotAssessedReason::MissingRate => Some(7),
-        NotAssessedReason::MissingDurationArchitectureQuote => Some(8),
-        NotAssessedReason::ArithmeticOverflow => Some(9),
+        NotAssessedReason::IncompleteMetricCoverage => Some(5),
+        NotAssessedReason::InvalidQuantity => Some(6),
+        NotAssessedReason::InvalidPolicy => Some(7),
+        NotAssessedReason::MissingRate => Some(8),
+        NotAssessedReason::MissingDurationArchitectureQuote => Some(9),
+        NotAssessedReason::ArithmeticOverflow => Some(10),
         _ => None,
     }
 }
@@ -989,7 +1076,10 @@ fn merge_not_assessed(slot: &mut Option<NotAssessedReason>, reason: NotAssessedR
         *slot = Some(NotAssessedReason::ConflictingEvidence);
         return;
     }
-    match (adverse_reason_priority(existing), adverse_reason_priority(reason)) {
+    match (
+        adverse_reason_priority(existing),
+        adverse_reason_priority(reason),
+    ) {
         (Some(existing_priority), Some(reason_priority)) => {
             if reason_priority < existing_priority {
                 *slot = Some(reason);
@@ -1001,8 +1091,9 @@ fn merge_not_assessed(slot: &mut Option<NotAssessedReason>, reason: NotAssessedR
         (None, None)
             if existing == NotAssessedReason::MissingRate
                 || existing == NotAssessedReason::MissingDurationArchitectureQuote => {}
-        (None, None) if reason == NotAssessedReason::MissingRate
-            || reason == NotAssessedReason::MissingDurationArchitectureQuote =>
+        (None, None)
+            if reason == NotAssessedReason::MissingRate
+                || reason == NotAssessedReason::MissingDurationArchitectureQuote =>
         {
             *slot = Some(reason);
         }
@@ -1043,7 +1134,8 @@ where
             {
                 existing.conflict = true;
             }
-            if classification == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence) {
+            if classification == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            {
                 existing.conflict = true;
             }
             if classification == Classification::NotEligible {
@@ -1078,7 +1170,8 @@ where
         if item.blocked {
             item.classification = Classification::NotEligible;
         } else if item.conflict {
-            item.classification = Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+            item.classification =
+                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
         } else if let Some(reason) = item.not_assessed {
             item.classification = Classification::NotAssessed(reason);
         }
@@ -1215,6 +1308,8 @@ pub fn recommendations<'view>(
         .filter(|result| {
             result.classification()
                 != Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+                && result.classification()
+                    != Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
         })
         .filter_map(|result| {
             Some(SavingsRecommendation {

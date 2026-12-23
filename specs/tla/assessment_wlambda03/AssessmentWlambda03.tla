@@ -2,14 +2,14 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "storage", "failure", "edge"}
+Scenarios == {"happy", "storage", "failure", "edge", "conflict"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"low-measured-memory", "overallocated-ephemeral-storage"}
 Classifications == {"priced", "not-assessed", "not-eligible"}
 Missing == -1
 Lookback == 2592000
-ArithmeticLimit == 9223372036854775807
+ArithmeticLimit == 2147483647
 
 CheckedProduct(left, right) ==
     IF left < 0 \/ right < 0 \/ (right > 0 /\ left > ArithmeticLimit \div right)
@@ -19,20 +19,23 @@ CheckedProduct(left, right) ==
 Base(check, allocated, measured, billed, observation, rate, quote) ==
     [check |-> check, allocated |-> allocated, measured |-> measured,
      billed |-> billed, observation |-> observation, rate |-> rate,
-     quote |-> quote, duration_quote |-> FALSE, architecture_quote |-> FALSE,
+     quote |-> quote, expected_samples |-> 720, observed_samples |-> 720,
+     duration_quote |-> FALSE, architecture_quote |-> FALSE,
      kind |-> "function", protected |-> FALSE, binding |-> "bound",
      subject |-> "lambda-function", account |-> "account-a"]
 
-Memory == Base("low-measured-memory", 1024, 256, 200, Lookback, 10000, TRUE)
+Memory == Base("low-measured-memory", 1024, 256, 200, Lookback, 100, TRUE)
 MemoryNearMiss == [Memory EXCEPT !.measured = 257]
 MemoryMissingMetrics == [Memory EXCEPT !.observation = Missing]
 MemoryShortLookback == [Memory EXCEPT !.observation = Lookback - 1]
 MemoryUnbound == [Memory EXCEPT !.binding = "unbound"]
 MemoryOtherKind == [Memory EXCEPT !.kind = "other"]
 MemoryProtected == [Memory EXCEPT !.protected = TRUE]
-Storage == Base("overallocated-ephemeral-storage", 10240, 2560, 200, Lookback, 10000, TRUE)
+Storage == Base("overallocated-ephemeral-storage", 10240, 2560, 200, Lookback, 100, TRUE)
 StorageNearMiss == [Storage EXCEPT !.measured = 2561]
 StorageMissingMetrics == [Storage EXCEPT !.measured = Missing]
+StorageGappedMetrics == [Storage EXCEPT !.observed_samples = 719]
+StorageConflict == [Storage EXCEPT !.measured = 2559]
 StorageShortLookback == [Storage EXCEPT !.observation = Lookback - 1]
 StorageMissingQuote == [Storage EXCEPT !.quote = FALSE]
 StorageZeroSavings == [Storage EXCEPT !.billed = 0]
@@ -41,7 +44,8 @@ StoragePositiveSavings == [Storage EXCEPT !.billed = 2]
 
 AllInputs == {Memory, MemoryNearMiss, MemoryMissingMetrics, MemoryShortLookback,
               MemoryUnbound, MemoryOtherKind, MemoryProtected, Storage,
-              StorageNearMiss, StorageMissingMetrics, StorageShortLookback,
+              StorageNearMiss, StorageMissingMetrics, StorageGappedMetrics,
+              StorageConflict, StorageShortLookback,
               StorageMissingQuote, StorageZeroSavings, StorageRoundedToZero,
               StoragePositiveSavings}
 
@@ -50,14 +54,16 @@ Calls == CASE Scenario = "happy" -> <<Memory>>
           [] Scenario = "failure" -> <<Storage, StorageMissingMetrics, Storage>>
           [] Scenario = "edge" -> <<StorageZeroSavings, StorageRoundedToZero,
                                     StoragePositiveSavings>>
-CallLimit == Len(Calls)
+          [] Scenario = "conflict" -> <<Storage, StorageConflict>>
+CallLimit == IF Scenario = "conflict" THEN 1 ELSE Len(Calls)
 
 Complete(input) == input.observation >= Lookback
+MetricSamplesComplete(input) == input.expected_samples > 0 /\ input.expected_samples = input.observed_samples
 Signal(input) == input.measured <= input.allocated \div 4
 RawSavings(input) ==
     LET numerator == CheckedProduct(
         CheckedProduct(input.billed, input.allocated - input.measured), input.rate)
-        denominator == CheckedProduct(input.allocated, 10000)
+        denominator == CheckedProduct(input.allocated, 100)
     IN IF numerator = Missing \/ denominator = Missing
        THEN Missing
        ELSE numerator \div denominator
@@ -70,9 +76,15 @@ Savings(input) ==
        /\ input.rate > 0
        /\ input.quote
        /\ Complete(input)
+       /\ MetricSamplesComplete(input)
     THEN IF RawSavings(input) = Missing THEN 0 ELSE RawSavings(input)
     ELSE 0
 
+
+\* TLC uses signed 32-bit model integers. Rates are stored at 1/100 of the
+\* production scaled rate; dividing the 10,000 denominator by the same factor
+\* preserves the savings quotient exactly. For example, 10,000 -> 100 and
+\* 200 * (10,240-2,560) * 100 / (10,240*100) = 150, matching production.
 Classify(input) ==
     IF input.kind # "function" \/ input.protected
        \/ input.binding # "bound"
@@ -83,7 +95,7 @@ Classify(input) ==
     ELSE IF input.allocated <= 0 \/ input.measured < 0
        \/ input.measured > input.allocated \/ input.billed < 0
     THEN "not-assessed"
-    ELSE IF ~Complete(input)
+    ELSE IF ~Complete(input) \/ ~MetricSamplesComplete(input)
     THEN "not-assessed"
     ELSE IF ~Signal(input)
     THEN "not-eligible"
@@ -115,11 +127,31 @@ PublicationFrom(results, i) ==
     ELSE IF results[i].classification = "priced"
          THEN <<results[i].savings>> \o PublicationFrom(results, i + 1)
          ELSE PublicationFrom(results, i + 1)
-BatchPublication(results) == PublicationFrom(results, 1)
-MergedResult(results) == IF Len(results) = 0 THEN NoResult ELSE results[Len(results)]
-
+ConflictExists(results) ==
+    \E i, j \in 1..Len(results):
+        /\ i < j
+        /\ results[i].classification = "priced"
+        /\ results[j].classification = "priced"
+        /\ results[i].input.account = results[j].input.account
+        /\ results[i].input.subject = results[j].input.subject
+        /\ results[i].input.check = results[j].input.check
+        /\ results[i].input.measured # results[j].input.measured
+ConflictResult == [Result(Storage) EXCEPT
+    !.classification = "not-assessed",
+    !.savings = 0,
+    !.reason = "ConflictingEvidence"]
+BatchPublication(results) ==
+    IF ConflictExists(results) THEN <<>> ELSE PublicationFrom(results, 1)
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
+BatchInputs == IF Scenario = "conflict" THEN <<Storage, StorageConflict>> ELSE <<>>
+BatchConflict == Scenario = "conflict" /\ Len(BatchInputs) = 2
+BatchConflictResult ==
+    IF BatchConflict THEN ConflictResult ELSE NoResult
+MergedResult(results) ==
+    IF Len(results) = 0 THEN NoResult
+    ELSE IF ConflictExists(results) THEN ConflictResult
+    ELSE results[Len(results)]
 
 Init ==
     /\ Scenario \in Scenarios
@@ -133,11 +165,14 @@ Init ==
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET next_history == Append(history, Result(Calls[call]))
-       IN /\ public_result' = MergedResult(next_history)
-          /\ consumer_result' = MergedResult(next_history)
+    /\ LET next_history ==
+           IF BatchConflict
+           THEN Append(Append(history, Result(BatchInputs[1])), Result(BatchInputs[2]))
+           ELSE Append(history, Result(Calls[call]))
+       IN /\ public_result' = IF BatchConflict THEN BatchConflictResult ELSE MergedResult(next_history)
+          /\ consumer_result' = IF BatchConflict THEN BatchConflictResult ELSE MergedResult(next_history)
           /\ history' = next_history
-          /\ publication' = BatchPublication(next_history)
+          /\ publication' = IF BatchConflict THEN <<>> ELSE BatchPublication(next_history)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
@@ -149,10 +184,10 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
-    /\ Len(history) <= CallLimit
+    /\ Len(history) <= IF BatchConflict THEN 2 ELSE CallLimit
     /\ history \in Seq({Result(input) : input \in AllInputs})
-    /\ public_result \in {NoResult} \cup {Result(input) : input \in AllInputs}
-    /\ consumer_result \in {NoResult} \cup {Result(input) : input \in AllInputs}
+    /\ public_result \in {NoResult, ConflictResult} \cup {Result(input) : input \in AllInputs}
+    /\ consumer_result \in {NoResult, ConflictResult} \cup {Result(input) : input \in AllInputs}
     /\ publication \in PublicationDomain
 
 EvidenceTypes ==
@@ -191,7 +226,16 @@ ZeroSavingsIsNotPublished ==
     /\ Savings(StoragePositiveSavings) = 1
 
 NotAssessedHasNoSavings ==
-    \A input \in AllInputs: Classify(input) = "not-assessed" => Savings(input) = 0
+    /\ \A input \in AllInputs: Classify(input) = "not-assessed" => Savings(input) = 0
+    /\ Classify(StorageGappedMetrics) = "not-assessed"
+    /\ Savings(StorageGappedMetrics) = 0
+    /\ Classify(StorageConflict) = "priced"
+    /\ Savings(StorageConflict) = 150
+    /\ (Scenario = "failure" => ~ConflictExists(history))
+    /\ (Scenario = "conflict" => ConflictExists(history))
+    /\ (Scenario = "conflict" => public_result = ConflictResult)
+    /\ (Scenario = "conflict" => consumer_result = ConflictResult)
+    /\ (Scenario = "conflict" => publication = <<>>)
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs: Classify(input) = "priced" => Savings(input) = RawSavings(input)
@@ -204,14 +248,17 @@ ThresholdEitherSide ==
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
-    /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history): history[i] = Result(Calls[i])
+    /\ (phase = "done" => Len(history) = IF BatchConflict THEN 2 ELSE call)
+    /\ (Scenario # "conflict" => \A i \in 1..Len(history): history[i] = Result(Calls[i]))
+    /\ (BatchConflict /\ Len(history) = 2 =>
+         history = <<Result(BatchInputs[1]), Result(BatchInputs[2])>>)
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = MergedResult(history))
 
 ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
     /\ (Len(history) > 0 => consumer_result = MergedResult(history))
+    /\ (BatchConflict /\ Len(history) > 0 => consumer_result = ConflictResult)
 
 ConflictSelectionFailsClosed ==
     /\ Classify(Memory) = "not-assessed"
@@ -220,6 +267,12 @@ ConflictSelectionFailsClosed ==
     /\ Classify(MemoryOtherKind) = "not-eligible"
     /\ Classify(MemoryProtected) = "not-eligible"
     /\ BatchPublication(<<Result(Memory), Result(Storage)>>) = <<150>>
+    /\ ConflictExists(<<Result(Storage), Result(StorageConflict)>>)
+    /\ BatchPublication(<<Result(Storage), Result(StorageConflict)>>) = <<>>
+    /\ MergedResult(<<Result(Storage), Result(StorageConflict)>>).classification = "not-assessed"
+    /\ MergedResult(<<Result(Storage), Result(StorageConflict)>>).reason = "ConflictingEvidence"
+    /\ MergedResult(<<Result(Storage), Result(StorageConflict)>>).savings = 0
+    /\ BatchPublication(<<Result(Storage), Result(StorageConflict)>>) = <<>>
 
 FreshRequestSeparation ==
     /\ BatchPublication(<<Result(Memory), Result(Storage)>>) = <<150>>
@@ -252,6 +305,15 @@ FailureWitness ==
     /\ history[3].classification = "priced"
     /\ publication = <<150, 150>>
 
+ConflictWitness ==
+    /\ Scenario = "conflict" /\ phase = "done" /\ Len(history) = 2
+    /\ history = <<Result(BatchInputs[1]), Result(BatchInputs[2])>>
+    /\ ConflictExists(history)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.reason = "ConflictingEvidence"
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ Len(history) = 3
     /\ history[1].classification = "not-eligible"
@@ -263,4 +325,5 @@ NotReachedHappy == ~HappyWitness
 NotReachedStorage == ~StorageWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedConflict == ~ConflictWitness
 ====

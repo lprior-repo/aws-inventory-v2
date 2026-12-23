@@ -145,6 +145,8 @@ fn deployed_input(subject: &str, check: CheckId) -> Result<LambdaInput, Box<dyn 
             measured_storage_mb: Some(measured_storage),
             billed_gb_seconds: Some(200),
             observation_seconds: Some(LOOKBACK_SECONDS),
+            expected_metric_samples: Some(720),
+            observed_metric_samples: Some(720),
         },
         rates: resolved_rates(check)?,
         dependency_scope: Some(scope(check)),
@@ -391,7 +393,12 @@ fn lambda_check_sources_and_units_are_stable() {
 fn public_threshold_results_are_isolated_by_lambda_check() -> Result<(), Box<dyn Error>> {
     let check = CheckId::OverallocatedEphemeralStorage;
     for (measured, expected) in [
-        (2_560, Classification::Priced { monthly_savings: 150 }),
+        (
+            2_560,
+            Classification::Priced {
+                monthly_savings: 150,
+            },
+        ),
         (2_561, Classification::NotEligible),
     ] {
         let mut input = deployed_input(subject(check), check)?;
@@ -402,7 +409,10 @@ fn public_threshold_results_are_isolated_by_lambda_check() -> Result<(), Box<dyn
         assert_eq!(result.classification(), expected);
         assert_eq!(result.input().evidence.allocated_storage_mb, Some(10_240));
         assert_eq!(result.input().evidence.measured_storage_mb, Some(measured));
-        assert_eq!(result.input().evidence.observation_seconds, Some(LOOKBACK_SECONDS));
+        assert_eq!(
+            result.input().evidence.observation_seconds,
+            Some(LOOKBACK_SECONDS)
+        );
         assert_eq!(result.input().dependency_scope, Some(scope(check)));
         assert_eq!(result.monthly_savings(), expected.monthly_savings());
         let publication_count = usize::from(matches!(expected, Classification::Priced { .. }));
@@ -410,7 +420,10 @@ fn public_threshold_results_are_isolated_by_lambda_check() -> Result<(), Box<dyn
         assert_eq!(assessment.recommendations().count(), publication_count);
     }
 
-    let memory = deployed_input(subject(CheckId::LowMeasuredMemory), CheckId::LowMeasuredMemory)?;
+    let memory = deployed_input(
+        subject(CheckId::LowMeasuredMemory),
+        CheckId::LowMeasuredMemory,
+    )?;
     let memory_assessment = assess_lambda([memory]);
     let memory_result = sole(&memory_assessment)?;
     assert_eq!(
@@ -432,6 +445,28 @@ fn public_threshold_results_are_isolated_by_lambda_check() -> Result<(), Box<dyn
     assert_eq!(result.monthly_savings(), None);
     assert_eq!(assessment.publication().count(), 0);
     assert_eq!(assessment.recommendations().count(), 1);
+    Ok(())
+}
+
+#[test]
+fn public_bound_consumer_rejects_missing_metric_samples() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::OverallocatedEphemeralStorage;
+    let fixture = bound_fixture(check)?;
+    let view = view_for(&fixture)?;
+    let safe = safe_report(&view)?;
+    let mut gapped = fixture.input.clone();
+    gapped.evidence.observed_metric_samples = Some(719);
+    let assessment = assess_lambda([gapped]);
+    assert_eq!(
+        assessment.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+    );
+    assert_eq!(assessment.publication().count(), 0);
+    assert!(recommendations(&view, &assessment).is_empty());
+    assert_eq!(
+        savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)?,
+        SAVINGS_CSV_HEADER
+    );
     Ok(())
 }
 
@@ -513,6 +548,8 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
         missing_observation.evidence.observation_seconds = None;
         let mut short_lookback = valid.clone();
         short_lookback.evidence.observation_seconds = Some(LOOKBACK_SECONDS - 1);
+        let mut gapped_metric = valid.clone();
+        gapped_metric.evidence.observed_metric_samples = Some(719);
         let mut missing_scope = valid.clone();
         missing_scope.dependency_scope = None;
         let mut missing_rate = valid.clone();
@@ -538,6 +575,10 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
                 Classification::NotAssessed(NotAssessedReason::IncompleteLookback),
             ),
             (
+                gapped_metric,
+                Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
+            ),
+            (
                 missing_scope,
                 Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
             ),
@@ -556,6 +597,7 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
                 expected,
                 Classification::NotEligible
                     | Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+                    | Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
             ) {
                 assert!(projected.is_empty());
             } else {
@@ -587,6 +629,7 @@ fn public_bound_consumer_fail_closed_then_recovers_for_both_ids() -> Result<(), 
                 expected,
                 Classification::NotEligible
                     | Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+                    | Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
             ) {
                 assert!(projected.is_empty());
             }
@@ -817,7 +860,6 @@ fn same_local_name_in_distinct_accounts_keeps_independent_bound_results()
             );
         }
 
-
         let recovered = select_priced([first.input.clone()]);
         assert_eq!(recovered.items().len(), 1);
         assert_eq!(sole(&recovered)?.monthly_savings(), Some(150));
@@ -858,7 +900,11 @@ fn public_duplicate_identity_and_cleanup_exclusions_are_fail_closed() -> Result<
             .ok_or("missing duplicate-scoped Lambda result")?;
         assert_eq!(
             result.monthly_savings(),
-            if check == CheckId::LowMeasuredMemory { None } else { Some(150) }
+            if check == CheckId::LowMeasuredMemory {
+                None
+            } else {
+                Some(150)
+            }
         );
     }
 

@@ -2,3 +2,4 @@ AssessmentWlambda03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is v
 AssessmentWlambda03.storage.expect-violation.cfg	12	Invariant NotReachedStorage is violated.
 AssessmentWlambda03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWlambda03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWlambda03.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.

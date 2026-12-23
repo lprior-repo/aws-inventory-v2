@@ -68,17 +68,17 @@ pub fn storage_threshold_is_strictly_positive(savings: i128) -> bool {
 
 #[flux::sig(fn() -> Option<i128{v: v == 0 && v >= 0}>[true])]
 pub fn exact_memory_no_overallocation_produces_zero_delta() -> Option<i128> {
-    production::low_memory_delta(1024, 1024, 100_000, 10_000_000_000)
+    production::measured_delta(1024, 1024, 100_000, 10_000_000_000)
 }
 
 #[flux::sig(fn() -> Option<i128{v: v == 0 && v >= 0}>[true])]
 pub fn exact_storage_no_overallocation_produces_zero_delta() -> Option<i128> {
-    production::ephemeral_storage_delta(1024, 1024, 100_000, 10_000_000_000)
+    production::measured_delta(1024, 1024, 100_000, 10_000_000_000)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn exact_half_allocation_delta_uses_scaled_quote() -> bool {
-    let Some(value) = production::low_memory_delta(4, 2, 2, 10_000) else {
+    let Some(value) = production::measured_delta(4, 2, 2, 10_000) else {
         return false;
     };
     value == 1
@@ -86,7 +86,7 @@ pub fn exact_half_allocation_delta_uses_scaled_quote() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_exact_half_allocation_delta_uses_chargeable_capacity() -> bool {
-    let Some(value) = production::ephemeral_storage_delta(4, 3, 2, 10_000) else {
+    let Some(value) = production::measured_delta(4, 3, 2, 10_000) else {
         return false;
     };
     value == 0
@@ -94,7 +94,7 @@ pub fn storage_exact_half_allocation_delta_uses_chargeable_capacity() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_one_mb_below_allocation_has_exact_delta() -> bool {
-    let Some(value) = production::low_memory_delta(4, 3, 4, 10_000) else {
+    let Some(value) = production::measured_delta(4, 3, 4, 10_000) else {
         return false;
     };
     value == 1
@@ -102,7 +102,7 @@ pub fn memory_one_mb_below_allocation_has_exact_delta() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_one_mb_below_allocation_has_exact_delta() -> bool {
-    let Some(value) = production::ephemeral_storage_delta(4, 3, 4, 10_000) else {
+    let Some(value) = production::measured_delta(4, 3, 4, 10_000) else {
         return false;
     };
     value == 1
@@ -110,7 +110,7 @@ pub fn storage_one_mb_below_allocation_has_exact_delta() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_positive_allocation_but_zero_excess_has_zero_delta() -> bool {
-    let Some(value) = production::low_memory_delta(1024, 1024, 100_000, 10_000_000_000) else {
+    let Some(value) = production::measured_delta(1024, 1024, 100_000, 10_000_000_000) else {
         return false;
     };
     value == 0
@@ -118,8 +118,7 @@ pub fn memory_positive_allocation_but_zero_excess_has_zero_delta() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_positive_allocation_but_zero_excess_has_zero_delta() -> bool {
-    let Some(value) = production::ephemeral_storage_delta(2048, 2048, 100_000, 10_000_000_000)
-    else {
+    let Some(value) = production::measured_delta(2048, 2048, 100_000, 10_000_000_000) else {
         return false;
     };
     value == 0
@@ -142,7 +141,7 @@ pub fn zero_savings_is_never_publishable() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_savings_exact_threshold_is_published() -> bool {
-    let Some(savings) = production::low_memory_delta(1024, 512, 200, 10_000) else {
+    let Some(savings) = production::measured_delta(1024, 512, 200, 10_000) else {
         return false;
     };
     savings > 0 && savings >= 100
@@ -150,7 +149,7 @@ pub fn memory_savings_exact_threshold_is_published() -> bool {
 
 #[flux::sig(fn() -> bool[false])]
 pub fn storage_savings_one_below_threshold_is_not_published() -> bool {
-    let Some(savings) = production::ephemeral_storage_delta(1024, 768, 198, 10_000) else {
+    let Some(savings) = production::measured_delta(1024, 768, 198, 10_000) else {
         return false;
     };
     savings > 0 && savings >= 100
@@ -159,7 +158,7 @@ pub fn storage_savings_one_below_threshold_is_not_published() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_zero_allocation_is_inadmissible() -> bool {
     matches!(
-        production::low_memory_delta(0, 0, 100_000, 10_000_000_000),
+        production::measured_delta(0, 0, 100_000, 10_000_000_000),
         None
     )
 }
@@ -167,23 +166,20 @@ pub fn memory_zero_allocation_is_inadmissible() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_peak_above_allocation_is_inadmissible() -> bool {
     matches!(
-        production::low_memory_delta(1024, 1025, 100_000, 10_000_000_000),
+        production::measured_delta(1024, 1025, 100_000, 10_000_000_000),
         None
     )
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_zero_allocation_is_inadmissible() -> bool {
-    matches!(
-        production::ephemeral_storage_delta(0, 0, 512, 10_000_000_000),
-        None
-    )
+    matches!(production::measured_delta(0, 0, 512, 10_000_000_000), None)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_peak_above_allocation_is_inadmissible() -> bool {
     matches!(
-        production::ephemeral_storage_delta(1024, 1025, 512, 10_000_000_000),
+        production::measured_delta(1024, 1025, 512, 10_000_000_000),
         None
     )
 }
@@ -191,7 +187,7 @@ pub fn storage_peak_above_allocation_is_inadmissible() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_negative_peak_is_inadmissible() -> bool {
     matches!(
-        production::ephemeral_storage_delta(2048, -1, 512, 10_000_000_000),
+        production::measured_delta(2048, -1, 512, 10_000_000_000),
         None
     )
 }
@@ -199,7 +195,7 @@ pub fn storage_negative_peak_is_inadmissible() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_negative_peak_is_inadmissible() -> bool {
     matches!(
-        production::low_memory_delta(2048, -1, 100_000, 10_000_000_000),
+        production::measured_delta(2048, -1, 100_000, 10_000_000_000),
         None
     )
 }
@@ -207,7 +203,7 @@ pub fn memory_negative_peak_is_inadmissible() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_negative_billing_is_inadmissible() -> bool {
     matches!(
-        production::ephemeral_storage_delta(2048, 1024, -1, 10_000_000_000),
+        production::measured_delta(2048, 1024, -1, 10_000_000_000),
         None
     )
 }
@@ -215,7 +211,7 @@ pub fn storage_negative_billing_is_inadmissible() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_negative_billing_is_inadmissible() -> bool {
     matches!(
-        production::low_memory_delta(2048, 1024, -1, 10_000_000_000),
+        production::measured_delta(2048, 1024, -1, 10_000_000_000),
         None
     )
 }
@@ -302,21 +298,18 @@ pub fn missing_billing_evidence_is_inadmissible_for_storage() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_nonpositive_quote_is_inadmissible() -> bool {
-    matches!(production::low_memory_delta(1024, 512, 100_000, 0), None)
+    matches!(production::measured_delta(1024, 512, 100_000, 0), None)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_nonpositive_quote_is_inadmissible() -> bool {
-    matches!(
-        production::ephemeral_storage_delta(1024, 512, 100_000, -1),
-        None
-    )
+    matches!(production::measured_delta(1024, 512, 100_000, -1), None)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_extreme_quote_overflow_is_unpriced() -> bool {
     matches!(
-        production::low_memory_delta(
+        production::measured_delta(
             1024,
             512,
             100_000,
@@ -329,7 +322,7 @@ pub fn memory_extreme_quote_overflow_is_unpriced() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_extreme_billing_overflow_is_unpriced() -> bool {
     matches!(
-        production::ephemeral_storage_delta(
+        production::measured_delta(
             2048,
             1024,
             170_141_183_460_469_231_731_687_303_715_884_105_727,

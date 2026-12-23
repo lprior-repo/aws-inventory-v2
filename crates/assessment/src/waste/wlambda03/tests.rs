@@ -135,13 +135,16 @@ fn rate_offer_with_description_and_date(
         }),
     );
     let mut price_terms = Map::new();
-    price_terms.insert(format!("{SKU}.JRTCKXETXF"), json!({
-        "sku": SKU,
-        "offerTermCode": "JRTCKXETXF",
-        "effectiveDate": effective,
-        "termAttributes": {"operation": "", "purchaseOption": "Standard"},
-        "priceDimensions": price_dimensions
-    }));
+    price_terms.insert(
+        format!("{SKU}.JRTCKXETXF"),
+        json!({
+            "sku": SKU,
+            "offerTermCode": "JRTCKXETXF",
+            "effectiveDate": effective,
+            "termAttributes": {"operation": "", "purchaseOption": "Standard"},
+            "priceDimensions": price_dimensions
+        }),
+    );
     let mut sku_terms = Map::new();
     sku_terms.insert(SKU.into(), json!(price_terms));
     let mut on_demand = Map::new();
@@ -184,6 +187,8 @@ fn evidence(billed_gb_seconds: i128, observation_seconds: i128) -> LambdaEvidenc
         measured_storage_mb: 2_560,
         billed_gb_seconds,
         observation_seconds,
+        expected_metric_samples: 720,
+        observed_metric_samples: 720,
     }
 }
 
@@ -214,14 +219,20 @@ fn non_divisible_storage_delta_rounds_once_after_applying_rate() {
     let rates = resolved_for_amount(CheckId::OverallocatedEphemeralStorage, "0.0000010055");
     assert_eq!(
         classify(CheckId::OverallocatedEphemeralStorage, e, rates),
-        Classification::Priced { monthly_savings: 150 }
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
 }
 
 #[test]
 fn storage_prices_only_when_dimension_description_proves_ephemeral_storage() {
     let e = evidence(200, 2_592_000);
-    let result = classify(CheckId::OverallocatedEphemeralStorage, e, resolved_for(CheckId::OverallocatedEphemeralStorage));
+    let result = classify(
+        CheckId::OverallocatedEphemeralStorage,
+        e,
+        resolved_for(CheckId::OverallocatedEphemeralStorage),
+    );
     assert_eq!(
         result,
         Classification::Priced {
@@ -342,17 +353,14 @@ fn ambiguous_lambda_dimension_is_unpriced_for_storage_and_publishes_no_savings()
         CheckId::OverallocatedEphemeralStorage,
     );
     ambiguous_repeat.rates = ambiguous_rates;
-    let conflicting_repeat = assess_lambda([
-        ambiguous_repeat,
-        {
-            let mut recovery = deployed_input(
-                "fn-ambiguous-storage",
-                CheckId::OverallocatedEphemeralStorage,
-            );
-            recovery.rates = resolved_for(CheckId::OverallocatedEphemeralStorage);
-            recovery
-        },
-    ]);
+    let conflicting_repeat = assess_lambda([ambiguous_repeat, {
+        let mut recovery = deployed_input(
+            "fn-ambiguous-storage",
+            CheckId::OverallocatedEphemeralStorage,
+        );
+        recovery.rates = resolved_for(CheckId::OverallocatedEphemeralStorage);
+        recovery
+    }]);
     assert_eq!(
         sole(&conflicting_repeat).classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
@@ -365,7 +373,9 @@ fn ambiguous_lambda_dimension_is_unpriced_for_storage_and_publishes_no_savings()
     )]);
     assert_eq!(
         sole(&recovered).classification(),
-        Classification::Priced { monthly_savings: 150 }
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
     assert_eq!(sole(&recovered).monthly_savings(), Some(150));
     assert_eq!(recovered.publication().count(), 1);
@@ -394,7 +404,9 @@ fn check_uses_only_its_bound_evidence_dimension() {
             e,
             resolved_for(CheckId::OverallocatedEphemeralStorage),
         ),
-        Classification::Priced { monthly_savings: 150 }
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
 }
 
@@ -409,11 +421,7 @@ fn missing_rate_and_observation_never_become_zero_savings() {
         Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote)
     );
     assert_eq!(
-        classify(
-            CheckId::LowMeasuredMemory,
-            evidence(200, 0),
-            resolved(),
-        ),
+        classify(CheckId::LowMeasuredMemory, evidence(200, 0), resolved(),),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
 }
@@ -470,7 +478,9 @@ fn zero_savings_is_not_published_but_positive_savings_is() {
     let rates = resolved_for(CheckId::OverallocatedEphemeralStorage);
     assert_eq!(
         classify(CheckId::OverallocatedEphemeralStorage, e, rates.clone()),
-        Classification::Priced { monthly_savings: 150 }
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
     e.billed_gb_seconds = 0;
     assert_eq!(
@@ -554,7 +564,10 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
         assert_eq!(same_batch_recovery.publication().count(), 0);
         let recovered = select_priced([valid.clone()]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
 
         let mut missing_scope = valid.clone();
         missing_scope.dependency_scope = None;
@@ -573,7 +586,10 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
         assert_eq!(same_batch_recovery.publication().count(), 0);
         let recovered = select_priced([valid.clone()]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
 
         let mut short_lookback = valid.clone();
         short_lookback.evidence.observation_seconds = Some(LOOKBACK_SECONDS - 1);
@@ -592,11 +608,17 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
         assert_eq!(same_batch_recovery.publication().count(), 0);
         let recovered = select_priced([valid.clone()]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
 
         let recovered = select_priced([valid.clone()]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
 
         let mut equal_allocation = valid.clone();
         let allocated_observation = allocated_observation(&equal_allocation);
@@ -636,11 +658,19 @@ fn batch_consumer_deduplicates_each_subject_check_and_blocks_excluded_inputs() {
         assert_eq!(duplicate.items().len(), 1);
         assert_eq!(
             sole(&duplicate).monthly_savings(),
-            if check == CheckId::LowMeasuredMemory { None } else { Some(150) }
+            if check == CheckId::LowMeasuredMemory {
+                None
+            } else {
+                Some(150)
+            }
         );
         assert_eq!(
             duplicate.publication().count(),
-            if check == CheckId::LowMeasuredMemory { 0 } else { 1 }
+            if check == CheckId::LowMeasuredMemory {
+                0
+            } else {
+                1
+            }
         );
 
         let mut protected = valid.clone();
@@ -732,14 +762,12 @@ fn lambda_rate_requires_authenticated_quote_bound_to_check() {
             matching_evidence,
             rates.clone(),
         ),
-        Classification::Priced { monthly_savings: 150 }
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
     assert_eq!(
-        classify(
-            CheckId::LowMeasuredMemory,
-            matching_evidence,
-            rates,
-        ),
+        classify(CheckId::LowMeasuredMemory, matching_evidence, rates,),
         Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote)
     );
 }
@@ -854,8 +882,8 @@ fn absent_wrong_unit_or_future_quote_never_prices_and_recovery_is_fresh() {
             },
             active.clone(),
         ),
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
-        );
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
     assert_eq!(
         classify(
             CheckId::LowMeasuredMemory,
@@ -920,7 +948,42 @@ fn missing_required_dependency_scope_and_interval_stay_not_assessed_then_recover
         input.evidence.observation_seconds = Some(LOOKBACK_SECONDS);
         let recovered = assess_lambda([input]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
+    }
+}
+
+#[test]
+fn full_interval_with_incomplete_metric_samples_is_not_assessed() {
+    for check in [
+        CheckId::LowMeasuredMemory,
+        CheckId::OverallocatedEphemeralStorage,
+    ] {
+        let complete = deployed_input("fn-gapped-metrics", check);
+        let complete_result = assess_lambda([complete.clone()]);
+        assert_eq!(
+            sole(&complete_result).classification(),
+            match expected_savings(check) {
+                Some(monthly_savings) => Classification::Priced { monthly_savings },
+                None =>
+                    Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote,),
+            }
+        );
+
+        let mut gapped = complete;
+        gapped.evidence.observed_metric_samples = Some(719);
+        gapped.evidence.measured_memory_mb = Some(255);
+        gapped.evidence.measured_storage_mb = Some(2_559);
+        let result = assess_lambda([gapped]);
+        assert_eq!(
+            sole(&result).classification(),
+            Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+        );
+        assert_eq!(sole(&result).monthly_savings(), None);
+        assert_eq!(result.publication().count(), 0);
+        assert_eq!(result.recommendations().count(), 0);
     }
 }
 
@@ -949,7 +1012,10 @@ fn equal_allocation_suppresses_pricing_and_later_input_recovers() {
 
         let recovered = assess_lambda([deployed_input("fn-equal-allocation-recovery", check)]);
         assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(recovered.publication().count(), expected_publications(check));
+        assert_eq!(
+            recovered.publication().count(),
+            expected_publications(check)
+        );
     }
 }
 
@@ -1003,6 +1069,8 @@ fn observation() -> LambdaObservation {
         measured_storage_mb: Some(2_560),
         billed_gb_seconds: Some(200),
         observation_seconds: Some(LOOKBACK_SECONDS),
+        expected_metric_samples: Some(720),
+        observed_metric_samples: Some(720),
     }
 }
 
@@ -1121,9 +1189,9 @@ fn deployed_boundary_isolates_each_id_evidence_and_price() {
         assert_eq!(result.input().check, check);
         assert_eq!(result.input().evidence, expected_evidence);
         let expected = match check {
-            CheckId::LowMeasuredMemory => Classification::NotAssessed(
-                NotAssessedReason::MissingDurationArchitectureQuote,
-            ),
+            CheckId::LowMeasuredMemory => {
+                Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote)
+            }
             CheckId::OverallocatedEphemeralStorage => Classification::Priced {
                 monthly_savings: 150,
             },
@@ -1131,12 +1199,20 @@ fn deployed_boundary_isolates_each_id_evidence_and_price() {
         assert_eq!(result.classification(), expected);
         assert_eq!(
             result.monthly_savings(),
-            if check == CheckId::LowMeasuredMemory { None } else { Some(150) }
+            if check == CheckId::LowMeasuredMemory {
+                None
+            } else {
+                Some(150)
+            }
         );
         assert_eq!(assessment.recommendations().count(), 1);
         assert_eq!(
             assessment.publication().count(),
-            if check == CheckId::LowMeasuredMemory { 0 } else { 1 }
+            if check == CheckId::LowMeasuredMemory {
+                0
+            } else {
+                1
+            }
         );
         assert!(
             assessment
@@ -1224,7 +1300,10 @@ fn adverse_rows_immediately_after_valid_never_reuse_success() {
 
             let recovered = assess_lambda([valid]);
             assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-            assert_eq!(recovered.publication().count(), expected_publications(check));
+            assert_eq!(
+                recovered.publication().count(),
+                expected_publications(check)
+            );
         }
     }
 }
@@ -1258,7 +1337,9 @@ fn dependency_scope_and_lookback_are_required() {
             if check == CheckId::LowMeasuredMemory {
                 Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote)
             } else {
-                Classification::Priced { monthly_savings: 150 }
+                Classification::Priced {
+                    monthly_savings: 150,
+                }
             }
         );
     }
@@ -1273,7 +1354,10 @@ fn zero_storage_delta_is_not_published() {
     set_allocated_observation(&mut input, Some(10_240));
     set_measured_observation(&mut input, Some(10_240));
     let assessment = assess_lambda([input]);
-    assert_eq!(sole(&assessment).classification(), Classification::NotEligible);
+    assert_eq!(
+        sole(&assessment).classification(),
+        Classification::NotEligible
+    );
     assert_eq!(assessment.publication().count(), 0);
 }
 
@@ -1286,7 +1370,10 @@ fn consuming_boundary_deduplicates_and_conflicting_repeats_fail_closed() {
         let input = deployed_input("fn-duplicate", check);
         let duplicate = assess_lambda([input.clone(), input.clone()]);
         assert_eq!(duplicate.items().len(), 1);
-        assert_eq!(duplicate.publication().count(), expected_publications(check));
+        assert_eq!(
+            duplicate.publication().count(),
+            expected_publications(check)
+        );
         assert_eq!(sole(&duplicate).monthly_savings(), expected_savings(check));
 
         let mut changed = input.clone();
@@ -1310,7 +1397,7 @@ fn public_boundary_keys_duplicates_by_subject_and_id() {
     let storage = deployed_input("fn-shared", CheckId::OverallocatedEphemeralStorage);
     let assessment = assess_lambda([memory.clone(), memory, storage.clone(), storage]);
     assert_eq!(assessment.items().len(), 2);
-        assert_eq!(assessment.publication().count(), 1);
+    assert_eq!(assessment.publication().count(), 1);
     for check in [
         CheckId::LowMeasuredMemory,
         CheckId::OverallocatedEphemeralStorage,
@@ -1347,7 +1434,10 @@ fn irrelevant_missing_dimension_does_not_change_the_other_id() {
         let assessment = assess_lambda([input, irrelevant_absent]);
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(sole(&assessment).monthly_savings(), expected_savings(check));
-        assert_eq!(assessment.publication().count(), expected_publications(check));
+        assert_eq!(
+            assessment.publication().count(),
+            expected_publications(check)
+        );
     }
 }
 
@@ -1388,7 +1478,10 @@ fn excluded_adverse_rows_with_missing_rates_are_not_recommended_and_recover() {
             let recovered = assess_lambda([valid.clone()]);
             assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
             assert_eq!(recovered.recommendations().count(), 1);
-            assert_eq!(recovered.publication().count(), expected_publications(check));
+            assert_eq!(
+                recovered.publication().count(),
+                expected_publications(check)
+            );
         }
     }
 }
@@ -1674,10 +1767,7 @@ mod consumer {
             memory_recommendation.evidence_reference(),
             EvidenceReference::from_bytes([31; 32])
         );
-        assert_eq!(
-            memory_recommendation.priced_monthly_savings_micros(),
-            None
-        );
+        assert_eq!(memory_recommendation.priced_monthly_savings_micros(), None);
         assert_eq!(storage_recommendation.subject_id(), subject);
         assert_eq!(
             storage_recommendation.check_id(),
@@ -1742,7 +1832,11 @@ fn protection_retention_and_kind_block_cleanup_guidance() {
         let eligible = assess_lambda([valid]);
         assert_eq!(
             sole(&eligible).monthly_savings(),
-            if check == CheckId::LowMeasuredMemory { None } else { Some(150) }
+            if check == CheckId::LowMeasuredMemory {
+                None
+            } else {
+                Some(150)
+            }
         );
         assert_eq!(eligible.publication().count(), expected_publications(check));
     }

@@ -124,6 +124,8 @@ fn checked_product(left: i128, right: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::sig(fn(allocated: i128, measured: i128, billed: i128, rate: i128)
     -> Option<i128{v: v == billed * (allocated - measured) * rate / (allocated * 10_000) && v >= 0}>[
         allocated > 0 && measured >= 0 && measured <= allocated && billed >= 0 && rate > 0
+            && allocated - measured >= 0
+            && allocated - measured <= i128::MAX
             && billed * (allocated - measured) <= i128::MAX
             && billed * (allocated - measured) * rate <= i128::MAX
             && allocated * 10_000 <= i128::MAX
@@ -149,13 +151,19 @@ pub(super) fn measured_delta(
     if allocated <= 0 || measured < 0 || measured > allocated || billed < 0 || rate <= 0 {
         return None;
     }
-    let excess = allocated - measured;
+    let Some(excess) = allocated.checked_sub(measured) else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(measured_delta_spec(billed, allocated, measured, rate) == None::<i128>);
+        }
+        return None;
+    };
     let numerator_result = checked_product(billed, excess);
     let Some(numerator) = numerator_result else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(checked_waste_numerator_spec(billed, excess) == None);
-            assert(measured_delta_spec(billed, allocated, measured, rate) == None);
+            assert(checked_waste_numerator_spec(billed, excess) == None::<i128>);
+            assert(measured_delta_spec(billed, allocated, measured, rate) == None::<i128>);
         }
         return None;
     };
@@ -163,8 +171,8 @@ pub(super) fn measured_delta(
     let Some(scaled_numerator) = scaled_numerator_result else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(checked_scaled_numerator_spec(numerator, rate) == None);
-            assert(measured_delta_spec(billed, allocated, measured, rate) == None);
+            assert(checked_scaled_numerator_spec(numerator, rate) == None::<i128>);
+            assert(measured_delta_spec(billed, allocated, measured, rate) == None::<i128>);
         }
         return None;
     };
@@ -172,12 +180,19 @@ pub(super) fn measured_delta(
     let Some(denominator) = denominator_result else {
         #[cfg(inventory_verus)]
         proof! {
-            assert(checked_product_spec(allocated, 10_000) == None);
-            assert(measured_delta_spec(billed, allocated, measured, rate) == None);
+            assert(checked_product_spec(allocated, 10_000) == None::<i128>);
+            assert(measured_delta_spec(billed, allocated, measured, rate) == None::<i128>);
         }
         return None;
     };
-    let result = Some(scaled_numerator / denominator);
+    let Some(quotient) = scaled_numerator.checked_div(denominator) else {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(measured_delta_spec(billed, allocated, measured, rate) == None::<i128>);
+        }
+        return None;
+    };
+    let result = Some(quotient);
     #[cfg(inventory_verus)]
     proof! {
         assert(checked_product_spec(billed, excess) == Some(numerator));
@@ -190,13 +205,20 @@ pub(super) fn measured_delta(
     result
 }
 
+#[cfg(any(flux, inventory_verus))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(allocated_mb: i128, measured_peak_mb: i128, billed_gb_seconds: i128, usd_scaled_units_per_gb_second: i128) -> Option<i128{v: v == billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second / (allocated_mb * 10_000) && v >= 0}>[
     allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0 && usd_scaled_units_per_gb_second > 0
+        && allocated_mb - measured_peak_mb >= 0
+        && allocated_mb - measured_peak_mb <= i128::MAX
+        && billed_gb_seconds * (allocated_mb - measured_peak_mb) >= 0
         && billed_gb_seconds * (allocated_mb - measured_peak_mb) <= i128::MAX
+        && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second >= 0
         && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second <= i128::MAX
+        && allocated_mb * 10_000 >= 0
         && allocated_mb * 10_000 <= i128::MAX
 ]))]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(super) fn low_memory_delta(
     allocated_mb: i128,
     measured_peak_mb: i128,
@@ -216,13 +238,20 @@ pub(super) fn low_memory_delta(
     )
 }
 
+#[cfg(any(flux, inventory_verus))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(allocated_mb: i128, measured_peak_mb: i128, billed_gb_seconds: i128, usd_scaled_units_per_gb_second: i128) -> Option<i128{v: v == billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second / (allocated_mb * 10_000) && v >= 0}>[
     allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0 && usd_scaled_units_per_gb_second > 0
+        && allocated_mb - measured_peak_mb >= 0
+        && allocated_mb - measured_peak_mb <= i128::MAX
+        && billed_gb_seconds * (allocated_mb - measured_peak_mb) >= 0
         && billed_gb_seconds * (allocated_mb - measured_peak_mb) <= i128::MAX
+        && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second >= 0
         && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second <= i128::MAX
+        && allocated_mb * 10_000 >= 0
         && allocated_mb * 10_000 <= i128::MAX
 ]))]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(super) fn ephemeral_storage_delta(
     allocated_mb: i128,
     measured_peak_mb: i128,
