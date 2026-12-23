@@ -339,7 +339,7 @@ Everything comes from one source: one read-only snapshot of the PostgreSQL
 inventory (`--database-env`), or the one `.snap` file that `sql
 --local-history` would choose as of `--as-of-local-ms` in `--history-dir`.
 Every record is classified as deployed, excluded, unknown or unreadable, and
-the report holds one `inventory` section: every resource of the selection
+the `inventory` section holds every resource of the selection
 (`--account`, or all accounts), the estate counts, and one root scope per
 account, region, service and operation the catalog plans for the kinds
 there. A scope is complete only when every stored outcome of its operation
@@ -349,15 +349,25 @@ only when every resource is classified and every scope is complete.
 
 - `--format json`: the assessment JSON (`report::json`) plus one root key,
   `client_report`, with the source, estate counts, every resource's
-  disposition and reason, the scopes with their explanations, the cost and
-  the queries. At most 16 MiB, and only if the library's decoder reads it
+  disposition and reason, scope explanations, waste check outcomes, cost,
+  and queries. At most 16 MiB, and only if the library's decoder reads it
   back.
 - `--format csv`: `--output` names a new directory holding `report.csv`,
-  `inventory.csv`, `estate.csv`, `scopes.csv`, `cost.csv` (with
+  `inventory.csv`, `estate.csv`, `scopes.csv`, `waste.csv`, `cost.csv` (with
   `--cur-dir`) and `queries.csv` (with `--query`), published together with
   one rename. Each file and the bundle are at most 64 MiB.
-- `--format pdf`: the executive PDF of the section plus Source, Estate,
-  Scopes, Cost and Queries pages. At most 64 pages and 2 MiB.
+- `--format pdf`: the executive PDF plus Source, Estate, Scopes, Waste,
+  and any Cost and Queries pages. At most 64 pages and 2 MiB.
+
+The Waste section checks the same inventory records. Findings name the
+exact account, region, kind, and resource ID. `NotAssessed` identifies
+the evidence that was missing; it does not mean no waste was found. Old
+manual RDS snapshots and old unreferenced EBS snapshots can yield
+unpriced findings. They require an explicit `inventory:waste-protection`
+tag (`unprotected`, `legal-hold`, `vault-lock`, or `retained`); absence
+does not authorize cleanup. EBS snapshot findings also require complete
+snapshot, volume, AMI, and snapshot-lock inventory in the account and
+region. Review any finding with the owner before acting.
 
 With `--cur-dir` and `--period`, the cost section is exactly what `cost`
 reports for the whole export (all accounts, also with `--account`), with the

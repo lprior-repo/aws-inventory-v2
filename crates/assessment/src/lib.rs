@@ -50,6 +50,8 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    #[cfg(not(inventory_verus))]
+    pub mod registry;
     pub mod wbackup01;
     pub mod wbackup04;
     pub mod wbalancing02;
