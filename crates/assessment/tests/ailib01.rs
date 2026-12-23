@@ -345,7 +345,10 @@ fn assert_coverage_flags(
     region: Option<&str>,
     expected: bool,
 ) {
-    assert_eq!(coverage.is_complete_for(Subject::Instances, account, region), expected);
+    assert_eq!(
+        coverage.is_complete_for(Subject::Instances, account, region),
+        expected
+    );
     assert_eq!(
         library::decision::coverage_complete_by_scopes(
             coverage,
@@ -801,7 +804,13 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .last()
         .ok_or_else(|| std::io::Error::other("repeated capture has no resource"))?
         .key();
-    assert_eq!(captured.iter().filter(|row| row.key() == repeated_key).count(), 2);
+    assert_eq!(
+        captured
+            .iter()
+            .filter(|row| row.key() == repeated_key)
+            .count(),
+        2
+    );
     let repeated = repeated_fixture.project(Subject::Instances)?.into_parts();
     assert_coverage_flags(&repeated.1, None, None, true);
     for question in Question::ALL {

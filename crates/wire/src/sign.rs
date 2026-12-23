@@ -52,23 +52,29 @@ pub fn sign(
     request: &mut Request<Bytes>,
 ) -> Result<(), BoxError> {
     sign_at(
-        signing_mode,
-        payload_header_policy,
-        path_mode,
-        signing_name,
-        region,
+        SigningConfig {
+            signing_mode,
+            payload_header_policy,
+            path_mode,
+            signing_name,
+            region,
+        },
         credentials,
         SystemTime::now(),
         request,
     )
 }
 
-fn sign_at(
+struct SigningConfig<'a> {
     signing_mode: SigningMode,
     payload_header_policy: PayloadHeaderPolicy,
     path_mode: EndpointPathMode,
-    signing_name: &str,
-    region: &str,
+    signing_name: &'a str,
+    region: &'a str,
+}
+
+fn sign_at(
+    config: SigningConfig<'_>,
     credentials: Credentials,
     time: SystemTime,
     request: &mut Request<Bytes>,
@@ -77,10 +83,14 @@ fn sign_at(
     let params = SigningParams::V4(
         v4::SigningParams::builder()
             .identity(&identity)
-            .region(region)
-            .name(signing_name)
+            .region(config.region)
+            .name(config.signing_name)
             .time(time)
-            .settings(settings(signing_mode, payload_header_policy, path_mode))
+            .settings(settings(
+                config.signing_mode,
+                config.payload_header_policy,
+                config.path_mode,
+            ))
             .build()?,
     );
     let uri = request.uri().to_string();
@@ -124,11 +134,13 @@ mod tests {
             .body(Bytes::from_static(payload))?;
         let uri = request.uri().to_string();
         sign_at(
-            SigningMode::SigV4,
-            PayloadHeaderPolicy::Sha256,
-            path_mode,
-            "s3",
-            "us-east-1",
+            SigningConfig {
+                signing_mode: SigningMode::SigV4,
+                payload_header_policy: PayloadHeaderPolicy::Sha256,
+                path_mode,
+                signing_name: "s3",
+                region: "us-east-1",
+            },
             credentials(),
             SystemTime::UNIX_EPOCH + Duration::from_secs(1_440_938_160),
             &mut request,
