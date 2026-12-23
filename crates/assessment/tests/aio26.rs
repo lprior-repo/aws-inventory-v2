@@ -2,8 +2,8 @@ use time::{Duration, OffsetDateTime};
 
 use inventory_assessment::evidence::fact::CoverageClass;
 use inventory_assessment::ops::o26::{
-    rank_quota_pressure, Confidence, HeadroomDirection, QuotaForecastDerivation,
-    QuotaForecastWindow, QuotaPressure, QuotaPressureInput, QuotaRankingError,
+    Confidence, HeadroomDirection, MAX_QUOTA_PRESSURE_INPUTS, QuotaForecastDerivation,
+    QuotaForecastWindow, QuotaPressure, QuotaPressureInput, QuotaRankingError, rank_quota_pressure,
 };
 use inventory_assessment::ops::quota_forecast::{
     QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation,
@@ -99,6 +99,7 @@ fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
     assert_eq!(unavailable[0].threshold_percent(), None);
     assert_eq!(unavailable[0].headroom(), None);
     assert_eq!(unavailable[0].exhaustion_at_utc(), None);
+    assert_eq!(unavailable[0].quota(), Some(&invalid));
 
     let recovered = rank_quota_pressure(&inputs)?;
     assert_eq!(recovered, ranked);
@@ -134,11 +135,21 @@ fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
     assert_eq!(report.rows()[2].headroom(), None);
     assert_eq!(report.highest_pressure(), None);
 
-    let other_region = quota("210987654321", "us-east-1", "100", Some("99"))?;
+    let valid_after_invalid = build_quota_pressure_report(&report_inputs[..2])?;
+    assert_eq!(valid_after_invalid.rows().len(), 2);
+    assert_eq!(valid_after_invalid.rows()[0].quota(), Some(&higher));
     assert_eq!(
         valid_after_invalid.rows()[0].pressure(),
         QuotaPressure::Critical
     );
+    assert_eq!(valid_after_invalid.rows()[1].quota(), Some(&lower));
+    assert_eq!(
+        valid_after_invalid
+            .highest_pressure()
+            .and_then(|row| row.quota()),
+        Some(&higher)
+    );
+    let other_region = quota("210987654321", "eu-west-1", "100", Some("99"))?;
     let incomparable = [
         QuotaPressureReportInput::new(Some(&higher), CoverageClass::Fresh, None),
         QuotaPressureReportInput::new(Some(&other_region), CoverageClass::Fresh, None),
@@ -194,21 +205,53 @@ fn near_miss_and_over_limit_values_keep_exact_pressure_and_headroom()
         ranked[0].headroom().map(|value| value.direction()),
         Some(HeadroomDirection::OverLimit)
     );
+    assert_eq!(ranked[0].headroom().map(|value| value.whole()), Some(1));
+    assert_eq!(
         ranked[0]
             .headroom()
             .map(|value| value.fractional_millionths()),
+        Some(0)
+    );
     assert_eq!(ranked[1].quota(), Some(&at_94));
     assert_eq!(ranked[1].pressure(), QuotaPressure::High);
     assert_eq!(ranked[1].threshold_percent(), Some(80));
+    assert_eq!(
+        ranked[1].headroom().map(|value| value.direction()),
+        Some(HeadroomDirection::Available)
+    );
+    assert_eq!(ranked[1].headroom().map(|value| value.whole()), Some(6));
+    assert_eq!(
         ranked[1]
             .headroom()
             .map(|value| value.fractional_millionths()),
+        Some(0)
+    );
     assert_eq!(ranked[2].quota(), Some(&at_79));
     assert_eq!(ranked[2].pressure(), QuotaPressure::BelowWatch);
     assert_eq!(ranked[2].threshold_percent(), None);
+
+    let fractional = quota("123456789012", "us-east-1", "100", Some("99.5"))?;
+    let fractional_ranked = rank_quota_pressure(&[QuotaPressureInput {
+        quota: Some(&fractional),
+        coverage: CoverageClass::Fresh,
+        forecast: None,
+    }])?;
+    assert_eq!(
         fractional_ranked[0]
             .headroom()
             .map(|value| value.direction()),
+        Some(HeadroomDirection::Available)
+    );
+    assert_eq!(
+        fractional_ranked[0].headroom().map(|value| value.whole()),
+        Some(0)
+    );
+    assert_eq!(
+        fractional_ranked[0]
+            .headroom()
+            .map(|value| value.fractional_millionths()),
+        Some(500_000)
+    );
     Ok(())
 }
 
@@ -243,6 +286,28 @@ fn missing_or_partial_usage_is_visible_as_unknown_not_zero()
     );
     assert!(ranked.iter().all(|row| row.threshold_percent().is_none()));
     assert!(ranked.iter().all(|row| row.headroom().is_none()));
+    assert!(ranked.iter().all(|row| row.exhaustion_at_utc().is_none()));
+
+    let verified = quota("123456789012", "us-east-1", "100", Some("80"))?;
+    let mixed = [
+        inputs[1].clone(),
+        QuotaPressureInput {
+            quota: Some(&verified),
+            coverage: CoverageClass::Fresh,
+            forecast: None,
+        },
+    ];
+    let mixed_ranked = rank_quota_pressure(&mixed)?;
+    assert_eq!(mixed_ranked[0].quota(), Some(&verified));
+    assert_eq!(mixed_ranked[0].pressure(), QuotaPressure::High);
+    assert_eq!(mixed_ranked[1].quota(), Some(&partial));
+    assert_eq!(mixed_ranked[1].pressure(), QuotaPressure::Unknown);
+    assert_eq!(mixed_ranked[1].confidence(), Confidence::Unknown);
+    assert_eq!(mixed_ranked[1].threshold_percent(), None);
+    assert_eq!(mixed_ranked[1].headroom(), None);
+    assert_eq!(mixed_ranked[1].exhaustion_at_utc(), None);
+    let reversed = [mixed[1].clone(), mixed[0].clone()];
+    assert_eq!(rank_quota_pressure(&reversed)?, mixed_ranked);
     Ok(())
 }
 
@@ -270,9 +335,9 @@ fn comparable_scopes_sort_before_pressure_and_equal_ratios_use_account_order()
         },
     ];
     let ranked = rank_quota_pressure(&inputs)?;
-    assert_eq!(ranked[0].quota(), Some(&us_high));
-    assert_eq!(ranked[1].quota(), Some(&us_low));
-    assert_eq!(ranked[2].quota(), Some(&eu));
+    assert_eq!(ranked[0].quota(), Some(&eu));
+    assert_eq!(ranked[1].quota(), Some(&us_high));
+    assert_eq!(ranked[2].quota(), Some(&us_low));
     let reversed = [inputs[2].clone(), inputs[1].clone(), inputs[0].clone()];
     assert_eq!(rank_quota_pressure(&reversed)?, ranked);
 
@@ -342,6 +407,76 @@ fn forecasts_require_matching_scope_and_positive_growth() -> Result<(), Box<dyn 
     );
     assert_eq!(rank_quota_pressure(&input)?, accepted);
 
+    let wrong_service = ServiceId::parse("s3")?;
+    let wrong_service_input = [QuotaPressureInput {
+        quota: Some(&quota_here),
+        coverage: CoverageClass::Fresh,
+        forecast: Some(QuotaForecastDerivation {
+            observations: &observations,
+            service: wrong_service,
+            period,
+            window: QuotaForecastWindow { start, end },
+        }),
+    }];
+    assert_eq!(
+        rank_quota_pressure(&wrong_service_input),
+        Err(QuotaRankingError::ForecastPairing(
+            QuotaForecastPairingError::ServiceMismatch
+        )),
+    );
+
+    let wrong_period = QuotaPeriod::parse("2027-01")?;
+    let wrong_period_input = [QuotaPressureInput {
+        quota: Some(&quota_here),
+        coverage: CoverageClass::Fresh,
+        forecast: Some(QuotaForecastDerivation {
+            observations: &observations,
+            service: service.clone(),
+            period: wrong_period,
+            window: QuotaForecastWindow { start, end },
+        }),
+    }];
+    assert_eq!(
+        rank_quota_pressure(&wrong_period_input),
+        Err(QuotaRankingError::ForecastPairing(
+            QuotaForecastPairingError::PeriodMismatch
+        )),
+    );
+    let wrong_unit = QuotaValue {
+        unit: QuotaUnit::parse("bytes/second")?,
+        ..quota_here.clone()
+    };
+    let wrong_unit_input = [QuotaPressureInput {
+        quota: Some(&wrong_unit),
+        coverage: CoverageClass::Fresh,
+        forecast: Some(QuotaForecastDerivation {
+            observations: &observations,
+            service: service.clone(),
+            period,
+            window: QuotaForecastWindow { start, end },
+        }),
+    }];
+    assert_eq!(
+        rank_quota_pressure(&wrong_unit_input),
+        Err(QuotaRankingError::ForecastPairing(
+            QuotaForecastPairingError::UnitMismatch
+        )),
+    );
+
+    let non_fresh = [QuotaPressureInput {
+        quota: Some(&quota_here),
+        coverage: CoverageClass::Partial,
+        forecast: Some(QuotaForecastDerivation {
+            observations: &observations,
+            service: service.clone(),
+            period,
+            window: QuotaForecastWindow { start, end },
+        }),
+    }];
+    let non_fresh_ranked = rank_quota_pressure(&non_fresh)?;
+    assert_eq!(non_fresh_ranked[0].pressure(), QuotaPressure::Unknown);
+    assert_eq!(non_fresh_ranked[0].exhaustion_at_utc(), None);
+
     let flat = [
         observation(&quota_here, &service, period, start, "90")?,
         observation(&quota_here, &service, period, end, "90")?,
@@ -351,7 +486,7 @@ fn forecasts_require_matching_scope_and_positive_growth() -> Result<(), Box<dyn 
         coverage: CoverageClass::Fresh,
         forecast: Some(QuotaForecastDerivation {
             observations: &flat,
-            service,
+            service: service.clone(),
             period,
             window: QuotaForecastWindow { start, end },
         }),
@@ -360,11 +495,32 @@ fn forecasts_require_matching_scope_and_positive_growth() -> Result<(), Box<dyn 
         rank_quota_pressure(&no_growth)?[0].exhaustion_at_utc(),
         None
     );
+
     let at_limit =
         vec![QuotaPressureInput::new(None, CoverageClass::Fresh, None); MAX_QUOTA_PRESSURE_INPUTS];
     assert_eq!(
         rank_quota_pressure(&at_limit)?.len(),
         MAX_QUOTA_PRESSURE_INPUTS
+    );
+    let oversized = vec![input[0].clone(); MAX_QUOTA_PRESSURE_INPUTS + 1];
+    assert_eq!(
+        rank_quota_pressure(&oversized),
+        Err(QuotaRankingError::InputLimitExceeded)
+    );
+    let oversized_observations = vec![observations[0].clone(); MAX_QUOTA_PRESSURE_INPUTS + 1];
+    let too_many_observations = [QuotaPressureInput {
+        quota: Some(&quota_here),
+        coverage: CoverageClass::Fresh,
+        forecast: Some(QuotaForecastDerivation {
+            observations: &oversized_observations,
+            service: service.clone(),
+            period,
+            window: QuotaForecastWindow { start, end },
+        }),
+    }];
+    assert_eq!(
+        rank_quota_pressure(&too_many_observations),
+        Err(QuotaRankingError::InputLimitExceeded)
     );
     Ok(())
 }

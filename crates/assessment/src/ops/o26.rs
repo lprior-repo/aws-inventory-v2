@@ -14,23 +14,9 @@ use super::quota_value::{QuotaQuantity, QuotaValue};
 
 mod decision;
 
+pub use decision::{Confidence, QuotaPressure};
+
 pub const MAX_QUOTA_PRESSURE_INPUTS: usize = 65_536;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuotaPressure {
-    Unavailable,
-    Unknown,
-    BelowWatch,
-    High,
-    Critical,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Confidence {
-    Verified,
-    Unknown,
-    Unavailable,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadroomDirection {
@@ -149,13 +135,16 @@ pub fn rank_quota_pressure<'a>(
     if inputs.len() > MAX_QUOTA_PRESSURE_INPUTS {
         return Err(QuotaRankingError::InputLimitExceeded);
     }
-    let mut forecast_observations = 0;
+    let mut forecast_observations: usize = 0;
     for input in inputs {
         if let Some(forecast) = &input.forecast {
-            if forecast.observations.len() > MAX_QUOTA_PRESSURE_INPUTS - forecast_observations {
+            let next_observations = forecast_observations
+                .checked_add(forecast.observations.len())
+                .ok_or(QuotaRankingError::InputLimitExceeded)?;
+            if next_observations > MAX_QUOTA_PRESSURE_INPUTS {
                 return Err(QuotaRankingError::InputLimitExceeded);
             }
-            forecast_observations += forecast.observations.len();
+            forecast_observations = next_observations;
         }
     }
 
@@ -169,35 +158,41 @@ pub fn rank_quota_pressure<'a>(
         let denominator_undefined = input
             .quota
             .is_some_and(|quota| quota.limit.coefficient() == 0);
-        let (pressure, confidence, ratio) =
-            if !decision::denominator_is_available(denominator_undefined) {
+        let utilization_known = matches!(utilization.value(), QuotaUtilizationValue::Known(_));
+        let (pressure, confidence, ratio) = match utilization.value() {
+            QuotaUtilizationValue::Known(ratio)
+                if decision::ratio_is_available(denominator_undefined, utilization_known) =>
+            {
+                let usage = ratio.usage();
+                let limit = ratio.limit();
+                let at_80 = decision::at_least_percent(usage, limit, 80);
+                let at_95 = decision::at_least_percent(usage, limit, 95);
+                (
+                    decision::classify_band(at_80, at_95),
+                    Confidence::Verified,
+                    Some((usage, limit)),
+                )
+            }
+            QuotaUtilizationValue::Known(_) | QuotaUtilizationValue::Undefined => {
                 (QuotaPressure::Unavailable, Confidence::Unavailable, None)
-            } else {
-                match utilization.value() {
-                    QuotaUtilizationValue::Undefined => {
-                        (QuotaPressure::Unavailable, Confidence::Unavailable, None)
-                    }
-                    QuotaUtilizationValue::Known(ratio) => {
-                        let usage = ratio.usage();
-                        let limit = ratio.limit();
-                        let at_80 = decision::at_least_percent(usage, limit, 80);
-                        let at_95 = decision::at_least_percent(usage, limit, 95);
-                        (
-                            decision::classify_band(at_80, at_95),
-                            Confidence::Verified,
-                            Some((usage, limit)),
-                        )
-                    }
-                    QuotaUtilizationValue::Unknown => {
-                        (QuotaPressure::Unknown, Confidence::Unknown, None)
-                    }
-                }
-            };
+            }
+            QuotaUtilizationValue::Unknown if denominator_undefined => {
+                (QuotaPressure::Unavailable, Confidence::Unavailable, None)
+            }
+            QuotaUtilizationValue::Unknown => (QuotaPressure::Unknown, Confidence::Unknown, None),
+        };
 
-        let headroom = ratio.and_then(|(usage, limit)| decision::headroom(usage, limit));
+        let ratio_available = ratio.is_some();
+        let publish_headroom = decision::headroom_is_published(ratio_available);
+        let publish_exhaustion = decision::exhaustion_is_published(ratio_available);
+        let headroom = if publish_headroom {
+            ratio.and_then(|(usage, limit)| decision::headroom(usage, limit))
+        } else {
+            None
+        };
         let exhaustion_at_utc = match (input.quota, input.forecast.as_ref(), confidence) {
             (Some(quota), Some(forecast), Confidence::Verified)
-                if input.coverage == CoverageClass::Fresh =>
+                if publish_exhaustion && input.coverage == CoverageClass::Fresh =>
             {
                 let forecast_input =
                     QuotaForecastInput::new(quota, forecast.service.clone(), forecast.period);
@@ -233,7 +228,17 @@ pub fn rank_quota_pressure<'a>(
 pub(super) fn compare_pressure(left: &RankedQuota<'_>, right: &RankedQuota<'_>) -> Ordering {
     match (left.ratio, right.ratio) {
         (Some((left_usage, left_limit)), Some((right_usage, right_limit))) => {
-            decision::compare_ratio(left_usage, left_limit, right_usage, right_limit)
+            let pressure_order = if decision::pressure_precedes(left.pressure, right.pressure) {
+                Ordering::Greater
+            } else if decision::pressure_precedes(right.pressure, left.pressure) {
+                Ordering::Less
+            } else {
+                Ordering::Equal
+            };
+            pressure_order
+                .then_with(|| {
+                    decision::compare_ratio(left_usage, left_limit, right_usage, right_limit)
+                })
                 .then_with(|| {
                     right
                         .quota
@@ -261,22 +266,16 @@ fn confidence_order(confidence: Confidence) -> u8 {
 fn compare_ranked(left: &RankedQuota<'_>, right: &RankedQuota<'_>) -> Ordering {
     match (left.quota, right.quota) {
         (Some(a), Some(b)) => {
-            let same_scope = a.account == b.account
-                && a.region == b.region
-                && a.code == b.code
-                && a.unit == b.unit;
+            let same_scope = a.region == b.region && a.code == b.code && a.unit == b.unit;
             if !same_scope {
                 return a
-                    .account
-                    .as_str()
-                    .cmp(b.account.as_str())
-                    .then_with(|| a.region.as_str().cmp(b.region.as_str()))
+                    .region
+                    .cmp(&b.region)
                     .then_with(|| a.code.as_str().cmp(b.code.as_str()))
                     .then_with(|| a.unit.as_str().cmp(b.unit.as_str()));
             }
             match (left.ratio, right.ratio) {
                 (Some((left_usage, left_limit)), Some((right_usage, right_limit))) => {
-                    decision::compare_ratio(right_usage, right_limit, left_usage, left_limit)
                     let pressure_order =
                         if decision::pressure_precedes(left.pressure, right.pressure) {
                             Ordering::Less
@@ -287,6 +286,13 @@ fn compare_ranked(left: &RankedQuota<'_>, right: &RankedQuota<'_>) -> Ordering {
                         };
                     pressure_order
                         .then_with(|| {
+                            decision::compare_ratio(
+                                right_usage,
+                                right_limit,
+                                left_usage,
+                                left_limit,
+                            )
+                        })
                         .then_with(|| a.account.as_str().cmp(b.account.as_str()))
                         .then_with(|| decision::compare_quantity(left_usage, right_usage))
                         .then_with(|| decision::compare_quantity(left_limit, right_limit))
