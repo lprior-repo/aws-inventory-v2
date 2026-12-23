@@ -33,8 +33,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::StoppedInstanceRetention => "webs05.stopped_instance_retention",
-            CheckId::UnclaimedKubernetesDisk => "webs05.unclaimed_kubernetes_disk",
+            CheckId::StoppedInstanceRetention => "ebs.stopped_instance_retention",
+            CheckId::UnclaimedKubernetesDisk => "ebs.unclaimed_kubernetes_disk",
         }
     }
 }
@@ -218,7 +218,7 @@ pub struct Rule {
 
 #[cfg(not(inventory_verus))]
 pub const STOPPED_RULE: Rule = Rule {
-    id: "webs05.stopped_instance_retention",
+    id: "ebs.stopped_instance_retention",
     check: CheckId::StoppedInstanceRetention,
     eligible_kind: "AWS::EC2::Volume attached to a stopped EC2 instance",
     aws_source: "EC2 DescribeInstances/DescribeVolumes attachment mapping + CUR",
@@ -232,7 +232,7 @@ pub const STOPPED_RULE: Rule = Rule {
 
 #[cfg(not(inventory_verus))]
 pub const UNCLAIMED_RULE: Rule = Rule {
-    id: "webs05.unclaimed_kubernetes_disk",
+    id: "ebs.unclaimed_kubernetes_disk",
     check: CheckId::UnclaimedKubernetesDisk,
     eligible_kind: "AWS::EC2::Volume backing a Kubernetes PV with no PVC or pod reference",
     aws_source: "Kubernetes PV/PVC/pod references + EC2 DescribeVolumes + CUR",

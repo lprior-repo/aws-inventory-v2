@@ -879,11 +879,11 @@ fn rejected_case_after_success_leaves_no_stale_savings() {
 fn check_id_strings_are_stable() {
     assert_eq!(
         CheckId::StoppedInstanceRetention.as_str(),
-        "webs05.stopped_instance_retention"
+        "ebs.stopped_instance_retention"
     );
     assert_eq!(
         CheckId::UnclaimedKubernetesDisk.as_str(),
-        "webs05.unclaimed_kubernetes_disk"
+        "ebs.unclaimed_kubernetes_disk"
     );
 }
 
@@ -896,6 +896,14 @@ fn rule_table_describes_each_id() {
     assert_eq!(rule(UNCLAIMED).lookback_days, 90);
     assert_eq!(rule(UNCLAIMED).unit, "billed GiB-month; USD/month");
     assert_eq!(RULES.len(), 2);
+    assert_eq!(
+        RULES.first().map(|rule| rule.id),
+        Some("ebs.stopped_instance_retention")
+    );
+    assert_eq!(
+        RULES.get(1).map(|rule| rule.id),
+        Some("ebs.unclaimed_kubernetes_disk")
+    );
     assert_eq!(RULES.first().map(|rule| rule.id), Some(STOPPED.as_str()));
     assert_eq!(RULES.get(1).map(|rule| rule.id), Some(UNCLAIMED.as_str()));
     assert_ne!(

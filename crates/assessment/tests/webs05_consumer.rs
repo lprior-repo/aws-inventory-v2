@@ -1321,7 +1321,11 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
         ensure_eq!(assessments.len(), 2, "one item per scoped resource and ID");
         let own = assessments.first().ok_or("own assessment missing")?;
         let other = assessments.get(1).ok_or("other assessment missing")?;
-        ensure_eq!(own.rule_id(), case.check.as_str());
+        let expected_rule_id = match case.check {
+            STOPPED => "ebs.stopped_instance_retention",
+            UNCLAIMED => "ebs.unclaimed_kubernetes_disk",
+        };
+        ensure_eq!(own.rule_id(), expected_rule_id);
         ensure_eq!(own.evidence, case.valid);
         assert_priced(own)?;
         ensure!(matches!(other.outcome, Outcome::NotAssessed(_)));
