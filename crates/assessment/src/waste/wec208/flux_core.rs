@@ -1,5 +1,5 @@
 #[cfg(inventory_verus)]
-use vstd::prelude::verus_verify;
+use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int))]
