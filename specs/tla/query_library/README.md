@@ -15,8 +15,8 @@ and into the MCP `named_query` tool (`query_id`, plus new optional
 `q08::LocalQueryCatalog::bundled()` (`src/query_command.rs:46`,
 `src/mcp_command.rs:29`): two sample queries over a two-row built-in table.
 The bundled samples keep working exactly as before, offline and without
-`--database-env`. No Rust exists yet; locations marked *planned* are where
-the implementation is meant to live.
+`--database-env`. The implementation landed on `feat/query-library`; the
+source map below gives real locations (see *Implementation evidence*).
 
 A library question is answered from stored inventory read in **one**
 `REPEATABLE READ READ ONLY` snapshot (`inventory-read/src/pg.rs:142`). The
@@ -44,8 +44,8 @@ demotes a tied `complete` without retained order to `unobserved`). The
 implementation adds one bounded, cursor-paged read:
 
 ```rust
-// crates/inventory-read/src/pg/scope_outcomes.rs (planned), on pg::Snapshot,
-// with a clock-bounded wrapper on NativeSnapshot (native.rs)
+// crates/inventory-read/src/pg/scope_outcomes.rs:199, on pg::Snapshot,
+// with a clock-bounded wrapper on NativeSnapshot (native.rs:184)
 pub struct ScopeOutcomeFilter<'a> {
     pub account: Option<&'a AccountId>,
     pub region: Option<&'a Region>,
@@ -117,14 +117,14 @@ Refusal reasons: `unknown_id`, `unknown_name`, `invalid_id`,
 
 ## Transitions and source map
 
-| Action | Meaning | Source (existing / *planned*) |
+| Action | Meaning | Source |
 |---|---|---|
-| `Select` | `list` prints the 2 bundled + 100 library queries. Otherwise resolve the selector: on the CLI a known name (bundled or library) first, then a `Q`-prefixed selector parsed as a canonical id; on MCP only `query_id` (a name is `invalid_id`). Unknown id, unknown name and non-canonical ids refuse and never fall back. `show` prints the definition offline. A bundled `execute` runs the q08 path unchanged. A library `execute` needs a database (`database_required`), parsable filters (`invalid_filter`; `AccountId::parse`/`Region::parse`, so an explicitly empty value is invalid and an absent one is `None`) and a valid subject-field registry for the subject (`unsupported_schema`), all checked before any database access. | existing `q08::classify_selector` (`q08.rs:264`), `parse_query_id` (`q08.rs:243`); *planned* pure `src/query_command/select.rs::{resolve, check_request}` over the union of bundled and `InventoryLibrary::packs()` definitions; *planned* pure `crates/assessment/src/query/library/subject_fields.rs::subject_fields(&RuntimeCatalog)` |
-| `OpenSnapshot` | `NativeReader::open` + `snapshot()`; failure is `db_unavailable`. Then `contract().catalog_digest` must equal the digest of the catalog whose schemas decode the records (the value the engine writes to `inventory.metadata`, `engine/.../schema.rs:215`), else `catalog_mismatch`: field ids from another catalog would decode as the wrong fields. | `inventory-read/src/native.rs:81`; `pg.rs:145`; *planned* pure `capture.rs::catalog_matches` |
-| `ReadScopes` | Every page of `latest_scope_outcomes(roots_only, the subject's root (service, operation) pairs, account, region)`; refuse at row `MAX_CAPTURED_SCOPES + 1` (`too_many_scopes`). Fold per (account, region) into one `CapturedScope`. Early check: no matching observed scope is `not_swept`; any matching non-complete scope is `coverage_incomplete`. The early check is sound: the scopes added in `Capture` are all Unknown. | *planned* read above; *planned* pure `src/query_command/capture.rs::captured_coverage`; `coverage_complete_by_scopes` (`decision.rs:18`) |
-| `ReadPage` | One keyset step of `NativeSnapshot::page` (`native.rs:182`) and `details` (`native.rs:228`, at most 1,000 keys per call) with `NativeFilter { account, region, kind }`. Refuse at row `MAX_CAPTURED_RESOURCES + 1` (`too_many_rows`) or when the bytes `validate_capture_bytes` charges per resource (key + record) pass `MAX_CAPTURED_BYTES` (`too_large`); never stop early and answer. Stale rows are read like any other. A snapshot past `max_snapshot_age` is `snapshot_expired`. | *planned* `src/query_command/capture.rs::read_capture` (shell); `projection.rs:17-19` caps |
-| `Capture` | Pure: captured scopes = observed scopes plus `Unknown(MissingScope)` for every (account, region) that holds a stored resource of the subject but has no observed root scope (`CapturedInventory::new` would otherwise fail with `MissingScope`); every resource `CapturedDetail::Missing(NotCaptured)`. Schemas (`RuntimeCatalog::schemas()`) and subject fields (`subject_fields(..)`) are **both** filtered to the selected subject (`validate_subject_fields` needs a schema for every field's subject). `CapturedInventory::new`'s `Limit` (scope count, or total bytes with scopes, schemas and field paths) is `too_many_scopes` / `too_large`. | *planned* pure `capture.rs::{captured_scopes, captured_detail}`; `CapturedInventory::new` (`projection.rs:336`), `CapturedProjection::project` (`projection.rs:465`) |
-| `Execute` | `InventoryLibrary::run` (`library.rs:397`): coverage gate, then q03 with `QueryBudget::default()` on the CLI (10,000 rows) or the client's `ToolBudget` on MCP. `Truncated` with `ElapsedTime` is `timeout`; any other `Truncated` is `result_too_large`. Absent filters are passed as `None`. | *planned* `src/query_command/library_run.rs::run_library` shared by both surfaces; `mcp_command.rs:70` calls it for library ids |
+| `Select` | `list` prints the 2 bundled + 100 library queries. Otherwise resolve the selector: on the CLI a known name (bundled or library) first, then a `Q`-prefixed selector parsed as a canonical id; on MCP only `query_id` (a name is `invalid_id`). Unknown id, unknown name and non-canonical ids refuse and never fall back. `show` prints the definition offline. A bundled `execute` runs the q08 path unchanged. A library `execute` needs a database (`database_required`), parsable filters (`invalid_filter`; `AccountId::parse`/`Region::parse`, so an explicitly empty value is invalid and an absent one is `None`) and a valid subject-field registry for the subject (`unsupported_schema`), all checked before any database access. | `q08::classify_selector` (`q08.rs:264`), `parse_query_id` (`q08.rs:243`); pure `src/query_command/select.rs:68` `resolve` over `Directory` (`:26`, bundled + `InventoryLibrary::packs()` definitions), `:122` `check_request`; kernels `decision.rs:70` `position_of`, `:77` `library_coordinates`; `crates/assessment/src/query/library/subject_fields.rs:91` `subject_registration` (`:141` `subject_fields`, `:33` `state_field`); shell `src/query_command.rs:88` `execute`, `src/mcp_command.rs:83` `named_query` |
+| `OpenSnapshot` | `NativeReader::open` + `snapshot()`; failure is `db_unavailable`. Then `contract().catalog_digest` must equal the digest of the catalog whose schemas decode the records (the value the engine writes to `inventory.metadata`, `engine/.../schema.rs:215`), else `catalog_mismatch`: field ids from another catalog would decode as the wrong fields. | `inventory-read/src/native.rs:81`; shell `src/query_command.rs:158` `execute_library`, `:226` `read_capture`; pure `src/query_command/capture.rs:37` `catalog_matches` (against the embedded catalog, `src/catalog.rs` `embedded`) |
+| `ReadScopes` | Every page of `latest_scope_outcomes(roots_only, the subject's root (service, operation) pairs, account, region)`; refuse at row `MAX_CAPTURED_SCOPES + 1` (`too_many_scopes`). Fold per (account, region) into one `CapturedScope`. Early check: no matching observed scope is `not_swept`; any matching non-complete scope is `coverage_incomplete`. The early check is sound: the scopes added in `Capture` are all Unknown. A subject with no root plan reads nothing (an empty operation list would mean "all") and is `not_swept`. | read `inventory-read/src/pg/scope_outcomes.rs:199`; shell `src/query_command/capture.rs:261` `read_scopes`; pure `:43` `planned_roots` (`ExecutionIndex::roots`), `:72` `root_operations`, `:130` `captured_coverage`, `:158` `early_gate`; kernels `decision.rs:113` `ScopeFold::add`, `:122` `finish`, `:137` `early_gate` |
+| `ReadPage` | One keyset step of `NativeSnapshot::page` (`native.rs:182`) and `details` (`native.rs:228`, at most 1,000 keys per call) with `NativeFilter { account, region, kind }`. Refuse at row `MAX_CAPTURED_RESOURCES + 1` (`too_many_rows`) or when the bytes `validate_capture_bytes` charges per resource (key + record) pass `MAX_CAPTURED_BYTES` (`too_large`); never stop early and answer. Stale rows are read like any other. A snapshot past `max_snapshot_age` is `snapshot_expired`. | shell `src/query_command/capture.rs:299` `read_resources`; pure `:201` `resource_charge`, `:249` `read_refusal`; kernel `decision.rs:155` `scan_step` |
+| `Capture` | Pure: captured scopes = observed scopes plus `Unknown(MissingScope)` for every (account, region) that holds a stored resource of the subject but has no observed root scope; every resource `CapturedDetail::Missing(NotCaptured)`. The subject's one-kind schema and field come from `subject_registration` (the catalog's own kind schemas carry only identity columns). `CapturedInventory::new`'s `Limit` is `too_many_scopes` / `too_large`. | pure `src/query_command/capture.rs:215` `build_capture`, `:170` `captured_scopes`, `:196` `captured_detail`; kernel `decision.rs:176` `capture_limit`; `CapturedInventory::new` (`projection.rs:336`) |
+| `Execute` | `InventoryLibrary::run` (`library.rs:397`): coverage gate, then q03 with `QueryBudget::default()` on the CLI (10,000 rows) or the client's `ToolBudget` on MCP. `Truncated` with `ElapsedTime` is `timeout`; any other `Truncated` is `result_too_large`. Absent filters are passed as `None`. | pure `src/query_command/library_run.rs:80` `run_library` (takes a caller-built `CapturedInventory`; the client report reuses it), `:30` `outcome_disposition`, `:136` `answer_json`, `:185` `library_notes`; kernel `decision.rs:186` `truncation`; MCP `src/mcp_command.rs:143` `library_query` |
 | `DbChanges` | Other writers commit at any time. | environment |
 
 ## Pure obligations
@@ -132,9 +132,11 @@ Refusal reasons: `unknown_id`, `unknown_name`, `invalid_id`,
 - `resolve(surface, selector)`: exact resolution over 102 definitions, no
   fallback. Bundled ids (`Q1`, `Q2`) and names (`sample_*`) are disjoint
   from the library's (`ASSUME Bundled \cap Library = {}`).
-- `subject_fields(&RuntimeCatalog) -> Vec<SubjectFieldPath>`: one field per
-  subject, taken from the paths the `tests/ailib01..20.rs` packs use, and
-  validated by `CapturedInventory::new` against the catalog's schemas.
+- `subject_fields(&RuntimeCatalog) -> Vec<SubjectRegistration>`: one field
+  per subject, taken from the paths the `tests/ailib01..20.rs` packs use,
+  resolved by catalog field name, each with the one-kind schema that types
+  it (the catalog's own `KindSchema`s list only identity columns, so they
+  cannot type a state path), and validated by `CapturedInventory::new`.
 - `captured_coverage(rows, planned_keys)`: per (account, region) with any
   row: a planned root key (plan x branch) with no row is
   `Unknown(MissingScope)`; else any `partial` is `Unknown(Partial)`; else
@@ -280,21 +282,71 @@ pairs; a Rust test at 16,385 captured scopes covers it.
 - Every library precondition that needs no database is checked before the
   snapshot is opened.
 
-## Open questions (phase 2 must settle)
+## Implementation evidence
+
+- Kernels (`src/query_command/decision.rs`, no dependencies): unit and
+  property tests in `decision/tests.rs`; Kani harnesses in
+  `decision/proofs.rs`, run by `cargo kani` in
+  `verification/query-library-kani` (6 harnesses: scope fold Complete only
+  if every key is and none is missing, fold order independence, coverage
+  gate, scan bounds, exact selection, library id round trip; all pass).
+- Pure layers: `select/tests.rs` (all 102 names and ids on both surfaces,
+  unknown / non-canonical / name-on-MCP refusals, request check order,
+  proptest that any resolved selector names exactly its query),
+  `capture/tests.rs` (planned roots from the real catalog, fold cases,
+  branch keys, orphans, 16,384 + 1 captured scopes is `too_many_scopes`,
+  byte overflow is `too_large`, proptests against a reference fold in any
+  row order and that orphans are never Complete), `library_run/tests.rs`
+  (every `TruncationReason`, cancelled/rejected/unavailable, orphan late
+  gate, result over budget refused, deterministic JSON, proptest that every
+  question equals a direct evaluation and lists exactly its scopes),
+  `subject_fields/tests.rs` (every subject's path equals the id the
+  `tests/ailibNN.rs` pack pins).
+- Read: `crates/inventory-read/src/pg/scope_outcomes/tests.rs` (decoder
+  unit and proptests, 2,100 keys paged at limits 1, 7, 999 and 1,000 with a
+  differential against `latest_scope_observation`, filters, a commit
+  between pages, malformed keys under a filter); fuzz target
+  `fuzz/fuzz_targets/scope_head.rs`.
+- Integration, real binary, CLI and MCP: `tests/integration/query_library_cli.rs`
+  (schema from the embedded catalog; two subjects with and without
+  filters, stale row included, `not_swept` for an unswept account, region,
+  subject and a subject with no root plan, early and late
+  `coverage_incomplete`, `database_required`, `invalid_filter`,
+  `db_unavailable`, `catalog_mismatch`, 1,500 root keys then
+  `too_many_scopes` at 16,385, `too_many_rows` at 16,385 resources,
+  `result_too_large`, MCP `named_query` answers and refusals). Fuzz target
+  `fuzz/fuzz_targets/query_select.rs` for selectors and filters.
+- Mutation testing (`cargo mutants --in-place`): the four pure modules
+  under `src/query_command/` 105 mutants, 75 caught, 26 unviable, 4 missed:
+  the `Display` of `Reason` (killed since by a test) and three field
+  deletions in the `read_resources` shell filter, which the integration
+  test kills (run against it: 3 of 3 caught). `scope_outcomes.rs` pure
+  functions 34 (33 caught, 1 unviable); its SQL-building functions against
+  PostgreSQL 6 of 6 caught; `subject_fields.rs` 7 (2 caught, 5 unviable);
+  the snapshot writer's `fold_scope`, `folded_scopes` and `checks` 18 (17
+  caught, 1 unviable).
+- PostgreSQL: the native reader requires PostgreSQL 18 (`pg/native.rs:32`);
+  the integration tests were run against a PostgreSQL 18.1 built from source
+  on the test machine.
+
+## Open questions (settled in phase 2)
 
 1. Account-scoped root plans (`PlanScope::Account`, e.g. S3 `ListBuckets`)
    record their scope under `Region::Global`
-   (`sweep/src/execution/routing.rs:64`). The orphan rule assumes a stored
-   resource's region equals the region of the root scope that listed it. If
-   buckets are stored under their own region, every unfiltered `Buckets`
-   question refuses. An integration test over a real sweep of an
-   account-scoped subject must confirm the assumption before release; if it
-   fails, map such subjects' resources to the `Global` scope in
-   `captured_scopes`.
-2. The snapshot writer moves from `scope_freshness` to the paged read (see
-   `specs/tla/snapshot_writer/README.md`); its "latest" choice becomes
-   `latest_scope_outcomes`'s, which can only make its coverage more
-   conservative.
+   (`sweep/src/execution/routing.rs:64`). Settled by reading the sweep: the
+   resource keys of a page take the region of the lease's scope key
+   (`sweep/src/execution/page/assembly/chunk.rs:193`), so buckets are
+   stored under `global` too and the orphan rule holds. The integration
+   test pins both cases: a bucket stored under `global` answers, one stored
+   under its own region is an orphan (unfiltered `coverage_incomplete`,
+   `--region us-east-1` `not_swept`). Note that `AWS::S3::Bucket` has two
+   root plans (`s3 ListBuckets` and `amplifybackend ListS3Buckets`): a sweep
+   that never runs the second leaves every Buckets question
+   `coverage_incomplete`, as the missing-key rule requires.
+2. The snapshot writer moved from `scope_freshness` to the paged read (see
+   `specs/tla/snapshot_writer/README.md`, *Implementation evidence*); its
+   "latest" choice is now `latest_scope_outcomes`'s, which can only make
+   its coverage more conservative.
 
 ## Not modelled
 
