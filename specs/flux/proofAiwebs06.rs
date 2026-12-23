@@ -71,18 +71,23 @@ fn legacy_missing_target_rate_is_rejected() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_zero_delta_is_not_priced() -> bool {
+    !webs06_core::threshold_reached(0i128, THRESHOLD)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn legacy_negative_quantity_is_rejected() -> bool {
     !webs06_core::quantity_admissible(-1i128)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[100]>))]
-fn oversized_supported_target_is_exact() -> Option<i128> {
-    webs06_core::checked_oversized_target(100i128)
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_production_utilization_gate_accepts_qualifying_usage() -> bool {
+    webs06_core::filesystem_utilization_admissible(100i128, 1000i128, 1000i128)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>))]
-fn oversized_zero_usage_has_zero_target() -> Option<i128> {
-    webs06_core::checked_oversized_target(0i128)
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn oversized_overutilized_filesystem_is_rejected() -> bool {
+    webs06_core::filesystem_utilization_admissible(201i128, 1000i128, 1000i128)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -93,6 +98,23 @@ fn oversized_matching_volume_is_admissible() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn oversized_wrong_volume_is_rejected() -> bool {
     !webs06_core::check_volume_admissible(false, true, false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_utilization_boundary_is_admissible() -> bool {
+    webs06_core::filesystem_utilization_admissible(200i128, 1000i128, 500i128)
+        && webs06_core::quantity_admissible(200i128)
+        && webs06_core::rate_admissible(8i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[100]>))]
+fn oversized_supported_target_is_exact() -> Option<i128> {
+    webs06_core::checked_oversized_target(100i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>))]
+fn oversized_zero_usage_has_zero_target() -> Option<i128> {
+    webs06_core::checked_oversized_target(0i128)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -141,6 +163,11 @@ fn oversized_negative_provisioned_is_rejected() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn oversized_negative_used_is_rejected() -> bool {
     !webs06_core::quantity_admissible(-1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn exclusions_complete_and_clear_are_admissible() -> bool {
+    webs06_core::exclusion_evidence_admissible(true, false)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[900]>))]

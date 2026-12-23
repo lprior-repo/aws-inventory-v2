@@ -241,6 +241,91 @@ fn witness_protection_blocks_guidance() {
     assert(unobserved == Classification::NotAssessed(NotAssessedReason::ObservationIncomplete));
 }
 
+fn witness_public_supported_target_controls() {
+    let base = gp3_vol(1000i128, Some(100i128), Protection::Unprotected);
+    let independent = classify(
+        CheckId::OversizedFilesystem,
+        VolumeEvidence { supported_target_gib: Some(200i128), ..base },
+        rates_all(),
+        100i128,
+    );
+    let below_usage = classify(
+        CheckId::OversizedFilesystem,
+        VolumeEvidence { supported_target_gib: Some(99i128), ..base },
+        rates_all(),
+        100i128,
+    );
+    let zero = classify(
+        CheckId::OversizedFilesystem,
+        VolumeEvidence { supported_target_gib: Some(0i128), ..base },
+        rates_all(),
+        100i128,
+    );
+    let beyond_provisioned = classify(
+        CheckId::OversizedFilesystem,
+        VolumeEvidence { supported_target_gib: Some(1001i128), ..base },
+        rates_all(),
+        100i128,
+    );
+    assert(independent == Classification::Priced {
+        monthly_savings: 64_000_000i128,
+        guidance: Guidance::Actionable,
+    });
+    assert(below_usage == Classification::NotAssessed(NotAssessedReason::UnsupportedTargetSize));
+    assert(zero == Classification::NotAssessed(NotAssessedReason::UnsupportedTargetSize));
+    assert(beyond_provisioned == Classification::NotAssessed(NotAssessedReason::UnsupportedTargetSize));
+}
+
+fn witness_legacy_documented_performance_controls() {
+    let missing = classify(
+        CheckId::LegacyMagneticRateGap,
+        VolumeEvidence { documented_performance: None, ..standard_vol(100i128) },
+        rates_all(),
+        100i128,
+    );
+    let incompatible = classify(
+        CheckId::LegacyMagneticRateGap,
+        VolumeEvidence { documented_performance: Some(false), ..standard_vol(100i128) },
+        rates_all(),
+        100i128,
+    );
+    let compatible = classify(
+        CheckId::LegacyMagneticRateGap,
+        VolumeEvidence { documented_performance: Some(true), ..standard_vol(100i128) },
+        rates_all(),
+        100i128,
+    );
+    assert(missing == Classification::NotAssessed(NotAssessedReason::ObservationIncomplete));
+    assert(incompatible == Classification::NotEligible);
+    assert(compatible == Classification::Priced {
+        monthly_savings: 2_000_000i128,
+        guidance: Guidance::Actionable,
+    });
+}
+
+fn witness_exclusion_evidence_controls() {
+    let baseline = standard_vol(100i128);
+    let incomplete = classify(
+        CheckId::LegacyMagneticRateGap,
+        VolumeEvidence { attached: None, ..baseline },
+        rates_all(),
+        100i128,
+    );
+    let excluded = classify(
+        CheckId::LegacyMagneticRateGap,
+        VolumeEvidence { compliance_retention: Some(true), ..baseline },
+        rates_all(),
+        100i128,
+    );
+    let eligible = classify(CheckId::LegacyMagneticRateGap, baseline, rates_all(), 100i128);
+    assert(incomplete == Classification::NotAssessed(NotAssessedReason::ExcludedResource));
+    assert(excluded == Classification::NotEligible);
+    assert(eligible == Classification::Priced {
+        monthly_savings: 2_000_000i128,
+        guidance: Guidance::Actionable,
+    });
+}
+
 fn witness_negative_inputs_invalid() {
     let negative_used: i128 = -1i128;
     let used_result = classify(
