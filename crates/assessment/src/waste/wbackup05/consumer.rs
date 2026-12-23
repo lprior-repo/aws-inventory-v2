@@ -404,9 +404,9 @@ impl ScopedFindingLog {
 
 type BackupBatchRow<'data, 'price> = (
     CheckId,
-    FindingView<'_>,
-    BackupEvidence<'_>,
-    Option<(&PriceIndex, BackupPriceLookup<'_>)>,
+    FindingView<'data>,
+    BackupEvidence<'data>,
+    Option<(&'price PriceIndex, BackupPriceLookup<'price>)>,
     i128,
     i128,
 );
