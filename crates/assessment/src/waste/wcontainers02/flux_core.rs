@@ -119,17 +119,18 @@ pub(super) fn memory_sample_coverage(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(schedule_complete: bool, history_complete: bool) -> bool[
-    schedule_complete && history_complete
+#[cfg_attr(flux, flux::sig(fn(start_day: i128, span_days: i128, covered_days: i128) -> bool[
+    start_day >= 0 && span_days >= 30 && covered_days == span_days
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (schedule_complete && history_complete),
+    result == (start_day >= 0 && span_days >= 30 && covered_days == span_days),
 ))]
-pub(super) fn reservation_evidence_admitted(
-    schedule_complete: bool,
-    history_complete: bool,
+pub(super) fn reservation_window_coverage(
+    start_day: i128,
+    span_days: i128,
+    covered_days: i128,
 ) -> bool {
-    schedule_complete && history_complete
+    start_day >= 0 && span_days >= 30 && covered_days == span_days
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

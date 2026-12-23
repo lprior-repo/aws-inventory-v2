@@ -212,8 +212,12 @@ pub struct ContainerEvidence {
     pub memory_window_complete: bool,
     pub reserved_units: Observed,
     pub assigned_tasks: Observed,
-    pub schedule_window_complete: bool,
-    pub task_history_complete: bool,
+    pub schedule_window_start_day: Observed,
+    pub schedule_window_end_day: Observed,
+    pub schedule_window_covered_day_count: Observed,
+    pub task_history_start_day: Observed,
+    pub task_history_end_day: Observed,
+    pub task_history_covered_day_count: Observed,
     pub standby: bool,
     pub cleanup_safety: CleanupSafety,
     pub memory_rate_per_mib_month: Option<i128>,
@@ -428,6 +432,40 @@ verus! {
         }
     }
 
+    pub open spec fn reservation_window_complete(start: Observed, end: Observed, covered_days: Observed) -> bool {
+        match (start, end, covered_days) {
+            (Observed::Known(start_day), Observed::Known(end_day), Observed::Known(days)) =>
+                start_day >= 0 && end_day - start_day >= 30
+                    && days == end_day - start_day,
+            _ => false,
+        }
+    }
+
+    pub open spec fn reservation_windows_match_fields(
+        schedule_start: Observed,
+        schedule_end: Observed,
+        schedule_covered: Observed,
+        history_start: Observed,
+        history_end: Observed,
+        history_covered: Observed,
+    ) -> bool {
+        reservation_window_complete(schedule_start, schedule_end, schedule_covered)
+            && reservation_window_complete(history_start, history_end, history_covered)
+            && schedule_start == history_start
+            && schedule_end == history_end
+    }
+
+    pub open spec fn reservation_windows_match(ev: ContainerEvidence) -> bool {
+        reservation_windows_match_fields(
+            ev.schedule_window_start_day,
+            ev.schedule_window_end_day,
+            ev.schedule_window_covered_day_count,
+            ev.task_history_start_day,
+            ev.task_history_end_day,
+            ev.task_history_covered_day_count,
+        )
+    }
+
     pub closed spec fn res_classification_model(ev: ContainerEvidence) -> Classification {
         match ev.reserved_units {
             Observed::Missing => Classification::NotAssessed(NotAssessedReason::MissingReservedUnits),
@@ -442,7 +480,8 @@ verus! {
                         Observed::Known(assigned) => {
                             if assigned < 0 {
                                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else if !ev.schedule_window_complete || !ev.task_history_complete {
+                            } else if !reservation_windows_match(ev)
+                            {
                                 Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
                             } else if ev.standby {
                                 Classification::Excluded { reason: ExclusionReason::Standby }
@@ -640,7 +679,7 @@ pub const CHECKS: [CheckSpec; 2] = [
         units: "reserved task-capacity units; resolved USD per unit-month rate",
         signal: "positive reserved units and zero assigned tasks over complete schedule and task history with cleanup safety observed",
         threshold: "reserved units > 0; assigned tasks = 0",
-        lookback: "30 consecutive days of complete service scheduling and task history",
+        lookback: "30 consecutive days of complete, matching service scheduling and task-history windows",
         exclusions: "other kinds, missing counts, incomplete window, standby, protection-enabled or retention-held reservations; unknown cleanup safety",
         remediation: "review planned workloads before releasing unused reservation capacity",
     },
@@ -709,7 +748,21 @@ pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_coverage(observed, required, covered_days, start, end)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match_fields(schedule_start, schedule_end, schedule_covered, history_start, history_end, history_covered)))]
+fn reservation_windows_match_exec(
+    schedule_start: Observed,
+    schedule_end: Observed,
+    schedule_covered: Observed,
+    history_start: Observed,
+    history_end: Observed,
+    history_covered: Observed,
+) -> bool {
+    reservation_window_complete_exec(schedule_start, schedule_end, schedule_covered)
+        && reservation_window_complete_exec(history_start, history_end, history_covered)
+        && schedule_start == history_start
+        && schedule_end == history_end
+}
+
 fn observed_coverage_complete(
     observed: Observed,
     required: Observed,
@@ -1010,9 +1063,13 @@ fn res_classify(ev: ContainerEvidence) -> Classification {
                     if !flux_core::quantity_admissible(assigned) {
                         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
                     }
-                    if !flux_core::reservation_evidence_admitted(
-                        ev.schedule_window_complete,
-                        ev.task_history_complete,
+                    if !reservation_windows_match_exec(
+                        ev.schedule_window_start_day,
+                        ev.schedule_window_end_day,
+                        ev.schedule_window_covered_day_count,
+                        ev.task_history_start_day,
+                        ev.task_history_end_day,
+                        ev.task_history_covered_day_count,
                     ) {
                         return Classification::NotAssessed(NotAssessedReason::IncompleteWindow);
                     }
@@ -1098,8 +1155,12 @@ mod tests {
             memory_window_complete: true,
             reserved_units: Observed::Missing,
             assigned_tasks: Observed::Missing,
-            schedule_window_complete: false,
-            task_history_complete: false,
+            schedule_window_start_day: Observed::Missing,
+            schedule_window_end_day: Observed::Missing,
+            schedule_window_covered_day_count: Observed::Missing,
+            task_history_start_day: Observed::Missing,
+            task_history_end_day: Observed::Missing,
+            task_history_covered_day_count: Observed::Missing,
             standby: false,
             cleanup_safety: CleanupSafety::Clear,
             memory_rate_per_mib_month: rate,
@@ -1133,8 +1194,12 @@ mod tests {
             memory_window_complete: false,
             reserved_units: Observed::Known(units),
             assigned_tasks: assigned,
-            schedule_window_complete: true,
-            task_history_complete: true,
+            schedule_window_start_day: Observed::Known(0),
+            schedule_window_end_day: Observed::Known(30),
+            schedule_window_covered_day_count: Observed::Known(30),
+            task_history_start_day: Observed::Known(0),
+            task_history_end_day: Observed::Known(30),
+            task_history_covered_day_count: Observed::Known(30),
             standby: false,
             cleanup_safety: CleanupSafety::Clear,
             memory_rate_per_mib_month: None,
@@ -1375,7 +1440,8 @@ mod tests {
     #[test]
     fn reserved_incomplete_schedule_is_not_assessed() {
         let mut ev = service_ev(3, Observed::Known(0), Some(10));
-        ev.schedule_window_complete = false;
+        ev.schedule_window_end_day = Observed::Known(0);
+        ev.schedule_window_covered_day_count = Observed::Known(0);
         assert_eq!(
             classify(CheckId::UnscheduledReservedCapacity, ev),
             Classification::NotAssessed(NotAssessedReason::IncompleteWindow)
@@ -1385,7 +1451,8 @@ mod tests {
     #[test]
     fn reserved_incomplete_task_history_is_not_assessed() {
         let mut ev = service_ev(3, Observed::Known(0), Some(10));
-        ev.task_history_complete = false;
+        ev.task_history_end_day = Observed::Known(0);
+        ev.task_history_covered_day_count = Observed::Known(0);
         assert_eq!(
             classify(CheckId::UnscheduledReservedCapacity, ev),
             Classification::NotAssessed(NotAssessedReason::IncompleteWindow)

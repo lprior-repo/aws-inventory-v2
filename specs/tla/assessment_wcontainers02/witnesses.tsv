@@ -2,6 +2,8 @@ AssessmentWcontainers02.happy.expect-violation.cfg	12	Invariant NotReachedHappy 
 AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcontainers02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWcontainers02.reservation.expect-violation.cfg	12	Invariant NotReachedReservation is violated.
+AssessmentWcontainers02.reservation-short-window.expect-violation.cfg	12	Invariant NotReachedReservationShortWindow is violated.
+AssessmentWcontainers02.reservation-mismatched-window.expect-violation.cfg	12	Invariant NotReachedReservationMismatchedWindow is violated.
 AssessmentWcontainers02.reservation-duplicate.expect-violation.cfg	12	Invariant NotReachedReservationDuplicate is violated.
 AssessmentWcontainers02.reservation-failure.expect-violation.cfg	12	Invariant NotReachedReservationFailure is violated.
 AssessmentWcontainers02.reservation-edge.expect-violation.cfg	12	Invariant NotReachedReservationEdge is violated.

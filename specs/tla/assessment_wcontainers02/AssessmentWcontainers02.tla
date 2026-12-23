@@ -4,7 +4,7 @@ EXTENDS Integers, Sequences, FiniteSets
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "reservation", "reservation-duplicate", "reservation-failure", "reservation-edge",
     "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history",
-    "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery",
+    "reservation-safety", "reservation-safety-recovery", "reservation-short-window", "reservation-mismatched-window", "memory-projection-recovery",
      "memory-missing-observation-recovery", "memory-batch-duplicate",
      "memory-family-mismatch", "memory-sparse-coverage", "memory-sparse-p95",
      "memory-clustered-coverage", "memory-missing-coverage-recovery", "memory-partial-coverage-recovery", "memory-p95-window-mismatch"}
@@ -55,8 +55,14 @@ Input(check, kind, requested_mib, p95_mib, revision, memory_window_complete,
      p95_start_day |-> 0,
      p95_end_day |-> IF memory_window_complete THEN 30 ELSE 0,
      memory_window_complete |-> memory_window_complete,
-     units |-> units, assigned |-> assigned,
-     schedule_complete |-> schedule_complete, history_complete |-> history_complete,
+    units |-> units, assigned |-> assigned,
+    schedule_complete |-> schedule_complete, history_complete |-> history_complete,
+    schedule_start_day |-> 0,
+    schedule_end_day |-> IF schedule_complete THEN 30 ELSE 0,
+     schedule_covered_day_count |-> IF schedule_complete THEN 30 ELSE 0,
+     history_start_day |-> 0,
+     history_end_day |-> IF history_complete THEN 30 ELSE 0,
+     history_covered_day_count |-> IF history_complete THEN 30 ELSE 0,
      standby |-> standby, protection_enabled |-> protection_enabled,
      retention_active |-> retention_active,
      cleanup_safety_known |-> cleanup_safety_known,
@@ -115,6 +121,9 @@ MemShortWindow == [MemPriced EXCEPT !.memory_window_end_day = 29]
 ResPriced == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 0, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
+ResShortWindow == [ResPriced EXCEPT !.schedule_end_day = 1, !.schedule_covered_day_count = 1,
+    !.history_end_day = 1, !.history_covered_day_count = 1]
+ResMismatchedWindow == [ResPriced EXCEPT !.history_start_day = 1, !.history_end_day = 31]
 ResOneTask == Input("unscheduled-reserved-capacity", "ecs-service",
     MissingP95, MissingP95, MissingRevision, FALSE,
     3, 1, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, MissingRate, 10)
@@ -150,7 +159,7 @@ AllInputs == {MemPriced, MemZeroPrice, MemProjectionMismatch, MemNoRate, MemNear
     MemMissingP95, MemMissingRevision, MemIncompleteWindow, MemShortWindow, MemStaleActiveRevision,
     MemStaleWindowRevision, MemStaleMetricRevision, MemOtherMetricFamily,
     MemSparseMemoryCoverage, MemSparseP95Coverage, MemClusteredCoverage, MemMissingCoverage, MemPartialCoverage, MemMismatchedP95Interval, ResPriced, ResOneTask,
-    ResStandby, ResProtected, ResRetained, ResUnknownSafety, ResMissingWindow,
+    ResStandby, ResProtected, ResRetained, ResUnknownSafety, ResMissingWindow, ResShortWindow, ResMismatchedWindow,
     ResMissingHistory, ResMissingRate, TaskDefOnResCheck, ServiceOnMemCheck}
 
 ReservationSafetyInputs == {ResProtected, ResRetained, ResUnknownSafety}
@@ -186,7 +195,15 @@ MemWindowsComplete(input) ==
     /\ input.p95_required_sample_count >= 30
     /\ input.p95_start_day = input.memory_window_start_day
     /\ input.p95_end_day = input.memory_window_end_day
-ResWindowsComplete(input) == input.schedule_complete /\ input.history_complete
+ ResWindowsComplete(input) ==
+     /\ input.schedule_start_day >= 0
+     /\ input.schedule_end_day - input.schedule_start_day >= 30
+     /\ input.schedule_covered_day_count = input.schedule_end_day - input.schedule_start_day
+     /\ input.history_start_day >= 0
+     /\ input.history_end_day - input.history_start_day >= 30
+     /\ input.history_covered_day_count = input.history_end_day - input.history_start_day
+    /\ input.schedule_start_day = input.history_start_day
+    /\ input.schedule_end_day = input.history_end_day
 
 MemWithinThreshold(input) == input.p95_mib * MemoryThresholdDenominator <= input.requested_mib
 MemDelta(input) == input.requested_mib - input.p95_mib
@@ -324,6 +341,8 @@ Calls ==
       [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
       [] Scenario = "edge" -> <<MemPriced, MemNearMiss>>
       [] Scenario = "reservation" -> <<ResPriced>>
+      [] Scenario = "reservation-short-window" -> <<ResShortWindow>>
+      [] Scenario = "reservation-mismatched-window" -> <<ResMismatchedWindow>>
       [] Scenario = "reservation-duplicate" -> <<ResPriced, ResPriced>>
       [] Scenario = "memory-batch-duplicate" -> <<MemPriced>>
       [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
@@ -489,6 +508,12 @@ EvidenceTypes ==
          /\ input.p95_end_day \in QuantityDomain
          /\ input.units \in UnitDomain
         /\ input.assigned \in UnitDomain
+        /\ input.schedule_start_day \in QuantityDomain
+        /\ input.schedule_end_day \in QuantityDomain
+        /\ input.schedule_covered_day_count \in QuantityDomain
+        /\ input.history_start_day \in QuantityDomain
+        /\ input.history_end_day \in QuantityDomain
+        /\ input.history_covered_day_count \in QuantityDomain
         /\ input.protection_enabled \in BOOLEAN
         /\ input.retention_active \in BOOLEAN
         /\ input.cleanup_safety_known \in BOOLEAN
@@ -505,6 +530,7 @@ EligibilityIsolatesCheck ==
     /\ Classify(ServiceOnMemCheck) = "not-eligible"
     /\ Classify(MemPriced) = "priced"
     /\ Classify(ResPriced) = "priced"
+    /\ Classify(ResShortWindow) = "not-assessed"
     /\ Classify(ResMissingRate) = "not-assessed"
     /\ PricedSavings(ResMissingRate) = 0
 
@@ -585,9 +611,13 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(MemNoRate) = 0
     /\ Classify(MemMissingP95) = "not-assessed"
     /\ Classify(MemMissingRevision) = "not-assessed"
-    /\ Classify(MemShortWindow) = "not-assessed"
-    /\ PricedSavings(MemShortWindow) = 0
-    /\ Classify(ResMissingWindow) = "not-assessed"
+     /\ Classify(MemShortWindow) = "not-assessed"
+     /\ PricedSavings(MemShortWindow) = 0
+     /\ Classify(ResMissingWindow) = "not-assessed"
+     /\ Classify(ResShortWindow) = "not-assessed"
+     /\ PricedSavings(ResShortWindow) = 0
+     /\ Classify(ResMismatchedWindow) = "not-assessed"
+     /\ PricedSavings(ResMismatchedWindow) = 0
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs :
@@ -850,6 +880,38 @@ NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedReservationSafety == ~ReservationSafetyWitness
 NotReachedReservationSafetyRecovery == ~ReservationSafetyRecoveryWitness
+ ReservationShortWindowWitness ==
+     /\ Scenario = "reservation-short-window"
+     /\ phase = "done"
+     /\ call = CallLimit
+     /\ Len(history) = 1
+     /\ history[1] = Result(ResShortWindow)
+     /\ history[1].classification = "not-assessed"
+     /\ history[1].savings = 0
+     /\ consumer_result = ConsumerResult(ResShortWindow)
+     /\ consumer_result.classification = "not-assessed"
+     /\ consumer_result.savings = 0
+     /\ consumer_result.reason = "none"
+     /\ consumer_result.projection = "not-attempted"
+     /\ publication = <<>>
+ NotReachedReservationShortWindow == ~ReservationShortWindowWitness
+
+ReservationMismatchedWindowWitness ==
+    /\ Scenario = "reservation-mismatched-window"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(ResMismatchedWindow)
+    /\ history[1].classification = "not-assessed"
+    /\ history[1].savings = 0
+    /\ consumer_result = ConsumerResult(ResMismatchedWindow)
+    /\ consumer_result.classification = "not-assessed"
+    /\ consumer_result.savings = 0
+    /\ consumer_result.reason = "none"
+    /\ consumer_result.projection = "not-attempted"
+    /\ publication = <<>>
+NotReachedReservationMismatchedWindow == ~ReservationMismatchedWindowWitness
+
 NotReachedReservation == ~ReservationWitness
 NotReachedReservationFailure == ~ReservationFailureWitness
 NotReachedReservationEdge == ~ReservationEdgeWitness

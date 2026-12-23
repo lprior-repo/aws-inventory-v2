@@ -38,8 +38,12 @@ fn mem_ev(
         result.memory_window_complete,
         result.reserved_units == Observed::Missing,
         result.assigned_tasks == Observed::Missing,
-        !result.schedule_window_complete,
-        !result.task_history_complete,
+        result.schedule_window_start_day == Observed::Missing,
+        result.schedule_window_end_day == Observed::Missing,
+        result.schedule_window_covered_day_count == Observed::Missing,
+        result.task_history_start_day == Observed::Missing,
+        result.task_history_end_day == Observed::Missing,
+        result.task_history_covered_day_count == Observed::Missing,
         !result.standby,
         result.cleanup_safety == CleanupSafety::Clear,
         result.memory_rate_per_mib_month == rate,
@@ -70,8 +74,12 @@ fn mem_ev(
         memory_window_complete: true,
         reserved_units: Observed::Missing,
         assigned_tasks: Observed::Missing,
-        schedule_window_complete: false,
-        task_history_complete: false,
+        schedule_window_start_day: Observed::Missing,
+        schedule_window_end_day: Observed::Missing,
+        schedule_window_covered_day_count: Observed::Missing,
+        task_history_start_day: Observed::Missing,
+        task_history_end_day: Observed::Missing,
+        task_history_covered_day_count: Observed::Missing,
         standby: false,
         cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: rate,
@@ -93,8 +101,12 @@ fn svc_ev(units: i128, assigned: Observed, rate: Option<i128>) -> (result: Conta
         !result.memory_window_complete,
         result.reserved_units == Observed::Known(units),
         result.assigned_tasks == assigned,
-        result.schedule_window_complete,
-        result.task_history_complete,
+        result.schedule_window_start_day == Observed::Known(0),
+        result.schedule_window_end_day == Observed::Known(30),
+        result.schedule_window_covered_day_count == Observed::Known(30),
+        result.task_history_start_day == Observed::Known(0),
+        result.task_history_end_day == Observed::Known(30),
+        result.task_history_covered_day_count == Observed::Known(30),
         !result.standby,
         result.cleanup_safety == CleanupSafety::Clear,
         result.memory_rate_per_mib_month == None,
@@ -125,8 +137,12 @@ fn svc_ev(units: i128, assigned: Observed, rate: Option<i128>) -> (result: Conta
         memory_window_complete: false,
         reserved_units: Observed::Known(units),
         assigned_tasks: assigned,
-        schedule_window_complete: true,
-        task_history_complete: true,
+        schedule_window_start_day: Observed::Known(0),
+        schedule_window_end_day: Observed::Known(30),
+        schedule_window_covered_day_count: Observed::Known(30),
+        task_history_start_day: Observed::Known(0),
+        task_history_end_day: Observed::Known(30),
+        task_history_covered_day_count: Observed::Known(30),
         standby: false,
         cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: None,
@@ -579,12 +595,33 @@ fn witness_reservation_missing_assigned() -> (result: Classification)
     result
 }
 
+fn witness_reservation_short_window_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+{
+    let complete = svc_ev(3, Observed::Known(0), Some(10));
+    let evidence = ContainerEvidence {
+        schedule_window_end_day: Observed::Known(1),
+        schedule_window_covered_day_count: Observed::Known(1),
+        task_history_end_day: Observed::Known(1),
+        task_history_covered_day_count: Observed::Known(1),
+        ..complete
+    };
+    let result = classify(CheckId::UnscheduledReservedCapacity, evidence);
+    assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
+    result
+}
+
 fn witness_reservation_missing_window() -> (result: Classification)
     ensures
         result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
 {
     let complete = svc_ev(3, Observed::Known(0), Some(10));
-    let evidence = ContainerEvidence { task_history_complete: false, ..complete };
+    let evidence = ContainerEvidence {
+        task_history_end_day: Observed::Known(0),
+        task_history_covered_day_count: Observed::Known(0),
+        ..complete
+    };
     let result = classify(CheckId::UnscheduledReservedCapacity, evidence);
     assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
     result
@@ -595,7 +632,11 @@ fn witness_reservation_incomplete_schedule() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
 {
     let complete = svc_ev(3, Observed::Known(0), Some(10));
-    let evidence = ContainerEvidence { schedule_window_complete: false, ..complete };
+    let evidence = ContainerEvidence {
+        schedule_window_end_day: Observed::Known(0),
+        schedule_window_covered_day_count: Observed::Known(0),
+        ..complete
+    };
     let result = classify(CheckId::UnscheduledReservedCapacity, evidence);
     assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteWindow));
     result

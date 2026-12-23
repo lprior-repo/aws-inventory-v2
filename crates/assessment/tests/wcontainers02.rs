@@ -65,8 +65,12 @@ fn mem(requested: i128, p95: Observed, rate: Option<i128>) -> ContainerEvidence 
         memory_window_complete: true,
         reserved_units: Observed::Missing,
         assigned_tasks: Observed::Missing,
-        schedule_window_complete: false,
-        task_history_complete: false,
+        schedule_window_start_day: Observed::Missing,
+        schedule_window_end_day: Observed::Missing,
+        schedule_window_covered_day_count: Observed::Missing,
+        task_history_start_day: Observed::Missing,
+        task_history_end_day: Observed::Missing,
+        task_history_covered_day_count: Observed::Missing,
         standby: false,
         cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: rate,
@@ -104,8 +108,12 @@ fn svc(units: i128, assigned: Observed, rate: Option<i128>) -> ContainerEvidence
         memory_window_complete: false,
         reserved_units: Observed::Known(units),
         assigned_tasks: assigned,
-        schedule_window_complete: true,
-        task_history_complete: true,
+        schedule_window_start_day: Observed::Known(0),
+        schedule_window_end_day: Observed::Known(30),
+        schedule_window_covered_day_count: Observed::Known(30),
+        task_history_start_day: Observed::Known(0),
+        task_history_end_day: Observed::Known(30),
+        task_history_covered_day_count: Observed::Known(30),
         standby: false,
         cleanup_safety: CleanupSafety::Clear,
         memory_rate_per_mib_month: None,
@@ -161,6 +169,42 @@ fn memory_window_revision_and_interval_must_match_active_definition() {
         Classification::Priced {
             monthly_savings: 768
         },
+    );
+}
+
+#[test]
+fn reservation_windows_require_at_least_thirty_complete_days() {
+    for days in [1, 29] {
+        let evidence = ContainerEvidence {
+            schedule_window_end_day: Observed::Known(days),
+            schedule_window_covered_day_count: Observed::Known(days),
+            task_history_end_day: Observed::Known(days),
+            task_history_covered_day_count: Observed::Known(days),
+            ..svc(3, Observed::Known(0), Some(10))
+        };
+        assert_eq!(
+            classify(CheckId::UnscheduledReservedCapacity, evidence),
+            Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+        );
+    }
+    assert_eq!(
+        classify(
+            CheckId::UnscheduledReservedCapacity,
+            svc(3, Observed::Known(0), Some(10)),
+        ),
+        Classification::Priced {
+            monthly_savings: 30
+        },
+    );
+
+    let mismatched = ContainerEvidence {
+        task_history_start_day: Observed::Known(1),
+        task_history_end_day: Observed::Known(31),
+        ..svc(3, Observed::Known(0), Some(10))
+    };
+    assert_eq!(
+        classify(CheckId::UnscheduledReservedCapacity, mismatched),
+        Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
     );
 }
 
@@ -535,13 +579,15 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
     )?;
 
     let mut ev = complete;
-    ev.schedule_window_complete = false;
+    ev.schedule_window_end_day = Observed::Known(0);
+    ev.schedule_window_covered_day_count = Observed::Known(0);
     ensure(
         classify(CheckId::UnscheduledReservedCapacity, ev)
             == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
         "incomplete schedule remained priced",
     )?;
-    ev.schedule_window_complete = true;
+    ev.schedule_window_end_day = Observed::Known(30);
+    ev.schedule_window_covered_day_count = Observed::Known(30);
     ev.standby = true;
     ensure(
         classify(CheckId::UnscheduledReservedCapacity, ev)

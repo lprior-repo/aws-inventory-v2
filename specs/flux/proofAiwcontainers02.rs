@@ -127,19 +127,34 @@ pub fn zero_reserved_units_are_not_selected() -> bool {
     flux_core::reservation_threshold(0, 0)
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+pub fn short_complete_reservation_window_is_inadmissible() -> bool {
+    flux_core::reservation_window_coverage(0, 1, 1)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+pub fn twenty_nine_day_complete_reservation_window_is_inadmissible() -> bool {
+    flux_core::reservation_window_coverage(0, 29, 29)
+}
+
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn reservation_requires_complete_schedule_and_task_history() -> bool {
-    flux_core::reservation_evidence_admitted(true, true)
+pub fn exact_thirty_day_complete_reservation_window_is_admissible() -> bool {
+    flux_core::reservation_window_coverage(0, 30, 30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn reservation_incomplete_schedule_is_inadmissible() -> bool {
-    flux_core::reservation_evidence_admitted(false, true)
+pub fn clustered_reservation_window_is_inadmissible() -> bool {
+    flux_core::reservation_window_coverage(0, 30, 1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn reservation_incomplete_task_history_is_inadmissible() -> bool {
-    flux_core::reservation_evidence_admitted(true, false)
+pub fn zero_length_reservation_window_is_inadmissible() -> bool {
+    flux_core::reservation_window_coverage(0, 0, 0)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+pub fn negative_reservation_window_start_is_inadmissible() -> bool {
+    flux_core::reservation_window_coverage(-1, 30, 30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

@@ -375,7 +375,7 @@ pub fn container_observation_reference(
     period: u64,
 ) -> EvidenceReference {
     let mut hasher = Sha256::new();
-    hasher.update(b"aws-inventory-wcontainers02-observation-v2\\0");
+    hasher.update(b"aws-inventory-wcontainers02-observation-v3\\0");
     hash_container_field(&mut hasher, check.as_str().as_bytes());
     hash_container_field(&mut hasher, resource.account.as_str().as_bytes());
     hash_container_field(&mut hasher, resource.region.as_str().as_bytes());
@@ -410,8 +410,12 @@ pub fn container_observation_reference(
     hasher.update([u8::from(evidence.memory_window_complete)]);
     hash_observed(&mut hasher, evidence.reserved_units);
     hash_observed(&mut hasher, evidence.assigned_tasks);
-    hasher.update([u8::from(evidence.schedule_window_complete)]);
-    hasher.update([u8::from(evidence.task_history_complete)]);
+    hash_observed(&mut hasher, evidence.schedule_window_start_day);
+    hash_observed(&mut hasher, evidence.schedule_window_end_day);
+    hash_observed(&mut hasher, evidence.schedule_window_covered_day_count);
+    hash_observed(&mut hasher, evidence.task_history_start_day);
+    hash_observed(&mut hasher, evidence.task_history_end_day);
+    hash_observed(&mut hasher, evidence.task_history_covered_day_count);
     hasher.update([u8::from(evidence.standby)]);
     hasher.update([match evidence.cleanup_safety {
         super::CleanupSafety::Clear => 0,
