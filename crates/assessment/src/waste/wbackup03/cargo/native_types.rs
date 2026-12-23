@@ -116,9 +116,7 @@ pub struct Wbackup03Evidence {
     pub window_start_epoch_day: Observed<i64>,
     pub window_end_epoch_day: Observed<i64>,
     pub newest_snapshot_epoch_day: Observed<i64>,
-    /// Newest CreationDate among the AMI and parent AMIs in the fully observed chain.
     pub newest_ami_creation_epoch_day: Observed<i64>,
-    /// True when any current launch-template version still references a chain AMI.
     pub live_launch_template_reference: Observed<bool>,
     pub chain_complete: Observed<bool>,
     pub chain_nonempty: Observed<bool>,
