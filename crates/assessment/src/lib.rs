@@ -148,7 +148,9 @@ pub mod ops {
     pub mod networking_cost;
     pub mod o22;
     pub mod o24;
+    pub mod o26;
     pub mod quota_forecast;
+    pub mod quota_pressure_report;
     pub mod quota_trend;
     pub mod quota_usage_window;
     pub mod quota_utilization;
