@@ -112,7 +112,7 @@ pub fn classify_underutilized_service_signal_code(
         return 2;
     }
     if reservation == 0
-        || !flux_core::p95_at_or_below_threshold(p95, CPU_UTILIZATION_THRESHOLD_TENTHS_PERCENT)
+        || p95 > CPU_UTILIZATION_THRESHOLD_TENTHS_PERCENT
     {
         return 3;
     }

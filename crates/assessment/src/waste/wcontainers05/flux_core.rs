@@ -1,13 +1,3 @@
-#[cfg_attr(flux, flux::sig(fn(age_seconds: u64, lookback_seconds: u64) -> bool[age_seconds >= lookback_seconds]))]
-pub(super) fn age_meets_lookback(age_seconds: u64, lookback_seconds: u64) -> bool {
-    age_seconds >= lookback_seconds
-}
-
-#[cfg_attr(flux, flux::sig(fn(cpu_percent: u8, threshold_percent: u8) -> bool[cpu_percent < threshold_percent]))]
-pub(super) fn cpu_below_threshold(cpu_percent: u8, threshold_percent: u8) -> bool {
-    cpu_percent < threshold_percent
-}
-
 #[cfg_attr(flux, flux::sig(fn(p95_tenths_percent: u16, threshold_tenths_percent: u16) -> bool[p95_tenths_percent <= threshold_tenths_percent]))]
 pub(super) fn p95_at_or_below_threshold(
     p95_tenths_percent: u16,
