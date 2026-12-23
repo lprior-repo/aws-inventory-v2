@@ -1,6 +1,73 @@
-use super::{
-    BucketEvidence, CheckId, CheckPolicy, Classification, NotAssessedReason, VersioningState,
+use super::{CheckId, Classification, NotAssessedReason, VersioningState};
+
+#[cfg(not(inventory_verus))]
+use super::flux_core::{
+    MarkerEvidenceInput, StaleEvidenceInput, marker_evidence_eligible, stale_evidence_eligible,
 };
+
+#[cfg(not(inventory_verus))]
+macro_rules! stale_evidence_is_eligible {
+    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {
+        stale_evidence_eligible(StaleEvidenceInput {
+            version_listing_complete: $versioning == Some(true),
+            age_present: $age.is_some(),
+            age_days: $age.unwrap_or_default(),
+            gib_present: $gib.is_some(),
+            noncurrent_gib: $gib.unwrap_or_default(),
+            qualified_gib_present: $qualified.is_some(),
+            age_qualified_gib: $qualified.unwrap_or_default(),
+            lookback_days: $policy.lookback_days,
+            minimum_gib: $policy.minimum_billable_quantity,
+        })
+    };
+}
+
+#[cfg(inventory_verus)]
+macro_rules! stale_evidence_is_eligible {
+    ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {
+        $versioning == Some(true)
+            && $age.is_some()
+            && $age.unwrap_or_default() >= $policy.lookback_days
+            && $gib.is_some()
+            && $gib.unwrap_or_default() >= 0
+            && $qualified.is_some()
+            && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
+            && $qualified.unwrap_or_default() <= $gib.unwrap_or_default()
+    };
+}
+
+#[cfg(not(inventory_verus))]
+macro_rules! marker_evidence_is_eligible {
+    ($versioning:expr, $lifecycle:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
+        marker_evidence_eligible(MarkerEvidenceInput {
+            version_listing_complete: $versioning == Some(true),
+            lifecycle_present: $lifecycle.is_some(),
+            lifecycle_enabled: $lifecycle == Some(true),
+            count_present: $total.is_some(),
+            count: $total.unwrap_or_default(),
+            qualified_count_present: $qualified.is_some(),
+            qualified_count: $qualified.unwrap_or_default(),
+            minimum_count: $policy.minimum_billable_quantity,
+            current_present: $current.is_some(),
+            current: $current == Some(true),
+            no_remaining_present: $remaining.is_some(),
+            no_remaining: $remaining == Some(true),
+        })
+    };
+}
+
+#[cfg(inventory_verus)]
+macro_rules! marker_evidence_is_eligible {
+    ($versioning:expr, $lifecycle:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
+        $versioning == Some(true)
+            && $lifecycle == Some(true)
+            && $total.is_some()
+            && $qualified.is_some()
+            && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
+            && $current == Some(true)
+            && $remaining == Some(true)
+    };
+}
 
 macro_rules! classify_body {
     ($valid_policy:expr, $eligible_protection:expr, $check:expr, $ev:expr, $policy:expr) => {{
@@ -12,35 +79,46 @@ macro_rules! classify_body {
             Classification::NotAssessed(NotAssessedReason::IncompleteVersionListing)
         } else {
             match $check {
-                CheckId::StaleNoncurrentVersions => match $ev.oldest_noncurrent_age_days {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge),
-                    Some(age) => {
-                        let invalid = age < 0
-                            || matches!($ev.noncurrent_gib, Some(gib) if gib < 0)
-                            || matches!($ev.age_qualified_noncurrent_gib, Some(gib) if gib < 0)
-                            || matches!(
-                                ($ev.noncurrent_gib, $ev.age_qualified_noncurrent_gib),
-                                (Some(total), Some(qualified)) if qualified > total
-                            );
-                        if invalid {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        } else {
-                            match $ev.noncurrent_gib {
+                CheckId::StaleNoncurrentVersions => {
+                    let invalid = matches!($ev.oldest_noncurrent_age_days, Some(age) if age < 0)
+                        || matches!($ev.noncurrent_gib, Some(gib) if gib < 0)
+                        || matches!($ev.age_qualified_noncurrent_gib, Some(gib) if gib < 0)
+                        || matches!(
+                            ($ev.noncurrent_gib, $ev.age_qualified_noncurrent_gib),
+                            (Some(total), Some(qualified)) if qualified > total
+                        );
+                    if invalid {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else {
+                        match $ev.oldest_noncurrent_age_days {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingNoncurrentAge),
+                            Some(age) => match $ev.noncurrent_gib {
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::MissingNoncurrentGib,
                                 ),
-                                Some(gib)
-                                    if age < $policy.lookback_days
-                                        || gib < $policy.minimum_billable_quantity =>
-                                {
+                                Some(gib) if age < $policy.lookback_days => {
                                     Classification::NotEligible
                                 }
-                                Some(_) => match $ev.age_qualified_noncurrent_gib {
+                                Some(gib) => match $ev.age_qualified_noncurrent_gib {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingAgeQualifiedNoncurrentGib,
                                     ),
+                                    Some(qualified) if age < $policy.lookback_days => {
+                                        Classification::NotEligible
+                                    }
                                     Some(qualified)
-                                        if qualified >= $policy.minimum_billable_quantity =>
+                                        if qualified < $policy.minimum_billable_quantity =>
+                                    {
+                                        Classification::NotEligible
+                                    }
+                                    Some(qualified)
+                                        if stale_evidence_is_eligible!(
+                                            $ev.version_listing_complete,
+                                            Some(age),
+                                            Some(gib),
+                                            Some(qualified),
+                                            $policy
+                                        ) =>
                                     {
                                         Classification::NotAssessed(
                                             NotAssessedReason::MissingStaleRate,
@@ -48,10 +126,10 @@ macro_rules! classify_body {
                                     }
                                     Some(_) => Classification::NotEligible,
                                 },
-                            }
+                            },
                         }
                     }
-                },
+                }
                 CheckId::ExpiredDeleteMarkers => {
                     let invalid = matches!($ev.expired_delete_marker_count, Some(count) if count < 0)
                         || matches!(
@@ -75,8 +153,8 @@ macro_rules! classify_body {
                             (None, _) | (_, None) => Classification::NotAssessed(
                                 NotAssessedReason::MissingMarkerCount,
                             ),
-                            (Some(_), Some(qualified)) => {
-                                match $ev.expired_delete_marker_lifecycle_enabled {
+                            (Some(total), Some(qualified)) => {
+                                match $ev.expired_marker_cleanup_action_enabled {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingMarkerLifecycle,
                                     ),
@@ -92,14 +170,22 @@ macro_rules! classify_body {
                                             ),
                                             Some(false) => Classification::NotEligible,
                                             Some(true)
-                                                if qualified
-                                                    < $policy.minimum_billable_quantity =>
-                                            {
+                                                if qualified < $policy.minimum_billable_quantity => {
                                                 Classification::NotEligible
                                             }
-                                            Some(true) => Classification::NotAssessed(
-                                                NotAssessedReason::MissingMarkerRate,
-                                            ),
+                                            Some(true)
+                                                if marker_evidence_is_eligible!(
+                                                    $ev.version_listing_complete,
+                                                    $ev.expired_marker_cleanup_action_enabled,
+                                                    Some(total),
+                                                    Some(qualified),
+                                                    $ev.expired_markers_are_current,
+                                                    $ev.no_remaining_object_versions,
+                                                    $policy
+                                                ) => Classification::NotAssessed(
+                                                    NotAssessedReason::MissingMarkerRate,
+                                                ),
+                                            Some(true) => Classification::NotEligible,
                                         },
                                     },
                                 }

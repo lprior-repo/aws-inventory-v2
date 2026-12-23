@@ -22,7 +22,7 @@ fn rates_all() -> S3Rates {
         oldest_noncurrent_age_days: age,
         expired_delete_marker_count: expired_count,
         individually_qualified_expired_delete_marker_count: expired_count,
-        expired_delete_marker_lifecycle_enabled: expired_lifecycle,
+        expired_marker_cleanup_action_enabled: expired_lifecycle,
         expired_markers_are_current: None,
         no_remaining_object_versions: None,
     }),
@@ -49,7 +49,7 @@ fn ev(
         oldest_noncurrent_age_days: age,
         expired_delete_marker_count: expired_count,
         individually_qualified_expired_delete_marker_count: expired_count,
-        expired_delete_marker_lifecycle_enabled: expired_lifecycle,
+        expired_marker_cleanup_action_enabled: expired_lifecycle,
         expired_markers_are_current: None,
         no_remaining_object_versions: None,
     }),
@@ -86,7 +86,7 @@ fn ev_with_qualified(
         oldest_noncurrent_age_days: age,
         expired_delete_marker_count: expired_count,
         individually_qualified_expired_delete_marker_count: qualified_expired_count,
-        expired_delete_marker_lifecycle_enabled: expired_lifecycle,
+        expired_marker_cleanup_action_enabled: expired_lifecycle,
         expired_markers_are_current: None,
         no_remaining_object_versions: None,
     }),
@@ -110,7 +110,7 @@ fn ev_with_qualified_markers(
         oldest_noncurrent_age_days: age,
         expired_delete_marker_count: expired_count,
         individually_qualified_expired_delete_marker_count: qualified_expired_count,
-        expired_delete_marker_lifecycle_enabled: expired_lifecycle,
+        expired_marker_cleanup_action_enabled: expired_lifecycle,
         expired_markers_are_current: None,
         no_remaining_object_versions: None,
     }
@@ -127,7 +127,7 @@ fn ev_with_qualified_markers(
         oldest_noncurrent_age_days: evidence.oldest_noncurrent_age_days,
         expired_delete_marker_count: evidence.expired_delete_marker_count,
         individually_qualified_expired_delete_marker_count: evidence.individually_qualified_expired_delete_marker_count,
-        expired_delete_marker_lifecycle_enabled: evidence.expired_delete_marker_lifecycle_enabled,
+        expired_marker_cleanup_action_enabled: evidence.expired_marker_cleanup_action_enabled,
         expired_markers_are_current: current,
         no_remaining_object_versions: no_remaining,
     }),
@@ -147,7 +147,7 @@ fn with_marker_conditions(
         expired_delete_marker_count: evidence.expired_delete_marker_count,
         individually_qualified_expired_delete_marker_count:
             evidence.individually_qualified_expired_delete_marker_count,
-        expired_delete_marker_lifecycle_enabled: evidence.expired_delete_marker_lifecycle_enabled,
+        expired_marker_cleanup_action_enabled: evidence.expired_marker_cleanup_action_enabled,
         expired_markers_are_current: current,
         no_remaining_object_versions: no_remaining,
     }
@@ -541,7 +541,7 @@ fn witness_synthetic_marker_facts_without_catalog_rate() {
     assert_classification!(
         CheckId::ExpiredDeleteMarkers,
         only_one_qualifies,
-        Classification::NotEligible,
+        Classification::NotAssessed(NotAssessedReason::MissingMarkerRate),
     );
     let below_minimum = with_marker_conditions(
         ev_with_qualified_markers(

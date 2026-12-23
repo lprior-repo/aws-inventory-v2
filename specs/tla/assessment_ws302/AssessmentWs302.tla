@@ -92,6 +92,7 @@ ObjectLockEnabled == StaleInput(100, 100, 95, "enabled", "object-lock-enabled")
 LegalHoldActive == StaleInput(100, 100, 95, "enabled", "legal-hold-active")
 BelowMinimumStale == StaleInput(100, 0, 95, "enabled", "unprotected")
 MinimumStale == StaleInput(100, 1, 95, "enabled", "unprotected")
+BelowMinimumQualifiedStale == StaleInput(100, 0, 95, "enabled", "unprotected")
 BelowMinimumMarkers == MarkerInput(1, 0, LifecycleEnabled, "true", "true", "enabled")
 MinimumMarkers == MarkerInput(1, 1, LifecycleEnabled, "true", "true", "enabled")
 NoCurrentMarker == MarkerInput(2500, 2500, LifecycleEnabled, "false", "true", "enabled")
@@ -107,7 +108,7 @@ AllInputs == {StaleExample, MixedAgeStale, MarkerExample, MissingAge, MissingGib
               RestoreInProgress, ObjectLockEnabled, LegalHoldActive,
               ObjectLockMarker, LegalHoldMarker, RestoreMarker,
               MixedAgeBelowMinimumStale, MixedAgeQualifyingStale, MixedQualifiedMarkers,
-              InsufficientQualifiedMarkers}
+              InsufficientQualifiedMarkers, BelowMinimumQualifiedStale}
 
 Eligible(input) == input.versioning = "enabled" /\ input.protection = "unprotected"
 ValidCheck(input) == input.check \in Checks
@@ -149,33 +150,39 @@ MeetsMinimumBillableQuantity(input) ==
     ELSE input.qualified_count >= MarkerMinimumBillableQuantity
 MarkerCountInvalid(input) ==
     MarkerQuantityInvalid(input)
+MarkerCurrentMissing(input) ==
+    input.check = MarkerRuleId /\ input.markers_current = LifecycleMissing
+MarkerCurrentRejected(input) ==
+    input.check = MarkerRuleId /\ input.markers_current = "false"
+MarkerRemainingMissing(input) ==
+    input.check = MarkerRuleId /\ input.no_remaining_versions = LifecycleMissing
+MarkerRemainingRejected(input) ==
+    input.check = MarkerRuleId /\ input.no_remaining_versions = "false"
 MarkerStatusMissing(input) ==
-    input.check = MarkerRuleId
-        /\ (input.markers_current = LifecycleMissing
-            \/ input.no_remaining_versions = LifecycleMissing)
-MarkerStatusRejected(input) ==
-    input.check = MarkerRuleId
-        /\ (input.markers_current = "false"
-            \/ input.no_remaining_versions = "false")
+    MarkerCurrentMissing(input) \/ MarkerRemainingMissing(input)
 
 Classify(input) ==
     LET lifecycle_enabled == input.lifecycle_enabled
     IN IF ~ValidCheck(input) THEN "not-eligible"
     ELSE IF ~Eligible(input) THEN "not-eligible"
     ELSE IF input.version_listing_complete = FALSE THEN "not-assessed"
-    ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleDisabled THEN "not-eligible"
-    ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ StaleQuantityInvalid(input) THEN "not-assessed"
+    ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ MarkerCountInvalid(input) THEN "not-assessed"
-    ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleMissing THEN "not-assessed"
     ELSE IF input.check = MarkerRuleId /\ (input.count = Missing \/ input.qualified_count = Missing) THEN "not-assessed"
-    ELSE IF MarkerStatusMissing(input) THEN "not-assessed"
-    ELSE IF MarkerStatusRejected(input) THEN "not-eligible"
+    ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleMissing THEN "not-assessed"
+    ELSE IF input.check = MarkerRuleId /\ lifecycle_enabled = LifecycleDisabled THEN "not-eligible"
+    ELSE IF MarkerCurrentMissing(input) THEN "not-assessed"
+    ELSE IF MarkerCurrentRejected(input) THEN "not-eligible"
+    ELSE IF MarkerRemainingMissing(input) THEN "not-assessed"
+    ELSE IF MarkerRemainingRejected(input) THEN "not-eligible"
     ELSE IF ~HasSignal(input) THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "not-assessed"
     ELSE IF input.check = StaleRuleId /\ input.qualified_gib = Missing THEN "not-assessed"
     ELSE IF ~PositiveEvidence(input) THEN "not-assessed"
+    ELSE IF input.check = StaleRuleId /\ input.qualified_gib < StaleMinimumBillableQuantity THEN "not-eligible"
+    ELSE IF input.check = MarkerRuleId /\ input.qualified_count < MarkerMinimumBillableQuantity THEN "not-eligible"
     ELSE IF ~MeetsMinimumBillableQuantity(input) THEN "not-eligible"
     ELSE IF ~SignalIsOld(input) THEN "not-eligible"
     ELSE IF ~S3PriceResolved THEN "not-assessed"
@@ -185,15 +192,17 @@ Savings(input) == NoPrice
 UnpricedReason(input) ==
     IF Classify(input) = "not-eligible" THEN "NotEligible"
     ELSE IF input.version_listing_complete = FALSE THEN "IncompleteVersionListing"
-    ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "MissingNoncurrentAge"
     ELSE IF input.check = StaleRuleId /\ StaleQuantityInvalid(input) THEN "InvalidQuantity"
+    ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "MissingNoncurrentAge"
     ELSE IF input.check = StaleRuleId /\ input.gib = Missing
         THEN "MissingNoncurrentGib"
     ELSE IF input.check = MarkerRuleId /\ MarkerCountInvalid(input) THEN "InvalidQuantity"
     ELSE IF input.check = MarkerRuleId /\ (input.count = Missing \/ input.qualified_count = Missing) THEN "MissingMarkerCount"
     ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = LifecycleMissing THEN "MissingMarkerLifecycle"
-    ELSE IF input.check = MarkerRuleId /\ input.markers_current = LifecycleMissing THEN "MissingMarkerCurrentStatus"
-    ELSE IF input.check = MarkerRuleId /\ input.no_remaining_versions = LifecycleMissing THEN "MissingRemainingObjectVersions"
+    ELSE IF MarkerCurrentMissing(input) THEN "MissingMarkerCurrentStatus"
+    ELSE IF MarkerCurrentRejected(input) THEN "NotEligible"
+    ELSE IF MarkerRemainingMissing(input) THEN "MissingRemainingObjectVersions"
+    ELSE IF MarkerRemainingRejected(input) THEN "NotEligible"
     ELSE IF ~HasSignal(input) THEN "MissingEvidence"
     ELSE IF input.check = StaleRuleId /\ input.qualified_gib = Missing
         THEN "MissingAgeQualifiedNoncurrentGib"
@@ -322,6 +331,8 @@ AssessmentReasonsAreExplicit ==
     /\ MinimumMarkers.count = 1
     /\ MinimumMarkers.qualified_count = 1
     /\ Classify(MissingQualifiedMarkerCount) = "not-assessed"
+    /\ Classify(MissingLifecycle) = "not-assessed"
+    /\ Classify(DisabledLifecycle) = "not-eligible"
     /\ UnpricedReason(MissingQualifiedMarkerCount) = "MissingMarkerCount"
     /\ Classify(NoQualifiedMarkers) = "not-eligible"
     /\ UnpricedReason(NoQualifiedMarkers) = "NotEligible"
@@ -372,8 +383,10 @@ AssessmentReasonsAreExplicit ==
     /\ Classify(MixedAgeStale) = "not-assessed"
     /\ UnpricedReason(MixedAgeStale) = "MissingAgeQualifiedNoncurrentGib"
     /\ Classify(MixedAgeBelowMinimumStale) = "not-eligible"
+    /\ Classify(BelowMinimumQualifiedStale) = "not-eligible"
     /\ Classify(MixedAgeQualifyingStale) = "not-assessed"
     /\ UnpricedReason(MixedAgeQualifyingStale) = "MissingStaleRate"
+    /\ UnpricedReason(BelowMinimumQualifiedStale) = "NotEligible"
     /\ Classify(BelowMinimumMarkers) = "not-eligible"
     /\ Classify(MinimumMarkers) = "not-assessed"
     /\ Classify(RestoreInProgress) = "not-eligible"
@@ -603,6 +616,7 @@ EdgeWitness ==
         /\ history[4].id = MarkerRuleId
         /\ history[4].unpriced_reason = "NotEligible"
         /\ history[4].evidence.markers_current = "false"
+        /\ history[4].evidence.no_remaining_versions = "true"
         /\ history[4].savings = NoPrice
         /\ history[5] = Result(MarkerExample)
         /\ history[5].classification = "not-assessed"

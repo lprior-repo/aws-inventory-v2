@@ -38,7 +38,7 @@ pub struct BucketEvidence {
     pub oldest_noncurrent_age_days: Option<i128>,
     pub expired_delete_marker_count: Option<i128>,
     pub individually_qualified_expired_delete_marker_count: Option<i128>,
-    pub expired_delete_marker_lifecycle_enabled: Option<bool>,
+    pub expired_marker_cleanup_action_enabled: Option<bool>,
     pub expired_markers_are_current: Option<bool>,
     pub no_remaining_object_versions: Option<bool>,
 }
@@ -145,7 +145,7 @@ const EXPIRED_MARKER_POLICY: CheckPolicy = CheckPolicy {
     check: CheckId::ExpiredDeleteMarkers,
     eligible_kind: "s3.bucket.versioning_enabled",
     aws_source: "s3:GetBucketVersioning+s3:ListObjectVersions+s3:GetLifecycleConfiguration",
-    evidenced_signal: "at least 1 expired delete marker individually evidenced as current, with no remaining object versions and lifecycle action enabled",
+    evidenced_signal: "at least 1 expired delete marker individually evidenced as current, with no remaining object versions and an enabled expired-marker cleanup action",
     priced_quantity_units: "delete-marker-month",
     pricing_unit_authority: "unresolved: catalog unit not established",
     pricing_authority: "unresolved: no integrated S3 catalog resolver",
