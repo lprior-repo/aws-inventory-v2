@@ -3,7 +3,7 @@ EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
-ASSUME Scenario \in Scenarios
+ScenarioValid == Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwbackup05"
 VaultID == "backup.vault_lock_cleanup_excluded"
