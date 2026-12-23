@@ -145,18 +145,20 @@ fn valid() -> AssessmentInput {
 
 #[cfg(not(inventory_verus))]
 #[test]
-fn gib_month_price_conversion_rounds_up_and_checks_overflow() {
+fn storage_quote_does_not_claim_full_clone_savings() {
+    let mut input = priced_valid();
+    test_some(input.price.as_mut()).usd_micros_per_unit = Some(1_000_000);
+
     assert_eq!(
-        flux_core::checked_gib_month_cost(10, 1_000_000),
-        Some(10_737_419)
-    );
-    assert_eq!(flux_core::checked_gib_month_cost(1, 1), Some(2));
-    assert_eq!(
-        flux_core::checked_gib_month_cost(i128::MAX, i128::MAX),
-        None
+        classify(input.evidence, input.price),
+        Classification::FindingUnpriced {
+            guidance: Guidance::ReviewAndCleanupEligible,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
+        }
     );
 }
 
+#[cfg(not(inventory_verus))]
 fn priced_valid() -> AssessmentInput {
     let input = evidence_only();
     let result = resolved_consumer(input, crate::prices::p01::Currency::USD);
@@ -168,9 +170,9 @@ fn priced_valid() -> AssessmentInput {
 }
 
 fn priced() -> Classification {
-    Classification::Priced {
-        monthly_cost_micros: 10_737_419,
+    Classification::FindingUnpriced {
         guidance: Guidance::ReviewAndCleanupEligible,
+        reason: NoSavingsReason::InstanceQuoteUnavailable,
     }
 }
 
@@ -797,9 +799,9 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
     protected.evidence.deletion_protection = Some(true);
     assert_eq!(
         classify(protected.evidence, protected.price),
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::BlockedByProtection,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         }
     );
     let protected_consumer = project_consumer(&[protected]);
@@ -825,18 +827,18 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
             .publication()
             .checked_first()
             .classification,
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::BlockedByProtection,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         }
     );
     let mut retained = priced_valid();
     retained.evidence.retention_until = Some(BASE_TIME + LOOKBACK_SECONDS + 1);
     assert_eq!(
         classify(retained.evidence, retained.price),
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::BlockedByRetention,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         }
     );
     let retained_consumer = project_consumer(&[retained]);
@@ -862,9 +864,9 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
             .publication()
             .checked_first()
             .classification,
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::BlockedByRetention,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         }
     );
 
@@ -1112,11 +1114,11 @@ proptest! {
         prop_assert_eq!(single.items().checked_first().check, CheckId::ExpiredTemporaryClone, "the policy id must be stable");
         prop_assert_eq!(single.items().checked_first().subject_digest, Some(SUBJECT), "the subject binding must survive projection");
         prop_assert_eq!(single.items().checked_first().evidence, Some(accepted.evidence), "accepted evidence must be retained");
-        prop_assert_eq!(single.publication().len(), 1, "exact remaining storage cost publishes at every positive quantity");
-        prop_assert_eq!(single.publication().checked_first().classification, Classification::Priced {
-            monthly_cost_micros: test_some(flux_core::checked_gib_month_cost(quantity, 1_000_000)),
+        prop_assert_eq!(single.publication().len(), 1, "a storage quote supports a finding, not complete clone savings");
+        prop_assert_eq!(single.publication().checked_first().classification, Classification::FindingUnpriced {
             guidance: Guidance::ReviewAndCleanupEligible,
-        }, "quoted remaining cost and review guidance must remain exact");
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
+        }, "a storage-only quote must never claim complete instance-plus-storage savings");
 
         let mut conflicting = accepted;
         test_some(conflicting.evidence.expiry.as_mut()).expires_at += 1;

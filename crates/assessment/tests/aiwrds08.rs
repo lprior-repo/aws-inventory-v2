@@ -4,7 +4,7 @@ use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::waste::wrds08::{
     AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
     DbState, DependencyScope, Deployment, EXPIRY_THRESHOLD_SECONDS, ExpiryEvidence, ExpirySource,
-    Guidance, NotAssessedReason, ObservationInterval, POLICY, PriceEvidence, RdsEvidence,
+    Guidance, NoSavingsReason, NotAssessedReason, ObservationInterval, POLICY, RdsEvidence,
     ResourceKind, StorageType, assess_resolved_observation, project_consumer,
 };
 use inventory_core::inventory::Region;
@@ -185,9 +185,9 @@ fn public_resolved_boundary_is_subject_local_and_recovers_after_rejections() {
     for subject in [[7; 32], [8; 32]] {
         let accepted_evidence = evidence(subject);
         let accepted = assess(accepted_evidence, &region, rate);
-        let expected = Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        let expected = Classification::FindingUnpriced {
             guidance: Guidance::ReviewAndCleanupEligible,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         };
         assert_published(&accepted, accepted_evidence, expected);
         assert_eq!(assess(accepted_evidence, &region, rate), accepted);
@@ -261,9 +261,9 @@ fn stopped_temporary_clone_remains_eligible_for_storage_cost_assessment() {
     assert_published(
         &assess(stopped, &region, rate),
         stopped,
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::ReviewAndCleanupEligible,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         },
     );
 }
@@ -294,9 +294,9 @@ fn public_boundary_observation_lookback_is_exact() {
     assert_published(
         &assess(exact, &region, rate),
         exact,
-        Classification::Priced {
-            monthly_cost_micros: 10_737_419,
+        Classification::FindingUnpriced {
             guidance: Guidance::ReviewAndCleanupEligible,
+            reason: NoSavingsReason::InstanceQuoteUnavailable,
         },
     );
 
@@ -329,9 +329,9 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
     let region = Region::parse("us-east-1").expect("valid fixture region");
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
-    let priced = |guidance| Classification::Priced {
-        monthly_cost_micros: 10_737_419,
+    let priced = |guidance| Classification::FindingUnpriced {
         guidance,
+        reason: NoSavingsReason::InstanceQuoteUnavailable,
     };
 
     for subject in [[7; 32], [8; 32]] {

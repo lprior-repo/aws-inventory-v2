@@ -1430,15 +1430,9 @@ verus! {
                                                                 } else { match price.rate_spec() {
                                                                     None => Classification::NotAssessed(NotAssessedReason::MissingPrice),
                                                                     Some(rate) => if rate <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPrice) }
-                                                                    else { match (quantity as int * rate as int * 1_073_741_824 + 999_999_999) / 1_000_000_000 {
-                                                                        converted if converted < i128::MIN as int || converted > i128::MAX as int =>
-                                                                            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                                        converted => Classification::Priced {
-                                                                            monthly_cost_micros: converted as i128,
-                                                                            guidance: if protected { Guidance::BlockedByProtection }
-                                                                                else if retention_until > interval.ended_at { Guidance::BlockedByRetention }
-                                                                                else { Guidance::ReviewAndCleanupEligible },
-                                                                        },
+                                                                    else { Classification::FindingUnpriced {
+                                                                        guidance: no_savings_guidance_spec(evidence, interval.ended_at),
+                                                                        reason: NoSavingsReason::InstanceQuoteUnavailable,
                                                                     } }
                                                                 } }
                                                             }
@@ -1542,10 +1536,16 @@ pub enum Guidance {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoSavingsReason {
+    InstanceQuoteUnavailable,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    Priced {
-        monthly_cost_micros: i128,
+    FindingUnpriced {
         guidance: Guidance,
+        reason: NoSavingsReason,
     },
     NotAssessed(NotAssessedReason),
     NotEligible,
@@ -2296,11 +2296,6 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::NotAssessed(NotAssessedReason::InvalidPrice)); }
         return Classification::NotAssessed(NotAssessedReason::InvalidPrice);
     }
-    let Some(monthly_cost) = flux_core::checked_gib_month_cost(quantity, rate) else {
-        #[cfg(inventory_verus)]
-        proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)); }
-        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-    };
     let guidance = if protected {
         Guidance::BlockedByProtection
     } else if retention_until > interval.ended_at {
@@ -2308,9 +2303,9 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
     } else {
         Guidance::ReviewAndCleanupEligible
     };
-    let result = Classification::Priced {
-        monthly_cost_micros: monthly_cost,
+    let result = Classification::FindingUnpriced {
         guidance,
+        reason: NoSavingsReason::InstanceQuoteUnavailable,
     };
     #[cfg(inventory_verus)]
     proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == result); }
@@ -2389,7 +2384,7 @@ pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
     let items = assess_batch(inputs);
     let mut publication = Vec::new();
     for item in &items {
-        if matches!(item.classification, Classification::Priced { .. }) {
+        if matches!(item.classification, Classification::FindingUnpriced { .. }) {
             publication.push(*item);
         }
     }
