@@ -241,9 +241,15 @@ fn rebind_evidence(input: &mut RdsInput) {
 fn proxy_input(subject: &str, capacity: i128, needed: i128, unit_cost: Option<i128>) -> RdsInput {
     let evidence = RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: Some(capacity),
-        observed_needed_capacity_units: Some(needed),
+        proxy_capacity_units: Some(100),
+        observed_needed_capacity_units: capacity
+            .checked_sub(needed)
+            .and_then(|excess| 100_i128.checked_sub(excess)),
+        proxy_p95_connections: Some(25),
         connection_count: None,
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
         lookback_hours: Some(720),
         backup_retention_days: Some(0),
         deletion_protection: Some(false),
@@ -267,7 +273,11 @@ fn aurora_input(subject: &str, connections: i128, cluster_cost: Option<i128>) ->
         kind: EligibleKind::AuroraCluster,
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
+        proxy_p95_connections: None,
         connection_count: Some(connections),
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         lookback_hours: Some(720),
         backup_retention_days: Some(0),
         deletion_protection: Some(false),
@@ -329,6 +339,45 @@ fn put_section_with_mode<'a>(
     replace: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     put_section_named(builder, "rds-waste", findings, keys, replace)
+}
+
+fn put_partial_unobserved_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    input: &'a RdsInput,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let finding = rds_finding_for_input(input)?;
+    let key = input.binding.resource.clone();
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        false,
+        input.binding.source.as_bytes(),
+    )];
+    let source_links = [(&key, input.binding.source.as_bytes())];
+    let finding_resources = [FindingResourceBinding::new(&finding, &key)];
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "rds-partial",
+            status: SectionStatus::Partial,
+            findings: &[&finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 0,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        },
+        &finding_resources,
+    )?;
+    Ok(())
 }
 
 fn put_section_named<'a>(
@@ -551,7 +600,6 @@ fn policy_rows_describe_each_ids_contract() {
             aws_source: "rds:DescribeDBProxies+CloudWatch",
             units: "excess-capacity-unit-month",
             signal: "provisioned proxy capacity units minus observed needed capacity units",
-            threshold_usd_micros_per_month: 100,
             lookback_hours: 720,
             exclusions: "deletion protection; backup retention of 30 days or more",
             remediation: "Reduce proxy capacity toward observed need after workload validation; never remove a protected resource.",
@@ -565,7 +613,6 @@ fn policy_rows_describe_each_ids_contract() {
             aws_source: "rds:DescribeDBClusters+CloudWatch",
             units: "complete cluster-month",
             signal: "zero observed connections throughout the required lookback interval; complete member-level pricing required",
-            threshold_usd_micros_per_month: 100,
             lookback_hours: 720,
             exclusions: "deletion protection; backup retention of 30 days or more",
             remediation: "Stop or remove the idle Aurora cluster only after owner approval and retention checks.",
@@ -651,10 +698,10 @@ fn public_proxy_valid_projects_only_its_id_evidence_and_price() {
             expected_savings(CheckId::OverprovisionedProxyCapacity)
         );
         let result = &assessment.items()[0];
-        assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
+        assert_eq!(result.check_id(), "rds.overprovisioned_proxy_capacity");
         assert_eq!(result.subject_id(), "proxy-0abc1234");
-        assert_eq!(result.evidence().proxy_capacity_units, Some(20));
-        assert_eq!(result.evidence().observed_needed_capacity_units, Some(5));
+        assert_eq!(result.evidence().proxy_capacity_units, Some(100));
+        assert_eq!(result.evidence().observed_needed_capacity_units, Some(85));
         assert_eq!(
             result.priced_monthly_savings_micros(),
             Some(expected_savings(CheckId::OverprovisionedProxyCapacity))
@@ -667,7 +714,7 @@ fn public_proxy_valid_projects_only_its_id_evidence_and_price() {
         let recommendation = &recommendations[0];
         assert_eq!(
             recommendation.check_id(),
-            "wrds03.overprovisioned_proxy_capacity"
+            "rds.overprovisioned_proxy_capacity"
         );
         assert_eq!(recommendation.subject_id(), "proxy-0abc1234");
         assert_eq!(
@@ -958,6 +1005,31 @@ fn missing_required_field_and_dependency_scope_are_not_published() {
 }
 
 #[test]
+fn total_savings_overflow_rejects_all_priced_items_without_losing_results() {
+    let first = proxy_input("overflow-first", 100, 0, Some(i128::MAX / 100));
+    let second = proxy_input("overflow-second", 100, 0, Some(i128::MAX / 100));
+    with_view(&[first.clone(), second.clone()], |view| {
+        let assessment = assess_rds(view, &[first, second]);
+        assert_eq!(assessment.items().len(), 2);
+        assert_eq!(assessment.publication().len(), 0);
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert!(
+            assessment.items().iter().all(|item| {
+                item.unpriced_reason() == Some(NotAssessedReason::ArithmeticOverflow)
+            })
+        );
+        let recommendations = current_recommendations(view, &assessment);
+        assert_eq!(recommendations.len(), 2);
+        assert!(recommendations.iter().all(|recommendation| {
+            recommendation.outcome()
+                == SavingsOutcome::NotPriced {
+                    reason: NotAssessedReason::ArithmeticOverflow,
+                }
+        }));
+    });
+}
+
+#[test]
 fn active_counterexample_has_no_match_and_recovery_is_clean() {
     for check in [
         CheckId::OverprovisionedProxyCapacity,
@@ -1097,7 +1169,7 @@ proptest! {
         missing_field in 0_u8..=2,
     ) {
         prop_assert_eq!(
-            super::threshold_classification(100, 100),
+            super::threshold_classification(100),
             Classification::Priced {
                 monthly_savings: 100
             }
@@ -1118,9 +1190,9 @@ proptest! {
                 let assessment = assess_rds(view, &priced);
                 prop_assert_eq!(assessment.items().len(), 1);
                 let result = &assessment.items()[0];
-                prop_assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
-                prop_assert_eq!(result.evidence().observed_needed_capacity_units, Some(needed));
-                prop_assert_eq!(result.evidence().proxy_capacity_units, Some(excess + needed));
+                prop_assert_eq!(result.check_id(), "rds.overprovisioned_proxy_capacity");
+                prop_assert_eq!(result.evidence().observed_needed_capacity_units, Some(100 - excess));
+                prop_assert_eq!(result.evidence().proxy_capacity_units, Some(100));
                 if expected_delta >= 100 {
                     prop_assert_eq!(result.priced_monthly_savings_micros(), Some(expected_delta));
                     prop_assert_eq!(assessment.priced_total_monthly_savings(), expected_delta);
@@ -1148,7 +1220,7 @@ proptest! {
         with_view(&[adverse.clone()], |view| {
             let assessment = assess_rds(view, std::slice::from_ref(&adverse));
             prop_assert_eq!(assessment.items().len(), 1);
-            prop_assert_eq!(assessment.items()[0].check_id(), "wrds03.overprovisioned_proxy_capacity");
+            prop_assert_eq!(assessment.items()[0].check_id(), "rds.overprovisioned_proxy_capacity");
             prop_assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
             prop_assert!(assessment.publication().is_empty());
             prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -1166,7 +1238,7 @@ proptest! {
             let assessment = assess_rds(view, std::slice::from_ref(&aurora));
             prop_assert_eq!(assessment.items().len(), 1);
             let result = &assessment.items()[0];
-            prop_assert_eq!(result.check_id(), "wrds03.idle_aurora_cluster");
+            prop_assert_eq!(result.check_id(), "rds.idle_aurora_cluster");
             prop_assert_eq!(result.evidence().connection_count, Some(connections));
             prop_assert_eq!(result.priced_monthly_savings_micros(), None);
             prop_assert!(assessment.publication().is_empty());
@@ -1259,6 +1331,38 @@ fn historical_observation_cannot_republish_and_current_observation_recovers() {
             (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
         );
     }
+}
+
+#[test]
+fn partial_unobserved_section_never_prices_or_recommends_and_recovers() -> Result<(), Box<dyn Error>>
+{
+    let input = valid_input(CheckId::OverprovisionedProxyCapacity, "partial-unobserved");
+    let finding = rds_finding_for_input(&input)?;
+    let key = input.binding.resource.clone();
+    let findings = [&finding];
+    let keys = [key];
+    let mut partial_builder = ViewBuilder::new();
+    put_partial_unobserved_section(&mut partial_builder, &input)?;
+    let partial_view = partial_builder.finish();
+    let partial = assess_rds(&partial_view, &[input.clone()]);
+    assert!(partial.publication().is_empty());
+    assert_eq!(partial.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        partial.items()[0].unpriced_reason(),
+        Some(NotAssessedReason::InvalidBinding)
+    );
+    assert!(current_recommendations(&partial_view, &partial).is_empty());
+
+    let mut complete_builder = ViewBuilder::new();
+    put_section(&mut complete_builder, &findings, &keys)?;
+    let complete_view = complete_builder.finish();
+    let recovered = assess_rds(&complete_view, &[input]);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(
+        recovered.priced_total_monthly_savings(),
+        expected_savings(CheckId::OverprovisionedProxyCapacity)
+    );
+    Ok(())
 }
 
 #[test]

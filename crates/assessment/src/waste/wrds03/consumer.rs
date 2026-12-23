@@ -46,7 +46,17 @@ impl RdsEvidence {
         }]);
         hash_option_i128(&mut hash, self.proxy_capacity_units);
         hash_option_i128(&mut hash, self.observed_needed_capacity_units);
+        hash_option_i128(&mut hash, self.proxy_p95_connections);
         hash_option_i128(&mut hash, self.connection_count);
+        hash_option_i128(&mut hash, self.query_count_per_day);
+        match self.cluster_running {
+            None => hash.update(&[0]),
+            Some(running) => hash.update(&[1, u8::from(running)]),
+        };
+        match self.standby_present {
+            None => hash.update(&[0]),
+            Some(standby) => hash.update(&[1, u8::from(standby)]),
+        };
         hash_option_i128(&mut hash, self.lookback_hours);
         hash_option_i128(&mut hash, self.backup_retention_days);
         match self.deletion_protection {
@@ -404,7 +414,15 @@ fn finding_for_result<'view>(
 ) -> Option<FindingView<'view>> {
     let mut matches = view.sections().iter().flat_map(|section| {
         section.findings().iter().copied().filter(move |finding| {
-            result_evidence_matches(result, finding)
+            section.status() == crate::evidence::view::SectionStatus::Complete
+                && section.coverage_complete()
+                && section.resource_coverage().iter().any(|coverage| {
+                    coverage.resource() == finding.resource()
+                        && coverage.eligibility() == crate::evidence::fact::Eligibility::Eligible
+                        && coverage.observed()
+                        && coverage.evidence_source() == result.binding.source.as_bytes()
+                })
+                && result_evidence_matches(result, finding)
                 && source_link_matches(section, finding, result.binding.source.as_bytes())
                 && !is_historical(view, finding)
         })
@@ -434,13 +452,8 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
                 == result
                     .evidence
                     .evidence_reference(result.check, &result.binding.resource);
-        result.classification = super::classify_bound(
-            input.check,
-            input.evidence,
-            input.cost,
-            rds_policy(input.check).threshold_usd_micros_per_month,
-            observation_valid,
-        );
+        result.classification =
+            super::classify_bound(input.check, input.evidence, input.cost, observation_valid);
         let invalid_priced_binding = input.check == CheckId::OverprovisionedProxyCapacity
             && input.cost.usd_micros_per_month.is_some()
             && !pricing_binding_matches(input.cost, &result)
@@ -497,14 +510,29 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
 }
 
 pub fn assess_rds(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> RdsAssessment {
-    let items = classify_batch(view, inputs);
+    let mut items = classify_batch(view, inputs);
     let mut priced_total_monthly_savings = 0_i128;
     let mut publication = Vec::new();
+    let mut overflowed = false;
     for item in &items {
         if let Classification::Priced { monthly_savings } = item.classification {
-            priced_total_monthly_savings =
-                priced_total_monthly_savings.saturating_add(monthly_savings);
-            publication.push(item.clone());
+            match priced_total_monthly_savings.checked_add(monthly_savings) {
+                Some(total) if !overflowed => {
+                    priced_total_monthly_savings = total;
+                    publication.push(item.clone());
+                }
+                _ => overflowed = true,
+            }
+        }
+    }
+    if overflowed {
+        priced_total_monthly_savings = 0;
+        publication.clear();
+        for item in &mut items {
+            if matches!(item.classification, Classification::Priced { .. }) {
+                item.classification =
+                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+            }
         }
     }
     RdsAssessment {

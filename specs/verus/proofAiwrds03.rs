@@ -49,7 +49,7 @@ proof fn witness_proxy_priced()
     assert(wrds03::classify_proxy_spec(e, 1_000, 100) == (Classification::Priced {
         monthly_savings: 6_000,
     }));
-    assert(wrds03::proxy_delta_spec(8, 2, 1_000) == 6_000);
+    assert(wrds03::proxy_delta_spec(100, 94, 1_000) == 6_000);
     assert(wrds03::threshold_classification_spec(6_000, 100) == (Classification::Priced {
         monthly_savings: 6_000,
     }));
@@ -135,8 +135,12 @@ proof fn witness_bound_observation_classifies_proxy()
 pub open spec fn witness_proxy_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: some_units(8),
-        observed_needed_capacity_units: some_units(2),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: some_units(100),
+        observed_needed_capacity_units: some_units(94),
         connection_count: None,
         lookback_hours: some_units(720),
         backup_retention_days: some_units(7),
@@ -170,6 +174,10 @@ proof fn witness_aurora_incomplete_cluster_pricing_scope()
 pub open spec fn witness_aurora_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: some_units(0),
@@ -207,7 +215,11 @@ proof fn witness_missing_need_not_assessed()
 pub open spec fn witness_proxy_evidence_without_need() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: some_units(8),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: some_units(100),
         observed_needed_capacity_units: None,
         connection_count: None,
         lookback_hours: some_units(720),
@@ -240,6 +252,10 @@ proof fn witness_missing_lookback_not_assessed()
 pub open spec fn witness_aurora_evidence_without_lookback() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: some_units(0),
@@ -309,6 +325,10 @@ proof fn witness_active_aurora_no_match()
 pub open spec fn witness_active_aurora_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: some_units(42),
@@ -360,8 +380,12 @@ proof fn witness_protection_excluded()
 pub open spec fn witness_protected_proxy_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: some_units(8),
-        observed_needed_capacity_units: some_units(2),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: some_units(100),
+        observed_needed_capacity_units: some_units(94),
         connection_count: None,
         lookback_hours: some_units(720),
         backup_retention_days: some_units(7),
@@ -474,6 +498,10 @@ proof fn witness_negative_quantity_invalid()
 pub open spec fn witness_negative_capacity_evidence() -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
         proxy_capacity_units: some_units(-1i128),
         observed_needed_capacity_units: some_units(0),
         connection_count: None,
@@ -505,8 +533,8 @@ proof fn witness_zero_delta_zero_threshold()
 fn exec_witness_proxy_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
-        e.proxy_capacity_units == Some(8),
-        e.observed_needed_capacity_units == Some(2),
+        e.proxy_capacity_units == Some(100),
+        e.observed_needed_capacity_units == Some(94),
         e.connection_count == None,
         e.lookback_hours == Some(720),
         e.backup_retention_days == Some(7),
@@ -514,8 +542,12 @@ fn exec_witness_proxy_evidence() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: Some(8),
-        observed_needed_capacity_units: Some(2),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: Some(100),
+        observed_needed_capacity_units: Some(94),
         connection_count: None,
         lookback_hours: Some(720),
         backup_retention_days: Some(7),
@@ -535,6 +567,10 @@ fn exec_witness_aurora_evidence() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: Some(0),
@@ -556,6 +592,10 @@ fn exec_witness_active_aurora_evidence() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: Some(42),
@@ -568,7 +608,7 @@ fn exec_witness_active_aurora_evidence() -> (e: RdsEvidence)
 fn exec_witness_proxy_evidence_without_need() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
-        e.proxy_capacity_units == Some(8),
+        e.proxy_capacity_units == Some(100),
         e.observed_needed_capacity_units == None,
         e.connection_count == None,
         e.lookback_hours == Some(720),
@@ -577,7 +617,11 @@ fn exec_witness_proxy_evidence_without_need() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: Some(8),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: Some(100),
         observed_needed_capacity_units: None,
         connection_count: None,
         lookback_hours: Some(720),
@@ -598,6 +642,10 @@ fn exec_witness_aurora_evidence_without_lookback() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
         connection_count: Some(0),
@@ -620,6 +668,10 @@ fn exec_witness_negative_capacity_evidence() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
         proxy_capacity_units: Some(-1i128),
         observed_needed_capacity_units: Some(0),
         connection_count: None,
@@ -632,8 +684,8 @@ fn exec_witness_negative_capacity_evidence() -> (e: RdsEvidence)
 fn exec_witness_protected_proxy_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
-        e.proxy_capacity_units == Some(8),
-        e.observed_needed_capacity_units == Some(2),
+        e.proxy_capacity_units == Some(100),
+        e.observed_needed_capacity_units == Some(94),
         e.connection_count == None,
         e.lookback_hours == Some(720),
         e.backup_retention_days == Some(7),
@@ -641,8 +693,12 @@ fn exec_witness_protected_proxy_evidence() -> (e: RdsEvidence)
 {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
-        proxy_capacity_units: Some(8),
-        observed_needed_capacity_units: Some(2),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: Some(100),
+        observed_needed_capacity_units: Some(94),
         connection_count: None,
         lookback_hours: Some(720),
         backup_retention_days: Some(7),
@@ -772,6 +828,10 @@ fn exec_witness_proxy_below_threshold() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         RdsEvidence {
             kind: EligibleKind::RdsProxy,
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
             proxy_capacity_units: Some(100),
             observed_needed_capacity_units: Some(1),
             connection_count: None,
@@ -813,8 +873,12 @@ fn exec_witness_proxy_at_threshold() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         RdsEvidence {
             kind: EligibleKind::RdsProxy,
-            proxy_capacity_units: Some(2),
-            observed_needed_capacity_units: Some(1),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: Some(100),
+        observed_needed_capacity_units: Some(99),
             connection_count: None,
             lookback_hours: Some(720),
             backup_retention_days: Some(7),
@@ -844,6 +908,10 @@ fn exec_witness_aurora_below_threshold() -> (result: Classification)
         CheckId::IdleAuroraCluster,
         RdsEvidence {
             kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
             proxy_capacity_units: None,
             observed_needed_capacity_units: None,
             connection_count: Some(0),
@@ -939,8 +1007,12 @@ fn exec_witness_missing_capacity_not_assessed() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         RdsEvidence {
             kind: EligibleKind::RdsProxy,
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
             proxy_capacity_units: None,
-            observed_needed_capacity_units: Some(2),
+            observed_needed_capacity_units: Some(94),
             connection_count: None,
             lookback_hours: Some(720),
             backup_retention_days: Some(7),
@@ -961,6 +1033,10 @@ fn exec_witness_missing_connections_not_assessed() -> (result: Classification)
         CheckId::IdleAuroraCluster,
         RdsEvidence {
             kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
             proxy_capacity_units: None,
             observed_needed_capacity_units: None,
             connection_count: None,
@@ -1030,8 +1106,12 @@ fn exec_witness_need_above_capacity_invalid() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         RdsEvidence {
             kind: EligibleKind::RdsProxy,
-            proxy_capacity_units: Some(2),
-            observed_needed_capacity_units: Some(8),
+        proxy_p95_connections: Some(25),
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
+        proxy_capacity_units: Some(100),
+        observed_needed_capacity_units: Some(101),
             connection_count: None,
             lookback_hours: Some(720),
             backup_retention_days: Some(7),
@@ -1067,6 +1147,10 @@ fn exec_witness_retention_excluded() -> (result: Classification)
         CheckId::IdleAuroraCluster,
         RdsEvidence {
             kind: EligibleKind::AuroraCluster,
+        proxy_p95_connections: None,
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
             proxy_capacity_units: None,
             observed_needed_capacity_units: None,
             connection_count: Some(0),

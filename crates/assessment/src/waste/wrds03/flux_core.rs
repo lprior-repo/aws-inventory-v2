@@ -75,10 +75,10 @@ pub(crate) fn idle_aurora_candidate(
     is_aurora && connection_present && connections == 0 && lookback_present && lookback_hours >= 720
 }
 
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool{v: v == (delta > 0 && delta >= threshold)}))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128) -> bool{v: v == (delta > 0)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (delta > 0 && delta >= threshold)))]
-pub(crate) fn meets_monthly_threshold(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (delta > 0)))]
+pub(crate) fn has_positive_savings(delta: i128) -> bool {
+    delta > 0
 }
 }

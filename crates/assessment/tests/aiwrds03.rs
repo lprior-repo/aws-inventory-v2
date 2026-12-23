@@ -13,9 +13,8 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wrds03::{
-    CheckId, Classification, ComponentCost, EligibleKind, NotAssessedReason, RdsBinding,
-    RdsEvidence, RdsInput, SavingsOutcome, assess_rds, classify_idle, classify_proxy,
-    current_recommendations, priced_amount_text, savings_input,
+    CheckId, Classification, EligibleKind, NotAssessedReason, RdsBinding, RdsEvidence, RdsInput,
+    SavingsOutcome, assess_rds, current_recommendations, priced_amount_text, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -45,7 +44,11 @@ fn proxy_evidence(capacity: i128, needed: i128, lookback_hours: i128) -> RdsEvid
         kind: EligibleKind::RdsProxy,
         proxy_capacity_units: Some(capacity),
         observed_needed_capacity_units: Some(needed),
+        proxy_p95_connections: Some(25),
         connection_count: None,
+        query_count_per_day: None,
+        cluster_running: None,
+        standby_present: None,
         lookback_hours: Some(lookback_hours),
         backup_retention_days: Some(0),
         deletion_protection: Some(false),
@@ -57,7 +60,11 @@ fn idle_evidence(connections: i128, lookback_hours: i128) -> RdsEvidence {
         kind: EligibleKind::AuroraCluster,
         proxy_capacity_units: None,
         observed_needed_capacity_units: None,
+        proxy_p95_connections: None,
         connection_count: Some(connections),
+        query_count_per_day: Some(0),
+        cluster_running: Some(true),
+        standby_present: Some(false),
         lookback_hours: Some(lookback_hours),
         backup_retention_days: Some(0),
         deletion_protection: Some(false),
@@ -233,51 +240,6 @@ fn bind_proxy_price(
 }
 
 #[test]
-fn public_rds_kernels_cover_threshold_and_idle_scope_edges() -> Result<(), Box<dyn Error>> {
-    macro_rules! assert_eq {
-        ($left:expr, $right:expr $(,)?) => {{
-            let left = &$left;
-            let right = &$right;
-            if left != right {
-                return Err(std::io::Error::other(format!(
-                    "assertion failed: left {:?}, right {:?}",
-                    left, right
-                ))
-                .into());
-            }
-        }};
-    }
-    let proxy = proxy_evidence(20, 5, 720);
-    assert_eq!(
-        classify_proxy(proxy, 18, 270),
-        Classification::Priced {
-            monthly_savings: 270
-        }
-    );
-    assert_eq!(
-        classify_proxy(proxy, 18, 271),
-        Classification::BelowThreshold { delta: 270 }
-    );
-    assert_eq!(
-        classify_proxy(proxy_evidence(0, 0, 0), 0, 100),
-        Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours)
-    );
-    assert_eq!(
-        classify_proxy(proxy_evidence(0, 0, 720), 0, 100),
-        Classification::BelowThreshold { delta: 0 }
-    );
-    assert_eq!(
-        classify_idle(idle_evidence(0, 720), 108, 100),
-        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
-    );
-    assert_eq!(
-        classify_idle(idle_evidence(1, 720), 108, 100),
-        Classification::BelowThreshold { delta: 0 }
-    );
-    Ok(())
-}
-
-#[test]
 fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<dyn Error>> {
     macro_rules! assert_eq {
         ($left:expr, $right:expr $(,)?) => {{
@@ -306,7 +268,7 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
     let proxy_input = input(
         CheckId::OverprovisionedProxyCapacity,
         "proxy-public",
-        proxy_evidence(20, 5, 720),
+        proxy_evidence(100, 85, 720),
     )?;
     with_view(
         std::slice::from_ref(&proxy_input),
@@ -318,9 +280,9 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
             assert_eq!(first.priced_total_monthly_savings(), 270);
             let result = required_entry(first.items())?;
             assert_eq!(result.subject_id(), "proxy-public");
-            assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
-            assert_eq!(result.evidence().proxy_capacity_units, Some(20));
-            assert_eq!(result.evidence().observed_needed_capacity_units, Some(5));
+            assert_eq!(result.check_id(), "rds.overprovisioned_proxy_capacity");
+            assert_eq!(result.evidence().proxy_capacity_units, Some(100));
+            assert_eq!(result.evidence().observed_needed_capacity_units, Some(85));
             assert_eq!(result.evidence().lookback_hours, Some(720));
             assert_eq!(result.priced_monthly_savings_micros(), Some(270));
             assert_eq!(result.unpriced_reason(), None);
@@ -338,7 +300,7 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
             assert_eq!(recommendation.subject_id(), "proxy-public");
             assert_eq!(
                 recommendation.check_id(),
-                "wrds03.overprovisioned_proxy_capacity"
+                "rds.overprovisioned_proxy_capacity"
             );
             assert_eq!(
                 recommendation.evidence_reference(),
@@ -397,7 +359,7 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
             let active = input(
                 CheckId::OverprovisionedProxyCapacity,
                 "proxy-public",
-                proxy_evidence(20, 20, 720),
+                proxy_evidence(100, 100, 720),
             )?;
             with_view(
                 std::slice::from_ref(&active),
@@ -408,9 +370,9 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
                     assert_eq!(assessment.priced_total_monthly_savings(), 0);
                     let result = required_entry(assessment.items())?;
                     assert_eq!(result.subject_id(), "proxy-public");
-                    assert_eq!(result.check_id(), "wrds03.overprovisioned_proxy_capacity");
-                    assert_eq!(result.evidence().proxy_capacity_units, Some(20));
-                    assert_eq!(result.evidence().observed_needed_capacity_units, Some(20));
+                    assert_eq!(result.check_id(), "rds.overprovisioned_proxy_capacity");
+                    assert_eq!(result.evidence().proxy_capacity_units, Some(100));
+                    assert_eq!(result.evidence().observed_needed_capacity_units, Some(100));
                     assert_eq!(result.priced_monthly_savings_micros(), None);
                     assert!(current_recommendations(active_view, &assessment).is_empty());
                     Ok(())
@@ -482,7 +444,7 @@ fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Erro
                 }
             );
             assert_eq!(priced_amount_text(recommendation), None);
-            assert!(
+            assert!(matches!(
                 savings_input(
                     view,
                     &assessment,
@@ -490,9 +452,9 @@ fn public_proxy_insufficient_lookback_is_not_priced() -> Result<(), Box<dyn Erro
                     None,
                     "USD",
                     BillingPeriod::Monthly,
-                )?
-                .is_none()
-            );
+                )?,
+                None
+            ));
             Ok(())
         },
     )?;
@@ -539,7 +501,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
             assert_eq!(first.priced_total_monthly_savings(), 0);
             let result = required_entry(first.items())?;
             assert_eq!(result.subject_id(), "aurora-public");
-            assert_eq!(result.check_id(), "wrds03.idle_aurora_cluster");
+            assert_eq!(result.check_id(), "rds.idle_aurora_cluster");
             assert_eq!(result.evidence().connection_count, Some(0));
             assert_eq!(result.evidence().lookback_hours, Some(720));
             assert_eq!(result.priced_monthly_savings_micros(), None);
@@ -558,7 +520,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
             assert_eq!(recommendations.len(), 1);
             let recommendation = required_entry(&recommendations)?;
             assert_eq!(recommendation.subject_id(), "aurora-public");
-            assert_eq!(recommendation.check_id(), "wrds03.idle_aurora_cluster");
+            assert_eq!(recommendation.check_id(), "rds.idle_aurora_cluster");
             assert_eq!(
                 recommendation.evidence_reference(),
                 input.binding.evidence_reference
@@ -571,7 +533,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
                     reason: NotAssessedReason::MissingComponentCost
                 }
             );
-            assert!(
+            assert!(matches!(
                 savings_input(
                     view,
                     &first,
@@ -579,9 +541,9 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
                     None,
                     "USD",
                     BillingPeriod::Monthly,
-                )?
-                .is_none()
-            );
+                )?,
+                None
+            ));
 
             let mut adverse = input.clone();
             adverse.evidence.lookback_hours = None;
@@ -608,8 +570,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
 }
 
 #[test]
-fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Result<(), Box<dyn Error>>
-{
+fn public_proxy_contract_miss_does_not_price() -> Result<(), Box<dyn Error>> {
     macro_rules! assert_eq {
         ($left:expr, $right:expr $(,)?) => {{
             let left = &$left;
@@ -634,38 +595,60 @@ fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Resul
             }
         }};
     }
-    let first = input(
+    let input = input(
         CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-a",
-        proxy_evidence(i128::MAX, 0, 720),
-    )?;
-    let second = input(
-        CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-b",
-        proxy_evidence(i128::MAX, 0, 720),
+        "proxy-under-capacity",
+        proxy_evidence(99, 0, 720),
     )?;
     with_view(
-        &[first.clone(), second.clone()],
+        std::slice::from_ref(&input),
         |view| -> Result<(), Box<dyn Error>> {
-            let first = bind_proxy_price(&first, view)?;
-            let second = bind_proxy_price(&second, view)?;
-            let assessment = assess_rds(view, &[first, second]);
-            assert_eq!(assessment.items().len(), 2);
+            let input = bind_proxy_price(&input, view)?;
+            let assessment = assess_rds(view, std::slice::from_ref(&input));
+            assert_eq!(assessment.items().len(), 1);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
-            assert!(assessment.items().iter().all(|result| {
-                result.unpriced_reason() == Some(NotAssessedReason::ArithmeticOverflow)
-            }));
-            assert!(
-                current_recommendations(view, &assessment)
-                    .iter()
-                    .all(|recommendation| {
-                        recommendation.outcome()
-                            == SavingsOutcome::NotPriced {
-                                reason: NotAssessedReason::ArithmeticOverflow,
-                            }
-                    })
+            assert_eq!(
+                required_entry(assessment.items())?.unpriced_reason(),
+                Some(NotAssessedReason::ProxyCapacityNotAtContractMaximum)
             );
+            let recommendations = current_recommendations(view, &assessment);
+            assert_eq!(recommendations.len(), 1);
+            assert_eq!(
+                required_entry(&recommendations)?.outcome(),
+                SavingsOutcome::NotPriced {
+                    reason: NotAssessedReason::ProxyCapacityNotAtContractMaximum
+                }
+            );
+            Ok(())
+        },
+    )?;
+    Ok(())
+}
+
+#[test]
+fn public_proxy_p95_above_contract_boundary_is_not_priced() -> Result<(), Box<dyn Error>> {
+    let input = input(
+        CheckId::OverprovisionedProxyCapacity,
+        "proxy-over-p95",
+        RdsEvidence {
+            proxy_p95_connections: Some(26),
+            ..proxy_evidence(100, 0, 720)
+        },
+    )?;
+    with_view(
+        std::slice::from_ref(&input),
+        |view| -> Result<(), Box<dyn Error>> {
+            let input = bind_proxy_price(&input, view)?;
+            let assessment = assess_rds(view, std::slice::from_ref(&input));
+            assert_eq!(assessment.items().len(), 1);
+            assert!(assessment.publication().is_empty());
+            assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            assert_eq!(
+                required_entry(assessment.items())?.priced_monthly_savings_micros(),
+                None
+            );
+            assert!(current_recommendations(view, &assessment).is_empty());
             Ok(())
         },
     )?;
@@ -703,7 +686,7 @@ fn public_rds_protection_and_retention_block_remediation() -> Result<(), Box<dyn
         "proxy-protected",
         RdsEvidence {
             deletion_protection: Some(true),
-            ..proxy_evidence(20, 5, 720)
+            ..proxy_evidence(100, 85, 720)
         },
     )?;
     let retained_aurora = input(

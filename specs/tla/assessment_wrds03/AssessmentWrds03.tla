@@ -13,24 +13,26 @@ Checks == {"proxy-overprovisioned", "aurora-idle"}
 Kinds == {"rds-proxy", "aurora-cluster"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 MissingRate == -1
-CostDomain == {MissingRate, 1, 99, 100, 1000, 5000}
-Threshold == 100
+CostDomain == {MissingRate, 0, 1, 99, 100, 1000, 5000}
+Threshold == 1
 
 CheckSource(check) == IF check = "proxy-overprovisioned" THEN "rds-proxy" ELSE "aurora-cluster"
 
-Proxy(capacity, needed, lookback) ==
+Proxy(capacity, needed, p95, lookback) ==
     [kind |-> "rds-proxy", capacity |-> capacity, needed |-> needed,
-     connections |-> 0, lookback |-> lookback,
+     p95 |-> p95, connections |-> 0, lookback |-> lookback,
      deletionProtectionPresent |-> TRUE, deletionProtection |-> FALSE, backupRetention |-> 7,
      retentionPresent |-> TRUE]
-Aurora(connections, lookback) ==
+Aurora(connections, queries, running, standby, lookback) ==
     [kind |-> "aurora-cluster", capacity |-> 0, needed |-> 0,
-     connections |-> connections, lookback |-> lookback,
+     p95 |-> MissingRate, connections |-> connections, queries |-> queries,
+     running |-> running, standby |-> standby, lookback |-> lookback,
      deletionProtectionPresent |-> TRUE, deletionProtection |-> FALSE, backupRetention |-> 7,
      retentionPresent |-> TRUE]
 ZeroEvidence ==
     [kind |-> "rds-proxy", capacity |-> MissingRate, needed |-> MissingRate,
-     connections |-> MissingRate, lookback |-> MissingRate,
+     p95 |-> MissingRate, connections |-> MissingRate, queries |-> MissingRate,
+     running |-> MissingRate, standby |-> MissingRate, lookback |-> MissingRate,
      deletionProtectionPresent |-> TRUE, deletionProtection |-> FALSE, backupRetention |-> 7,
      retentionPresent |-> TRUE]
 
@@ -39,7 +41,7 @@ Costs(proxyUnitCost, clusterCost) ==
      cluster |-> [amount |-> clusterCost, sourceHash |-> "cluster-source-a", skuDigest |-> "cluster-sku-a"]]
 FullCosts == Costs(1000, 5000)
 NoClusterCost == Costs(1000, MissingRate)
-BoundaryCosts == Costs(100, 5000)
+BoundaryCosts == Costs(1, 5000)
 AlternateProxySourceCosts ==
     [proxyUnit |-> [amount |-> 1000, sourceHash |-> "proxy-source-b", skuDigest |-> "proxy-sku-a"],
      cluster |-> [amount |-> 5000, sourceHash |-> "cluster-source-a", skuDigest |-> "cluster-sku-a"]]
@@ -53,23 +55,26 @@ Input(check, res, costs, priceBound, partition, subject, observation, measuremen
      measurementBound |-> measurementBound, measurementFingerprint |-> res,
      findingFingerprint |-> res, findingBound |-> TRUE, threshold |-> Threshold]
 
-ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+ProxyInput == Input("proxy-overprovisioned", Proxy(100, 94, 25, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
 UnmatchedProxyInput == [ProxyInput EXCEPT !.findingBound = FALSE]
-TamperedProxyInput == [Input("proxy-overprovisioned", Proxy(40, 0, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE) EXCEPT !.findingFingerprint = Proxy(8, 2, 720)]
-ProxyAlternateObservation == Input("proxy-overprovisioned", Proxy(12, 1, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-2", TRUE)
-ProxyAlternateSource == Input("proxy-overprovisioned", Proxy(8, 2, 720), AlternateProxySourceCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
-ProxyAlternateSku == Input("proxy-overprovisioned", Proxy(8, 2, 720), AlternateProxySkuCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
-BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts, TRUE, "aws", "proxy-b", "proxy-b-ref", TRUE)
-BelowBoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), Costs(99, 5000), TRUE, "aws", "proxy-below", "proxy-below-ref", TRUE)
-MissingProxyNeedInput == Input("proxy-overprovisioned", Proxy(8, MissingRate, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
-ShortLookbackProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 719), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
-AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "aws", "aurora-a", "aurora-a-ref", TRUE)
-NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost, TRUE, "aws", "aurora-b", "aurora-b-ref", TRUE)
-UnboundProxyCostInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, FALSE, "aws", "proxy-c", "proxy-c-ref", TRUE)
-UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE, "aws", "aurora-c", "aurora-c-ref", TRUE)
-NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none", "aurora-d", "aurora-d-ref", TRUE)
-AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws", "aurora-e", "aurora-e-ref", TRUE)
-ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws", "cluster-a", "cluster-a-ref", TRUE)
+TamperedProxyInput == [Input("proxy-overprovisioned", Proxy(40, 0, 25, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE) EXCEPT !.findingFingerprint = Proxy(100, 94, 25, 720)]
+ProxyAlternateObservation == Input("proxy-overprovisioned", Proxy(100, 84, 25, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-2", TRUE)
+ProxyAlternateSource == Input("proxy-overprovisioned", Proxy(100, 94, 25, 720), AlternateProxySourceCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+ProxyAlternateSku == Input("proxy-overprovisioned", Proxy(100, 94, 25, 720), AlternateProxySkuCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+BoundaryInput == Input("proxy-overprovisioned", Proxy(100, 99, 25, 720), BoundaryCosts, TRUE, "aws", "proxy-b", "proxy-b-ref", TRUE)
+BelowBoundaryInput == Input("proxy-overprovisioned", Proxy(100, 99, 25, 720), Costs(0, 5000), TRUE, "aws", "proxy-below", "proxy-below-ref", TRUE)
+MissingProxyNeedInput == Input("proxy-overprovisioned", Proxy(100, MissingRate, 25, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+ShortLookbackProxyInput == Input("proxy-overprovisioned", Proxy(100, 94, 25, 719), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+HighP95ProxyInput == Input("proxy-overprovisioned", Proxy(100, 0, 26, 720), FullCosts, TRUE, "aws", "proxy-high-demand", "proxy-high-demand-ref", TRUE)
+MissingP95ProxyInput == Input("proxy-overprovisioned", Proxy(100, 0, MissingRate, 720), FullCosts, TRUE, "aws", "proxy-missing-p95", "proxy-missing-p95-ref", TRUE)
+AuroraInput == Input("aurora-idle", Aurora(0, 0, TRUE, FALSE, 720), FullCosts, TRUE, "aws", "aurora-a", "aurora-a-ref", TRUE)
+NoClusterCostInput == Input("aurora-idle", Aurora(0, 0, TRUE, FALSE, 720), NoClusterCost, TRUE, "aws", "aurora-b", "aurora-b-ref", TRUE)
+UnboundProxyCostInput == Input("proxy-overprovisioned", Proxy(100, 94, 25, 720), FullCosts, FALSE, "aws", "proxy-c", "proxy-c-ref", TRUE)
+UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 0, TRUE, FALSE, 720), FullCosts, FALSE, "aws", "aurora-c", "aurora-c-ref", TRUE)
+NonAwsInput == Input("aurora-idle", Aurora(0, 0, TRUE, FALSE, 720), FullCosts, TRUE, "none", "aurora-d", "aurora-d-ref", TRUE)
+AuroraActiveInput == Input("aurora-idle", Aurora(42, 1, TRUE, FALSE, 720), FullCosts, TRUE, "aws", "aurora-e", "aurora-e-ref", TRUE)
+AuroraActiveMissingCostInput == Input("aurora-idle", Aurora(42, 1, TRUE, FALSE, 720), NoClusterCost, TRUE, "aws", "aurora-f", "aurora-f-ref", TRUE)
+ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 0, TRUE, FALSE, 720), FullCosts, TRUE, "aws", "cluster-a", "cluster-a-ref", TRUE)
 ProtectedProxyEvidence == [ProxyInput.res EXCEPT !.deletionProtection = TRUE]
 RetentionProtectedAuroraEvidence == [AuroraInput.res EXCEPT !.backupRetention = 30]
 UnknownProtectionProxyEvidence == [ProxyInput.res EXCEPT !.deletionProtectionPresent = FALSE]
@@ -87,9 +92,10 @@ UnknownRetentionProxyInput ==
 UnknownProtectionAndRetentionProxyInput ==
     [ProxyInput EXCEPT !.res = UnknownProtectionAndRetentionProxyEvidence, !.measurementFingerprint = UnknownProtectionAndRetentionProxyEvidence, !.findingFingerprint = UnknownProtectionAndRetentionProxyEvidence]
 AllInputs == {ProxyInput, UnmatchedProxyInput, TamperedProxyInput, ProxyAlternateObservation, BoundaryInput, BelowBoundaryInput,
-              MissingProxyNeedInput, ShortLookbackProxyInput, AuroraInput, NoClusterCostInput,
+              MissingProxyNeedInput, ShortLookbackProxyInput, HighP95ProxyInput, MissingP95ProxyInput,
+              AuroraInput, NoClusterCostInput,
               UnboundProxyCostInput, UnboundAuroraCostInput, NonAwsInput,
-              AuroraActiveInput, ProxyOnAuroraInput, ProxyAlternateSource, ProxyAlternateSku,
+              AuroraActiveInput, AuroraActiveMissingCostInput, ProxyOnAuroraInput, ProxyAlternateSource, ProxyAlternateSku,
               ProtectedProxyInput, RetentionProtectedAuroraInput, UnknownProtectionProxyInput,
               UnknownRetentionProxyInput, UnknownProtectionAndRetentionProxyInput}
 
@@ -115,7 +121,12 @@ SignalPresent(input) ==
          /\ input.res.needed # MissingRate
          /\ input.res.lookback # MissingRate
          /\ input.res.lookback >= 720
-    ELSE /\ input.res.connections # MissingRate
+         /\ input.res.capacity = 100
+         /\ input.res.p95 # MissingRate
+    ELSE          /\ input.res.connections # MissingRate
+         /\ input.res.queries # MissingRate
+         /\ input.res.running = TRUE
+         /\ input.res.standby = FALSE
          /\ input.res.lookback # MissingRate
          /\ input.res.lookback >= 720
 CostPresent(input) == (CostOf(input) # MissingRate) /\ input.priceBound
@@ -147,13 +158,17 @@ Classify(input) ==
     THEN "not-assessed"
     ELSE IF ProtectionBlocks(input)
     THEN "not-assessed"
+    ELSE IF ~CostPresent(input)
+    THEN "not-assessed"
     ELSE IF ~SignalPresent(input)
-              THEN "not-assessed"
-              ELSE IF input.check = "aurora-idle"
-                   THEN IF input.res.connections > 0
+    THEN "not-assessed"
+    ELSE IF input.check = "aurora-idle"
+    THEN IF input.res.connections > 0 \/ input.res.queries > 0
+         THEN "below-threshold"
+         ELSE "not-assessed"
+    ELSE IF input.res.p95 > 25
                         THEN "below-threshold"
-                        ELSE "not-assessed"
-                   ELSE IF ~PriceCanPublish(input)
+                        ELSE IF ~PriceCanPublish(input)
                              THEN "not-assessed"
                              ELSE IF Delta(input) >= input.threshold
                                   THEN "priced"
@@ -213,7 +228,7 @@ ModelAssessment(calls) ==
 
 
 BoundScenarioInput ==
-    [check |-> "proxy-overprovisioned", res |-> Proxy(40, 0, 720),
+    [check |-> "proxy-overprovisioned", res |-> Proxy(40, 0, 25, 720),
      costs |-> FullCosts, priceBound |-> TRUE, partition |-> "aws",
      subject |-> "proxy-z", observation |-> "proxy-z-ref", measurementBound |-> FALSE,
      findingBound |-> TRUE, threshold |-> Threshold]
@@ -308,6 +323,10 @@ EvidenceTypes ==
          /\ input.res.kind \in Kinds
          /\ input.res.capacity \in {MissingRate} \cup 0..100
          /\ input.res.needed \in {MissingRate} \cup 0..100
+         /\ input.res.p95 \in {MissingRate} \cup 0..100
+         /\ input.res.queries \in {MissingRate} \cup 0..100
+         /\ input.res.running \in {MissingRate, TRUE, FALSE}
+         /\ input.res.standby \in {MissingRate, TRUE, FALSE}
          /\ input.res.connections \in {MissingRate} \cup 0..100
          /\ input.res.lookback \in {MissingRate} \cup 0..1000
          /\ input.res.deletionProtectionPresent \in BOOLEAN
@@ -323,7 +342,7 @@ EvidenceTypes ==
          /\ input.priceBound \in BOOLEAN
          /\ input.measurementBound \in BOOLEAN
          /\ input.measurementFingerprint \in {input.res}
-         /\ input.findingFingerprint \in {input.res, Proxy(8, 2, 720)}
+         /\ input.findingFingerprint \in {input.res, Proxy(100, 94, 25, 720)}
          /\ input.findingBound \in BOOLEAN
          /\ input.partition \in {"aws", "none"}
          /\ input.threshold = Threshold
@@ -339,6 +358,9 @@ EligibilityIsolatesCheck ==
     /\ Classify(UnknownProtectionProxyInput) = "not-assessed"
     /\ Classify(UnknownRetentionProxyInput) = "not-assessed"
     /\ Classify(AuroraActiveInput) = "below-threshold"
+    /\ Classify(AuroraActiveMissingCostInput) = "not-assessed"
+    /\ Classify(HighP95ProxyInput) = "below-threshold"
+    /\ Classify(MissingP95ProxyInput) = "not-assessed"
     /\ Classify(AuroraInput) = "not-assessed"
     /\ Classify(UnknownProtectionAndRetentionProxyInput) = "not-assessed"
     /\ Result(UnknownProtectionProxyInput).classification = "not-assessed"
@@ -352,6 +374,7 @@ Decides(input) ==
     Eligible(input) /\ ObservationBindingValid(input) /\ QuantitiesValid(input)
         /\ PriceCanPublish(input) /\ SignalPresent(input)
         /\ ~ProtectionBlocks(input)
+        /\ IF input.check = "proxy-overprovisioned" THEN input.res.p95 <= 25 ELSE TRUE
         /\ ~( /\ input.check = "aurora-idle" /\ input.res.connections > 0)
 
 ThresholdEitherSide ==
@@ -361,16 +384,19 @@ ThresholdEitherSide ==
             /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
     /\ Delta(ProxyInput) = 6000
     /\ Delta(UnboundProxyCostInput) = 6000
-    /\ Delta(BoundaryInput) = 100
+    /\ Delta(BoundaryInput) = 1
     /\ Classify(BoundaryInput) = "priced"
-    /\ Delta(BelowBoundaryInput) = 99
+    /\ Delta(BelowBoundaryInput) = 0
     /\ Classify(BelowBoundaryInput) = "below-threshold"
+    /\ Delta(HighP95ProxyInput) = 100000
+    /\ Classify(HighP95ProxyInput) = "below-threshold"
     /\ Result(BelowBoundaryInput).classification = "below-threshold"
     /\ Result(BelowBoundaryInput).savings = 0
 
 ExactUnmatchedProxyFailsClosed ==
-    /\ ProxyInput.res.capacity = 8
-    /\ ProxyInput.res.needed = 2
+    /\ ProxyInput.res.capacity = 100
+    /\ ProxyInput.res.needed = 94
+    /\ ProxyInput.res.p95 = 25
     /\ ProxyInput.res.lookback = 720
     /\ CostOf(ProxyInput) = 1000
     /\ Delta(UnmatchedProxyInput) = 6000
@@ -433,6 +459,9 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(AuroraInput) = 0
     /\ Classify(NoClusterCostInput) = "not-assessed"
     /\ PricedSavings(NoClusterCostInput) = 0
+    /\ Classify(AuroraActiveInput) = "below-threshold"
+    /\ Classify(AuroraActiveMissingCostInput) = "not-assessed"
+    /\ PricedSavings(AuroraActiveMissingCostInput) = 0
     /\ Classify(UnboundProxyCostInput) = "not-assessed"
     /\ PricedSavings(UnboundProxyCostInput) = 0
     /\ Classify(UnboundAuroraCostInput) = "not-assessed"
@@ -446,6 +475,8 @@ NotAssessedHasNoSavings ==
 ActiveCounterexampleNeverPrices ==
     Classify(AuroraActiveInput) = "below-threshold"
     /\ PricedSavings(AuroraActiveInput) = 0
+    /\ Classify(AuroraActiveMissingCostInput) = "not-assessed"
+    /\ PricedSavings(AuroraActiveMissingCostInput) = 0
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs :
@@ -562,11 +593,11 @@ EdgeWitness ==
     /\ Len(history) = 1
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
+    /\ history[1].savings = 1
     /\ Delta(BoundaryInput) = Threshold
     /\ public_result = history[1]
     /\ consumer_result = history[1]
-    /\ publication = <<100>>
+    /\ publication = <<1>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
