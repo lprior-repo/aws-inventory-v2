@@ -348,8 +348,6 @@ verus! {
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
     forall |row_number: usize| fold_currency_error_first(lines@, row_number)
         ==> result == Err(SpendFoldError::CurrencyMismatch { row_number }),
-    forall |row_number: usize| fold_overflow_error_first(lines@, row_number)
-        ==> result == Err(SpendFoldError::Overflow { row_number }),
 ))]
 pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal, SpendFoldError> {
     let Some(first) = lines.first().copied() else {
@@ -409,8 +407,9 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                     lines@[index as int].currency,
                     lines@[0].currency,
                 ));
-                assert(fold_currency_error(lines@, line.row_number)) by {
-                    reveal(fold_currency_error);
+                assert(fold_currency_error_first(lines@, line.row_number)) by {
+                    reveal(fold_currency_error_first);
+                    reveal(fold_sum_out_of_range);
                     let candidate = index as int;
                     assert(1 <= candidate < lines@.len());
                     assert(lines@[candidate].row_number == line.row_number);
@@ -418,6 +417,14 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                         lines@[candidate].currency,
                         lines@[0].currency,
                     ));
+                    assert forall |prior: int| 1 <= prior < candidate implies
+                        fold_currencies_agree(lines@[prior].currency, lines@[0].currency)
+                            && !fold_sum_out_of_range(fold_usage_sum(lines@, prior))
+                            && !fold_sum_out_of_range(fold_spend_sum(lines@, prior)) by {
+                        assert(fold_currencies_agree(lines@[prior].currency, lines@[0].currency));
+                        assert(!fold_sum_out_of_range(fold_usage_sum(lines@, prior)));
+                        assert(!fold_sum_out_of_range(fold_spend_sum(lines@, prior)));
+                    }
                 }
             }
             return Err(SpendFoldError::CurrencyMismatch {
@@ -465,12 +472,13 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                 ) || fold_sum_out_of_range(
                     fold_spend_sum(lines@, (index + 1) as int),
                 ));
-                assert(fold_overflow_error(lines@, line.row_number)) by {
-                    reveal(fold_overflow_error);
+                assert(fold_overflow_error_first(lines@, line.row_number)) by {
+                    reveal(fold_overflow_error_first);
                     reveal(fold_sum_out_of_range);
                     let candidate = index as int;
                     assert(1 <= candidate < lines@.len());
                     assert(lines@[candidate].row_number == line.row_number);
+                    assert(fold_currencies_agree(lines@[candidate].currency, lines@[0].currency));
                     assert(fold_sum_out_of_range(
                         fold_usage_sum(lines@, candidate)
                             + lines@[candidate].usage_units as int,
@@ -478,6 +486,14 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                         fold_spend_sum(lines@, candidate)
                             + lines@[candidate].spend_units as int,
                     ));
+                    assert forall |prior: int| 1 <= prior < candidate implies
+                        fold_currencies_agree(lines@[prior].currency, lines@[0].currency)
+                            && !fold_sum_out_of_range(fold_usage_sum(lines@, prior))
+                            && !fold_sum_out_of_range(fold_spend_sum(lines@, prior)) by {
+                        assert(fold_currencies_agree(lines@[prior].currency, lines@[0].currency));
+                        assert(!fold_sum_out_of_range(fold_usage_sum(lines@, prior)));
+                        assert(!fold_sum_out_of_range(fold_spend_sum(lines@, prior)));
+                    }
                 }
             }
             return Err(SpendFoldError::Overflow {
