@@ -188,10 +188,6 @@ impl PgStore {
         self.config
     }
 
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
-
     /// Reads the effective session setting from the writer pool. This is a
     /// diagnostic for benchmark publication, not a collection hot-path check.
     pub async fn synchronous_commit_setting(&self) -> Result<String, StoreError> {
