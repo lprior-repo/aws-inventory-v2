@@ -183,7 +183,7 @@ pub struct WorkflowPanel {
 }
 impl Widget for WorkflowPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let mut list_index = 0;
+        let mut list_index: usize = 0;
         while let Some(step) = self.view.draw_walk(cx, scope, walk).step() {
             if let Some(mut list) = step.as_portal_list().borrow_mut() {
                 match list_index {
