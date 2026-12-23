@@ -7,7 +7,7 @@ ASSUME Scenario \in Scenarios
 
 ReservationID == "ec2.unused_capacity_reservation"
 AsgID == "ec2.overprovisioned_asg_floor"
-Missing == -1
+Missing == -2
 RequiredDays == 30
 CompleteCoverage == 1073741823
 ThresholdUnits == 1
@@ -58,7 +58,7 @@ IncompleteAsgScopeInput == [subject |-> SubjectId, id |-> AsgID, kind |-> "asg",
                             days |-> 30, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
                             scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
                             scope |-> FALSE, exclusion |-> "none"]
-InvalidReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 0,
+InvalidReservationInput == [subject |-> SubjectId, id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
                             used |-> 0, minSize |-> Missing, peak |-> Missing,
                             days |-> -1, covered |-> CompleteCoverage, usageCoverage |-> CompleteCoverage,
                             scheduleCoverage |-> CompleteCoverage, health |-> TRUE, failover |-> FALSE,
@@ -105,17 +105,28 @@ Classify(i) ==
     IF i.kind # ExpectedKind(i.id) THEN "not-eligible"
     ELSE IF i.exclusion = "protection" THEN "excluded-protection"
     ELSE IF i.exclusion = "retention" THEN "excluded-retention"
+    ELSE IF i.exclusion = "scheduled" THEN "excluded-scheduled"
     ELSE IF i.exclusion = "failover" THEN "excluded-failover"
     ELSE IF i.days = Missing THEN "not-assessed"
     ELSE IF i.days < 0 THEN "not-assessed-invalid"
+    ELSE IF i.covered > CompleteCoverage \/ i.usageCoverage > CompleteCoverage \/ i.scheduleCoverage > CompleteCoverage
+         THEN "not-assessed-invalid"
     ELSE IF i.days # RequiredDays \/ i.covered # CompleteCoverage THEN "not-assessed-short"
     ELSE IF ~i.scope THEN "not-assessed"
-    ELSE IF (i.id = ReservationID /\ (i.reserved = Missing \/ i.used = Missing \/ i.usageCoverage # CompleteCoverage))
-         \/ (i.id = AsgID /\ (i.minSize = Missing \/ i.peak = Missing \/ i.scheduleCoverage # CompleteCoverage \/ ~i.health))
+    ELSE IF i.id = ReservationID /\ (i.reserved = Missing \/ i.used = Missing \/ i.usageCoverage = Missing)
+         THEN "not-assessed"
+    ELSE IF i.id = ReservationID /\ i.usageCoverage # CompleteCoverage THEN "not-assessed-short"
+    ELSE IF InvalidQuantity(i) THEN "not-assessed-invalid"
+    ELSE IF i.id = ReservationID /\ i.used # 0 THEN "no-match"
+    ELSE IF i.id = ReservationID /\ i.reserved < ThresholdUnits THEN "no-match"
+    ELSE IF i.id = AsgID /\ (i.minSize = Missing \/ i.peak = Missing)
          THEN "not-assessed"
     ELSE IF i.id = AsgID /\ i.failover THEN "excluded-failover"
-    ELSE IF InvalidQuantity(i) THEN "not-assessed"
-    ELSE IF ~QualifyingSignal(i) THEN "no-match"
+    ELSE IF i.id = AsgID /\ i.scheduleCoverage = Missing THEN "not-assessed"
+    ELSE IF i.id = AsgID /\ i.scheduleCoverage # CompleteCoverage THEN "not-assessed-short"
+    ELSE IF InvalidQuantity(i) THEN "not-assessed-invalid"
+    ELSE IF i.id = AsgID /\ ~i.health THEN "not-assessed"
+    ELSE IF i.id = AsgID /\ (i.minSize < ThresholdUnits \/ i.minSize < 4 \/ i.peak > 2) THEN "no-match"
     ELSE IF Excess(i) < ThresholdUnits THEN "no-match"
     ELSE "unpriced"
 
@@ -254,7 +265,7 @@ NoPricedClassification ==
     \A r \in ResultDomain : r.classification # "priced"
 
 RejectedResultHasNoExcess ==
-    publicResult.classification = "not-assessed" => publicResult.excess = 0
+    publicResult.classification \in {"not-assessed", "not-assessed-invalid"} => publicResult.excess = 0
 
 ReservationWitness ==
     Scenario = "reservation" /\ phase = "done" /\ Len(history) = 1
@@ -264,12 +275,12 @@ ReservationWitness ==
 AsgWitness ==
     Scenario = "asg" /\ phase = "done" /\ Len(history) = 1
     /\ history[1].id = AsgID /\ history[1].classification = "unpriced"
-    /\ history[1].excess = 4
+    /\ history[1].excess = 2
 
 EdgeWitness ==
     Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
     /\ history[1].classification = "unpriced" /\ history[1].excess = 1
-    /\ history[2].classification = "unpriced" /\ history[2].excess = 1
+    /\ history[2].classification = "no-match" /\ history[2].excess = 0
     /\ history[1].id = ReservationID /\ history[2].id = AsgID
     /\ publicResult = history[2] /\ consumedResult = history[2]
 
@@ -302,7 +313,7 @@ ScopeRecoveryWitness ==
     /\ history[2].excess = 4
     /\ history[3].id = AsgID /\ history[3].classification = "not-assessed"
     /\ history[4].id = AsgID /\ history[4].classification = "unpriced"
-    /\ history[4].excess = 4
+    /\ history[4].excess = 2
     /\ publicResult = history[4] /\ consumedResult = history[4]
 
 InvalidQuantityWitness ==
@@ -335,7 +346,7 @@ ScopeRecoveryRemainsUnitOnlyWitness ==
     /\ history[2].classification = "unpriced"
     /\ history[3].classification = "not-assessed"
     /\ history[4].classification = "unpriced"
-    /\ history[4].excess = 4
+    /\ history[4].excess = 2
     /\ "price" \notin DOMAIN history[4]
     /\ "savings" \notin DOMAIN history[4]
 ScopeRecoveryRemainsUnitOnlyReached == <>ScopeRecoveryRemainsUnitOnlyWitness

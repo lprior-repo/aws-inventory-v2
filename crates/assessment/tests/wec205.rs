@@ -1106,7 +1106,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
     let active_asg = Evidence {
         asg: Some(AsgSignal {
             min_size: Some(4),
-            peak_scheduled_demand: Some(2),
+            peak_scheduled_demand: Some(3),
             schedule_coverage: Some(COMPLETE_30_DAY_COVERAGE),
             health_policy_complete: true,
             failover_reserve: Some(false),
@@ -1209,7 +1209,7 @@ fn public_batch_consumer_rejects_other_and_conflicting_observations() {
         row.state == ReportState::NotEligible && row.signal.is_none() && row.excess_units.is_none()
     }));
     let mut sorted_other = other_report.rows().to_vec();
-    sorted_other.sort_by_key(|row| row.policy_id);
+    sorted_other.sort_by_key(|row| row.policy_id.as_str());
     assert!(sorted_other.iter().all(|row| {
         row.subject_id == other.subject_id
             && row.state == ReportState::NotEligible
@@ -1264,6 +1264,7 @@ fn public_batch_consumer_rejects_other_and_conflicting_observations() {
     }
 }
 
+#[test]
 fn public_batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_conflicts() {
     let rows = [reservation(), reservation(), asg(), asg()];
     let results = consume_subjects(&rows);
@@ -1410,7 +1411,7 @@ proptest::proptest! {
         let asg_outcome = |min_size: i128, peak: i128| {
             if min_size < 0 || peak < 0 {
                 Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if min_size <= peak {
+            } else if min_size < 4 || peak > 2 {
                 Outcome::NoMatch
             } else {
                 match min_size.checked_sub(peak) {

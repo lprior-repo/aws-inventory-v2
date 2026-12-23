@@ -4,19 +4,32 @@ use vstd::prelude::*;
 #[path = "flux_core.rs"]
 mod flux_core;
 
+#[cfg(not(inventory_verus))]
 pub use flux_core::COMPLETE_30_DAY_COVERAGE;
+#[cfg(inventory_verus)]
+verus! {
+pub use flux_core::COMPLETE_30_DAY_COVERAGE;
+}
 pub(crate) use flux_core::{
     asg_excess_units, observation_admissible, reservation_excess_units,
     scheduled_demand_within_ceiling, threshold_met,
 };
+#[cfg(inventory_verus)]
+verus! {
+use flux_core::complete_coverage_spec;
+}
 #[cfg(not(inventory_verus))]
 pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 30;
+#[cfg(not(inventory_verus))]
+pub(crate) const ASG_SCHEDULED_DEMAND_CEILING: i128 = 2;
+#[cfg(not(inventory_verus))]
+pub(crate) const MIN_ASG_FLOOR_UNITS: i128 = 4;
 #[cfg(inventory_verus)]
 verus! {
 pub(super) const REQUIRED_LOOKBACK_DAYS: i128 = 30;
-}
 pub(crate) const ASG_SCHEDULED_DEMAND_CEILING: i128 = 2;
 pub(crate) const MIN_ASG_FLOOR_UNITS: i128 = 4;
+}
 #[cfg(inventory_verus)]
 use flux_core::{
     asg_excess_units_spec, observation_admissible_spec, reservation_excess_units_spec,
@@ -104,11 +117,11 @@ pub enum Outcome {
 verus! {
 
 pub(crate) open spec fn required_lookback_days_spec() -> i128 {
-    REQUIRED_LOOKBACK_DAYS
+    30
 }
 
 pub(crate) open spec fn asg_scheduled_demand_ceiling_spec() -> i128 {
-    ASG_SCHEDULED_DEMAND_CEILING
+    2
 }
 
 pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
@@ -124,13 +137,13 @@ pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
             None => match (input.lookback_days, input.covered_days) {
                 (None, _) | (_, None) => Outcome::NotAssessed(Reason::MissingObservation),
                 (Some(lookback), Some(covered))
-                    if lookback < 0 || covered > COMPLETE_30_DAY_COVERAGE =>
+                    if lookback < 0 || covered > complete_coverage_spec() =>
                 {
                     Outcome::NotAssessed(Reason::InvalidQuantity)
                 }
                 (Some(lookback), Some(covered))
                     if lookback != required_lookback_days_spec()
-                        || covered != COMPLETE_30_DAY_COVERAGE =>
+                        || covered != complete_coverage_spec() =>
                 {
                     Outcome::NotAssessed(Reason::ShortObservation)
                 }
@@ -142,10 +155,10 @@ pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
                         (None, _) | (_, None) => Outcome::NotAssessed(Reason::MissingSignal),
                         (Some(reserved), Some(used)) => match input.usage_coverage {
                             None => Outcome::NotAssessed(Reason::MissingSignal),
-                            Some(coverage) if coverage > COMPLETE_30_DAY_COVERAGE => {
+                            Some(coverage) if coverage > complete_coverage_spec() => {
                                 Outcome::NotAssessed(Reason::InvalidQuantity)
                             }
-                            Some(coverage) if coverage != COMPLETE_30_DAY_COVERAGE => {
+                            Some(coverage) if coverage != complete_coverage_spec() => {
                                 Outcome::NotAssessed(Reason::ShortObservation)
                             }
                             Some(_) => {
@@ -179,10 +192,10 @@ pub(crate) open spec fn classify_spec(input: Input) -> Outcome {
                         }
                         (Some(min_size), Some(demand), Some(false)) => match input.schedule_coverage {
                             None => Outcome::NotAssessed(Reason::MissingSignal),
-                            Some(coverage) if coverage > COMPLETE_30_DAY_COVERAGE => {
+                            Some(coverage) if coverage > complete_coverage_spec() => {
                                 Outcome::NotAssessed(Reason::InvalidQuantity)
                             }
-                            Some(coverage) if coverage != COMPLETE_30_DAY_COVERAGE => {
+                            Some(coverage) if coverage != complete_coverage_spec() => {
                                 Outcome::NotAssessed(Reason::ShortObservation)
                             }
                             Some(_) => {
@@ -230,6 +243,9 @@ pub(crate) fn classify(input: Input) -> Outcome {
     proof! {
         reveal(classify_spec);
         reveal(observation_admissible_spec);
+        reveal(complete_coverage_spec);
+        reveal(required_lookback_days_spec);
+        reveal(asg_scheduled_demand_ceiling_spec);
         reveal(reservation_excess_units_spec);
         reveal(asg_excess_units_spec);
         reveal(scheduled_demand_within_ceiling_spec);
@@ -276,10 +292,10 @@ pub(crate) fn classify(input: Input) -> Outcome {
                 Some(coverage) => coverage,
                 None => return Outcome::NotAssessed(Reason::MissingSignal),
             };
-            if usage_coverage > COMPLETE_30_DAY_COVERAGE {
+            if usage_coverage > 0x3fff_ffff {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
-            if usage_coverage != COMPLETE_30_DAY_COVERAGE {
+            if usage_coverage != 0x3fff_ffff {
                 return Outcome::NotAssessed(Reason::ShortObservation);
             }
             if reserved <= 0 || used < 0 || used > reserved {
@@ -315,10 +331,10 @@ pub(crate) fn classify(input: Input) -> Outcome {
                 Some(coverage) => coverage,
                 None => return Outcome::NotAssessed(Reason::MissingSignal),
             };
-            if schedule_coverage > COMPLETE_30_DAY_COVERAGE {
+            if schedule_coverage > 0x3fff_ffff {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
-            if schedule_coverage != COMPLETE_30_DAY_COVERAGE {
+            if schedule_coverage != 0x3fff_ffff {
                 return Outcome::NotAssessed(Reason::ShortObservation);
             }
             if min_size < 0 || demand < 0 {

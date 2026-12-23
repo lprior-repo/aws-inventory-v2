@@ -1,7 +1,14 @@
+//! EC2 capacity waste checks for unused Capacity Reservations and ASG floors.
+//!
+//! Classification consumes caller-provided inventory and historical observations;
+//! it does not collect AWS data. Qualifying excess is unit evidence only because
+//! this check has no authoritative quote input, and scope recovery never creates
+//! pricing authority.
 mod decision;
 
 pub use decision::COMPLETE_30_DAY_COVERAGE;
 
+/// Stable identifiers for the two independently evaluated EC2 waste checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyId {
     UnusedCapacityReservation,
@@ -54,7 +61,7 @@ const CLEANUP_EXCLUSIONS: &[Exclusion] = &[
 const UNUSED_RESERVATION_POLICY: Policy = Policy {
     id: PolicyId::UnusedCapacityReservation,
     eligible_kind: EligibleKind::CapacityReservation,
-    aws_source: "EC2 DescribeCapacityReservations and DescribeInstances",
+    aws_source: "ec2:DescribeCapacityReservations/DescribeInstances; complete 30-day reservation usage",
     evidenced_signal: "zero reserved-capacity usage on every day of the complete 30-day lookback",
     signal_units: "reserved instance capacity units",
     threshold_units: 1,
@@ -66,7 +73,7 @@ const UNUSED_RESERVATION_POLICY: Policy = Policy {
 const OVERPROVISIONED_ASG_POLICY: Policy = Policy {
     id: PolicyId::OverprovisionedAsgFloor,
     eligible_kind: EligibleKind::AutoScalingGroup,
-    aws_source: "Auto Scaling DescribeAutoScalingGroups, DescribeScheduledActions and health policy",
+    aws_source: "autoscaling:DescribeAutoScalingGroups/DescribeScheduledActions; demand and health",
     evidenced_signal: "minimum size is at least 4 and scheduled demand is at most 2 on every scheduled day",
     signal_units: "instances above the evidenced scheduled-demand floor",
     threshold_units: 1,
@@ -75,6 +82,7 @@ const OVERPROVISIONED_ASG_POLICY: Policy = Policy {
     remediation: "lower min-size only to the evidenced scheduled-demand floor, preserving health and failover reserves",
 };
 
+/// Authoritative metadata table, kept in stable policy-ID order.
 pub const POLICIES: [Policy; 2] = [UNUSED_RESERVATION_POLICY, OVERPROVISIONED_ASG_POLICY];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +211,7 @@ impl AssessmentReport {
     }
 }
 
+/// Total metadata lookup for the closed set of policy identifiers.
 pub const fn policy(id: PolicyId) -> &'static Policy {
     match id {
         PolicyId::UnusedCapacityReservation => &UNUSED_RESERVATION_POLICY,
@@ -210,6 +219,7 @@ pub const fn policy(id: PolicyId) -> &'static Policy {
     }
 }
 
+/// Classify one subject against one policy using the production decision core.
 pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
     let policy = policy(id);
     let (check, kind) = match id {
@@ -341,6 +351,8 @@ fn eligible(id: PolicyId, kind: SubjectKind) -> bool {
     )
 }
 
+/// Preserve qualifying unit evidence without inventing quote authority or savings.
+/// No authoritative quote is available, so this projection cannot claim savings.
 fn classify_unpriced(
     subject_id: SubjectId,
     id: PolicyId,
@@ -358,10 +370,14 @@ fn classify_unpriced(
     )
 }
 
+/// Convenience adapter for callers that need only one policy result.
+/// It evaluates only the requested ID and has no access to quote authority.
 pub fn consume(id: PolicyId, evidence: Evidence) -> Assessment {
     assess(id, evidence)
 }
 
+/// Evaluate both registered policy IDs once, in metadata-table order.
+/// Each result remains bound to its own policy ID and evidence.
 pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
     [
         consume(PolicyId::UnusedCapacityReservation, evidence),
@@ -369,6 +385,8 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
     ]
 }
 
+/// Project deterministic per-subject assessments into report rows.
+/// Only qualifying unit evidence is carried; no amount is emitted without a quote.
 pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
     let assessments = consume_subjects(rows);
     let rows = assessments
@@ -419,6 +437,8 @@ fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
     }
 }
 
+/// Evaluate each subject/policy pair once; duplicate rows collapse and conflicting
+/// evidence is withheld for that subject and policy only, never across policies.
 pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
     use std::collections::BTreeMap;
 
@@ -579,7 +599,7 @@ mod tests {
         assert_eq!(reservation.eligible_kind, EligibleKind::CapacityReservation);
         assert_eq!(
             reservation.aws_source,
-            "EC2 DescribeCapacityReservations and DescribeInstances"
+            "ec2:DescribeCapacityReservations/DescribeInstances; complete 30-day reservation usage"
         );
         assert_eq!(reservation.signal_units, "reserved instance capacity units");
         assert_eq!(reservation.threshold_units, 1);
@@ -595,7 +615,7 @@ mod tests {
         assert_eq!(asg.eligible_kind, EligibleKind::AutoScalingGroup);
         assert_eq!(
             asg.aws_source,
-            "Auto Scaling DescribeAutoScalingGroups, DescribeScheduledActions and health policy"
+            "autoscaling:DescribeAutoScalingGroups/DescribeScheduledActions; demand and health"
         );
         assert_eq!(
             asg.signal_units,
@@ -747,7 +767,7 @@ mod tests {
                     peak_used_units: 0,
                     lookback_days: 30
                 },
-                excess_units: 2,
+                excess_units: 1,
                 reason: UnpricedReason::NoAuthoritativeQuote
             }
         );

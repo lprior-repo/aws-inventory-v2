@@ -14,6 +14,8 @@ exec fn reservation_input(scope_complete: bool) -> (result: Input)
         result.check == Check::Reservation,
         result.kind == Kind::Reservation,
         result.lookback_days == Some(30i128),
+        result.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE),
+        result.usage_coverage == Some(decision::COMPLETE_30_DAY_COVERAGE),
         result.dependency_scope_complete == scope_complete,
         result.reserved_units == Some(4),
         result.peak_used_units == Some(0),
@@ -82,6 +84,7 @@ exec fn unused_reservation_has_no_price_component() {
     assert(input.check == Check::Reservation);
     assert(input.kind == Kind::Reservation);
     assert(input.lookback_days == Some(30i128));
+    assert(input.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE));
     assert(input.dependency_scope_complete == true);
     assert(input.reserved_units == Some(4));
     assert(input.threshold_units == 1);
@@ -99,6 +102,7 @@ exec fn unused_reservation_has_no_price_component() {
 
 exec fn reservation_scope_recovery_remains_unpriced() {
     let rejected_input = reservation_input(false);
+    assert(rejected_input.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE));
     assert(rejected_input.dependency_scope_complete == false);
     let rejected_result = decision::classify(rejected_input);
     assert(rejected_result == decision::classify_spec(rejected_input));
@@ -120,6 +124,7 @@ exec fn asg_excess_is_unit_evidence_only() {
     assert(input.check == Check::Asg);
     assert(input.kind == Kind::Asg);
     assert(input.lookback_days == Some(30i128));
+    assert(input.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE));
     assert(input.dependency_scope_complete == true);
     assert(input.min_size == Some(6));
     assert(input.threshold_units == 1);
@@ -137,6 +142,7 @@ exec fn asg_excess_is_unit_evidence_only() {
 
 exec fn asg_scope_recovery_remains_unpriced() {
     let rejected_input = asg_input(6, 2, false);
+    assert(rejected_input.covered_days == Some(decision::COMPLETE_30_DAY_COVERAGE));
     assert(rejected_input.dependency_scope_complete == false);
     let rejected_result = decision::classify(rejected_input);
     assert(rejected_result == decision::classify_spec(rejected_input));

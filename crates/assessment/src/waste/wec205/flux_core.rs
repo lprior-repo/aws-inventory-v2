@@ -1,10 +1,17 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(not(inventory_verus))]
 pub const COMPLETE_30_DAY_COVERAGE: u32 = 0x3fff_ffff;
 
 #[cfg(inventory_verus)]
 verus! {
+
+pub const COMPLETE_30_DAY_COVERAGE: u32 = 0x3fff_ffff;
+
+pub(crate) open spec fn complete_coverage_spec() -> u32 {
+    0x3fff_ffff
+}
 
 pub(crate) open spec fn observation_admissible_spec(
     lookback_days: i128,
@@ -12,7 +19,15 @@ pub(crate) open spec fn observation_admissible_spec(
     required_days: i128,
     complete: bool,
 ) -> bool {
-    lookback_days == required_days && covered_days == COMPLETE_30_DAY_COVERAGE && complete
+    lookback_days == required_days && covered_days == complete_coverage_spec() && complete
+}
+
+pub(crate) open spec fn required_lookback_days_spec() -> i128 {
+    30
+}
+
+pub(crate) open spec fn asg_scheduled_demand_ceiling_spec() -> i128 {
+    2
 }
 
 pub(crate) open spec fn reservation_excess_units_spec(reserved: i128, used: i128) -> i128 {
