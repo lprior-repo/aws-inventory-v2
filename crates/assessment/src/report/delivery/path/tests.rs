@@ -61,6 +61,70 @@ fn new_report_never_replaces_an_existing_entry_and_leaves_no_staging() -> TestRe
     Ok(())
 }
 
+#[test]
+fn an_entry_name_is_one_safe_component() {
+    for name in ["client", "report.json", "a b", "é.pdf", "console"] {
+        assert!(entry_name_valid(name), "{name:?}");
+    }
+    for name in [
+        "",
+        ".",
+        "..",
+        "/abs",
+        "a/b",
+        "a\\b",
+        "a:b",
+        "a?",
+        "a\nb",
+        "nul",
+        "com1.json",
+        "x.",
+        "x ",
+    ] {
+        assert!(!entry_name_valid(name), "{name:?}");
+    }
+}
+
+/// After the rename only the staged entry itself, still in the approved
+/// directory, counts as published; anything else is indeterminate.
+#[test]
+fn a_target_swapped_after_the_rename_is_not_confirmed() -> TestResult {
+    let regular = rustix::fs::FileType::RegularFile;
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?.join("out");
+    fs::create_dir(&root)?;
+    let parent = open_approved_root(&root)?;
+    fs::write(root.join("a.json"), b"ours")?;
+    let ours = file_identity(&File::open(root.join("a.json"))?)?;
+    finish_publication(&root, &parent, "a.json", ours, regular)?;
+
+    fs::rename(root.join("a.json"), root.join("moved.json"))?;
+    let missing = finish_publication(&root, &parent, "a.json", ours, regular);
+    assert!(
+        matches!(missing, Err(DeliveryError::PublicationIndeterminate(_))),
+        "{missing:?}"
+    );
+    fs::write(root.join("a.json"), b"theirs")?;
+    let swapped = finish_publication(&root, &parent, "a.json", ours, regular);
+    assert!(
+        matches!(swapped, Err(DeliveryError::PublicationIndeterminate(_))),
+        "{swapped:?}"
+    );
+
+    fs::rename(root.join("moved.json"), root.join("a.json"))?;
+    fs::rename(&root, directory.path().join("old"))?;
+    fs::create_dir(&root)?;
+    let other_parent = finish_publication(&root, &parent, "a.json", ours, regular);
+    assert!(
+        matches!(
+            other_parent,
+            Err(DeliveryError::PublicationIndeterminate(_))
+        ),
+        "{other_parent:?}"
+    );
+    Ok(())
+}
+
 /// A killed run leaves its staging entry under the documented name, and the
 /// next report into the same directory neither collides with it nor removes it.
 #[test]
@@ -142,6 +206,17 @@ fn bundle_refuses_bad_names_and_mismatched_plans_before_staging() -> TestResult 
     ] {
         let refused = publish_bundle_new(directory.path(), dir_name, &report, LIMITS, names);
         assert!(refused.is_err(), "{dir_name} {names:?} was published");
+    }
+    // Refused by the name rule itself, not by a later failure while staging.
+    for names in [["a.csv", "a.csv"], ["x/a.csv", "b.csv"]] {
+        let refused = publish_bundle_new(directory.path(), "ok", &report, LIMITS, &names);
+        assert!(
+            matches!(
+                refused,
+                Err(DeliveryError::Path(PathError::InvalidComponent))
+            ),
+            "{names:?}"
+        );
     }
     assert!(entries(directory.path())?.is_empty());
     Ok(())
