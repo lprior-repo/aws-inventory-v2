@@ -266,47 +266,26 @@ fn checked_positive_savings(current_cost: u64, alternative_cost: u64) -> Option<
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() ==> result->Some_0 as int ==
-        ((quantity_milli as int * current_rate_micros as int + 999) / 1000)
-            - ((quantity_milli as int * candidate_rate_micros as int + 999) / 1000
-                + if retrieval_volume_milli_gib == 0 { 0 } else {
-                    (retrieval_volume_milli_gib as int * retrieval_rate_micros as int + 999) / 1000
-                }
-                + minimum_charge_micros as int),
-))]
-#[allow(dead_code)]
-fn savings_amount_spec(
-    quantity_milli: u64,
-    current_rate_micros: u64,
-    candidate_rate_micros: u64,
-    retrieval_volume_milli_gib: u64,
-    retrieval_rate_micros: u64,
-    minimum_charge_micros: u64,
-) -> Option<u64> {
-    let current_product = quantity_milli.checked_mul(current_rate_micros)?;
-    let current_cost = current_product.checked_add(999)? / 1000;
-    let candidate_product = quantity_milli.checked_mul(candidate_rate_micros)?;
-    let candidate_cost = candidate_product.checked_add(999)? / 1000;
-    let retrieval_cost = if retrieval_volume_milli_gib == 0 {
-        0
-    } else {
-        let product = retrieval_volume_milli_gib.checked_mul(retrieval_rate_micros)?;
-        product.checked_add(999)? / 1000
-    };
-    let alternative_cost = candidate_cost
-        .checked_add(retrieval_cost)?
-        .checked_add(minimum_charge_micros)?;
-    current_cost.checked_sub(alternative_cost)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
     (match result.economic_effect {
         EconomicEffect::AvoidableSavings { amount_micros, .. } =>
             amount_micros > 0 && !evidence.retention_locked && result.remediation.is_some(),
         EconomicEffect::NoEconomicClaim(_) => result.remediation.is_none(),
     }),
     (evidence.retention_locked ==> result.remediation.is_none()),
+    (match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } =>
+            amount_micros as int ==
+                (evidence.billed_gib_month_milli.unwrap_or(0u64) as int
+                    * evidence.current_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
+                - ((evidence.billed_gib_month_milli.unwrap_or(0u64) as int
+                    * evidence.candidate_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
+                    + if evidence.retrieval_volume_milligi_b.unwrap_or(0u64) == 0 { 0 } else {
+                        (evidence.retrieval_volume_milligi_b.unwrap_or(0u64) as int
+                            * evidence.retrieval_rate_micros_per_gib.unwrap_or(0u64) as int + 999) / 1000
+                    }
+                    + evidence.remaining_minimum_charge_micros.unwrap_or(0u64) as int),
+        EconomicEffect::NoEconomicClaim(_) => true,
+    }),
     (!evidence.scope_complete
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     (evidence.object_age_days.is_none()
@@ -644,6 +623,20 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         EconomicEffect::NoEconomicClaim(_) => result.remediation.is_none(),
     }),
     (evidence.retention_locked ==> result.remediation.is_none()),
+    (match result.economic_effect {
+        EconomicEffect::AvoidableSavings { amount_micros, .. } =>
+            amount_micros as int ==
+                (evidence.billed_gib_month_milli.unwrap_or(0u64) as int
+                    * evidence.current_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
+                - ((evidence.billed_gib_month_milli.unwrap_or(0u64) as int
+                    * evidence.candidate_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
+                    + if evidence.retrieval_volume_milligi_b.unwrap_or(0u64) == 0 { 0 } else {
+                        (evidence.retrieval_volume_milligi_b.unwrap_or(0u64) as int
+                            * evidence.retrieval_rate_micros_per_gib.unwrap_or(0u64) as int + 999) / 1000
+                    }
+                    + evidence.remaining_minimum_charge_micros.unwrap_or(0u64) as int),
+        EconomicEffect::NoEconomicClaim(_) => true,
+    }),
     (!evidence.scope_complete
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     (evidence.object_age_days.is_none()
