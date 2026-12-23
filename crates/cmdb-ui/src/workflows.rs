@@ -675,7 +675,7 @@ fn enc(s: &str) -> String {
     }
     o
 }
-fn field(fields: &[&str], index: usize) -> &str {
+fn field<'a>(fields: &[&'a str], index: usize) -> &'a str {
     fields.get(index).copied().unwrap_or_default()
 }
 
@@ -700,7 +700,7 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
     let mut s = String::from(
         "account\tregion\tkind\tid\tname\tresource_key\tfirst_seen_ms\tlast_changed_ms\ttags\n",
     );
-    let mut count = 0;
+    let mut count: usize = 0;
     for r in rows {
         let tags = r
             .tags
