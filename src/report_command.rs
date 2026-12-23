@@ -11,6 +11,7 @@ pub(crate) mod queries;
 pub(crate) mod render;
 pub(crate) mod scopes;
 pub(crate) mod source;
+mod waste;
 
 use crate::cli::{ReportArgs, ReportFormat};
 use args::{ArgError, Format, RawRequest, SourceArg};
@@ -173,6 +174,12 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         )),
         None => None,
     };
+    let observed_at = render::observed_at_ms(&source.identity);
+    let waste = waste::Waste::assess(
+        &waste::context(&runtime, &source.records, &source.rows, observed_at),
+        account,
+        u64::try_from(observed_at)?,
+    )?;
     let report = render::Report {
         identity: &source.identity,
         catalog_digest: &source.catalog_digest,
@@ -180,6 +187,7 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         selected: &selected,
         counts,
         scopes: &section_scopes,
+        waste: &waste,
         cost: cost.as_ref(),
         queries: entries.as_deref(),
     };
