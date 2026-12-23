@@ -279,7 +279,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         observed_at_ms: 1,
     })?;
     let report_view = report_builder.finish();
-    let aws_service_id = inventory_core::inventory::ServiceId::parse("ecs")?;
+    let aws_service_id = inventory_core::inventory::ServiceId::parse("payments")?;
     let metadata = [ResourceMetadata::new(&service, Some(&aws_service_id), None)];
     let report_accounts = [service.account.clone()];
     let report_resources = [service.id.clone()];
@@ -304,6 +304,38 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let composed_coverage = composed
         .ownership_coverage()
         .ok_or("missing ownership coverage")?;
+    let mismatched_service = inventory_core::inventory::ServiceId::parse("ecs")?;
+    let mismatched_metadata = [ResourceMetadata::new(
+        &service,
+        Some(&mismatched_service),
+        None,
+    )];
+    assert!(matches!(
+        compose_report_with_ownership(
+            &report_view,
+            &inventory_template,
+            ReportFilter::default(),
+            &mismatched_metadata,
+            &redaction,
+            &[accepted_binding],
+        ),
+        Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(
+            inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ServiceMetadataMismatch
+        ))
+    ));
+    assert!(matches!(
+        compose_report_with_ownership(
+            &report_view,
+            &inventory_template,
+            ReportFilter::default(),
+            &[],
+            &redaction,
+            &[accepted_binding],
+        ),
+        Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(
+            inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ServiceMetadataMismatch
+        ))
+    ));
     let accepted_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,

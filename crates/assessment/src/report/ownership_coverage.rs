@@ -5,7 +5,10 @@ use crate::{
         app::{ApplicationGroup, ServiceId},
         report::{CoverageAsset, OwnershipReport},
     },
-    report::{filter::FilteredReport, sections::ReportSections},
+    report::{
+        filter::{FilteredReport, ResourceMetadata},
+        sections::ReportSections,
+    },
 };
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
@@ -62,12 +65,15 @@ pub enum OwnershipCoverageError {
     DuplicateInventorySection,
     #[error("ownership coverage allocation failed")]
     Allocation,
+    #[error("ownership service metadata disagrees with the service group")]
+    ServiceMetadataMismatch,
 }
 
 pub(super) fn ownership_coverage_report(
     view: &AssessmentView<'_>,
     selected: &ReportSections<'_, '_>,
     filtered: &FilteredReport<'_, '_>,
+    metadata: &[ResourceMetadata<'_>],
     bindings: &[OwnershipCoverageBinding<'_>],
 ) -> Result<OwnershipReport, OwnershipCoverageError> {
     if bindings.len() > MAX_OWNERSHIP_COVERAGE_BINDINGS {
@@ -162,6 +168,14 @@ pub(super) fn ownership_coverage_report(
             let binding = ordered
                 .get(index)
                 .ok_or(OwnershipCoverageError::MissingBinding)?;
+            let service = metadata
+                .iter()
+                .find(|entry| entry.resource() == row.resource())
+                .and_then(ResourceMetadata::service)
+                .ok_or(OwnershipCoverageError::ServiceMetadataMismatch)?;
+            if binding.service.as_str() != service.as_str() {
+                return Err(OwnershipCoverageError::ServiceMetadataMismatch);
+            }
             if binding.deployed && row.eligibility() == Eligibility::Eligible {
                 assets.push(CoverageAsset {
                     service: binding.service,
