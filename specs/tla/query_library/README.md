@@ -220,7 +220,7 @@ Refusal reasons: `unknown_id`, `unknown_name`, `invalid_id`,
 ## Configurations and TLC result
 
 TLC 2026.12.16, 2 workers, exhaustive. `TLA2TOOLS_JAR=... TLC_WORKERS=2
-scripts/verify-tla.sh specs/tla/query_library` runs all 48 configurations
+scripts/verify-tla.sh specs/tla/query_library` runs all 45 configurations
 in about 1 minute.
 
 | Config | Bounds | Result |

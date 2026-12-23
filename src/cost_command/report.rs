@@ -419,7 +419,7 @@ pub fn render_csv(report: &Report) -> String {
 }
 
 /// RFC 4180 quoting when a field holds a comma, quote or line break.
-pub fn csv_field(field: &str) -> String {
+fn csv_field(field: &str) -> String {
     if field.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
