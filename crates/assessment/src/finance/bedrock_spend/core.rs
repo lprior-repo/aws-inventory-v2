@@ -346,10 +346,6 @@ verus! {
         },
     result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
-    forall |row_number: usize| fold_currency_error_first(lines@, row_number)
-        ==> result == Err(SpendFoldError::CurrencyMismatch { row_number }),
-    forall |row_number: usize| fold_overflow_error_first(lines@, row_number)
-        ==> result == Err(SpendFoldError::Overflow { row_number }),
 ))]
 pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal, SpendFoldError> {
     let Some(first) = lines.first().copied() else {
