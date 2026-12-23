@@ -37,7 +37,7 @@ proof fn signed_credit_preserves_usage_and_nets_spend()
             1_000_000_000_000,
             10_000_000_000,
             0,
-            -2_500_000_000,
+            -2_500_000_000i128,
         ) {
             Some((usage, spend)) => usage == 1_000_000_000_000 && spend == 7_500_000_000,
             None => false,

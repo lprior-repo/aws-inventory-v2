@@ -440,7 +440,7 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
     known_row.bedrock_model = Some("anthropic.claude-3-haiku");
     let line = adapt(&known_row);
     let valid_evidence = [Some(known(&line))];
-    let accepted = aggregate_bedrock_spend(&[line], &valid_evidence)
+    let accepted = aggregate_bedrock_spend(std::slice::from_ref(&line), &valid_evidence)
         .expect("known model observations produce a complete result");
     assert!(accepted.is_complete());
     assert!(!accepted.report().has_unknown_model());
@@ -459,12 +459,12 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
     let second_model_line = adapt(&second_model_row);
     let mismatched_evidence = [Some(known(&second_model_line))];
     assert_eq!(
-        aggregate_bedrock_spend(&[line], &mismatched_evidence),
+        aggregate_bedrock_spend(std::slice::from_ref(&line), &mismatched_evidence),
         Err(BedrockSpendError::EvidenceScopeMismatch { row_number: 20 }),
     );
 
     let missing_evidence = [None];
-    let partial = aggregate_bedrock_spend(&[line], &missing_evidence)
+    let partial = aggregate_bedrock_spend(std::slice::from_ref(&line), &missing_evidence)
         .expect("missing model evidence remains a visible partial report");
     assert!(!partial.is_complete());
     assert!(partial.report().has_unknown_model());
@@ -478,7 +478,7 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
     );
     assert_eq!(partial.report().totals()[0].sources()[0].row_number(), 20);
 
-    let recovered = aggregate_bedrock_spend(&[line], &valid_evidence)
+    let recovered = aggregate_bedrock_spend(std::slice::from_ref(&line), &valid_evidence)
         .expect("a subsequent valid input recovers without stale partial state");
     assert_eq!(recovered, accepted);
 
