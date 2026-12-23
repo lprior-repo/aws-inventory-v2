@@ -540,3 +540,140 @@ proptest! {
         prop_assert_eq!(again, bytes);
     }
 }
+
+/// `QueryHonest`: every query has an entry in every format, an honest zero
+/// (answered, no rows) included.
+#[test]
+fn an_answered_query_without_rows_still_has_its_csv_row() -> TestResult {
+    let mut entries = entries()?;
+    if let Some(first) = entries.first_mut() {
+        first.outcome = Outcome::Answered(answer(Vec::new())?);
+    }
+    assert_eq!(
+        csv_text(QUERIES_HEADER, query_rows(&entries))?,
+        format!(
+            "{QUERIES_HEADER}\nQ12,ailib01.count_by_account,answered,,,,,,,no_rows\nQ21,ailib02.identifiers,withheld,not_swept,,,,,,\n"
+        )
+    );
+    Ok(())
+}
+
+/// A stored name a spreadsheet would run as a formula is written as text in
+/// every file of the bundle, as `inventory.csv` already does.
+#[test]
+fn no_csv_field_of_the_bundle_is_a_formula() -> TestResult {
+    let mut keys = keys(1)?;
+    if let Some(key) = keys.first_mut() {
+        key.id = ResourceId::parse("=1+2")?;
+    }
+    let selected = selected(&keys, &[Disposition::Deployed]);
+    let scopes = scopes(&[ScopeOutcome::Complete])?;
+    let mut entries = entries()?;
+    if let Some(first) = entries.first_mut() {
+        first.outcome = Outcome::Answered(answer(vec![vec![
+            Scalar::Text(Arc::from("@SUM(A1)")),
+            Scalar::Integer(1),
+        ]])?);
+    }
+    let report = report(&selected, &scopes, None, Some(&entries))?;
+    let view = build_view(&report, source_link(report.identity))?;
+    let files = render_csv(&view, &report)?.map_err(|refusal| refusal.to_string())?;
+    for (name, bytes) in files {
+        let text = String::from_utf8(bytes)?;
+        assert!(
+            !text.contains(",=1+2") && !text.contains(",@SUM(A1)"),
+            "{name} holds a formula:\n{text}"
+        );
+        if matches!(name, "inventory.csv" | "estate.csv") {
+            assert!(text.contains(",'=1+2,"), "{name} lost the id:\n{text}");
+        }
+    }
+    Ok(())
+}
+
+/// `CoverageHonest` in the PDF: a reader can tell which account and region
+/// an incomplete scope and an unclassified resource belong to.
+#[test]
+fn pdf_names_every_incomplete_scope_and_every_resource() -> TestResult {
+    let mut keys = keys(2)?;
+    if let Some(key) = keys.last_mut() {
+        key.region = Region::parse("eu-west-1")?;
+        key.id = ResourceId::parse("i-00000")?;
+    }
+    let selected = selected(&keys, &[Disposition::Deployed, Disposition::Unknown]);
+    let mut scopes = scopes(&[ScopeOutcome::Complete])?;
+    scopes.push(SectionScope {
+        key: ScopeKey::new(
+            AccountId::parse(A)?,
+            Region::parse("eu-west-1")?,
+            ServiceId::parse("ec2")?,
+            OperationId::parse("Describe0")?,
+            None,
+        )?,
+        outcome: ScopeOutcome::Failed,
+    });
+    let report = report(&selected, &scopes, None, None)?;
+    let view = build_view(&report, source_link(report.identity))?;
+    let bytes = render_pdf(&view, &report)?.map_err(|refusal| refusal.to_string())?;
+    let text = String::from_utf8_lossy(&bytes);
+    for needle in [
+        "111111111111 eu-west-1 ec2 Describe0: failed",
+        r"111111111111 us-east-1 AWS::EC2::Instance i-00000: deployed \(no_deployment_rule\)",
+        r"111111111111 eu-west-1 AWS::EC2::Instance i-00000: unknown \(no_deployment_rule\)",
+    ] {
+        assert!(text.contains(needle), "{needle} missing");
+    }
+    Ok(())
+}
+
+#[test]
+fn pdf_values_mark_every_space_the_wrapping_would_drop() {
+    for (value, expected) in [
+        ("a b", "a b"),
+        ("a  b", r"a \u{0020}b"),
+        (" a", r"\u{0020}a"),
+        ("a ", r"a\u{0020}"),
+        (" ", r"\u{0020}"),
+        ("", ""),
+    ] {
+        assert_eq!(pdf_value(value), expected, "{value:?}");
+    }
+}
+
+/// A field over the CSV encoder's bound refuses the bundle; it is not cut.
+#[test]
+fn a_csv_field_over_its_bound_refuses_the_bundle() -> TestResult {
+    let keys = keys(1)?;
+    let selected = selected(&keys, &[Disposition::Deployed]);
+    let scopes = scopes(&[ScopeOutcome::Complete])?;
+    let mut entries = entries()?;
+    for (length, refused) in [(65_536, None), (65_537, Some(Reason::OutputTooLarge))] {
+        if let Some(first) = entries.first_mut() {
+            first.outcome = Outcome::Answered(answer(vec![vec![
+                Scalar::Text(Arc::from("x".repeat(length))),
+                Scalar::Integer(1),
+            ]])?);
+        }
+        let report = report(&selected, &scopes, None, Some(&entries))?;
+        let view = build_view(&report, source_link(report.identity))?;
+        assert_eq!(refused_reason(render_csv(&view, &report)), refused);
+    }
+    Ok(())
+}
+
+/// Resource ids keep repeated spaces in the PDF: `a  b` is not `a b`.
+#[test]
+fn pdf_keeps_repeated_spaces_of_an_id() -> TestResult {
+    let mut keys = keys(1)?;
+    if let Some(key) = keys.first_mut() {
+        key.id = ResourceId::parse("a  b")?;
+    }
+    let selected = selected(&keys, &[Disposition::Deployed]);
+    let scopes = scopes(&[ScopeOutcome::Complete])?;
+    let report = report(&selected, &scopes, None, None)?;
+    let view = build_view(&report, source_link(report.identity))?;
+    let bytes = render_pdf(&view, &report)?.map_err(|refusal| refusal.to_string())?;
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains(r"a \\u{0020}b"), "the id lost a space");
+    Ok(())
+}

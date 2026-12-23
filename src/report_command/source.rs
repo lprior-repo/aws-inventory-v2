@@ -157,7 +157,9 @@ fn too_large(records: usize) -> Refusal {
     )
 }
 
-/// Every stored resource, stale rows included, in key order.
+/// Every stored resource, stale rows included, in key order. The reader's
+/// page budget also counts tags, which the report's bound does not, so a
+/// page over it is read in halves; only `read_step` decides the bound.
 async fn read_records(
     snapshot: &mut NativeSnapshot,
 ) -> Result<Result<Vec<(ResourceKey, Record)>, Refusal>, NativeReadError> {
@@ -170,19 +172,31 @@ async fn read_records(
             .page(&filter, after.as_ref(), RESOURCE_PAGE)
             .await?;
         let keys = page.rows.into_iter().map(|row| row.key).collect::<Vec<_>>();
-        let mut details = snapshot
-            .details(&filter, &keys, MAX_RESOURCE_BYTES, MAX_DETAIL_PAGE_BYTES)
-            .await?;
-        if details.len() != keys.len() {
-            return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));
-        }
-        details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
-        for resource in details {
-            match decision::read_step(count, bytes, resource.record.as_bytes().len()) {
-                Ok(next) => (count, bytes) = next,
-                Err(_) => return Ok(Err(too_large(count))),
+        let mut pending = vec![keys.as_slice()];
+        while let Some(chunk) = pending.pop() {
+            let mut details = match snapshot
+                .details(&filter, chunk, MAX_RESOURCE_BYTES, MAX_DETAIL_PAGE_BYTES)
+                .await
+            {
+                Ok(details) => details,
+                Err(NativeReadError::ResourceBudget) if chunk.len() > 1 => {
+                    let (first, second) = chunk.split_at(chunk.len() / 2);
+                    pending.extend([second, first]);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if details.len() != chunk.len() {
+                return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));
             }
-            records.push((resource.key, resource.record));
+            details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+            for resource in details {
+                match decision::read_step(count, bytes, resource.record.as_bytes().len()) {
+                    Ok(next) => (count, bytes) = next,
+                    Err(_) => return Ok(Err(too_large(count))),
+                }
+                records.push((resource.key, resource.record));
+            }
         }
         match page.next {
             Some(next) => after = Some(next),

@@ -8,7 +8,7 @@ use super::decision::{self, Counts, Coverage, Reason, Refusal, refuse};
 use super::estate::{Selected, disposition_name, reason_name};
 use super::scopes::{SectionScope, explanation};
 use crate::query_command::library_run::LibraryAnswer;
-use aws_inventory::cost_command::report::{self as cost, csv_field};
+use aws_inventory::cost_command::report as cost;
 use inventory_assessment::{
     evidence::{
         fact::Eligibility,
@@ -21,7 +21,10 @@ use inventory_assessment::{
         action_plan::ActionPlanReport,
         branding::Branding,
         compose::compose_report,
-        csv::inventory::encode_inventory_csv,
+        csv::{
+            field::{FieldError, append_field},
+            inventory::encode_inventory_csv,
+        },
         delivery::bounds::{BoundedReport, OutputLimits, PreparedReport},
         filter::ReportFilter,
         json::{self, JsonError, MAX_ASSESSMENT_JSON_BYTES},
@@ -349,14 +352,24 @@ pub(crate) fn decoder_budget(field: &str) -> bool {
     )
 }
 
-fn csv_text(header: &str, rows: impl IntoIterator<Item = Vec<String>>) -> String {
+/// One bundle file. Fields use `inventory.csv`'s encoder: quoted when
+/// needed, and a stored value a spreadsheet would run as a formula gets a
+/// leading `'`. A field over the encoder's bound is an error, never cut.
+fn csv_text(
+    header: &str,
+    rows: impl IntoIterator<Item = Vec<String>>,
+) -> Result<String, FieldError> {
     let mut text = format!("{header}\n");
     for row in rows {
-        let fields = row.iter().map(|field| csv_field(field)).collect::<Vec<_>>();
-        text.push_str(&fields.join(","));
+        for (index, field) in row.iter().enumerate() {
+            if index > 0 {
+                text.push(',');
+            }
+            append_field(&mut text, field)?;
+        }
         text.push('\n');
     }
-    text
+    Ok(text)
 }
 
 fn report_rows(report: &Report<'_>) -> Vec<Vec<String>> {
@@ -480,6 +493,9 @@ pub(crate) fn query_column(name: &str) -> usize {
 pub(crate) const QUERIES_HEADER: &str =
     "query_id,name,status,reason,account,region,resource_id,state,count,detail";
 
+/// The `detail` of the one row of a query answered with no rows.
+const NO_ROWS: &str = "no_rows";
+
 fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     for entry in entries {
@@ -496,6 +512,14 @@ fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
         match &entry.outcome {
             Outcome::Withheld(withheld) => rows.push(head("withheld", withheld.as_str())),
             Outcome::Answered(answer) => {
+                // An honest zero still has its row: the query was answered.
+                if answer.rows.is_empty() {
+                    let mut row = head("answered", "");
+                    if let Some(detail) = row.last_mut() {
+                        NO_ROWS.clone_into(detail);
+                    }
+                    rows.push(row);
+                }
                 for values in &answer.rows {
                     let mut row = head("answered", "");
                     for (column, value) in answer.columns.iter().zip(&values.0) {
@@ -543,10 +567,20 @@ pub(crate) fn render_csv(
         }
         Err(error) => return Err(error.into()),
     };
+    match own_files(report, inventory) {
+        Ok(files) => Ok(Ok(files)),
+        Err(error) => Ok(Err(output_too_large("CSV", error))),
+    }
+}
+
+fn own_files(
+    report: &Report<'_>,
+    inventory: String,
+) -> Result<Vec<(&'static str, Vec<u8>)>, FieldError> {
     let mut files = vec![
         (
             "report.csv",
-            csv_text("key,value", report_rows(report)).into_bytes(),
+            csv_text("key,value", report_rows(report))?.into_bytes(),
         ),
         ("inventory.csv", inventory.into_bytes()),
         (
@@ -554,7 +588,7 @@ pub(crate) fn render_csv(
             csv_text(
                 "account,region,resource_type,resource_id,disposition,reason",
                 estate_rows(report.selected),
-            )
+            )?
             .into_bytes(),
         ),
         (
@@ -562,7 +596,7 @@ pub(crate) fn render_csv(
             csv_text(
                 "account,region,service,operation,outcome,explanation",
                 scope_rows(report.scopes),
-            )
+            )?
             .into_bytes(),
         ),
     ];
@@ -572,10 +606,10 @@ pub(crate) fn render_csv(
     if let Some(entries) = report.queries {
         files.push((
             "queries.csv",
-            csv_text(QUERIES_HEADER, query_rows(entries)).into_bytes(),
+            csv_text(QUERIES_HEADER, query_rows(entries))?.into_bytes(),
         ));
     }
-    Ok(Ok(files))
+    Ok(files)
 }
 
 fn bounds_limits(max_bytes: usize, files: usize) -> anyhow::Result<OutputLimits> {
@@ -612,7 +646,50 @@ pub(crate) fn prepare(
     }
 }
 
-/// The scope counts and what each incomplete outcome present means.
+/// The PDF wraps lines at spaces and so keeps one space of a run; every
+/// space it would drop is written as `\u{0020}`, the PDF's own notation for
+/// other white space.
+fn pdf_value(value: &str) -> String {
+    let mut text = String::with_capacity(value.len());
+    let mut characters = value.chars().peekable();
+    let mut after_space = true;
+    while let Some(character) = characters.next() {
+        if character == ' ' && (after_space || characters.peek().is_none()) {
+            text.push_str("\\u{0020}");
+        } else {
+            text.push(character);
+        }
+        after_space = character == ' ';
+    }
+    text
+}
+
+/// The four counts, then every resource with its full identity,
+/// disposition and reason: the report body names a resource by id alone.
+fn estate_lines(report: &Report<'_>) -> Vec<String> {
+    let counts = report.counts;
+    let mut lines = vec![
+        format!("Deployed: {}", counts.deployed),
+        format!("Excluded: {}", counts.excluded),
+        format!("Unknown: {}", counts.unknown),
+        format!("Unreadable: {}", counts.unreadable),
+    ];
+    lines.extend(report.selected.iter().map(|item| {
+        format!(
+            "{} {} {} {}: {} ({})",
+            item.key.account.as_str(),
+            item.key.region.as_str(),
+            item.key.kind.as_str(),
+            pdf_value(item.key.id.as_str()),
+            disposition_name(item.disposition),
+            reason_name(item.reason)
+        )
+    }));
+    lines
+}
+
+/// The scope counts, what each incomplete outcome present means, and every
+/// incomplete scope with its account and region.
 fn scope_lines(scopes: &[SectionScope]) -> Vec<String> {
     let mut lines = vec![format!(
         "{} of {} root scopes complete.",
@@ -632,6 +709,21 @@ fn scope_lines(scopes: &[SectionScope]) -> Vec<String> {
             .count();
         lines.push(format!("{name} ({count}): {}", explanation(outcome)));
     }
+    lines.extend(
+        scopes
+            .iter()
+            .filter(|scope| scope.outcome != ScopeOutcome::Complete)
+            .map(|scope| {
+                format!(
+                    "{} {} {} {}: {}",
+                    scope.key.account().as_str(),
+                    scope.key.region().as_str(),
+                    scope.key.service().as_str(),
+                    scope.key.operation().as_str(),
+                    scope.outcome.as_str()
+                )
+            }),
+    );
     lines
 }
 
@@ -701,7 +793,11 @@ fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
                 for row in &answer.rows {
                     lines.push(format!(
                         "  {}",
-                        row.0.iter().map(scalar_text).collect::<Vec<_>>().join(", ")
+                        row.0
+                            .iter()
+                            .map(|value| pdf_value(&scalar_text(value)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ));
                 }
             }
@@ -720,16 +816,7 @@ pub(crate) fn appendix(report: &Report<'_>) -> ReportAppendix {
             .map(|row| row.join(": "))
             .collect(),
     );
-    let counts = report.counts;
-    appendix.push_section(
-        "Estate",
-        vec![
-            format!("Deployed: {}", counts.deployed),
-            format!("Excluded: {}", counts.excluded),
-            format!("Unknown: {}", counts.unknown),
-            format!("Unreadable: {}", counts.unreadable),
-        ],
-    );
+    appendix.push_section("Estate", estate_lines(report));
     appendix.push_section("Scopes", scope_lines(report.scopes));
     if let Some(cost) = report.cost {
         appendix.push_section("Cost", cost_lines(cost));

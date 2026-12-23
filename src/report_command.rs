@@ -240,7 +240,10 @@ fn pdf_delivery(error: PdfError) -> DeliveryError {
 fn publication_refusal(error: DeliveryError, target: &Path) -> Run<std::path::PathBuf> {
     let detail = format!("{}: {error}", target.display());
     match error {
-        DeliveryError::TargetExists | DeliveryError::Path(PathError::NonFileTarget) => {
+        // The requested name is one component under a canonical directory, so
+        // the symbolic link can only be the output entry itself.
+        DeliveryError::TargetExists
+        | DeliveryError::Path(PathError::NonFileTarget | PathError::SymlinkComponent) => {
             Ok(Err(refuse(Reason::OutputExists, detail)))
         }
         DeliveryError::PublicationIndeterminate(_) => Err(anyhow::anyhow!(
@@ -250,3 +253,6 @@ fn publication_refusal(error: DeliveryError, target: &Path) -> Run<std::path::Pa
         _ => Ok(Err(refuse(Reason::IoFailed, detail))),
     }
 }
+
+#[cfg(test)]
+mod tests;

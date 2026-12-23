@@ -111,7 +111,7 @@ mod answers {
     }
 
     fn record(path: &[u32], state: &str) -> TestResult<Record> {
-        let mut builder = RecordBuilder::new(4_096, 16, 4)?;
+        let mut builder = RecordBuilder::new(4_096 + state.len(), 16, 4)?;
         builder.begin_map(None)?;
         let (last, parents) = path.split_last().ok_or("path")?;
         for parent in parents {
@@ -286,6 +286,42 @@ mod answers {
             result.is_err(),
             "an invalid contract is a failure, never an entry"
         );
+        Ok(())
+    }
+
+    /// The capture accepts the record, and the library's projection then finds
+    /// a state longer than one query value may be.
+    #[tokio::test]
+    async fn a_state_over_the_value_bound_is_withheld_not_a_failed_report() -> TestResult {
+        let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
+        let contract = contract(&catalog);
+        let rows = vec![
+            row(A, "DescribeInstances", ScopeOutcome::Complete)?,
+            row(A, "DescribeInstanceImageMetadata", ScopeOutcome::Complete)?,
+        ];
+        let (key, _) = resource(A, "AWS::EC2::Instance", "i-1", &INSTANCE)?;
+        let bound = inventory_assessment::query::q03::MAX_VALUE_BYTES;
+        // The query table counts five bytes more than the text.
+        let longest = bound - 5;
+        let cancel = CancellationToken::new();
+        for (length, expected) in [(longest, None), (bound + 1, Some("too_large"))] {
+            let records = vec![(key.clone(), record(&INSTANCE, &"s".repeat(length))?)];
+            let inputs = Inputs {
+                catalog: &catalog,
+                contract: &contract,
+                rows: &rows,
+                records: &records,
+                account: None,
+            };
+            let entries = answer_all(
+                &inputs,
+                &targets(&["Q11"])?,
+                QueryBudget::default(),
+                &cancel,
+            )
+            .await??;
+            assert_eq!(reasons(&entries), [expected], "{length} bytes");
+        }
         Ok(())
     }
 
