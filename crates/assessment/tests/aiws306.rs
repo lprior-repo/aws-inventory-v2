@@ -71,6 +71,10 @@ fn duplicate_replica_is_check_bound_and_never_claims_savings()
     assert_eq!(first.economic_effect, EconomicEffect::Unpriced);
     assert_eq!(first.finding, Some(DedupOutcome::Added));
     assert_eq!(
+        log.entries()[0].subject_key(),
+        resource.id.as_str().as_bytes()
+    );
+    assert_eq!(
         log.entries()[0].rule_id(),
         b"s3.duplicate_replica_tier_premium"
     );
