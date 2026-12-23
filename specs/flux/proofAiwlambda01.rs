@@ -79,17 +79,26 @@ fn negative_metered_quantity_is_not_positive() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn exact_gb_second_quote_is_preserved() -> bool {
-    decision::rate_micros_per_gb_second(25_000_000) == Some(2_500)
+    match decision::rate_micros_per_gb_second(25_000_000) {
+        Some(rate) => rate == 2_500,
+        None => false,
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn fractional_micro_gb_second_quote_is_unpriced() -> bool {
-    decision::rate_micros_per_gb_second(1).is_none()
+    match decision::rate_micros_per_gb_second(1) {
+        Some(_) => false,
+        None => true,
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn negative_gb_second_quote_is_unpriced() -> bool {
-    decision::rate_micros_per_gb_second(-1).is_none()
+    match decision::rate_micros_per_gb_second(-1) {
+        Some(_) => false,
+        None => true,
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]

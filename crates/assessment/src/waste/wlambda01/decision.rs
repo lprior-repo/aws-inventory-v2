@@ -114,6 +114,16 @@ impl ResolvedRate {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         resolved_rate_spec(result) == if rate >= 0 && memory_mib > 0 { Some(rate) } else { None },
+        result.memory_mib == Some(memory_mib),
+        result.region_digest == Some(region_digest),
+        result.usd_micros_per_gb_second == Some(rate),
+        result.quote_memory_mib == Some(memory_mib),
+        result.quote_region_digest == Some(region_digest),
+        result.quote_source_digest == Some(source_digest),
+        result.quote_authority,
+        result.quote_unit == Some(1),
+        result.quote_currency == Some(1),
+        result.quote_validated == (rate >= 0 && memory_mib > 0),
     ))]
     pub(super) const fn from_published_quote(
         rate: i128,
@@ -321,15 +331,12 @@ pub open spec fn classify_excess_spec(e: LambdaEvidence, rate: i128) -> Classifi
                 (Some(_), None) => {
                     Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
                 },
-                (Some(peak), Some(provisioned)) => match provisioned.checked_sub(peak) {
-                    None => Classification::NotEligible,
-                    Some(spare) => {
-                        if spare < 2 {
-                            Classification::NotEligible
-                        } else {
-                            priced_gate_spec(e, rate)
-                        }
-                    },
+                (Some(peak), Some(provisioned)) => {
+                    if peak >= 0 && provisioned >= 2 && peak <= provisioned - 2 {
+                        priced_gate_spec(e, rate)
+                    } else {
+                        Classification::NotEligible
+                    }
                 },
             },
             _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
@@ -340,6 +347,18 @@ pub open spec fn classify_excess_spec(e: LambdaEvidence, rate: i128) -> Classifi
 pub closed spec fn rate_invalid_spec(rate: ResolvedRate, e: LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib || rate.region_digest != e.region_digest
         || rate.usd_micros_per_gb_second.is_some() && resolved_rate_spec(rate).is_none()
+}
+
+pub(super) proof fn prove_rate_valid_for_evidence(rate: ResolvedRate, e: LambdaEvidence)
+    requires
+        rate.memory_mib == e.memory_mib,
+        rate.region_digest == e.region_digest,
+        resolved_rate_spec(rate).is_some(),
+    ensures
+        !rate_invalid_spec(rate, e),
+{
+    reveal(rate_invalid_spec);
+    reveal(resolved_rate_spec);
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -499,6 +518,8 @@ fn positive_pricing_classification(delta: i128) -> Classification {
     result == checked_rate_delta_spec(scaled, rate),
 ))]
 pub(super) fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
+    #[cfg(inventory_verus)]
+    proof! { reveal(checked_rate_delta_spec); }
     scaled.checked_mul(rate)
 }
 
@@ -539,11 +560,11 @@ pub(super) fn idle_observation_is_idle(invocations: i128, present: bool) -> bool
 }
 
 #[cfg_attr(flux, flux::sig(fn(peak: i128, provisioned: i128, has_peak: bool, has_provisioned: bool) -> bool{result:
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && provisioned >= peak && provisioned - peak >= 2)
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 2 && peak <= provisioned - 2)
 }))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && provisioned - peak >= 2),
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 2 && peak <= provisioned - 2),
 ))]
 pub(super) fn excess_capacity_is_reducible(
     peak: i128,
@@ -551,17 +572,14 @@ pub(super) fn excess_capacity_is_reducible(
     has_peak: bool,
     has_provisioned: bool,
 ) -> bool {
-    if !has_peak || !has_provisioned || peak < 0 || provisioned < 0 {
+    if !has_peak || !has_provisioned || peak < 0 || provisioned < 2 {
         return false;
     }
-    match provisioned.checked_sub(peak) {
-        Some(spare) => spare >= 2,
-        None => false,
-    }
+    peak <= provisioned - 2
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128) -> Option<i128{v: v == rate_scaled_usd / 10_000}>))]
+#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128) -> Option<i128[rate_scaled_usd / 10_000]>[rate_scaled_usd >= 0 && rate_scaled_usd % 10_000 == 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() ==> result->Some_0 as int == rate_scaled_usd as int / 10_000,
@@ -803,12 +821,14 @@ pub fn classify(
     #[cfg(inventory_verus)]
     proof! {
         assert(result == classify_spec(check, e, policy, rate)) by {
-            reveal(classify_spec);
-            reveal(classify_idle_spec);
-            reveal(classify_excess_spec);
-            reveal(priced_gate_spec);
-            reveal(checked_rate_delta_spec);
-            reveal(positive_pricing_classification_spec);
+        reveal(classify_spec);
+        reveal(classify_idle_spec);
+        reveal(classify_excess_spec);
+        reveal(rate_invalid_spec);
+        reveal(resolved_rate_spec);
+        reveal(priced_gate_spec);
+        reveal(checked_rate_delta_spec);
+        reveal(positive_pricing_classification_spec);
         }
     }
     result
