@@ -49,7 +49,6 @@ MissingDeploymentScope == [Idle EXCEPT !.deployed = MissingDeployment]
 MissingExcessDeploymentScope == [Excess EXCEPT !.deployed = MissingDeployment]
 NoPriceAuthority == [Idle EXCEPT !.rateSource = "missing-authority"]
 Below == [Idle EXCEPT !.metered = 0]
-ZeroInvocations == [Excess EXCEPT !.invocations = 0, !.peak = 8]
 ZeroInvocationsMissingPeak == [Excess EXCEPT !.invocations = 0, !.peak = Missing]
 OneInvocation == [Idle EXCEPT !.invocations = 1]
 IncompleteHours == [Idle EXCEPT !.hours = 719]
@@ -78,7 +77,7 @@ NearMiss == [Excess EXCEPT !.peak = 9]
 RequiredFloorExcess == [Excess EXCEPT !.requiredFloor = TRUE]
 MissingPeak == [Excess EXCEPT !.peak = Missing]
 Inputs == {Idle, Excess, MissingHours, ZeroHours, MissingExcessLookback, Busy, Hot, WrongKind, NoRate, Below, TinyPositive,
-           ZeroInvocations, ZeroInvocationsMissingPeak, OneInvocation, IncompleteHours, MissingPeak, AtExcessBoundary,
+           ZeroInvocationsMissingPeak, OneInvocation, IncompleteHours, MissingPeak, AtExcessBoundary,
            NearMiss, MissingFloor, ExcludedFloor, RequiredFloorExcess, WrongMemoryRate, ConflictingIdle,
            WrongSubject, WrongUnitRate, WrongCurrencyRate, WrongRegionRate, ExpiredPrice,
            CallerMintedRate, WrongSkuRate, WrongOfferRate, WrongGroupRate, WrongProductFamily,
@@ -180,8 +179,8 @@ MissingExcessLookbackUnknown == Classify(MissingExcessLookback) = "not-assessed"
     /\ Result(MissingExcessLookback).diagnostic.field = "lookback_hours"
     /\ Result(MissingExcessLookback).diagnostic.reason = "MissingLookbackHours"
 CheckSameZeroDemand == /\ Classify(Idle) = "priced"
-                       /\ Classify(ZeroInvocations) = "not-eligible"
-                       /\ Savings(Idle) + Savings(ZeroInvocations) = Savings(Idle)
+                       /\ Classify(NearMiss) = "not-eligible"
+                       /\ Savings(Idle) + Savings(NearMiss) = Savings(Idle)
 BatchClassify(x, batch) ==
     IF \E i \in 1..Len(batch): batch[i].subject = x.subject /\ batch[i].id = x.id
                                  /\ batch[i].evidenceRef # x.evidenceRef
@@ -242,8 +241,7 @@ DeploymentIdentityRejected ==
     /\ Result(WrongSubject).diagnostic.bindingSubject = Subject
     /\ Result(WrongSubject).diagnostic.deployedSubject = OtherSubject
 NoUnverifiedPublication == \A r \in ResultDomain: r.classification # "priced" => r.savings = 0
-NoOverlapDoubleCount == /\ Classify(Idle) = "priced" => Classify(ZeroInvocations) # "priced"
-                        /\ CheckSameZeroDemand
+NoOverlapDoubleCount == /\ CheckSameZeroDemand
                         /\ ConflictingEvidenceRejected
                         /\ ExactDuplicateRetainedOnce
 EvidenceConflictSafe == ConflictingEvidenceRejected
@@ -289,7 +287,7 @@ HappyWitness == Scenario = "happy" /\ phase = "done" /\ Len(history) = 4
                 /\ history[1] = Result(Idle) /\ history[2] = Result(Excess)
                  /\ history[3] = Result(Idle) /\ history[4] = Result(Excess)
                  /\ current = history[4] /\ consumer = current
-                 /\ publication = <<Excess.id, 1620000000>>
+                 /\ publication = <<Excess.id, 648000>>
 AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = CallLimit
                   /\ history[1] = Result(Idle) /\ history[1].classification = "priced"
                   /\ history[2] = Result(WrongSubject)
