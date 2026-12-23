@@ -585,7 +585,7 @@ mod schedule_pair_identity {
             pair.resource_selector_id.as_bytes(),
             pair.frequency.as_bytes(),
         ] {
-            identity.extend_from_slice(&(field.len() as u64).to_le_bytes());
+            identity.extend_from_slice(&field.len().to_le_bytes());
             identity.extend_from_slice(field);
         }
         identity.extend_from_slice(&pair.retention_days.to_le_bytes());
