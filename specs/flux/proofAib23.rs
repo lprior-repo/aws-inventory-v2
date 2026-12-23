@@ -55,10 +55,10 @@ fn forced_invalid_model_witness_is_rejected() -> bedrock_core::ModelClass<'stati
     bedrock_core::classify_model(Some("invalid"), false, true)
 }
 
+fn main() {}
+
 #[cfg(flux_expect_violation)]
-#[cfg_attr(flux, flux::sig(fn() -> bedrock_core::ModelClass))]
+#[cfg_attr(flux, flux::sig(fn() -> bedrock_core::ModelClass[3]))]
 fn invalid_model_refinement_is_rejected() -> bedrock_core::ModelClass<'static> {
     bedrock_core::classify_model(Some("invalid"), false, true)
 }
-
-fn main() {}

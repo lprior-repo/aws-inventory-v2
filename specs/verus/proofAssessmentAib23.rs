@@ -55,7 +55,29 @@ proof fn missing_model_dimension_is_excluded_from_known_model_totals(model_valid
 {
 }
 
-fn production_model_evidence_classification_matches_contract(
+proof fn missing_model_marks_production_evidence_incomplete()
+    ensures
+        match bedrock_core::classify_model_input(None, true, true) {
+            (bedrock_core::ModelClass::Unknown, evidence_complete) => !evidence_complete,
+            _ => false,
+        },
+{
+}
+
+#[verus_verify]
+fn credit_zero_group_folds_to_zero_usage_and_net_spend()
+    -> (result: Result<bedrock_core::SpendFoldTotal, bedrock_core::SpendFoldError>)
+    ensures
+        result.is_ok(),
+        result.is_ok() ==> result->Ok_0.model_known,
+        result.is_ok() ==> result->Ok_0.usage_units == 0,
+        result.is_ok() ==> result->Ok_0.spend_units == 75,
+        result.is_ok() ==> result->Ok_0.source_count == 3,
+{
+    bedrock_core::proof_credit_zero_group_folds_to_zero_usage_and_net_spend()
+}
+
+proof fn production_model_evidence_classification_matches_contract(
     model: Option<&str>,
     model_valid: bool,
     inference_scope: bool,
@@ -77,5 +99,6 @@ fn production_model_evidence_classification_matches_contract(
 
 fn main() {
 }
+
 
 }

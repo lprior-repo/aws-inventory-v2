@@ -3,6 +3,7 @@ set -euo pipefail
 : "${VERUS_BIN:?Point VERUS_BIN at the verus binary}"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source="$here/../proofAssessmentAib23.rs"
+flux_runner="$here/../../flux/assessment_aib23/run.sh"
 out="$(timeout --kill-after=5s 240s "$VERUS_BIN" --edition=2024 --cfg inventory_verus "$source" 2>&1)" || {
     printf '%s\n' "$out"
     echo "FAIL: proof did not verify"
@@ -15,3 +16,4 @@ if [[ -z "$count" || "$out" != *"0 errors"* ]]; then
     exit 1
 fi
 printf 'PASS assessment_aib23: %s verified, 0 errors\n' "$count"
+bash "$flux_runner"
