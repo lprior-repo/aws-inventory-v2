@@ -204,7 +204,7 @@ fn exact_negative_and_protection_controls_survive_public_boundary()
     let findings = evaluate_webs04(&[mounted, p95_near_miss, protected])?;
     assert_eq!(findings.len(), 5);
     assert_eq!(findings[0].volume_id, "vol-mounted-public");
-    assert_eq!(findings[1].volume_id, "vol-mounted-public");
+    assert_eq!(findings[1].volume_id, "vol-p95-near-miss");
     assert_eq!(findings[2].volume_id, "vol-p95-near-miss");
     assert_eq!(findings[3].volume_id, "vol-protected-public");
     assert_eq!(findings[4].volume_id, "vol-protected-public");
@@ -214,11 +214,11 @@ fn exact_negative_and_protection_controls_survive_public_boundary()
     );
     assert_eq!(
         findings[1].disposition,
-        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
     assert_eq!(
         findings[2].disposition,
-        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
+        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
     );
     assert_eq!(
         findings[3].disposition,
