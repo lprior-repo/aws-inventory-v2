@@ -4,3 +4,5 @@ AssessmentWcloudwatch01.edge.expect-violation.cfg	12	Invariant NotReachedNearMis
 AssessmentWcloudwatch01.failure.expect-violation.cfg	12	Invariant NotReachedInsufficient is violated.
 AssessmentWcloudwatch01.authority.expect-violation.cfg	12	Invariant NotReachedProtected is violated.
 AssessmentWcloudwatch01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWcloudwatch01.window-end-mismatch.expect-violation.cfg	12	Invariant NotReachedWindowEndMismatch is violated by incomplete window-end coverage.
+AssessmentWcloudwatch01.window-end-mismatch.safety.cfg	12	WindowEndMismatchNeverQualifies and InsufficientEventually hold for incomplete window-end coverage.

@@ -52,6 +52,7 @@ pub mod finance {
 pub mod waste {
     pub mod wbackup01;
     pub mod wbackup04;
+    pub mod wcloudwatch01;
     pub mod wbalancing02;
     pub mod wcloudwatch04;
     pub mod wcontainers03;
