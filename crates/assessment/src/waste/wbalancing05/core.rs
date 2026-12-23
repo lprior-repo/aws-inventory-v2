@@ -1153,8 +1153,6 @@ fn eligible<S: Copy>(observation: &Observation<S>) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == amount_fault_spec(*price)))]
 fn amount_fault<S: Copy>(price: &Price<S>) -> Option<UnpricedReason> {
-    #[cfg(inventory_verus)]
-    proof! { reveal(amount_fault_spec); }
     let Some(product) = price
         .quantity_scaled
         .checked_mul(price.rate_minor_per_scaled_hour)
@@ -1295,17 +1293,7 @@ fn price_fault<S: Copy + PartialEq>(
                     return Some(UnpricedReason::QuantityMismatch);
                 }
                 if let Some(reason) = amount_fault(price) {
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        reveal(amount_fault_spec);
-                        assert(amount_fault_spec(*price) == Some(reason));
-                    }
                     return Some(reason);
-                }
-                #[cfg(inventory_verus)]
-                proof! {
-                    reveal(amount_fault_spec);
-                    assert(amount_fault_spec(*price).is_none());
                 }
                 let Some(quantity_scaled) = observation
                     .signal
