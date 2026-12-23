@@ -314,13 +314,15 @@ fn view_of_findings<'a>(
         .collect::<Vec<_>>();
     let source_links = keys.iter().map(|key| (key, source)).collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let eligible_resource_count = u32::try_from(keys.len())?;
     builder.add_section(SectionInput {
         id: "savings",
         status: SectionStatus::Complete,
-        findings,
+        findings: &finding_refs,
         eligible_resources: ResourceDenominator::Known {
-            eligible: keys.len(),
-            observed: keys.len(),
+            eligible: eligible_resource_count,
+            observed: eligible_resource_count,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
@@ -2178,7 +2180,7 @@ fn assessment_batch_rejects_mixed_account_or_region_scopes() -> Result<(), Box<d
     let third = full_legacy(&case, &other_region_key)?;
     let region_finding = finding(source, other_region_key.id.as_str().as_bytes(), 17)?;
     let region_findings = [account_findings[0].clone(), region_finding];
-    let region_keys = [key, other_region_key];
+    let region_keys = [key.clone(), other_region_key.clone()];
     let region_view = view_of_findings(&region_findings, &region_keys, source)?;
     let region_safe = safe_report_of(&region_view)?;
     ensure!(matches!(
