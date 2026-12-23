@@ -6,15 +6,17 @@ extern crate flux_core;
 
 #[cfg_attr(flux, flux::sig(fn(at_80: bool) -> bool[true]))]
 fn ninety_five_precedes_eighty(at_80: bool) -> bool {
-    production_o26_decision::pressure_rank(production_o26_decision::classify_band(at_80, true))
-        > production_o26_decision::pressure_rank(production_o26_decision::classify_band(
-            true, false,
-        ))
+    production_o26_decision::pressure_precedes(
+        production_o26_decision::classify_ratio(false, true, at_80, true),
+        production_o26_decision::classify_ratio(false, true, true, false),
+    )
 }
 
-#[cfg_attr(flux, flux::sig(fn(undefined: bool{undefined}) -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn(undefined: bool{undefined}) -> bool[true]))]
 fn invalid_denominator_is_unavailable(undefined: bool) -> bool {
-    production_o26_decision::denominator_is_available(undefined)
+    production_o26_decision::pressure_rank(production_o26_decision::classify_ratio(
+        undefined, true, true, true,
+    )) == 0
 }
 
 #[cfg_attr(flux, flux::sig(fn(denominator_undefined: bool, utilization_known: bool) -> bool[!denominator_undefined && utilization_known]))]

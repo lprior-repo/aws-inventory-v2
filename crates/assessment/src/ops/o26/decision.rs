@@ -65,6 +65,29 @@ pub(super) fn classify_band(at_80: bool, at_95: bool) -> QuotaPressure {
         _ => QuotaPressure::Unknown,
     }
 }
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if denominator_undefined { QuotaPressure::Unavailable }
+        else if !utilization_known { QuotaPressure::Unknown }
+        else if at_95 { QuotaPressure::Critical }
+        else if at_80 { QuotaPressure::High }
+        else { QuotaPressure::BelowWatch },
+))]
+#[cfg_attr(flux, flux::sig(fn(denominator_undefined: bool, utilization_known: bool, at_80: bool, at_95: bool) -> QuotaPressure[if denominator_undefined { 0 } else if !utilization_known { 1 } else if at_95 { 4 } else if at_80 { 3 } else { 2 }]))]
+pub(super) fn classify_ratio(
+    denominator_undefined: bool,
+    utilization_known: bool,
+    at_80: bool,
+    at_95: bool,
+) -> QuotaPressure {
+    if denominator_undefined {
+        QuotaPressure::Unavailable
+    } else if !utilization_known {
+        QuotaPressure::Unknown
+    } else {
+        classify_band(at_80, at_95)
+    }
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

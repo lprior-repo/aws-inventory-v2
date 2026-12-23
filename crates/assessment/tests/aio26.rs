@@ -149,6 +149,14 @@ fn public_ranking_orders_95_before_80_and_keeps_invalid_denominator_unavailable(
             .and_then(|row| row.quota()),
         Some(&higher)
     );
+    assert_eq!(
+        valid_after_invalid
+            .rows()
+            .iter()
+            .map(|row| row.headroom().map(|headroom| headroom.whole()))
+            .collect::<Vec<_>>(),
+        [Some(5), Some(20)]
+    );
     let other_region = quota("210987654321", "eu-west-1", "100", Some("99"))?;
     let incomparable = [
         QuotaPressureReportInput::new(Some(&higher), CoverageClass::Fresh, None),

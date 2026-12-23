@@ -160,26 +160,40 @@ pub fn rank_quota_pressure<'a>(
             .is_some_and(|quota| quota.limit.coefficient() == 0);
         let utilization_known = matches!(utilization.value(), QuotaUtilizationValue::Known(_));
         let (pressure, confidence, ratio) = match utilization.value() {
-            QuotaUtilizationValue::Known(ratio)
-                if decision::ratio_is_available(denominator_undefined, utilization_known) =>
-            {
+            QuotaUtilizationValue::Known(ratio) => {
                 let usage = ratio.usage();
                 let limit = ratio.limit();
-                let at_80 = decision::at_least_percent(usage, limit, 80);
-                let at_95 = decision::at_least_percent(usage, limit, 95);
-                (
-                    decision::classify_band(at_80, at_95),
-                    Confidence::Verified,
-                    Some((usage, limit)),
-                )
+                let pressure = decision::classify_ratio(
+                    denominator_undefined,
+                    utilization_known,
+                    decision::at_least_percent(usage, limit, 80),
+                    decision::at_least_percent(usage, limit, 95),
+                );
+                let (confidence, ratio) = match pressure {
+                    QuotaPressure::Unavailable => (Confidence::Unavailable, None),
+                    QuotaPressure::Unknown => (Confidence::Unknown, None),
+                    QuotaPressure::BelowWatch | QuotaPressure::High | QuotaPressure::Critical => {
+                        (Confidence::Verified, Some((usage, limit)))
+                    }
+                };
+                (pressure, confidence, ratio)
             }
-            QuotaUtilizationValue::Known(_) | QuotaUtilizationValue::Undefined => {
-                (QuotaPressure::Unavailable, Confidence::Unavailable, None)
+            QuotaUtilizationValue::Undefined => (
+                decision::classify_ratio(denominator_undefined, false, false, false),
+                Confidence::Unavailable,
+                None,
+            ),
+            QuotaUtilizationValue::Unknown => {
+                let pressure = decision::classify_ratio(denominator_undefined, false, false, false);
+                let confidence = match pressure {
+                    QuotaPressure::Unavailable => Confidence::Unavailable,
+                    QuotaPressure::Unknown => Confidence::Unknown,
+                    QuotaPressure::BelowWatch | QuotaPressure::High | QuotaPressure::Critical => {
+                        Confidence::Verified
+                    }
+                };
+                (pressure, confidence, None)
             }
-            QuotaUtilizationValue::Unknown if denominator_undefined => {
-                (QuotaPressure::Unavailable, Confidence::Unavailable, None)
-            }
-            QuotaUtilizationValue::Unknown => (QuotaPressure::Unknown, Confidence::Unknown, None),
         };
 
         let ratio_available = ratio.is_some();
