@@ -3,6 +3,7 @@
 //! I/O shell; the bounds are `decision::read_step` and `decision::over`.
 
 use super::decision::{self, MAX_SCOPES, Reason, Refusal, refuse};
+use super::render::Identity;
 use super::scopes::{Plans, ScopeRow, snapshot_rows};
 use crate::{asof_sql_command, query_command::capture};
 use inventory_assessment::{
@@ -25,23 +26,6 @@ use inventory_read::{
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
-
-/// Where the report's data came from, as the report names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Identity {
-    /// One `REPEATABLE READ READ ONLY` snapshot; `observed_at_ms` is the
-    /// clock when it was opened.
-    Database {
-        name: String,
-        oid: u32,
-        observed_at_ms: i64,
-    },
-    /// The `.snap` file `HistoryIndex` chose as of `--as-of-local-ms`.
-    Snapshot {
-        sha256: [u8; 32],
-        finished_at_ms: i64,
-    },
-}
 
 /// Everything read from the one source.
 #[derive(Clone, Debug)]

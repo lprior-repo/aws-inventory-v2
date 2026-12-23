@@ -2,11 +2,12 @@
 //! encoder into memory, every cap a refusal. Pure and deterministic: the
 //! same source and inputs give the same bytes.
 
+use super::args::QueryTarget;
+use super::decision::Withheld;
 use super::decision::{self, Counts, Coverage, Reason, Refusal, refuse};
 use super::estate::{Selected, disposition_name, reason_name};
-use super::queries::{Outcome, QueryEntry};
 use super::scopes::{SectionScope, explanation};
-use super::source::Identity;
+use crate::query_command::library_run::LibraryAnswer;
 use aws_inventory::cost_command::report::{self as cost, csv_field};
 use inventory_assessment::{
     evidence::{
@@ -40,6 +41,37 @@ pub(crate) const MAX_CSV_BYTES: usize = 64 * 1024 * 1024;
 /// The section id the library's PDF and CSV paths read.
 pub(crate) const SECTION: &str = "inventory";
 pub(crate) const COST_SCOPE: &str = "all accounts";
+
+/// Where the report's data came from, as the report names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Identity {
+    /// One `REPEATABLE READ READ ONLY` snapshot; `observed_at_ms` is the
+    /// clock when it was opened.
+    Database {
+        name: String,
+        oid: u32,
+        observed_at_ms: i64,
+    },
+    /// The `.snap` file `HistoryIndex` chose as of `--as-of-local-ms`.
+    Snapshot {
+        sha256: [u8; 32],
+        finished_at_ms: i64,
+    },
+}
+
+/// One `--query` entry of the report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Answered(LibraryAnswer),
+    Withheld(Withheld),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QueryEntry {
+    pub target: QueryTarget,
+    pub name: String,
+    pub outcome: Outcome,
+}
 
 /// Everything the report shows, already decided.
 #[derive(Clone, Copy, Debug)]

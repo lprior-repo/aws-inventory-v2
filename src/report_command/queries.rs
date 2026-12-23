@@ -3,7 +3,8 @@
 //! query branch's own capture and library run. No I/O.
 
 use super::args::QueryTarget;
-use super::decision::{self, Entry, Gate, Refusal, RunOutcome, Withheld, refuse};
+use super::decision::{self, Entry, Gate, Refusal, RunOutcome, refuse};
+use super::render::{Outcome, QueryEntry};
 use crate::query_command::{
     capture, decision::Reason as QueryReason, library_query, library_run,
     library_run::LibraryAnswer,
@@ -19,19 +20,6 @@ use inventory_core::{
 };
 use inventory_read::{native::NativeReadContract, pg::StoredScopeOutcome};
 use tokio_util::sync::CancellationToken;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Outcome {
-    Answered(LibraryAnswer),
-    Withheld(Withheld),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct QueryEntry {
-    pub target: QueryTarget,
-    pub name: String,
-    pub outcome: Outcome,
-}
 
 /// Every subject of `targets` has a field registry in `--catalog`, checked
 /// before any read (`unsupported_schema` is an `invalid_query`).
