@@ -10,6 +10,7 @@ use production::{
     classify_amount,
 };
 
+#[cfg_attr(flux, flux::sig(fn() -> Result<production::FinancialDelta[10, 0], AmountError>[true]))]
 fn attributed_valid_amount_is_accepted() -> Result<production::FinancialDelta, AmountError> {
     classify_amount(
         AmountInput::Valid(10),
@@ -17,6 +18,7 @@ fn attributed_valid_amount_is_accepted() -> Result<production::FinancialDelta, A
     )
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> Result<production::FinancialDelta[0, 10], AmountError>[true]))]
 fn unattributed_valid_amount_is_accepted() -> Result<production::FinancialDelta, AmountError> {
     classify_amount(
         AmountInput::Valid(10),
@@ -24,10 +26,12 @@ fn unattributed_valid_amount_is_accepted() -> Result<production::FinancialDelta,
     )
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> Result<production::FinancialDelta, AmountError[0]>[false]))]
 fn missing_amount_is_rejected() -> Result<production::FinancialDelta, AmountError> {
     classify_amount(AmountInput::Missing, FinancialClass::Unattributed)
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> Result<production::FinancialDelta, AmountError[1]>[false]))]
 fn invalid_amount_is_rejected() -> Result<production::FinancialDelta, AmountError> {
     classify_amount(AmountInput::Invalid, FinancialClass::Attributed)
 }

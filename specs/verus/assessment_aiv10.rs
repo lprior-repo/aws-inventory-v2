@@ -40,8 +40,7 @@ fn cur_line_without_resource_id_remains_unattributed(amount: i128) -> (result: R
 
 fn missing_amount_is_a_typed_error_not_zero() -> (result: Result<FinancialDelta, AmountError>)
     ensures
-        result.is_err(),
-        result->Err_0 == AmountError::Missing,
+        result is Err && result->Err_0 == AmountError::Missing,
 {
     production_decision::classify_amount(
         AmountInput::Missing,
@@ -51,8 +50,7 @@ fn missing_amount_is_a_typed_error_not_zero() -> (result: Result<FinancialDelta,
 
 fn invalid_amount_is_a_typed_error_not_zero() -> (result: Result<FinancialDelta, AmountError>)
     ensures
-        result.is_err(),
-        result->Err_0 == AmountError::Invalid,
+        result is Err && result->Err_0 == AmountError::Invalid,
 {
     production_decision::classify_amount(
         AmountInput::Invalid,
