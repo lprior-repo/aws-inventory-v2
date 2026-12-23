@@ -440,8 +440,11 @@ fn ami(day: i64) -> Wbackup03Evidence {
 fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSchedulePair {
     BackupSchedulePair {
         rule_id: rule_id.to_string(),
+        vault_id: "vault-primary".to_string(),
+        resource_selector_id: "selector-production".to_string(),
         frequency: frequency.to_string(),
         expression: expression.to_string(),
+        retention_days: 35,
     }
 }
 
@@ -1066,13 +1069,19 @@ fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_
         schedule_pairs: Observed::Known(vec![
             BackupSchedulePair {
                 rule_id: "rule-a".to_string(),
+                vault_id: "vault-primary".to_string(),
+                resource_selector_id: "selector-production".to_string(),
                 frequency: "daily".to_string(),
                 expression: "cron(0 1 * * ? *)".to_string(),
+                retention_days: 35,
             },
             BackupSchedulePair {
                 rule_id: "rule-b".to_string(),
+                vault_id: "vault-primary".to_string(),
+                resource_selector_id: "selector-production".to_string(),
                 frequency: "daily".to_string(),
                 expression: "cron(0 1 * * ? *)".to_string(),
+                retention_days: 35,
             },
         ]),
         protection: Observed::Known(ProtectionState::Unprotected),

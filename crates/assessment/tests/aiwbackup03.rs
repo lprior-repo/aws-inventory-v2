@@ -27,8 +27,11 @@ fn ami(day: i64) -> Wbackup03Evidence {
 fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSchedulePair {
     BackupSchedulePair {
         rule_id: rule_id.to_string(),
+        vault_id: "vault-primary".to_string(),
+        resource_selector_id: "selector-production".to_string(),
         frequency: frequency.to_string(),
         expression: expression.to_string(),
+        retention_days: 35,
     }
 }
 
@@ -303,6 +306,26 @@ fn duplicate_schedules_exact_threshold_either_side() {
 
     let mut missing = valid_ev.clone();
     missing.schedule_pairs = Observed::Missing;
+    let mut missing_one_rule = valid_ev.clone();
+    missing_one_rule.subject_id.push_str("-missing-one-rule");
+    missing_one_rule.entries_complete = Observed::Known(false);
+    assert!(matches!(
+        evaluate_wbackup03(&missing_one_rule).disposition,
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+            source: PLAN_SCHEDULE_SOURCE,
+            window_end_epoch_day: WINDOW_END,
+        })
+    ));
+    let mut missing_rule = valid_ev.clone();
+    missing_rule.subject_id.push_str("-missing-rule");
+    missing_rule.schedules_complete = Observed::Known(false);
+    assert!(matches!(
+        evaluate_wbackup03(&missing_rule).disposition,
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+            source: PLAN_SCHEDULE_SOURCE,
+            window_end_epoch_day: WINDOW_END,
+        })
+    ));
     assert_unknown_without_projection(
         &evaluate_wbackup03(&missing),
         CheckId::DuplicatePolicySchedules,
@@ -466,6 +489,57 @@ fn duplicate_schedules_exact_threshold_either_side() {
         evaluate_pack(&[valid_ev, below_ev, above_ev]),
         vec![valid, below, above]
     );
+}
+
+#[test]
+fn duplicate_schedule_identity_requires_matching_scope_and_retention() {
+    let mut baseline = plan(DUPLICATE_SCHEDULE_COUNT);
+    assert!(matches!(
+        evaluate_wbackup03(&baseline).disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::DuplicatePolicySchedules,
+        }
+    ));
+
+    for mismatch in ["retention", "vault", "selector"] {
+        let Observed::Known(pairs) = &mut baseline.schedule_pairs else {
+            return;
+        };
+        let Some(pair) = pairs.get_mut(1) else {
+            return;
+        };
+        match mismatch {
+            "retention" => pair.retention_days += 1,
+            "vault" => pair.vault_id.push_str("-other"),
+            _ => pair.resource_selector_id.push_str("-other"),
+        }
+        assert!(matches!(
+            evaluate_wbackup03(&baseline).disposition,
+            Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                observed: PredicateObserved::ScheduleValuesDistinct,
+                threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+            })
+        ));
+        let Observed::Known(pairs) = &mut baseline.schedule_pairs else {
+            return;
+        };
+        let Some(pair) = pairs.get_mut(1) else {
+            return;
+        };
+        pair.retention_days = 35;
+        pair.vault_id = "vault-primary".to_string();
+        pair.resource_selector_id = "selector-production".to_string();
+    }
+
+    baseline.schedules_complete = Observed::Known(false);
+    assert!(matches!(
+        evaluate_wbackup03(&baseline).disposition,
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+            source: PLAN_SCHEDULE_SOURCE,
+            window_end_epoch_day: WINDOW_END,
+        })
+    ));
 }
 
 #[test]

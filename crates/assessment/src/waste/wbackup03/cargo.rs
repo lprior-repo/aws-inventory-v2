@@ -578,6 +578,20 @@ pub(crate) fn duplicate_rule_pair_count(
 mod schedule_pair_identity {
     use super::*;
 
+    fn schedule_identity_bytes(pair: &BackupSchedulePair) -> Vec<u8> {
+        let mut identity = Vec::new();
+        for field in [
+            pair.vault_id.as_bytes(),
+            pair.resource_selector_id.as_bytes(),
+            pair.frequency.as_bytes(),
+        ] {
+            identity.extend_from_slice(&(field.len() as u64).to_le_bytes());
+            identity.extend_from_slice(field);
+        }
+        identity.extend_from_slice(&pair.retention_days.to_le_bytes());
+        identity
+    }
+
     pub(super) fn derive(
         observed: &Observed<Vec<BackupSchedulePair>>,
     ) -> (Observed<bool>, Observed<i64>) {
@@ -588,11 +602,17 @@ mod schedule_pair_identity {
         let mut frequency_values = Vec::with_capacity(pairs.len());
         let mut expression_values = Vec::with_capacity(pairs.len());
         for pair in pairs {
-            if pair.rule_id.is_empty() || pair.frequency.is_empty() || pair.expression.is_empty() {
+            if pair.rule_id.is_empty()
+                || pair.vault_id.is_empty()
+                || pair.resource_selector_id.is_empty()
+                || pair.frequency.is_empty()
+                || pair.expression.is_empty()
+                || pair.retention_days < 0
+            {
                 return (Observed::Missing, Observed::Missing);
             }
             rule_id_values.push(pair.rule_id.as_bytes().to_vec());
-            frequency_values.push(pair.frequency.as_bytes().to_vec());
+            frequency_values.push(schedule_identity_bytes(pair));
             expression_values.push(pair.expression.as_bytes().to_vec());
         }
         let (duplicate, count) =

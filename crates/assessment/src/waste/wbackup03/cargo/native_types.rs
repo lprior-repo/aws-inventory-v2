@@ -98,8 +98,11 @@ pub enum Remediation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupSchedulePair {
     pub rule_id: String,
+    pub vault_id: String,
+    pub resource_selector_id: String,
     pub frequency: String,
     pub expression: String,
+    pub retention_days: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
