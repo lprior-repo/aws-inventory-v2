@@ -8,6 +8,8 @@ use wml02::*;
 
 verus! {
 
+const LOOKBACK_HOURS: i128 = 30 * 24;
+
 const DEPLOYED_DIGEST_7: [u8; 32] = [
     7u8,
     7,
@@ -85,12 +87,12 @@ spec fn bedrock_evidence(spend: i128, usage: Option<i128>) -> MlEvidence {
         committed_spend_usd_micros: Some(spend),
         observed_usage_events: usage,
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
 }
@@ -114,12 +116,12 @@ fn production_bedrock_evidence(spend: i128, usage: Option<i128>) -> (e: MlEviden
         committed_spend_usd_micros: Some(spend),
         observed_usage_events: usage,
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
 }
@@ -134,12 +136,12 @@ fn production_notebook_evidence(spend: i128, usage: Option<i128>) -> (e: MlEvide
         committed_spend_usd_micros: Some(spend),
         observed_usage_events: usage,
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
 }
@@ -333,12 +335,12 @@ fn witness_missing_spend_not_assessed() {
         committed_spend_usd_micros: None,
         observed_usage_events: Some(0),
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
     let result = classify(CheckId::InactiveNotebook, evidence, 100);
@@ -371,12 +373,12 @@ fn witness_bedrock_synthetic_classification_fixture() {
         committed_spend_usd_micros: Some(50_000_000),
         observed_usage_events: Some(0),
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_7),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
     let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence, 100);
@@ -391,12 +393,12 @@ fn witness_notebook_synthetic_classification_fixture() {
         committed_spend_usd_micros: Some(12_340_000),
         observed_usage_events: Some(0),
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
     let result = classify(CheckId::InactiveNotebook, evidence, 100);

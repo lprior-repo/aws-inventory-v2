@@ -903,11 +903,10 @@ fn project_one(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     signal: MlSignal<'_>,
-    threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
     validate_finding(view, safe_report, &signal)?;
     let rows = [(signal.check, signal.evidence)];
-    let assessment = assess_batch(&rows, threshold);
+    let assessment = assess_batch(&rows);
     let [(check, classification)] = assessment.items() else {
         return Err(SavingsProjectionError::AssessmentBindingMismatch);
     };
@@ -947,7 +946,6 @@ pub fn project_savings_batch(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     signals: &[MlSignal<'_>],
-    threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
     if signals.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
@@ -968,7 +966,7 @@ pub fn project_savings_batch(
         .map_err(|_| SavingsProjectionError::Allocation)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for signal in signals {
-        let document = project_one(view, safe_report, *signal, threshold)?;
+        let document = project_one(view, safe_report, *signal)?;
         let body = document
             .strip_prefix(SAVINGS_CSV_HEADER)
             .ok_or(SavingsProjectionError::NotCurrentFinding)?;
@@ -992,7 +990,6 @@ pub fn project_savings_row(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     signal: MlSignal<'_>,
-    threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
-    project_one(view, safe_report, signal, threshold)
+    project_one(view, safe_report, signal)
 }

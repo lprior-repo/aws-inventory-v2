@@ -17,6 +17,8 @@ mod flux_core;
 #[cfg(inventory_verus)]
 verus! {
 
+pub const LOOKBACK_HOURS: i128 = 30 * 24;
+
 pub open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
     match value {
         Some(v) => v >= 0,
@@ -28,11 +30,11 @@ pub open spec fn quantities_valid_spec(e: MlEvidence) -> bool {
     opt_nonneg_spec(e.committed_spend_usd_micros)
         && opt_nonneg_spec(e.observed_usage_events)
         && (match e.lookback_hours {
-            Some(hours) => hours > 0,
+            Some(hours) => hours == LOOKBACK_HOURS,
             None => true,
         })
         && (match e.usage_lookback_hours {
-            Some(hours) => hours > 0,
+            Some(hours) => hours == LOOKBACK_HOURS,
             None => true,
         })
         && (match (e.usage_window_start, e.usage_window_end, e.usage_lookback_hours) {
@@ -81,11 +83,8 @@ pub open spec fn kind_matches_spec(check: CheckId, kind: MlKind) -> bool {
     }
 }
 
-pub open spec fn threshold_classification_spec(
-    delta: i128,
-    threshold: i128,
-) -> Classification {
-    if delta > 0 && delta >= threshold {
+pub open spec fn threshold_classification_spec(delta: i128) -> Classification {
+    if delta > 0 {
         Classification::Candidate { lookback_spend_usd_micros: delta }
     } else {
         Classification::BelowThreshold { delta }
@@ -102,7 +101,6 @@ pub open spec fn unused_delta_spec(e: MlEvidence) -> i128 {
 pub open spec fn classify_spec(
     check: CheckId,
     e: MlEvidence,
-    threshold: i128,
 ) -> Classification {
     if !kind_matches_spec(check, e.kind) {
         Classification::NotEligible
@@ -118,16 +116,11 @@ pub open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     } else if e.observed_usage_events.is_none()
         || e.usage_deployed_resource_digest.is_none()
-        || e.usage_deployed_resource_digest != e.deployed_resource_digest
         || e.usage_lookback_hours.is_none()
         || e.usage_window_start.is_none()
         || e.usage_window_end.is_none()
         || e.spend_window_start.is_none()
         || e.spend_window_end.is_none()
-        || !option_digest_equal_spec(
-            e.usage_deployed_resource_digest,
-            e.deployed_resource_digest,
-        )
         || e.usage_lookback_hours != e.lookback_hours
         || e.usage_window_start != e.spend_window_start
         || e.usage_window_end != e.spend_window_end
@@ -137,18 +130,18 @@ pub open spec fn classify_spec(
         match e.observed_usage_events {
             None => Classification::NotAssessed(NotAssessedReason::MissingUsageObservation),
             Some(usage) if usage > 0 => Classification::NotEligible,
-            Some(_) => threshold_classification_spec(unused_delta_spec(e), threshold),
+            Some(_) => threshold_classification_spec(unused_delta_spec(e)),
         }
     }
 }
 
-pub open spec fn either_side_spec(delta: i128, threshold: i128) -> bool {
-    match threshold_classification_spec(delta, threshold) {
+pub open spec fn either_side_spec(delta: i128) -> bool {
+    match threshold_classification_spec(delta) {
         Classification::Candidate { lookback_spend_usd_micros } => {
-            lookback_spend_usd_micros == delta && delta > 0 && delta >= threshold
+            lookback_spend_usd_micros == delta && delta > 0
         }
         Classification::BelowThreshold { delta: d } => {
-            d == delta && (delta <= 0 || delta < threshold)
+            d == delta && delta <= 0
         }
         _ => false,
     }
@@ -232,11 +225,11 @@ pub enum Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == threshold_classification_spec(delta, threshold),
+    result == threshold_classification_spec(delta),
 ))]
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> Classification))]
-pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if flux_core::threshold_eligible(delta, threshold) {
+#[cfg_attr(flux, flux::sig(fn(delta: i128) -> Classification))]
+pub fn threshold_classification(delta: i128) -> Classification {
+    if flux_core::threshold_eligible(delta) {
         Classification::Candidate {
             lookback_spend_usd_micros: delta,
         }
@@ -300,8 +293,8 @@ fn option_digest_equal(left: Option<[u8; 32]>, right: Option<[u8; 32]>) -> bool 
 fn quantities_are_invalid(e: MlEvidence) -> bool {
     matches!(e.committed_spend_usd_micros, Some(v) if v < 0)
         || matches!(e.observed_usage_events, Some(v) if v < 0)
-        || matches!(e.lookback_hours, Some(v) if v <= 0)
-        || matches!(e.usage_lookback_hours, Some(v) if v <= 0)
+        || matches!(e.lookback_hours, Some(v) if v != LOOKBACK_HOURS)
+        || matches!(e.usage_lookback_hours, Some(v) if v != LOOKBACK_HOURS)
         || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
         || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
 }
@@ -337,9 +330,9 @@ fn kind_matches(check: CheckId, e: MlEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, e, threshold),
+    result == classify_spec(check, e),
 ))]
-pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classification {
+pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
     if !kind_matches(check, e) {
         return Classification::NotEligible;
     }
@@ -365,7 +358,6 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
         || e.usage_window_end.is_none()
         || e.spend_window_start.is_none()
         || e.spend_window_end.is_none()
-        || e.usage_deployed_resource_digest != e.deployed_resource_digest
         || e.usage_lookback_hours != e.lookback_hours
         || e.usage_window_start != e.spend_window_start
         || e.usage_window_end != e.spend_window_end
@@ -375,7 +367,7 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
             reveal(classify_spec);
             reveal(quantities_valid_spec);
             reveal(option_digest_equal_spec);
-            assert(classify_spec(check, e, threshold)
+            assert(classify_spec(check, e)
                 == Classification::NotAssessed(
                     NotAssessedReason::MissingUsageObservation,
                 ));
@@ -399,9 +391,7 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
                 None => (false, 0),
             };
             let identity_present = e.deployed_resource_digest.is_some();
-            let usage_binding_matches = e.usage_deployed_resource_digest
-                == e.deployed_resource_digest
-                && e.usage_lookback_hours == e.lookback_hours
+            let usage_binding_matches = e.usage_lookback_hours == e.lookback_hours
                 && e.usage_window_start == e.spend_window_start
                 && e.usage_window_end == e.spend_window_end;
             let kind = match e.kind {
@@ -425,7 +415,6 @@ pub fn classify(check: CheckId, e: MlEvidence, threshold: i128) -> Classificatio
                 usage_binding_matches,
                 hours_known,
                 hours,
-                threshold,
             ) {
                 Classification::Candidate {
                     lookback_spend_usd_micros: spend,
@@ -472,7 +461,7 @@ pub fn assess_batch(rows: &[(CheckId, MlEvidence)], threshold: i128) -> MlAssess
     let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
     for (check, evidence) in rows {
         let Some(digest) = evidence.deployed_resource_digest else {
-            out.push((*check, classify(*check, *evidence, threshold)));
+            out.push((*check, classify(*check, *evidence)));
             continue;
         };
         let binding = (*check, digest);
@@ -483,7 +472,7 @@ pub fn assess_batch(rows: &[(CheckId, MlEvidence)], threshold: i128) -> MlAssess
         let classification = if conflicted.contains(&digest) {
             Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
         } else {
-            classify(*check, *evidence, threshold)
+            classify(*check, *evidence)
         };
         out.push((*check, classification));
     }
@@ -494,7 +483,7 @@ pub fn assess_batch(rows: &[(CheckId, MlEvidence)], threshold: i128) -> MlAssess
 mod tests {
     use super::*;
 
-    const THRESHOLD: i128 = 100;
+    const LOOKBACK_HOURS: i128 = super::LOOKBACK_HOURS;
 
     fn bedrock(spend: i128, usage: Option<i128>) -> MlEvidence {
         MlEvidence {
@@ -503,12 +492,12 @@ mod tests {
             committed_spend_usd_micros: Some(spend),
             observed_usage_events: usage,
             usage_deployed_resource_digest: Some([7; 32]),
-            usage_lookback_hours: Some(744),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(745),
+            usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
             spend_window_start: Some(1),
-            spend_window_end: Some(745),
-            lookback_hours: Some(744),
+            spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            lookback_hours: Some(LOOKBACK_HOURS),
             retention_guard: false,
         }
     }
@@ -517,17 +506,14 @@ mod tests {
         MlEvidence {
             kind: MlKind::SageMakerNotebook,
             deployed_resource_digest: Some([8; 32]),
+            usage_deployed_resource_digest: Some([8; 32]),
             ..bedrock(spend, usage)
         }
     }
 
     #[test]
     fn unused_provisioned_throughput_is_priced_at_proven_spend() {
-        let c = classify(
-            CheckId::UnusedProvisionedBedrockThroughput,
-            bedrock(50_000_000, Some(0)),
-            THRESHOLD,
-        );
+        let c = classify(CheckId::UnusedProvisionedBedrockThroughput, bedrock(50_000_000, Some(0)));
         assert_eq!(
             c,
             Classification::Candidate {
@@ -538,11 +524,7 @@ mod tests {
 
     #[test]
     fn inactive_notebook_is_priced_at_proven_spend() {
-        let c = classify(
-            CheckId::InactiveNotebook,
-            notebook(12_340_000, Some(0)),
-            THRESHOLD,
-        );
+        let c = classify(CheckId::InactiveNotebook, notebook(12_340_000, Some(0)));
         assert_eq!(
             c,
             Classification::Candidate {
@@ -628,7 +610,7 @@ mod tests {
             let evidence = bedrock(spend, Some(0));
             assert_eq!(classify(check, evidence, THRESHOLD), expected);
 
-            let assessment = assess_batch(&[(check, evidence)], THRESHOLD);
+            let assessment = assess_batch(&[(check, evidence)]);
             assert_eq!(assessment.items(), &[(check, expected)]);
             assert_eq!(
                 published.is_some(),
@@ -765,7 +747,7 @@ mod tests {
                 },
             ),
         ] {
-            let assessment = assess_batch(&[(check, evidence)], THRESHOLD);
+            let assessment = assess_batch(&[(check, evidence)]);
             assert_eq!(
                 assessment.items(),
                 &[(
@@ -898,7 +880,7 @@ mod tests {
                 bedrock_evidence,
             ),
         ];
-        let out = assess_batch(&rows, THRESHOLD);
+        let out = assess_batch(&rows);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
             out.items().first().copied(),
@@ -930,7 +912,7 @@ mod tests {
             ),
             (CheckId::InactiveNotebook, notebook(12_340_000, Some(0))),
         ];
-        let out = assess_batch(&rows, THRESHOLD);
+        let out = assess_batch(&rows);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
             out.items().first().copied(),
@@ -968,7 +950,7 @@ mod tests {
             (CheckId::UnusedProvisionedBedrockThroughput, bedrock),
         ];
         for rows in [&rows_a, &rows_b] {
-            let out = assess_batch(rows, THRESHOLD);
+            let out = assess_batch(rows);
             assert_eq!(out.items().len(), 2);
             assert!(out.items().iter().all(|(_, classification)| {
                 *classification
@@ -989,7 +971,7 @@ mod tests {
             ..notebook(50_000_000, Some(0))
         };
         let rows = [(CheckId::InactiveNotebook, no_identity); 2];
-        let out = assess_batch(&rows, THRESHOLD);
+        let out = assess_batch(&rows);
         assert_eq!(out.items().len(), 2);
         assert_eq!(
             out.items().first().map(|item| item.1),
@@ -1015,7 +997,7 @@ mod tests {
             (CheckId::InactiveNotebook, complete),
         ];
         for rows in [&rows_a, &rows_b] {
-            let out = assess_batch(rows, THRESHOLD);
+            let out = assess_batch(rows);
             assert_eq!(
                 out.items(),
                 &[(
@@ -1033,10 +1015,7 @@ mod tests {
 
     #[test]
     fn later_adverse_assessment_cannot_reuse_prior_candidate() {
-        let success = assess_batch(
-            &[(CheckId::InactiveNotebook, notebook(12_340_000, Some(0)))],
-            THRESHOLD,
-        );
+        let success = assess_batch(&[(CheckId::InactiveNotebook, notebook(12_340_000, Some(0)))]);
         assert_eq!(
             success.items(),
             &[(
@@ -1046,10 +1025,7 @@ mod tests {
                 }
             )]
         );
-        let adverse = assess_batch(
-            &[(CheckId::InactiveNotebook, notebook(12_340_000, None))],
-            THRESHOLD,
-        );
+        let adverse = assess_batch(&[(CheckId::InactiveNotebook, notebook(12_340_000, None))]);
         assert_eq!(
             adverse.items(),
             &[(

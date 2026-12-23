@@ -15,19 +15,18 @@ use vstd::prelude::*;
     usage_binding_matches: bool,
     hours_known: bool,
     hours: i128,
-    threshold: i128,
 ) -> bool[
     ((check == 1 && kind == 1) || (check == 2 && kind == 2))
         && identity_present && !retention_guard && spend_known && spend > 0
         && usage_known && usage == 0 && usage_binding_matches
-        && hours_known && hours > 0 && spend >= threshold
+        && hours_known && hours > 0 && spend > 0
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (((check == 1 && kind == 1) || (check == 2 && kind == 2))
         && identity_present && !retention_guard && spend_known && spend > 0
         && usage_known && usage == 0 && usage_binding_matches
-        && hours_known && hours > 0 && spend >= threshold),
+        && hours_known && hours > 0 && spend > 0),
 ))]
 pub(crate) fn eligible_for_savings(
     check: u8,
@@ -41,7 +40,6 @@ pub(crate) fn eligible_for_savings(
     usage_binding_matches: bool,
     hours_known: bool,
     hours: i128,
-    threshold: i128,
 ) -> bool {
     (check == 1 && kind == 1 || check == 2 && kind == 2)
         && identity_present
@@ -53,7 +51,7 @@ pub(crate) fn eligible_for_savings(
         && usage_binding_matches
         && hours_known
         && hours > 0
-        && spend >= threshold
+        && spend > 0
 }
 
 #[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount / 10_000]>[scaled_amount >= 0 && scaled_amount % 10_000 == 0]))]
@@ -137,11 +135,11 @@ pub(crate) fn kind_eligible(check: u8, kind: u8) -> bool {
     (check == 1 && kind == 1) || (check == 2 && kind == 2)
 }
 
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128) -> bool[delta > 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (delta > 0 && delta >= threshold),
+    result == (delta > 0),
 ))]
-pub(crate) fn threshold_eligible(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
+pub(crate) fn threshold_eligible(delta: i128) -> bool {
+    delta > 0
 }

@@ -8,7 +8,6 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::finance::bill::BillFile;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
-use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wml02::consumer::{
     MlSignal, MonthlyEvidence, SavingsProjectionError, project_savings_batch, project_savings_row,
@@ -25,6 +24,8 @@ fn one<T>(values: &[T; 1]) -> &T {
     value
 }
 
+const LOOKBACK_HOURS: i128 = 30 * 24;
+
 fn notebook(usage: Option<i128>) -> MlEvidence {
     MlEvidence {
         kind: MlKind::SageMakerNotebook,
@@ -32,12 +33,12 @@ fn notebook(usage: Option<i128>) -> MlEvidence {
         committed_spend_usd_micros: Some(12_340_000),
         observed_usage_events: usage,
         usage_deployed_resource_digest: Some([8; 32]),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     }
 }
@@ -226,12 +227,12 @@ fn ml_signal<'view>(
             committed_spend_usd_micros: Some(spend),
             observed_usage_events: usage,
             usage_deployed_resource_digest: Some(*key.digest().as_bytes()),
-            usage_lookback_hours: Some(744),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(745),
+            usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
             spend_window_start: Some(1),
-            spend_window_end: Some(745),
-            lookback_hours: Some(744),
+            spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            lookback_hours: Some(LOOKBACK_HOURS),
             retention_guard: false,
         },
         monthly_evidence: Some(monthly),
@@ -272,13 +273,13 @@ fn project_observation(
         evidence_byte,
     )
     .map_err(|error| error.to_string())?;
-    project_savings_row(&view, &safe, signal, 100).map_err(|error| error.to_string())
+        project_savings_row(&view, &safe, signal).map_err(|error| error.to_string())
 }
 
 #[test]
 fn external_consumer_only_receives_nonfinancial_candidates()
 -> Result<(), Box<dyn std::error::Error>> {
-    let first = assess_batch(&[(CheckId::InactiveNotebook, notebook(Some(0)))], 100);
+    let first = assess_batch(&[(CheckId::InactiveNotebook, notebook(Some(0)))]);
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
     let bedrock_evidence = MlEvidence {
         kind: MlKind::BedrockProvisionedThroughput,
@@ -286,15 +287,15 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         committed_spend_usd_micros: Some(50_000_000),
         observed_usage_events: Some(0),
         usage_deployed_resource_digest: Some([7; 32]),
-        usage_lookback_hours: Some(744),
+        usage_lookback_hours: Some(LOOKBACK_HOURS),
         usage_window_start: Some(1),
-        usage_window_end: Some(745),
+        usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
         spend_window_start: Some(1),
-        spend_window_end: Some(745),
-        lookback_hours: Some(744),
+        spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+        lookback_hours: Some(LOOKBACK_HOURS),
         retention_guard: false,
     };
-    let bedrock_success = assess_batch(&[(bedrock_check, bedrock_evidence)], 100);
+    let bedrock_success = assess_batch(&[(bedrock_check, bedrock_evidence)]);
     assert_eq!(
         bedrock_success.items(),
         &[(
@@ -348,7 +349,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         ),
     ] {
-        let rejected = assess_batch(&[(check, evidence)], 100);
+        let rejected = assess_batch(&[(check, evidence)]);
         assert_eq!(rejected.items(), &[(check, expected)]);
     }
     assert_eq!(
@@ -370,7 +371,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         )]
     );
 
-    let later = assess_batch(&[(CheckId::InactiveNotebook, notebook(None))], 100);
+    let later = assess_batch(&[(CheckId::InactiveNotebook, notebook(None))]);
     assert_eq!(
         later.items(),
         &[(
@@ -531,7 +532,7 @@ fn mixed_finding_consumer_projects_only_the_selected_check_and_resource()
         202601,
         72,
     )?;
-    let output = project_savings_row(&view, &safe, signal, 100)?;
+    let output = project_savings_row(&view, &safe, signal)?;
     assert_eq!(output.matches("\r\n").count(), 2);
     assert!(
         output.ends_with("222222222222,,USD,monthly,unknown\r\n"),
@@ -578,7 +579,7 @@ fn finding_bound_consumer_rejects_active_usage_for_both_checks()
             evidence_byte,
         )?;
         assert_eq!(
-            project_savings_row(&view, &safe, signal, 100),
+            project_savings_row(&view, &safe, signal),
             Err(SavingsProjectionError::NotPriced(
                 Classification::NotEligible
             )),
@@ -626,7 +627,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         51,
     )?;
 
-    let published = project_savings_row(&view, &safe, valid, 100)?;
+    let published = project_savings_row(&view, &safe, valid)?;
     assert!(
         published.ends_with(",,USD,monthly,unknown\r\n"),
         "{published}"
@@ -721,7 +722,7 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers()
         "missing Bedrock usage must not publish after prior success",
     );
 
-    let recovered = project_savings_row(&view, &safe, valid, 100)?;
+    let recovered = project_savings_row(&view, &safe, valid)?;
     assert_eq!(recovered, published);
     Ok(())
 }
@@ -739,7 +740,7 @@ proptest! {
         spend in 1i128..10_000,
         usage in 0i128..5,
     ) {
-        const THRESHOLD: i128 = 100;
+        const THRESHOLD: i128 = 0;
         let (check, kind, subject, evidence_byte) = if notebook_check {
             (
                 CheckId::InactiveNotebook,
@@ -828,7 +829,7 @@ fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookbac
             kind,
             subject,
             spend,
-            spend,
+            12_340_000,
             Some(0),
             202601,
             evidence_byte,
@@ -864,7 +865,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         23,
     )
     .map_err(|error| std::io::Error::other(format!("monthly evidence: {error:?}")))?;
-    let initial = project_savings_row(&view, &safe, valid, 100)?;
+    let initial = project_savings_row(&view, &safe, valid)?;
     assert!(initial.ends_with(",,USD,monthly,unknown\r\n"), "{initial}");
     let stale_month = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202602)?;
     let stale_findings = [&stale_month];
@@ -889,19 +890,19 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     let mut wrong_source = valid;
     wrong_source.source = b"cur://other";
     assert_eq!(
-        project_savings_row(&view, &safe, wrong_source, 100),
+        project_savings_row(&view, &safe, wrong_source),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_period = valid;
     wrong_period.period = 202602;
     assert_eq!(
-        project_savings_row(&view, &safe, wrong_period, 100),
+        project_savings_row(&view, &safe, wrong_period),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_reference = valid;
     wrong_reference.evidence_reference = EvidenceReference::from_bytes([99; 32]);
     assert_eq!(
-        project_savings_row(&view, &safe, wrong_reference, 100),
+        project_savings_row(&view, &safe, wrong_reference),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let mut wrong_digest = valid;
@@ -910,23 +911,23 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
     *first ^= 1;
     wrong_digest.evidence.deployed_resource_digest = Some(mismatched_digest);
     assert_eq!(
-        project_savings_row(&view, &safe, wrong_digest, 100),
+        project_savings_row(&view, &safe, wrong_digest),
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
-    let recovered = project_savings_row(&view, &safe, valid, 100)?;
+    let recovered = project_savings_row(&view, &safe, valid)?;
     assert_eq!(recovered, initial);
 
     let mut wrong_quantity = valid;
     wrong_quantity.evidence.committed_spend_usd_micros = Some(12_340_001);
     assert_eq!(
-        project_savings_row(&view, &safe, wrong_quantity, 100),
+        project_savings_row(&view, &safe, wrong_quantity),
         Err(SavingsProjectionError::QuantityMismatch)
     );
     let mut hourly_without_monthly = valid;
     hourly_without_monthly.evidence.lookback_hours = Some(1);
     hourly_without_monthly.monthly_evidence = None;
     assert_eq!(
-        project_savings_row(&view, &safe, hourly_without_monthly, 100),
+        project_savings_row(&view, &safe, hourly_without_monthly),
         Err(SavingsProjectionError::MonthlyQuantityNotEstablished)
     );
     let mut distinct_monthly = valid;
@@ -1094,7 +1095,7 @@ fn external_consumer_gets_fail_closed_conflict_for_both_orders() {
         (CheckId::InactiveNotebook, complete),
     ];
     for rows in [&complete_first[..], &incomplete_first[..]] {
-        let assessment = assess_batch(rows, 100);
+        let assessment = assess_batch(rows);
         assert_eq!(
             assessment.items(),
             &[(
