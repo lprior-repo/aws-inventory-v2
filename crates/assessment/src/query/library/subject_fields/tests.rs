@@ -54,7 +54,8 @@ fn pinned(subject: Subject) -> TestResult<SubjectFieldPath> {
             SubjectFieldPath::new(subject, ids(&[26_218])?)
         }
         Subject::Buckets => SubjectFieldPath::new(subject, ids(&[3_222])?),
-        Subject::Queues => SubjectFieldPath::queue_fifo(ids(&[2_003, 17_136])?),
+        // Read by name from the map, not the pack tests' stand-in field.
+        Subject::Queues => SubjectFieldPath::queue_fifo_attribute(ids(&[2_003])?),
         Subject::Topics => SubjectFieldPath::topic_fifo_attribute(ids(&[2_003])?),
         Subject::LogGroups => SubjectFieldPath::new(subject, ids(&[40_163])?),
         Subject::Backups => SubjectFieldPath::new(subject, ids(&[29_687])?),
@@ -207,17 +208,33 @@ async fn registered_paths_read_the_state_the_pack_tests_expect() -> TestResult {
     })?;
     assert_eq!(state_rows(&instances, running).await?, vec![row("running")]);
 
+    // SQS `Attributes` is a string map: the sweep stores its entries under
+    // name keys (`Key::Name("FifoQueue")`), never as catalog fields.
     let queues = subject_registration(&catalog, Subject::Queues)?;
-    let [attributes, name] = ids(&[2_003, 17_136])?[..] else {
-        return Err("path".into());
+    let attributes = FieldId::new(2_003)?;
+    let queue = |value: &str| {
+        record(|builder| {
+            builder.begin_map(Some(KeyRef::Field(attributes)))?;
+            builder.scalar(Some(KeyRef::Name("FifoQueue")), ValueRef::Text(value))?;
+            builder.end()?;
+            Ok(())
+        })
     };
-    let fifo = record(|builder| {
+    assert_eq!(
+        state_rows(&queues, queue("true")?).await?,
+        vec![row("fifo")]
+    );
+    assert_eq!(
+        state_rows(&queues, queue("false")?).await?,
+        vec![row("standard")]
+    );
+    // Without detail evidence an absent attribute is not observed.
+    let bare = record(|builder| {
         builder.begin_map(Some(KeyRef::Field(attributes)))?;
-        builder.scalar(Some(KeyRef::Field(name)), ValueRef::Text("true"))?;
         builder.end()?;
         Ok(())
     })?;
-    assert_eq!(state_rows(&queues, fifo).await?, vec![row("fifo")]);
+    assert_eq!(state_rows(&queues, bare).await?, Vec::<Vec<Scalar>>::new());
 
     let stacks = subject_registration(&catalog, Subject::Stacks)?;
     let status = FieldId::new(25_956)?;
