@@ -54,6 +54,9 @@ pub struct RdsEvidence {
     pub connections_in_window: Option<i128>,
     /// True only when the full 720-hour connection metric window is present.
     pub connection_metrics_complete: Option<bool>,
+    /// Exact billed reader-hours in DecimalScaled hour units, bound to billed_resource_digest.
+    pub billed_reader_hours_scaled: Option<i128>,
+    pub billed_resource_digest: Option<[u8; 32]>,
     /// Proxy backend connections observed in the same 720-hour window.
     pub backend_connections_in_window: Option<i128>,
     pub is_reader: Option<bool>,
@@ -95,6 +98,7 @@ impl MonthlyRate {
 pub enum NotAssessedReason {
     MissingConnections,
     MissingConnectionMetrics,
+    MissingBilledQuantity,
     MissingLookbackHours,
     InvalidQuantity,
     MissingMonthlyRate,
@@ -608,6 +612,7 @@ pub(crate) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 pub(crate) open spec fn quantities_valid_spec(e: RdsEvidence) -> bool {
     opt_nonneg_spec(e.connections_in_window)
         && opt_nonneg_spec(e.backend_connections_in_window)
+        && opt_nonneg_spec(e.billed_reader_hours_scaled)
         && match e.lookback_hours {
             Some(hours) => hours >= 720,
             None => true,
@@ -700,6 +705,13 @@ pub(crate) open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
     } else if e.connection_metrics_complete != Some(true) {
         Classification::NotAssessed(NotAssessedReason::MissingConnectionMetrics)
+    } else if check == CheckId::IdleReader && e.deployed_resource_digest.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    } else if check == CheckId::IdleReader
+        && (e.billed_reader_hours_scaled.is_none()
+            || e.billed_resource_digest != e.deployed_resource_digest)
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity)
     } else if !quantities_valid_spec(e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if e.connections_in_window.is_none() {
@@ -743,6 +755,7 @@ pub(crate) open spec fn classify_spec(
 fn quantities_are_invalid(e: RdsEvidence) -> bool {
     matches!(e.connections_in_window, Some(connections) if connections < 0)
         || matches!(e.backend_connections_in_window, Some(connections) if connections < 0)
+        || matches!(e.billed_reader_hours_scaled, Some(hours) if hours < 0)
         || matches!(e.lookback_hours, Some(hours) if hours < 720)
 }
 
@@ -820,6 +833,13 @@ pub(crate) fn classify(
         Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
     } else if e.connection_metrics_complete != Some(true) {
         Classification::NotAssessed(NotAssessedReason::MissingConnectionMetrics)
+    } else if matches!(check, CheckId::IdleReader) && e.deployed_resource_digest.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    } else if matches!(check, CheckId::IdleReader)
+        && (e.billed_reader_hours_scaled.is_none()
+            || e.billed_resource_digest != e.deployed_resource_digest)
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity)
     } else if quantities_invalid {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {

@@ -332,12 +332,18 @@ fn resolve_monthly_rate(
             NotAssessedReason::MissingReaderRole
         }
     })?;
+    if evidence.billed_resource_digest != Some(request.resource_digest) {
+        return Err(NotAssessedReason::MissingBilledQuantity);
+    }
+    let billed_hours = evidence
+        .billed_reader_hours_scaled
+        .ok_or(NotAssessedReason::MissingBilledQuantity)?;
     let candidates = [RateCandidate {
         sku: request.sku,
         dimension_code: request.dimension_code,
     }];
-    let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(7_300_000_000_000))
-        .map_err(|_| NotAssessedReason::PriceQuoteUnavailable)?;
+    let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(billed_hours))
+        .map_err(|_| NotAssessedReason::InvalidQuantity)?;
     let priced = price_item_quantity(
         request.price_index,
         ItemRateQuery {

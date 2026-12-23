@@ -79,6 +79,8 @@ fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
         kind: ResourceKind::ReaderInstance,
         connections_in_window: connections,
         connection_metrics_complete: Some(true),
+        billed_reader_hours_scaled: Some(7_300_000_000_000),
+        billed_resource_digest: Some([7; 32]),
         backend_connections_in_window: None,
         is_reader: Some(true),
         no_failover_duty: Some(true),
@@ -106,6 +108,8 @@ fn proxy(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::Proxy,
         connection_metrics_complete: Some(true),
+        billed_reader_hours_scaled: None,
+        billed_resource_digest: None,
         backend_connections_in_window: Some(0),
         is_reader: None,
         price_identity_digest: None,
@@ -488,6 +492,35 @@ fn missing_deployed_identity_is_not_assessed() {
 }
 
 #[test]
+fn billed_reader_quantity_must_be_present_nonnegative_and_bound_to_deployed_resource() {
+    let baseline = reader(Some(0), Some(720));
+    for evidence in [
+        RdsEvidence {
+            billed_reader_hours_scaled: None,
+            ..baseline
+        },
+        RdsEvidence {
+            billed_reader_hours_scaled: Some(-1),
+            ..baseline
+        },
+        RdsEvidence {
+            billed_resource_digest: Some([8; 32]),
+            ..baseline
+        },
+    ] {
+        let expected = if evidence.billed_reader_hours_scaled == Some(-1) {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity)
+        };
+        assert_eq!(
+            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            expected
+        );
+    }
+}
+
+#[test]
 fn missing_monthly_rate_is_not_assessed_no_savings_claimed() {
     let e = reader(Some(0), Some(720));
     assert_eq!(
@@ -745,6 +778,7 @@ fn public_projection_binds_each_policy_result_to_current_report_findings() {
     let view = report_view(&findings, &resources);
     let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    reader_row.evidence.billed_resource_digest = Some(*reader_resource.digest().as_bytes());
     reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
     let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
@@ -906,6 +940,7 @@ proptest! {
         let view = report_view(&findings, &resources);
         let mut evidence = reader(Some(0), Some(720));
         evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+        evidence.billed_resource_digest = Some(*reader_resource.digest().as_bytes());
         let mut policy_row = row(CheckId::IdleReader, evidence, resolved());
         policy_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
         policy_row.savings_threshold = savings_threshold;
@@ -948,6 +983,7 @@ proptest! {
         let mut reader_evidence = reader(reader_connections, reader_hours);
         reader_evidence.protection = reader_protected.then_some(Protection::DeletionProtection);
         reader_evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+        reader_evidence.billed_resource_digest = Some(*reader_resource.digest().as_bytes());
         let mut reader_row = row(CheckId::IdleReader, reader_evidence, resolved());
         reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
         reader_row.savings_threshold = i128::from(reader_threshold);
@@ -1020,6 +1056,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
     let view = report_view(&findings, &resources);
     let mut valid_reader = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     valid_reader.evidence.deployed_resource_digest = Some(reader_digest);
+    valid_reader.evidence.billed_resource_digest = Some(reader_digest);
     valid_reader.pricing.resource_digest = reader_digest;
 
     let accepted = project_row_bound(&view, &valid_reader).expect("current reader binding");
@@ -1041,6 +1078,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
         resolved(),
     );
     missing_interval.evidence.deployed_resource_digest = Some(reader_digest);
+    missing_interval.evidence.billed_resource_digest = Some(reader_digest);
     missing_interval.pricing.resource_digest = reader_digest;
     let rejected = project_row_bound(&view, &missing_interval)
         .expect("stale observation does not invalidate resource binding");
@@ -1055,6 +1093,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
 
     let mut active_reader = row(CheckId::IdleReader, reader(Some(1), Some(720)), resolved());
     active_reader.evidence.deployed_resource_digest = Some(reader_digest);
+    active_reader.evidence.billed_resource_digest = Some(reader_digest);
     active_reader.pricing.resource_digest = reader_digest;
     assert_eq!(
         project_row_bound(&view, &active_reader)
@@ -1182,6 +1221,7 @@ fn public_row_rejects_quote_for_wrong_observed_price_identity() {
     let digest = *reader_resource.digest().as_bytes();
     let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(digest);
+    reader_row.evidence.billed_resource_digest = Some(digest);
     reader_row.pricing.resource_digest = digest;
     let accepted = project_row_bound(&view, &reader_row).expect("matching current finding");
     assert_eq!(accepted.monthly_savings(), Some(RATE));
@@ -1233,6 +1273,7 @@ fn public_row_rejects_non_usd_quote_even_with_matching_resource_and_recovers() {
     let digest = *reader_resource.digest().as_bytes();
     let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(digest);
+    reader_row.evidence.billed_resource_digest = Some(digest);
     reader_row.pricing.resource_digest = digest;
 
     let accepted = project_row_bound(&view, &reader_row).expect("matching report finding");
@@ -1284,6 +1325,7 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
     let view = report_view(&findings, &resources);
     let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    reader_row.evidence.billed_resource_digest = Some(*reader_resource.digest().as_bytes());
     reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
     let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
@@ -1292,6 +1334,7 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
         CheckId::IdleReader,
         RdsEvidence {
             deployed_resource_digest: Some([99; 32]),
+            billed_resource_digest: Some([99; 32]),
             ..reader(Some(0), Some(720))
         },
         resolved(),
@@ -1311,6 +1354,7 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
         resolved(),
     );
     missing_lookback.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+    missing_lookback.evidence.billed_resource_digest = Some(*reader_resource.digest().as_bytes());
     missing_lookback.pricing.resource_digest = *reader_resource.digest().as_bytes();
     assert_eq!(
         project_batch_bound(&view, &[reader_row, missing_lookback]),

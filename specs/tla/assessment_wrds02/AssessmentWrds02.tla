@@ -24,6 +24,7 @@ CheckKind(check) == IF check = "idle-reader" THEN "reader" ELSE "proxy"
 ReaderRes(connections, lookback, digest, readerRole, noFailover, noCapacity) ==
     [kind |-> "reader", connections |-> connections, lookback |-> lookback,
      metricsComplete |-> BoolTrue,
+     billedHours |-> 7300, billedDigest |-> digest,
      isReader |-> readerRole, noFailover |-> noFailover, noCapacity |-> noCapacity,
      backendConnections |-> Missing, targetsComplete |-> MissingBool,
      consumersComplete |-> MissingBool, registeredConsumer |-> MissingBool,
@@ -33,6 +34,7 @@ ProxyRes(connections, lookback, digest, backend, targetsComplete,
          consumersComplete, registered, latent, dr, ownerClear) ==
     [kind |-> "proxy", connections |-> connections, lookback |-> lookback,
      metricsComplete |-> BoolTrue,
+     billedHours |-> Missing, billedDigest |-> Missing,
      isReader |-> "unknown", noFailover |-> MissingBool, noCapacity |-> MissingBool,
      backendConnections |-> backend, targetsComplete |-> targetsComplete,
      consumersComplete |-> consumersComplete, registeredConsumer |-> registered,
@@ -134,6 +136,8 @@ EvidencePresent(input) ==
     /\ input.res.metricsComplete = BoolTrue
     /\ input.res.lookback >= 720
     /\ input.res.digest >= 1
+    /\ (input.check # "idle-reader"
+        \/ (input.res.billedHours >= 0 /\ input.res.billedDigest = input.res.digest))
     /\ input.res.protection = "none"
     /\ input.res.kind = CheckKind(input.check)
     /\ (IF input.check = "idle-reader" THEN input.res.isReader = "reader"
@@ -161,7 +165,10 @@ EvidencePresent(input) ==
     /\ input.unit = "Hrs"
     /\ input.term = "OnDemand"
 
-Delta(input) == input.rate
+Delta(input) == IF input.check = "idle-reader"
+    THEN (input.rate \div 7300) * input.res.billedHours
+         + ((input.rate % 7300) * input.res.billedHours) \div 7300
+    ELSE input.rate
 
 DecisionClassChecked(row) ==
     IF row.check # "idle-reader" /\ row.check # "unused-proxy" THEN "not-eligible"
@@ -190,8 +197,12 @@ DecisionClassChecked(row) ==
          \/ (row.check = "unused-proxy" /\ row.res.backendConnections < 0)
          \/ (row.res.lookback # Missing /\ row.res.lookback < 720)
          THEN "not-assessed"
-    ELSE IF row.res.connections = Missing THEN "not-assessed"
-    ELSE IF row.res.lookback = Missing THEN "not-assessed"
+     ELSE IF row.res.connections = Missing THEN "not-assessed"
+     ELSE IF row.check = "idle-reader" /\ (row.res.billedHours = Missing
+              \/ row.res.billedDigest # row.res.digest) THEN "not-assessed"
+     ELSE IF row.check = "idle-reader" /\ row.res.billedHours # Missing
+              /\ row.res.billedHours < 0 THEN "not-assessed"
+     ELSE IF row.res.lookback = Missing THEN "not-assessed"
     ELSE IF row.res.connections # 0 THEN "below-threshold"
     ELSE IF row.check = "idle-reader"
          /\ (row.res.noFailover # BoolTrue \/ row.res.noCapacity # BoolTrue)
@@ -246,8 +257,9 @@ Result(input) ==
      savings |-> PricedSavings(input),
      input |-> input]
 
-InitialInput == Input("", [kind |-> "other", connections |-> 0,
-                              lookback |-> 0, isReader |-> "unknown",
+ InitialInput == Input("", [kind |-> "other", connections |-> 0,
+                              billedHours |-> Missing, billedDigest |-> Missing,
+                              lookback |-> 0, isReader |-> "unknown", 
                               protection |-> "none", digest |-> 0], Missing)
 NoResult == Result(InitialInput)
 
@@ -364,6 +376,8 @@ EvidenceDutyAndReferences ==
 EvidencePriceAndConstants ==
     /\ \A input \in AllInputs :
         /\ input.res.digest \in {0, 7, 11, 12}
+        /\ input.res.billedHours \in {Missing, 7300}
+        /\ input.res.billedDigest \in {Missing, 0, 7, 11, 12}
         /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 999999}
         /\ input.threshold = Threshold
 EvidenceTypes == EvidenceKinds /\ EvidenceConnections
@@ -442,6 +456,9 @@ NotAssessedHasNoSavings ==
     /\ Classify(NoIntervalInput) = "not-assessed"
     /\ Classify(ThresholdLookbackReaderInput) = "priced"
     /\ Classify(ZeroConnectionReaderInput) = "priced"
+    /\ Classify(ReaderInput) = "priced"
+    /\ Delta(ReaderInput) = Rate
+    /\ Delta([ReaderInput EXCEPT !.res.billedHours = 3650]) = Rate \div 2
     /\ Classify(ShortReaderInput) = "not-assessed"
     /\ Classify(ShortProxyInput) = "not-assessed"
     /\ Classify(NegativeLookbackInput) = "not-assessed"

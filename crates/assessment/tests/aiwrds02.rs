@@ -228,6 +228,8 @@ fn reader_evidence(resource: &ResourceKey) -> RdsEvidence {
         connections_in_window: Some(0),
         backend_connections_in_window: None,
         connection_metrics_complete: Some(true),
+        billed_reader_hours_scaled: Some(7_300_000_000_000),
+        billed_resource_digest: Some(*resource.digest().as_bytes()),
         is_reader: Some(true),
         no_failover_duty: Some(true),
         no_read_capacity_duty: Some(true),
@@ -251,6 +253,8 @@ fn proxy_evidence(resource: &ResourceKey) -> RdsEvidence {
         connections_in_window: Some(0),
         backend_connections_in_window: Some(0),
         connection_metrics_complete: Some(true),
+        billed_reader_hours_scaled: None,
+        billed_resource_digest: None,
         is_reader: None,
         no_failover_duty: None,
         no_read_capacity_duty: None,
@@ -420,11 +424,15 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
         region: &global,
         ..request
     };
-    let one_connection = RdsEvidence {
-        connections_in_window: Some(1),
-        ..evidence
-    };
-    let one_connection = row(CheckId::IdleReader, one_connection, request, RATE);
+    let one_connection = row(
+        CheckId::IdleReader,
+        RdsEvidence {
+            connections_in_window: Some(1),
+            ..evidence
+        },
+        request,
+        RATE,
+    );
     let one_connection = project_row_public(&view, &one_connection)?;
     assert_binding(&one_connection, &finding, &deployed)?;
     ensure_eq!(
