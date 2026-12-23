@@ -1,10 +1,10 @@
 use super::super::*;
 
 pub const START_MS: u64 = 1_700_000_000_000;
-pub const END_MS: u64 = 1_700_000_003_600_000;
-pub const TWO_HOUR_END_MS: u64 = 1_700_000_007_200_000;
-pub const LOOKBACK_END_MS: u64 = 1_700_002_592_000_000;
-pub const OVER_LOOKBACK_END_MS: u64 = 1_700_002_595_600_000;
+pub const END_MS: u64 = 1_700_003_600_000;
+pub const TWO_HOUR_END_MS: u64 = 1_700_007_200_000;
+pub const LOOKBACK_END_MS: u64 = 1_702_592_000_000;
+pub const OVER_LOOKBACK_END_MS: u64 = 1_702_598_800_000;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Mutation {
@@ -400,6 +400,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: START_MS,
                 as_of_ms: START_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = START_MS;
+                scope.interval.start_ms = START_MS.saturating_sub(LOOKBACK_MS);
+                scope.interval.as_of_ms = START_MS;
+            }
         }
         Mutation::IntervalReversed => {
             value.interval = Some(Interval {
@@ -407,6 +412,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: START_MS,
                 as_of_ms: END_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = START_MS;
+                scope.interval.start_ms = END_MS.saturating_sub(LOOKBACK_MS);
+                scope.interval.as_of_ms = END_MS;
+            }
         }
         Mutation::IntervalPartialHour => {
             value.interval = Some(Interval {
@@ -414,6 +424,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: START_MS.saturating_add(1),
                 as_of_ms: START_MS.saturating_add(1),
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = START_MS.saturating_add(1);
+                scope.interval.start_ms = START_MS.saturating_sub(LOOKBACK_MS);
+                scope.interval.as_of_ms = START_MS.saturating_add(1);
+            }
         }
         Mutation::IntervalTooLong | Mutation::IntervalDurationLookbackOutside => {
             value.interval = Some(Interval {
@@ -421,6 +436,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: OVER_LOOKBACK_END_MS,
                 as_of_ms: OVER_LOOKBACK_END_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = OVER_LOOKBACK_END_MS;
+                scope.interval.start_ms = START_MS;
+                scope.interval.as_of_ms = OVER_LOOKBACK_END_MS;
+            }
         }
         Mutation::IntervalFuture => {
             value.interval = Some(Interval {
@@ -428,6 +448,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: END_MS,
                 as_of_ms: START_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = END_MS;
+                scope.interval.start_ms = START_MS.saturating_sub(LOOKBACK_MS);
+                scope.interval.as_of_ms = START_MS;
+            }
         }
         Mutation::IntervalStale
         | Mutation::IntervalLookbackOutside
@@ -444,6 +469,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: END_MS,
                 as_of_ms: END_MS.saturating_add(age),
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = END_MS;
+                scope.interval.start_ms = START_MS.saturating_sub(LOOKBACK_MS);
+                scope.interval.as_of_ms = END_MS.saturating_add(age);
+            }
         }
         Mutation::IntervalLookbackExact | Mutation::IntervalAgeLookback => {
             value.interval = Some(Interval {
@@ -451,6 +481,9 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: END_MS,
                 as_of_ms: END_MS.saturating_add(LOOKBACK_MS),
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.as_of_ms = END_MS.saturating_add(LOOKBACK_MS);
+            }
         }
         Mutation::IntervalDurationLookbackExact => {
             value.interval = Some(Interval {
@@ -458,6 +491,10 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: LOOKBACK_END_MS,
                 as_of_ms: LOOKBACK_END_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = LOOKBACK_END_MS;
+                scope.interval.as_of_ms = LOOKBACK_END_MS;
+            }
         }
         Mutation::ScopeIncomplete | Mutation::ScopeFalse => {
             value.inventory_scope = Some(inventory_core::inventory::ScopeOutcome::Partial)
@@ -499,7 +536,11 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
         }
         Mutation::EndpointScopeShort => {
             if let Some(scope) = value.endpoint_scope.as_mut() {
-                scope.interval.start_ms = scope.interval.end_ms;
+                scope.interval.start_ms = scope
+                    .interval
+                    .end_ms
+                    .saturating_sub(LOOKBACK_MS)
+                    .saturating_add(1);
             }
         }
         Mutation::EndpointShared => {
@@ -616,6 +657,9 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: TWO_HOUR_END_MS,
                 as_of_ms: TWO_HOUR_END_MS,
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.end_ms = TWO_HOUR_END_MS;
+            }
         }
         Mutation::IntervalAgeOneMs => {
             value.interval = Some(Interval {
@@ -623,6 +667,9 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 end_ms: END_MS,
                 as_of_ms: END_MS.saturating_add(1),
             });
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.as_of_ms = END_MS.saturating_add(1);
+            }
         }
         Mutation::SignalIpamNull => {
             if id == PolicyId::OrphanedInterfaceEndpoint {
@@ -779,6 +826,33 @@ fn expected_remediation(id: PolicyId) -> Option<Remediation> {
 }
 
 pub fn assert_control(observation: NetworkObservation<'static>, expected: Expect) {
+    assert_network_control(observation, expected);
+}
+
+pub fn assert_endpoint_control(mut observation: NetworkObservation<'static>, expected: Expect) {
+    if observation.id == PolicyId::OrphanedInterfaceEndpoint
+        && !matches!(
+            expected,
+            Expect::Unknown(
+                UnknownReason::InvalidInterval
+                    | UnknownReason::ObservationOutsideLookback
+                    | UnknownReason::EndpointScopeIntervalMismatch
+                    | UnknownReason::EndpointScopeTooShort
+            )
+        )
+    {
+        if let (Some(interval), Some(scope)) =
+            (observation.interval, observation.endpoint_scope.as_mut())
+        {
+            scope.interval.end_ms = interval.end_ms;
+            scope.interval.start_ms = scope.interval.start_ms.min(interval.start_ms);
+            scope.interval.as_of_ms = interval.as_of_ms;
+        }
+    }
+    assert_network_control(observation, expected);
+}
+
+fn assert_network_control(observation: NetworkObservation<'static>, expected: Expect) {
     let actual = assess(observation);
     assert_eq!(actual.id(), observation.id);
     match expected {

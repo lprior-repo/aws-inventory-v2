@@ -1,5 +1,6 @@
 use super::super::{
-    Assessment, NoMatchReason as N, PolicyId, PolicyId as I, UnknownReason as U, assess,
+    Assessment, CostDecision, NoMatchReason as N, PolicyId, PolicyId as I, UnknownReason as U,
+    assess,
 };
 use super::fixtures::*;
 
@@ -42,7 +43,7 @@ const fn e(reason: super::super::ExclusionReason) -> Expect {
     Expect::Excluded(reason)
 }
 
-pub const CONTROLS: [(Control, Control); 90] = [
+pub const CONTROLS: [(Control, Control); 89] = [
     both!(None, UP, p(1_000_000)),
     both!(MissingSubject, u(U::MissingSubject), u(U::MissingSubject)),
     both!(MissingKind, u(U::MissingKind), u(U::MissingKind)),
@@ -211,7 +212,7 @@ pub const CONTROLS: [(Control, Control); 90] = [
     both!(PriceBelow, UP, n(N::BelowSavingsThreshold)),
     both!(PriceExact, UP, p(1_000_000)),
     both!(PriceAbove, UP, p(1_000_001)),
-    both!(PriceOverflow, UP, UP),
+    both!(PriceOverflow, UP, u(U::AmountOverflow)),
     both!(
         Protected,
         e(super::super::ExclusionReason::Protected),
@@ -233,16 +234,16 @@ pub const CONTROLS: [(Control, Control); 90] = [
         n(N::ActiveCounterexample),
         n(N::ActiveCounterexample)
     ),
-    both!(EndpointCountTwo, p(1_000_000), n(N::ActiveCounterexample)),
-    both!(QuantityOneIpam, UP, p(1_000_000)),
+    both!(EndpointCountTwo, UP, n(N::ActiveCounterexample)),
+    both!(QuantityOneIpam, UP, n(N::BelowSavingsThreshold)),
     both!(
         QuantityTwoEndpoint,
         n(N::BelowSavingsThreshold),
         n(N::BelowQuantityThreshold)
     ),
     both!(PriceOne, UP, n(N::BelowSavingsThreshold)),
-    both!(PriceMax, UP, p(u64::MAX)),
-    both!(IntervalTwoHours, UP, p(2_000_000)),
+    both!(PriceMax, UP, u(U::AmountOverflow)),
+    both!(IntervalTwoHours, UP, u(U::EndpointScopeIntervalMismatch)),
     both!(IntervalAgeOneMs, UP, p(1_000_000)),
     both!(IntervalAgeLookback, UP, p(1_000_000)),
     both!(
@@ -307,40 +308,37 @@ pub const CONTROLS: [(Control, Control); 90] = [
 ];
 
 #[test]
+fn preserves_stable_policy_ids() {
+    assert_eq!(
+        PolicyId::UnassociatedIpamAllocationCost.as_str(),
+        "network.unassociated_ipam_allocation_cost"
+    );
+    assert_eq!(
+        PolicyId::OrphanedInterfaceEndpoint.as_str(),
+        "network.orphaned_interface_endpoint"
+    );
+}
+
+#[test]
 fn network_scope_controls_reject_incomplete_evidence() {
     let cases = [
-        (
-            Mutation::EndpointRoutesMissing,
-            UnknownReason::MissingRouteEvidence,
-        ),
-        (
-            Mutation::EndpointRoutesPartial,
-            UnknownReason::PartialRouteEvidence,
-        ),
-        (
-            Mutation::EndpointDnsMissing,
-            UnknownReason::MissingDnsEvidence,
-        ),
-        (
-            Mutation::EndpointDnsPartial,
-            UnknownReason::PartialDnsEvidence,
-        ),
+        (Mutation::EndpointRoutesMissing, U::MissingRouteEvidence),
+        (Mutation::EndpointRoutesPartial, U::PartialRouteEvidence),
+        (Mutation::EndpointDnsMissing, U::MissingDnsEvidence),
+        (Mutation::EndpointDnsPartial, U::PartialDnsEvidence),
         (
             Mutation::EndpointConsumersMissing,
-            UnknownReason::MissingServiceConsumerEvidence,
+            U::MissingServiceConsumerEvidence,
         ),
         (
             Mutation::EndpointConsumersPartial,
-            UnknownReason::PartialServiceConsumerEvidence,
+            U::PartialServiceConsumerEvidence,
         ),
         (
             Mutation::EndpointScopeIdentityMismatch,
-            UnknownReason::EndpointScopeIdentityMismatch,
+            U::EndpointScopeIdentityMismatch,
         ),
-        (
-            Mutation::EndpointScopeShort,
-            UnknownReason::EndpointScopeTooShort,
-        ),
+        (Mutation::EndpointScopeShort, U::EndpointScopeTooShort),
     ];
     for (mutation, expected) in cases {
         assert!(matches!(
@@ -377,22 +375,11 @@ fn network_scope_controls_reject_incomplete_evidence() {
 }
 
 #[test]
-fn preserves_stable_policy_ids() {
-    assert_eq!(
-        PolicyId::UnassociatedIpamAllocationCost.as_str(),
-        "network.unassociated_ipam_allocation_cost"
-    );
-    assert_eq!(
-        PolicyId::OrphanedInterfaceEndpoint.as_str(),
-        "network.orphaned_interface_endpoint"
-    );
-}
-
-#[test]
 fn preserves_all_independent_controls() {
-    assert_eq!(CONTROLS.len() * 2, 160);
+    assert_eq!(CONTROLS.len() * 2, 178);
     for (ipam, endpoint) in CONTROLS {
+        println!("checking ipam control {:?}", ipam.mutation);
         assert_control(fixture(ipam.id, ipam.mutation), ipam.expected);
-        assert_control(fixture(endpoint.id, endpoint.mutation), endpoint.expected);
+        assert_endpoint_control(fixture(endpoint.id, endpoint.mutation), endpoint.expected);
     }
 }

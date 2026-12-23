@@ -111,10 +111,10 @@ fn endpoint_with_type_and_state(
     )
 }
 
-fn endpoint_scope(
-    resource: &StoredResource,
+fn endpoint_scope<'a>(
+    resource: &'a StoredResource,
     snapshot: &SnapshotManifest<'_, '_>,
-) -> NetworkScopeEvidence<'static> {
+) -> NetworkScopeEvidence<'a> {
     let end_ms = snapshot.finished_at_ms.max(0) as u64;
     let start_ms = end_ms.saturating_sub(2_592_000_000);
     NetworkScopeEvidence {
@@ -182,8 +182,8 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
         "terms": {"OnDemand": {"EP": {"EP.T": {
             "sku": "EP", "offerTermCode": "T",
             "effectiveDate": "2025-01-01T00:00:00Z", "termAttributes": {},
-            "priceDimensions": {"EP.rate": {
-                "rateCode": "EP.rate", "description": "endpoint", "unit": "Hrs",
+            "priceDimensions": {"EP.T.rate": {
+                "rateCode": "EP.T.rate", "description": "endpoint", "unit": "Hrs",
                 "beginRange": "0", "endRange": "Inf", "appliesTo": [],
                 "pricePerUnit": {"USD": micro_usd}
             }}
@@ -213,7 +213,7 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
             "EP",
             "AmazonVPC",
             &dims,
-            "EP.rate",
+            "EP.T.rate",
         ),
         spec(
             NetworkingComponent::LoadBalancer,

@@ -560,7 +560,7 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
             endpoint_fields(),
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
-                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                endpoint_scope: Some(endpoint_scope(&crossing_snapshot)),
                 prices: EndpointPriceComponents::hourly(Some(quote)),
                 protected: false,
                 retention_blocks_cleanup: false,
@@ -580,7 +580,7 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
         endpoint_fields(),
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
-            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            endpoint_scope: Some(endpoint_scope(&boundary_snapshot)),
             prices: EndpointPriceComponents::hourly(Some(quote)),
             protected: false,
             retention_blocks_cleanup: false,
@@ -906,8 +906,13 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         ))
     ));
 
+    let mut canonical_options = endpoint_input.options;
+    if let Some(scope) = canonical_options.endpoint_scope.as_mut() {
+        scope.subject = "vpce-canonical";
+    }
     let canonical_input = NetworkInventoryInput {
         resource: &canonical_endpoint,
+        options: canonical_options,
         ..endpoint_input
     };
     let canonical_report = test_ok!(assess_inventory_report(&[canonical_input]));
@@ -1004,8 +1009,13 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     let duplicate_endpoint = test_ok!(assess_inventory_report(&[endpoint_input, endpoint_input]));
     let mut other_account_endpoint = endpoint.clone();
     other_account_endpoint.key.account = test_ok!(AccountId::parse("210987654321"));
+    let mut other_account_options = endpoint_input.options;
+    if let Some(scope) = other_account_options.endpoint_scope.as_mut() {
+        scope.account = "210987654321";
+    }
     let other_account_input = NetworkInventoryInput {
         resource: &other_account_endpoint,
+        options: other_account_options,
         ..endpoint_input
     };
     let distinct_accounts = test_ok!(assess_inventory_report(&[

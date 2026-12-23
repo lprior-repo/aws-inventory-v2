@@ -50,6 +50,7 @@ proptest! {
             by_id(forward.items(), PolicyId::UnassociatedIpamAllocationCost),
             Some(&Assessment::Match {
                 evidence: Evidence { quantity, .. },
+                remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
                 decision: CostDecision::Unpriced {
                     reason: UnpricedReason::MissingPrice,
                 },
@@ -59,6 +60,7 @@ proptest! {
         assert!(matches!(
             by_id(forward.items(), PolicyId::OrphanedInterfaceEndpoint),
             Some(&Assessment::Match {
+                remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
                 decision: CostDecision::Priced {
                     amount_micro_usd: 1_000_000,
                 },
@@ -108,6 +110,7 @@ fn public_report_publishes_priced_items_and_preserves_unpriced_native_outcomes()
     assert!(matches!(
         by_id(report.items(), PolicyId::UnassociatedIpamAllocationCost),
         Some(Assessment::Match {
+            remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
             decision: CostDecision::Unpriced {
                 reason: UnpricedReason::MissingPrice
             },
@@ -227,11 +230,17 @@ fn native_resource_identity_keeps_cross_account_endpoints_distinct() {
     let mut first = base(PolicyId::OrphanedInterfaceEndpoint);
     first.resource_identity = Some(("111111111111", "us-east-1", "endpoint-1"));
     first.subject = Some("endpoint-1");
+    if let Some(scope) = first.endpoint_scope.as_mut() {
+        scope.account = "111111111111";
+    }
     if let Some(quantity) = first.quantity.as_mut() {
         quantity.subject = "endpoint-1";
     }
     let mut second = first;
     second.resource_identity = Some(("222222222222", "us-east-1", "endpoint-1"));
+    if let Some(scope) = second.endpoint_scope.as_mut() {
+        scope.account = "222222222222";
+    }
 
     let Ok(report) = assess_report(&[first, second]) else {
         assert!(false, "endpoint fixtures produce a report");
@@ -247,16 +256,26 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     let exact = base(PolicyId::OrphanedInterfaceEndpoint);
     let mut below = exact;
     below.subject = Some("endpoint-below");
+    below.resource_identity = Some(("123456789012", "us-east-1", "endpoint-below"));
     if let Some(quantity) = below.quantity.as_mut() {
         quantity.subject = "endpoint-below";
+    }
+    if let Some(scope) = below.endpoint_scope.as_mut() {
+        scope.subject = "endpoint-below";
+        scope.evidence_reference = [2; 32];
     }
     if let Some(price) = below.prices.eni_hourly.as_mut() {
         price.micro_usd_per_unit_hour = 999_999;
     }
     let mut above = exact;
     above.subject = Some("endpoint-above");
+    above.resource_identity = Some(("123456789012", "us-east-1", "endpoint-above"));
     if let Some(quantity) = above.quantity.as_mut() {
         quantity.subject = "endpoint-above";
+    }
+    if let Some(scope) = above.endpoint_scope.as_mut() {
+        scope.subject = "endpoint-above";
+        scope.evidence_reference = [3; 32];
     }
     if let Some(price) = above.prices.eni_hourly.as_mut() {
         price.micro_usd_per_unit_hour = 1_000_001;
@@ -270,15 +289,13 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     assert_eq!(report.priced_total_micro_usd(), 2_000_001);
     assert_eq!(report.priced_items().count(), 2);
     let mut subjects = report.items().iter().map(Assessment::subject);
-    assert_eq!(subjects.next(), Some(Some("endpoint-below")));
     assert_eq!(subjects.next(), Some(Some("endpoint-1")));
     assert_eq!(subjects.next(), Some(Some("endpoint-above")));
+    assert_eq!(subjects.next(), Some(None));
     assert!(matches!(
-        report.items().get(1),
-        Some(Assessment::Match {
-            decision: CostDecision::Priced {
-                amount_micro_usd: 1_000_000
-            },
+        report.items().get(2),
+        Some(Assessment::NoMatch {
+            reason: NoMatchReason::BelowSavingsThreshold,
             ..
         })
     ));
@@ -286,9 +303,11 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
         report
             .items()
             .iter()
-            .find(|item| item.subject() == Some("endpoint-below")),
-        Some(Assessment::NoMatch {
-            reason: NoMatchReason::BelowSavingsThreshold,
+            .find(|item| item.subject() == Some("endpoint-above")),
+        Some(Assessment::Match {
+            decision: CostDecision::Priced {
+                amount_micro_usd: 1_000_001,
+            },
             ..
         })
     ));
@@ -474,12 +493,12 @@ fn invalid_price_intervals_are_unknown_and_do_not_poison_later_recovery() {
 
 #[test]
 fn rejected_evidence_immediately_after_success_leaves_no_stale_result_and_recovery_is_clean() {
-    let valid = base(PolicyId::UnassociatedIpamAllocationCost);
+    let valid = base(PolicyId::OrphanedInterfaceEndpoint);
     let accepted = consume(&[valid]);
     assert_eq!(accepted.first().map(savings), Some(1_000_000));
 
     let rejected = fixture(
-        PolicyId::UnassociatedIpamAllocationCost,
+        PolicyId::OrphanedInterfaceEndpoint,
         Mutation::MissingInterval,
     );
     let removed_after_success = consume(&[valid, rejected]);
@@ -514,8 +533,8 @@ fn rejected_evidence_immediately_after_success_leaves_no_stale_result_and_recove
     assert_eq!(unknown.first().and_then(Assessment::amount_micro_usd), None);
 
     let active = fixture(
-        PolicyId::UnassociatedIpamAllocationCost,
-        Mutation::ActiveFlag,
+        PolicyId::OrphanedInterfaceEndpoint,
+        Mutation::EndpointActive,
     );
     let no_match = consume(&[active]);
     assert!(matches!(
@@ -578,6 +597,7 @@ fn public_consumer_distinguishes_unpriced_zero_and_cleanup_exclusions() {
     assert!(matches!(
         unpriced.first(),
         Some(Assessment::Match {
+            remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
             decision: CostDecision::Unpriced {
                 reason: UnpricedReason::MissingPrice
             },

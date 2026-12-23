@@ -690,7 +690,7 @@ impl<'a> NetworkObservation<'a> {
         resource: &'a StoredResource,
         snapshot: &SnapshotManifest<'_, '_>,
         fields: NetworkEvidenceFields,
-        options: NetworkAssessmentOptions,
+        options: NetworkAssessmentOptions<'a>,
     ) -> Result<Self, EvidenceError> {
         let spec = policy_spec(id);
         let expected_kind = match id {
@@ -846,8 +846,8 @@ fn native_ipam_evidence<'a>(
             resource.key.id.as_str(),
             allocation_addresses(cidr)?,
         )),
+        Some(ValueRef::Null) | None => None,
         Some(_) => return Err(EvidenceError::InvalidCidr),
-        None => None,
     };
     Ok((Signal::IpamAllocation { resource_id }, quantity))
 }
@@ -995,16 +995,10 @@ pub enum ExclusionReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CostDecision {
-    Priced {
-        amount_micro_usd: u64,
-    },
+    Priced { amount_micro_usd: u64 },
     CredibleZero,
-    Unpriced {
-        reason: UnpricedReason,
-    },
-    Excluded {
-        reason: ExclusionReason,
-    },
+    Unpriced { reason: UnpricedReason },
+    Excluded { reason: ExclusionReason },
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -2091,6 +2085,18 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         Ok(hours) => hours,
         Err(reason) => return Assessment::Unknown { id, reason },
     };
+    let Some(inventory_scope) = observation.inventory_scope else {
+        return Assessment::Unknown {
+            id,
+            reason: UnknownReason::IncompleteDependencyScope,
+        };
+    };
+    if inventory_scope != inventory_core::inventory::ScopeOutcome::Complete {
+        return Assessment::Unknown {
+            id,
+            reason: UnknownReason::IncompleteDependencyScope,
+        };
+    }
     if id == PolicyId::OrphanedInterfaceEndpoint {
         let Some(scope) = observation.endpoint_scope else {
             return Assessment::Unknown {
@@ -2107,18 +2113,6 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                 reason: NoMatchReason::EndpointConsumerPresent,
             };
         }
-    }
-    let Some(inventory_scope) = observation.inventory_scope else {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::IncompleteDependencyScope,
-        };
-    };
-    if inventory_scope != inventory_core::inventory::ScopeOutcome::Complete {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::IncompleteDependencyScope,
-        };
     }
     let Some(signal) = observation.signal else {
         return Assessment::Unknown {
@@ -2356,24 +2350,22 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         }
         None => None,
     };
-    let amount = match (hourly, data) {
-        (Some(hourly), Some(data)) => match hourly.checked_add(data) {
-            Some(amount) => amount,
-            None => {
-                return Assessment::Unknown {
-                    id,
-                    reason: UnknownReason::AmountOverflow,
-                };
-            }
-        },
-        _ => {
-            return Assessment::Match {
+    let Some(hourly) = hourly else {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::Unpriced {
+                reason: UnpricedReason::MissingPrice,
+            },
+            remediation: Some(spec.remediation),
+        };
+    };
+    let amount = match hourly.checked_add(data.unwrap_or(0)) {
+        Some(amount) => amount,
+        None => {
+            return Assessment::Unknown {
                 id,
-                evidence,
-                decision: CostDecision::Unpriced {
-                    reason: UnpricedReason::MissingPrice,
-                },
-                remediation: Some(spec.remediation),
+                reason: UnknownReason::AmountOverflow,
             };
         }
     };
