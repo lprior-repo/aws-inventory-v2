@@ -203,6 +203,77 @@ fn report_consumer_rejects_conflicting_duplicate_resources() {
 }
 
 #[test]
+fn unknown_empty_population_is_only_valid_for_unobserved_expected_scopes() {
+    use inventory_assessment::evidence::view::{
+        ResourceDenominator, ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence,
+        SectionInput, SectionStatus, ViewBuilder, ViewError,
+    };
+
+    let expected = scope("ecs", "ListTasks");
+    let source = b"ecs:ListTasks";
+    let unobserved = [ScopeOutcomeEvidence::new(
+        &expected,
+        ScopeOutcome::Unobserved,
+        source,
+    )];
+    let explanation = [ScopeExplanation::new(
+        ScopeOutcome::Unobserved,
+        &expected,
+        source,
+        b"NotAssessed: collector has not run",
+    )];
+    let mut builder = ViewBuilder::new();
+    assert!(
+        builder
+            .add_section(SectionInput {
+                id: "not-collected",
+                status: SectionStatus::Partial,
+                findings: &[],
+                eligible_resources: ResourceDenominator::Unknown,
+                default_resources: ResourceDenominator::Unknown,
+                resource_coverage: &[],
+                expected_scopes: ScopeDenominator::Known { expected: 1 },
+                scope_outcomes: &unobserved,
+                source_links: &[],
+                scope_explanations: &explanation,
+                observed_at_ms: 1,
+            })
+            .is_ok()
+    );
+    assert_eq!(
+        builder
+            .finish()
+            .section("not-collected")
+            .unwrap()
+            .eligible_resources(),
+        ResourceDenominator::Unknown,
+    );
+
+    let complete = [ScopeOutcomeEvidence::new(
+        &expected,
+        ScopeOutcome::Complete,
+        source,
+    )];
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        builder.add_section(SectionInput {
+            id: "unsupported-unknown",
+            status: SectionStatus::Partial,
+            findings: &[],
+            eligible_resources: ResourceDenominator::Unknown,
+            default_resources: ResourceDenominator::Unknown,
+            resource_coverage: &[],
+            expected_scopes: ScopeDenominator::Known { expected: 1 },
+            scope_outcomes: &complete,
+            source_links: &[],
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        }),
+        Err(ViewError::InvalidDenominator)
+    );
+}
+
+#[test]
 fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
     let mut findings = FindingLog::new();
     let expected_scopes = [
