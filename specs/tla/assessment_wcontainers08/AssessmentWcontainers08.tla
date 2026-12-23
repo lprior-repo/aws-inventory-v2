@@ -6,7 +6,7 @@ VARIABLES status, savingsClaim, stackFindingCount, childFindingCount
 vars == <<status, savingsClaim, stackFindingCount, childFindingCount>>
 
 ExpiredPredicate ==
-    Deployed /\ Preview /\ StackComplete /\ NowTime >= ExpiryTime + 86400000 /\ InventoryComplete
+    Deployed /\ Preview /\ StackComplete /\ (NowTime >= ExpiryTime + 86400000) /\ InventoryComplete
     /\ OwnerPresent /\ ReferencesComplete /\ ~Retain /\ ~LegalHold
 
 Init == status = "unknown" /\ savingsClaim = FALSE /\ stackFindingCount = 0 /\ childFindingCount = 0
@@ -19,9 +19,12 @@ NextStatus ==
     ELSE IF NowTime < ExpiryTime + 86400000 THEN "no-finding"
     ELSE "owner-review"
 
+NextStackFindingCount ==
+    IF (NextStatus = "owner-review") THEN 1 ELSE 0
+
 Assess == status' = NextStatus
     /\ savingsClaim' = FALSE
-    /\ stackFindingCount' = IF NextStatus = "owner-review" THEN 1 ELSE 0
+    /\ stackFindingCount' = NextStackFindingCount
     /\ childFindingCount' = 0
 Next == Assess
 

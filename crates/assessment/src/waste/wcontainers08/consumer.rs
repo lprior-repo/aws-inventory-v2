@@ -1,5 +1,8 @@
-use super::{Assessment, Classification, CheckId, ExclusionReason, NotAssessedReason};
-use crate::evidence::fact::{AmountBasis, CoverageClass, Finding, ReasonCode, ResourceScope, StableId};
+use super::{Assessment, CheckId, Classification, ExclusionReason, NotAssessedReason};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Finding, ReasonCode, ResourceScope, StableId,
+};
+use crate::evidence::view::SectionStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConsumerDisposition {
@@ -16,6 +19,7 @@ pub enum EconomicEffect {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsumerItem {
+    pub section_status: SectionStatus,
     pub check_id: CheckId,
     pub subject_key: String,
     pub finding_id: Option<StableId>,
@@ -56,7 +60,9 @@ fn scope_matches(scope: ResourceScope, account: &[u8], region: &[u8]) -> bool {
 
 pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError> {
     let mut items = Vec::new();
-    items.try_reserve_exact(assessment.items().len()).map_err(|_| ConsumerError::Allocation)?;
+    items
+        .try_reserve_exact(assessment.items().len())
+        .map_err(|_| ConsumerError::Allocation)?;
     for item in assessment.items() {
         let finding = match item.finding_id {
             Some(id) => Some(
@@ -75,12 +81,14 @@ pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError>
                     && finding.rule_version() == b"1"
                     && finding.subject_key() == item.resource.id.as_str().as_bytes()
                     && finding.period() == item.period
-                    && finding.selected_provenance().evidence_reference() == item.evidence_reference
+                    && finding.selected_provenance().evidence_reference()
+                        == item.evidence_reference
                     && finding.selected_provenance().source()
                         == b"cloudformation:DescribeStacks/ListStackResources"
-                    && finding.envelope().coverage_class() == CoverageClass::NoCoverage
-                    && finding.envelope().reason_code() == ReasonCode::FieldAbsent
-                    && finding.envelope().amount_basis() == AmountBasis::Absent
+                    && finding.envelope().coverage_class() == CoverageClass::Fresh
+                    && finding.envelope().reason_code() == ReasonCode::None
+                    && finding.envelope().amount_basis()
+                        == (AmountBasis::Uncertain { usd_micros: 0 })
                     && scope_matches(
                         finding.selected_context().scope(),
                         item.resource.account.as_str().as_bytes(),
@@ -96,10 +104,19 @@ pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError>
             Classification::NotAssessed(reason) => ConsumerDisposition::NotAssessed(reason),
             Classification::Excluded(reason) => ConsumerDisposition::Excluded(reason),
         };
+        let section_status = match disposition {
+            ConsumerDisposition::OwnerReview | ConsumerDisposition::NotAssessed(_) => {
+                SectionStatus::Partial
+            }
+            ConsumerDisposition::NoFinding | ConsumerDisposition::Excluded(_) => {
+                SectionStatus::Unknown
+            }
+        };
         items.push(ConsumerItem {
             check_id: CheckId::ExpiredPreviewEnvironment,
             subject_key: item.resource.id.as_str().to_owned(),
             finding_id: item.finding_id,
+            section_status,
             disposition,
             economic_effect: EconomicEffect::NoEconomicClaimHygieneOnly,
             remediation: "notify the stack owner for review; do not cascade-delete resources",

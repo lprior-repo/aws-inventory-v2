@@ -1,6 +1,6 @@
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, FactError,
-    Finding, FindingLog, ReasonCode, StableId,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, FindingLog, ReasonCode, StableId,
 };
 use inventory_core::inventory::{AccountId, Region, ResourceKey};
 #[cfg(inventory_verus)]
@@ -9,7 +9,7 @@ use vstd::prelude::*;
 const RULE_VERSION: &[u8] = b"1";
 const SOURCE: &[u8] = b"cloudformation:DescribeStacks/ListStackResources";
 
-#[path = "../../../../specs/flux/proofAiwcontainers08.rs"]
+#[path = "wcontainers08/flux_core.rs"]
 mod flux_core;
 pub const MAX_OBSERVATIONS: usize = 256;
 
@@ -136,7 +136,10 @@ fn meets_expiry_threshold(now_ms: i64, expires_at_ms: i64) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(preview_stack_finding_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(preview_stack_finding_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == preview_stack_finding_spec(deployed, preview, complete, ownership, owner_present, references, expires_at_ms as int, now_ms as int, retain, legal_hold)))]
 fn preview_stack_finding(
     deployed: bool,
@@ -150,8 +153,15 @@ fn preview_stack_finding(
     retain: bool,
     legal_hold: bool,
 ) -> bool {
-    deployed && preview && complete && ownership && owner_present && references
-        && meets_expiry_threshold(now_ms, expires_at_ms) && !retain && !legal_hold
+    deployed
+        && preview
+        && complete
+        && ownership
+        && owner_present
+        && references
+        && meets_expiry_threshold(now_ms, expires_at_ms)
+        && !retain
+        && !legal_hold
 }
 
 pub fn classify(evidence: &StackEvidence) -> Classification {
@@ -179,14 +189,21 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
     if !flux_core::valid_timestamps(evidence.now_ms, expires_at_ms) {
         return Classification::NotAssessed(NotAssessedReason::InvalidTimestamp);
     }
-    if !flux_core::closed_inventory(evidence.ownership_inventory_complete, evidence.reference_closure_complete) {
+    if !flux_core::closed_inventory(
+        evidence.ownership_inventory_complete == Some(true),
+        evidence.reference_closure_complete == Some(true),
+    ) {
         return if evidence.ownership_inventory_complete != Some(true) {
             Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory)
         } else {
             Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
         };
     }
-    if evidence.owner_tag.as_deref().is_none_or(|owner| owner.trim().is_empty()) {
+    if evidence
+        .owner_tag
+        .as_deref()
+        .is_none_or(|owner| owner.trim().is_empty())
+    {
         return Classification::NotAssessed(NotAssessedReason::MissingOwnerTag);
     }
     let (Some(retain), Some(legal_hold)) = (evidence.retain, evidence.legal_hold) else {
@@ -203,7 +220,10 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
         preview_environment,
         stack_complete,
         evidence.ownership_inventory_complete == Some(true),
-        evidence.owner_tag.as_deref().is_some_and(|owner| !owner.trim().is_empty()),
+        evidence
+            .owner_tag
+            .as_deref()
+            .is_some_and(|owner| !owner.trim().is_empty()),
         evidence.reference_closure_complete == Some(true),
         expires_at_ms,
         evidence.now_ms,
@@ -289,11 +309,15 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
     if observations.len() > MAX_OBSERVATIONS {
         return Err(AssessmentError::TooManyObservations);
     }
-    let first = observations.first().ok_or(AssessmentError::TooManyObservations)?;
+    let first = observations
+        .first()
+        .ok_or(AssessmentError::TooManyObservations)?;
     let account = first.resource.account.clone();
     let region = first.resource.region.clone();
     let mut items: Vec<AssessmentItem> = Vec::new();
-    items.try_reserve_exact(observations.len()).map_err(|_| AssessmentError::Allocation)?;
+    items
+        .try_reserve_exact(observations.len())
+        .map_err(|_| AssessmentError::Allocation)?;
     let mut findings = FindingLog::new();
     for observation in observations {
         if observation.resource.account != account || observation.resource.region != region {
@@ -307,12 +331,19 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
         if observation.period == 0
             || observation.observed_at_ms == 0
             || i64::try_from(observation.observed_at_ms).is_err()
-            || observation.evidence_reference.as_bytes().iter().all(|byte| *byte == 0)
+            || observation
+                .evidence_reference
+                .as_bytes()
+                .iter()
+                .all(|byte| *byte == 0)
             || u64::try_from(observation.evidence.now_ms).ok() != Some(observation.observed_at_ms)
         {
             return Err(AssessmentError::InvalidObservation);
         }
-        if let Some(existing) = items.iter().find(|item: &&AssessmentItem| item.resource == observation.resource) {
+        if let Some(existing) = items
+            .iter()
+            .find(|item: &&AssessmentItem| item.resource == observation.resource)
+        {
             if existing.evidence != observation.evidence
                 || existing.resource != observation.resource
                 || existing.evidence_reference != observation.evidence_reference
@@ -326,11 +357,14 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
         let classification = classify(&observation.evidence);
         let finding_id = if classification == Classification::Finding {
             let mut scope = Vec::new();
-            let scope_len = account.as_str().len()
+            let scope_len = account
+                .as_str()
+                .len()
                 .checked_add(region.as_str().len())
                 .and_then(|len| len.checked_add(1))
                 .ok_or(AssessmentError::Allocation)?;
-            scope.try_reserve_exact(scope_len)
+            scope
+                .try_reserve_exact(scope_len)
                 .map_err(|_| AssessmentError::Allocation)?;
             scope.extend_from_slice(account.as_str().as_bytes());
             scope.push(b'/');
@@ -338,11 +372,11 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
             let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
             let envelope = Envelope::new(
                 context,
-                CoverageClass::NoCoverage,
-                ReasonCode::FieldAbsent,
+                CoverageClass::Fresh,
+                ReasonCode::None,
                 observation.observed_at_ms,
                 1000,
-                AmountBasis::Absent,
+                AmountBasis::Uncertain { usd_micros: 0 },
             )?;
             let finding = Finding::new(
                 CheckId::ExpiredPreviewEnvironment.as_str().as_bytes(),
@@ -368,7 +402,12 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
             finding_id,
         });
     }
-    Ok(Assessment { items, findings, account, region })
+    Ok(Assessment {
+        items,
+        findings,
+        account,
+        region,
+    })
 }
 
 #[path = "wcontainers08/consumer.rs"]
@@ -402,7 +441,10 @@ mod tests {
         let mut evidence = qualifying();
         assert_eq!(classify(&evidence), Classification::Finding);
         evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000 + 1);
-        assert_eq!(classify(&evidence), Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached)
+        );
         evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000);
         assert_eq!(classify(&evidence), Classification::Finding);
         evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000 - 1);
@@ -413,27 +455,51 @@ mod tests {
     fn missing_evidence_and_protection_are_not_cleanup_guidance() {
         let mut evidence = qualifying();
         evidence.preview_environment = None;
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingPreviewMarker));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingPreviewMarker)
+        );
         evidence = qualifying();
         evidence.expires_at_ms = None;
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingExpiry));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingExpiry)
+        );
         evidence = qualifying();
         evidence.stack_complete = None;
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingStackCompletion));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingStackCompletion)
+        );
         evidence = qualifying();
         evidence.stack_complete = Some(false);
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingStackCompletion));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingStackCompletion)
+        );
         evidence = qualifying();
         evidence.ownership_inventory_complete = Some(false);
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory)
+        );
         evidence = qualifying();
         evidence.reference_closure_complete = Some(false);
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+        );
         evidence = qualifying();
         evidence.owner_tag = None;
-        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingOwnerTag));
+        assert_eq!(
+            classify(&evidence),
+            Classification::NotAssessed(NotAssessedReason::MissingOwnerTag)
+        );
         evidence = qualifying();
         evidence.legal_hold = Some(true);
-        assert_eq!(classify(&evidence), Classification::Excluded(ExclusionReason::LegalHold));
+        assert_eq!(
+            classify(&evidence),
+            Classification::Excluded(ExclusionReason::LegalHold)
+        );
     }
 }
