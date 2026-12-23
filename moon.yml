@@ -262,3 +262,8 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-tla]
     options:
       cache: false
+
+  formal-assessment-aib24:
+    command: [bash, specs/verus/assessment_aib24/bridge.sh]
+    options:
+      cache: false
