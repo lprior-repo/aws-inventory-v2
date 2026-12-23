@@ -189,6 +189,143 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
 }
 
 #[test]
+fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<(), FactError> {
+    let resource = resource("AWS::S3::Bucket");
+    for days in [89, 91] {
+        let inventory = InventoryDestinationEvidence {
+            lookback_days: days,
+            ..destination()
+        };
+        let (_, result) = assess_one(
+            &resource,
+            CheckId::EmptyInventoryDestination,
+            Evidence::InventoryDestination(inventory),
+        )?;
+        assert_eq!(
+            result.classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+        );
+
+        let analytics = AnalyticsExportEvidence {
+            lookback_days: days,
+            ..exports()
+        };
+        let (_, result) = assess_one(
+            &resource,
+            CheckId::UnconsumedAnalyticsExports,
+            Evidence::AnalyticsExport(analytics),
+        )?;
+        assert_eq!(
+            result.classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+        );
+    }
+
+    let nonempty_inventory = InventoryDestinationEvidence {
+        object_count: Some(1),
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(nonempty_inventory),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+
+    let inventory = InventoryDestinationEvidence {
+        retention: RetentionStatus::Active,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(inventory),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+
+    let analytics = AnalyticsExportEvidence {
+        retention: RetentionStatus::Active,
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(analytics),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+    Ok(())
+}
+
+#[test]
+fn analytics_without_exports_or_retention_evidence_is_not_a_finding() -> Result<(), FactError> {
+    let resource = resource("AWS::S3::Bucket");
+    let no_exports = AnalyticsExportEvidence {
+        exports_generated: Some(0),
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(no_exports),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::PredicateFalse)
+    );
+
+    let missing_exports = AnalyticsExportEvidence {
+        exports_generated: None,
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(missing_exports),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingExportCount)
+    );
+
+    let missing_retention = AnalyticsExportEvidence {
+        retention: RetentionStatus::Unknown,
+        ..exports()
+    };
+    let inventory_missing_retention = InventoryDestinationEvidence {
+        retention: RetentionStatus::Unknown,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(inventory_missing_retention),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRetentionStatus)
+    );
+
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(missing_retention),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRetentionStatus)
+    );
+    Ok(())
+}
+#[test]
 fn missing_fields_and_subject_mismatch_are_not_assessed() -> Result<(), FactError> {
     let resource = resource("AWS::S3::Bucket");
     let missing_count = InventoryDestinationEvidence {
@@ -223,6 +360,19 @@ fn missing_fields_and_subject_mismatch_are_not_assessed() -> Result<(), FactErro
         subject: Some(b"another-bucket"),
         ..destination()
     };
+    let wrong_export_subject = AnalyticsExportEvidence {
+        subject: Some(b"another-bucket"),
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(wrong_export_subject),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingExportManifest)
+    );
     let (_, result) = assess_one(
         &resource,
         CheckId::EmptyInventoryDestination,
