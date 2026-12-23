@@ -82,7 +82,9 @@ pub fn resolve_published_rate(
     let Some(rate_scaled_usd) = selected else {
         return unpriced();
     };
-    let Some(rate_micros_per_gb_second) = decision::rate_micros_per_gb_second(rate_scaled_usd) else {
+    let Some(rate_micros_per_gb_second) =
+        decision::rate_micros_per_gb_second(rate_scaled_usd)
+    else {
         return unpriced();
     };
     ResolvedRate::from_published_quote(
@@ -454,8 +456,7 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
         SavingsOutcome::Priced {
             monthly_savings_micros,
         } => Ok(Some(format_priced_amount(monthly_savings_micros))),
-        SavingsOutcome::NotPriced { .. }
-        | SavingsOutcome::NotEligible => Ok(None),
+        SavingsOutcome::NotPriced { .. } | SavingsOutcome::NotEligible => Ok(None),
     }
 }
 
