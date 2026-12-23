@@ -2,6 +2,29 @@ use std::{env, io, path::PathBuf, process::Command};
 
 const VERUS_SHA256: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const VERIFY_SHA256: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
+const VERIFIED_COUNT: u32 = 39;
+
+fn exact_verification_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
+    let stdout = String::from_utf8_lossy(stdout);
+    let stderr = String::from_utf8_lossy(stderr);
+    let mut receipts = stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .filter(|line| line.starts_with("verification results::"));
+    let Some(receipt) = receipts.next() else {
+        return false;
+    };
+    let Some(details) = receipt.strip_prefix("verification results:: ") else {
+        return false;
+    };
+    let Some((verified, errors)) = details.split_once(" verified, ") else {
+        return false;
+    };
+    receipts.next().is_none()
+        && verified.parse::<u32>() == Ok(VERIFIED_COUNT)
+        && errors.strip_suffix(" errors").and_then(|count| count.parse::<u32>().ok()) == Some(0)
+}
 
 fn verify_tool(tool: &std::path::Path) -> io::Result<()> {
     let verifier = tool.with_file_name("rust_verify");
@@ -51,13 +74,7 @@ fn main() -> io::Result<()> {
     let mut log = String::from_utf8_lossy(&result.stdout).into_owned();
     log.push_str(&String::from_utf8_lossy(&result.stderr));
     print!("{log}");
-    if !result.status.success()
-        || !log.lines().any(|line| {
-            line.split_once("verification results:: ")
-                .and_then(|(_, details)| details.strip_suffix(" verified, 0 errors"))
-                .and_then(|count| count.parse::<u32>().ok())
-                .is_some_and(|count| count > 0)
-        })
+    if !result.status.success() || !exact_verification_receipt(&result.stdout, &result.stderr)
     {
         return Err(io::Error::other(
             "Verus did not verify the production-linked serverless topology decisions",
