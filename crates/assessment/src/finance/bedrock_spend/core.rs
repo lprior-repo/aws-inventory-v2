@@ -364,14 +364,16 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                     lines@[index as int].currency,
                     lines@[0].currency,
                 ));
-                assert(exists |error_index: int| error_index == index as int
-                    && 1 <= error_index < lines@.len()
-                    && lines@[error_index] =~= line_view
-                    && #[trigger] lines@[error_index].row_number == line_view.row_number
-                    && fold_currencies_differ(
-                        lines@[error_index].currency,
+                assert(fold_currency_error(lines@, line.row_number)) by {
+                    reveal(fold_currency_error);
+                    let candidate = index as int;
+                    assert(1 <= candidate < lines@.len());
+                    assert(lines@[candidate].row_number == line.row_number);
+                    assert(fold_currencies_differ(
+                        lines@[candidate].currency,
                         lines@[0].currency,
                     ));
+                }
             }
             return Err(SpendFoldError::CurrencyMismatch {
                 row_number: line.row_number,
@@ -418,17 +420,20 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
                 ) || fold_sum_out_of_range(
                     fold_spend_sum(lines@, (index + 1) as int),
                 ));
-                assert(exists |error_index: int| error_index == index as int
-                    && 1 <= error_index < lines@.len()
-                    && #[trigger] lines@[error_index].row_number == line.row_number
-                    && (fold_sum_out_of_range(
-                            fold_usage_sum(lines@, error_index)
-                                + lines@[error_index].usage_units as int,
-                        )
-                        || fold_sum_out_of_range(
-                            fold_spend_sum(lines@, error_index)
-                                + lines@[error_index].spend_units as int,
-                        )));
+                assert(fold_overflow_error(lines@, line.row_number)) by {
+                    reveal(fold_overflow_error);
+                    reveal(fold_sum_out_of_range);
+                    let candidate = index as int;
+                    assert(1 <= candidate < lines@.len());
+                    assert(lines@[candidate].row_number == line.row_number);
+                    assert(fold_sum_out_of_range(
+                        fold_usage_sum(lines@, candidate)
+                            + lines@[candidate].usage_units as int,
+                    ) || fold_sum_out_of_range(
+                        fold_spend_sum(lines@, candidate)
+                            + lines@[candidate].spend_units as int,
+                    ));
+                }
             }
             return Err(SpendFoldError::Overflow {
                 row_number: line.row_number,
