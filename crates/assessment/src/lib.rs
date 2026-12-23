@@ -67,6 +67,7 @@ pub mod waste {
     pub mod wcontainers05;
     pub mod wdynamodb01;
     pub mod wdynamodb02;
+    pub mod wdynamodb03;
     pub mod wdynamodb04;
     pub mod webs02;
     pub mod wec202;
