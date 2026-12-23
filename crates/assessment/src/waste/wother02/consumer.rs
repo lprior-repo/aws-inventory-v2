@@ -309,13 +309,13 @@ pub fn evaluate_batch(
         if let Some(index) = seen.iter().position(|prior| {
             prior.dependency == observation.dependency && prior.subject == observation.subject
         }) {
-            if let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index)) {
-                if *prior != observation {
-                    result.classification =
-                        Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                    result.guidance = Guidance::NotRecommended;
-                    *prior = observation;
-                }
+            if let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index))
+                && *prior != observation
+            {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+                result.guidance = Guidance::NotRecommended;
+                *prior = observation;
             }
             continue;
         }
@@ -409,17 +409,16 @@ fn append_report_entry<'a>(
     if let Some(position) = duplicate_position {
         if let (Some((prior, prior_query, conflicted)), Some(entry)) =
             (seen.get(position).copied(), entries.get_mut(position))
+            && (conflicted || prior != observation || prior_query != query)
         {
-            if conflicted || prior != observation || prior_query != query {
-                if let Some((_, _, conflicted)) = seen.get_mut(position) {
-                    *conflicted = true;
-                }
-                entry.result.classification =
-                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                entry.result.guidance = Guidance::NotRecommended;
-                entry.quote = None;
-                entry.quote_failure = None;
+            if let Some((_, _, conflicted_slot)) = seen.get_mut(position) {
+                *conflicted_slot = true;
             }
+            entry.result.classification =
+                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+            entry.result.guidance = Guidance::NotRecommended;
+            entry.quote = None;
+            entry.quote_failure = None;
         }
         return;
     }

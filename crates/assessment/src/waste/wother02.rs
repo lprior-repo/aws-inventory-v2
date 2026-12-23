@@ -450,7 +450,10 @@ const UNUSED_EFS_SPEC: PolicySpecification = PolicySpecification {
 
 /// Return the complete immutable policy contract for a stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(policy_specification_view))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(policy_specification_view)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_specification_view(check)))]
 pub const fn policy_specification(check: CheckId) -> PolicySpecification {
     match check {
@@ -808,10 +811,10 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotA
             let max_unused = provisioned
                 .checked_sub(minimum)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            if let Some(unused) = ev.measurement.unused_quantity {
-                if unused > max_unused {
-                    return Err(NotAssessedReason::InvalidQuantity);
-                }
+            if let Some(unused) = ev.measurement.unused_quantity
+                && unused > max_unused
+            {
+                return Err(NotAssessedReason::InvalidQuantity);
             }
         }
         _ => return Err(NotAssessedReason::MissingPolicySignal),
@@ -1013,7 +1016,10 @@ pub fn classify_scoped_optional(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_scoped_full_rate_view))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_scoped_full_rate_view)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_full_rate_view(check, ev, scope, rate, threshold)))]
 pub fn classify_scoped(
     check: CheckId,
