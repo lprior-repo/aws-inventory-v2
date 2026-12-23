@@ -11,6 +11,9 @@ ResolvedAndUnknown == [present |-> TRUE,
 MissingEvidence == [present |-> TRUE,
     groups |-> {"ownerA"}, owned |-> {"rA"}, unresolved |-> {"rB"},
     provenance |-> {"reviewed-rule-rA"}]
+AllEvidenceAbsent == [present |-> TRUE,
+    groups |-> {}, owned |-> {}, unresolved |-> {"rA", "rB"},
+    provenance |-> {}]
 PositiveEmptyOwner == [present |-> TRUE,
     groups |-> {"ownerB"}, owned |-> {}, unresolved |-> {"rA", "rB"},
     provenance |-> {"reviewed-owner-ownerB"}]
@@ -22,11 +25,12 @@ ValidMissing == /\ phase = 2 /\ phase' = 3 /\ published' = MissingEvidence /\ fi
 RejectDuplicate == /\ phase = 3 /\ phase' = 4 /\ published' = Absent /\ first' = first
 Recover == /\ phase = 4 /\ phase' = 5 /\ published' = ResolvedAndUnknown /\ first' = first
 Boundary == /\ phase = 5 /\ phase' = 6 /\ published' = PositiveEmptyOwner /\ first' = first
-Terminal == /\ phase = 6 /\ UNCHANGED vars
-Next == Accept \/ Repeat \/ ValidMissing \/ RejectDuplicate \/ Recover \/ Boundary \/ Terminal
+AllMissing == /\ phase = 6 /\ phase' = 7 /\ published' = AllEvidenceAbsent /\ first' = first
+Terminal == /\ phase = 7 /\ UNCHANGED vars
+Next == Accept \/ Repeat \/ ValidMissing \/ RejectDuplicate \/ Recover \/ Boundary \/ AllMissing \/ Terminal
 Spec == Init /\ [][Next]_vars
 
-TypeOK == /\ phase \in 0..6 /\ published \in {Absent, ResolvedAndUnknown, MissingEvidence, PositiveEmptyOwner}
+TypeOK == /\ phase \in 0..7 /\ published \in {Absent, ResolvedAndUnknown, MissingEvidence, AllEvidenceAbsent, PositiveEmptyOwner}
     /\ first \in {Absent, ResolvedAndUnknown}
 AcceptedGrouping == phase \in {1, 2, 5} =>
     /\ first = ResolvedAndUnknown
@@ -39,20 +43,24 @@ AcceptedGrouping == phase \in {1, 2, 5} =>
     /\ published.owned = {"rA"}
     /\ published.unresolved = {"rB"}
     /\ published.provenance = {"reviewed-rule-rA", "model-unresolved-rB"}
-RepeatedResultPreserved == phase \in {2, 3, 4, 5, 6} => first = ResolvedAndUnknown
+RepeatedResultPreserved == phase \in {2, 3, 4, 5, 6, 7} => first = ResolvedAndUnknown
 MissingIsUnknown == phase = 3 =>
     /\ published = MissingEvidence /\ published.groups = {"ownerA"}
     /\ published.owned = {"rA"} /\ published.unresolved = {"rB"}
     /\ published.provenance = {"reviewed-rule-rA"}
 RejectedReplacementClearsPublication == phase = 4 => published = Absent
-NoStaleSuccess == phase \in {3, 4} => published # ResolvedAndUnknown
+NoStaleSuccess == phase \in {3, 4, 7} => published # ResolvedAndUnknown
 RecoveryRepublishes == phase = 5 => published = ResolvedAndUnknown
+AllAbsentIsUnknown == phase = 7 =>
+    /\ published = AllEvidenceAbsent /\ published.groups = {}
+    /\ published.owned = {} /\ published.unresolved = {"rA", "rB"}
+    /\ published.provenance = {}
 PositiveEvidenceForEmptyGroup == phase = 6 =>
     /\ published = PositiveEmptyOwner /\ published.groups = {"ownerB"}
     /\ published.owned = {} /\ published.provenance = {"reviewed-owner-ownerB"}
 Safety == TypeOK /\ AcceptedGrouping /\ RepeatedResultPreserved
     /\ MissingIsUnknown /\ RejectedReplacementClearsPublication /\ NoStaleSuccess
-    /\ RecoveryRepublishes /\ PositiveEvidenceForEmptyGroup
+    /\ AllAbsentIsUnknown /\ RecoveryRepublishes /\ PositiveEvidenceForEmptyGroup
 
 HappyReached == phase = 2 /\ published = ResolvedAndUnknown /\ first = ResolvedAndUnknown
     /\ published.groups = {"ownerA"} /\ published.owned = {"rA"}
@@ -60,7 +68,9 @@ HappyReached == phase = 2 /\ published = ResolvedAndUnknown /\ first = ResolvedA
     /\ published.provenance = {"reviewed-rule-rA", "model-unresolved-rB"}
 AdverseReached == phase = 4 /\ published = Absent /\ first = ResolvedAndUnknown
 BoundaryReached == phase = 6 /\ published = PositiveEmptyOwner /\ published.groups = {"ownerB"}
+AllMissingReached == phase = 7 /\ published = AllEvidenceAbsent /\ published.unresolved = {"rA", "rB"}
 NotReachedHappy == ~HappyReached
 NotReachedAdverse == ~AdverseReached
 NotReachedBoundary == ~BoundaryReached
+NotReachedAllMissing == ~AllMissingReached
 ====
