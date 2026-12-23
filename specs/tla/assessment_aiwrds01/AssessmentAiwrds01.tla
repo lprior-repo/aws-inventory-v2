@@ -7,7 +7,7 @@ ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwrds01"
 ConsumerID == "aws-inventory-v2-aitsavings"
-Checks == {"wrds01.zero_connection_instance", "wrds01.low_cpu_memory_headroom"}
+Checks == {"rds.zero_connection_instance", "rds.low_cpu_memory_headroom"}
 Kinds == {"AWS::RDS::DBInstance", "other"}
 Sources == {"cur://rds", "cur://other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
@@ -49,12 +49,12 @@ Base(check, connections_obs, connections, cpu_obs, cpu, mem_obs, mem,
      lookback_days |-> 30,
      account |-> "123456789012", region |-> "us-east-1",
      subject |-> "db-0abc1234", evidence |-> check, period |-> period,
-     stable_id |-> IF check = "wrds01.zero_connection_instance"
+     stable_id |-> IF check = "rds.zero_connection_instance"
                    THEN "rds-zero-stable-id" ELSE "rds-low-stable-id"]
 
-ZeroConn == Base("wrds01.zero_connection_instance", TRUE, 0, TRUE, 15, TRUE, 61,
+ZeroConn == Base("rds.zero_connection_instance", TRUE, 0, TRUE, 15, TRUE, 61,
                  1, 45, MonthlyRateMicros, 30, 7, 17, "cur://rds", "AWS::RDS::DBInstance")
-LowCpu == Base("wrds01.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 40,
+LowCpu == Base("rds.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 40,
                1, 45, MonthlyRateMicros, 30, 7, 18, "cur://rds", "AWS::RDS::DBInstance")
 RetainedZero == [ZeroConn EXCEPT !.age_days = 29]
 RetentionEligible == [ZeroConn EXCEPT !.age_days = 30]
@@ -95,8 +95,8 @@ CallLimit == Len(Calls)
 
 Eligible(input) ==
     /\ input.kind = "AWS::RDS::DBInstance"
-    /\ (input.check = "wrds01.zero_connection_instance"
-        \/ input.check = "wrds01.low_cpu_memory_headroom")
+    /\ (input.check = "rds.zero_connection_instance"
+        \/ input.check = "rds.low_cpu_memory_headroom")
 
 PriceAuthorityValid(authority) ==
     authority.price_currency = "USD"
@@ -121,7 +121,7 @@ RequiredPresent(input) ==
     /\ input.quantity_unit = "db instance-month"
     /\ input.age_days >= 0
     /\ input.retention_days >= 0
-    /\ IF input.check = "wrds01.zero_connection_instance"
+    /\ IF input.check = "rds.zero_connection_instance"
        THEN input.connections_observed /\ input.connections >= 0
        ELSE input.cpu_observed /\ input.memory_observed
             /\ input.cpu_max_pct >= 0 /\ input.cpu_max_pct <= 100
@@ -130,7 +130,7 @@ RequiredPresent(input) ==
 Delta(input) == input.quantity * input.rate
 
 ActiveCounterexample(input) ==
-    IF input.check = "wrds01.zero_connection_instance"
+    IF input.check = "rds.zero_connection_instance"
     THEN input.connections_observed /\ LookbackPresent(input)
          /\ input.connections >= 0 /\ input.connections # 0
     ELSE input.cpu_observed /\ input.memory_observed /\ LookbackPresent(input)
@@ -435,8 +435,8 @@ EvidenceTypes ==
 EligibilityIsolatesCheck ==
     /\ Classify(ZeroConn) = "priced"
     /\ Classify(LowCpu) = "priced"
-    /\ Classify([ZeroConn EXCEPT !.check = "wrds01.low_cpu_memory_headroom"]) = "not-eligible"
-    /\ Classify([LowCpu EXCEPT !.check = "wrds01.zero_connection_instance"]) = "not-eligible"
+    /\ Classify([ZeroConn EXCEPT !.check = "rds.low_cpu_memory_headroom"]) = "not-eligible"
+    /\ Classify([LowCpu EXCEPT !.check = "rds.zero_connection_instance"]) = "not-eligible"
     /\ ZeroConn.check # LowCpu.check
     /\ ActiveCounterexample(Counterexample)
     /\ Classify(Counterexample) = "not-eligible"
@@ -508,9 +508,9 @@ HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Result(ZeroConn) /\ history[1].savings = MonthlyRateMicros
-    /\ history[1].input.check = "wrds01.zero_connection_instance"
+    /\ history[1].input.check = "rds.zero_connection_instance"
     /\ history[2] = Result(LowCpu) /\ history[2].savings = MonthlyRateMicros
-    /\ history[2].input.check = "wrds01.low_cpu_memory_headroom"
+    /\ history[2].input.check = "rds.low_cpu_memory_headroom"
     /\ public_result = history[2] /\ consumer_result = Consume(LowCpu)
     /\ publication = <<MonthlyRateMicros>>
 

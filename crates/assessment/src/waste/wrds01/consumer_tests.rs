@@ -522,6 +522,81 @@ pub(crate) mod consumer {
             accepted_csv
         );
     }
+
+    #[test]
+    fn overlapping_priced_signals_publish_one_instance_month() {
+        let subject = "db-0abc1234";
+        let key = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let zero_finding = rds_finding(
+            CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            rds_test_basis(CheckId::ZeroConnectionInstance),
+            23,
+            17,
+        )
+        .expect("zero finding");
+        let low_finding = rds_finding(
+            CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            rds_test_basis(CheckId::LowCpuMemoryHeadroom),
+            24,
+            18,
+        )
+        .expect("low finding");
+        let keys = [key.clone(), key.clone()];
+        let findings = [&zero_finding, &low_finding];
+        let view = view_for(&findings, &keys).expect("view");
+        let mut zero_input = zero_connection_input(subject, 1);
+        let mut low_input = low_cpu_input(subject, 1);
+        low_input.evidence.connections = 0;
+        zero_input.evidence = low_input.evidence;
+        let assessment = assess_rds(
+            &view,
+            &request(
+                vec![zero_input, low_input],
+                priced_rates(subject, Some(1)),
+            ),
+        );
+        assert_eq!(assessment.items().len(), 2);
+        assert!(assessment.items().iter().all(|result| matches!(
+            result.classification,
+            Classification::Priced { .. }
+        )));
+        assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(
+            assessment.publication()[0].check,
+            CheckId::ZeroConnectionInstance
+        );
+        let recommendations = current_recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), 1);
+        assert_eq!(recommendations[0].check, CheckId::ZeroConnectionInstance);
+        assert_eq!(
+            consume_assessment(&view, &assessment, true).expect("overlap consumer"),
+            format!("{SAVINGS_CSV_HEADER}123456789012,70.080000,USD,monthly,known\r\n")
+        );
+        let duplicate = SavingsRecommendation {
+            check: CheckId::LowCpuMemoryHeadroom,
+            finding: finding_for_result(&view, &assessment.items()[1]).expect("low result"),
+            outcome: SavingsOutcome::Priced {
+                monthly_savings_micros: 70_080_000,
+            },
+        };
+        assert!(
+            savings_input(
+                &view,
+                &assessment,
+                &duplicate,
+                Some("70.080000"),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .is_err()
+        );
+    }
+
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config {
             cases: 16,
@@ -532,8 +607,8 @@ pub(crate) mod consumer {
         #[test]
         fn only_one_instance_month_is_published_for_both_rds_ids(quantity in 0i128..=2) {
             for (check, expected_id) in [
-                (CheckId::ZeroConnectionInstance, "wrds01.zero_connection_instance"),
-                (CheckId::LowCpuMemoryHeadroom, "wrds01.low_cpu_memory_headroom"),
+                (CheckId::ZeroConnectionInstance, "rds.zero_connection_instance"),
+                (CheckId::LowCpuMemoryHeadroom, "rds.low_cpu_memory_headroom"),
             ] {
                 prop_assert_eq!(check.as_str(), expected_id);
                 let subject = match check {

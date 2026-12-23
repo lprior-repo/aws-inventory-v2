@@ -111,6 +111,7 @@ exec fn witness_zero_connection_only() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }
@@ -136,6 +137,7 @@ exec fn witness_low_cpu_headroom_only() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }
@@ -171,6 +173,7 @@ exec fn witness_missing_evidence_and_rate_are_not_assessed() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }
@@ -180,6 +183,7 @@ exec fn witness_missing_evidence_and_rate_are_not_assessed() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }
@@ -220,6 +224,7 @@ exec fn witness_active_counterexamples_and_boundaries() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }
@@ -234,6 +239,7 @@ exec fn witness_active_counterexamples_and_boundaries() {
         reveal(classify_spec);
         reveal(classify_zero_connection_spec);
         reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
         reveal(rate_per_unit_spec);
         reveal(threshold_classification_spec);
     }

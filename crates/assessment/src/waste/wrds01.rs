@@ -12,8 +12,8 @@ pub enum CheckId {
 impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::ZeroConnectionInstance => "wrds01.zero_connection_instance",
-            CheckId::LowCpuMemoryHeadroom => "wrds01.low_cpu_memory_headroom",
+            CheckId::ZeroConnectionInstance => "rds.zero_connection_instance",
+            CheckId::LowCpuMemoryHeadroom => "rds.low_cpu_memory_headroom",
         }
     }
 
@@ -674,6 +674,12 @@ pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessm
     let mut publication: Vec<RdsResult> = Vec::new();
     for item in &items {
         if let Classification::Priced { monthly_savings } = item.classification {
+            if publication
+                .iter()
+                .any(|published| published.binding.resource == item.binding.resource)
+            {
+                continue;
+            }
             priced_total_monthly_savings =
                 priced_total_monthly_savings.saturating_add(monthly_savings);
             publication.push(item.clone());
@@ -812,6 +818,10 @@ pub fn recommendations<'view>(
         .items
         .iter()
         .filter(|result| !matches!(result.classification, Classification::NotEligible))
+        .filter(|result| {
+            !matches!(result.classification, Classification::Priced { .. })
+                || assessment.publication.contains(result)
+        })
         .filter_map(|result| {
             let finding = finding_for_result(view, result)?;
             Some(SavingsRecommendation {
@@ -916,6 +926,11 @@ where
     }
     let actual_outcome = outcome_from_classification(result.classification);
     if recommendation.outcome != actual_outcome {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    if matches!(actual_outcome, SavingsOutcome::Priced { .. })
+        && !assessment.publication.contains(result)
+    {
         return Err(SavingsInputError::InvalidAmount);
     }
     let expected_amount = outcome_amount_text(actual_outcome)?;

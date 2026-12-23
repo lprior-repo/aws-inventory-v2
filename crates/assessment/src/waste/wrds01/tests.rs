@@ -463,7 +463,12 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
             monthly_savings: 70_080_000
         }
     );
-    assert_eq!(assessment.priced_total_monthly_savings(), 140_160_000);
+    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(
+        assessment.publication()[0].check,
+        CheckId::ZeroConnectionInstance
+    );
 
     let other_resource = rds_resource("AWS::RDS::DBInstance", "db-2").expect("other resource");
     let transferred = RdsRates::from_price_index(
@@ -529,11 +534,11 @@ fn positive_volume_and_cluster_isolate_their_ids() {
     );
     assert_eq!(
         CheckId::ZeroConnectionInstance.as_str(),
-        "wrds01.zero_connection_instance"
+        "rds.zero_connection_instance"
     );
     assert_eq!(
         CheckId::LowCpuMemoryHeadroom.as_str(),
-        "wrds01.low_cpu_memory_headroom"
+        "rds.low_cpu_memory_headroom"
     );
     assert_eq!(
         CheckId::ZeroConnectionInstance.source_unit(),
