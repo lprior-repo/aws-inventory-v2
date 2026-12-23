@@ -1,4 +1,4 @@
-use std::{env, fs, io, path::PathBuf, process::Command};
+use std::{env, fs, io, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 const VERUS_SHA256: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const VERIFY_SHA256: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
@@ -65,6 +65,7 @@ fn main() -> io::Result<()> {
             "Verus did not verify production HTML decisions",
         ));
     }
+    fs::set_permissions(&output, fs::Permissions::from_mode(0o700))?;
     let run = Command::new("timeout")
         .args(["--kill-after=5s", "15s"])
         .arg(&output)
