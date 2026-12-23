@@ -63,9 +63,9 @@ pub mod waste {
     pub mod wcontainers02;
     pub mod wcontainers03;
     pub mod wcontainers04;
-    pub mod wcontainers08;
     pub mod wcontainers05;
     pub mod wcontainers07;
+    pub mod wcontainers08;
     pub mod wdynamodb01;
     pub mod wdynamodb02;
     pub mod wdynamodb03;
@@ -73,12 +73,12 @@ pub mod waste {
     pub mod webs02;
     pub mod webs04;
     pub mod wec202;
-    pub mod wec206;
     pub mod wec205;
+    pub mod wec206;
     pub mod wec207;
-    pub mod wlambda05;
-    pub mod wlambda01;
     pub mod wec208;
+    pub mod wlambda01;
+    pub mod wlambda05;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
@@ -90,11 +90,11 @@ pub mod waste {
     pub mod wrds03;
     pub mod wrds07;
     pub mod ws301;
-    pub mod ws308;
-    pub mod ws307;
     pub mod ws303;
     pub mod ws304;
     pub mod ws306;
+    pub mod ws307;
+    pub mod ws308;
 }
 pub mod experience {
     pub mod x05;

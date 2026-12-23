@@ -59,7 +59,7 @@ pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
     } else if x86 % 10 == 0 {
         arm <= x86 - x86 / 10
     } else {
-        arm <= x86 - x86 / 10 - 1
+        arm < x86 - x86 / 10
     };
     #[cfg(inventory_verus)]
     proof! { assert(result == discount_qualified_spec(x86, arm)); }
