@@ -4,7 +4,10 @@
     flux::sig(fn(share: i128) -> bool{valid: valid == (share >= 0 && share <= 10_000)})
 )]
 pub(super) fn architecture_share_valid(share: i128) -> bool {
-    !(share < 0) && !(share > 10_000)
+    if share < 0 {
+        return false;
+    }
+    share <= 10_000
 }
 
 #[cfg_attr(
