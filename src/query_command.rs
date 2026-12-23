@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{fmt::Write as _, process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-mod capture;
+pub(crate) mod capture;
 pub(crate) mod decision;
 pub(crate) mod library_run;
 pub(crate) mod select;

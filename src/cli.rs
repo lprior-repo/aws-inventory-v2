@@ -99,6 +99,79 @@ pub enum Command {
         about = "Write the stored inventory as one new .snap file for local as-of queries, with no AWS calls"
     )]
     Snapshot(SnapshotArgs),
+    #[command(
+        about = "Write one client report (JSON, a CSV bundle or a PDF) from one inventory source, with optional cost and query sections, with no AWS calls"
+    )]
+    Report(ReportArgs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ReportFormat {
+    Json,
+    Csv,
+    Pdf,
+}
+
+#[derive(Args, Debug)]
+pub struct ReportArgs {
+    #[arg(long, value_enum)]
+    pub format: ReportFormat,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "New file (.json, .pdf) or new directory (csv) in an existing directory; never replaced"
+    )]
+    pub output: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Catalog file; must equal the inventory's reviewed catalog"
+    )]
+    pub catalog: PathBuf,
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with_all = ["history_dir", "as_of_local_ms"],
+        required_unless_present = "history_dir",
+        help = "Environment variable holding a PostgreSQL reader URL: read one snapshot of the inventory"
+    )]
+    pub database_env: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "as_of_local_ms",
+        help = "Directory of .snap files written by aws-inventory snapshot"
+    )]
+    pub history_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "history_dir",
+        allow_negative_numbers = true,
+        help = "Use the latest .snap file at or before this local time (epoch milliseconds)"
+    )]
+    pub as_of_local_ms: Option<i64>,
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "Report one account; required above 4,096 resources or scopes"
+    )]
+    pub account: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "period",
+        help = "CUR 2.0 export directory: add the cost section (all accounts)"
+    )]
+    pub cur_dir: Option<PathBuf>,
+    #[arg(long, value_parser = parse_period, requires = "cur_dir", help = "Billing period, YYYY-MM")]
+    pub period: Option<String>,
+    #[arg(
+        long = "query",
+        value_name = "ID",
+        help = "Inventory library question to answer (Q11..Q205); repeat for more, at most 16; needs --database-env"
+    )]
+    pub queries: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -108,7 +181,9 @@ pub enum CostFormat {
 }
 
 #[derive(Args, Debug)]
-#[command(about = "One billing period of a CUR 2.0 Parquet export as a cost report on standard output")]
+#[command(
+    about = "One billing period of a CUR 2.0 Parquet export as a cost report on standard output"
+)]
 pub struct CostArgs {
     #[arg(
         long,
@@ -272,13 +347,29 @@ pub struct SqlArgs {
     pub as_of_local_ms: Option<i64>,
     #[arg(long, requires = "history_dir", default_value_t = 0, allow_negative_numbers = true, value_parser = clap::value_parser!(i32).range(-50_400..=50_400), help = "Fixed offset east of UTC used only to normalize local request time")]
     pub timezone_offset_seconds: i32,
-    #[arg(long, requires = "history_dir", help = "Catalog file matching the supplied local snapshots")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Catalog file matching the supplied local snapshots"
+    )]
     pub history_catalog: Option<PathBuf>,
-    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS account")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Restrict local snapshot query to this AWS account"
+    )]
     pub account: Option<String>,
-    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS region")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Restrict local snapshot query to this AWS region"
+    )]
     pub region: Option<String>,
-    #[arg(long, requires = "history_dir", help = "Explicitly authorize querying the caller-selected local file set")]
+    #[arg(
+        long,
+        requires = "history_dir",
+        help = "Explicitly authorize querying the caller-selected local file set"
+    )]
     pub local_history: bool,
 }
 

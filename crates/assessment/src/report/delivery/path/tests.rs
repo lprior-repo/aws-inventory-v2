@@ -1,6 +1,13 @@
 //! `Clobber::Never` and the bundle publisher (specs/tla/client_report:
 //! `NoOverwrite`, `AtomicOutput`, `StagingCleaned`).
 
+#![allow(
+    clippy::panic_in_result_fn,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "test assertions and fixture arithmetic in fallible tests, as in the other command tests"
+)]
+
 use super::super::bounds::{BoundedReport, OutputLimits, PreparedReport};
 use super::*;
 use std::error::Error;

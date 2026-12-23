@@ -13,6 +13,7 @@ mod mcp_command;
 mod postgres_store_config;
 mod query_command;
 mod read_command;
+mod report_command;
 mod serve_command;
 #[cfg(test)]
 mod serve_tests;
@@ -42,13 +43,11 @@ fn main() -> ExitCode {
 
 fn dispatch(command: Command) -> Result<CommandOutput> {
     match command {
-        Command::Sql(options) if asof_sql_command::requested(&options) => {
-            execute(async move {
-                asof_sql_command::execute(options)
-                    .await
-                    .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-            })
-        }
+        Command::Sql(options) if asof_sql_command::requested(&options) => execute(async move {
+            asof_sql_command::execute(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
@@ -85,6 +84,11 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         }),
         Command::Snapshot(options) => execute(async move {
             snapshot_command::run(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
+        Command::Report(options) => execute(async move {
+            report_command::run(options)
                 .await
                 .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
         }),
