@@ -2,14 +2,14 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "quantity", "regression", "priced"}
 ASSUME Scenario \in Scenarios
 
 StaleRuleId == "ws302.stale_noncurrent_versions"
 MarkerRuleId == "ws302.expired_delete_markers"
 Checks == {StaleRuleId, MarkerRuleId}
 VersioningStates == {"enabled", "suspended", "unversioned"}
-Classifications == {"not-assessed", "not-eligible"}
+Classifications == {"not-assessed", "not-eligible", "finding"}
 Missing == -999999
 LifecycleEnabled == "enabled"
 LifecycleDisabled == "disabled"
@@ -37,7 +37,6 @@ StalePriceSource == "unresolved: no exact S3 offer resolved"
 MarkerPriceSource == "unresolved: no exact S3 offer resolved"
 StalePriceScope == "unresolved: region, offer and tier not bound"
 MarkerPriceScope == "unresolved: region, offer and tier not bound"
-S3PriceResolved == FALSE
 NoPrice == -1
 MaxGib == 600
 MaxCount == 20000
@@ -82,6 +81,9 @@ RemainingVersionsExist == MarkerInput(2500, 2500, LifecycleEnabled, "true", "fal
 MissingAge == StaleInput(100, 100, Missing, "enabled", "unprotected")
 MissingGibNegativeAge == StaleInput(Missing, Missing, -1, "enabled", "unprotected")
 NegativeAgeWithGib == StaleInput(100, 100, -1, "enabled", "unprotected")
+NegativeStaleGib == StaleInput(-1, 1, 95, "enabled", "unprotected")
+NegativeAgeQualifiedStaleGib == StaleInput(100, -1, 95, "enabled", "unprotected")
+QualifiedExceedsTotalStaleGib == StaleInput(100, 101, 95, "enabled", "unprotected")
 MissingLifecycle == MarkerInput(2500, 2500, LifecycleMissing, "true", "true", "enabled")
 DisabledLifecycle == MarkerInput(2500, 2500, LifecycleDisabled, "true", "true", "enabled")
 MissingCleanupAction == [MarkerExample EXCEPT !.cleanup_action_enabled = LifecycleMissing]
@@ -101,7 +103,8 @@ BelowMinimumMarkers == MarkerInput(1, 0, LifecycleEnabled, "true", "true", "enab
 MinimumMarkers == MarkerInput(1, 1, LifecycleEnabled, "true", "true", "enabled")
 NoCurrentMarker == MarkerInput(2500, 2500, LifecycleEnabled, "false", "true", "enabled")
 NoRemainingMarkerVersion == MarkerInput(2500, 2500, LifecycleEnabled, "true", "false", "enabled")
-AllInputs == {StaleExample, MixedAgeStale, MarkerExample, MissingAge, MissingGibNegativeAge, NegativeAgeWithGib, MissingLifecycle,
+AllInputs == {StaleExample, MixedAgeStale, MarkerExample, MissingAge, MissingGibNegativeAge, NegativeAgeWithGib,
+              NegativeStaleGib, NegativeAgeQualifiedStaleGib, QualifiedExceedsTotalStaleGib, MissingLifecycle,
               MissingMarkerCount, InvalidMarkerCount, DisabledLifecycle, SuspendedExample, BelowMinimumStale,
               MinimumStale, BelowMinimumMarkers, MinimumMarkers, SuspendedMarker,
               NoQualifiedMarkers, MissingQualifiedMarkerCount, MissingMarkerCounts,
@@ -197,7 +200,6 @@ Classify(input) ==
     ELSE IF input.check = MarkerRuleId /\ input.qualified_count < MarkerMinimumBillableQuantity THEN "not-eligible"
     ELSE IF ~MeetsMinimumBillableQuantity(input) THEN "not-eligible"
     ELSE IF ~SignalIsOld(input) THEN "not-eligible"
-    ELSE IF ~S3PriceResolved THEN "not-assessed"
     ELSE "not-assessed"
 
 Savings(input) == NoPrice
@@ -206,8 +208,7 @@ UnpricedReason(input) ==
     ELSE IF input.version_listing_complete = FALSE THEN "IncompleteVersionListing"
     ELSE IF input.check = StaleRuleId /\ StaleQuantityInvalid(input) THEN "InvalidQuantity"
     ELSE IF input.check = StaleRuleId /\ input.age = Missing THEN "MissingNoncurrentAge"
-    ELSE IF input.check = StaleRuleId /\ input.gib = Missing
-        THEN "MissingNoncurrentGib"
+    ELSE IF input.check = StaleRuleId /\ input.gib = Missing THEN "MissingNoncurrentGib"
     ELSE IF input.check = MarkerRuleId /\ MarkerCountInvalid(input) THEN "InvalidQuantity"
     ELSE IF input.check = MarkerRuleId /\ (input.count = Missing \/ input.qualified_count = Missing) THEN "MissingMarkerCount"
     ELSE IF input.check = MarkerRuleId /\ input.lifecycle_enabled = LifecycleMissing THEN "MissingMarkerLifecycle"
@@ -217,11 +218,13 @@ UnpricedReason(input) ==
     ELSE IF MarkerRemainingMissing(input) THEN "MissingRemainingObjectVersions"
     ELSE IF MarkerRemainingRejected(input) THEN "NotEligible"
     ELSE IF ~HasSignal(input) THEN "MissingEvidence"
-    ELSE IF input.check = StaleRuleId /\ input.qualified_gib = Missing
-        THEN "MissingAgeQualifiedNoncurrentGib"
+    ELSE IF input.check = StaleRuleId /\ input.qualified_gib = Missing THEN "MissingAgeQualifiedNoncurrentGib"
     ELSE IF ~PositiveEvidence(input) THEN "InvalidQuantity"
     ELSE IF input.check = StaleRuleId THEN "MissingStaleRate"
     ELSE "MissingMarkerRate"
+Priceable(input) ==
+    Classify(input) = "not-assessed"
+        /\ UnpricedReason(input) = "MissingStaleRate"
 Result(input) ==
     [id |-> input.check, classification |-> Classify(input), savings |-> Savings(input),
      unpriced_reason |-> UnpricedReason(input),
@@ -238,6 +241,11 @@ Result(input) ==
      source |-> IF input.check = StaleRuleId THEN StaleAWSSource ELSE MarkerAWSApiSources,
      effective_date |-> IF input.check = StaleRuleId THEN StaleEffectiveDate ELSE MarkerEffectiveDate,
      evidence |-> input]
+QuoteDecision(input, resolved) ==
+    [Result(input) EXCEPT
+        !.classification = IF resolved /\ Priceable(input) THEN "finding" ELSE Classify(input),
+        !.savings = IF resolved /\ Priceable(input) THEN 1 ELSE NoPrice,
+        !.amount_basis = IF resolved /\ Priceable(input) THEN "gross" ELSE "absent"]
 NoResult ==
     [id |-> "none", classification |-> "none", savings |-> NoPrice,
      unpriced_reason |-> "none", amount_basis |-> "absent",
@@ -252,11 +260,14 @@ Calls ==
     CASE Scenario = "happy" -> <<StaleExample>>
       [] Scenario = "failure" -> <<MarkerExample, MissingCurrentStatus, MarkerExample, MissingRemainingVersions, MarkerExample, MissingCurrentStatus>>
       [] Scenario = "edge" -> <<MinimumMarkers, BelowMinimumMarkers, MissingLifecycle, MissingCleanupAction, DisabledCleanupAction, MarkerExample, NotCurrentMarker, RemainingVersionsExist>>
+      [] Scenario = "quantity" -> <<NegativeStaleGib, NegativeAgeQualifiedStaleGib, QualifiedExceedsTotalStaleGib>>
+     [] Scenario = "regression" -> <<StaleExample>>
+     [] Scenario = "priced" -> <<StaleExample>>
 CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ResultDomain == {NoResult} \cup {QuoteDecision(i, resolved) : i \in AllInputs, resolved \in BOOLEAN}
 
-VARIABLES phase, call, public_result, consumer_result, consumer_status, history, publication
-vars == <<phase, call, public_result, consumer_result, consumer_status, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, consumer_status, history, price_resolved, published_savings, publication
+vars == <<phase, call, public_result, consumer_result, consumer_status, history, price_resolved, published_savings, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -266,17 +277,20 @@ Init ==
     /\ consumer_result = NoResult
     /\ consumer_status = "none"
     /\ history = <<>>
+    /\ price_resolved = FALSE
+    /\ published_savings = NoPrice
     /\ publication = <<>>
 
 Evaluate ==
     /\ phase = "ready"
+    /\ (Scenario # "priced" \/ price_resolved)
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET result == QuoteDecision(Calls[call], price_resolved)
        IN /\ public_result' = result
             /\ consumer_result' = (IF result.classification = "not-eligible"
                 THEN NoResult
                 ELSE result)
-            /\ consumer_status' = (IF result.classification = "not-eligible"
+             /\ consumer_status' = (IF result.classification = "not-eligible"
                 THEN "rejected"
                     ELSE IF (Calls[call].check = MarkerRuleId
                           /\ (MarkerStatusMissing(Calls[call])
@@ -287,15 +301,45 @@ Evaluate ==
                     THEN "unknown"
                     ELSE "matched")
           /\ history' = Append(history, result)
-          /\ publication' = <<>>
+          /\ published_savings' = result.savings
+          /\ publication' = IF result.savings = NoPrice
+              THEN <<>>
+              ELSE <<[id |-> result.id, savings |-> result.savings,
+                      amount_basis |-> result.amount_basis,
+                      pricing_resolved |-> price_resolved]>>
+    /\ UNCHANGED price_resolved
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
        ELSE /\ phase' = "done"
             /\ call' = call
 
+ResolveQuote ==
+    /\ Scenario = "priced"
+    /\ phase = "ready"
+    /\ call = 1
+    /\ Len(history) = 0
+    /\ price_resolved = FALSE
+    /\ price_resolved' = TRUE
+    /\ UNCHANGED <<phase, call, public_result, consumer_result, consumer_status, history,
+                    published_savings, publication>>
+
 Terminal == /\ phase = "done" /\ UNCHANGED vars
-Next == Evaluate \/ Terminal
+\* Adversarial consumer mutation: publish an unresolved finding as priced savings.
+RegressionPublishWithoutQuote ==
+    /\ Scenario = "regression"
+    /\ phase = "done"
+    /\ call = 1
+    /\ Len(history) = 1
+    /\ public_result.classification = "not-assessed"
+    /\ public_result.savings = NoPrice
+    /\ published_savings = NoPrice
+    /\ published_savings' = 1
+    /\ publication' = Append(publication,
+        [id |-> public_result.id, savings |-> 1,
+         amount_basis |-> "gross", pricing_resolved |-> FALSE])
+    /\ UNCHANGED <<phase, call, public_result, consumer_result, consumer_status, history, price_resolved>>
+Next == ResolveQuote \/ Evaluate \/ RegressionPublishWithoutQuote \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -309,7 +353,11 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication = <<>>
+    /\ price_resolved \in BOOLEAN
+    /\ published_savings \in {NoPrice, 1}
+    /\ publication \in Seq({[id |-> id, savings |-> amount, amount_basis |-> basis,
+        pricing_resolved |-> resolved] : id \in Checks, amount \in {NoPrice, 1},
+        basis \in {"absent", "gross"}, resolved \in BOOLEAN})
 
 EligibilityIsolatesCheck ==
     /\ Classify(SuspendedExample) = "not-eligible"
@@ -361,6 +409,12 @@ AssessmentReasonsAreExplicit ==
     /\ Classify(MissingGibNegativeAge) = "not-assessed"
     /\ UnpricedReason(NegativeAgeWithGib) = "InvalidQuantity"
     /\ Classify(NegativeAgeWithGib) = "not-assessed"
+    /\ UnpricedReason(NegativeStaleGib) = "InvalidQuantity"
+    /\ Classify(NegativeStaleGib) = "not-assessed"
+    /\ UnpricedReason(NegativeAgeQualifiedStaleGib) = "InvalidQuantity"
+    /\ Classify(NegativeAgeQualifiedStaleGib) = "not-assessed"
+    /\ UnpricedReason(QualifiedExceedsTotalStaleGib) = "InvalidQuantity"
+    /\ Classify(QualifiedExceedsTotalStaleGib) = "not-assessed"
     /\ UnpricedReason(MissingLifecycle) = "MissingMarkerLifecycle"
     /\ Classify(MissingCurrentStatus) = "not-assessed"
     /\ UnpricedReason(MissingCurrentStatus) = "MissingMarkerCurrentStatus"
@@ -418,6 +472,17 @@ AssessmentReasonsAreExplicit ==
     /\ StaleEffectiveDate = "unresolved" /\ MarkerEffectiveDate = "unresolved"
     /\ StalePriceScope # "" /\ MarkerPriceScope # ""
 
+StaleQuantityInputsAreInvalid ==
+    /\ NegativeStaleGib.gib < 0
+    /\ Classify(NegativeStaleGib) = "not-assessed"
+    /\ UnpricedReason(NegativeStaleGib) = "InvalidQuantity"
+    /\ NegativeAgeQualifiedStaleGib.qualified_gib < 0
+    /\ Classify(NegativeAgeQualifiedStaleGib) = "not-assessed"
+    /\ UnpricedReason(NegativeAgeQualifiedStaleGib) = "InvalidQuantity"
+    /\ QualifiedExceedsTotalStaleGib.qualified_gib > QualifiedExceedsTotalStaleGib.gib
+    /\ Classify(QualifiedExceedsTotalStaleGib) = "not-assessed"
+    /\ UnpricedReason(QualifiedExceedsTotalStaleGib) = "InvalidQuantity"
+
 PolicyDimensionsAreDistinct ==
     /\ StaleRuleId # MarkerRuleId
     /\ LookbackDays = 91
@@ -432,14 +497,84 @@ PolicyDimensionsAreDistinct ==
     /\ Result(StaleExample).remediation_policy = StaleRemediation
     /\ Result(MarkerExample).remediation_policy = MarkerRemediation
 
-NoUnverifiedSavings ==
+ValidPublication ==
+    /\ \A i \in 1..Len(publication) :
+        publication[i].savings = NoPrice \/ (publication[i].pricing_resolved /\ publication[i].amount_basis = "gross")
+    /\ (published_savings = NoPrice \/
+        (published_savings = public_result.savings /\ price_resolved
+            /\ public_result.classification = "finding"
+            /\ public_result.amount_basis = "gross"))
+    /\ \A i \in 1..Len(publication) : publication[i].pricing_resolved => publication[i].amount_basis = "gross"
+    /\ (Len(publication) > 0 => published_savings = publication[Len(publication)].savings)
+    /\ (public_result = NoResult => published_savings = NoPrice)
+NoUnverifiedSavings == ValidPublication
+PublicationTracksCurrentFinding ==
+    /\ (Len(publication) = 0 => published_savings = NoPrice)
+    /\ (Len(publication) > 0 =>
+        /\ publication[Len(publication)].savings = published_savings
+        /\ publication[Len(publication)].pricing_resolved => publication[Len(publication)].amount_basis = "gross")
+    /\ (published_savings # NoPrice =>
+        /\ public_result.classification = "finding"
+        /\ public_result.amount_basis = "gross"
+        /\ public_result.savings = published_savings
+        /\ price_resolved)
+
+UnpricedResultFieldsAreExplicit ==
     /\ \A input \in AllInputs : Savings(input) = NoPrice
-    /\ publication = <<>>
     /\ \A input \in AllInputs : Result(input).amount_basis = "absent"
     /\ \A input \in AllInputs : Result(input).currency = "unresolved"
     /\ \A input \in AllInputs : Result(input).authority = "unresolved: no integrated S3 catalog resolver"
     /\ \A input \in AllInputs : Result(input).pricing_source # ""
     /\ \A input \in AllInputs : Result(input).scope # ""
+
+PublicationRegressionIsReachable ==
+    IF Scenario = "regression" /\ phase = "done"
+    THEN /\ published_savings = 1
+         /\ Len(publication) = 1
+         /\ publication[1].savings = 1
+         /\ publication[1].pricing_resolved = FALSE
+    ELSE TRUE
+
+ResolvedQuotePublishes ==
+    IF Scenario = "priced" /\ phase = "done"
+    THEN /\ price_resolved
+         /\ public_result.classification = "finding"
+         /\ public_result.savings = 1
+         /\ public_result.amount_basis = "gross"
+         /\ published_savings = 1
+         /\ Len(publication) = 1
+         /\ publication[1].id = StaleRuleId
+         /\ publication[1].savings = 1
+         /\ publication[1].pricing_resolved = TRUE
+    ELSE TRUE
+
+ReachedQuantityWitness ==
+    IF Scenario = "quantity" /\ phase = "done"
+    THEN /\ Len(history) = 3
+         /\ history[1].classification = "not-assessed"
+         /\ history[1].unpriced_reason = "InvalidQuantity"
+         /\ history[1].evidence.gib = -1
+         /\ history[2].classification = "not-assessed"
+         /\ history[2].unpriced_reason = "InvalidQuantity"
+         /\ history[2].evidence.qualified_gib = -1
+         /\ history[3].classification = "not-assessed"
+         /\ history[3].unpriced_reason = "InvalidQuantity"
+         /\ history[3].evidence.gib = 100
+         /\ history[3].evidence.qualified_gib = 101
+         /\ history[3].evidence.qualified_gib > history[3].evidence.gib
+    ELSE TRUE
+
+ReachedRegressionWitness ==
+    IF Scenario = "regression" /\ phase = "done" /\ call = 1
+    THEN /\ public_result.classification = "not-assessed"
+         /\ public_result.savings = NoPrice
+         /\ published_savings = 1
+         /\ Len(publication) = 1
+         /\ publication[1].savings = 1
+         /\ publication[1].pricing_resolved = FALSE
+    ELSE TRUE
+
+StaleQuantityWitness == ReachedQuantityWitness
 
 DistinctPolicyEvidence ==
     /\ Result(StaleExample).id = StaleRuleId
@@ -486,7 +621,15 @@ IdBoundOutcomes ==
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i].evidence = Calls[i]
+    /\ \A i \in 1..Len(history) :
+        history[i].classification = IF Scenario = "priced" /\ Priceable(Calls[i])
+            THEN "finding" ELSE Classify(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i].unpriced_reason = UnpricedReason(Calls[i])
+    /\ \A i \in 1..Len(history) :
+        history[i].savings = (IF Scenario = "priced" /\ Priceable(Calls[i]) THEN 1 ELSE NoPrice)
+    /\ \A i \in 1..Len(history) :
+        history[i].amount_basis = (IF Scenario = "priced" /\ Priceable(Calls[i]) THEN "gross" ELSE "absent")
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 ConsumerBoundaryMatchesPublic ==
@@ -506,11 +649,8 @@ ConsumerBoundaryMatchesPublic ==
                    /\ consumer_status = "unknown"
               ELSE /\ consumer_result = public_result
                    /\ consumer_status = "matched"
-    /\ publication = <<>>
     /\ (consumer_status = "rejected" => consumer_result = NoResult)
-    /\ (consumer_status = "rejected" => publication = <<>>)
     /\ (consumer_status = "unknown" => consumer_result = public_result)
-    /\ (consumer_status = "unknown" => publication = <<>>)
     /\ (Scenario = "edge" /\ phase = "done" => consumer_status = "rejected")
     /\ (Scenario = "failure" /\ phase = "done" => consumer_status = "unknown")
 
@@ -520,7 +660,7 @@ ConsumerUnknownPreservesCurrentFinding ==
     /\ (consumer_status = "unknown" => consumer_result = history[Len(history)])
     /\ (consumer_status = "unknown" => consumer_result.classification = "not-assessed")
     /\ (consumer_status = "unknown" => consumer_result.savings = NoPrice)
-    /\ (consumer_status = "unknown" => publication = <<>>)
+    /\ (consumer_status = "unknown" => published_savings = NoPrice)
     /\ (IF consumer_status = "unknown" /\ Scenario = "failure"
         THEN history[Len(history)].classification = "not-assessed"
              /\ history[Len(history)].unpriced_reason \in {
@@ -539,7 +679,7 @@ ConsumerRejectReflectsLatestEvidence ==
              /\ history[Len(history) - 3].classification = "not-eligible"
         ELSE TRUE)
     /\ (consumer_status = "rejected" => consumer_result = NoResult)
-    /\ (consumer_status = "rejected" => publication = <<>>)
+    /\ (consumer_status = "rejected" => published_savings = NoPrice)
     /\ (IF consumer_status = "rejected" /\ Scenario = "failure" /\ phase = "done"
         THEN history[Len(history) - 1].classification = "not-assessed"
         ELSE TRUE)
@@ -551,13 +691,13 @@ HappyWitness ==
     IF phase = "done" THEN
         /\ Scenario = "happy"
         /\ Len(history) = 1
-        /\ history[1] = Result(StaleExample)
+        /\ history[1] = QuoteDecision(StaleExample, FALSE)
         /\ history[1].id = StaleRuleId
         /\ history[1].classification = "not-assessed"
         /\ history[1].unpriced_reason = "MissingStaleRate"
         /\ history[1].evidence.gib = 100
         /\ history[1].savings = NoPrice
-        /\ publication = <<>>
+        /\ ValidPublication
     ELSE TRUE
 FailureWitness ==
     IF phase = "done" THEN
@@ -610,7 +750,7 @@ FailureWitness ==
         /\ history[6].savings = NoPrice
         /\ consumer_result = Result(MissingCurrentStatus)
         /\ consumer_status = "unknown"
-        /\ publication = <<>>
+        /\ ValidPublication
     ELSE TRUE
 EdgeWitness ==
     IF phase = "done" THEN
@@ -668,7 +808,7 @@ EdgeWitness ==
         /\ history[8].savings = NoPrice
         /\ consumer_result = NoResult
         /\ consumer_status = "rejected"
-        /\ publication = <<>>
+        /\ ValidPublication
     ELSE TRUE
 
 EdgeRecoveryWitness == EdgeWitness
@@ -679,5 +819,11 @@ ReachedFailure == FailureWitness
 NotReachedFailure == IF phase = "done" THEN ~FailureWitness ELSE TRUE
 ReachedEdge == EdgeWitness
 NotReachedEdge == IF phase = "done" THEN ~EdgeWitness ELSE TRUE
+ReachedQuantity == ReachedQuantityWitness
+NotReachedQuantity == IF phase = "done" THEN ~ReachedQuantityWitness ELSE TRUE
+ReachedRegression == ReachedRegressionWitness
+NotReachedRegression == IF phase = "done" THEN ~ReachedRegressionWitness ELSE TRUE
+ReachedPriced == IF Scenario = "priced" /\ phase = "done" THEN ResolvedQuotePublishes ELSE TRUE
+NotReachedPriced == IF Scenario = "priced" /\ phase = "done" THEN ~ResolvedQuotePublishes ELSE TRUE
 
 ====
