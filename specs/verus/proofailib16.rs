@@ -960,12 +960,12 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 }
 
 exec fn log_group_kind_binding() {
-    let log_group = b"AWS::Logs::LogGroup";
-    let other_kind = b"AWS::EC2::Instance";
+    let log_group = [65u8, 87, 83, 58, 58, 76, 111, 103, 115, 58, 58, 76, 111, 103, 71, 114, 111, 117, 112];
+    let other_kind = [65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 73, 110, 115, 116, 97, 110, 99, 101];
     assert(production_query_core::LOG_GROUP_CATALOG_KIND == "AWS::Logs::LogGroup");
     assert(production_query_core::EC2_INSTANCE_CATALOG_KIND == "AWS::EC2::Instance");
-    let same_kind = production_native_kind_equality(log_group, log_group);
-    let other_kind_matches = production_native_kind_equality(other_kind, log_group);
+    let same_kind = production_query_core::native_kind_equality(&log_group, &log_group);
+    let other_kind_matches = production_query_core::native_kind_equality(&other_kind, &log_group);
     assert(same_kind);
     assert(!other_kind_matches);
 }
@@ -991,19 +991,19 @@ fn log_group_question_ids() {
 }
 
 exec fn adverse_scope_is_never_admitted() {
-    let kind = b"AWS::Logs::LogGroup";
-    let account_a = b"111111111111";
-    let account_b = b"222222222222";
-    let east = b"us-east-1";
-    let west = b"us-west-2";
-    let a = production_query_core::new_coverage_scope(kind, account_a, east);
-    let b = production_query_core::new_coverage_scope(kind, account_b, west);
+    let kind = [65u8, 87, 83, 58, 58, 76, 111, 103, 115, 58, 58, 76, 111, 103, 71, 114, 111, 117, 112];
+    let account_a = [49u8; 12];
+    let account_b = [50u8; 12];
+    let east = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
+    let west = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
+    let a = production_query_core::new_coverage_scope(&kind, &account_a, &east);
+    let b = production_query_core::new_coverage_scope(&kind, &account_b, &west);
 
-    let a_all = production_query_core::coverage_scope_step_bytes(
-        false, true, a, kind, None, None, true,
+    let a_all = production_scope_step_bytes(
+        false, true, a, &kind, None, None, true,
     );
-    let b_all = production_query_core::coverage_scope_step_bytes(
-        a_all.0, a_all.1, b, kind, None, None, false,
+    let b_all = production_scope_step_bytes(
+        a_all.0, a_all.1, b, &kind, None, None, false,
     );
     let all_unknown = production_scope_result(b_all.0, b_all.1);
     let all_admission = production_query_core::coverage_admission(all_unknown);
@@ -1012,11 +1012,15 @@ exec fn adverse_scope_is_never_admitted() {
         production_query_core::CoverageAdmissionError::CoverageIncomplete,
     ));
 
-    let a_for_b = production_query_core::coverage_scope_step_bytes(
-        false, true, a, kind, Some(account_b), Some(west), false,
+    proof {
+        assert(account_a[0] != account_b[0]);
+        assert(east[3] != west[3]);
+    }
+    let a_for_b = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_b), Some(&west), false,
     );
-    let b_for_b = production_query_core::coverage_scope_step_bytes(
-        a_for_b.0, a_for_b.1, b, kind, Some(account_b), Some(west), true,
+    let b_for_b = production_scope_step_bytes(
+        a_for_b.0, a_for_b.1, b, &kind, Some(&account_b), Some(&west), true,
     );
     let account_b_eligible = production_scope_result(
         b_for_b.0, b_for_b.1,
@@ -1025,11 +1029,11 @@ exec fn adverse_scope_is_never_admitted() {
     assert(account_b_eligible);
     assert(account_b_admission matches Ok(()));
 
-    let a_for_a = production_query_core::coverage_scope_step_bytes(
-        false, true, a, kind, Some(account_a), Some(east), false,
+    let a_for_a = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_a), Some(&east), false,
     );
-    let b_for_a = production_query_core::coverage_scope_step_bytes(
-        a_for_a.0, a_for_a.1, b, kind, Some(account_a), Some(east), true,
+    let b_for_a = production_scope_step_bytes(
+        a_for_a.0, a_for_a.1, b, &kind, Some(&account_a), Some(&east), true,
     );
     let account_a_unknown = production_scope_result(
         b_for_a.0, b_for_a.1,
@@ -1040,11 +1044,11 @@ exec fn adverse_scope_is_never_admitted() {
         production_query_core::CoverageAdmissionError::CoverageIncomplete,
     ));
 
-    let a_recovered = production_query_core::coverage_scope_step_bytes(
-        false, true, a, kind, Some(account_a), Some(east), true,
+    let a_recovered = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_a), Some(&east), true,
     );
-    let b_recovered = production_query_core::coverage_scope_step_bytes(
-        a_recovered.0, a_recovered.1, b, kind, Some(account_a), Some(east), true,
+    let b_recovered = production_scope_step_bytes(
+        a_recovered.0, a_recovered.1, b, &kind, Some(&account_a), Some(&east), true,
     );
     let account_a_recovered = production_scope_result(
         b_recovered.0, b_recovered.1,

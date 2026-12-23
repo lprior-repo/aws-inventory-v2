@@ -1,4 +1,3 @@
-//! Verus witnesses for the ailib16 log-group query core.
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
@@ -52,9 +51,6 @@ verus! {
         production::coverage_scope_result(found, complete_all)
     }
 
-    // Subject::LogGroups uses this shared production constant for its catalog
-    // kind; the witness checks its concrete binding with the production byte
-    // equality routine used by subject_kind_matches.
     pub fn log_group_kind_binding() -> (ok: bool)
         ensures ok,
     {
@@ -67,8 +63,6 @@ verus! {
         true
     }
 
-    // Question IDs derive from the production Question ordinals and the shared
-    // pack number consumed by Subject::LogGroups.
     pub fn log_group_question_ids() -> (ok: bool)
         ensures ok,
     {
@@ -93,10 +87,6 @@ verus! {
         true
     }
 
-    // A complete east scope plus an adverse west scope must not grant either
-    // unfiltered or west-filtered coverage; the exact complete east filter is
-    // allowed. Inputs are scope records and matching is performed by the same
-    // production scope-step function used by coverage_complete_by_scopes.
     pub fn adverse_scope_is_never_admitted() -> (ok: bool)
         ensures ok,
     {
