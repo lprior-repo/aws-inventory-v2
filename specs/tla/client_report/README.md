@@ -440,8 +440,9 @@ The reachability witnesses show the following:
    `unobserved`; a stored kind with no enumeration plan at all is `catalog`.
 3. **Repeated `--query` ids count once**, in first position (the model's
    query set).
-4. **Argument syntax** (output extension, `--account`, a missing source) is a
-   usage error (exit 1), not a modelled refusal, and comes first.
+4. **Argument syntax** (output extension, an output name that cannot be
+   published, `--account`, a missing source) is a usage error (exit 1), not a
+   modelled refusal, and comes first.
 5. **Query failures** other than the modelled outcomes (undecodable stored
    data, a library bug) exit 1 with the query's reason, never a report.
 6. `queries.csv` and `cost.csv` are absent without `--query` and

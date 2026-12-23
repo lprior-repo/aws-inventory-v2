@@ -77,6 +77,9 @@ pub(crate) const fn extension(format: Format) -> Option<&'static str> {
     }
 }
 
+/// The longest directory entry Linux file systems accept, in bytes.
+const MAX_NAME_BYTES: usize = 255;
+
 pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
     let name = path
         .file_name()
@@ -87,6 +90,12 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
     if !entry_name_valid(name) {
         return Err(format!(
             "--output {name:?} is not a portable file name: no control character, none of :<>\"|?*\\, no trailing dot or space, no device name such as CON"
+        ));
+    }
+    if name.len() > MAX_NAME_BYTES {
+        return Err(format!(
+            "--output file name is {} bytes; the limit is {MAX_NAME_BYTES}",
+            name.len()
         ));
     }
     let actual = Path::new(name).extension().and_then(|value| value.to_str());
