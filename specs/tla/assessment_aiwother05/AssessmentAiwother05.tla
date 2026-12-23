@@ -5,7 +5,7 @@ MISSING == -9999
 Threshold == 100
 DmsOffer == [sku |-> "DMS-SKU", dimension |-> "DMS-HOUR",
     service |-> "AWSDatabaseMigrationService", term |-> "OnDemand", tier |-> 0,
-    currency |-> "USD", unit |-> "hour", rateDate |-> "2026-01-01",
+    currency |-> "USD", unit |-> "hour", region |-> "us-east-1", rateDate |-> "2026-01-01",
     rateDay |-> 20260101, sourceDate |-> "2026-12-01", sourceSha256 |-> "fixture-source-sha256",
     rateMicrosPerHour |-> 100]
 DmsQueryDay(in) == IF in.subject = "query-after-snapshot" \/ in.subject = "recovered-after-adverse" THEN 20261221 ELSE 20261220
@@ -112,6 +112,7 @@ Scope(in) == IF in.check = "dms" THEN in.dependents ELSE in.execs
 Lookback(in) == IF in.check = "dms" THEN DmsLookback ELSE PipeLookback
 RateJoined(in) == in.rateCheck = in.check /\ in.rateUnit # MISSING
 QuoteValid(in) == IF in.check = "dms" THEN in.quoteValid /\ DmsQuoteFields(in) ELSE FALSE
+PricedAmount(amount, threshold) == amount > 0 /\ amount >= threshold
 
 MissingRateReason(in) ==
     IF in.check = "pipe" THEN ~PipelineQuoteSupported
@@ -132,7 +133,7 @@ Outcome(in) ==
     ELSE IF in.qty < 0 THEN "invalid-quantity"
     ELSE IF MissingRateReason(in) THEN "missing-rate"
     ELSE IF in.rateUnit < 0 THEN "invalid-rate"
-    ELSE IF in.qty > 0 /\ in.qty * in.rateUnit >= Threshold THEN "priced"
+    ELSE IF PricedAmount(in.qty * in.rateUnit, Threshold) THEN "priced"
     ELSE "below-threshold"
 
 Init ==
@@ -158,6 +159,7 @@ ZeroCostMakesNoClaim ==
     \A input \in Inputs :
         (input.qty = 0 \/ input.rateUnit = 0) =>
             Outcome(input) # "priced" /\ Savings(input) = 0
+    /\ ~PricedAmount(0, 0)
 DmsPricedWitness ==
     LET input == Inputs[1]
     IN DmsQuoteFields(input) /\ input.quoteValid /\ RateJoined(input) /\
