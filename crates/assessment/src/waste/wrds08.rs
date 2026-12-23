@@ -2309,20 +2309,18 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentItem> {
     for input in inputs {
         let subject = input.evidence.resource_digest;
         let classification = classify(input.evidence, input.price);
-        if let Some(subject) = subject {
-            if let Some(existing) = items
+        if let Some(subject) = subject
+            && let Some(existing) = items
                 .iter_mut()
                 .find(|item| item.check == POLICY.id && item.subject_digest == Some(subject))
-            {
-                if existing.evidence != Some(input.evidence) || existing.price != input.price {
-                    existing.evidence = None;
-                    existing.price = None;
-                    existing.classification = Classification::NotAssessed(
-                        NotAssessedReason::ConflictingDuplicateEvidence,
-                    );
-                }
-                continue;
+        {
+            if existing.evidence != Some(input.evidence) || existing.price != input.price {
+                existing.evidence = None;
+                existing.price = None;
+                existing.classification =
+                    Classification::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence);
             }
+            continue;
         }
         items.push(AssessmentItem {
             check: POLICY.id,
