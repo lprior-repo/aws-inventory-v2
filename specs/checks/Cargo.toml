@@ -144,4 +144,3 @@ path = "../verus/check_air15.rs"
 [[bin]]
 name = "air15-flux"
 path = "../verus/check_air15_flux.rs"
-
