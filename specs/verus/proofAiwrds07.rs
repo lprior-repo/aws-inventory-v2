@@ -225,7 +225,7 @@ fn exec_witness_stopped_wrong_check_rejected() -> (result: bool)
 
 fn exec_witness_other_report_check() -> (result: Option<CheckId>)
     ensures
-        result == None,
+        result == None::<CheckId>,
 {
     decision::report_check_for_lifecycle(Lifecycle::Other)
 }
