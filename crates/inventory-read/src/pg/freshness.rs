@@ -2,7 +2,7 @@ use super::*;
 use crate::model::{
     ScopeFailureReason, ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection, ScopeProviderCode,
 };
-use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
+use inventory_core::inventory::ScopeOutcome;
 
 /// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
 /// search needle and `$4` exclusive observation cutoff in milliseconds.
@@ -313,27 +313,15 @@ impl Snapshot {
 
 fn decode(row: PgRow, now_ms: i64) -> Result<ScopeFreshness, StoreError> {
     let scope: Vec<u8> = row.try_get("scope_key")?;
-    let (account, rest) = text(&scope)?;
-    let (region, rest) = text(rest)?;
-    let (service, rest) = text(rest)?;
-    let (operation, rest) = text(rest)?;
-    AccountId::parse(account).map_err(|_| StoreError::StoredRow)?;
-    Region::parse(region).map_err(|_| StoreError::StoredRow)?;
-    ServiceId::parse(service).map_err(|_| StoreError::StoredRow)?;
-    OperationId::parse(operation).map_err(|_| StoreError::StoredRow)?;
-    let has_parent = match rest.first() {
-        Some(0) => false,
-        Some(1) => true,
-        _ => return Err(StoreError::StoredRow),
-    };
+    let head = super::decode_scope_head(&scope)?;
     let observed_at_ms = row.try_get("observed_at")?;
     let last_complete_at_ms: Option<i64> = row.try_get("last_complete_at")?;
     Ok(ScopeFreshness {
-        account: account.to_owned(),
-        region: region.to_owned(),
-        service: service.to_owned(),
-        operation: operation.to_owned(),
-        has_parent,
+        account: head.account.as_str().to_owned(),
+        region: head.region.as_str().to_owned(),
+        service: head.service.as_str().to_owned(),
+        operation: head.operation.as_str().to_owned(),
+        has_parent: head.has_parent,
         sweep_id: row.try_get("sweep_id")?,
         outcome: outcome(row.try_get("outcome")?)?,
         issue: match row.try_get::<Option<&str>, _>("issue")? {
@@ -404,17 +392,6 @@ fn provider_code(value: Option<&str>) -> Result<Option<ScopeProviderCode>, Store
         Some("MalformedQueryString") => Ok(Some(ScopeProviderCode::MalformedQueryString)),
         Some(_) => Err(StoreError::StoredRow),
     }
-}
-
-fn text(bytes: &[u8]) -> Result<(&str, &[u8]), StoreError> {
-    let (length, rest) = bytes.split_at_checked(4).ok_or(StoreError::StoredRow)?;
-    let length = u32::from_be_bytes(length.try_into().map_err(|_| StoreError::StoredRow)?);
-    let length = usize::try_from(length).map_err(|_| StoreError::StoredRow)?;
-    let (value, rest) = rest.split_at_checked(length).ok_or(StoreError::StoredRow)?;
-    Ok((
-        std::str::from_utf8(value).map_err(|_| StoreError::StoredRow)?,
-        rest,
-    ))
 }
 
 fn age(now: i64, observed: i64) -> u64 {
