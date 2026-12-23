@@ -195,8 +195,16 @@ pub const CONTROLS: [(Control, Control); 90] = [
         u(U::EndpointScopeIdentityMismatch)
     ),
     both!(EndpointScopeShort, UP, u(U::EndpointScopeTooShort)),
-    both!(EndpointShared, UP, n(N::SharedEndpoint)),
-    both!(EndpointPrivateDns, UP, n(N::PrivateDnsUse)),
+    both!(
+        EndpointShared,
+        UP,
+        e(super::super::ExclusionReason::SharedEndpoint)
+    ),
+    both!(
+        EndpointPrivateDns,
+        UP,
+        e(super::super::ExclusionReason::PrivateDnsUse)
+    ),
     both!(PriceMissing, UP, UP),
     both!(PriceWrongUnit, UP, u(U::InvalidPrice)),
     both!(PriceZero, UP, Z),
@@ -345,8 +353,11 @@ fn network_scope_controls_reject_incomplete_evidence() {
             PolicyId::OrphanedInterfaceEndpoint,
             Mutation::EndpointShared
         )),
-        Assessment::NoMatch {
-            reason: NoMatchReason::SharedEndpoint,
+        Assessment::Match {
+            decision: CostDecision::Excluded {
+                reason: super::super::ExclusionReason::SharedEndpoint,
+            },
+            remediation: None,
             ..
         }
     ));
@@ -355,8 +366,11 @@ fn network_scope_controls_reject_incomplete_evidence() {
             PolicyId::OrphanedInterfaceEndpoint,
             Mutation::EndpointPrivateDns
         )),
-        Assessment::NoMatch {
-            reason: NoMatchReason::PrivateDnsUse,
+        Assessment::Match {
+            decision: CostDecision::Excluded {
+                reason: super::super::ExclusionReason::PrivateDnsUse,
+            },
+            remediation: None,
             ..
         }
     ));

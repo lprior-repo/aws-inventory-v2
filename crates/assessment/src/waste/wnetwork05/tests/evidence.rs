@@ -433,6 +433,70 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
 }
 
 #[test]
+fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
+    let snapshot = SnapshotManifest {
+        major: 1,
+        identity: SnapshotIdentity {
+            partition: Partition::AwsCn,
+            catalog_digest: &[0; 32],
+        },
+        finished_at_ms: TEST_END_MS,
+        frames: &[],
+    };
+    let endpoint = endpoint_resource(
+        "available",
+        &[],
+        TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
+    );
+    assert!(matches!(
+        NetworkObservation::from_inventory(
+            PolicyId::OrphanedInterfaceEndpoint,
+            &endpoint,
+            &snapshot,
+            endpoint_fields(),
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(None),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
+        ),
+        Err(EvidenceError::InventoryScopeMismatch)
+    ));
+
+    let resource_id = test_ok!(FieldId::new(8));
+    let cidr = test_ok!(FieldId::new(7));
+    let ipam = stored(
+        "AWS::EC2::IPAMAllocation",
+        "ipam-allocation-1",
+        BTreeMap::from([
+            (Key::Field(resource_id), Value::Null),
+            (Key::Field(cidr), Value::Text("10.0.0.0/24".to_owned())),
+        ]),
+        0,
+        TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
+    );
+    assert!(matches!(
+        NetworkObservation::from_inventory(
+            PolicyId::UnassociatedIpamAllocationCost,
+            &ipam,
+            &snapshot,
+            NetworkEvidenceFields::IpamAllocation { resource_id, cidr },
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: None,
+                prices: EndpointPriceComponents::hourly(None),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
+        ),
+        Err(EvidenceError::InventoryScopeMismatch)
+    ));
+}
+#[test]
 fn ipam_quantity_comes_from_the_inventory_observation() {
     let cidr_field = test_ok!(FieldId::new(7));
     let fields = BTreeMap::from([(
