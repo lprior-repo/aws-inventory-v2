@@ -83,7 +83,7 @@ pub struct Interval {
     pub complete: bool,
 }
 
-const THIRTY_DAYS_MS: i64 = 2_592_000_000;
+pub const THIRTY_DAYS_MS: i64 = 2_592_000_000;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,13 +371,13 @@ verus! {
     pub open spec fn interval_matches_spec(interval: Interval) -> bool {
         interval.start_ms >= 0
             && interval.end_ms > interval.start_ms
-            && interval.end_ms as int - interval.start_ms as int == THIRTY_DAYS_MS as int
+            && interval.end_ms as int - interval.start_ms as int == 2_592_000_000int
             && interval.complete
             && interval.daily_buckets == 30
     }
 
     pub open spec fn schedule_qualifies_spec(schedule: [u8; 30]) -> bool {
-        forall|day: int| 0 <= day < 30 ==> 12 <= schedule[day] <= 24
+        forall|day: int| 0 <= day < 30 ==> 12 <= schedule[day] && schedule[day] <= 24
     }
 
     pub open spec fn signal_spec(check: CheckId, evidence: Evidence) -> Signal {

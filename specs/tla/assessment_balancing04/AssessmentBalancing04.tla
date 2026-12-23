@@ -44,7 +44,7 @@ Assessment(input, outcome) == [id |-> input.id, decision |-> outcome, economicEf
 
 IntervalComplete(input) == input.days = 30
 ScheduleComplete(input) == input.scheduleKnown
-OffhoursQualified(input) == DOMAIN input.schedule = 1..30 /\ \A day \in DOMAIN input.schedule : 12 <= input.schedule[day] <= 24
+OffhoursQualified(input) == DOMAIN input.schedule = 1..30 /\ \A day \in DOMAIN input.schedule : 12 <= input.schedule[day] /\ input.schedule[day] <= 24
 
 Decision(input) ==
     IF input.days # 30 THEN "not-assessed"
