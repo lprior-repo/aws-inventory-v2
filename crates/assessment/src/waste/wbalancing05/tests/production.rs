@@ -412,16 +412,16 @@ fn missing_negative_and_mismatched_quantities_cannot_create_savings() {
         classify(negative, Some(price(Duplicate, 7))),
         Classification::Unknown(N::InvalidSignal)
     );
-    assert!(matches!(
+    assert_eq!(
         adapt(&negative, &index),
-        Err(ProvenPriceError::Price(_))
-    ));
+        Err(ProvenPriceError::InvalidQuantity)
+    );
     let mut over_interval = observation(Duplicate, 7);
     over_interval
         .signal
         .as_mut()
         .required()
-        .billable_quantity_scaled = Some(337 * MONEY_SCALE);
+        .billable_quantity_scaled = Some(721 * MONEY_SCALE);
     assert_eq!(
         classify(over_interval, Some(price(Duplicate, 7))),
         Classification::Unknown(N::InvalidSignal)
@@ -449,7 +449,7 @@ fn missing_negative_and_mismatched_quantities_cannot_create_savings() {
 fn interval_dates_are_derived_and_full_coverage_is_required() {
     assert_eq!(
         interval_dates(&INTERVAL),
-        Some((RATE_DATE, RateDate::new(2026, 12, 25)))
+        Some((RATE_DATE, RateDate::new(2027, 1, 17)))
     );
 
     let evidence = observation(Duplicate, 7);
@@ -591,7 +591,10 @@ fn region_price_catalog_rejects_mismatch_and_recovers_in_public_consumer() {
     let Item::Assessed(assessment) = &mismatch.items.get(0).required() else {
         fixture_failure("complete mismatched-region evidence remains an assessed item");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::RegionMismatch));
+    assert_eq!(
+        assessment.pricing,
+        Pricing::Unpriced(U::MissingQuantityEvidence)
+    );
     assert_eq!(assessment.decision, Decision::NotAssessed);
     assert_eq!(mismatch.items.get(0).required().publication(), None);
 

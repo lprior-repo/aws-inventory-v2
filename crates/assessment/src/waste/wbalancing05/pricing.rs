@@ -183,15 +183,15 @@ pub fn proven_price<S: Copy>(
     if rate.amount().currency() != Currency::USD {
         return Err(ProvenPriceError::CurrencyMismatch);
     }
-    if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
-        return Err(ProvenPriceError::MissingQuantityEvidence);
-    }
     let quantity_scaled = observation
         .signal
         .and_then(|signal| signal.billable_quantity_scaled)
         .ok_or(ProvenPriceError::InvalidQuantity)?;
     if !super::core::quantity_within_interval(interval, quantity_scaled) {
         return Err(ProvenPriceError::InvalidQuantity);
+    }
+    if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
+        return Err(ProvenPriceError::MissingQuantityEvidence);
     }
     let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(quantity_scaled))?;
     let priced = price_quantity(rate, quantity)?;

@@ -637,7 +637,7 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
                 id: CheckId::UnreferencedSharedListener,
                 subject: 7,
                 evidence: evidence(CheckId::UnreferencedSharedListener, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
                 decision: Decision::NotAssessed,
             },
         ),
@@ -654,7 +654,7 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
             id: CheckId::UnreferencedSharedListener,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+            pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
             decision: Decision::NotAssessed,
         },
     ));

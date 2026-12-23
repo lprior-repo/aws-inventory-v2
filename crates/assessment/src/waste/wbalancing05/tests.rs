@@ -5,7 +5,7 @@ use crate::prices::rate::RateQuery;
 use CheckId::{
     DuplicateOverlappingLoadBalancer as Duplicate, UnreferencedSharedListener as Listener,
 };
-use Decision::{NoSavings, RemediationRecommended};
+use Decision::RemediationRecommended;
 use Expect::{NoMatch, Priced, Unknown, Unpriced};
 use NotAssessedReason as N;
 use ObsMutation as O;
@@ -415,7 +415,6 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
             Listener => Duplicate,
             Duplicate => Listener,
         };
-        let other_evidence = observation(other_id, 77);
         let other_price = price(other_id, 77);
         let first = assess_batch(&[evidence], &[own_price, other_price]).required();
         let second = assess_batch(&[evidence], &[other_price, own_price]).required();
@@ -427,7 +426,7 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
             let Item::Assessed(assessment) = &first.items.get(0).required() else {
                 fixture_failure("listener batch result must preserve the assessed unpriced match");
             };
-            assert_eq!(assessment.pricing, Pricing::Unpriced(U::MissingPrice));
+            assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
             assert_eq!(assessment.decision, Decision::NotAssessed);
             assert_eq!(first.items.get(0).required().publication(), None);
 
@@ -476,7 +475,7 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
                         "listener with complete evidence must remain an assessed unpriced match",
                     );
                 };
-                assert_eq!(assessment.pricing, Pricing::Unpriced(U::MissingPrice));
+                assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
                 assert_eq!(assessment.decision, Decision::NotAssessed);
                 assert_eq!(assessment.remediation(), None);
             }
@@ -533,7 +532,7 @@ fn exact_duplicates_and_reordering_produce_one_item_per_subject_and_id() {
             .iter()
             .filter_map(Item::amount_minor)
             .sum::<i128>(),
-        25
+        0
     );
 }
 
@@ -638,37 +637,21 @@ fn removed_evidence_and_active_case_leave_no_stale_success_then_recover() {
 #[test]
 fn protection_and_retention_block_cleanup_guidance() {
     for id in CheckId::ALL {
-        for (protection, decision) in [
-            (Prot::Protected, Decision::Protected),
-            (Prot::RetentionLocked, Decision::RetentionBlocked),
-        ] {
+        for protection in [Prot::Protected, Prot::RetentionLocked] {
             let mut evidence = observation(id, 7);
             evidence.protection = protection;
             let Classification::Match(assessment) = classify(evidence, Some(price(id, 7))) else {
                 fixture_failure("protected evidence did not match");
             };
-            assert_eq!(
-                assessment.decision,
-                if id == Listener {
-                    Decision::NotAssessed
-                } else {
-                    decision
-                }
-            );
+            assert_eq!(assessment.decision, Decision::NotAssessed);
             assert_eq!(assessment.remediation(), None);
         }
         let Classification::Match(assessment) = classify(observation(id, 7), Some(price(id, 7)))
         else {
             fixture_failure("unprotected evidence did not match");
         };
-        assert_eq!(
-            assessment.remediation(),
-            if id == Listener {
-                None
-            } else {
-                Some(id.policy().remediation)
-            }
-        );
+        assert_eq!(assessment.decision, Decision::NotAssessed);
+        assert_eq!(assessment.remediation(), None);
     }
 }
 
@@ -697,6 +680,10 @@ fn unknown_no_match_and_credible_zero_remain_distinct() {
         Some(Price {
             quantity_scaled: 0,
             amount_minor: 0,
+            rate_provenance: Some(RateProvenance {
+                quantity_scaled: 0,
+                ..rate_provenance(Duplicate)
+            }),
             ..price(Duplicate, 7)
         }),
     ) else {

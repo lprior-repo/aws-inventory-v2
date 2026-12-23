@@ -1153,19 +1153,88 @@ fn eligible<S: Copy>(observation: &Observation<S>) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == amount_fault_spec(*price)))]
 fn amount_fault<S: Copy>(price: &Price<S>) -> Option<UnpricedReason> {
-    let Some(product) = price
+    let result = match price
         .quantity_scaled
         .checked_mul(price.rate_minor_per_scaled_hour)
-    else {
-        return Some(UnpricedReason::AmountOverflow);
+    {
+        None => Some(UnpricedReason::AmountOverflow),
+        Some(product) if product % 10_000_000_000 != 0 => Some(UnpricedReason::InexactAmount),
+        Some(product) if product / 10_000_000_000 != price.amount_minor => {
+            Some(UnpricedReason::AmountQuantityMismatch)
+        }
+        Some(_) => None,
     };
-    if product % 10_000_000_000 != 0 {
-        return Some(UnpricedReason::InexactAmount);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == amount_fault_spec(*price));
     }
-    if product / 10_000_000_000 != price.amount_minor {
-        return Some(UnpricedReason::AmountQuantityMismatch);
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantity_matches_spec(*observation, *price)))]
+fn quantity_matches<S: Copy>(observation: &Observation<S>, price: &Price<S>) -> Option<bool> {
+    let result = match observation.signal {
+        None => None,
+        Some(signal) => match signal.billable_quantity_scaled {
+            None => None,
+            Some(quantity_scaled) => Some(quantity_scaled == price.quantity_scaled),
+        },
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == quantity_matches_spec(*observation, *price)) by {
+            reveal(quantity_matches_spec);
+        }
     }
-    None
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == post_amount_fault_spec(*observation, *price)))]
+fn post_amount_fault<S: Copy + PartialEq>(
+    observation: &Observation<S>,
+    price: &Price<S>,
+) -> Option<UnpricedReason> {
+    let quantity_matches = quantity_matches(observation, price);
+    let amount_fault_result = amount_fault(price);
+    let result = match (amount_fault_result, quantity_matches, observation.id) {
+        (Some(reason), _, _) => Some(reason),
+        (None, None, CheckId::DuplicateOverlappingLoadBalancer) => {
+            Some(UnpricedReason::MissingQuantityEvidence)
+        }
+        (None, None, _) => Some(UnpricedReason::QuantityMismatch),
+        (None, Some(false), _) => Some(UnpricedReason::QuantityMismatch),
+        (None, Some(true), CheckId::DuplicateOverlappingLoadBalancer) => {
+            Some(UnpricedReason::MissingQuantityEvidence)
+        }
+        (None, Some(true), _) => Some(UnpricedReason::NoAvoidableCharge),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(amount_fault_result == amount_fault_spec(*price));
+        reveal(post_amount_fault_spec);
+        reveal(quantity_matches_spec);
+        reveal(amount_fault_spec);
+        reveal(date_agrees_spec);
+        assert(quantity_matches == quantity_matches_spec(*observation, *price));
+        assert(result == post_amount_fault_spec(*observation, *price)) by {
+            reveal(post_amount_fault_spec);
+            if amount_fault_result.is_some() {
+                assert(amount_fault_spec(*price).is_some());
+            } else {
+                assert(amount_fault_spec(*price).is_none());
+            }
+            if quantity_matches.is_none() {
+                assert(quantity_matches_spec(*observation, *price).is_none());
+            } else if quantity_matches == Some(false) {
+                assert(quantity_matches_spec(*observation, *price) == Some(false));
+            } else {
+                assert(quantity_matches_spec(*observation, *price) == Some(true));
+            }
+        }
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1193,15 +1262,65 @@ fn price_fault<S: Copy + PartialEq>(
                     assert(observation.interval == Some(interval));
                 }
                 if price.interval.start_ms != interval.start_ms {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        assert(observation.interval == Some(interval));
+                        assert(price.subject == observation.subject);
+                        assert(price.id == observation.id);
+                        assert(price.interval.start_ms != interval.start_ms);
+                        assert(!interval_head_agrees_spec(price.interval, interval)) by {
+                            reveal(interval_head_agrees_spec);
+                        }
+                        reveal(price_fault_spec);
+                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                    }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
                 if price.interval.end_ms != interval.end_ms {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        assert(observation.interval == Some(interval));
+                        assert(price.subject == observation.subject);
+                        assert(price.id == observation.id);
+                        assert(price.interval.start_ms == interval.start_ms);
+                        assert(price.interval.end_ms != interval.end_ms);
+                        assert(!interval_head_agrees_spec(price.interval, interval)) by {
+                            reveal(interval_head_agrees_spec);
+                        }
+                        reveal(price_fault_spec);
+                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                    }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
                 if price.interval.complete != interval.complete {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        assert(observation.interval == Some(interval));
+                        assert(price.subject == observation.subject);
+                        assert(price.id == observation.id);
+                        assert(price.interval.start_ms == interval.start_ms);
+                        assert(price.interval.end_ms == interval.end_ms);
+                        assert(price.interval.complete != interval.complete);
+                        assert(!interval_head_agrees_spec(price.interval, interval)) by {
+                            reveal(interval_head_agrees_spec);
+                        }
+                        reveal(price_fault_spec);
+                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                    }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(price.interval.start_ms == interval.start_ms);
+                    assert(price.interval.end_ms == interval.end_ms);
+                    assert(price.interval.complete == interval.complete);
+                }
                 if price.interval.date != interval.date {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        reveal(price_fault_spec);
+                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                    }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
                 #[cfg(inventory_verus)]
@@ -1238,6 +1357,9 @@ fn price_fault<S: Copy + PartialEq>(
                         assert(dates == interval_dates_spec(interval));
                         assert(interval_dates_spec(price.interval) == interval_dates_spec(interval)) by { }
                         assert(dates == Some((start_date, end_date)));
+                        reveal(date_agrees_spec);
+                        assert(interval.date != start_date);
+                        assert(!date_agrees_spec(interval.date, start_date));
                         assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
                     }
                     return Some(UnpricedReason::IntervalMismatch);
@@ -1292,28 +1414,16 @@ fn price_fault<S: Copy + PartialEq>(
                 if provenance.quantity_scaled != price.quantity_scaled {
                     return Some(UnpricedReason::QuantityMismatch);
                 }
-                if let Some(reason) = amount_fault(price) {
-                    return Some(reason);
-                }
-                let Some(quantity_scaled) = observation
-                    .signal
-                    .and_then(|signal| signal.billable_quantity_scaled)
-                else {
-                    return Some(UnpricedReason::QuantityMismatch);
-                };
-                if quantity_scaled != price.quantity_scaled {
-                    return Some(UnpricedReason::QuantityMismatch);
-                }
-                if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
-                    Some(UnpricedReason::MissingQuantityEvidence)
-                } else {
-                    Some(UnpricedReason::NoAvoidableCharge)
-                }
+                post_amount_fault(observation, price)
             }
         }
     };
     #[cfg(inventory_verus)]
     proof! {
+        reveal(price_fault_spec);
+        reveal(interval_dates_spec);
+        reveal(interval_head_agrees_spec);
+        reveal(date_agrees_spec);
         assert(result == price_fault_spec(*observation, *price)) by { };
     }
     result
@@ -1347,8 +1457,10 @@ fn matched<S: Copy + PartialEq>(
         reveal(decision_spec);
     }
     let pricing = match selection {
-        PriceSelection::Missing => Pricing::Unpriced(UnpricedReason::MissingPrice),
-
+        PriceSelection::Missing => Pricing::Unpriced(match observation.id {
+            CheckId::UnreferencedSharedListener => UnpricedReason::NoAvoidableCharge,
+            CheckId::DuplicateOverlappingLoadBalancer => UnpricedReason::MissingQuantityEvidence,
+        }),
         PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
         PriceSelection::One(price) => match price_fault(&observation, &price) {
             Some(reason) => Pricing::Unpriced(reason),

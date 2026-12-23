@@ -162,9 +162,12 @@ pub open spec fn interval_head_agrees_spec(
         && price_interval.complete == observation_interval.complete
 }
 
-pub closed spec fn amount_fault_spec<S>(price: Price<S>) -> Option<UnpricedReason> {
+pub open spec fn amount_fault_spec<S>(price: Price<S>) -> Option<UnpricedReason> {
     if (price.quantity_scaled as int * price.rate_minor_per_scaled_hour as int)
-        > i128::MAX as int {
+        > i128::MAX as int
+        || (price.quantity_scaled as int * price.rate_minor_per_scaled_hour as int)
+            < i128::MIN as int
+    {
         Some(UnpricedReason::AmountOverflow)
     } else if (price.quantity_scaled as int * price.rate_minor_per_scaled_hour as int)
         % money_scale_spec() != 0 {
@@ -177,9 +180,46 @@ pub closed spec fn amount_fault_spec<S>(price: Price<S>) -> Option<UnpricedReaso
     }
 }
 
+pub open spec fn quantity_matches_spec<S>(
+    observation: Observation<S>,
+    price: Price<S>,
+) -> Option<bool> {
+    match observation.signal {
+        None => None,
+        Some(signal) => match signal.billable_quantity_scaled {
+            None => None,
+            Some(quantity_scaled) => Some(quantity_scaled == price.quantity_scaled),
+        },
+    }
+}
+
+pub open spec fn post_amount_fault_spec<S>(
+    observation: Observation<S>,
+    price: Price<S>,
+) -> Option<UnpricedReason> {
+    match (
+        amount_fault_spec(price),
+        quantity_matches_spec(observation, price),
+        observation.id,
+    ) {
+        (Some(reason), _, _) => Some(reason),
+        (None, None, CheckId::DuplicateOverlappingLoadBalancer) => {
+            Some(UnpricedReason::MissingQuantityEvidence)
+        }
+        (None, None, _) => Some(UnpricedReason::QuantityMismatch),
+        (None, Some(false), _) => Some(UnpricedReason::QuantityMismatch),
+        (None, Some(true), CheckId::DuplicateOverlappingLoadBalancer) => {
+            Some(UnpricedReason::MissingQuantityEvidence)
+        }
+        (None, Some(true), _) => Some(UnpricedReason::NoAvoidableCharge),
+    }
+}
+
 pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S>) -> Option<
     UnpricedReason,
 > {
+    let interval_dates = interval_dates_spec(price.interval);
+    let amount_fault = amount_fault_spec(price);
     if price.subject != observation.subject {
         Some(UnpricedReason::SubjectMismatch)
     } else if match (price.id, observation.id) {
@@ -193,8 +233,8 @@ pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S
         Some(UnpricedReason::IntervalMismatch)
     } else if !date_agrees_spec(price.interval.date, observation.interval->Some_0.date) {
         Some(UnpricedReason::IntervalMismatch)
-    } else if interval_dates_spec(price.interval).is_none() || !date_agrees_spec(
-        interval_dates_spec(price.interval)->Some_0.0,
+    } else if interval_dates.is_none() || !date_agrees_spec(
+        interval_dates->Some_0.0,
         price.interval.date,
     ) {
         Some(UnpricedReason::IntervalMismatch)
@@ -242,10 +282,10 @@ pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S
             Some(UnpricedReason::IntervalMismatch)
         } else if !date_agrees_spec(
             provenance.rate_date,
-            interval_dates_spec(price.interval)->Some_0.0,
-        ) || date_gt(provenance.effective_start, interval_dates_spec(price.interval)->Some_0.0)
+            interval_dates->Some_0.0,
+        ) || date_gt(provenance.effective_start, interval_dates->Some_0.0)
             || (match provenance.effective_end {
-                Some(end) => date_le(end, interval_dates_spec(price.interval)->Some_0.1),
+                Some(end) => date_le(end, interval_dates->Some_0.1),
                 None => false,
             }) {
             Some(UnpricedReason::StaleRate)
@@ -253,18 +293,8 @@ pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S
             Some(UnpricedReason::RateMismatch)
         } else if provenance.quantity_scaled != price.quantity_scaled {
             Some(UnpricedReason::QuantityMismatch)
-        } else if amount_fault_spec(price).is_some() {
-            amount_fault_spec(price)
-        } else if observation.signal.is_none()
-            || observation.signal->Some_0.billable_quantity_scaled.is_none() {
-            Some(UnpricedReason::QuantityMismatch)
-        } else if observation.signal->Some_0.billable_quantity_scaled->Some_0
-            != price.quantity_scaled {
-            Some(UnpricedReason::QuantityMismatch)
-        } else if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
-            Some(UnpricedReason::MissingQuantityEvidence)
         } else {
-            Some(UnpricedReason::NoAvoidableCharge)
+            post_amount_fault_spec(observation, price)
         }
     }
 }
@@ -286,8 +316,10 @@ pub open spec fn matched_selection_spec<S>(
     selection: PriceSelection<S>,
 ) -> Classification<S> {
     let pricing = match selection {
-        PriceSelection::Missing => Pricing::Unpriced(UnpricedReason::MissingPrice),
-
+        PriceSelection::Missing => Pricing::Unpriced(match observation.id {
+            CheckId::UnreferencedSharedListener => UnpricedReason::NoAvoidableCharge,
+            CheckId::DuplicateOverlappingLoadBalancer => UnpricedReason::MissingQuantityEvidence,
+        }),
         PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
         PriceSelection::One(price) => match price_fault_spec(observation, price) {
             Some(reason) => Pricing::Unpriced(reason),
