@@ -47,7 +47,9 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
 pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
     let discount = x86 - arm;
-    let result = x86 > 0 && arm >= 0 && arm <= x86
+    let result = x86 > 0
+        && arm >= 0
+        && arm <= x86
         && (discount > x86 / 10 || x86 % 10 == 0 && discount == x86 / 10);
     #[cfg(inventory_verus)]
     proof! { assert(result == discount_qualified_spec(x86, arm)); }
