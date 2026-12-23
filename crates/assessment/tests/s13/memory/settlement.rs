@@ -528,12 +528,12 @@ async fn compare_publication(
     let plan_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM inventory.sweep_plans WHERE sweep_id=$1")
             .bind(complete_sweep.as_str())
-            .fetch_one(&store.pool)
+            .fetch_one(store.pool())
             .await?;
     let retained_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM inventory.retained_sweeps WHERE sweep_id=$1")
             .bind(complete_sweep.as_str())
-            .fetch_one(&store.pool)
+            .fetch_one(store.pool())
             .await?;
     assert_eq!(plan_count, 0);
     assert_eq!(retained_count, 0);
@@ -610,7 +610,7 @@ async fn publish_selected_plan(store: &PgStore, registry: SchemaRegistry) -> Tes
         "SELECT selection_mode,status,partition FROM inventory.retained_sweeps WHERE sweep_id=$1",
     )
     .bind(sweep.as_str())
-    .fetch_one(&store.pool)
+    .fetch_one(store.pool())
     .await?;
     assert_eq!(
         (mode.as_str(), status.as_str(), partition.as_str()),
@@ -621,7 +621,7 @@ async fn publish_selected_plan(store: &PgStore, registry: SchemaRegistry) -> Tes
          FROM inventory.resource_scopes WHERE account=$1",
     )
     .bind(account.as_str())
-    .fetch_one(&store.pool)
+    .fetch_one(store.pool())
     .await?;
     assert_eq!((scope_count, promoted_scopes), (2, 0));
     Ok(())

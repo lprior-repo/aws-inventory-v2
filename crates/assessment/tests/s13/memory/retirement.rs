@@ -122,7 +122,9 @@ async fn terminal_sweep(
                 .create_sweep_manifest_with_plan(&sweep, account, plan)
                 .await?;
         } else {
-            store.create_sweep_manifest(&sweep, account).await?;
+            store
+                .create_sweep_manifest(&sweep, account.as_str())
+                .await?;
         }
         store.seed_works(std::slice::from_ref(&work)).await?;
         let lease = store
