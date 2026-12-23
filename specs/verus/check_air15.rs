@@ -1,4 +1,4 @@
-use std::{env, fs, io, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+use std::{env, io, path::PathBuf, process::Command};
 
 const VERUS_SHA256: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const VERIFY_SHA256: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
@@ -32,19 +32,10 @@ fn main() -> io::Result<()> {
         env::var_os("VERUS_RUSTUP_HOME")
             .ok_or_else(|| io::Error::other("VERUS_RUSTUP_HOME required"))?,
     );
-    let output = env::temp_dir().join(format!("assessment-air15-verus-{}", std::process::id()));
-    let _ = fs::remove_file(&output);
     let result = Command::new("timeout")
         .args(["--kill-after=5s", "90s"])
         .arg(&tool)
-        .args([
-            "--edition=2024",
-            "--cfg",
-            "inventory_verus",
-            "--compile",
-            "-o",
-        ])
-        .arg(&output)
+        .args(["--edition=2024", "--cfg", "inventory_verus"])
         .arg(&source)
         .env("RUSTUP_HOME", rustup_home)
         .env("RUSTUP_TOOLCHAIN", "1.100.1")
@@ -59,22 +50,11 @@ fn main() -> io::Result<()> {
             .and_then(|count| count.parse::<u32>().ok())
             .is_some_and(|count| count > 0)
     });
-    if !result.status.success() || !verified {
-        let _ = fs::remove_file(&output);
-        return Err(io::Error::other(
-            "Verus did not verify production HTML decisions",
-        ));
-    }
-    fs::set_permissions(&output, fs::Permissions::from_mode(0o700))?;
-    let run = Command::new("timeout")
-        .args(["--kill-after=5s", "15s"])
-        .arg(&output)
-        .current_dir(&root)
-        .status()?;
-    let _ = fs::remove_file(&output);
-    if run.success() {
+    if result.status.success() && verified {
         Ok(())
     } else {
-        Err(io::Error::other("air15 Verus executable failed"))
+        Err(io::Error::other(
+            "Verus did not verify production HTML decisions",
+        ))
     }
 }

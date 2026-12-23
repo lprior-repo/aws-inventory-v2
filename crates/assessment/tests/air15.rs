@@ -770,7 +770,7 @@ fn report_byte_limit_rejects_output_without_stale_partial_result() -> Result<(),
             let suffix_length = inventory_assessment::report::html::MAX_HTML_FIELD_BYTES
                 .checked_sub(prefix.len())
                 .ok_or("resource prefix exceeds the HTML field limit")?;
-            resource(&format!("{prefix}{}", "\"".repeat(suffix_length)))
+            resource(&format!("{prefix}{}", "&".repeat(suffix_length)))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let resource_coverage = resources
