@@ -18,6 +18,8 @@ pub struct MonthlyBoundary {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthlyEvidence {
     pub(crate) deployed_resource_digest: [u8; 32],
+    pub(crate) billed_resource_digest: [u8; 32],
+    pub(crate) billed_owner_digest: [u8; 32],
     pub(crate) period_year: u16,
     pub(crate) period_month: u8,
     pub(crate) range_start: MonthlyBoundary,
@@ -91,6 +93,8 @@ impl MonthlyBoundary {
 impl MonthlyEvidence {
     pub(crate) open spec fn parts(self) -> (
         [u8; 32],
+        [u8; 32],
+        [u8; 32],
         u16,
         u8,
         MonthlyBoundary,
@@ -103,6 +107,8 @@ impl MonthlyEvidence {
     ) {
         (
             self.deployed_resource_digest,
+            self.billed_resource_digest,
+            self.billed_owner_digest,
             self.period_year,
             self.period_month,
             self.range_start,
@@ -117,6 +123,8 @@ impl MonthlyEvidence {
 
     pub(crate) open spec fn from_parts_spec(
         deployed_resource_digest: [u8; 32],
+        billed_resource_digest: [u8; 32],
+        billed_owner_digest: [u8; 32],
         period_year: u16,
         period_month: u8,
         range_start: MonthlyBoundary,
@@ -129,6 +137,8 @@ impl MonthlyEvidence {
     ) -> Self {
         Self {
             deployed_resource_digest,
+            billed_resource_digest,
+            billed_owner_digest,
             period_year,
             period_month,
             range_start,
@@ -145,6 +155,8 @@ impl MonthlyEvidence {
         ensures
             self.parts() == (
                 self.deployed_resource_digest,
+                self.billed_resource_digest,
+                self.billed_owner_digest,
                 self.period_year,
                 self.period_month,
                 self.range_start,
@@ -159,6 +171,8 @@ impl MonthlyEvidence {
     }
     pub(crate) proof fn from_parts_projections(
         deployed_resource_digest: [u8; 32],
+        billed_resource_digest: [u8; 32],
+        billed_owner_digest: [u8; 32],
         period_year: u16,
         period_month: u8,
         range_start: MonthlyBoundary,
@@ -172,6 +186,8 @@ impl MonthlyEvidence {
         ensures
             Self::from_parts_spec(
                 deployed_resource_digest,
+                billed_resource_digest,
+                billed_owner_digest,
                 period_year,
                 period_month,
                 range_start,
@@ -183,6 +199,8 @@ impl MonthlyEvidence {
                 source_row_digest,
             ).parts() == (
                 deployed_resource_digest,
+                billed_resource_digest,
+                billed_owner_digest,
                 period_year,
                 period_month,
                 range_start,
@@ -202,7 +220,7 @@ pub open spec fn finding_period_matches_spec(finding_period: u64, year: u16, mon
         && year <= 9999
         && month > 0
         && month <= 12
-        && finding_period as int == year as int * 100 + month as int
+        && finding_period == (year as u64) * 100 + month as u64
 }
 
 pub(crate) open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -> bool {
@@ -213,10 +231,10 @@ pub(crate) open spec fn monthly_boundary_valid_spec(boundary: MonthlyBoundary) -
 
 pub(crate) open spec fn monthly_range_valid_spec(monthly: MonthlyEvidence) -> bool {
     let parts = monthly.parts();
-    let start = parts.3.parts();
-    let end = parts.4.parts();
-    monthly_boundary_valid_spec(parts.3) && monthly_boundary_valid_spec(parts.4) && start.0
-        == parts.1 && start.1 == parts.2 && if start.1 < 12 {
+    let start = parts.5.parts();
+    let end = parts.6.parts();
+    monthly_boundary_valid_spec(parts.5) && monthly_boundary_valid_spec(parts.6) && start.0
+        == parts.3 && start.1 == parts.4 && if start.1 < 12 {
         end.0 == start.0 && end.1 == start.1 + 1
     } else {
         start.0 < 9999 && end.0 == start.0 + 1 && end.1 == 1
@@ -245,18 +263,41 @@ pub(crate) open spec fn candidate_quantity_spec(
                     if quantity > 0
                         && lookback_spend_usd_micros == quantity
                         && finding_quantity == lookback_spend_usd_micros
-                        && parts.1 <= 9999
-                        && 1 <= parts.2 <= 12
-                        && parts.8 > 0
+                        && parts.3 <= 9999
+                        && 1 <= parts.4 <= 12
+                        && parts.10 > 0
                         && digests_equal_spec(parts.0, digest)
+                        && digest_is_nonzero_spec(parts.1)
+                        && digest_is_nonzero_spec(parts.2)
+                        && digests_equal_spec(parts.2, digest)
+                        && (match evidence.kind {
+                            super::MlKind::SageMakerNotebook => {
+                                super::option_digest_equal_spec(
+                                    evidence.attached_storage_owner_digest,
+                                    Some(digest),
+                                )
+                            }
+                            super::MlKind::BedrockProvisionedThroughput => true,
+                            super::MlKind::Other => false,
+                        })
+                        && (match (evidence.kind, evidence.attached_storage_resource_digest) {
+                            (super::MlKind::BedrockProvisionedThroughput, _) => {
+                                digests_equal_spec(parts.1, digest)
+                            }
+                            (super::MlKind::SageMakerNotebook, Some(storage_digest)) => {
+                                digests_equal_spec(parts.1, storage_digest)
+                                    && !digests_equal_spec(storage_digest, digest)
+                            }
+                            _ => false,
+                        })
                         && monthly_range_valid_spec(monthly)
-                        && parts.5 > 0
-                        && parts.6 > 0
+                        && parts.7 > 0
                         && parts.8 > 0
+                        && parts.10 > 0
+                        && digest_is_nonzero_spec(parts.11)
                         && digest_is_nonzero_spec(parts.9)
-                        && digest_is_nonzero_spec(parts.7)
-                        && finding_period_matches_spec(finding_period, parts.1, parts.2) {
-                        Some(parts.6)
+                        && finding_period_matches_spec(finding_period, parts.3, parts.4) {
+                        Some(parts.8)
                     } else {
                         None
                     }
@@ -286,6 +327,8 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use sha2::{Digest, Sha256};
 
@@ -377,29 +420,6 @@ fn is_region_code(prefix: &str) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_ml_instance_size(size: &str) -> bool {
-    matches!(
-        size,
-        "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "metal"
-    ) || size.strip_suffix("xlarge").is_some_and(|multiplier| {
-        !multiplier.is_empty()
-            && multiplier.as_bytes().iter().all(u8::is_ascii_digit)
-            && multiplier.parse::<u32>().is_ok_and(|value| value > 1)
-    })
-}
-
-#[cfg(not(inventory_verus))]
-fn is_ml_instance_family(family: &str) -> bool {
-    matches!(
-        family,
-        "t" | "m" | "c" | "r" | "i" | "g" | "p" | "inf" | "trn" | "ml" | "dl"
-    ) || ["t", "m", "c", "r", "i", "g", "p"].iter().any(|prefix| {
-        family.strip_prefix(prefix).is_some_and(|suffix| {
-            !suffix.is_empty() && suffix.as_bytes().iter().all(u8::is_ascii_digit)
-        })
-    })
-}
-#[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
     let usage = match usage.split_once('-') {
         Some((prefix, suffix)) if has_usage_region_prefix(prefix, region) => suffix,
@@ -408,15 +428,7 @@ fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
     };
     match check {
         CheckId::UnusedProvisionedBedrockThroughput => usage == "ProvisionedModelUnits",
-        CheckId::InactiveNotebook => {
-            let Some(instance) = usage.strip_prefix("NotebookInstance:ml.") else {
-                return false;
-            };
-            let Some((family, size)) = instance.split_once('.') else {
-                return false;
-            };
-            is_ml_instance_family(family) && is_ml_instance_size(size)
-        }
+        CheckId::InactiveNotebook => usage == "TimedStorage-ByteHrs",
     }
 }
 
@@ -430,13 +442,6 @@ fn digests_equal(left: [u8; 32], right: [u8; 32]) -> bool {
 
 #[cfg(inventory_verus)]
 use vstd::prelude::{proof, verus_exec_expr};
-
-#[cfg(not(inventory_verus))]
-macro_rules! consumer_loop {
-    (($($condition:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
-        while $($condition)* { $($body)* }
-    };
-}
 
 #[cfg(inventory_verus)]
 macro_rules! consumer_loop {
@@ -454,6 +459,14 @@ macro_rules! consumer_loop {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == digest_is_nonzero_spec(digest),
 ))]
+#[cfg(not(inventory_verus))]
+fn digest_is_nonzero(digest: [u8; 32]) -> bool {
+    digest.iter().any(|byte| *byte != 0)
+}
+
+#[cfg(inventory_verus)]
+#[verus_verify]
+#[verus_spec(result => ensures result == digest_is_nonzero_spec(digest),)]
 fn digest_is_nonzero(digest: [u8; 32]) -> bool {
     let mut index = 0usize;
     consumer_loop!((index < 32), [
@@ -461,7 +474,6 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
         forall|i: int| 0 <= i < index ==> digest[i] == 0,
     ], [32 - index], {
         if digest[index] != 0 {
-            #[cfg(inventory_verus)]
             proof! {
                 assert(0 <= index < 32);
                 assert(exists|i: int| 0 <= i < 32 && digest[i] != 0);
@@ -470,7 +482,6 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
         }
         index += 1;
     });
-    #[cfg(inventory_verus)]
     proof! {
         assert(!exists|i: int| 0 <= i < 32 && digest[i] != 0);
     }
@@ -481,46 +492,36 @@ fn digest_is_nonzero(digest: [u8; 32]) -> bool {
     result == finding_period_matches_spec(finding_period, year, month),
 ))]
 fn finding_period_matches(finding_period: u64, year: u16, month: u8) -> bool {
-    year > 0
-        && year <= 9999
-        && (1..=12).contains(&month)
-        && u64::from(year) * 100 + u64::from(month) == finding_period
+    if year == 0 || year > 9999 || month == 0 || month > 12 {
+        return false;
+    }
+    let period_year = finding_period / 100;
+    let period_month = finding_period % 100;
+    period_year == u64::from(year) && period_month == u64::from(month)
 }
 
 #[cfg(not(inventory_verus))]
 fn source_row_digest(
-    checksum: [u8; 32],
-    row_number: usize,
-    line_item_type: &str,
-    reservation_arn: Option<&str>,
-    usage_start: &str,
-    usage_end: &str,
-    usage_amount: i128,
-    payer_account: &str,
-    usage_account: Option<&str>,
-    region: &str,
-    service: &str,
-    usage: &str,
-    period: &str,
-    amount: i128,
-    resource_id: Option<&str>,
+    file: &BillFile<'_, '_>,
+    line: &crate::finance::cur2_adapter::Cur2Line<'_>,
 ) -> Result<[u8; 32], SavingsProjectionError> {
+    let normalized = line.normalized();
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-wml02-cur-row-v1");
-    hasher.update(checksum);
-    hasher.update(row_number.to_le_bytes());
+    hasher.update(file.content_checksum());
+    hasher.update(line.row_number().to_le_bytes());
     for field in [
-        Some(line_item_type),
-        reservation_arn,
-        Some(usage_start),
-        Some(usage_end),
-        Some(payer_account),
-        usage_account,
-        Some(region),
-        Some(service),
-        Some(usage),
-        Some(period),
-        resource_id,
+        Some(line.line_item_type()),
+        line.reservation_arn(),
+        Some(line.usage_interval().start()),
+        Some(line.usage_interval().end()),
+        Some(normalized.payer_account()),
+        normalized.usage_account(),
+        Some(normalized.region()),
+        Some(normalized.service()),
+        Some(normalized.usage()),
+        Some(normalized.period()),
+        line.resource_id(),
     ] {
         match field {
             Some(value) => {
@@ -535,17 +536,19 @@ fn source_row_digest(
             None => hasher.update([0]),
         }
     }
-    hasher.update(usage_amount.to_le_bytes());
-    hasher.update(amount.to_le_bytes());
+    hasher.update(line.usage_amount().scaled_units().to_le_bytes());
+    hasher.update(line.amount().scaled_units().to_le_bytes());
     Ok(hasher.finalize().into())
 }
 
 #[cfg(not(inventory_verus))]
 fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
     if month == 12 {
-        (year < 9999).then_some((year + 1, 1))
+        year.checked_add(1)
+            .filter(|year| *year <= 9999)
+            .map(|year| (year, 1))
     } else if (1..=11).contains(&month) {
-        Some((year, month + 1))
+        month.checked_add(1).map(|month| (year, month))
     } else {
         None
     }
@@ -579,10 +582,10 @@ fn monthly_range_valid(monthly: MonthlyEvidence) -> bool {
     }
     if monthly.range_start.month < 12 {
         monthly.range_end.year == monthly.range_start.year
-            && monthly.range_end.month == monthly.range_start.month + 1
+            && monthly.range_start.month.checked_add(1) == Some(monthly.range_end.month)
     } else {
         monthly.range_start.year < 9999
-            && monthly.range_end.year == monthly.range_start.year + 1
+            && monthly.range_start.year.checked_add(1) == Some(monthly.range_end.year)
             && monthly.range_end.month == 1
     }
 }
@@ -594,6 +597,30 @@ impl MonthlyEvidence {
         row_index: usize,
         check: CheckId,
         finding: FindingView<'_>,
+    ) -> Result<Self, SavingsProjectionError> {
+        if check == CheckId::InactiveNotebook {
+            return Err(SavingsProjectionError::EvidenceBindingMismatch);
+        }
+        let resource_digest = *finding.resource().digest().as_bytes();
+        Self::from_bill_line_for_resource(
+            file,
+            row_index,
+            check,
+            finding,
+            finding.resource().id.as_str(),
+            resource_digest,
+            resource_digest,
+        )
+    }
+
+    fn from_bill_line_for_resource(
+        file: &BillFile<'_, '_>,
+        row_index: usize,
+        check: CheckId,
+        finding: FindingView<'_>,
+        billed_resource_id: &str,
+        billed_resource_digest: [u8; 32],
+        billed_owner_digest: [u8; 32],
     ) -> Result<Self, SavingsProjectionError> {
         let line = file
             .lines()
@@ -607,25 +634,9 @@ impl MonthlyEvidence {
             .usage_account()
             .unwrap_or_else(|| normalized.payer_account());
         let subject = finding.resource().id.as_str();
-        let row_digest = source_row_digest(
-            file.content_checksum(),
-            line.row_number(),
-            line.line_item_type(),
-            line.reservation_arn(),
-            line.usage_interval().start(),
-            line.usage_interval().end(),
-            line.usage_amount().scaled_units(),
-            normalized.payer_account(),
-            normalized.usage_account(),
-            normalized.region(),
-            normalized.service(),
-            normalized.usage(),
-            normalized.period(),
-            line.amount().scaled_units(),
-            line.resource_id(),
-        )?;
+        let row_digest = source_row_digest(file, line)?;
         if finding.finding().subject_key() != subject.as_bytes()
-            || line.resource_id() != Some(subject)
+            || line.resource_id() != Some(billed_resource_id)
             || normalized.region() != finding.resource().region.as_str()
             || usage_account != finding.resource().account.as_str()
             || !deployed_kind_matches(check, finding.resource().kind.as_str())
@@ -670,6 +681,8 @@ impl MonthlyEvidence {
         }
         Ok(Self {
             deployed_resource_digest: *finding.resource().digest().as_bytes(),
+            billed_resource_digest,
+            billed_owner_digest,
             period_year: period.year,
             period_month: period.month,
             range_start: MonthlyBoundary {
@@ -694,6 +707,65 @@ impl MonthlyEvidence {
             source_row_number: line.row_number(),
             source_row_digest: row_digest,
         })
+    }
+
+    pub fn from_notebook_storage_bill_line(
+        file: &BillFile<'_, '_>,
+        row_index: usize,
+        finding: FindingView<'_>,
+        notebook: &ResourceKey,
+        storage: &ResourceKey,
+        evidence: super::MlEvidence,
+    ) -> Result<Self, SavingsProjectionError> {
+        let notebook_digest = *notebook.digest().as_bytes();
+        let storage_digest = *storage.digest().as_bytes();
+        if evidence.kind != super::MlKind::SageMakerNotebook
+            || evidence.notebook_stopped != Some(true)
+            || evidence.deployed_resource_digest != Some(notebook_digest)
+            || evidence.attached_storage_resource_digest != Some(storage_digest)
+            || storage_digest == notebook_digest
+            || evidence.attached_storage_owner_digest != Some(notebook_digest)
+            || evidence
+                .attached_storage_byte_hours
+                .is_none_or(|hours| hours <= 0)
+            || notebook.kind.as_str() != "AWS::SageMaker::NotebookInstance"
+            || storage.kind.as_str() != "AWS::EC2::Volume"
+            || notebook.account != storage.account
+            || notebook.region != storage.region
+            || notebook.digest().as_bytes() != finding.resource().digest().as_bytes()
+        {
+            return Err(SavingsProjectionError::EvidenceBindingMismatch);
+        }
+        let line = file
+            .lines()
+            .get(row_index)
+            .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+        let normalized = line.normalized();
+        let expected_byte_hours = evidence
+            .attached_storage_byte_hours
+            .and_then(|hours| hours.checked_mul(10_000_000_000));
+        if line.line_item_type() != "Usage"
+            || expected_byte_hours != Some(line.usage_amount().scaled_units())
+            || line.resource_id() != Some(storage.id.as_str())
+            || normalized.usage() != "TimedStorage-ByteHrs"
+            || !matches!(normalized.service(), "Amazon SageMaker" | "AmazonSageMaker")
+            || normalized.region() != storage.region.as_str()
+            || normalized
+                .usage_account()
+                .unwrap_or_else(|| normalized.payer_account())
+                != storage.account.as_str()
+        {
+            return Err(SavingsProjectionError::EvidenceBindingMismatch);
+        }
+        Self::from_bill_line_for_resource(
+            file,
+            row_index,
+            CheckId::InactiveNotebook,
+            finding,
+            storage.id.as_str(),
+            *storage.digest().as_bytes(),
+            *notebook.digest().as_bytes(),
+        )
     }
 
     pub const fn monthly_spend_usd_micros(self) -> i128 {
@@ -781,6 +853,29 @@ pub(crate) fn candidate_quantity(
                         && lookback_spend_usd_micros == quantity
                         && finding_quantity == lookback_spend_usd_micros
                         && digests_equal(monthly.deployed_resource_digest, digest)
+                        && digest_is_nonzero(monthly.billed_resource_digest)
+                        && digest_is_nonzero(monthly.billed_owner_digest)
+                        && digests_equal(monthly.billed_owner_digest, digest)
+                        && match evidence.kind {
+                            super::MlKind::BedrockProvisionedThroughput => {
+                                digests_equal(monthly.billed_resource_digest, digest)
+                            }
+                            super::MlKind::SageMakerNotebook => {
+                                super::option_digest_equal(
+                                    evidence.attached_storage_owner_digest,
+                                    Some(digest),
+                                ) && match evidence.attached_storage_resource_digest {
+                                    Some(storage_digest) => {
+                                        digests_equal(
+                                            monthly.billed_resource_digest,
+                                            storage_digest,
+                                        ) && !digests_equal(storage_digest, digest)
+                                    }
+                                    None => false,
+                                }
+                            }
+                            super::MlKind::Other => false,
+                        }
                         && range_valid
                         && monthly.usage_rate_usd_micros > 0
                         && monthly.monthly_spend_usd_micros > 0
@@ -893,12 +988,7 @@ fn validate_finding(
     let section = view
         .sections()
         .iter()
-        .find(|section| {
-            section
-                .findings()
-                .iter()
-                .any(|candidate| *candidate == finding)
-        })
+        .find(|section| section.findings().contains(&finding))
         .ok_or(SavingsProjectionError::NotCurrentFinding)?;
     if !source_link_matches(section, &finding, signal.source)
         || !safe_report.finding_matches(

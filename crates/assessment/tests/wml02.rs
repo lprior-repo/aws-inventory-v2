@@ -39,6 +39,12 @@ fn notebook(usage: Option<i128>) -> MlEvidence {
         spend_window_start: Some(1),
         spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some([9; 32]),
+        attached_storage_owner_digest: Some([8; 32]),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     }
 }
@@ -169,7 +175,7 @@ fn monthly_evidence(
         spend,
         usage_amount,
         match check {
-            CheckId::InactiveNotebook => "USE1-NotebookInstance:ml.t3.medium",
+            CheckId::InactiveNotebook => "TimedStorage-ByteHrs",
             CheckId::UnusedProvisionedBedrockThroughput => "USE1-ProvisionedModelUnits",
         },
         usage_start,
@@ -188,10 +194,27 @@ fn monthly_evidence_with_usage(
     usage_end: &str,
 ) -> Result<MonthlyEvidence, SavingsProjectionError> {
     let amount = format!("{}.{:010}", spend / 1_000_000, (spend % 1_000_000) * 10_000);
+    let storage_byte_hours = 1i128;
+    let storage_usage_amount = "1";
     let service = match check {
         CheckId::InactiveNotebook => "Amazon SageMaker",
         CheckId::UnusedProvisionedBedrockThroughput => "AmazonBedrock",
     };
+    let storage = if check == CheckId::InactiveNotebook {
+        Some(ResourceKey {
+            account: key.account.clone(),
+            region: key.region.clone(),
+            kind: Kind::parse("AWS::EC2::Volume")
+                .map_err(|_| SavingsProjectionError::EvidenceBindingMismatch)?,
+            id: ResourceId::parse("vol-0abc1234")
+                .map_err(|_| SavingsProjectionError::EvidenceBindingMismatch)?,
+        })
+    } else {
+        None
+    };
+    let row_resource_id = storage
+        .as_ref()
+        .map_or(key.id.as_str(), |volume| volume.id.as_str());
     let row = Cur2ExportRow {
         row_number: 1,
         line_item_type: Some("Usage"),
@@ -204,15 +227,48 @@ fn monthly_evidence_with_usage(
         usage: Some(usage),
         usage_start: Some(usage_start),
         usage_end: Some(usage_end),
-        usage_amount: Some(usage_amount),
+        usage_amount: Some(if check == CheckId::InactiveNotebook {
+            storage_usage_amount
+        } else {
+            usage_amount
+        }),
         amount: Some(amount.as_str()),
         currency: Some("USD"),
-        resource_id: Some(key.id.as_str()),
+        resource_id: Some(row_resource_id),
         bedrock_model: None,
     };
     let file = BillFile::ingest("ml-monthly", &[row])
         .map_err(|_| SavingsProjectionError::MonthlyQuantityNotEstablished)?;
-    MonthlyEvidence::from_bill_line(&file, 0, check, finding)
+    match storage.as_ref() {
+        Some(storage) => MonthlyEvidence::from_notebook_storage_bill_line(
+            &file,
+            0,
+            finding,
+            key,
+            &storage,
+            MlEvidence {
+                kind: MlKind::SageMakerNotebook,
+                deployed_resource_digest: Some(*key.digest().as_bytes()),
+                committed_spend_usd_micros: Some(spend),
+                observed_usage_events: Some(0),
+                usage_deployed_resource_digest: Some(*key.digest().as_bytes()),
+                usage_lookback_hours: Some(LOOKBACK_HOURS),
+                usage_window_start: Some(1),
+                usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+                spend_window_start: Some(1),
+                spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+                lookback_hours: Some(LOOKBACK_HOURS),
+                provisioned_unit_hours: None,
+                reserved_or_dr_capacity: None,
+                notebook_stopped: Some(true),
+                attached_storage_resource_digest: Some(*storage.digest().as_bytes()),
+                attached_storage_owner_digest: Some(*key.digest().as_bytes()),
+                attached_storage_byte_hours: Some(storage_byte_hours),
+                retention_guard: false,
+            },
+        ),
+        None => MonthlyEvidence::from_bill_line(&file, 0, check, finding),
+    }
 }
 
 fn ml_signal<'view>(
@@ -234,6 +290,21 @@ fn ml_signal<'view>(
         "2026-01-01T00:00:00Z",
         "2026-02-01T00:00:00Z",
     )?;
+    let storage_digest = if check == CheckId::InactiveNotebook {
+        Some(
+            ResourceKey {
+                account: key.account.clone(),
+                region: key.region.clone(),
+                kind: Kind::parse("AWS::EC2::Volume")?,
+                id: ResourceId::parse("vol-0abc1234")?,
+            }
+            .digest()
+            .as_bytes()
+            .to_owned(),
+        )
+    } else {
+        None
+    };
     Ok(MlSignal {
         check,
         finding,
@@ -252,6 +323,13 @@ fn ml_signal<'view>(
             spend_window_start: Some(1),
             spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
             lookback_hours: Some(LOOKBACK_HOURS),
+            provisioned_unit_hours: Some(1),
+            reserved_or_dr_capacity: Some(false),
+            notebook_stopped: Some(true),
+            attached_storage_resource_digest: storage_digest,
+            attached_storage_owner_digest: (check == CheckId::InactiveNotebook)
+                .then(|| *key.digest().as_bytes()),
+            attached_storage_byte_hours: (check == CheckId::InactiveNotebook).then_some(1),
             retention_guard: false,
         },
         monthly_evidence: Some(monthly),
@@ -318,6 +396,12 @@ fn external_consumer_only_receives_nonfinancial_candidates()
         spend_window_start: Some(1),
         spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some([9; 32]),
+        attached_storage_owner_digest: Some([8; 32]),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     };
     let bedrock_success = assess_batch(&[(bedrock_check, bedrock_evidence)]);
@@ -483,9 +567,12 @@ fn external_consumer_only_receives_nonfinancial_candidates()
 
 #[test]
 fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn std::error::Error>> {
-    let check = CheckId::InactiveNotebook;
-    let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-rate-0abc1234")?;
-    let finding = ml_finding(check, "notebook-rate-0abc1234", 1_000_000, 61, 202601)?;
+    let check = CheckId::UnusedProvisionedBedrockThroughput;
+    let key = resource_key(
+        "AWS::Bedrock::ProvisionedThroughput",
+        "bedrock-rate-0abc1234",
+    )?;
+    let finding = ml_finding(check, "bedrock-rate-0abc1234", 1_000_000, 61, 202601)?;
     let findings = [&finding];
     let keys = [key];
     let view = ml_view(&findings, &keys)?;
@@ -498,7 +585,7 @@ fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn s
         check,
         finding_view,
         one(&keys),
-        1_000_000,
+        1,
         "3",
         "2026-01-01T00:00:00Z",
         "2026-02-01T00:00:00Z",
@@ -1038,9 +1125,9 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
         );
     }
     for wrong_usage in [
-        "NotebookInstance:ml.t3.medium-extra-large",
-        "US-Wrong-NotebookInstance:ml.t3.medium",
-        "USE1-NotebookInstance:ml.t3.medium-extra-large",
+        "NotebookInstance:ml.t3.medium",
+        "USE1-Storage",
+        "USW2-TimedStorage-ByteHrs",
     ] {
         assert_eq!(
             monthly_evidence_with_usage(

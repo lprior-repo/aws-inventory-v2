@@ -14,8 +14,8 @@ Missing == -1
 SpendDomain == {Missing, 0, 99, 100, 101, 12340, 50000}
 QuantityDomain == SpendDomain \union {1, 10, 12340}
 UsageDomain == {Missing, 0, 1, 42}
-LookbackDomain == {Missing, 0, 743, 744}
-Threshold == 100
+LookbackDomain == {Missing, 0, 719, 720}
+Threshold == 0 \* production has no fixed dollar threshold; positive spend only
 PeriodDomain == {202601, 202602, 202603, 202604}
 RateDomain == SpendDomain \union {1, 7, 10, 12340}
 SourceRowDomain == {Missing, 0, 1}
@@ -30,8 +30,8 @@ Base(check, kind, spend, usage, lookback, guard) ==
      committed_spend_usd_micros |-> spend,
      observed_usage_events |-> usage,
      usage_lookback_hours |-> lookback,
-     usage_window_start |-> 1, usage_window_end |-> 745,
-     spend_window_start |-> 1, spend_window_end |-> 745,
+     usage_window_start |-> 1, usage_window_end |-> 721,
+     spend_window_start |-> 1, spend_window_end |-> 721,
      lookback_hours |-> lookback,
      threshold |-> Threshold,
      retention_guard |-> guard,
@@ -52,15 +52,15 @@ Base(check, kind, spend, usage, lookback, guard) ==
      finding_evidence |-> check, finding_quantity |-> spend]
 
 Bedrock == Base("bedrock-provisioned-throughput", "bedrock-throughput",
-                50000, 0, 744, FALSE)
+                50000, 0, 720, FALSE)
 BedrockAtThreshold == Base("bedrock-provisioned-throughput", "bedrock-throughput",
-                           100, 0, 744, FALSE)
+                           100, 0, 720, FALSE)
 Notebook == Base("inactive-notebook", "notebook",
-                 12340, 0, 744, FALSE)
+                 12340, 0, 720, FALSE)
 NoSpend == Base("inactive-notebook", "notebook",
-                Missing, 0, 744, FALSE)
+                Missing, 0, 720, FALSE)
 NoUsageObs == Base("inactive-notebook", "notebook",
-                   12340, Missing, 744, FALSE)
+                   12340, Missing, 720, FALSE)
 BedrockNoUsageObs == [Bedrock EXCEPT !.observed_usage_events = Missing]
 BedrockNoMonthly == [Bedrock EXCEPT !.monthly_quantity = Missing,
                       !.monthly_source_row_number = Missing]
@@ -71,18 +71,18 @@ ZeroLookback == Base("inactive-notebook", "notebook",
 NoIdentity == [Bedrock EXCEPT !.deployed_resource_digest = Missing]
 NoUsageIdentity == [Notebook EXCEPT !.usage_deployed_resource_digest = Missing]
 MismatchedUsageDigest == [Notebook EXCEPT !.usage_deployed_resource_digest = 8]
-MismatchedUsagePeriod == [Bedrock EXCEPT !.usage_lookback_hours = 743]
+MismatchedUsagePeriod == [Bedrock EXCEPT !.usage_lookback_hours = 719]
 MismatchedUsageWindow == [Notebook EXCEPT !.usage_window_start = 2,
-                          !.usage_window_end = 746]
+                          !.usage_window_end = 722]
 NoUsageWindow == [Notebook EXCEPT !.usage_window_end = Missing]
 Guarded == Base("bedrock-provisioned-throughput", "bedrock-throughput",
-                50000, 0, 744, TRUE)
+                50000, 0, 720, TRUE)
 ActiveBedrock == Base("bedrock-provisioned-throughput", "bedrock-throughput",
-                      50000, 1, 744, FALSE)
+                      50000, 1, 720, FALSE)
 ActiveNotebook == Base("inactive-notebook", "notebook",
-                       12340, 42, 744, FALSE)
+                       12340, 42, 720, FALSE)
 WrongKind == Base("bedrock-provisioned-throughput", "other",
-                  50000, 0, 744, FALSE)
+                  50000, 0, 720, FALSE)
 CrossKind == [Notebook EXCEPT !.check = "bedrock-provisioned-throughput"]
 AdverseNotebook == [NoUsageObs EXCEPT !.period = 202602, !.finding_period = 202602,
                     !.evidence = "notebook-adverse", !.finding_evidence = "notebook-adverse",
@@ -125,7 +125,7 @@ RepeatAdverse == [AdverseNotebook EXCEPT !.period = 202604, !.finding_period = 2
                   !.monthly_range_end = [year |-> 2026, month |-> 5, day |-> 1,
                                          hour |-> 0, minute |-> 0, second |-> 0]]
 BedrockBelowThreshold == Base("bedrock-provisioned-throughput", "bedrock-throughput",
-                              99, 0, 744, FALSE)
+                              0, 0, 720, FALSE)
 
 AllInputs == {Bedrock, BedrockAtThreshold, BedrockBelowThreshold, Notebook, NoSpend,
               NoUsageObs, NoLookback, ZeroLookback, NoIdentity, Guarded, ActiveBedrock,
@@ -197,8 +197,7 @@ Classify(input) ==
          \/ input.usage_window_start # input.spend_window_start
          \/ input.usage_window_end # input.spend_window_end THEN "not-assessed"
      ELSE IF input.observed_usage_events > 0 THEN "not-eligible"
-    ELSE IF Delta(input) > 0 /\ Delta(input) >= input.threshold
-         THEN "candidate" ELSE "below-threshold"
+    ELSE IF Delta(input) > 0 THEN "candidate" ELSE "below-threshold"
 
 Savings(input) == 0
 MonthlyBoundaryValid(boundary) ==
@@ -323,10 +322,10 @@ TypeOK ==
         /\ input.observed_usage_events \in UsageDomain
         /\ input.usage_deployed_resource_digest \in {Missing, 7, 8}
         /\ input.usage_lookback_hours \in LookbackDomain
-        /\ input.usage_window_start \in {Missing} \union 1..745
-        /\ input.usage_window_end \in {Missing} \union 1..746
-        /\ input.spend_window_start \in {Missing} \union 1..745
-        /\ input.spend_window_end \in {Missing} \union 1..746
+        /\ input.usage_window_start \in {Missing} \union 1..721
+        /\ input.usage_window_end \in {Missing} \union 1..722
+        /\ input.spend_window_start \in {Missing} \union 1..721
+        /\ input.spend_window_end \in {Missing} \union 1..722
         /\ input.lookback_hours \in LookbackDomain
         /\ input.retention_guard \in BOOLEAN
         /\ input.deployed_resource_digest \in {Missing, 7, 8}
@@ -340,7 +339,7 @@ TypeOK ==
         /\ input.monthly_quantity \in QuantityDomain
         /\ input.monthly_source_checksum = 7
         /\ input.monthly_source_row_number \in SourceRowDomain
-        /\ input.threshold = Threshold
+        /\ input.threshold = 0
         /\ input.subject = "ml-0abc1234"
         /\ input.period \in PeriodDomain
         /\ input.finding_period \in PeriodDomain
@@ -409,16 +408,16 @@ EligibilityIsolatesCheck ==
     /\ Classify(ActiveNotebook) = "not-eligible"
     /\ Bedrock.check # Notebook.check
 
-ThresholdEitherSide ==
+PositiveSpendEitherSide ==
     /\ Classify(BedrockAtThreshold) = "candidate"
-    /\ Delta(BedrockAtThreshold) = Threshold
+    /\ Delta(BedrockAtThreshold) > 0
     /\ \A input \in AllInputs:
         (Classify(input) = "candidate" <=>
             (Eligible(input) /\ RequiredPresent(input)
-             /\ Delta(input) > 0 /\ Delta(input) >= input.threshold))
+             /\ Delta(input) > 0))
         /\ (Classify(input) = "below-threshold" <=>
             (Eligible(input) /\ RequiredPresent(input)
-             /\ (Delta(input) <= 0 \/ Delta(input) < input.threshold)))
+             /\ Delta(input) <= 0))
 
 NotAssessedHasNoSavings ==
     /\ Classify(NoSpend) = "not-assessed"
@@ -527,7 +526,7 @@ EdgeWitness ==
     /\ history[1] = Result(BedrockAtThreshold)
     /\ history[1].classification = "candidate"
     /\ history[1].savings = 0
-    /\ Delta(BedrockAtThreshold) = Threshold
+    /\ Delta(BedrockAtThreshold) > 0
     /\ public_result = history[1]
     /\ consumer_result = Result(BedrockAtThreshold)
     /\ publication_history[1] = PublicationFor(BedrockAtThreshold)

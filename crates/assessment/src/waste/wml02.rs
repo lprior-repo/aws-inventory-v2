@@ -30,6 +30,18 @@ pub open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 }
 
 #[cfg(inventory_verus)]
+pub open spec fn digest_nonzero_spec(digest: [u8; 32]) -> bool {
+    digest[0] != 0 || digest[1] != 0 || digest[2] != 0 || digest[3] != 0
+        || digest[4] != 0 || digest[5] != 0 || digest[6] != 0 || digest[7] != 0
+        || digest[8] != 0 || digest[9] != 0 || digest[10] != 0 || digest[11] != 0
+        || digest[12] != 0 || digest[13] != 0 || digest[14] != 0 || digest[15] != 0
+        || digest[16] != 0 || digest[17] != 0 || digest[18] != 0 || digest[19] != 0
+        || digest[20] != 0 || digest[21] != 0 || digest[22] != 0 || digest[23] != 0
+        || digest[24] != 0 || digest[25] != 0 || digest[26] != 0 || digest[27] != 0
+        || digest[28] != 0 || digest[29] != 0 || digest[30] != 0 || digest[31] != 0
+}
+
+#[cfg(inventory_verus)]
 pub open spec fn quantities_valid_spec(e: MlEvidence) -> bool {
     opt_nonneg_spec(e.committed_spend_usd_micros)
         && opt_nonneg_spec(e.observed_usage_events)
@@ -49,6 +61,25 @@ pub open spec fn quantities_valid_spec(e: MlEvidence) -> bool {
             (Some(start), Some(end), Some(hours)) => end > start && (end - start) as int == hours,
             _ => true,
         })
+        && opt_nonneg_spec(e.provisioned_unit_hours)
+        && opt_nonneg_spec(e.attached_storage_byte_hours)
+        && (match e.attached_storage_resource_digest {
+            Some(digest) => digest_nonzero_spec(digest),
+            None => true,
+        })
+        && (match e.attached_storage_owner_digest {
+            Some(digest) => digest_nonzero_spec(digest),
+            None => true,
+        })
+}
+
+#[cfg(inventory_verus)]
+pub open spec fn check_is_spec(check: CheckId, expected: CheckId) -> bool {
+    match (check, expected) {
+        (CheckId::UnusedProvisionedBedrockThroughput, CheckId::UnusedProvisionedBedrockThroughput)
+        | (CheckId::InactiveNotebook, CheckId::InactiveNotebook) => true,
+        _ => false,
+    }
 }
 
 #[cfg(inventory_verus)]
@@ -121,13 +152,19 @@ pub open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if e.retention_guard {
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+    } else if check_is_spec(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && e.reserved_or_dr_capacity == Some(true)
+    {
+        Classification::NotEligible
+    } else if check_is_spec(check, CheckId::InactiveNotebook) && e.notebook_stopped == Some(false) {
+        Classification::NotEligible
     } else if e.committed_spend_usd_micros.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingCommittedSpend)
     } else if e.lookback_hours.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     } else if e.observed_usage_events.is_none()
         || e.usage_deployed_resource_digest.is_none()
-        || e.usage_deployed_resource_digest != e.deployed_resource_digest
+        || !option_digest_equal_spec(e.usage_deployed_resource_digest, e.deployed_resource_digest)
         || e.usage_lookback_hours.is_none()
         || e.usage_window_start.is_none()
         || e.usage_window_end.is_none()
@@ -138,11 +175,58 @@ pub open spec fn classify_spec(
         || e.usage_window_end != e.spend_window_end
     {
         Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
+    } else if check_is_spec(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && (e.provisioned_unit_hours.is_none() || e.reserved_or_dr_capacity.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingAllocationEvidence)
+    } else if check_is_spec(check, CheckId::InactiveNotebook)
+        && (e.notebook_stopped.is_none()
+            || e.attached_storage_resource_digest.is_none()
+            || e.attached_storage_owner_digest.is_none()
+            || e.attached_storage_byte_hours.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence)
+    } else if check_is_spec(check, CheckId::InactiveNotebook)
+        && !option_digest_equal_spec(e.attached_storage_owner_digest, e.deployed_resource_digest)
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence)
+    } else if check_is_spec(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && e.provisioned_unit_hours == Some(0i128)
+    {
+        Classification::NotEligible
+    } else if check_is_spec(check, CheckId::InactiveNotebook)
+        && e.attached_storage_byte_hours == Some(0i128)
+    {
+        Classification::NotEligible
     } else {
         match e.observed_usage_events {
             None => Classification::NotAssessed(NotAssessedReason::MissingUsageObservation),
             Some(usage) if usage > 0 => Classification::NotEligible,
-            Some(_) => positive_spend_classification_spec(unused_delta_spec(e)),
+            Some(_) => {
+                let spend = unused_delta_spec(e);
+                let eligible = spend > 0
+                    && ((check_is_spec(check, CheckId::UnusedProvisionedBedrockThroughput)
+                        && e.provisioned_unit_hours.unwrap_or(0) > 0
+                        && e.reserved_or_dr_capacity == Some(false))
+                        || (check_is_spec(check, CheckId::InactiveNotebook)
+                            && e.notebook_stopped == Some(true)
+                            && !option_digest_equal_spec(
+                                e.attached_storage_resource_digest,
+                                e.deployed_resource_digest,
+                            )
+                            && option_digest_equal_spec(
+                                e.attached_storage_owner_digest,
+                                e.deployed_resource_digest,
+                            )
+                            && e.attached_storage_byte_hours.unwrap_or(0) > 0));
+                if eligible {
+                    Classification::Candidate {
+                        lookback_spend_usd_micros: spend,
+                    }
+                } else {
+                    Classification::BelowThreshold { delta: spend }
+                }
+            }
         }
     }
 }
@@ -231,6 +315,12 @@ pub struct MlEvidence {
     pub spend_window_start: Option<u64>,
     pub spend_window_end: Option<u64>,
     pub lookback_hours: Option<i128>,
+    pub provisioned_unit_hours: Option<i128>,
+    pub reserved_or_dr_capacity: Option<bool>,
+    pub notebook_stopped: Option<bool>,
+    pub attached_storage_resource_digest: Option<[u8; 32]>,
+    pub attached_storage_owner_digest: Option<[u8; 32]>,
+    pub attached_storage_byte_hours: Option<i128>,
     pub retention_guard: bool,
 }
 
@@ -243,6 +333,8 @@ pub enum NotAssessedReason {
     MissingLookback,
     MissingDeployedIdentity,
     RetentionProtected,
+    MissingAllocationEvidence,
+    MissingNotebookStorageEvidence,
     ConflictingEvidence,
 }
 
@@ -282,7 +374,6 @@ macro_rules! wml02_loop {
 
 #[cfg(inventory_verus)]
 macro_rules! wml02_loop {
-
     (($($condition:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
         verus_exec_expr! {
             while $($condition)*
@@ -293,6 +384,7 @@ macro_rules! wml02_loop {
     };
 }
 
+#[cfg_attr(inventory_verus, verifier::loop_isolation(false))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == digest_equal_spec(left, right),
@@ -300,12 +392,30 @@ macro_rules! wml02_loop {
 fn digest_equal(left: [u8; 32], right: [u8; 32]) -> bool {
     let mut index = 0usize;
     wml02_loop!((index < 32), [index <= 32, forall|i: int| 0 <= i < index ==> left[i] == right[i]], [32 - index], {
-        if left[index] != right[index] {
+        let Some(left_byte) = left.get(index) else { return false; };
+        let Some(right_byte) = right.get(index) else { return false; };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(left[index as int] == *left_byte);
+            assert(right[index as int] == *right_byte);
+        }
+        if left_byte != right_byte {
             return false;
         }
-        index += 1;
+        index = index.saturating_add(1);
     });
     true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == option_digest_equal_spec(left, right),
+))]
+fn option_digest_equal(left: Option<[u8; 32]>, right: Option<[u8; 32]>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => digest_equal(left, right),
+        _ => false,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -317,8 +427,49 @@ fn quantities_are_invalid(e: MlEvidence) -> bool {
         || matches!(e.observed_usage_events, Some(v) if v < 0)
         || matches!(e.lookback_hours, Some(v) if v != LOOKBACK_HOURS)
         || matches!(e.usage_lookback_hours, Some(v) if v != LOOKBACK_HOURS)
-        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
-        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || (end - start) as i128 != hours)
+        || matches!((e.usage_window_start, e.usage_window_end, e.usage_lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || u64::try_from(hours).ok() != end.checked_sub(start))
+        || matches!((e.spend_window_start, e.spend_window_end, e.lookback_hours), (Some(start), Some(end), Some(hours)) if end <= start || u64::try_from(hours).ok() != end.checked_sub(start))
+        || matches!(e.provisioned_unit_hours, Some(value) if value < 0)
+        || matches!(e.attached_storage_byte_hours, Some(value) if value < 0)
+        || matches!(e.attached_storage_resource_digest, Some(digest) if !digest_is_nonzero(digest))
+        || matches!(e.attached_storage_owner_digest, Some(digest) if !digest_is_nonzero(digest))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == digest_nonzero_spec(digest),))]
+fn digest_is_nonzero(digest: [u8; 32]) -> bool {
+    digest[0] != 0
+        || digest[1] != 0
+        || digest[2] != 0
+        || digest[3] != 0
+        || digest[4] != 0
+        || digest[5] != 0
+        || digest[6] != 0
+        || digest[7] != 0
+        || digest[8] != 0
+        || digest[9] != 0
+        || digest[10] != 0
+        || digest[11] != 0
+        || digest[12] != 0
+        || digest[13] != 0
+        || digest[14] != 0
+        || digest[15] != 0
+        || digest[16] != 0
+        || digest[17] != 0
+        || digest[18] != 0
+        || digest[19] != 0
+        || digest[20] != 0
+        || digest[21] != 0
+        || digest[22] != 0
+        || digest[23] != 0
+        || digest[24] != 0
+        || digest[25] != 0
+        || digest[26] != 0
+        || digest[27] != 0
+        || digest[28] != 0
+        || digest[29] != 0
+        || digest[30] != 0
+        || digest[31] != 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -326,10 +477,21 @@ fn quantities_are_invalid(e: MlEvidence) -> bool {
     result == unused_delta_spec(e),
 ))]
 fn unused_delta(e: MlEvidence) -> i128 {
-    match e.committed_spend_usd_micros {
-        Some(spend) => spend,
-        None => 0,
-    }
+    e.committed_spend_usd_micros.unwrap_or_default()
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == check_is_spec(check, expected),
+))]
+fn check_is(check: CheckId, expected: CheckId) -> bool {
+    matches!(
+        (check, expected),
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            CheckId::UnusedProvisionedBedrockThroughput,
+        ) | (CheckId::InactiveNotebook, CheckId::InactiveNotebook)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -337,8 +499,8 @@ fn unused_delta(e: MlEvidence) -> i128 {
     result == kind_matches_spec(check, e.kind),
 ))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId, e: MlEvidence) -> bool[
-    (check == CheckId::UnusedProvisionedBedrockThroughput && e.kind == MlKind::BedrockProvisionedThroughput)
-        || (check == CheckId::InactiveNotebook && e.kind == MlKind::SageMakerNotebook)
+    (check_is_spec(check, CheckId::UnusedProvisionedBedrockThroughput) && e.kind == MlKind::BedrockProvisionedThroughput)
+        || (check_is_spec(check, CheckId::InactiveNotebook) && e.kind == MlKind::SageMakerNotebook)
 ]))]
 fn kind_matches(check: CheckId, e: MlEvidence) -> bool {
     match (check, e.kind) {
@@ -367,15 +529,35 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
     if e.retention_guard {
         return Classification::NotAssessed(NotAssessedReason::RetentionProtected);
     }
+    if check_is(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && e.reserved_or_dr_capacity == Some(true)
+    {
+        return Classification::NotEligible;
+    }
+    if check_is(check, CheckId::InactiveNotebook) && e.notebook_stopped == Some(false) {
+        return Classification::NotEligible;
+    }
     if e.committed_spend_usd_micros.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingCommittedSpend);
     }
     if e.lookback_hours.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingLookback);
     }
-    if e.observed_usage_events.is_none()
-        || e.usage_deployed_resource_digest.is_none()
-        || e.usage_deployed_resource_digest != e.deployed_resource_digest
+    let Some(usage_events) = e.observed_usage_events else {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(classify_spec);
+            reveal(quantities_valid_spec);
+            assert(quantities_valid_spec(e));
+            assert(classify_spec(check, e)
+                == Classification::NotAssessed(
+                    NotAssessedReason::MissingUsageObservation,
+                ));
+        }
+        return Classification::NotAssessed(NotAssessedReason::MissingUsageObservation);
+    };
+    if e.usage_deployed_resource_digest.is_none()
+        || !option_digest_equal(e.usage_deployed_resource_digest, e.deployed_resource_digest)
         || e.usage_lookback_hours.is_none()
         || e.usage_window_start.is_none()
         || e.usage_window_end.is_none()
@@ -390,6 +572,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
             reveal(classify_spec);
             reveal(quantities_valid_spec);
             reveal(option_digest_equal_spec);
+            assert(quantities_valid_spec(e));
             assert(classify_spec(check, e)
                 == Classification::NotAssessed(
                     NotAssessedReason::MissingUsageObservation,
@@ -397,57 +580,145 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
         }
         return Classification::NotAssessed(NotAssessedReason::MissingUsageObservation);
     }
-    match e.observed_usage_events {
-        None => Classification::NotAssessed(NotAssessedReason::MissingUsageObservation),
-        Some(usage) if usage > 0 => Classification::NotEligible,
-        Some(_) => {
-            let (spend_known, spend) = match e.committed_spend_usd_micros {
-                Some(spend) => (true, spend),
-                None => (false, 0),
-            };
-            let (usage_known, usage) = match e.observed_usage_events {
-                Some(usage) => (true, usage),
-                None => (false, 0),
-            };
-            let (hours_known, hours) = match e.lookback_hours {
-                Some(hours) => (true, hours),
-                None => (false, 0),
-            };
-            let identity_present = e.deployed_resource_digest.is_some();
-            let usage_binding_matches = e.usage_deployed_resource_digest
-                == e.deployed_resource_digest
+    if check_is(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && (e.provisioned_unit_hours.is_none() || e.reserved_or_dr_capacity.is_none())
+    {
+        return Classification::NotAssessed(NotAssessedReason::MissingAllocationEvidence);
+    }
+    if check_is(check, CheckId::UnusedProvisionedBedrockThroughput)
+        && e.provisioned_unit_hours == Some(0)
+    {
+        return Classification::NotEligible;
+    }
+    if check_is(check, CheckId::InactiveNotebook)
+        && (e.notebook_stopped.is_none()
+            || e.attached_storage_resource_digest.is_none()
+            || e.attached_storage_owner_digest.is_none()
+            || e.attached_storage_byte_hours.is_none())
+    {
+        return Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence);
+    }
+    if check_is(check, CheckId::InactiveNotebook)
+        && !option_digest_equal(e.attached_storage_owner_digest, e.deployed_resource_digest)
+    {
+        return Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence);
+    }
+    if check_is(check, CheckId::InactiveNotebook) && e.attached_storage_byte_hours == Some(0i128) {
+        return Classification::NotEligible;
+    }
+    if usage_events > 0 {
+        Classification::NotEligible
+    } else {
+        let (spend_known, spend) = match e.committed_spend_usd_micros {
+            Some(spend) => (true, spend),
+            None => (false, 0),
+        };
+        let (usage_known, usage) = match e.observed_usage_events {
+            Some(usage) => (true, usage),
+            None => (false, 0),
+        };
+        let (hours_known, hours) = match e.lookback_hours {
+            Some(hours) => (true, hours),
+            None => (false, 0),
+        };
+        let identity_present = e.deployed_resource_digest.is_some();
+        let usage_binding_matches =
+            option_digest_equal(e.usage_deployed_resource_digest, e.deployed_resource_digest)
                 && e.usage_lookback_hours == e.lookback_hours
                 && e.usage_window_start == e.spend_window_start
                 && e.usage_window_end == e.spend_window_end;
-            let kind = match e.kind {
-                MlKind::BedrockProvisionedThroughput => 1,
-                MlKind::SageMakerNotebook => 2,
-                MlKind::Other => 0,
-            };
-            let check = match check {
-                CheckId::UnusedProvisionedBedrockThroughput => 1,
-                CheckId::InactiveNotebook => 2,
-            };
-            if flux_core::eligible_for_savings(
-                check,
-                kind,
-                identity_present,
-                e.retention_guard,
-                spend_known,
-                spend,
-                usage_known,
-                usage,
-                usage_binding_matches,
-                hours_known,
-                hours,
-            ) {
-                Classification::Candidate {
-                    lookback_spend_usd_micros: spend,
-                }
-            } else {
-                Classification::BelowThreshold {
-                    delta: unused_delta(e),
-                }
+        let kind = match e.kind {
+            MlKind::BedrockProvisionedThroughput => 1,
+            MlKind::SageMakerNotebook => 2,
+            MlKind::Other => 0,
+        };
+        let check_id = check;
+        let check = match check {
+            CheckId::UnusedProvisionedBedrockThroughput => 1,
+            CheckId::InactiveNotebook => 2,
+        };
+        let eligible = {
+            #[cfg(not(inventory_verus))]
+            {
+                flux_core::eligible_for_savings(flux_core::SavingsInput {
+                    check,
+                    kind,
+                    identity_present,
+                    retention_guard: e.retention_guard,
+                    spend_known,
+                    spend,
+                    usage_known,
+                    usage,
+                    usage_binding_matches,
+                    hours_known,
+                    hours,
+                    allocation_evidence_complete: (check_is(
+                        check_id,
+                        CheckId::UnusedProvisionedBedrockThroughput,
+                    ) && e.provisioned_unit_hours.is_some()
+                        && e.reserved_or_dr_capacity.is_some())
+                        || (check_is(check_id, CheckId::InactiveNotebook)
+                            && e.notebook_stopped.is_some()
+                            && e.attached_storage_resource_digest.is_some()
+                            && e.attached_storage_byte_hours.is_some()),
+                    bedrock_unit_hours: e.provisioned_unit_hours.unwrap_or(0),
+                    bedrock_not_reserved_or_dr: e.reserved_or_dr_capacity == Some(false),
+                    notebook_stopped: e.notebook_stopped == Some(true),
+                    storage_binding_matches: e.attached_storage_resource_digest
+                        != e.deployed_resource_digest,
+                    storage_owner_matches: e.attached_storage_owner_digest
+                        == e.deployed_resource_digest,
+                    storage_byte_hours: e.attached_storage_byte_hours.unwrap_or(0),
+                })
+            }
+            #[cfg(inventory_verus)]
+            {
+                let allocation_evidence_complete =
+                    (check_is(check_id, CheckId::UnusedProvisionedBedrockThroughput)
+                        && e.provisioned_unit_hours.is_some()
+                        && e.reserved_or_dr_capacity.is_some())
+                        || (check_is(check_id, CheckId::InactiveNotebook)
+                            && e.notebook_stopped.is_some()
+                            && e.attached_storage_resource_digest.is_some()
+                            && e.attached_storage_byte_hours.is_some());
+                let bedrock_unit_hours = e.provisioned_unit_hours.unwrap_or(0);
+                let bedrock_not_reserved_or_dr = e.reserved_or_dr_capacity == Some(false);
+                let notebook_stopped = e.notebook_stopped == Some(true);
+                let storage_binding_matches = !option_digest_equal(
+                    e.attached_storage_resource_digest,
+                    e.deployed_resource_digest,
+                );
+                let storage_owner_matches = option_digest_equal(
+                    e.attached_storage_owner_digest,
+                    e.deployed_resource_digest,
+                );
+                let storage_byte_hours = e.attached_storage_byte_hours.unwrap_or(0);
+                ((check == 1 && kind == 1) || (check == 2 && kind == 2))
+                    && identity_present
+                    && !e.retention_guard
+                    && spend_known
+                    && spend > 0
+                    && usage_known
+                    && usage == 0
+                    && usage_binding_matches
+                    && hours_known
+                    && hours == LOOKBACK_HOURS
+                    && allocation_evidence_complete
+                    && ((check == 1 && bedrock_unit_hours > 0 && bedrock_not_reserved_or_dr)
+                        || (check == 2
+                            && notebook_stopped
+                            && storage_binding_matches
+                            && storage_owner_matches
+                            && storage_byte_hours > 0))
+            }
+        };
+        if eligible {
+            Classification::Candidate {
+                lookback_spend_usd_micros: spend,
+            }
+        } else {
+            Classification::BelowThreshold {
+                delta: unused_delta(e),
             }
         }
     }
@@ -523,6 +794,12 @@ mod tests {
             spend_window_start: Some(1),
             spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
             lookback_hours: Some(LOOKBACK_HOURS),
+            provisioned_unit_hours: Some(1),
+            reserved_or_dr_capacity: Some(false),
+            notebook_stopped: Some(true),
+            attached_storage_resource_digest: Some([9; 32]),
+            attached_storage_owner_digest: Some([8; 32]),
+            attached_storage_byte_hours: Some(1),
             retention_guard: false,
         }
     }
@@ -558,6 +835,70 @@ mod tests {
             Classification::Candidate {
                 lookback_spend_usd_micros: 12_340_000
             }
+        );
+    }
+
+    #[test]
+    fn allocation_and_storage_contract_boundaries_fail_closed() {
+        let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
+        let notebook_check = CheckId::InactiveNotebook;
+        let bedrock = bedrock(50_000_000, Some(0));
+        let notebook = notebook(12_340_000, Some(0));
+
+        for evidence in [
+            MlEvidence {
+                provisioned_unit_hours: None,
+                ..bedrock
+            },
+            MlEvidence {
+                provisioned_unit_hours: Some(0),
+                ..bedrock
+            },
+            MlEvidence {
+                reserved_or_dr_capacity: None,
+                ..bedrock
+            },
+            MlEvidence {
+                reserved_or_dr_capacity: Some(true),
+                ..bedrock
+            },
+        ] {
+            assert_ne!(
+                classify(bedrock_check, evidence),
+                Classification::Candidate {
+                    lookback_spend_usd_micros: 50_000_000,
+                }
+            );
+        }
+        assert_eq!(
+            classify(
+                notebook_check,
+                MlEvidence {
+                    attached_storage_resource_digest: None,
+                    ..notebook
+                }
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence),
+        );
+        assert_eq!(
+            classify(
+                notebook_check,
+                MlEvidence {
+                    attached_storage_owner_digest: Some([6; 32]),
+                    ..notebook
+                }
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence),
+        );
+        assert_eq!(
+            classify(
+                notebook_check,
+                MlEvidence {
+                    notebook_stopped: None,
+                    ..notebook
+                }
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingNotebookStorageEvidence),
         );
     }
 

@@ -93,6 +93,12 @@ spec fn bedrock_evidence(spend: i128, usage: Option<i128>) -> MlEvidence {
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     }
 }
@@ -101,6 +107,7 @@ spec fn notebook_evidence(spend: i128, usage: Option<i128>) -> MlEvidence {
     MlEvidence {
         kind: MlKind::SageMakerNotebook,
         deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_7),
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
         ..bedrock_evidence(spend, usage)
     }
@@ -122,6 +129,12 @@ fn production_bedrock_evidence(spend: i128, usage: Option<i128>) -> (e: MlEviden
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     }
 }
@@ -133,6 +146,7 @@ fn production_notebook_evidence(spend: i128, usage: Option<i128>) -> (e: MlEvide
     MlEvidence {
         kind: MlKind::SageMakerNotebook,
         deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_7),
         committed_spend_usd_micros: Some(spend),
         observed_usage_events: usage,
         usage_deployed_resource_digest: Some(DEPLOYED_DIGEST_8),
@@ -142,6 +156,11 @@ fn production_notebook_evidence(spend: i128, usage: Option<i128>) -> (e: MlEvide
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     }
 }
@@ -256,6 +275,12 @@ fn witness_missing_lookback_not_assessed() {
         spend_window_start: None,
         spend_window_end: None,
         lookback_hours: None,
+        provisioned_unit_hours: None,
+        reserved_or_dr_capacity: None,
+        notebook_stopped: None,
+        attached_storage_resource_digest: None,
+        attached_storage_owner_digest: None,
+        attached_storage_byte_hours: None,
         retention_guard: false,
     };
     let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
@@ -275,6 +300,12 @@ fn witness_missing_lookback_not_assessed() {
             spend_window_start: None,
             spend_window_end: None,
             lookback_hours: None,
+            provisioned_unit_hours: None,
+            reserved_or_dr_capacity: None,
+            notebook_stopped: None,
+            attached_storage_resource_digest: None,
+            attached_storage_owner_digest: None,
+            attached_storage_byte_hours: None,
             retention_guard: false,
         },
     ) == Classification::NotAssessed(NotAssessedReason::MissingLookback));
@@ -293,6 +324,12 @@ fn witness_zero_lookback_not_assessed() {
         spend_window_start: Some(1),
         spend_window_end: Some(1),
         lookback_hours: Some(0),
+        provisioned_unit_hours: None,
+        reserved_or_dr_capacity: None,
+        notebook_stopped: None,
+        attached_storage_resource_digest: None,
+        attached_storage_owner_digest: None,
+        attached_storage_byte_hours: None,
         retention_guard: false,
     };
     let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
@@ -312,6 +349,12 @@ fn witness_zero_lookback_not_assessed() {
             spend_window_start: Some(1),
             spend_window_end: Some(1),
             lookback_hours: Some(0),
+            provisioned_unit_hours: None,
+            reserved_or_dr_capacity: None,
+            notebook_stopped: None,
+            attached_storage_resource_digest: None,
+            attached_storage_owner_digest: None,
+            attached_storage_byte_hours: None,
             retention_guard: false,
         },
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -330,6 +373,12 @@ fn witness_missing_spend_not_assessed() {
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_7),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     };
     let result = classify(CheckId::InactiveNotebook, evidence);
@@ -349,6 +398,12 @@ fn witness_missing_spend_not_assessed() {
             spend_window_start: Some(1),
             spend_window_end: Some(721),
             lookback_hours: Some(LOOKBACK_HOURS),
+            provisioned_unit_hours: None,
+            reserved_or_dr_capacity: None,
+            notebook_stopped: None,
+            attached_storage_resource_digest: None,
+            attached_storage_owner_digest: None,
+            attached_storage_byte_hours: None,
             retention_guard: false,
         },
     ) == Classification::NotAssessed(NotAssessedReason::MissingCommittedSpend));
@@ -367,6 +422,12 @@ fn witness_bedrock_synthetic_classification_fixture() {
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     };
     let result = classify(CheckId::UnusedProvisionedBedrockThroughput, evidence);
@@ -387,6 +448,12 @@ fn witness_notebook_synthetic_classification_fixture() {
         spend_window_start: Some(1),
         spend_window_end: Some(721),
         lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_7),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
         retention_guard: false,
     };
     let result = classify(CheckId::InactiveNotebook, evidence);
@@ -409,6 +476,12 @@ fn witness_missing_identity_not_assessed() {
             spend_window_start: Some(1),
             spend_window_end: Some(721),
             lookback_hours: Some(LOOKBACK_HOURS),
+            provisioned_unit_hours: None,
+            reserved_or_dr_capacity: None,
+            notebook_stopped: None,
+            attached_storage_resource_digest: None,
+            attached_storage_owner_digest: None,
+            attached_storage_byte_hours: None,
             retention_guard: false,
         },
     ) == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
@@ -448,8 +521,14 @@ fn witness_retention_guard_blocks_guidance() {
             usage_window_end: Some(721),
             spend_window_start: Some(1),
             spend_window_end: Some(721),
-            lookback_hours: Some(LOOKBACK_HOURS),
-            retention_guard: true,
+        lookback_hours: Some(LOOKBACK_HOURS),
+        provisioned_unit_hours: Some(1),
+        reserved_or_dr_capacity: Some(false),
+        notebook_stopped: Some(true),
+        attached_storage_resource_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_owner_digest: Some(DEPLOYED_DIGEST_8),
+        attached_storage_byte_hours: Some(1),
+        retention_guard: true,
         },
     ) == Classification::NotAssessed(NotAssessedReason::RetentionProtected));
 }
@@ -502,6 +581,8 @@ spec fn monthly_witness_with_parts(
 ) -> consumer::MonthlyEvidence {
     consumer::MonthlyEvidence::from_parts_spec(
         digest,
+        digest,
+        digest,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -544,6 +625,8 @@ fn witness_consumer_adverse_rejection_and_recovery() {
     ));
     let adverse_monthly = consumer::MonthlyEvidence {
         deployed_resource_digest: DEPLOYED_DIGEST_8,
+        billed_resource_digest: DEPLOYED_DIGEST_8,
+        billed_owner_digest: DEPLOYED_DIGEST_8,
         period_year: 2026,
         period_month: 1,
         range_start: consumer::MonthlyBoundary {
@@ -604,6 +687,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     consumer::MonthlyBoundary::from_parts_projections(2026, 2, 1, 0, 0, 0);
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -615,6 +700,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         DEPLOYED_DIGEST_8,
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         DEPLOYED_DIGEST_8,
         2026,
         1,
@@ -628,6 +715,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -639,6 +728,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         DEPLOYED_DIGEST_8,
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         DEPLOYED_DIGEST_8,
         2026,
         1,
@@ -652,6 +743,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -663,6 +756,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         DEPLOYED_DIGEST_8,
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         DEPLOYED_DIGEST_8,
         2026,
         1,
@@ -676,6 +771,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_7,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -688,6 +785,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_7,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -699,6 +798,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         DEPLOYED_DIGEST_7,
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         DEPLOYED_DIGEST_8,
         2026,
         1,
@@ -712,6 +813,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     consumer::MonthlyEvidence::from_parts_projections(
         DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         2026,
         1,
         consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
@@ -723,6 +826,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         DEPLOYED_DIGEST_8,
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_7,
         DEPLOYED_DIGEST_7,
         2026,
         1,
@@ -735,6 +840,8 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         consumer::zero_digest_32_spec(),
     );
     consumer::MonthlyEvidence::from_parts_projections(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_8,
         DEPLOYED_DIGEST_8,
         2026,
         1,
@@ -752,11 +859,17 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     assert(classify_spec(CheckId::InactiveNotebook, missing_usage_identity)
         == Classification::NotAssessed(NotAssessedReason::MissingUsageObservation));
     let valid = classify_spec(CheckId::InactiveNotebook, evidence);
-    let monthly = monthly_witness_with_parts(
+    let monthly = consumer::MonthlyEvidence::from_parts_spec(
         DEPLOYED_DIGEST_8,
-        12_340_000,
-        12_340_000,
+        DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_8,
+        2026,
+        1,
+        consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
         consumer::MonthlyBoundary::from_parts_spec(2026, 2, 1, 0, 0, 0),
+        12_340_000,
+        12_340_000,
+        DEPLOYED_DIGEST_8,
         1,
         DEPLOYED_DIGEST_8,
     );
@@ -791,7 +904,7 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
         12_340_000,
         202601,
         Some(distinct_monthly),
-    ) == Some(12_340_001i128));
+    ) == None::<i128>);
 
     let adverse_evidence = notebook_evidence(12_340_000, None);
     let adverse = classify_spec(CheckId::InactiveNotebook, adverse_evidence);
