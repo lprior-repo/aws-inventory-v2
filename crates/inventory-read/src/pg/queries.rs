@@ -181,7 +181,13 @@ pub(super) async fn stored_resource_ids(
     .fetch_all(&mut **tx)
     .await?;
     rows.into_iter()
-        .map(|row| Ok((row.try_get("account")?, row.try_get("region")?, row.try_get("id")?)))
+        .map(|row| {
+            Ok((
+                row.try_get("account")?,
+                row.try_get("region")?,
+                row.try_get("id")?,
+            ))
+        })
         .collect()
 }
 
