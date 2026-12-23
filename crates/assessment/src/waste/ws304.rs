@@ -40,7 +40,7 @@ pub struct ObjectEvidence {
     pub access_log_days_complete: Option<u8>,
     pub accesses_in_window: Option<u64>,
     pub retrieval_log_days_complete: Option<u8>,
-    pub retrieval_volume_milligiB: Option<u64>,
+    pub retrieval_volume_milligi_b: Option<u64>,
     pub billed_gib_month_milli: Option<u64>,
     pub current_rate_micros_per_gib_month: Option<u64>,
     pub candidate_rate_micros_per_gib_month: Option<u64>,
@@ -242,14 +242,9 @@ fn checked_cost(quantity_milli: u64, rate_micros: u64) -> Option<u64> {
     (candidate_cost == 4_000 && retrieval_cost == 17_000 && minimum_charge == 0 ==> result == Some(21_000)),
 ))]
 fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) -> Option<u64> {
-    if candidate_cost > u64::MAX - retrieval_cost {
-        return None;
-    }
-    let subtotal = candidate_cost + retrieval_cost;
-    if subtotal > u64::MAX - minimum_charge {
-        return None;
-    }
-    Some(subtotal + minimum_charge)
+    candidate_cost
+        .checked_add(retrieval_cost)?
+        .checked_add(minimum_charge)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -260,7 +255,7 @@ fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) 
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -283,7 +278,7 @@ fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) 
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -319,7 +314,7 @@ fn checked_total(candidate_cost: u64, retrieval_cost: u64, minimum_charge: u64) 
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -423,7 +418,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     }
-    let Some(retrieval_volume) = evidence.retrieval_volume_milligiB else {
+    let Some(retrieval_volume) = evidence.retrieval_volume_milligi_b else {
         return result(
             id,
             Disposition::NotAssessed(NotAssessedReason::MissingRetrievalVolume),
@@ -500,7 +495,8 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         };
         cost
     };
-    let Some(alternative_cost) = checked_total(candidate_cost, retrieval_cost, minimum_charge) else {
+    let Some(alternative_cost) = checked_total(candidate_cost, retrieval_cost, minimum_charge)
+    else {
         return result(
             id,
             Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -516,7 +512,14 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     }
-    let savings = current_cost - alternative_cost;
+    let Some(savings) = current_cost.checked_sub(alternative_cost) else {
+        return result(
+            id,
+            Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            no_claim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            None,
+        );
+    };
     if evidence.retention_locked {
         return result(
             id,
@@ -546,7 +549,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -567,7 +570,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -585,7 +588,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -599,7 +602,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -613,7 +616,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(90u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -631,7 +634,7 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -717,7 +720,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     };
-    let Some(retrieval_volume) = evidence.retrieval_volume_milligiB else {
+    let Some(retrieval_volume) = evidence.retrieval_volume_milligi_b else {
         return result(
             id,
             Disposition::NotAssessed(NotAssessedReason::MissingRetrievalVolume),
@@ -785,7 +788,14 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
             None,
         );
     }
-    let savings = current_cost - alternative_cost;
+    let Some(savings) = current_cost.checked_sub(alternative_cost) else {
+        return result(
+            id,
+            Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            no_claim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            None,
+        );
+    };
     if evidence.retention_locked {
         return result(
             id,
@@ -818,7 +828,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -837,7 +847,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -858,7 +868,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -897,7 +907,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.access_log_days_complete == Some(90u8)
         && evidence.accesses_in_window == Some(0u64)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(0u64)
+        && evidence.retrieval_volume_milligi_b == Some(0u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(12_000u64)
@@ -915,7 +925,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -930,7 +940,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(91u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)
@@ -948,7 +958,7 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && evidence.scope_complete
         && evidence.object_age_days == Some(90u32)
         && evidence.retrieval_log_days_complete == Some(90u8)
-        && evidence.retrieval_volume_milligiB == Some(100u64)
+        && evidence.retrieval_volume_milligi_b == Some(100u64)
         && evidence.billed_gib_month_milli == Some(1000u64)
         && evidence.current_rate_micros_per_gib_month == Some(20_000u64)
         && evidence.candidate_rate_micros_per_gib_month == Some(4_000u64)

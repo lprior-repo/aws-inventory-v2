@@ -146,7 +146,13 @@ fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceR
     hash.update(b"aws-inventory-v2/ws304/v2\0");
     hash.update(check.as_str().as_bytes());
     hash.update(evidence.subject_id.to_le_bytes());
-    hash.update([evidence.storage_class as u8]);
+    hash.update([match evidence.storage_class {
+        super::StorageClass::Standard => 0,
+        super::StorageClass::StandardIa => 1,
+        super::StorageClass::OneZoneIa => 2,
+        super::StorageClass::GlacierFlexibleRetrieval => 3,
+        super::StorageClass::DeepArchive => 4,
+    }]);
     hash.update([
         u8::from(evidence.scope_complete),
         u8::from(evidence.retention_locked),
@@ -157,7 +163,7 @@ fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceR
         evidence.access_log_days_complete.map(u64::from),
         evidence.accesses_in_window,
         evidence.retrieval_log_days_complete.map(u64::from),
-        evidence.retrieval_volume_milligiB,
+        evidence.retrieval_volume_milligi_b,
         evidence.billed_gib_month_milli,
         evidence.current_rate_micros_per_gib_month,
         evidence.candidate_rate_micros_per_gib_month,

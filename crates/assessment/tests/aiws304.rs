@@ -23,7 +23,7 @@ fn cold(id: i128) -> ObjectEvidence {
         access_log_days_complete: Some(90),
         accesses_in_window: Some(0),
         retrieval_log_days_complete: Some(90),
-        retrieval_volume_milligiB: Some(0),
+        retrieval_volume_milligi_b: Some(0),
         billed_gib_month_milli: Some(1000),
         current_rate_micros_per_gib_month: Some(20_000),
         candidate_rate_micros_per_gib_month: Some(12_000),
@@ -41,7 +41,7 @@ fn archive(id: i128) -> ObjectEvidence {
         object_age_days: Some(91),
         current_rate_micros_per_gib_month: Some(20_000),
         candidate_rate_micros_per_gib_month: Some(4_000),
-        retrieval_volume_milligiB: Some(100),
+        retrieval_volume_milligi_b: Some(100),
         retrieval_rate_micros_per_gib: Some(10_000),
         minimum_duration_days: Some(90),
         remaining_minimum_charge_micros: Some(0),
@@ -251,7 +251,7 @@ fn archive_contract_matches_positive_adverse_and_insufficient_evidence() {
     );
     for evidence in [
         ObjectEvidence {
-            retrieval_volume_milligiB: None,
+            retrieval_volume_milligi_b: None,
             ..archive(3)
         },
         ObjectEvidence {
