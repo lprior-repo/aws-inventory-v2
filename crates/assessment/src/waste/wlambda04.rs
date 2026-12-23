@@ -296,7 +296,6 @@ impl LambdaTelemetryObservation {
         if self.provenance.source_id != expected_source_id
             || !matches!(self.provenance.scope, ResourceScope::Known { ref id } if id == &expected_scope)
             || self.provenance.eligibility != ResourceEligibility::Eligible
-            || self.provenance.completeness != SourceCompleteness::Complete
             || match (check, self.provenance.origin) {
                 (CheckId::HighRetrySpend, SampleOrigin::Observed | SampleOrigin::Derived) => false,
                 (
