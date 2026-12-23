@@ -822,7 +822,10 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
         || policy.iter().enumerate().any(|(index, row)| {
             row.expiry_days <= 0
                 || row.min_savings_cents <= 0
-                || policy[..index].iter().any(|prior| prior.check == row.check)
+                || policy
+                    .iter()
+                    .take(index)
+                    .any(|prior| prior.check == row.check)
         });
     let mut grouped: Vec<(&Record<'_>, bool)> = Vec::new();
     let mut positions: HashMap<i128, usize> = HashMap::new();
@@ -831,7 +834,12 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
     for record in records {
         match positions.get(&record.subject).copied() {
             Some(index) => {
-                let first: &Record<'_> = &grouped[index].0;
+                let Some((first, conflicted)) = grouped.get_mut(index) else {
+                    let recovered_index = grouped.len();
+                    positions.insert(record.subject, recovered_index);
+                    grouped.push((record, false));
+                    continue;
+                };
                 if first.stack_id != record.stack_id
                     || first.resource_id != record.resource_id
                     || first.resource_service != record.resource_service
@@ -844,7 +852,7 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
                     || first.stack_inventory != record.stack_inventory
                     || first.price != record.price
                 {
-                    grouped[index].1 = true;
+                    *conflicted = true;
                 }
             }
             None => {
@@ -864,7 +872,7 @@ pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Ass
             continue;
         }
         emitted_checks.push(row.check);
-        for (first, conflicting) in &grouped {
+        for (first, conflicting) in grouped.iter().take(MAX_RECORDS) {
             let classification = if invalid_policy {
                 Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             } else if *conflicting {
