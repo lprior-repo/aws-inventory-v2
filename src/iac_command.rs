@@ -6,7 +6,7 @@ use inventory_assessment::iac::{
     terraform_state::{TfInstanceKey, TfMode, parse_tf_state},
 };
 use serde_json::{Value, json};
-use std::{io::Read, path::Path};
+use std::{fs::File, io::Read, path::Path};
 
 /// Largest declaration file read, matching the largest Terraform state the parser admits.
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
@@ -23,7 +23,23 @@ pub(super) fn run(command: &IacCommand) -> Result<String> {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>> {
-    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = options
+        .open(path)
+        .with_context(|| format!("open {}", path.display()))?;
+    if !file
+        .metadata()
+        .with_context(|| format!("inspect {}", path.display()))?
+        .is_file()
+    {
+        bail!("{} is not a regular file", path.display());
+    }
     let mut bytes = Vec::new();
     file.take(MAX_INPUT_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -120,6 +136,28 @@ pub(crate) fn pulumi(bytes: &[u8]) -> Result<Value> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn read_bounded_rejects_a_writerless_fifo() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("template.json");
+        anyhow::ensure!(
+            std::process::Command::new("mkfifo").arg(&path).status()?.success(),
+            "could not create FIFO fixture"
+        );
+        anyhow::ensure!(read_bounded(&path).is_err());
+        Ok(())
+    }
+    #[cfg(unix)]
+    #[test]
+    fn read_bounded_reads_a_regular_file() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("template.json");
+        std::fs::write(&path, br#"{"Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#)?;
+        let bytes = read_bounded(&path)?;
+        anyhow::ensure!(bytes.starts_with(b"{"));
+        Ok(())
+    }
     #[test]
     fn cloudformation_lists_each_declared_resource() -> Result<()> {
         let template = br#"{
