@@ -58,7 +58,7 @@ async fn run_local(options: &SqlArgs, history_dir: &Path, as_of_local_ms: i64, c
     render_local_result(result)
 }
 
-fn selected_snapshot_paths(directory: &Path) -> anyhow::Result<Vec<PathBuf>> {
+pub(super) fn selected_snapshot_paths(directory: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     paths.try_reserve(1).map_err(|_| anyhow::anyhow!("local history allocation failed"))?;
     for entry in std::fs::read_dir(directory)
@@ -74,7 +74,7 @@ fn selected_snapshot_paths(directory: &Path) -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn build_history(identity: &SnapshotIdentity<'_>, paths: &[PathBuf], timezone_offset_seconds: i32) -> anyhow::Result<HistoryIndex> {
+pub(super) fn build_history(identity: &SnapshotIdentity<'_>, paths: &[PathBuf], timezone_offset_seconds: i32) -> anyhow::Result<HistoryIndex> {
     let mut inputs = Vec::new();
     inputs.try_reserve_exact(paths.len()).map_err(|_| anyhow::anyhow!("local history allocation failed"))?;
     for (position, path) in paths.iter().enumerate() {

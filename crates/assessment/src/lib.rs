@@ -54,6 +54,7 @@ pub mod waste {
     pub mod wbackup04;
     pub mod wbalancing02;
     pub mod wbalancing03;
+    pub mod wbalancing04;
     pub mod wcloudwatch04;
     pub mod wcontainers03;
     pub mod wdynamodb01;
@@ -209,6 +210,7 @@ pub mod report {
     }
     pub mod filter;
     pub mod filter_controls;
+    pub mod html;
     pub mod json;
     pub mod ownership_coverage;
     pub mod parquet;

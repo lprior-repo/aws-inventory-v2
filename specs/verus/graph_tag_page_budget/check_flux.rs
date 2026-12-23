@@ -36,18 +36,52 @@ fn output(result: &Output) -> String {
 fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
     let stdout = String::from_utf8_lossy(stdout);
     let stderr = String::from_utf8_lossy(stderr);
-    let mut summaries = stdout
-        .lines()
-        .chain(stderr.lines())
-        .map(str::trim)
-        .filter(|line| {
-            line.split_once(" functions processed:")
-                .or_else(|| line.split_once(" function processed:"))
-                .is_some_and(|(count, _)| {
-                    !count.is_empty() && count.bytes().all(|digit| digit.is_ascii_digit())
-                })
-        });
-    summaries.next() == Some(POSITIVE_SUMMARY) && summaries.next().is_none()
+    let mut found = false;
+    for line in stdout.lines().chain(stderr.lines()).map(str::trim) {
+        let receipt = if let Some(rest) = line.strip_prefix("\x1b[1msummary.\x1b[0m ") {
+            let Some(rest) = rest.strip_suffix("\x1b[0m") else {
+                return false;
+            };
+            rest
+        } else if let Some(rest) = line.strip_prefix("summary. ") {
+            rest
+        } else {
+            if line.contains("summary.")
+                || line.contains(" functions processed:")
+                || line.contains(" function processed:")
+                || line.contains("\x1b[1msummary")
+            {
+                return false;
+            }
+            continue;
+        };
+        if found || receipt.contains('\x1b') || !valid_positive_receipt(receipt) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+fn valid_positive_receipt(receipt: &str) -> bool {
+    let Some(rest) = receipt
+        .strip_prefix(POSITIVE_SUMMARY)
+        .and_then(|rest| rest.strip_prefix(". "))
+    else {
+        return false;
+    };
+    let Some((constraints, timing)) = rest.split_once(" constraints solved. Finished in ") else {
+        return false;
+    };
+    let Some(millis) = timing.strip_suffix("ms") else {
+        return false;
+    };
+    let integer = |digits: &str| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    let valid_time = match millis.split_once('.') {
+        Some((whole, fraction)) => integer(whole) && integer(fraction),
+        None => integer(millis),
+    };
+    constraints == "3" && valid_time
 }
 
 struct Temp(PathBuf);
@@ -242,45 +276,117 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{POSITIVE_SUMMARY, exact_positive_receipt};
+    use super::exact_positive_receipt;
 
-    #[test]
-    fn accepts_one_summary_on_either_stream_and_keeps_diagnostics() {
-        let receipt = format!("warning: ordinary diagnostic\n  {POSITIVE_SUMMARY}\r\n");
-        assert!(exact_positive_receipt(receipt.as_bytes(), b"note: details"));
-        assert!(exact_positive_receipt(b"note: details", receipt.as_bytes()));
+    fn plain() -> String {
+        "summary. 2 functions processed: 2 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms".to_owned()
     }
 
     #[test]
-    fn does_not_accept_quoted_or_spliced_summary() {
-        let quote = format!("note: expected {POSITIVE_SUMMARY}");
-        assert!(!exact_positive_receipt(quote.as_bytes(), b""));
+    fn accepts_plain_or_colored_receipt_on_either_stream() {
+        let plain = plain();
+        let color = format!(
+            "\x1b[1msummary.\x1b[0m {}\x1b[0m",
+            &plain["summary. ".len()..]
+        );
+        for receipt in [plain, color] {
+            assert!(exact_positive_receipt(
+                receipt.as_bytes(),
+                b"warning: details"
+            ));
+            assert!(exact_positive_receipt(b"note: details", receipt.as_bytes()));
+            let framed = format!(" \t{receipt}\r\n");
+            assert!(exact_positive_receipt(
+                framed.as_bytes(),
+                b"warning: details"
+            ));
+            assert!(exact_positive_receipt(b"note: details", framed.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn recovers_after_diagnostics_when_one_receipt_is_present() {
+        let output = format!("warning: cached summary was incomplete\n{}\n", plain());
+        assert!(exact_positive_receipt(output.as_bytes(), b"solver note"));
+    }
+
+    #[test]
+    fn rejects_duplicates_and_conflicting_receipts_across_streams() {
+        let receipt = plain();
         assert!(!exact_positive_receipt(
-            b"2 functions processed: ",
-            b"2 checked; 0 trusted; 0 ignored"
+            receipt.as_bytes(),
+            receipt.as_bytes()
+        ));
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            b"summary. malformed"
+        ));
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            b"1 function processed: 0 checked"
+        ));
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            receipt.replace("0 trusted", "1 trusted").as_bytes(),
         ));
     }
 
     #[test]
-    fn rejects_duplicate_and_conflicting_summaries() {
+    fn rejects_wrong_counts_and_bare_plural_conflicts() {
+        let receipt = plain();
+        for wrong in [
+            "summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms",
+            "summary. 2 functions processed: 3 checked; 0 trusted; 0 ignored. 3 constraints solved. Finished in 92.3ms",
+        ] {
+            assert!(!exact_positive_receipt(wrong.as_bytes(), b""));
+            assert!(!exact_positive_receipt(
+                receipt.as_bytes(),
+                wrong.as_bytes()
+            ));
+        }
+        let bare_conflict = "3 functions processed: 2 checked; 1 trusted; 0 ignored";
         assert!(!exact_positive_receipt(
-            POSITIVE_SUMMARY.as_bytes(),
-            POSITIVE_SUMMARY.as_bytes()
+            receipt.as_bytes(),
+            bare_conflict.as_bytes()
         ));
-        let conflict = b"3 functions processed: 2 checked; 1 trusted; 0 ignored";
+    }
+
+    #[test]
+    fn rejects_bare_quoted_spliced_and_malformed_receipts() {
+        let receipt = plain();
         assert!(!exact_positive_receipt(
-            POSITIVE_SUMMARY.as_bytes(),
-            b"1 function processed: 0 checked; 1 trusted; 0 ignored"
-        ));
-        assert!(!exact_positive_receipt(
-            POSITIVE_SUMMARY.as_bytes(),
-            conflict
-        ));
-        assert!(!exact_positive_receipt(conflict, b""));
-        assert!(!exact_positive_receipt(b"", b""));
-        assert!(!exact_positive_receipt(
-            b"2 functions processed: 0 checked; 0 trusted; 2 ignored",
+            b"2 functions processed: 2 checked; 0 trusted; 0 ignored",
             b""
         ));
+        assert!(!exact_positive_receipt(
+            format!("note: {receipt}").as_bytes(),
+            b""
+        ));
+        let quoted =
+            "note: expected summary. 1 functions processed: 1 checked; 0 trusted; 0 ignored";
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            quoted.as_bytes()
+        ));
+        let spliced = format!("note: {receipt}");
+        assert!(!exact_positive_receipt(
+            receipt.as_bytes(),
+            spliced.as_bytes()
+        ));
+        assert!(!exact_positive_receipt(
+            b"summary. 2 functions processed: ",
+            b"2 checked"
+        ));
+        for malformed in [
+            receipt.replace("2 checked", "1 checked"),
+            receipt.replace("2 checked", "2 check\x1b[0med"),
+            receipt.replace("0 ignored", "1 ignored"),
+            receipt.replace("3 constraints", "0 constraints"),
+            receipt.replace("3 constraints", "1 constraints"),
+            receipt.replace("92.3ms", "92.ms"),
+            receipt.replace("92.3ms", "92.3ms trailing"),
+        ] {
+            assert!(!exact_positive_receipt(malformed.as_bytes(), b""));
+        }
     }
 }
