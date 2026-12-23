@@ -236,25 +236,28 @@ pub open spec fn classify_without_rates_spec(
 
 
 #[cfg(inventory_verus)]
-pub open spec fn classify_arch_spec_without_rates(
-    ev: FunctionEvidence,
-    _policy: LambdaPolicy,
-) -> Classification {
-    flux_core::classification_case_spec(
-        true,
-        ev.architecture == Architecture::X86_64,
-        ev.architecture_compatible.is_some(),
-        ev.architecture_compatible == Some(true),
-        ev.duration_gb_seconds.is_some(),
-        ev.requests.is_some(),
-        ev.arch_share_scaled.is_some(),
-        quantities_valid(ev),
-        false,
-        false,
-        true,
-        false,
-    )
-}
+    pub open spec fn classify_arch_spec_without_rates(
+        ev: FunctionEvidence,
+        _policy: LambdaPolicy,
+    ) -> Classification {
+        if ev.architecture != Architecture::X86_64 {
+            Classification::NotEligible
+        } else if ev.architecture_compatible.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
+        } else if ev.architecture_compatible == Some(false) {
+            Classification::NotEligible
+        } else if ev.duration_gb_seconds.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingDuration)
+        } else if ev.requests.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingRequests)
+        } else if ev.arch_share_scaled.is_none() {
+            Classification::NotAssessed(NotAssessedReason::MissingArchShare)
+        } else if !quantities_valid(ev) {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        }
+    }
 
 #[cfg(inventory_verus)]
 pub open spec fn classify_alias_spec_without_rates(
@@ -321,6 +324,9 @@ fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Cl
         assert(q_valid == quantities_valid(ev));
         assert(result == classify_arch_spec_without_rates(ev, policy)) by {
             reveal(classify_arch_spec_without_rates);
+            reveal(quantities_valid);
+            reveal(opt_nonneg);
+            reveal(opt_arch_share);
         }
     }
     result
