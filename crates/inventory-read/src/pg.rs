@@ -6,6 +6,7 @@ mod probes;
 mod queries;
 mod records;
 mod scan;
+mod scope_outcomes;
 mod snapshot;
 mod sweep_evidence;
 #[cfg(test)]
@@ -13,6 +14,11 @@ mod tests;
 
 pub use scan::{
     ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration,
+};
+pub(crate) use scope_outcomes::filter_binds as scope_outcome_binds;
+pub use scope_outcomes::{
+    MAX_SCOPE_KEY_BYTES, MAX_SCOPE_OPERATIONS, ScopeHead, ScopeOutcomeFilter, ScopeOutcomePage,
+    StoredScopeOutcome, decode_scope_head, head_matches,
 };
 pub use sweep_evidence::{LatestScopeObservation, ScopedObservation, SweepMetadata};
 
