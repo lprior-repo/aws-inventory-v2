@@ -831,7 +831,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         }
     );
     let mut retained = priced_valid();
-    retained.evidence.retention_until = Some(BASE_TIME + EXPIRY_THRESHOLD_SECONDS + 1);
+    retained.evidence.retention_until = Some(BASE_TIME + LOOKBACK_SECONDS + 1);
     assert_eq!(
         classify(retained.evidence, retained.price),
         Classification::Priced {
@@ -1114,7 +1114,7 @@ proptest! {
         prop_assert_eq!(single.items().checked_first().evidence, Some(accepted.evidence), "accepted evidence must be retained");
         prop_assert_eq!(single.publication().len(), 1, "exact remaining storage cost publishes at every positive quantity");
         prop_assert_eq!(single.publication().checked_first().classification, Classification::Priced {
-            monthly_cost_micros: quantity * 1_000_000,
+            monthly_cost_micros: test_some(flux_core::checked_gib_month_cost(quantity, 1_000_000)),
             guidance: Guidance::ReviewAndCleanupEligible,
         }, "quoted remaining cost and review guidance must remain exact");
 
