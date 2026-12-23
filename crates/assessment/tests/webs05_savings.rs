@@ -12,8 +12,8 @@ use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
 use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, UNKNOWN_SAVINGS_COVERAGE,
-    encode_savings_csv,
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, SavingsRecommendationInput,
+    UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs05::MonthlyRateEvidence;
@@ -650,6 +650,39 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
     let safe = safe_report(&view)?;
     let csv = encode_savings_csv(&view, &safe, &[bound])?;
     ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    Ok(())
+}
+
+#[test]
+fn savings_input_errors_map_to_projection_errors() -> Result<(), Box<dyn Error>> {
+    let key = volume_key()?;
+    let finding = finding_for(b"cur://webs05-input-errors", MONTHLY_MICROS_U64)?;
+    let view = view_for(
+        &finding,
+        &key,
+        b"cur://webs05-input-errors",
+        SectionStatus::Complete,
+    )?;
+    let view_finding = view.findings().next().ok_or("no finding")?;
+    let known_zero_error =
+        SavingsRecommendationInput::known_zero(view_finding, "USD", BillingPeriod::Monthly)
+            .expect_err("priced finding cannot be represented as known zero");
+    ensure_eq!(
+        known_zero_error,
+        SavingsInputError::InvalidKnownZeroEvidence
+    );
+    ensure_eq!(
+        ProjectionError::from(known_zero_error),
+        ProjectionError::AmountMismatch
+    );
+    ensure_eq!(
+        ProjectionError::from(SavingsInputError::InvalidAmount),
+        ProjectionError::AmountNotRepresentable
+    );
+    ensure_eq!(
+        ProjectionError::from(SavingsInputError::InvalidCurrency),
+        ProjectionError::InvalidCurrency
+    );
     Ok(())
 }
 

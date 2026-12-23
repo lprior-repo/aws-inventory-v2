@@ -26,6 +26,16 @@ pub enum ProjectionError {
     IdentityNotBound,
 }
 
+impl From<SavingsInputError> for ProjectionError {
+    fn from(error: SavingsInputError) -> Self {
+        match error {
+            SavingsInputError::InvalidAmount => Self::AmountNotRepresentable,
+            SavingsInputError::InvalidCurrency => Self::InvalidCurrency,
+            SavingsInputError::InvalidKnownZeroEvidence => Self::AmountMismatch,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation<'a> {
     pub subject_key: &'a [u8],
@@ -189,10 +199,7 @@ pub fn recommendation<'a>(
     }
     SavingsRecommendationInput::new(finding, Some(amount), currency, period)
         .map(Some)
-        .map_err(|error| match error {
-            SavingsInputError::InvalidAmount => ProjectionError::AmountNotRepresentable,
-            SavingsInputError::InvalidCurrency => ProjectionError::InvalidCurrency,
-        })
+        .map_err(ProjectionError::from)
 }
 
 fn rule_id(check: CheckId) -> Option<&'static str> {
