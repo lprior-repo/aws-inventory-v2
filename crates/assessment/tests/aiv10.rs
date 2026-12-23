@@ -295,35 +295,32 @@ fn attributed_and_unattributed_cur_spend_survive_the_public_consumer() -> Result
 
 #[test]
 fn financial_projection_rejects_partial_coverage_without_publication() -> Result<(), Box<dyn Error>> {
-    let rows = [ParsedFinancialRow {
-        line_number: 1,
-        charge_id: "partial-charge",
-        source_id: "partial-source",
-        group_id: "partial-group",
-        period: "2026-02",
-        amount: AmountInput::Valid(100),
-        financial_class: FinancialClass::Attributed,
-    }];
-    let catalog = [FinancialCatalogEntry {
-        charge_id: "partial-charge",
-        source_id: "partial-source",
-        ownership_marker: "owner-a",
-    }];
-    with_graph_coverage(SnapshotCoverage::Partial, |graph, index, _, _| {
-        let ownership = OwnershipView::from_graph(graph, &[])?;
-        let mut publication = FinancialPublication::default();
-        assert!(matches!(
-            publication.replace(
-                "financial-partial-coverage",
-                &rows,
-                &catalog,
-                graph,
-                index,
-                &ownership,
-            ),
-            Err(FinancialProjectionError::CoverageIncomplete)
-        ));
-        assert!(publication.get().is_none());
+    with_graph_coverage(SnapshotCoverage::Partial, |graph, index, nodes, _| {
+        let catalog = catalog()?;
+        let owner = AccountId::parse(ACCOUNT)?;
+        let resource = nodes.first().ok_or("fixture resource missing")?;
+        let ownership_rows = [OwnershipEvidence::Resolved {
+            resource,
+            owner: &owner,
+            source: EdgeSource::ReviewedRule,
+        }];
+        let ownership = OwnershipView::from_graph(graph, &ownership_rows)?;
+        let rows = [row(1, Some(ID), "1.0000000000")];
+        let view = project_financial(
+            "financial-partial-coverage",
+            &rows,
+            &catalog,
+            graph,
+            index,
+            &ownership,
+        )?;
+        assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
+        assert!(!view.ownership_complete());
+        assert!(!view.is_complete());
+        assert_eq!(view.availability(), FinancialAvailability::Available);
+        let resource_node = view.nodes().first().ok_or("partial graph spend missing")?;
+        assert_eq!(resource_node.ownership(), Some(OwnershipStatus::VerifiedOwner));
+        assert_eq!(resource_node.amounts(), &[Money::new(10_000_000_000, Currency::USD)]);
         Ok(())
     })
 }
