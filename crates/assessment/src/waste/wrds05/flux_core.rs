@@ -269,10 +269,11 @@ fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
         && scope_proven_idx && hours_present_idx
         && hours_idx >= REQUIRED_LOOKBACK_HOURS
         && rate_present_idx && rate_idx >= 0
-        && rate_idx <= i128::MAX / (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS)
-        && (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx > 0
-        && (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx >= threshold_value {
-        v.code == 1
+        && rate_idx <= i128::MAX / (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) {
+        v.code == if (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx > 0
+            && (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx >= threshold_value {
+            1
+        } else { 2 }
         && v.delta == (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx
     } else { true }
 }))]

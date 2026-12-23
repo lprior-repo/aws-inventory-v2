@@ -1143,8 +1143,8 @@ pub(crate) mod consumer_tests {
                 let resource_id = finding.resource().id.as_str();
                 let projected = project_savings_row(view, safe, &valid)?;
                 assert!(projected.ends_with(match case.check {
-                    CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                    CheckId::ExcessThroughput => "123456789012,984.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => "123456789012,300.000000,USD,monthly,known\r\n",
                 }));
                 assert_eq!(project_savings_row(view, safe, &valid)?, projected);
                 assert_eq!(finding.finding().rule_id(), case.check.finding_rule_id());
@@ -1202,7 +1202,7 @@ pub(crate) mod consumer_tests {
             .replace("2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z");
         let future_source = ingest_offer_file(
             inventory_fleet_core::Partition::Aws,
-            region.clone(),
+            region,
             future_source_document.as_bytes(),
         )?;
         for case in CASES {
@@ -1495,7 +1495,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with(",984.000000,USD,monthly,known\r\n")
+                    .ends_with("123456789012,984.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
@@ -1566,7 +1566,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with(",300.000000,USD,monthly,known\r\n")
+                    .ends_with("123456789012,300.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
@@ -1666,16 +1666,13 @@ pub(crate) mod consumer_tests {
     pub(crate) fn public_observation_missing_evidence_rejects_then_recovers()
     -> Result<(), Box<dyn Error>> {
         for case in CASES {
-            let missing_case = Case {
-                evidence: DbEvidence {
-                    lookback_hours: None,
-                    ..case.evidence
-                },
-                ..case
+            let missing = DbEvidence {
+                lookback_hours: None,
+                ..case.evidence
             };
-            with_live_report(true, &[missing_case], |view, safe, findings| {
+            with_live_report(true, &[case], |view, safe, findings| {
                 let finding = finding_for(findings, case.check)?;
-                let observation = DbObservation::from_finding(finding, missing_case.evidence)?;
+                let observation = DbObservation::from_finding(finding, missing)?;
                 let missing_result = project_savings_observation(
                     view,
                     safe,
@@ -1691,24 +1688,25 @@ pub(crate) mod consumer_tests {
                         Classification::NotAssessed(NotAssessedReason::MissingLookback)
                     ))
                 ));
-                Ok(())
-            })?;
-            with_live_report(true, &[case], |view, safe, findings| {
-                let finding = finding_for(findings, case.check)?;
-                let observation = DbObservation::from_finding(finding, case.evidence)?;
+                let recovery_finding = finding_for(findings, case.check)?;
+                let valid_observation =
+                    DbObservation::from_finding(recovery_finding, case.evidence)?;
                 let recovered = project_savings_observation(
                     view,
                     safe,
-                    finding,
-                    observation,
+                    recovery_finding,
+                    valid_observation,
                     rates()?,
                     100,
                     CleanupGuards::default(),
-                )?;
-                assert!(recovered.ends_with(match case.check {
-                    CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
-                }));
+                );
+                assert!(matches!(
+                    recovered,
+                    Ok(output) if output.ends_with(match case.check {
+                        CheckId::ExcessThroughput => "123456789012,984.000000,USD,monthly,known\r\n",
+                        CheckId::UnderusedStorage => "123456789012,300.000000,USD,monthly,known\r\n",
+                    })
+                ));
                 Ok(())
             })?;
         }
@@ -1788,14 +1786,17 @@ pub(crate) mod consumer_tests {
 
             let first = *rows.get(0).ok_or("missing throughput result row")?;
             let second = *rows.get(1).ok_or("missing storage result row")?;
-            let missing_price = SavingsRow {
-                rates: Rates::unresolved(),
+            let rejected = SavingsRow {
+                evidence: second.evidence.with_measurements(DbEvidence {
+                    lookback_hours: None,
+                    ..second.evidence.evidence
+                }),
                 ..second
             };
             assert!(matches!(
-                project_savings_batch(view, safe, &[missing_price, first]),
+                project_savings_batch(view, safe, &[rejected, first]),
                 Err(SavingsProjectionError::NotPriced(
-                    Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+                    Classification::NotAssessed(NotAssessedReason::MissingLookback)
                 ))
             ));
             assert_eq!(project_savings_batch(view, safe, &rows)?, batch);
