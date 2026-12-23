@@ -12,9 +12,8 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 use super::{
-    Assessment, BackupEvidence, CheckId, Classification, EvidenceUnavailable, PriceUnit,
-    ScopedMonthlyRate, assess, policy, priced_classification, priced_recommendation_for_amount,
-    unpriced_reason,
+    Assessment, BackupEvidence, CheckId, PriceUnit, ScopedMonthlyRate, assess, policy,
+    priced_classification, priced_recommendation_for_amount,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,16 +402,16 @@ impl ScopedFindingLog {
     }
 }
 
-fn record_scoped_findings(
-    rows: &[(
-        CheckId,
-        FindingView<'_>,
-        BackupEvidence<'_>,
-        Option<(&PriceIndex, BackupPriceLookup<'_>)>,
-        i128,
-        i128,
-    )],
-) -> Result<(), BackupConsumerError> {
+type BackupBatchRow<'data, 'price> = (
+    CheckId,
+    FindingView<'_>,
+    BackupEvidence<'_>,
+    Option<(&PriceIndex, BackupPriceLookup<'_>)>,
+    i128,
+    i128,
+);
+
+fn record_scoped_findings(rows: &[BackupBatchRow<'_, '_>]) -> Result<(), BackupConsumerError> {
     let Some((_, first_finding, _, _, _, _)) = rows.first() else {
         return Ok(());
     };
@@ -435,14 +434,7 @@ fn current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> boo
 pub fn assess_current_batch<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'data>,
-    rows: &[(
-        CheckId,
-        FindingView<'data>,
-        BackupEvidence<'data>,
-        Option<(&PriceIndex, BackupPriceLookup<'_>)>,
-        i128,
-        i128,
-    )],
+    rows: &[BackupBatchRow<'data, '_>],
 ) -> Result<BackupBatchResult, BackupConsumerError> {
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(BackupConsumerError::BoundExceeded);
