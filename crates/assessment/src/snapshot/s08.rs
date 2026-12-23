@@ -42,6 +42,61 @@ impl SnapshotIdentity<'_> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Admission<T> {
+    Publish,
+    Unchanged,
+    Refuse(T),
+}
+
+impl SnapshotIdentity<'_> {
+    pub fn publish_new<T>(
+        &self,
+        destination: &Path,
+        stream: &[u8],
+        directory_length: usize,
+        admit: impl FnOnce(&Path) -> Admission<T>,
+    ) -> Result<Admission<T>, PublishError> {
+        let input =
+            validate_for(stream, directory_length, Some(self)).map_err(PublishError::Invalid)?;
+        validate_destination_name(destination).map_err(PublishError::BeforeRename)?;
+        let name = destination.file_name().ok_or_else(|| {
+            PublishError::BeforeRename(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "missing snapshot name",
+            ))
+        })?;
+        let (directory, parent) = open_parent(destination).map_err(PublishError::BeforeRename)?;
+        directory
+            .try_lock()
+            .map_err(|error| PublishError::BeforeRename(error.into()))?;
+        let result = match admit(&parent) {
+            Admission::Publish => publish_locked(
+                &directory,
+                &parent,
+                destination,
+                name,
+                input,
+                (File::write_all, File::sync_all, File::sync_all),
+                false,
+            )
+            .map(|()| Admission::Publish),
+            Admission::Unchanged => directory
+                .sync_all()
+                .map(|()| Admission::Unchanged)
+                .map_err(PublishError::BeforeRename),
+            refused @ Admission::Refuse(_) => Ok(refused),
+        };
+        let unlocked = directory.unlock();
+        match (result, unlocked) {
+            (Ok(Admission::Publish), Err(error)) => Err(PublishError::ReleaseFailed(error)),
+            (Ok(_), Err(error)) => Err(PublishError::BeforeRename(error)),
+            (result, Ok(())) => result,
+            (Err(error), Err(_)) => Err(error),
+        }
+    }
+}
+
 pub fn publish_snapshot(
     destination: &Path,
     stream: &[u8],
@@ -96,6 +151,7 @@ fn publish_validated(
         name,
         input,
         (write, sync_file, sync_directory),
+        true,
     );
     let unlocked = directory.unlock();
     result.and(unlocked.map_err(PublishError::ReleaseFailed))
@@ -112,6 +168,7 @@ fn publish_locked(
         impl FnOnce(&File) -> io::Result<()>,
         impl FnOnce(&File) -> io::Result<()>,
     ),
+    replace: bool,
 ) -> Result<(), PublishError> {
     let target = parent.join(name);
     let plan = admit_baseline(
@@ -137,7 +194,12 @@ fn publish_locked(
         .as_file()
         .metadata()
         .map_err(PublishError::BeforeRename)?;
-    let _published = staged.persist(&target).map_err(|error| {
+    let persisted = if replace {
+        staged.persist(&target)
+    } else {
+        staged.persist_noclobber(&target)
+    };
+    let _published = persisted.map_err(|error| {
         if still_staged(error.file.path(), &target, &staged_identity) {
             PublishError::BeforeRename(error.error)
         } else {

@@ -17,6 +17,7 @@ mod serve_command;
 #[cfg(test)]
 mod serve_tests;
 mod signal_watcher;
+mod snapshot_command;
 mod sql_command;
 mod sweep_command;
 
@@ -70,6 +71,11 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
         }
         Command::Iac { command } => iac_command::run(&command).map(CommandOutput::Text),
+        Command::Snapshot(options) => execute(async move {
+            snapshot_command::run(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
         #[cfg(feature = "sweep")]
         Command::Catalog {
             cold_costs: true,

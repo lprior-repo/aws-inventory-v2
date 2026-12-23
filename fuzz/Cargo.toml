@@ -1,0 +1,27 @@
+[package]
+name = "aws-inventory-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+base16ct = { version = "1.0.0", features = ["alloc"] }
+inventory-assessment = { path = "../crates/assessment" }
+inventory-core = { path = "../crates/core" }
+inventory-fleet-core = { path = "../crates/fleet-core" }
+libfuzzer-sys = "0.4.13"
+minicbor = { version = "2.3.1", features = ["std"] }
+sha2 = "0.11.1"
+
+[[bin]]
+name = "snapshot_plan"
+path = "fuzz_targets/snapshot_plan.rs"
+test = false
+doc = false
+bench = false

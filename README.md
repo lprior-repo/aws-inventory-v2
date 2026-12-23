@@ -250,6 +250,40 @@ aws-inventory iac pulumi --export stack.json
 
 CloudFormation templates must be JSON. Files over 64 MiB are refused.
 
+### Keep a local history of the stored inventory
+
+`snapshot` reads the whole stored inventory from PostgreSQL in one read-only
+transaction, with no AWS calls, and adds one `.snap` file to a history
+directory that `sql --local-history` can query as of a past time:
+
+```sh
+export INVENTORY_READER_DATABASE_URL=postgres://...
+aws-inventory snapshot --catalog catalog/aws-api.catalog --history-dir history
+aws-inventory sql --local-history --history-dir history \
+  --history-catalog catalog/aws-api.catalog --as-of-local-ms 1766400000000 \
+  "SELECT id, confidence FROM resources ORDER BY id"
+```
+
+It prints one line and exits 0 for `published <file>` or `unchanged` (the
+newest file already holds the same inventory, so nothing is written). Any
+other line exits non-zero and writes nothing: `refused <reason>` (exit 3) or
+`busy` (exit 4, another writer holds the directory). An I/O error exits 1
+with nothing on stdout; if it came during or after the rename, the file may
+be in the directory; a later run over the same inventory reports
+`unchanged` after syncing the directory. Reasons are `catalog`
+(`--catalog` is not the inventory's reviewed catalog), `clock`,
+`bounds` (over 16,384 resources, a 64 MiB section, 1,000 stored scopes or 100 tags on
+one resource, or no observed scope), `future` (a stored time after this
+run), `seal`, `invalid`, `history_invalid` (the directory holds a file the
+reader rejects; after a catalog upgrade use a new directory), `stale` (a file
+at or after this run's time exists: history is append-only), `count` and
+`budget` (the directory would exceed 16,384 files or 64 MiB). The directory
+must belong to you and not be writable by others; files are written with mode
+0600, synced and renamed into place, so a crash never leaves a partial
+`.snap`. Tags are kept only for account/regions whose every stored service
+and operation completed. The design and its checked model are in
+`specs/tla/snapshot_writer/`.
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies
