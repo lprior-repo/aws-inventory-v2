@@ -179,6 +179,23 @@ impl NativeSnapshot {
         self.finish_read(snapshot, result.map_err(NativeReadError::from))
     }
 
+    /// `pg::Snapshot::latest_scope_outcomes` bounded by the snapshot clock.
+    /// A refused request keeps the snapshot usable.
+    pub async fn latest_scope_outcomes(
+        &mut self,
+        filter: &pg::ScopeOutcomeFilter<'_>,
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> Result<pg::ScopeOutcomePage, NativeReadError> {
+        pg::scope_outcome_binds(filter, after, limit)?;
+        let mut snapshot = self.take()?;
+        let result = self
+            .clock
+            .bound(snapshot.latest_scope_outcomes(filter, after, limit))
+            .await?;
+        self.finish_read(snapshot, result.map_err(NativeReadError::from))
+    }
+
     pub async fn page(
         &mut self,
         filter: &NativeFilter,

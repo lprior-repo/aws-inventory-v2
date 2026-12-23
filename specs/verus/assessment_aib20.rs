@@ -121,4 +121,72 @@ proof fn signed_refund_sum_is_preserved()
 {
 }
 
+proof fn linear_chain(years: Seq<u16>, months: Seq<u8>, start: int, end: int)
+    requires
+        0 <= start < end < years.len(),
+        years.len() == months.len(),
+        forall|i: int| start <= i < end ==>
+            #[trigger] decision::period_linear(years[i], months[i])
+                < decision::period_linear(years[i + 1], months[i + 1]),
+    ensures
+        decision::period_linear(years[start], months[start])
+            < decision::period_linear(years[end], months[end]),
+    decreases end - start,
+{
+    if end - start == 1 {
+        assert(start <= start < end);
+        assert(start + 1 == end);
+    } else {
+        let mid = (start + end) / 2;
+        assert(start < mid);
+        assert(mid < end);
+        linear_chain(years, months, start, mid);
+        linear_chain(years, months, mid, end);
+        assert(decision::period_linear(years[start], months[start])
+            < decision::period_linear(years[end], months[end]));
+    }
+}
+
+proof fn accepted_periods_yield_ordered_points(years: Seq<u16>, months: Seq<u8>)
+    requires
+        years.len() == months.len(),
+        years.len() >= 2,
+        forall|i: int| 0 <= i < months.len() ==> decision::months_in_range(months[i]),
+        forall|i: int| 0 <= i < years.len() - 1 ==>
+            #[trigger] decision::period_order_code_spec(
+                years[i],
+                months[i],
+                years[i + 1],
+                months[i + 1],
+            ) < 0,
+    ensures
+        forall|i: int| 0 <= i < years.len() - 1 ==>
+            #[trigger] decision::period_linear(years[i], months[i])
+                < decision::period_linear(years[i + 1], months[i + 1]),
+        forall|i: int, j: int| 0 <= i < j < years.len() ==>
+            #[trigger] decision::period_linear(years[i], months[i])
+                < #[trigger] decision::period_linear(years[j], months[j]),
+{
+    assert forall|i: int| 0 <= i < years.len() - 1 implies
+        #[trigger] decision::period_linear(years[i], months[i])
+            < decision::period_linear(years[i + 1], months[i + 1]) by {
+        period_order_code_matches_linear_index(
+            years[i],
+            months[i],
+            years[i + 1],
+            months[i + 1],
+        );
+    }
+    assert forall|i: int, j: int| 0 <= i < j < years.len() implies
+        #[trigger] decision::period_linear(years[i], months[i])
+            < #[trigger] decision::period_linear(years[j], months[j]) by {
+        assert forall|k: int| i <= k < j implies
+            #[trigger] decision::period_linear(years[k], months[k])
+                < decision::period_linear(years[k + 1], months[k + 1]) by {
+            assert(0 <= k < years.len() - 1);
+        }
+        linear_chain(years, months, i, j);
+    }
+}
+
 } // verus!
