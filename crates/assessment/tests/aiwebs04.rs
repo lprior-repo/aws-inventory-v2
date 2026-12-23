@@ -77,7 +77,10 @@ fn public_findings_are_evidence_only_and_keep_their_stable_ids()
     );
     assert_eq!(findings[1].check, CheckId::UnmountedProvisionedCapacity);
     assert_eq!(findings[1].volume_id, io2.evidence.volume_id);
-    assert_eq!(findings[1].check.as_str(), "ebs.unmounted_provisioned_capacity");
+    assert_eq!(
+        findings[1].check.as_str(),
+        "ebs.unmounted_provisioned_capacity"
+    );
     assert_eq!(
         findings[1].disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
