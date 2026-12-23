@@ -199,6 +199,8 @@ pub enum NotAssessedReason {
     InvalidUsagePeriod,
     InvalidQuoteUnit,
     FractionalCentQuote,
+    InvalidPolicy,
+    BatchTooLarge,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -246,6 +248,8 @@ const fn cleanup_allowed(protected: bool) -> bool {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     #[cfg(inventory_verus)]
@@ -390,7 +394,17 @@ pub struct Record<'a> {
     pub resource_dimension_code: &'a str,
     pub resource_dimensions: &'a [(&'a str, &'a str)],
     pub evidence: StackEvidence,
+    pub membership: Option<StackResourceMembership<'a>>,
     pub price: Option<StackPriceEvidence<'a>>,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StackResourceMembership<'a> {
+    pub stack_id: &'a str,
+    pub resource_id: &'a str,
+    pub scope_complete: bool,
+    pub relationship_verified: bool,
 }
 
 #[cfg(not(inventory_verus))]
@@ -567,7 +581,14 @@ fn quote_scope_matches(quote: StackPriceEvidence<'_>, record: Record<'_>) -> boo
     else {
         return false;
     };
-    quote.stack_id == record.stack_id
+    let Some(membership) = record.membership else {
+        return false;
+    };
+    membership.scope_complete
+        && membership.relationship_verified
+        && membership.stack_id == record.stack_id
+        && membership.resource_id == record.resource_id
+        && quote.stack_id == record.stack_id
         && quote.resource_id == record.resource_id
         && quote.resource_service == record.resource_service
         && quote.resource_service_code == record.resource_service_code
@@ -638,8 +659,15 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     if quote.currency != Currency::USD {
         return Err(NotAssessedReason::WrongCurrency);
     }
+    let publication_at = crate::prices::p02::PriceInstant::parse(
+        quote.index.publication_timestamp(),
+    )
+    .map_err(|_| NotAssessedReason::StaleQuote)?;
+    if publication_at > quote.assessment_at {
+        return Err(NotAssessedReason::StaleQuote);
+    }
     let Some(quote_age) = ordinal_day(quote.assessment_at.date())
-        .zip(ordinal_day(quote.index.source_date()))
+        .zip(ordinal_day(publication_at.date()))
         .and_then(|(assessment, source)| assessment.checked_sub(source))
     else {
         return Err(NotAssessedReason::StaleQuote);
@@ -707,10 +735,8 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
             }
             _ => NotAssessedReason::InvalidQuote,
         })?;
-    let source_date = priced.source().source_date();
-    let quoted_date = quote.assessment_at.date();
-    let Some(age) = ordinal_day(quoted_date)
-        .zip(ordinal_day(source_date))
+    let Some(age) = ordinal_day(quote.assessment_at.date())
+        .zip(ordinal_day(publication_at.date()))
         .and_then(|(quoted, source)| quoted.checked_sub(source))
     else {
         return Err(NotAssessedReason::StaleQuote);
@@ -730,34 +756,66 @@ pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
 }
 
 #[cfg(not(inventory_verus))]
+pub const MAX_RECORDS: usize = 10_000;
+
+#[cfg(not(inventory_verus))]
 pub fn assess_table<'a>(records: &[Record<'a>], policy: &[PolicyRow]) -> Vec<Assessment<'a>> {
-    let mut out = Vec::new();
-    for row in policy {
-        for (index, first) in records.iter().enumerate() {
-            if records
-                .iter()
-                .take(index)
-                .any(|record| record.subject == first.subject)
-            {
-                continue;
+    use std::collections::HashMap;
+
+    let eligible_subjects = records
+        .iter()
+        .filter(|record| eligible_stack(record.evidence))
+        .count();
+    let too_many_records = records.len() > MAX_RECORDS;
+    let invalid_policy = too_many_records
+        || policy.iter().enumerate().any(|(index, row)| {
+        row.expiry_days <= 0
+            || row.min_savings_cents <= 0
+            || policy[..index].iter().any(|prior| prior.check == row.check)
+        });
+    let mut grouped = Vec::new();
+    let mut positions = HashMap::new();
+    grouped.reserve(eligible_subjects);
+    positions.reserve(eligible_subjects);
+    for record in records {
+        match positions.get(&record.subject).copied() {
+            Some(index) => {
+                let first: &Record<'_> = &grouped[index].0;
+                if first.stack_id != record.stack_id
+                    || first.resource_id != record.resource_id
+                    || first.resource_service != record.resource_service
+                    || first.resource_service_code != record.resource_service_code
+                    || first.resource_sku != record.resource_sku
+                    || first.resource_dimension_code != record.resource_dimension_code
+                    || first.resource_dimensions != record.resource_dimensions
+                    || first.evidence != record.evidence
+                    || first.membership != record.membership
+                    || first.price != record.price
+                {
+                    grouped[index].1 = true;
+                }
             }
-            let conflicting = records
-                .iter()
-                .skip(index)
-                .skip(1)
-                .filter(|record| record.subject == first.subject)
-                .any(|record| {
-                    record.stack_id != first.stack_id
-                        || record.resource_id != first.resource_id
-                        || record.resource_service != first.resource_service
-                        || record.resource_service_code != first.resource_service_code
-                        || record.resource_sku != first.resource_sku
-                        || record.resource_dimension_code != first.resource_dimension_code
-                        || record.resource_dimensions != first.resource_dimensions
-                        || record.evidence != first.evidence
-                        || record.price != first.price
-                });
-            let classification = if conflicting {
+            None => {
+                let index = grouped.len();
+                positions.insert(record.subject, index);
+                grouped.push((*record, false));
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut emitted_checks = Vec::new();
+    out.reserve(grouped.len().saturating_mul(policy.len()));
+    emitted_checks.reserve(policy.len());
+    for row in policy {
+        if emitted_checks.contains(&row.check) {
+            continue;
+        }
+        emitted_checks.push(row.check);
+        for (first, conflicting) in &grouped {
+            let classification = if invalid_policy {
+                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+            } else if *conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             } else if row.check == CheckId::SandboxStackExpiredCleanup {
                 let no_price = classify_core(row.check, first.evidence, None, *row);
@@ -954,6 +1012,12 @@ mod tests {
             resource_dimension_code: "SYNTHETIC-LAMBDA-REQUESTS.RATE.SharedRate",
             resource_dimensions: &RESOURCE_DIMENSIONS,
             evidence,
+            membership: Some(StackResourceMembership {
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                scope_complete: true,
+                relationship_verified: true,
+            }),
             price: if evidence.monthly_cost_cents.is_some() {
                 Some(priced_evidence())
             } else {

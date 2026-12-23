@@ -2,7 +2,7 @@ use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit, UsageQuan
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::waste::wother08::{
     Assessment, CheckId, Classification, Environment, MonthlyUsage, NotAssessedReason, PolicyRow,
-    Record, StackEvidence, StackPriceEvidence, StackState, assess,
+    Record, StackEvidence, StackPriceEvidence, StackResourceMembership, StackState, assess,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -117,6 +117,12 @@ fn record<'a>(
         resource_dimension_code: DIMENSION,
         resource_dimensions: &DIMENSIONS,
         evidence,
+        membership: Some(StackResourceMembership {
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
+            scope_complete: true,
+            relationship_verified: true,
+        }),
         price,
     }
 }
@@ -187,6 +193,69 @@ fn quote_for<'a>(
 
 fn consume<'a>(records: &'a [Record<'a>]) -> Vec<Assessment<'a>> {
     assess(records)
+}
+
+#[test]
+fn late_same_day_publication_is_not_priced() {
+    let (index, region) = price_evidence("2026-12-02T00:00:01Z", "2026-11-01", "USD");
+    let record = record(
+        1,
+        stack_evidence(Some(false)),
+        Some(quote(&index, &region, Currency::USD)),
+    );
+    let assessments = consume(&[record]);
+    assert_eq!(
+        first(&assessments).classification,
+        Classification::NotAssessed(NotAssessedReason::StaleQuote)
+    );
+}
+
+#[test]
+fn incomplete_stack_resource_membership_fails_closed() {
+    let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-11-01", "USD");
+    let mut record = record(
+        1,
+        stack_evidence(Some(false)),
+        Some(quote(&index, &region, Currency::USD)),
+    );
+    record.membership = Some(StackResourceMembership {
+        stack_id: STACK_ID,
+        resource_id: RESOURCE_ID,
+        scope_complete: true,
+        relationship_verified: false,
+    });
+    let assessments = consume(&[record]);
+    assert_eq!(
+        first(&assessments).classification,
+        Classification::NotAssessed(NotAssessedReason::WrongScope)
+    );
+}
+
+#[test]
+fn invalid_or_duplicate_policy_rows_fail_closed_without_duplicate_results() {
+    let record = record(1, stack_evidence(Some(false)), None);
+    let invalid = [PolicyRow { expiry_days: -1, ..PolicyRow::CLEANUP }];
+    let assessments = inventory_assessment::waste::wother08::assess_table(&[record], &invalid);
+    assert_eq!(assessments.len(), 1);
+    assert_eq!(
+        first(&assessments).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+
+    let too_many = vec![record; inventory_assessment::waste::wother08::MAX_RECORDS + 1];
+    let assessments = inventory_assessment::waste::wother08::assess(&too_many);
+    assert_eq!(assessments.len(), 2);
+    assert!(assessments.iter().all(|item| {
+        item.classification == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    }));
+
+    let duplicate = [PolicyRow::CLEANUP, PolicyRow::CLEANUP];
+    let assessments = inventory_assessment::waste::wother08::assess_table(&[record], &duplicate);
+    assert_eq!(assessments.len(), 1);
+    assert_eq!(
+        first(&assessments).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
 }
 
 fn first<T>(items: &[T]) -> &T {
