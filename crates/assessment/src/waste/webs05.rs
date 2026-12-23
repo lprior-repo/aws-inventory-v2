@@ -1,0 +1,487 @@
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::Region;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(inventory_verus)]
+verus! {
+pub open spec fn checked_product_fits(quantity: i128, rate: i128) -> bool {
+    i128::MIN as int <= quantity as int * rate as int <= i128::MAX as int
+}
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == checked_product_fits(quantity, rate),
+    (result is Some) ==> result->Some_0 as int == quantity as int * rate as int,
+))]
+pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
+    flux_core::checked_monthly_micros(quantity, rate)
+}
+
+#[path = "webs05/flux_core.rs"]
+pub(crate) mod flux_core;
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckId {
+    StoppedInstanceRetention,
+    UnclaimedKubernetesDisk,
+}
+
+#[cfg(not(inventory_verus))]
+impl CheckId {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            CheckId::StoppedInstanceRetention => "webs05.stopped_instance_retention",
+            CheckId::UnclaimedKubernetesDisk => "webs05.unclaimed_kubernetes_disk",
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceKind {
+    EbsVolume,
+    Snapshot,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonthlyRateEvidence {
+    rate: crate::prices::p01::Rate,
+    volume_api_name: VolumeApiName,
+    region_bytes: [u8; 64],
+    region_len: u8,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeApiName {
+    Gp2,
+    Gp3,
+    Io1,
+    Io2,
+    St1,
+    Sc1,
+    Standard,
+}
+
+#[cfg(not(inventory_verus))]
+impl VolumeApiName {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gp2 => "gp2",
+            Self::Gp3 => "gp3",
+            Self::Io1 => "io1",
+            Self::Io2 => "io2",
+            Self::St1 => "st1",
+            Self::Sc1 => "sc1",
+            Self::Standard => "standard",
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl MonthlyRateEvidence {
+    pub fn from_resolved(
+        resolved: crate::prices::rate::ResolvedRate<'_>,
+        region: &Region,
+        at: crate::prices::p02::PriceInstant,
+        volume_sku: &str,
+        volume_api_name: VolumeApiName,
+    ) -> Option<Self> {
+        if resolved.source().region() != region {
+            return None;
+        }
+        let volume_api_name_str = volume_api_name.as_str();
+        let region_bytes = region.as_str().as_bytes();
+        let region_len = u8::try_from(region_bytes.len()).ok()?;
+        let mut bound_region = [0_u8; 64];
+        bound_region
+            .get_mut(..region_bytes.len())?
+            .copy_from_slice(region_bytes);
+        let indexed = resolved.rate();
+        let offer = resolved.offer();
+        let rate = indexed.as_rate()?;
+        let is_ebs_volume = offer.product_family() == Some("Storage")
+            && offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "servicecode" && value == "AmazonEC2")
+            && offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "volumeApiName" && value == volume_api_name_str)
+            && offer.dimensions().iter().any(|(key, value)| {
+                key == "usagetype"
+                    && value.strip_prefix("EBS:VolumeUsage.") == Some(volume_api_name_str)
+            });
+        (resolved.source().region() == region
+            && resolved.offer().sku() == volume_sku
+            && is_ebs_volume
+            && indexed.term_type() == "OnDemand"
+            && indexed.unit() == "GB-Mo"
+            && resolved.metadata().applies_to().is_empty()
+            && matches!(rate.unit(), crate::prices::p01::Unit::GBMonth)
+            && indexed.effective_interval().contains_instant(at))
+        .then_some(Self {
+            rate,
+            volume_api_name,
+            region_bytes: bound_region,
+            region_len,
+        })
+    }
+
+    pub fn volume_api_name(self) -> VolumeApiName {
+        self.volume_api_name
+    }
+
+    fn matches_region(self, region: &inventory_core::inventory::Region) -> bool {
+        let bytes = region.as_str().as_bytes();
+        usize::from(self.region_len) == bytes.len()
+            && self.region_bytes.get(..bytes.len()) == Some(bytes)
+    }
+
+    fn is_gib_month(self) -> bool {
+        matches!(self.rate.unit(), crate::prices::p01::Unit::GBMonth)
+    }
+
+    fn rate_micros(self) -> Option<i128> {
+        flux_core::scaled_rate_micros(self.rate.amount().scaled_units())
+    }
+
+    fn is_usd(self) -> bool {
+        matches!(
+            self.rate.amount().currency(),
+            crate::prices::p01::Currency::USD
+        )
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstanceState {
+    Running,
+    Stopped,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaimState {
+    Bound,
+    Released,
+    Unbound,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub resource_kind: ResourceKind,
+    pub instance_state: Option<InstanceState>,
+    pub claim_state: Option<ClaimState>,
+    pub observation_window_days: Option<i128>,
+    pub observed_days: Option<i128>,
+    pub dependency_scope_complete: Option<bool>,
+    pub protected: bool,
+    pub retained: bool,
+    pub provisioned_gib: Option<i128>,
+    pub priced_gib: Option<i128>,
+    pub volume_api_name: Option<VolumeApiName>,
+    pub monthly_rate: Option<MonthlyRateEvidence>,
+    pub price_scope_complete: bool,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rule {
+    pub id: &'static str,
+    pub check: CheckId,
+    pub eligible_kind: &'static str,
+    pub aws_source: &'static str,
+    pub unit: &'static str,
+    pub signal: &'static str,
+    pub threshold_days: i128,
+    pub lookback_days: i128,
+    pub exclusion: &'static str,
+    pub remediation: &'static str,
+}
+
+#[cfg(not(inventory_verus))]
+pub const STOPPED_RULE: Rule = Rule {
+    id: "webs05.stopped_instance_retention",
+    check: CheckId::StoppedInstanceRetention,
+    eligible_kind: "AWS::EC2::Volume attached to a stopped EC2 instance",
+    aws_source: "EC2 DescribeVolumes + DescribeInstances attachment state",
+    unit: "GiB-month",
+    signal: "instance proven stopped for at least 30 consecutive days",
+    threshold_days: flux_core::stopped_threshold_days(),
+    lookback_days: flux_core::stopped_lookback_days(),
+    exclusion: "protected, retained, wrong kind, running instance, or window below 90 days",
+    remediation: "review snapshotting and detaching the idle volume; do not modify automatically",
+};
+
+#[cfg(not(inventory_verus))]
+pub const UNCLAIMED_RULE: Rule = Rule {
+    id: "webs05.unclaimed_kubernetes_disk",
+    check: CheckId::UnclaimedKubernetesDisk,
+    eligible_kind: "AWS::EC2::Volume with a released or unbound Kubernetes claim",
+    aws_source: "EKS/Kubernetes PVC describe + CSIDriver claim binding state",
+    unit: "GiB-month",
+    signal: "claim proven released or unbound for at least 14 consecutive days",
+    threshold_days: flux_core::unclaimed_threshold_days(),
+    lookback_days: flux_core::unclaimed_lookback_days(),
+    exclusion: "protected, retained, wrong kind, bound claim, or window below 30 days",
+    remediation: "review archiving and deleting the unclaimed disk; do not modify automatically",
+};
+
+#[cfg(not(inventory_verus))]
+pub const RULES: [Rule; 2] = [STOPPED_RULE, UNCLAIMED_RULE];
+
+#[cfg(not(inventory_verus))]
+pub const fn rule(check: CheckId) -> &'static Rule {
+    match check {
+        CheckId::StoppedInstanceRetention => &STOPPED_RULE,
+        CheckId::UnclaimedKubernetesDisk => &UNCLAIMED_RULE,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unknown {
+    MissingInstanceState,
+    MissingClaimState,
+    MissingObservationWindow,
+    MissingObservations,
+    ShortLookback,
+    InconsistentObservation,
+    MissingDependencyScope,
+    IncompleteDependencyScope,
+    InvalidQuantity,
+    InvalidRate,
+    ArithmeticOverflow,
+    PriceRegionMismatch,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unpriced {
+    MissingQuantity,
+    MissingPriceScope,
+    MissingRate,
+    UnsupportedCurrency,
+    QuantityMismatch,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Component {
+    Priced { monthly_micros: i128 },
+    Unpriced(Unpriced),
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exclusion {
+    Protected,
+    Retained,
+    WrongKind,
+    ActiveCounterexample,
+    BelowThreshold,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Match {
+        check: CheckId,
+        observed_days: i128,
+        component: Component,
+    },
+    NoMatch(Exclusion),
+    NotAssessed(Unknown),
+}
+
+#[cfg(not(inventory_verus))]
+fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
+    let instance = match ev.instance_state {
+        None => -1,
+        Some(InstanceState::Running) => 0,
+        Some(InstanceState::Stopped) => 1,
+    };
+    let claim = match ev.claim_state {
+        None => -1,
+        Some(ClaimState::Bound) => 0,
+        Some(ClaimState::Released | ClaimState::Unbound) => 1,
+    };
+    let check = match check {
+        CheckId::StoppedInstanceRetention => 0,
+        CheckId::UnclaimedKubernetesDisk => 1,
+    };
+    match flux_core::signal_decision(check, instance, claim) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
+        2 => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
+        _ => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn interval_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
+    let (window_present, window) = ev.observation_window_days.map_or((false, 0), |v| (true, v));
+    let (observed_present, observed) = ev.observed_days.map_or((false, 0), |v| (true, v));
+    match flux_core::interval_decision(
+        window_present,
+        window,
+        observed_present,
+        observed,
+        rule(check).lookback_days,
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingObservationWindow)),
+        2 => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
+        3 => Some(Outcome::NotAssessed(Unknown::InvalidQuantity)),
+        4 => Some(Outcome::NotAssessed(Unknown::InconsistentObservation)),
+        _ => Some(Outcome::NotAssessed(Unknown::ShortLookback)),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn scope_gate(ev: &Evidence) -> Option<Outcome> {
+    match flux_core::scope_decision(
+        ev.dependency_scope_complete.is_some(),
+        ev.dependency_scope_complete.unwrap_or(false),
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingDependencyScope)),
+        _ => Some(Outcome::NotAssessed(Unknown::IncompleteDependencyScope)),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn threshold_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
+    match flux_core::threshold_decision(
+        ev.observed_days.is_some(),
+        ev.observed_days.unwrap_or(0),
+        rule(check).threshold_days,
+    ) {
+        0 => None,
+        1 => Some(Outcome::NotAssessed(Unknown::MissingObservations)),
+        _ => Some(Outcome::NoMatch(Exclusion::BelowThreshold)),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, Unknown> {
+    let quantity = match ev.provisioned_gib {
+        None => return Ok(unpriced(check, observed_days, Unpriced::MissingQuantity)),
+        Some(quantity) => quantity,
+    };
+    if quantity <= 0 {
+        return Err(Unknown::InvalidQuantity);
+    }
+    if !ev.price_scope_complete {
+        return Ok(unpriced(check, observed_days, Unpriced::MissingPriceScope));
+    }
+    let priced = match ev.priced_gib {
+        None => return Ok(unpriced(check, observed_days, Unpriced::MissingQuantity)),
+        Some(priced) => priced,
+    };
+    if priced < 0 {
+        return Err(Unknown::InvalidQuantity);
+    }
+    if priced != quantity {
+        return Ok(unpriced(check, observed_days, Unpriced::QuantityMismatch));
+    }
+    let rate = match ev.monthly_rate {
+        None => return Ok(unpriced(check, observed_days, Unpriced::MissingRate)),
+        Some(rate) if !rate.is_gib_month() => {
+            return Ok(unpriced(check, observed_days, Unpriced::MissingRate));
+        }
+        Some(rate) if ev.volume_api_name != Some(rate.volume_api_name()) => {
+            return Ok(unpriced(check, observed_days, Unpriced::MissingRate));
+        }
+        Some(rate) if !rate.is_usd() => {
+            return Ok(unpriced(
+                check,
+                observed_days,
+                Unpriced::UnsupportedCurrency,
+            ));
+        }
+        Some(rate) => rate,
+    };
+    let rate_micros = rate.rate_micros().ok_or(Unpriced::MissingRate);
+    let rate_micros = match rate_micros {
+        Ok(rate) if flux_core::positive_rate(rate) => rate,
+        Ok(_) => return Err(Unknown::InvalidRate),
+        Err(reason) => return Ok(unpriced(check, observed_days, reason)),
+    };
+    let monthly_micros =
+        checked_monthly_micros(quantity, rate_micros).ok_or(Unknown::ArithmeticOverflow)?;
+    Ok(Outcome::Match {
+        check,
+        observed_days,
+        component: Component::Priced { monthly_micros },
+    })
+}
+
+#[cfg(not(inventory_verus))]
+fn unpriced(check: CheckId, observed_days: i128, reason: Unpriced) -> Outcome {
+    Outcome::Match {
+        check,
+        observed_days,
+        component: Component::Unpriced(reason),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub fn classify(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
+    classify_for_resource(check, ev, region)
+}
+
+#[cfg(not(inventory_verus))]
+pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
+    if ev.protected {
+        return Outcome::NoMatch(Exclusion::Protected);
+    }
+    if ev.retained {
+        return Outcome::NoMatch(Exclusion::Retained);
+    }
+    if ev.resource_kind != ResourceKind::EbsVolume {
+        return Outcome::NoMatch(Exclusion::WrongKind);
+    }
+    if let Some(outcome) = signal_gate(check, &ev) {
+        return outcome;
+    }
+    if let Some(outcome) = interval_gate(check, &ev) {
+        return outcome;
+    }
+    if let Some(outcome) = scope_gate(&ev) {
+        return outcome;
+    }
+    if let Some(outcome) = threshold_gate(check, &ev) {
+        return outcome;
+    }
+    let observed = match ev.observed_days {
+        Some(observed) => observed,
+        None => return Outcome::NotAssessed(Unknown::MissingObservations),
+    };
+    if let Some(rate) = ev.monthly_rate
+        && !rate.matches_region(region)
+    {
+        return Outcome::NotAssessed(Unknown::PriceRegionMismatch);
+    }
+    match price(check, &ev, observed) {
+        Ok(outcome) => outcome,
+        Err(reason) => Outcome::NotAssessed(reason),
+    }
+}
+#[cfg(not(inventory_verus))]
+pub mod savings;
+
+#[cfg(test)]
+#[path = "webs05/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+mod kani_proofs;

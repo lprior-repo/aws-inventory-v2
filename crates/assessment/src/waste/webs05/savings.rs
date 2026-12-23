@@ -1,0 +1,403 @@
+use crate::evidence::fact::AmountBasis;
+use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::report::csv::savings::{
+    BillingPeriod, CurrencyCode, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput, encode_savings_csv,
+};
+use crate::report::redaction::ShareSafeReport;
+use crate::waste::webs05::{CheckId, Component, Evidence, Outcome, RULES, rule};
+use inventory_core::inventory::ResourceKey;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ProjectionError {
+    #[error("priced amount cannot be represented exactly")]
+    AmountNotRepresentable,
+    #[error("invalid savings currency")]
+    InvalidCurrency,
+    #[error("currency does not match the assessment's USD price basis")]
+    CurrencyMismatch,
+    #[error("billing period does not match the monthly GiB rate")]
+    BillingPeriodMismatch,
+    #[error("assessment projection exceeds the supported row limit")]
+    AssessmentLimit,
+    #[error("priced amount does not match the finding's recorded basis")]
+    AmountMismatch,
+    #[error("finding identity is not bound to this check")]
+    IdentityNotBound,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observation<'a> {
+    pub subject_key: &'a [u8],
+    pub resource: ResourceKey,
+    pub check: CheckId,
+    pub evidence: Evidence,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assessment<'a> {
+    pub subject_key: &'a [u8],
+    pub resource: ResourceKey,
+    pub check: CheckId,
+    pub evidence: Evidence,
+    pub outcome: Outcome,
+}
+
+impl Assessment<'_> {
+    pub const fn rule_id(&self) -> &'static str {
+        self.check.as_str()
+    }
+
+    pub fn remediation(&self) -> Option<&'static str> {
+        match self.outcome {
+            Outcome::Match { .. } => Some(rule(self.check).remediation),
+            Outcome::NoMatch(_) | Outcome::NotAssessed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AssessmentError {
+    #[error("conflicting evidence for the same scoped resource and check")]
+    ConflictingEvidence,
+    #[error("resource identity does not match the subject key")]
+    ResourceIdentityMismatch,
+    #[error("assessment observation count exceeds the supported row limit")]
+    TooManyObservations,
+    #[error("assessment output allocation failed")]
+    CapacityOverflow,
+}
+
+pub fn assess_observations<'a>(
+    observations: &[Observation<'a>],
+) -> Result<Vec<Assessment<'a>>, AssessmentError> {
+    if observations.len() > crate::evidence::view::MAX_FINDINGS {
+        return Err(AssessmentError::TooManyObservations);
+    }
+    let mut assessments: Vec<Assessment<'a>> = Vec::new();
+    assessments
+        .try_reserve_exact(observations.len())
+        .map_err(|_| AssessmentError::CapacityOverflow)?;
+    for observation in observations {
+        if observation.resource.id.as_str().as_bytes() != observation.subject_key {
+            return Err(AssessmentError::ResourceIdentityMismatch);
+        }
+        if let Some(existing) = assessments.iter().find(|existing| {
+            existing.resource == observation.resource && existing.check == observation.check
+        }) {
+            if existing.evidence != observation.evidence {
+                return Err(AssessmentError::ConflictingEvidence);
+            }
+            continue;
+        }
+        let outcome = if observation.resource.kind.as_str() != "AWS::EC2::Volume" {
+            Outcome::NoMatch(crate::waste::webs05::Exclusion::WrongKind)
+        } else {
+            crate::waste::webs05::classify_for_resource(
+                observation.check,
+                observation.evidence,
+                &observation.resource.region,
+            )
+        };
+        assessments.push(Assessment {
+            subject_key: observation.subject_key,
+            resource: observation.resource.clone(),
+            check: observation.check,
+            evidence: observation.evidence,
+            outcome,
+        });
+    }
+    Ok(assessments)
+}
+
+pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
+    match outcome {
+        Outcome::Match {
+            component: Component::Priced { monthly_micros },
+            ..
+        } => {
+            if monthly_micros > 0 {
+                Some(monthly_micros)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn savings_amount_text(micros: i128) -> Option<String> {
+    if micros <= 0 {
+        return None;
+    }
+    let whole = micros.checked_div(1_000_000)?;
+    let fraction = micros.checked_rem(1_000_000)?;
+    Some(format!("{whole}.{fraction:06}"))
+}
+
+fn recorded_gross_micros(finding: &FindingView<'_>) -> Option<u64> {
+    match finding.amount_basis() {
+        AmountBasis::Gross { usd_micros } if usd_micros > 0 => Some(usd_micros),
+        _ => None,
+    }
+}
+
+fn require_usd_currency(currency: &str) -> Result<(), ProjectionError> {
+    CurrencyCode::new(currency).map_err(|_| ProjectionError::InvalidCurrency)?;
+    if currency == "USD" {
+        Ok(())
+    } else {
+        Err(ProjectionError::CurrencyMismatch)
+    }
+}
+
+fn require_monthly_period(period: BillingPeriod) -> Result<(), ProjectionError> {
+    if period == BillingPeriod::Monthly {
+        Ok(())
+    } else {
+        Err(ProjectionError::BillingPeriodMismatch)
+    }
+}
+
+pub fn recommendation<'a>(
+    finding: FindingView<'a>,
+    outcome: Outcome,
+    amount: &'a str,
+    currency: &'a str,
+    period: BillingPeriod,
+) -> Result<Option<SavingsRecommendationInput<'a>>, ProjectionError> {
+    let Some(micros) = priced_monthly_micros(outcome) else {
+        return Ok(None);
+    };
+    let Outcome::Match { check, .. } = outcome else {
+        return Ok(None);
+    };
+    let registered = rule_id(check).ok_or(ProjectionError::IdentityNotBound)?;
+    require_usd_currency(currency)?;
+    require_monthly_period(period)?;
+    if finding.finding().rule_id() != registered.as_bytes() {
+        return Err(ProjectionError::IdentityNotBound);
+    }
+    let recorded = recorded_gross_micros(&finding).ok_or(ProjectionError::AmountMismatch)?;
+    if recorded != u64::try_from(micros).map_err(|_| ProjectionError::AmountMismatch)? {
+        return Err(ProjectionError::AmountMismatch);
+    }
+    let expected_amount =
+        savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
+    if amount != expected_amount.as_str() {
+        return Err(ProjectionError::AmountMismatch);
+    }
+    SavingsRecommendationInput::new(finding, Some(amount), currency, period)
+        .map(Some)
+        .map_err(|error| match error {
+            SavingsInputError::InvalidAmount => ProjectionError::AmountNotRepresentable,
+            SavingsInputError::InvalidCurrency => ProjectionError::InvalidCurrency,
+        })
+}
+
+fn rule_id(check: CheckId) -> Option<&'static str> {
+    RULES
+        .iter()
+        .find(|rule| rule.check == check)
+        .map(|rule| rule.id)
+}
+
+pub fn current_finding<'a>(
+    sections: &[SectionView<'a>],
+    section_id: &str,
+    rule_version: &[u8],
+    subject_key: &[u8],
+    resource: &ResourceKey,
+    period: u64,
+    check: CheckId,
+) -> Result<FindingView<'a>, ProjectionError> {
+    let registered = rule_id(check).ok_or(ProjectionError::IdentityNotBound)?;
+    let mut section = None;
+    for candidate in sections {
+        if candidate.id() == section_id {
+            if section.is_some() {
+                return Err(ProjectionError::IdentityNotBound);
+            }
+            section = Some(candidate);
+        }
+    }
+    let section = section.ok_or(ProjectionError::IdentityNotBound)?;
+    let mut matched = None;
+    for view in section.findings() {
+        let finding = view.finding();
+        if finding.rule_id() == registered.as_bytes()
+            && finding.rule_version() == rule_version
+            && finding.subject_key() == subject_key
+            && view.resource() == resource
+            && finding.period() == period
+        {
+            if matched.is_some() {
+                return Err(ProjectionError::IdentityNotBound);
+            }
+            matched = Some(*view);
+        }
+    }
+    matched.ok_or(ProjectionError::IdentityNotBound)
+}
+
+#[derive(Clone, Copy)]
+pub struct ProjectionContext<'a> {
+    pub section_id: &'a str,
+    pub rule_version: &'a [u8],
+    pub period: u64,
+    pub currency: &'a str,
+    pub billing_period: BillingPeriod,
+}
+
+#[derive(Clone, Copy)]
+pub struct FindingIdentity<'a> {
+    pub subject_key: &'a [u8],
+    pub resource: &'a ResourceKey,
+    pub check: CheckId,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AssessmentProjectionError {
+    #[error(transparent)]
+    Assessment(#[from] AssessmentError),
+    #[error(transparent)]
+    Projection(#[from] ProjectionError),
+    #[error(transparent)]
+    Csv(#[from] SavingsProjectionError),
+}
+
+pub fn project_assessment_csv<'data>(
+    assessment: &Assessment<'_>,
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'data>,
+    context: ProjectionContext<'_>,
+) -> Result<String, AssessmentProjectionError> {
+    let Some(micros) = priced_monthly_micros(assessment.outcome) else {
+        return Ok(encode_savings_csv(view, safe_report, &[])?);
+    };
+    require_usd_currency(context.currency)?;
+    require_monthly_period(context.billing_period)?;
+    let finding = current_finding(
+        view.sections(),
+        context.section_id,
+        context.rule_version,
+        assessment.subject_key,
+        &assessment.resource,
+        context.period,
+        assessment.check,
+    )?;
+    let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
+    let recommendation = recommendation(
+        finding,
+        assessment.outcome,
+        &amount,
+        context.currency,
+        context.billing_period,
+    )?;
+    match recommendation {
+        Some(recommendation) => Ok(encode_savings_csv(view, safe_report, &[recommendation])?),
+        None => Ok(encode_savings_csv(view, safe_report, &[])?),
+    }
+}
+
+pub fn project_observations_csv<'data>(
+    observations: &[Observation<'_>],
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'data>,
+    context: ProjectionContext<'_>,
+) -> Result<String, AssessmentProjectionError> {
+    let assessments = assess_observations(observations)?;
+    let mut recommendations = Vec::new();
+    if assessments.len() > crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(ProjectionError::AssessmentLimit.into());
+    }
+    recommendations
+        .try_reserve_exact(assessments.len())
+        .map_err(|_| ProjectionError::AssessmentLimit)?;
+    let mut amounts = Vec::new();
+    amounts
+        .try_reserve_exact(assessments.len())
+        .map_err(|_| ProjectionError::AssessmentLimit)?;
+    for assessment in &assessments {
+        let amount = match priced_monthly_micros(assessment.outcome) {
+            Some(micros) => {
+                Some(savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?)
+            }
+            None => None,
+        };
+        amounts.push(amount);
+    }
+    for (assessment, amount) in assessments.iter().zip(&amounts) {
+        let Some(amount) = amount.as_deref() else {
+            continue;
+        };
+        let has_canonical_priced_sibling = assessment.check == CheckId::UnclaimedKubernetesDisk
+            && assessments.iter().any(|candidate| {
+                candidate.resource == assessment.resource
+                    && candidate.check == CheckId::StoppedInstanceRetention
+                    && priced_monthly_micros(candidate.outcome).is_some_and(|micros| {
+                        current_finding(
+                            view.sections(),
+                            context.section_id,
+                            context.rule_version,
+                            candidate.subject_key,
+                            &candidate.resource,
+                            context.period,
+                            candidate.check,
+                        )
+                        .ok()
+                        .and_then(|finding| recorded_gross_micros(&finding))
+                            == u64::try_from(micros).ok()
+                    })
+            });
+        if has_canonical_priced_sibling {
+            continue;
+        }
+        require_usd_currency(context.currency)?;
+        require_monthly_period(context.billing_period)?;
+        let finding = current_finding(
+            view.sections(),
+            context.section_id,
+            context.rule_version,
+            assessment.subject_key,
+            &assessment.resource,
+            context.period,
+            assessment.check,
+        )?;
+        if let Some(recommendation) = recommendation(
+            finding,
+            assessment.outcome,
+            amount,
+            context.currency,
+            context.billing_period,
+        )? {
+            recommendations.push(recommendation);
+        }
+    }
+    Ok(encode_savings_csv(view, safe_report, &recommendations)?)
+}
+
+pub fn current_recommendation<'a>(
+    sections: &[SectionView<'a>],
+    outcome: Outcome,
+    amount: &'a str,
+    identity: FindingIdentity<'a>,
+    context: ProjectionContext<'a>,
+) -> Result<Option<SavingsRecommendationInput<'a>>, ProjectionError> {
+    let finding = current_finding(
+        sections,
+        context.section_id,
+        context.rule_version,
+        identity.subject_key,
+        identity.resource,
+        context.period,
+        identity.check,
+    )?;
+    recommendation(
+        finding,
+        outcome,
+        amount,
+        context.currency,
+        context.billing_period,
+    )
+}
