@@ -1,3 +1,5 @@
+#[cfg(flux)]
+extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

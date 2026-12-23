@@ -8,9 +8,10 @@ Organizations == {"org-a", "org-b", "org-empty"}
 ResolvedOwner(account) == IF account = "account-a" THEN "org-a" ELSE "org-b"
 
 VARIABLES phase, visibleAssigned, visibleUnassigned, visibleOrganizations,
-          snapshotOrganizations, pendingOrganizations, pendingSnapshotOrganizations, attempt
+          snapshotOrganizations, pendingOrganizations, pendingSnapshotOrganizations, attempt,
+          ownerCoverage
 vars == <<phase, visibleAssigned, visibleUnassigned, visibleOrganizations,
-          snapshotOrganizations, pendingOrganizations, pendingSnapshotOrganizations, attempt>>
+          snapshotOrganizations, pendingOrganizations, pendingSnapshotOrganizations, attempt, ownerCoverage>>
 
 AcceptedOrganizationsHaveAccounts ==
     phase = "accepted" =>
@@ -19,15 +20,18 @@ AcceptedOrganizationsHaveAccounts ==
                 Cardinality({account \in Accounts : <<account, organization>> \in visibleAssigned}) > 0
 PartialPublicationRetainsEmptyOrganizations ==
     phase = "partial" =>
+        /\ ownerCoverage = "partial"
         /\ visibleAssigned = {<<"account-a", "org-a">>}
         /\ visibleUnassigned = {"account-b"}
         /\ visibleOrganizations = {"org-a", "org-b"}
+        /\ snapshotOrganizations = {"org-a", "org-b"}
         /\ Cardinality({account \in Accounts : <<account, "org-b">> \in visibleAssigned}) = 0
 MemberConservation ==
     phase \in {"accepted", "partial"} =>
         Cardinality(visibleAssigned) + Cardinality(visibleUnassigned) = Cardinality(Accounts)
 TypeOK ==
     /\ phase \in {"idle", "accepted", "partial", "rejected", "boundary"}
+    /\ ownerCoverage \in {"unobserved", "complete", "partial"}
     /\ visibleAssigned \in SUBSET (Accounts \X Organizations)
     /\ visibleUnassigned \subseteq Accounts
     /\ visibleOrganizations \subseteq Organizations
@@ -45,6 +49,7 @@ Init ==
     /\ pendingOrganizations = {}
     /\ pendingSnapshotOrganizations = {}
     /\ attempt = 0
+    /\ ownerCoverage = "unobserved"
 
 Accept ==
     /\ phase = "idle"
@@ -58,11 +63,29 @@ Accept ==
     /\ pendingSnapshotOrganizations' = {}
     /\ phase' = "accepted"
     /\ attempt' = 1
+    /\ ownerCoverage' = "complete"
 
-PublishPartialOwnership ==
+AcceptBeforeReject ==
     /\ phase = "idle"
     /\ attempt = 0
+    /\ Scenario \in {"adverse", "invalid"}
+    /\ visibleAssigned' = {<<account, ResolvedOwner(account)>> : account \in Accounts}
+    /\ visibleUnassigned' = {}
+    /\ visibleOrganizations' = {"org-a", "org-b"}
+    /\ snapshotOrganizations' = {"org-a", "org-b"}
+    /\ pendingOrganizations' = {"org-a", "org-b"}
+    /\ pendingSnapshotOrganizations' = IF Scenario = "adverse" THEN {"org-a", "org-b"} ELSE {}
+    /\ phase' = "accepted"
+    /\ attempt' = 1
+    /\ ownerCoverage' = "complete"
+
+ReplaceUnresolvedOwner ==
+    /\ phase = "accepted"
     /\ Scenario = "adverse"
+    /\ attempt = 1
+    /\ pendingOrganizations = {"org-a", "org-b"}
+    /\ pendingSnapshotOrganizations = {"org-a", "org-b"}
+    /\ visibleOrganizations = {"org-a", "org-b"}
     /\ visibleAssigned' = {<<"account-a", "org-a">>}
     /\ visibleUnassigned' = {"account-b"}
     /\ visibleOrganizations' = {"org-a", "org-b"}
@@ -71,19 +94,7 @@ PublishPartialOwnership ==
     /\ pendingSnapshotOrganizations' = {}
     /\ phase' = "partial"
     /\ attempt' = 1
-
-AcceptBeforeReject ==
-    /\ phase = "idle"
-    /\ attempt = 0
-    /\ Scenario = "invalid"
-    /\ visibleAssigned' = {<<account, ResolvedOwner(account)>> : account \in Accounts}
-    /\ visibleUnassigned' = {}
-    /\ visibleOrganizations' = {"org-a", "org-b"}
-    /\ snapshotOrganizations' = {"org-a", "org-b"}
-    /\ pendingOrganizations' = {"org-a", "org-b"}
-    /\ pendingSnapshotOrganizations' = {}
-    /\ phase' = "accepted"
-    /\ attempt' = 1
+    /\ ownerCoverage' = "partial"
 
 RejectInvalidSnapshot ==
     /\ phase = "accepted"
@@ -101,6 +112,7 @@ RejectInvalidSnapshot ==
     /\ pendingSnapshotOrganizations' = {}
     /\ phase' = "rejected"
     /\ attempt' = 2
+    /\ ownerCoverage' = "unobserved"
 
 ObservePresentEmptyOrganization ==
     /\ phase = "idle"
@@ -114,8 +126,9 @@ ObservePresentEmptyOrganization ==
     /\ pendingSnapshotOrganizations' = {}
     /\ phase' = "boundary"
     /\ attempt' = 1
+    /\ ownerCoverage' = "unobserved"
 
-Next == Accept \/ PublishPartialOwnership \/ AcceptBeforeReject \/ RejectInvalidSnapshot \/ ObservePresentEmptyOrganization
+Next == Accept \/ AcceptBeforeReject \/ ReplaceUnresolvedOwner \/ RejectInvalidSnapshot \/ ObservePresentEmptyOrganization
 Spec == Init /\ [][Next]_vars
 
 ExactlyOnceResolved ==
@@ -131,6 +144,7 @@ NoStalePublicationAfterRejection ==
         /\ visibleUnassigned = {}
         /\ visibleOrganizations = {}
         /\ snapshotOrganizations = {}
+        /\ ownerCoverage = "unobserved"
 RecoveryIsFresh ==
     phase = "rejected" => attempt = 2
 VisibleOrganizationsAreSnapshotEvidence == visibleOrganizations \subseteq snapshotOrganizations
@@ -139,9 +153,11 @@ TypeSafety == TypeOK
 ReachableHappy == phase = "accepted" /\ visibleAssigned = {<<account, ResolvedOwner(account)>> : account \in Accounts}
 ReachableAdverse ==
     /\ phase = "partial"
+    /\ ownerCoverage = "partial"
     /\ visibleAssigned = {<<"account-a", "org-a">>}
     /\ visibleUnassigned = {"account-b"}
     /\ visibleOrganizations = {"org-a", "org-b"}
+    /\ snapshotOrganizations = {"org-a", "org-b"}
     /\ attempt = 1
 ReachableInvalid ==
     /\ phase = "rejected"
@@ -151,7 +167,7 @@ ReachableInvalid ==
     /\ attempt = 2
 ReachableBoundary == phase = "boundary" /\ "org-empty" \in visibleOrganizations
 NotReachedHappy == phase # "accepted"
-NotReachedAdverse == phase # "partial"
+NotReachedAdverse == ~ReachableAdverse
 NotReachedInvalid == phase # "rejected"
 NotReachedBoundary == phase # "boundary"
 

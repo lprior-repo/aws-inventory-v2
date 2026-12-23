@@ -1,0 +1,4 @@
+# Scenario	Deployed	Preview	StackComplete	ExpiryMs	NowMs	InventoryComplete	OwnerPresent	ReferencesComplete	Retain	LegalHold	ResourceCount	Expected
+# positive	true	true	true	1000	86401000	true	true	true	false	false	2	owner-review; no savings
+# near-miss	true	true	true	1000	86400999	true	true	true	false	false	2	no-finding
+# missing-reference-closure	true	true	true	1000	86401000	true	true	false	false	false	2	unknown; no savings
