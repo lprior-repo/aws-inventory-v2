@@ -14,7 +14,7 @@ pub(crate) fn observation_interval_valid(started_at: i64, ended_at: i64, complet
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(quantity: i128, rate: i128) -> Option<i128{v: v == (quantity * rate * 1_073_741_824 + 999_999_999) / 1_000_000_000}>[quantity > 0 && rate > 0 && quantity * rate <= i128::MAX && (quantity * rate * 1_073_741_824 + 999_999_999) / 1_000_000_000 <= i128::MAX])
+    flux::sig(fn(quantity: i128, rate: i128) -> Option<i128{v: v == ((quantity * rate) / 1_000_000_000) * 1_073_741_824 + (((quantity * rate) % 1_000_000_000) * 1_073_741_824 + 999_999_999) / 1_000_000_000}>[quantity > 0 && rate > 0 && quantity * rate <= i128::MAX && ((quantity * rate) / 1_000_000_000) * 1_073_741_824 + (((quantity * rate) % 1_000_000_000) * 1_073_741_824 + 999_999_999) / 1_000_000_000 <= i128::MAX])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
