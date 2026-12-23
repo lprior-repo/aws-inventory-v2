@@ -49,6 +49,10 @@ name = "aiq06"
 path = "tests/aiq06.rs"
 
 [[test]]
+name = "webs01_intake"
+path = "tests/webs01_intake.rs"
+
+[[test]]
 name = "aio22"
 path = "../../tests/aio22.rs"
 
