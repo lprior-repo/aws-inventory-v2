@@ -166,8 +166,10 @@ fn deployment_eq(left: Deployment, right: Deployment) -> bool {
     result == database_engine_matches_spec(observed, expected),
 ))]
 fn database_engine_matches(observed: Option<DatabaseEngine>, expected: DatabaseEngine) -> bool {
-    let result =
-        observed.is_some_and(|observed_engine| database_engine_eq(observed_engine, expected));
+    let result = match observed {
+        Some(observed_engine) => database_engine_eq(observed_engine, expected),
+        None => false,
+    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(database_engine_matches_spec);
@@ -192,8 +194,10 @@ fn database_engine_matches(observed: Option<DatabaseEngine>, expected: DatabaseE
     result == deployment_matches_spec(observed, expected),
 ))]
 fn deployment_matches(observed: Option<Deployment>, expected: Deployment) -> bool {
-    let result =
-        observed.is_some_and(|observed_deployment| deployment_eq(observed_deployment, expected));
+    let result = match observed {
+        Some(observed_deployment) => deployment_eq(observed_deployment, expected),
+        None => false,
+    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(deployment_matches_spec);
@@ -1832,11 +1836,10 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage);
     }
-    if !interval
-        .started_at
-        .checked_add(LOOKBACK_SECONDS)
-        .is_some_and(|minimum_end| interval.ended_at >= minimum_end)
-    {
+    if match interval.started_at.checked_add(LOOKBACK_SECONDS) {
+        Some(minimum_end) => interval.ended_at < minimum_end,
+        None => true,
+    } {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
@@ -1845,11 +1848,10 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
-    if interval
-        .ended_at
-        .checked_sub(EXPIRY_THRESHOLD_SECONDS)
-        .is_some_and(|threshold| expiry.expires_at > threshold)
-    {
+    if match interval.ended_at.checked_sub(EXPIRY_THRESHOLD_SECONDS) {
+        Some(threshold) => expiry.expires_at > threshold,
+        None => true,
+    } {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
