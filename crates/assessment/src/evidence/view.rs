@@ -756,17 +756,25 @@ impl<'a> ViewBuilder<'a> {
         let coverage_counts = count_resource_coverage(&coverage)?;
         let (eligible, observed) = eligible_resources.counts();
         let (default_count, observed_defaults) = default_resources.counts();
+        let population_not_collected = coverage.is_empty()
+            && eligible.is_none()
+            && default_count.is_none()
+            && matches!(expected_scopes, ScopeDenominator::Known { expected } if expected > 0)
+            && scopes
+                .iter()
+                .any(|scope| scope.outcome == ScopeOutcome::Unobserved);
         if coverage_counts.unknown == 0 {
-            if (eligible, observed)
-                != (
-                    Some(coverage_counts.eligible),
-                    Some(coverage_counts.observed_eligible),
-                )
-                || (default_count, observed_defaults)
+            if !population_not_collected
+                && ((eligible, observed)
                     != (
-                        Some(coverage_counts.defaults),
-                        Some(coverage_counts.observed_defaults),
+                        Some(coverage_counts.eligible),
+                        Some(coverage_counts.observed_eligible),
                     )
+                    || (default_count, observed_defaults)
+                        != (
+                            Some(coverage_counts.defaults),
+                            Some(coverage_counts.observed_defaults),
+                        ))
             {
                 return Err(ViewError::InvalidDenominator);
             }
@@ -1596,6 +1604,67 @@ mod kani_proofs {
         kani::cover!(selected == 1);
         kani::cover!(selected == 2);
         kani::cover!(selected >= 3);
+    }
+
+    #[test]
+    fn unknown_empty_resource_population_requires_an_unobserved_scope() {
+        let key = scope("DescribeInstances");
+        let source = b"inventory://scope";
+        let unobserved = [ScopeOutcomeEvidence::new(
+            &key,
+            ScopeOutcome::Unobserved,
+            source,
+        )];
+        let explanation = [ScopeExplanation::new(
+            ScopeOutcome::Unobserved,
+            &key,
+            source,
+            b"scope has not been queried",
+        )];
+        let mut builder = ViewBuilder::new();
+        assert!(
+            builder
+                .add_section(SectionInput {
+                    id: "not-collected",
+                    status: SectionStatus::Partial,
+                    findings: &[],
+                    eligible_resources: ResourceDenominator::Unknown,
+                    default_resources: ResourceDenominator::Unknown,
+                    resource_coverage: &[],
+                    expected_scopes: ScopeDenominator::Known { expected: 1 },
+                    scope_outcomes: &unobserved,
+                    source_links: &[],
+                    scope_explanations: &explanation,
+                    observed_at_ms: 1,
+                })
+                .is_ok()
+        );
+        let section = builder.finish().section("not-collected").unwrap();
+        assert_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
+        assert!(!section.coverage_complete());
+
+        let complete = [ScopeOutcomeEvidence::new(
+            &key,
+            ScopeOutcome::Complete,
+            source,
+        )];
+        let mut builder = ViewBuilder::new();
+        assert_eq!(
+            builder.add_section(SectionInput {
+                id: "unsupported-unknown",
+                status: SectionStatus::Partial,
+                findings: &[],
+                eligible_resources: ResourceDenominator::Unknown,
+                default_resources: ResourceDenominator::Unknown,
+                resource_coverage: &[],
+                expected_scopes: ScopeDenominator::Known { expected: 1 },
+                scope_outcomes: &complete,
+                source_links: &[],
+                scope_explanations: &[],
+                observed_at_ms: 1,
+            }),
+            Err(ViewError::InvalidDenominator)
+        );
     }
 
     #[kani::proof]
