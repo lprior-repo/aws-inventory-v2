@@ -11,10 +11,12 @@ const WINDOW_END: i64 = 19_404;
 fn ami(day: i64) -> Wbackup03Evidence {
     Wbackup03Evidence {
         kind: ResourceKind::AmiBackingChain,
-        subject_id: "arn:aws:ec2:us-east-1:111122223333:image/ami-public-stale".to_string(),
+        subject_id: "test:ec2:us-east-1:image/ami-public-stale".to_string(),
         window_start_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Known(day),
+        newest_ami_creation_epoch_day: Observed::Known(day),
+        live_launch_template_reference: Observed::Known(false),
         chain_complete: Observed::Known(true),
         chain_nonempty: Observed::Known(true),
         entries_complete: Observed::Known(false),
@@ -38,10 +40,12 @@ fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSche
 fn plan(occurrence_count: i64) -> Wbackup03Evidence {
     Wbackup03Evidence {
         kind: ResourceKind::BackupPlan,
-        subject_id: "arn:aws:backup:us-east-1:111122223333:backup-plan:dup-public".to_string(),
+        subject_id: "test:backup:us-east-1:backup-plan/dup-public".to_string(),
         window_start_epoch_day: Observed::Known(WINDOW_END - DUPLICATE_SCHEDULE_LOOKBACK_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Missing,
+        newest_ami_creation_epoch_day: Observed::Missing,
+        live_launch_template_reference: Observed::Missing,
         chain_complete: Observed::Known(false),
         chain_nonempty: Observed::Known(false),
         entries_complete: Observed::Known(true),
@@ -414,6 +418,88 @@ fn duplicate_schedules_exact_threshold_either_side() {
         })
     ));
     assert_eq!(same_frequency_result.evidence.occurrence_count, Some(2));
+
+    let mut different_vault = valid_ev.clone();
+    different_vault.subject_id.push_str("-different-vault");
+    let mut different_vault_pair = schedule_pair("rule-b", "daily", "cron(0 1 * * ? *)");
+    different_vault_pair.vault_id = "vault-secondary".to_string();
+    different_vault.schedule_pairs = Observed::Known(vec![
+        schedule_pair("rule-a", "daily", "cron(0 1 * * ? *)"),
+        different_vault_pair,
+    ]);
+    let different_vault_result = evaluate_wbackup03(&different_vault);
+    assert_eq!(
+        different_vault_result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::ScheduleValuesDistinct,
+            threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+        })
+    );
+    assert_eq!(different_vault_result.evidence.occurrence_count, Some(2));
+
+    let mut different_selector = valid_ev.clone();
+    different_selector
+        .subject_id
+        .push_str("-different-selector");
+    let mut different_selector_pair = schedule_pair("rule-b", "daily", "cron(0 1 * * ? *)");
+    different_selector_pair.resource_selector_id = "selector-staging".to_string();
+    different_selector.schedule_pairs = Observed::Known(vec![
+        schedule_pair("rule-a", "daily", "cron(0 1 * * ? *)"),
+        different_selector_pair,
+    ]);
+    let different_selector_result = evaluate_wbackup03(&different_selector);
+    assert_eq!(
+        different_selector_result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::ScheduleValuesDistinct,
+            threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+        })
+    );
+    assert_eq!(different_selector_result.evidence.occurrence_count, Some(2));
+
+    let mut different_retention = valid_ev.clone();
+    different_retention
+        .subject_id
+        .push_str("-different-retention");
+    let mut different_retention_pair = schedule_pair("rule-b", "daily", "cron(0 1 * * ? *)");
+    different_retention_pair.retention_days = 90;
+    different_retention.schedule_pairs = Observed::Known(vec![
+        schedule_pair("rule-a", "daily", "cron(0 1 * * ? *)"),
+        different_retention_pair,
+    ]);
+    let different_retention_result = evaluate_wbackup03(&different_retention);
+    assert_eq!(
+        different_retention_result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::ScheduleValuesDistinct,
+            threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+        })
+    );
+    assert_eq!(
+        different_retention_result.evidence.occurrence_count,
+        Some(2)
+    );
+
+    let mut different_expression = valid_ev.clone();
+    different_expression
+        .subject_id
+        .push_str("-different-expression");
+    different_expression.schedule_pairs = Observed::Known(vec![
+        schedule_pair("rule-a", "daily", "cron(0 1 * * ? *)"),
+        schedule_pair("rule-b", "daily", "cron(0 2 * * ? *)"),
+    ]);
+    let different_expression_result = evaluate_wbackup03(&different_expression);
+    assert_eq!(
+        different_expression_result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::ScheduleValuesDistinct,
+            threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+        })
+    );
+    assert_eq!(
+        different_expression_result.evidence.occurrence_count,
+        Some(2)
+    );
     assert_eq!(
         distinct,
         CheckResult {

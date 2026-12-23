@@ -8,6 +8,32 @@ use wbackup03::*;
 verus! {
 
 fn witness_stale_ami_accepted_actual_output() {
+    let result = classify_stale_ami_chain(
+        Observed::Known(20000 - 91),
+        Observed::Known(20000 - 91),
+        Observed::Known(false),
+        (Observed::Known(19316), Observed::Known(20000)),
+        Observed::Known(true),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    assert(result == CoreOutcome::Waste { age_days: 91 });
+}
+
+fn witness_stale_ami_adverse_actual_output() {
+    let result = classify_stale_ami_chain(
+        Observed::Known(20000 - 90),
+        Observed::Known(20000 - 90),
+        Observed::Known(false),
+        (Observed::Known(19316), Observed::Known(20000)),
+        Observed::Known(true),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    assert(result == CoreOutcome::BelowAgeThreshold { newest_age_days: 90 });
+}
+
+fn witness_stale_ami_original_accepted_actual_output() {
     let result = classify_stale_ami(
         Observed::Known(20000 - 91),
         Observed::Known(19316),
@@ -19,7 +45,7 @@ fn witness_stale_ami_accepted_actual_output() {
     assert(result == CoreOutcome::Waste { age_days: 91 });
 }
 
-fn witness_stale_ami_adverse_actual_output() {
+fn witness_stale_ami_original_adverse_actual_output() {
     let result = classify_stale_ami(
         Observed::Known(20000 - 90),
         Observed::Known(19316),
@@ -128,9 +154,9 @@ fn witness_stale_ami_incomplete_actual_output() {
 }
 
 fn witness_duplicate_accepted_actual_output() {
-    let rule_ids = vec![vec![b'r', b'a'], vec![b'r', b'b']];
-    let frequencies = vec![vec![b'd'], vec![b'd']];
-    let expressions = vec![vec![b'e'], vec![b'e']];
+    let rule_ids = vec![vec![114u8, 97u8], vec![114u8, 98u8]];
+    let frequencies = vec![vec![100u8], vec![100u8]];
+    let expressions = vec![vec![101u8], vec![101u8]];
     let ghost input = (rule_ids, frequencies, expressions);
     let accepted_count = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
     proof! {
@@ -146,7 +172,7 @@ fn witness_duplicate_accepted_actual_output() {
         assert(schedule_pair_occurrences_from(byte_rows(input.1@), byte_rows(input.2@), 0, 0) == 2);
         assert(schedule_pair_occurrences_from(byte_rows(input.1@), byte_rows(input.2@), 1, 0) == 2);
         assert(schedule_pair_max_occurrences_before(byte_rows(input.1@), byte_rows(input.2@), 2) == 2);
-        assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (true, 2));
+        assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (true, 2int));
     }
     assert(accepted_count.0 && accepted_count.1 == 2);
     let classification = classify_duplicate_schedules(
@@ -199,9 +225,9 @@ fn witness_duplicate_adverse_actual_output() {
 
 fn proof_duplicate_classifier_matches_spec() {
     let derived = duplicate_rule_pair_count(
-        vec![vec![b'r', b'a'], vec![b'r', b'b']],
-        vec![vec![b'd'], vec![b'd']],
-        vec![vec![b'e'], vec![b'e']],
+        vec![vec![114u8, 97u8], vec![114u8, 98u8]],
+        vec![vec![100u8], vec![100u8]],
+        vec![vec![101u8], vec![101u8]],
     );
     let result = classify_duplicate_schedules(
         Observed::Known(19_970i64),
@@ -226,13 +252,13 @@ fn proof_duplicate_classifier_matches_spec() {
 fn witness_duplicate_invalid_rule_pairs() {
     let empty_pair_count = duplicate_rule_pair_count(
         vec![Vec::new()],
-        vec![vec![b'd']],
-        vec![vec![b'e']],
+        vec![vec![100u8]],
+        vec![vec![101u8]],
     );
     assert(!empty_pair_count.0 && empty_pair_count.1 == -1);
-    let rule_ids = vec![vec![b'r', b'a'], vec![b'r', b'a']];
-    let frequencies = vec![vec![b'd'], vec![b'd']];
-    let expressions = vec![vec![b'e'], vec![b'e']];
+    let rule_ids = vec![vec![114u8, 97u8], vec![114u8, 97u8]];
+    let frequencies = vec![vec![100u8], vec![100u8]];
+    let expressions = vec![vec![101u8], vec![101u8]];
     let ghost input = (rule_ids, frequencies, expressions);
     let repeated_rule_count = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
     proof! {
@@ -248,9 +274,9 @@ fn witness_duplicate_invalid_rule_pairs() {
 }
 
 fn witness_duplicate_nonmatching_actual_output() {
-    let rule_ids = vec![vec![b'r', b'a'], vec![b'r', b'b']];
-    let frequencies = vec![vec![b'd'], vec![b'w']];
-    let expressions = vec![vec![b'e'], vec![b'f']];
+    let rule_ids = vec![vec![114u8, 97u8], vec![114u8, 98u8]];
+    let frequencies = vec![vec![100u8], vec![119u8]];
+    let expressions = vec![vec![101u8], vec![102u8]];
     let ghost input = (rule_ids, frequencies, expressions);
     let nonmatching_count = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
     proof! {
@@ -266,7 +292,7 @@ fn witness_duplicate_nonmatching_actual_output() {
         assert(schedule_pair_occurrences_from(byte_rows(input.1@), byte_rows(input.2@), 0, 0) == 1);
         assert(schedule_pair_occurrences_from(byte_rows(input.1@), byte_rows(input.2@), 1, 0) == 1);
         assert(schedule_pair_max_occurrences_before(byte_rows(input.1@), byte_rows(input.2@), 2) == 1);
-        assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (false, 2));
+        assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (false, 2int));
     }
     assert(!nonmatching_count.0 && nonmatching_count.1 == 2);
     let classification = classify_duplicate_schedules(

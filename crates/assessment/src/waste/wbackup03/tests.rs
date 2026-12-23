@@ -141,8 +141,7 @@ fn evaluate_pack_keeps_same_subject_separate_across_check_ids() {
 
 #[test]
 fn wrong_kind_evidence_has_no_check_specific_signals() {
-    let mut plan_as_ami = plan(DUPLICATE_SCHEDULE_COUNT);
-    plan_as_ami.newest_snapshot_epoch_day = Observed::Known(WINDOW_END - 600);
+    let plan_as_ami = plan(DUPLICATE_SCHEDULE_COUNT);
     let ami_result = classify(CheckId::StaleAmiBackingChain, &plan_as_ami);
     assert_eq!(
         ami_result.disposition,
@@ -168,7 +167,6 @@ fn result_evidence_contains_only_signals_for_its_check() {
     let ami_evidence = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
     let mut plan_evidence = plan(DUPLICATE_SCHEDULE_COUNT);
     plan_evidence.chain_nonempty = Observed::Known(false);
-    plan_evidence.newest_snapshot_epoch_day = Observed::Known(WINDOW_END - 600);
 
     let ami_result = evaluate_wbackup03(&ami_evidence);
     assert_eq!(
@@ -229,7 +227,7 @@ proptest! {
         );
         let expected = [
             (
-                "arn:aws:backup:us-east-1:111122223333:backup-plan:dup",
+                "test:backup:us-east-1:backup-plan/dup",
                 CheckId::DuplicatePolicySchedules,
                 FindingReason::DuplicatePolicySchedules,
                 None,
@@ -238,7 +236,7 @@ proptest! {
                 Some(Remediation::OwnerReviewDuplicateSchedules),
             ),
             (
-                "arn:aws:ec2:us-east-1:111122223333:image/ami-stale",
+                "test:ec2:us-east-1:image/ami-stale",
                 CheckId::StaleAmiBackingChain,
                 FindingReason::StaleAmiBackingChain,
                 Some(STALE_AMI_AGE_DAYS),
@@ -247,7 +245,7 @@ proptest! {
                 Some(Remediation::OwnerReviewStaleAmiChain),
             ),
             (
-                "arn:aws:ec2:us-east-1:111122223333:image/ami-stale-2",
+                "test:ec2:us-east-1:image/ami-stale-2",
                 CheckId::StaleAmiBackingChain,
                 FindingReason::StaleAmiBackingChain,
                 Some(STALE_AMI_AGE_DAYS + 1),
@@ -290,11 +288,8 @@ fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(ami_policy.lookback_days, 91);
     assert!(ami_policy.aws_source.contains("DescribeImages"));
     assert!(ami_policy.aws_source.contains("DescribeSnapshots"));
-    assert!(
-        ami_policy
-            .signal
-            .contains("newest backing snapshot StartTime")
-    );
+    assert!(ami_policy.signal.contains("every AMI CreationDate"));
+    assert!(ami_policy.signal.contains("backing snapshot StartTime"));
     assert!(
         ami_policy
             .account_region_scope
@@ -326,7 +321,7 @@ fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert!(
         duplicate_policy
             .signal
-            .contains("frequency-and-expression pair")
+            .contains("vault, selector, schedule, and retention tuples")
     );
     assert!(
         duplicate_policy
@@ -348,7 +343,7 @@ fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(ami_result.id, CheckId::StaleAmiBackingChain);
     assert_eq!(
         ami_result.evidence.subject_id,
-        "arn:aws:ec2:us-east-1:111122223333:image/ami-stale"
+        "test:ec2:us-east-1:image/ami-stale"
     );
     assert!(ami_result.evidence.newest_snapshot_present);
     assert_eq!(ami_result.evidence.newest_age_days, Some(91));
@@ -362,7 +357,7 @@ fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(duplicate_result.id, CheckId::DuplicatePolicySchedules);
     assert_eq!(
         duplicate_result.evidence.subject_id,
-        "arn:aws:backup:us-east-1:111122223333:backup-plan:dup"
+        "test:backup:us-east-1:backup-plan/dup"
     );
     assert_eq!(duplicate_result.evidence.occurrence_count, Some(2));
     assert_eq!(
@@ -424,10 +419,12 @@ fn duplicate_schedule_lookback_and_dependencies_fail_closed() {
 fn ami(day: i64) -> Wbackup03Evidence {
     Wbackup03Evidence {
         kind: ResourceKind::AmiBackingChain,
-        subject_id: "arn:aws:ec2:us-east-1:111122223333:image/ami-stale".to_string(),
+        subject_id: "test:ec2:us-east-1:image/ami-stale".to_string(),
         window_start_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Known(day),
+        newest_ami_creation_epoch_day: Observed::Known(day),
+        live_launch_template_reference: Observed::Known(false),
         chain_complete: Observed::Known(true),
         chain_nonempty: Observed::Known(true),
         entries_complete: Observed::Known(false),
@@ -451,10 +448,12 @@ fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSche
 fn plan(n: i64) -> Wbackup03Evidence {
     Wbackup03Evidence {
         kind: ResourceKind::BackupPlan,
-        subject_id: "arn:aws:backup:us-east-1:111122223333:backup-plan:dup".to_string(),
+        subject_id: "test:backup:us-east-1:backup-plan/dup".to_string(),
         window_start_epoch_day: Observed::Known(WINDOW_END - DUPLICATE_SCHEDULE_LOOKBACK_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Missing,
+        newest_ami_creation_epoch_day: Observed::Missing,
+        live_launch_template_reference: Observed::Missing,
         chain_complete: Observed::Known(false),
         chain_nonempty: Observed::Known(false),
         entries_complete: Observed::Known(true),
@@ -519,6 +518,56 @@ fn missing_backup_and_ami_evidence_reports_the_missing_dependency() {
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
     );
     assert!(evaluate_wbackup03(&missing_snapshot).remediation.is_none());
+}
+
+#[test]
+fn stale_ami_requires_every_ami_in_the_chain_to_be_stale_and_unreferenced() {
+    let snapshot_is_stale_but_ami_is_fresh = Wbackup03Evidence {
+        newest_snapshot_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
+        newest_ami_creation_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS + 1),
+        ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
+    };
+    assert_eq!(
+        evaluate_wbackup03(&snapshot_is_stale_but_ami_is_fresh).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::NewestAmiAgeDays(STALE_AMI_AGE_DAYS - 1),
+            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(STALE_AMI_AGE_DAYS),
+        })
+    );
+
+    let live_reference = Wbackup03Evidence {
+        live_launch_template_reference: Observed::Known(true),
+        ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
+    };
+    assert_eq!(
+        evaluate_wbackup03(&live_reference).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::LiveLaunchTemplateReference,
+            threshold_or_counterexample: PredicateObserved::LiveLaunchTemplateReference,
+        })
+    );
+
+    let missing_reference_closure = Wbackup03Evidence {
+        live_launch_template_reference: Observed::Partial,
+        ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
+    };
+    assert_eq!(
+        evaluate_wbackup03(&missing_reference_closure).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::LaunchTemplateReferences,
+        ))
+    );
+
+    let missing_creation_date = Wbackup03Evidence {
+        newest_ami_creation_epoch_day: Observed::Missing,
+        ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
+    };
+    assert_eq!(
+        evaluate_wbackup03(&missing_creation_date).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::AmiCreationDate,
+        ))
+    );
 }
 
 #[test]
@@ -776,6 +825,35 @@ fn duplicate_schedules_exact_threshold_either_side() {
 }
 
 #[test]
+fn duplicate_schedules_require_matching_scope_and_retention() {
+    let field_changes: [fn(&mut BackupSchedulePair); 3] = [
+        |pair| pair.vault_id = "vault-secondary".to_string(),
+        |pair| pair.resource_selector_id = "selector-staging".to_string(),
+        |pair| pair.retention_days = 90,
+    ];
+    for change in field_changes {
+        let mut evidence = plan(DUPLICATE_SCHEDULE_COUNT);
+        let Observed::Known(pairs) = &mut evidence.schedule_pairs else {
+            panic!("test plan provides schedule pairs");
+        };
+        change(&mut pairs[1]);
+        let result = evaluate_wbackup03(&evidence);
+        assert!(matches!(
+            result.disposition,
+            Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                observed: PredicateObserved::ScheduleValuesDistinct,
+                threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
+            })
+        ));
+        assert_eq!(
+            result.economic_effect,
+            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
+        );
+        assert!(result.remediation.is_none());
+    }
+}
+
+#[test]
 fn duplicate_schedule_nonmatch_is_an_active_counterexample() {
     let mut ev = plan(DUPLICATE_SCHEDULE_COUNT);
     ev.schedule_pairs = Observed::Known(vec![
@@ -906,7 +984,7 @@ fn pack_dedup_is_one_item_per_subject_and_id() {
     assert_eq!(ami_result.id, CheckId::StaleAmiBackingChain);
 
     let mut other = dup.clone();
-    other.subject_id = "arn:aws:backup:us-east-1:111122223333:backup-plan:dup-2".to_string();
+    other.subject_id = "test:backup:us-east-1:backup-plan/dup-2".to_string();
     let pack2 = evaluate_pack(&[dup, other, ami(WINDOW_END - 100)]);
     assert_eq!(pack2.len(), 3);
 }
@@ -1058,10 +1136,12 @@ fn stale_ami_has_no_pricing_authority_or_billed_quantity() {
 fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_result() {
     let evidence = Wbackup03Evidence {
         kind: ResourceKind::BackupPlan,
-        subject_id: "arn:aws:backup:us-east-1:111122223333:backup-plan:caller-proof".to_string(),
+        subject_id: "test:backup:us-east-1:backup-plan/caller-proof".to_string(),
         window_start_epoch_day: Observed::Known(19_374),
         window_end_epoch_day: Observed::Known(19_404),
         newest_snapshot_epoch_day: Observed::Missing,
+        newest_ami_creation_epoch_day: Observed::Missing,
+        live_launch_template_reference: Observed::Missing,
         chain_complete: Observed::Known(false),
         chain_nonempty: Observed::Known(false),
         entries_complete: Observed::Known(true),
@@ -1098,8 +1178,7 @@ fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_
                 reason: FindingReason::DuplicatePolicySchedules,
             },
             evidence: EvidenceSummary {
-                subject_id: "arn:aws:backup:us-east-1:111122223333:backup-plan:caller-proof"
-                    .to_string(),
+                subject_id: "test:backup:us-east-1:backup-plan/caller-proof".to_string(),
                 newest_snapshot_present: false,
                 newest_age_days: None,
                 occurrence_count: Some(2),

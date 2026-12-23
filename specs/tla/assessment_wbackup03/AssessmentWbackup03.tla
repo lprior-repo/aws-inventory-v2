@@ -33,25 +33,31 @@ Checks == AmiIds \union DupIds
 
 ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", ProtMissing}
 Classifications == {"waste", "below-threshold", "exclusion-protected", "unique-schedule",
-                     "schedule-not-duplicated", "not-assessed", "not-assessed-deps", "invalid-observation"}
+                     "schedule-not-duplicated", "live-reference", "not-assessed", "not-assessed-deps", "invalid-observation"}
 Effects == {"NoEconomicClaim(NoProvenBilledQuantityOrApplicableCatalogQuote)", "NoEconomicClaim(NoBilledQuantityForScheduleCount)", "NoEconomicClaim(NoVerifiedOpportunity)"}
 Remedies == {"owner-review-stale-ami-chain", "owner-review-duplicate-schedules", "none"}
 
 AmiInput(day, start, end, complete, nonempty, prot, id) ==
     [check |-> CheckAmi, kind |-> "ami", subject_id |-> id,
-     day |-> day, start |-> start, end |-> end, chain_complete |-> complete, chain_nonempty |-> nonempty,
+     day |-> day, ami_creation_day |-> day, live_reference |-> ObservedFalse,
+     start |-> start, end |-> end, chain_complete |-> complete, chain_nonempty |-> nonempty,
      entries |-> FlagMissing, schedules |-> FlagMissing, sched |-> FlagMissing,
      count |-> CountMissing, prot |-> prot]
 
 DupInput(start, end, entries, schedules, sched, count, prot, id) ==
     [check |-> CheckDup, kind |-> "plan", subject_id |-> id,
-     day |-> DayMissing, start |-> start, end |-> end, chain_complete |-> "observed-false", chain_nonempty |-> "observed-false",
+     day |-> DayMissing, ami_creation_day |-> DayMissing, live_reference |-> FlagMissing,
+     start |-> start, end |-> end, chain_complete |-> "observed-false", chain_nonempty |-> "observed-false",
      entries |-> entries, schedules |-> schedules, sched |-> sched,
      count |-> count, prot |-> prot]
 
 End == 20000
 AmiP == AmiInput(End - ThresholdAmi, DefaultWindowStart, End, ObservedTrue, ObservedTrue, "unprotected", "ami-T1")
 AmiAt90 == AmiInput(End - ThresholdAmi + 1, DefaultWindowStart, End, ObservedTrue, ObservedTrue, "unprotected", "ami-T2")
+AmiFreshCreation == [AmiP EXCEPT !.ami_creation_day = End - ThresholdAmi + 1]
+AmiLiveReference == [AmiP EXCEPT !.live_reference = ObservedTrue]
+AmiNoCreationDate == [AmiP EXCEPT !.ami_creation_day = DayMissing]
+AmiNoReferenceClosure == [AmiP EXCEPT !.live_reference = ObservedMissing]
 AmiEmpty == AmiInput(DayMissing, DefaultWindowStart, End, ObservedTrue, ObservedFalse, "unprotected", "ami-T3")
 AmiEmptyMissingCompleteness == AmiInput(DayMissing, DefaultWindowStart, End, ObservedMissing, ObservedFalse, "unprotected", "ami-T18")
 AmiEmptyPartialCompleteness == AmiInput(DayMissing, DefaultWindowStart, End, ObservedFalse, ObservedFalse, "unprotected", "ami-T19")
@@ -94,6 +100,7 @@ DupNoScheduleSet == DupInput(End - PlanLookbackDays, End, ObservedTrue, FlagMiss
 
 AllInputs == {AmiP, AmiAt90, AmiEmpty, AmiProtected, AmiNoDay, AmiNoDayAfterAccepted, AmiNoEnd, AmiNoProt,
               AmiConflict, DupConflict,
+              AmiFreshCreation, AmiLiveReference, AmiNoCreationDate, AmiNoReferenceClosure,
               AmiPartialChain, AmiMissingChain, AmiMissingNonempty, AmiEmptyMissingCompleteness,
               AmiEmptyPartialCompleteness, AmiInWindow, AmiAtLookback, AmiAfterWindow, AmiNoStart,
               AmiNoChainComplete, AmiNoChainEntries, AmiNoSnapshot,
@@ -151,7 +158,15 @@ AmiClassify(input) ==
                                                            THEN "not-assessed"
                                                            ELSE "exclusion-protected"
                                                       ELSE IF AmiAge(input) >= ThresholdAmi
-                                                           THEN "waste"
+                                                           THEN IF input.ami_creation_day = DayMissing \/ input.live_reference = FlagMissing
+                                                                THEN "not-assessed"
+                                                                ELSE IF input.ami_creation_day > input.end
+                                                                     THEN "invalid-observation"
+                                                                     ELSE IF input.end - input.ami_creation_day < ThresholdAmi
+                                                                          THEN "below-threshold"
+                                                                          ELSE IF input.live_reference = ObservedTrue
+                                                                               THEN "live-reference"
+                                                                               ELSE "waste"
                                                            ELSE "below-threshold"
 
 
@@ -197,10 +212,10 @@ Savings(input) == 0
 PolicyAmi ==
     [check |-> CheckAmi,
      eligible_kind |-> "ami-backing-chain",
-     source |-> "EC2 DescribeImages/DescribeSnapshots",
+     source |-> "EC2 DescribeImages/DescribeSnapshots/DescribeLaunchTemplateVersions",
      account_region_scope |-> "per AWS account and EC2 region; AMI and every referenced EBS snapshot share the collected scope",
      evidence_unit |-> "elapsed UTC days; AMI ID to EBS snapshot ID identity chain",
-     signal |-> "complete AMI-to-EBS backing chain and newest backing snapshot StartTime age; classify at or above the strict UTC age threshold",
+     signal |-> "complete AMI-to-EBS chain and launch-template closure; every AMI CreationDate and snapshot StartTime meets the age threshold",
      threshold |-> ThresholdAmi,
      lookback_days |-> ThresholdAmi,
      excludes |-> <<"incomplete-chain", "missing-protection", "legal-hold", "vault-lock", "retained-policy">>,
@@ -218,8 +233,8 @@ PolicyDup ==
      eligible_kind |-> "aws-backup-plan",
      source |-> "AWS Backup ListBackupPlans/GetBackupPlan",
      account_region_scope |-> "per AWS account and AWS Backup region; only completely collected plans and rules in scope",
-     evidence_unit |-> "identical frequency-and-expression rule pairs per plan, counted across distinct entries",
-     signal |-> "complete ListBackupPlans pages and GetBackupPlan rule schedules; exact same frequency/expression pair count across plan entries",
+     evidence_unit |-> "identical vault, resource-selector, frequency, expression, and retention tuples per plan across distinct rule IDs",
+     signal |-> "complete plan pages and GetBackupPlan rules/selections; count exact matching vault, selector, frequency, expression, and retention tuples across distinct rule IDs",
      threshold |-> ThresholdDup,
      lookback_days |-> PlanLookbackDays,
      excludes |-> <<"incomplete-pagination", "missing-UTC-window", "missing-schedule", "missing-protection", "legal-hold", "vault-lock", "retained-policy">>,
@@ -240,10 +255,10 @@ PolicyTableExact ==
     /\ PolicyTable[1].threshold = ThresholdAmi
     /\ PolicyTable[1].lookback_days = ThresholdAmi
     /\ PolicyTable[1].eligible_kind = "ami-backing-chain"
-    /\ PolicyTable[1].source = "EC2 DescribeImages/DescribeSnapshots"
+     /\ PolicyTable[1].source = "EC2 DescribeImages/DescribeSnapshots/DescribeLaunchTemplateVersions"
     /\ PolicyTable[1].account_region_scope = "per AWS account and EC2 region; AMI and every referenced EBS snapshot share the collected scope"
     /\ PolicyTable[1].evidence_unit = "elapsed UTC days; AMI ID to EBS snapshot ID identity chain"
-    /\ PolicyTable[1].signal = "complete AMI-to-EBS backing chain and newest backing snapshot StartTime age; classify at or above the strict UTC age threshold"
+     /\ PolicyTable[1].signal = "complete AMI-to-EBS chain and launch-template closure; every AMI CreationDate and snapshot StartTime meets the age threshold"
     /\ PolicyTable[1].excludes = <<"incomplete-chain", "missing-protection", "legal-hold", "vault-lock", "retained-policy">>
     /\ PolicyTable[1].remediation = "owner-review-stale-ami-chain"
     /\ PolicyTable[1].threshold = 91
@@ -262,8 +277,8 @@ PolicyTableExact ==
     /\ PolicyTable[2].eligible_kind = "aws-backup-plan"
     /\ PolicyTable[2].source = "AWS Backup ListBackupPlans/GetBackupPlan"
     /\ PolicyTable[2].account_region_scope = "per AWS account and AWS Backup region; only completely collected plans and rules in scope"
-    /\ PolicyTable[2].evidence_unit = "identical frequency-and-expression rule pairs per plan, counted across distinct entries"
-    /\ PolicyTable[2].signal = "complete ListBackupPlans pages and GetBackupPlan rule schedules; exact same frequency/expression pair count across plan entries"
+     /\ PolicyTable[2].evidence_unit = "identical vault, resource-selector, frequency, expression, and retention tuples per plan across distinct rule IDs"
+     /\ PolicyTable[2].signal = "complete plan pages and GetBackupPlan rules/selections; count exact matching vault, selector, frequency, expression, and retention tuples across distinct rule IDs"
     /\ PolicyTable[2].excludes = <<"incomplete-pagination", "missing-UTC-window", "missing-schedule", "missing-protection", "legal-hold", "vault-lock", "retained-policy">>
     /\ PolicyTable[2].remediation = "owner-review-duplicate-schedules"
     /\ PolicyTable[2].threshold = 2
@@ -475,6 +490,9 @@ EvidenceTypes ==
         /\ input.sched \in {"observed-true", "observed-false", FlagMissing}
         /\ input.day \in {DayMissing, DefaultWindowStart, End - ThresholdAmi - 1,
                            End - ThresholdAmi, End - ThresholdAmi + 1, End, End + 1}
+        /\ input.ami_creation_day \in {DayMissing, DefaultWindowStart, End - ThresholdAmi - 1,
+                           End - ThresholdAmi, End - ThresholdAmi + 1, End, End + 1}
+        /\ input.live_reference \in {ObservedTrue, ObservedFalse, FlagMissing}
         /\ input.start \in {StartMissing, DefaultWindowStart, End - ThresholdAmi, End - ThresholdAmi + 1, End - ThresholdAmi + 2, End - ThresholdAmi - 1, End - PlanLookbackDays, End - PlanLookbackDays + 1}
         /\ (input.check = CheckAmi => (input.end - input.start >= ThresholdAmi \/ input.start = StartMissing \/ input.end = EndMissing \/ input.subject_id = "ami-T9"))
         /\ (input.check = CheckDup => (input.end - input.start >= PlanLookbackDays \/ input.start = StartMissing \/ input.end = EndMissing \/ input.subject_id = "plan-T10"))
@@ -490,13 +508,19 @@ AmiThresholdEitherSide ==
         input.check = CheckAmi /\ AmiEligible(input) /\ input.end - input.start >= ThresholdAmi
         /\ input.chain_complete = "observed-true" /\ input.chain_nonempty = "observed-true"
         /\ input.day # DayMissing /\ input.day <= input.end /\ AmiAgeValid(input)
+        /\ input.ami_creation_day # DayMissing /\ input.ami_creation_day <= input.end
+        /\ input.end - input.ami_creation_day >= ThresholdAmi /\ input.live_reference = ObservedFalse
         /\ input.prot = "unprotected" =>
-            ((AmiClassify(input) = "waste" <=> AmiAge(input) >= ThresholdAmi)
+            (            (AmiClassify(input) = "waste" <=> AmiAge(input) >= ThresholdAmi)
              /\ (AmiClassify(input) = "below-threshold" <=> AmiAge(input) < ThresholdAmi)))
     /\ AmiAge(AmiP) = ThresholdAmi
     /\ AmiAge(AmiAt90) = ThresholdAmi - 1
     /\ AmiClassify(AmiP) = "waste"
     /\ AmiClassify(AmiAt90) = "below-threshold"
+    /\ AmiClassify(AmiFreshCreation) = "below-threshold"
+    /\ AmiClassify(AmiLiveReference) = "live-reference"
+    /\ AmiClassify(AmiNoCreationDate) = "not-assessed"
+    /\ AmiClassify(AmiNoReferenceClosure) = "not-assessed"
     /\ AmiClassify(AmiInWindow) = "not-assessed-deps"
     /\ AmiShortLookback
 
@@ -533,6 +557,8 @@ ProtectionExcludesGuidance ==
 MissingEvidenceIsNotAssessed ==
     /\ AmiClassify(AmiNoStart) = "not-assessed"
     /\ AmiClassify(AmiNoDay) = "not-assessed"
+    /\ AmiClassify(AmiNoCreationDate) = "not-assessed"
+    /\ AmiClassify(AmiNoReferenceClosure) = "not-assessed"
     /\ AmiClassify(AmiEmpty) = "not-assessed"
     /\ AmiClassify(AmiNoEnd) = "not-assessed"
     /\ AmiClassify(AmiNoProt) = "not-assessed"
@@ -605,10 +631,15 @@ IsolatesCheck ==
              /\ input.prot = "unprotected"
              /\ input.start # StartMissing /\ input.end # EndMissing
              /\ input.start <= input.end /\ input.end - input.start >= ThresholdAmi
-             /\ ((input.chain_nonempty = "observed-false" /\ AmiAgeValid(input))
-                 \/ (input.chain_nonempty = "observed-true" /\ input.day # DayMissing
-                     /\ input.day <= input.end /\ AmiAgeValid(input)
-                     /\ AmiAge(input) >= ThresholdAmi)))))
+             /\ input.chain_nonempty = "observed-true"
+             /\ input.day # DayMissing
+             /\ input.day <= input.end
+             /\ AmiAgeValid(input)
+             /\ AmiAge(input) >= ThresholdAmi
+             /\ input.ami_creation_day # DayMissing
+             /\ input.ami_creation_day <= input.end
+             /\ input.end - input.ami_creation_day >= ThresholdAmi
+             /\ input.live_reference = ObservedFalse)))
     /\ (\A input \in AllInputs :
         (DupClassify(input) = "waste" <=>
             (input.check = CheckDup /\ input.start # StartMissing /\ input.end # EndMissing

@@ -199,6 +199,61 @@ pub open spec fn classify_complete_chain_spec(
     }
 }
 
+pub open spec fn classify_stale_ami_chain_spec(
+    newest_snapshot_epoch_day: Observed<i64>,
+    newest_ami_creation_epoch_day: Observed<i64>,
+    live_launch_template_reference: Observed<bool>,
+    window: (Observed<i64>, Observed<i64>),
+    chain_complete: Observed<bool>,
+    chain_nonempty: Observed<bool>,
+    protection: Observed<ProtectionState>,
+) -> CoreOutcome {
+    let (window_start, window_end) = window;
+    let chain_outcome = classify_stale_ami_spec(
+        newest_snapshot_epoch_day,
+        window_start,
+        window_end,
+        chain_complete,
+        chain_nonempty,
+        protection,
+    );
+    match chain_outcome {
+        CoreOutcome::Waste { .. } => match window_end {
+            Observed::Missing | Observed::Partial => CoreOutcome::MissingChainWindowEnd,
+            Observed::Known(end) => match newest_ami_creation_epoch_day {
+                Observed::Missing | Observed::Partial => CoreOutcome::MissingAmiCreationDate,
+                Observed::Known(day) if day > end => CoreOutcome::InvalidObservation {
+                    newest_epoch_day: day,
+                    lookback_epoch_day: end,
+                },
+                Observed::Known(day) => {
+                    let age = end as int - day as int;
+                    if age > i64::MAX as int {
+                        CoreOutcome::ArithmeticOverflow
+                    } else {
+                        match live_launch_template_reference {
+                            Observed::Missing | Observed::Partial => {
+                                CoreOutcome::MissingLaunchTemplateReferences
+                            }
+                            Observed::Known(true) => CoreOutcome::LiveLaunchTemplateReference,
+                            Observed::Known(false) => {
+                                if age < STALE_AMI_AGE_DAYS as int {
+                                    CoreOutcome::BelowAmiAgeThreshold {
+                                        ami_age_days: age as i64,
+                                    }
+                                } else {
+                                    chain_outcome
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        },
+        other => other,
+    }
+}
+
 pub open spec fn classify_stale_ami_spec(
     newest_epoch_day: Observed<i64>,
     window_start: Observed<i64>,

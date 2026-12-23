@@ -79,7 +79,7 @@ pub const POLICY_SPECS: [PolicySpec; 2] = [
         aws_source: AMI_CHAIN_SOURCE,
         account_region_scope: "per AWS account and EC2 region; AMI and every referenced EBS snapshot must share the collected scope",
         evidence_unit: "elapsed UTC days; backing-chain identity is AMI ID -> EBS snapshot IDs",
-        signal: "complete AMI-to-EBS backing chain and newest backing snapshot StartTime age; classify at or above the strict UTC age threshold",
+        signal: "complete AMI-to-EBS backing chain and launch-template reference closure; every AMI CreationDate and backing snapshot StartTime meets the strict UTC age threshold",
         threshold: STALE_AMI_AGE_DAYS,
         lookback_days: STALE_AMI_AGE_DAYS,
         exclusions: "incomplete AMI/snapshot chain, missing UTC boundary or protection state, legal hold, Vault Lock, retained policy; finding is hygiene only",
@@ -97,11 +97,11 @@ pub const POLICY_SPECS: [PolicySpec; 2] = [
         eligible_kind: ResourceKind::BackupPlan,
         aws_source: PLAN_SCHEDULE_SOURCE,
         account_region_scope: "per AWS account and AWS Backup region; only plans and rules collected completely within the scope",
-        evidence_unit: "identical frequency-and-expression rule pairs per plan, counted across distinct rule IDs",
-        signal: "complete ListBackupPlans pages and GetBackupPlan rule schedules; count exact same frequency-and-expression pairs across distinct rule IDs",
+        evidence_unit: "identical vault, resource-selector, frequency, expression, and retention rule tuples per plan, counted across distinct rule IDs",
+        signal: "complete plan pages and GetBackupPlan rules/selections; count exact matching vault, selector, schedule, and retention tuples across distinct rule IDs",
         threshold: DUPLICATE_SCHEDULE_COUNT,
         lookback_days: DUPLICATE_SCHEDULE_LOOKBACK_DAYS,
-        exclusions: "incomplete ListBackupPlans/GetBackupPlan pagination or UTC observation window, missing schedule or protection state, legal hold, Vault Lock, retained policy; duplicate count is not a billed quantity",
+        exclusions: "incomplete ListBackupPlans/GetBackupPlan pagination or UTC observation window, missing vault, selector, schedule, retention, or protection state, legal hold, Vault Lock, retained policy; duplicate count is not a billed quantity",
         economic_limit: "configuration hygiene only; rule-pair count is not an AWS Backup billed quantity",
         pricing_authority: "none established; no savings assertion",
         pricing_source: "none applicable; schedule count is not an AWS Backup billed quantity",
@@ -119,9 +119,9 @@ pub fn policy_for(check: CheckId) -> Option<&'static PolicySpec> {
 }
 
 #[cfg(not(inventory_verus))]
-pub const AMI_CHAIN_SOURCE: &str = "EC2 DescribeImages (ImageId, BlockDeviceMappings.Ebs.SnapshotId, CreationDate); DescribeSnapshots (SnapshotId, StartTime)";
+pub const AMI_CHAIN_SOURCE: &str = "EC2 DescribeImages (ImageId, BlockDeviceMappings.Ebs.SnapshotId, CreationDate); DescribeSnapshots (SnapshotId, StartTime); DescribeLaunchTemplateVersions (all current versions and referenced AMI IDs)";
 #[cfg(not(inventory_verus))]
-pub const PLAN_SCHEDULE_SOURCE: &str = "AWS Backup ListBackupPlans (pagination); GetBackupPlan (Rules.ScheduleExpression, Rules.ScheduleFrequency)";
+pub const PLAN_SCHEDULE_SOURCE: &str = "AWS Backup ListBackupPlans (pagination); GetBackupPlan (Rules.ScheduleExpression, Rules.ScheduleFrequency, Rules.TargetBackupVaultName, Rules.Lifecycle.DeleteAfterDays); GetBackupSelection (ListOfTags, Resources, NotResources, IamRoleArn)";
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +152,12 @@ pub enum CoreOutcome {
     MissingChainCompleteness,
     MissingChainEntries,
     MissingNewestSnapshot,
+    MissingAmiCreationDate,
+    MissingLaunchTemplateReferences,
+    LiveLaunchTemplateReference,
+    BelowAmiAgeThreshold {
+        ami_age_days: i64,
+    },
     MissingPlanWindowStart,
     MissingBackupPlanWindowEnd,
     MissingBackupPlanEntries,
@@ -189,6 +195,80 @@ pub use native_types::*;
 fn age_from(day: i64, window_end: i64) -> Option<i64> {
     let age = window_end.checked_sub(day)?;
     if age >= 0 { Some(age) } else { None }
+}
+
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_stale_ami_chain_spec)
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_stale_ami_chain_spec(
+        newest_snapshot_epoch_day,
+        newest_ami_creation_epoch_day,
+        live_launch_template_reference,
+        window,
+        chain_complete,
+        chain_nonempty,
+        protection,
+    ),
+))]
+pub fn classify_stale_ami_chain(
+    newest_snapshot_epoch_day: Observed<i64>,
+    newest_ami_creation_epoch_day: Observed<i64>,
+    live_launch_template_reference: Observed<bool>,
+    window: (Observed<i64>, Observed<i64>),
+    chain_complete: Observed<bool>,
+    chain_nonempty: Observed<bool>,
+    protection: Observed<ProtectionState>,
+) -> CoreOutcome {
+    let (window_start, window_end) = window;
+    let chain_outcome = classify_stale_ami(
+        newest_snapshot_epoch_day,
+        window_start,
+        window_end,
+        chain_complete,
+        chain_nonempty,
+        protection,
+    );
+    if !matches!(chain_outcome, CoreOutcome::Waste { .. }) {
+        return chain_outcome;
+    }
+    let end = match window_end {
+        Observed::Known(end) => end,
+        Observed::Missing | Observed::Partial => return CoreOutcome::MissingChainWindowEnd,
+    };
+    let ami_day = match newest_ami_creation_epoch_day {
+        Observed::Known(day) if day <= end => day,
+        Observed::Known(day) => {
+            return CoreOutcome::InvalidObservation {
+                newest_epoch_day: day,
+                lookback_epoch_day: end,
+            };
+        }
+        Observed::Missing | Observed::Partial => return CoreOutcome::MissingAmiCreationDate,
+    };
+    match live_launch_template_reference {
+        Observed::Missing | Observed::Partial => {
+            return CoreOutcome::MissingLaunchTemplateReferences;
+        }
+        Observed::Known(true) => return CoreOutcome::LiveLaunchTemplateReference,
+        Observed::Known(false) => {}
+    }
+    let ami_age = match i128::from(end).checked_sub(i128::from(ami_day)) {
+        Some(age) if age >= 0 && age <= i128::from(i64::MAX) => match i64::try_from(age) {
+            Ok(age) => age,
+            Err(_) => return CoreOutcome::ArithmeticOverflow,
+        },
+        Some(_) => return CoreOutcome::ArithmeticOverflow,
+        None => return CoreOutcome::ArithmeticOverflow,
+    };
+    if !flux_core::stale_ami_age_is_eligible(ami_age) {
+        return CoreOutcome::BelowAmiAgeThreshold {
+            ami_age_days: ami_age,
+        };
+    }
+    chain_outcome
 }
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_stale_ami_spec))]
@@ -584,6 +664,7 @@ mod schedule_pair_identity {
             pair.vault_id.as_bytes(),
             pair.resource_selector_id.as_bytes(),
             pair.frequency.as_bytes(),
+            pair.expression.as_bytes(),
         ] {
             identity.extend_from_slice(&field.len().to_le_bytes());
             identity.extend_from_slice(field);
@@ -761,6 +842,10 @@ mod native {
             | CoreOutcome::MissingChainCompleteness
             | CoreOutcome::MissingChainEntries
             | CoreOutcome::MissingNewestSnapshot
+            | CoreOutcome::MissingAmiCreationDate
+            | CoreOutcome::MissingLaunchTemplateReferences
+            | CoreOutcome::LiveLaunchTemplateReference
+            | CoreOutcome::BelowAmiAgeThreshold { .. }
             | CoreOutcome::MissingPlanWindowStart
             | CoreOutcome::MissingBackupPlanWindowEnd
             | CoreOutcome::MissingBackupPlanEntries
@@ -853,6 +938,26 @@ mod native {
             CoreOutcome::MissingNewestSnapshot => Disposition::NotAssessed(
                 NotAssessedReason::MissingEvidence(MissingField::NewestSnapshot),
             ),
+            CoreOutcome::MissingAmiCreationDate => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::AmiCreationDate),
+            ),
+            CoreOutcome::MissingLaunchTemplateReferences => Disposition::NotAssessed(
+                NotAssessedReason::MissingEvidence(MissingField::LaunchTemplateReferences),
+            ),
+            CoreOutcome::LiveLaunchTemplateReference => {
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::LiveLaunchTemplateReference,
+                    threshold_or_counterexample: PredicateObserved::LiveLaunchTemplateReference,
+                })
+            }
+            CoreOutcome::BelowAmiAgeThreshold { ami_age_days } => {
+                Disposition::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: PredicateObserved::NewestAmiAgeDays(ami_age_days),
+                    threshold_or_counterexample: PredicateObserved::AgeThresholdDays(
+                        STALE_AMI_AGE_DAYS,
+                    ),
+                })
+            }
             CoreOutcome::MissingBackupPlanWindowEnd => Disposition::NotAssessed(
                 NotAssessedReason::MissingEvidence(MissingField::BackupPlanWindowEnd),
             ),
@@ -976,10 +1081,11 @@ mod native {
             };
         }
         let outcome = match check {
-            CheckId::StaleAmiBackingChain => classify_stale_ami(
+            CheckId::StaleAmiBackingChain => classify_stale_ami_chain(
                 ev.newest_snapshot_epoch_day,
-                ev.window_start_epoch_day,
-                ev.window_end_epoch_day,
+                ev.newest_ami_creation_epoch_day,
+                ev.live_launch_template_reference,
+                (ev.window_start_epoch_day, ev.window_end_epoch_day),
                 ev.chain_complete,
                 ev.chain_nonempty,
                 ev.protection,
