@@ -132,6 +132,18 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
         model_total.sources().first().map(|source| source.usage()),
         Some("USE1-InputTokenCount")
     );
+    assert_eq!(
+        model_total.sources().first().map(|source| source.line_item_type()),
+        Some("Usage")
+    );
+    assert_eq!(
+        model_total.sources().first().map(|source| source.usage_amount()),
+        Some(DecimalScaled::from_scaled(1_000_000_000_000))
+    );
+    assert_eq!(
+        model_total.sources().first().map(|source| source.amount()),
+        Some(Money::new(12_500_000_000, Currency::USD))
+    );
     assert_eq!(model_total.key().period().year(), 2026);
     assert_eq!(model_total.key().period().month(), 1);
     assert_eq!(model_total.key().currency(), Currency::USD);
@@ -145,6 +157,88 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
         total.key().model() == BedrockModel::Known("amazon.titan-text-express-v1")
             && total.spend() == Money::new(80_000_000_000, Currency::USD)
     }));
+}
+
+#[test]
+fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
+    let model = "anthropic.claude-3-haiku";
+    let first_payer = row(60, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let mut second_payer = first_payer;
+    second_payer.row_number = 61;
+    second_payer.payer_account = Some("210987654321");
+
+    let usd = row(62, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let mut eur = usd;
+    eur.row_number = 63;
+    eur.currency = Some("EUR");
+
+    let bare_resource = row(64, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let mut arn_resource = bare_resource;
+    arn_resource.row_number = 65;
+    arn_resource.resource_id = Some(
+        "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-haiku",
+    );
+    arn_resource.bedrock_model = Some(model);
+
+    let mut first_model = row(66, "1.00", "Amazon Bedrock", "123456789012", None);
+    first_model.bedrock_model = Some("anthropic.claude-3-haiku");
+    let mut second_model = first_model;
+    second_model.row_number = 67;
+    second_model.bedrock_model = Some("amazon.titan-text-express-v1");
+
+    let rows = [
+        first_payer,
+        second_payer,
+        usd,
+        eur,
+        bare_resource,
+        arn_resource,
+        first_model,
+        second_model,
+    ];
+    let lines: Vec<_> = rows.iter().map(adapt).collect();
+    let evidence: Vec<_> = lines.iter().map(|line| Some(known(line))).collect();
+    let outcome = aggregate_bedrock_spend(&lines, &evidence)
+        .expect("independently varied grouping dimensions aggregate");
+
+    assert!(outcome.is_complete());
+    assert_eq!(outcome.report().totals().len(), rows.len());
+    for (index, source_row) in rows.iter().enumerate() {
+        let total = outcome
+            .report()
+            .totals()
+            .iter()
+            .find(|total| {
+                total
+                    .sources()
+                    .first()
+                    .is_some_and(|source| source.row_number() == source_row.row_number)
+            })
+            .expect("each source row remains in its independent total");
+        assert_eq!(total.source_count(), 1);
+        assert_eq!(total.usage_amount(), DecimalScaled::from_scaled(1_000_000_000_000));
+        assert_eq!(
+            total.spend(),
+            Money::new(10_000_000_000, total.key().currency())
+        );
+        assert_eq!(total.sources()[0].row_number(), source_row.row_number);
+        assert_eq!(total.sources()[0].line_item_type(), "Usage");
+        assert_eq!(
+            total.sources()[0].usage_amount(),
+            DecimalScaled::from_scaled(1_000_000_000_000)
+        );
+        assert_eq!(
+            total.sources()[0].amount(),
+            Money::new(10_000_000_000, total.key().currency())
+        );
+        assert_eq!(total.key().payer_account(), source_row.payer_account.unwrap());
+        assert_eq!(total.key().resource_id(), source_row.resource_id);
+        assert_eq!(total.key().currency(), lines[index].currency());
+        assert_eq!(
+            total.key().model(),
+            BedrockModel::Known(evidence[index].expect("evidence matches row").model_id())
+        );
+    }
 }
 
 #[test]
@@ -634,6 +728,27 @@ fn signed_credits_accumulate_spend_without_inventing_usage() {
     );
     assert_eq!(total.spend(), Money::new(7_500_000_000, Currency::USD));
     assert_eq!(total.source_count(), 2);
+    assert_eq!(
+        total.sources()[0].usage_amount(),
+        DecimalScaled::from_scaled(1_000_000_000_000)
+    );
+    assert_eq!(
+        total.sources()[0].line_item_type(),
+        "Usage"
+    );
+    assert_eq!(
+        total.sources()[0].amount(),
+        Money::new(10_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        total.sources()[1].usage_amount(),
+        DecimalScaled::from_scaled(0)
+    );
+    assert_eq!(total.sources()[1].line_item_type(), "Credit");
+    assert_eq!(
+        total.sources()[1].amount(),
+        Money::new(-2_500_000_000, Currency::USD)
+    );
 }
 
 #[test]
