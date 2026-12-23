@@ -9,6 +9,9 @@ use vstd::prelude::*;
 const RULE_VERSION: &[u8] = b"1";
 const SOURCE: &[u8] = b"cloudformation:DescribeStacks/ListStackResources";
 
+#[path = "wcontainers08/decision.rs"]
+mod decision;
+use decision::{PreviewFindingInputs, preview_stack_finding};
 #[path = "wcontainers08/flux_core.rs"]
 mod flux_core;
 pub const MAX_OBSERVATIONS: usize = 256;
@@ -104,66 +107,6 @@ pub enum Classification {
     Excluded(ExclusionReason),
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn expiry_boundary_spec(now_ms: int, expires_at_ms: int) -> bool {
-        now_ms >= 0 && expires_at_ms >= 0 && now_ms >= expires_at_ms + 86_400_000
-    }
-
-    pub open spec fn preview_stack_finding_spec(
-        deployed: bool,
-        preview: bool,
-        complete: bool,
-        ownership: bool,
-        owner_present: bool,
-        references: bool,
-        expires_at_ms: int,
-        now_ms: int,
-        retain: bool,
-        legal_hold: bool,
-    ) -> bool {
-        deployed && preview && complete && ownership && owner_present && references
-            && expiry_boundary_spec(now_ms, expires_at_ms) && !retain && !legal_hold
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(expiry_boundary_spec))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == expiry_boundary_spec(now_ms as int, expires_at_ms as int)))]
-fn meets_expiry_threshold(now_ms: i64, expires_at_ms: i64) -> bool {
-    flux_core::valid_timestamps(now_ms, expires_at_ms)
-        && flux_core::is_past_expiry(now_ms, expires_at_ms)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(
-    inventory_verus,
-    verifier::when_used_as_spec(preview_stack_finding_spec)
-)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == preview_stack_finding_spec(deployed, preview, complete, ownership, owner_present, references, expires_at_ms as int, now_ms as int, retain, legal_hold)))]
-fn preview_stack_finding(
-    deployed: bool,
-    preview: bool,
-    complete: bool,
-    ownership: bool,
-    owner_present: bool,
-    references: bool,
-    expires_at_ms: i64,
-    now_ms: i64,
-    retain: bool,
-    legal_hold: bool,
-) -> bool {
-    deployed
-        && preview
-        && complete
-        && ownership
-        && owner_present
-        && references
-        && meets_expiry_threshold(now_ms, expires_at_ms)
-        && !retain
-        && !legal_hold
-}
-
 pub fn classify(evidence: &StackEvidence) -> Classification {
     let Some(deployed) = evidence.deployed else {
         return Classification::NotAssessed(NotAssessedReason::MissingDeploymentState);
@@ -215,21 +158,21 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
     if legal_hold {
         return Classification::Excluded(ExclusionReason::LegalHold);
     }
-    if preview_stack_finding(
+    if preview_stack_finding(PreviewFindingInputs {
         deployed,
-        preview_environment,
-        stack_complete,
-        evidence.ownership_inventory_complete == Some(true),
-        evidence
+        preview: preview_environment,
+        complete: stack_complete,
+        ownership: evidence.ownership_inventory_complete == Some(true),
+        owner_present: evidence
             .owner_tag
             .as_deref()
             .is_some_and(|owner| !owner.trim().is_empty()),
-        evidence.reference_closure_complete == Some(true),
+        references: evidence.reference_closure_complete == Some(true),
         expires_at_ms,
-        evidence.now_ms,
+        now_ms: evidence.now_ms,
         retain,
         legal_hold,
-    ) {
+    }) {
         Classification::Finding
     } else {
         Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached)

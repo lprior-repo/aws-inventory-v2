@@ -52,10 +52,10 @@ fn scope_matches(scope: ResourceScope, account: &[u8], region: &[u8]) -> bool {
         return false;
     };
     let bytes = scope.as_bytes();
-    bytes.len() == account.len() + region.len() + 1
-        && bytes.get(..account.len()) == Some(account)
-        && bytes.get(account.len()) == Some(&b'/')
-        && bytes.get(account.len() + 1..) == Some(region)
+    bytes
+        .strip_prefix(account)
+        .and_then(|rest| rest.strip_prefix(b"/"))
+        == Some(region)
 }
 
 pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError> {

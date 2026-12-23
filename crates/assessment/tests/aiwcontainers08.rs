@@ -114,7 +114,10 @@ fn expiry_boundary_requires_full_ownership_scope_and_emits_only_stack_finding()
         report.items()[0].disposition,
         ConsumerDisposition::OwnerReview
     );
-    assert_eq!(report.items()[0].economic_effect, inventory_assessment::waste::wcontainers08::consumer::EconomicEffect::NoEconomicClaimHygieneOnly);
+    assert_eq!(
+        report.items()[0].economic_effect,
+        inventory_assessment::waste::wcontainers08::consumer::EconomicEffect::NoEconomicClaimHygieneOnly
+    );
     assert_eq!(
         report.items()[0].section_status,
         inventory_assessment::evidence::view::SectionStatus::Partial
@@ -122,6 +125,45 @@ fn expiry_boundary_requires_full_ownership_scope_and_emits_only_stack_finding()
     assert_eq!(
         report.items()[0].remediation,
         "notify the stack owner for review; do not cascade-delete resources"
+    );
+    Ok(())
+}
+
+#[test]
+fn valid_then_incomplete_evidence_consumes_without_stale_finding() -> Result<(), Box<dyn Error>> {
+    let valid = observation("111122223333", "us-east-1", "stack-valid")?;
+    let mut incomplete = observation("111122223333", "us-east-1", "stack-incomplete")?;
+    incomplete.evidence.reference_closure_complete = None;
+
+    let result = assess(&[valid, incomplete])?;
+    assert_eq!(result.findings().len(), 1);
+    assert_eq!(result.items().len(), 2);
+    assert!(result.items()[0].finding_id.is_some());
+    assert_eq!(
+        result.items()[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+    );
+    assert_eq!(result.items()[1].finding_id, None);
+
+    let report = consume(&result)?;
+    assert_eq!(report.items().len(), 2);
+    assert_eq!(
+        report.items()[0].disposition,
+        ConsumerDisposition::OwnerReview
+    );
+    assert!(report.items()[0].finding_id.is_some());
+    assert_eq!(
+        report.items()[1].disposition,
+        ConsumerDisposition::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+    );
+    assert_eq!(report.items()[1].finding_id, None);
+    assert_eq!(
+        report.items()[1].section_status,
+        inventory_assessment::evidence::view::SectionStatus::Partial
+    );
+    assert_eq!(
+        report.items()[1].economic_effect,
+        inventory_assessment::waste::wcontainers08::consumer::EconomicEffect::NoEconomicClaimHygieneOnly
     );
     Ok(())
 }

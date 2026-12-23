@@ -1,52 +1,91 @@
+#[path = "../../crates/assessment/src/waste/wcontainers08/flux_core.rs"]
+#[allow(dead_code)]
+mod flux_core;
+#[path = "../../crates/assessment/src/waste/wcontainers08/decision.rs"]
+mod production_decision;
+use production_decision::{PreviewFindingInputs, preview_stack_finding};
 use vstd::prelude::*;
 
 verus! {
-    pub open spec fn valid_expired_preview(
-        deployed: bool,
-        now_ms: int,
-        expires_at_ms: int,
-        ownership_complete: bool,
-        owner_present: bool,
-        references_complete: bool,
-        retain: bool,
-        legal_hold: bool,
-    ) -> bool {
-        deployed
-            && now_ms >= expires_at_ms + 86_400_000
-            && ownership_complete
-            && owner_present
-            && references_complete
-            && !retain
-            && !legal_hold
-    }
-
-    pub proof fn expired_preview_requires_complete_unprotected_stack(
-        deployed: bool,
-        now_ms: int,
-        expires_at_ms: int,
-        ownership_complete: bool,
-        owner_present: bool,
-        references_complete: bool,
-        retain: bool,
-        legal_hold: bool,
-    )
-        requires valid_expired_preview(
-            deployed,
-            now_ms,
-            expires_at_ms,
-            ownership_complete,
-            owner_present,
-            references_complete,
-            retain,
-            legal_hold,
-        ),
-        ensures deployed
-            && now_ms >= expires_at_ms + 86_400_000
-            && ownership_complete
-            && owner_present
-            && references_complete
-            && !retain
-            && !legal_hold,
+    pub proof fn production_boundary_accepts_exact_day_and_rejects_near_miss()
+        ensures
+            production_decision::preview_stack_finding_spec(PreviewFindingInputs {
+                deployed: true,
+                preview: true,
+                complete: true,
+                ownership: true,
+                owner_present: true,
+                references: true,
+                expires_at_ms: 1_000,
+                now_ms: 86_401_000,
+                retain: false,
+                legal_hold: false,
+            })
+            && !production_decision::preview_stack_finding_spec(PreviewFindingInputs {
+                deployed: true,
+                preview: true,
+                complete: true,
+                ownership: true,
+                owner_present: true,
+                references: true,
+                expires_at_ms: 1_000,
+                now_ms: 86_400_999,
+                retain: false,
+                legal_hold: false,
+            })
+            && !production_decision::preview_stack_finding_spec(PreviewFindingInputs {
+                deployed: true,
+                preview: false,
+                complete: true,
+                ownership: true,
+                owner_present: true,
+                references: true,
+                expires_at_ms: 1_000,
+                now_ms: 86_401_000,
+                retain: false,
+                legal_hold: false,
+            })
+            && !production_decision::preview_stack_finding_spec(PreviewFindingInputs {
+                deployed: true,
+                preview: true,
+                complete: true,
+                ownership: true,
+                owner_present: true,
+                references: true,
+                expires_at_ms: 1_000,
+                now_ms: 86_401_000,
+                retain: true,
+                legal_hold: false,
+            }),
     {
+        let exact_day = PreviewFindingInputs {
+            deployed: true,
+            preview: true,
+            complete: true,
+            ownership: true,
+            owner_present: true,
+            references: true,
+            expires_at_ms: 1_000,
+            now_ms: 86_401_000,
+            retain: false,
+            legal_hold: false,
+        };
+        let near_miss = PreviewFindingInputs {
+            now_ms: 86_400_999,
+            ..exact_day
+        };
+        let not_preview = PreviewFindingInputs {
+            preview: false,
+            ..exact_day
+        };
+        let retained = PreviewFindingInputs {
+            retain: true,
+            ..exact_day
+        };
+
+        assert(preview_stack_finding(exact_day));
+        assert(!preview_stack_finding(near_miss));
+        assert(!preview_stack_finding(not_preview));
+        assert(!preview_stack_finding(retained));
     }
 }
