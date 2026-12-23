@@ -35,22 +35,6 @@ pub(crate) fn workspace_rate_state(has_hours: bool, hours: i128, has_rate: bool,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(
-    flux,
-    flux::sig(fn(left: i128, right: i128) -> Option<i128{v: v == left * right}>[
-        i128::MIN <= left * right && left * right <= i128::MAX
-    ])
-)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Some) == (i128::MIN as int <= left as int * right as int <= i128::MAX as int),
-    result is Some ==> result->Some_0 as int == left as int * right as int,
-))]
-pub(crate) fn checked_mul(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(present: bool, dependency_count: i128) -> u8{v: v == if present { if dependency_count < 0 { 1 } else if dependency_count > 0 { 2 } else { 3 } } else { 0 }}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if present { if dependency_count < 0 { 1u8 } else if dependency_count > 0 { 2u8 } else { 3u8 } } else { 0u8 }))]
 pub(crate) fn directory_dependency_state(present: bool, dependency_count: i128) -> u8 {
@@ -82,6 +66,22 @@ pub(crate) fn directory_priceable(
     edition_matches: bool,
 ) -> bool {
     days >= 30 && fee_micros_per_directory_month > 0 && dependencies <= 0 && edition_matches
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(left: i128, right: i128) -> Option<i128{v: v == left * right}>[
+        i128::MIN <= left * right && left * right <= i128::MAX
+    ])
+)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (i128::MIN as int <= left as int * right as int <= i128::MAX as int),
+    result is Some ==> result->Some_0 as int == left as int * right as int,
+))]
+pub(crate) fn checked_mul(left: i128, right: i128) -> Option<i128> {
+    left.checked_mul(right)
 }
 
 #[cfg(inventory_verus)]

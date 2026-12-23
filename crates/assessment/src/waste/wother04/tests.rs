@@ -47,6 +47,29 @@ fn consumer_rates(rows: &[(ResourceKey, SubjectEvidence)]) -> ResolvedRates {
         .unwrap_or_else(rates)
 }
 
+#[test]
+fn proof_backed_currency_and_digest_comparisons_match_fixed_array_equality() {
+    for byte_index in 0..3 {
+        let mut currency = *b"USD";
+        currency[byte_index] ^= 1;
+        assert!(!currency_is_usd(currency));
+    }
+    assert!(currency_is_usd(*b"USD"));
+
+    let digest = [0xA5; 32];
+    assert!(digest_bytes_equal(&digest, &digest));
+    for byte_index in 0..32 {
+        let mut changed = digest;
+        changed[byte_index] ^= 1;
+        assert!(!digest_bytes_equal(&digest, &changed));
+    }
+
+    let first = [0xA5; 32];
+    let mut last_byte_differs = first;
+    last_byte_differs[31] ^= 1;
+    assert!(!digest_bytes_equal(&first, &last_byte_differs));
+}
+
 fn rates_for_scope(scope: [u8; 32]) -> ResolvedRates {
     let evidence_reference = [7; 32];
     let source_document_sha256 = [3; 32];
@@ -1094,6 +1117,7 @@ proptest! {
         );
 
         prop_assert_eq!(directory_finding.subject, "dir-property");
+        prop_assert_eq!(directory_finding.subject, directory_finding.resource.id.as_str());
         prop_assert_eq!(directory_finding.check, DIR);
         prop_assert_eq!(directory_finding.evidence_reference, directory.evidence_reference);
         prop_assert_eq!(directory_finding.period, directory.period);

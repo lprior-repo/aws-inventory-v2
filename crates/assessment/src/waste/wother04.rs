@@ -58,7 +58,6 @@ pub enum Remediation {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, derive(Structural))]
 pub struct SubjectEvidence {
     pub kind: SubjectKind,
     pub evidence_reference: Option<[u8; 32]>,
@@ -141,7 +140,6 @@ pub enum PriceService {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, derive(Structural))]
 #[non_exhaustive]
 pub struct PriceQuote {
     amount_micros: i128,
@@ -243,9 +241,7 @@ impl PriceQuote {
         Self::from_indexed_rate_with_edition(
             index,
             resolved,
-            unit,
-            service,
-            None,
+            (unit, service, None),
             assessment_date,
             scope,
             period,
@@ -264,9 +260,11 @@ impl PriceQuote {
         Self::from_indexed_rate_with_edition(
             index,
             resolved,
-            PriceUnit::DirectoryMonth,
-            PriceService::DirectoryService,
-            Some(edition),
+            (
+                PriceUnit::DirectoryMonth,
+                PriceService::DirectoryService,
+                Some(edition),
+            ),
             assessment_date,
             scope,
             period,
@@ -277,9 +275,7 @@ impl PriceQuote {
     fn from_indexed_rate_with_edition(
         index: &PriceIndex,
         resolved: ResolvedRate<'_>,
-        unit: PriceUnit,
-        service: PriceService,
-        directory_edition: Option<DirectoryEdition>,
+        pricing: (PriceUnit, PriceService, Option<DirectoryEdition>),
         assessment_date: PriceDate,
         scope: [u8; 32],
         period: u64,
@@ -290,6 +286,7 @@ impl PriceQuote {
         if index.source_sha256() == &[0; 32] || scope == [0; 32] {
             return None;
         }
+        let (unit, service, directory_edition) = pricing;
         let expected_family = match service {
             PriceService::WorkSpaces => "Amazon WorkSpaces",
             PriceService::DirectoryService => "AWS Directory Service",
@@ -325,10 +322,10 @@ impl PriceQuote {
         if assessment_date.day < effective_start.day {
             return None;
         }
-        if let Some(end) = raw.effective_interval().ends_before() {
-            if assessment_date.day >= PriceDate::from_indexed(end)?.day {
-                return None;
-            }
+        if let Some(end) = raw.effective_interval().ends_before()
+            && assessment_date.day >= PriceDate::from_indexed(end)?.day
+        {
+            return None;
         }
         let source_date = PriceDate::from_indexed(index.source_date())?;
         if source_date.day > assessment_date.day {
@@ -597,7 +594,6 @@ pub enum ProvenQuantityUnit {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, derive(Structural))]
 pub struct ProvenQuantity {
     pub amount: i128,
     pub unit: ProvenQuantityUnit,
@@ -607,7 +603,6 @@ pub struct ProvenQuantity {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, derive(Structural))]
 pub struct PricingEvidence {
     pub unused_hours: Option<ProvenQuantity>,
     pub workspace_hourly_rate: Option<PriceQuote>,
@@ -616,7 +611,6 @@ pub struct PricingEvidence {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, derive(Structural))]
 pub struct ResolvedRates {
     pub unused_bundle_hours: Option<i128>,
     pub rate_per_hour_month: Option<i128>,
@@ -1094,7 +1088,7 @@ pub mod specs {
             workspace_hourly_rate: Some(
                 proof_price_quote(
                     hourly,
-                    *b"USD",
+                    [85, 83, 68],
                     PriceUnit::BundleHour,
                     PriceService::WorkSpaces,
                     proof_price_date(120),
@@ -1114,7 +1108,7 @@ pub mod specs {
             ),
             directory_monthly_rate: Some(proof_price_quote(
                 fee,
-                *b"USD",
+                [85, 83, 68],
                 PriceUnit::DirectoryMonth,
                 PriceService::DirectoryService,
                 proof_price_date(120),
@@ -1153,7 +1147,7 @@ pub mod specs {
             Some(NotAssessedReason::PricingEvidenceMismatch)
         } else if !price_quote_well_formed(quote) {
             Some(NotAssessedReason::PricingEvidenceMismatch)
-        } else if !(quote.currency_spec() =~= *b"USD") {
+        } else if !(quote.currency_spec()                 =~= [85, 83, 68]) {
             Some(NotAssessedReason::WrongPriceCurrency)
         } else if quote.unit_spec() != expected_unit || quote.service_spec() != expected_service {
             Some(NotAssessedReason::WrongPriceUnit)
@@ -1228,20 +1222,20 @@ pub mod verus_defs {
         ensures
             result.evidence.kind == SubjectKind::Workspace,
             result.evidence.evidence_reference =~= Some(specs::proof_digest(7)),
-            result.evidence.period == Some(1),
+            result.evidence.period == Some(1u64),
             result.evidence.pricing_scope =~= Some(specs::proof_digest(9)),
             result.evidence.pricing_as_of == Some(specs::proof_price_date(120)),
             result.evidence.scope == DependencyScope::DirectoryScope,
             result.evidence.workspace_state == WorkspaceState::Stopped,
             result.evidence.unused_days == Some(days),
             result.evidence.retention_locked == locked,
-            result.rates.unused_bundle_hours == Some(40),
-            result.rates.rate_per_hour_month == Some(25),
+            result.rates.unused_bundle_hours == Some(40i128),
+            result.rates.rate_per_hour_month == Some(25i128),
             result.rates.pricing_evidence.is_some(),
             result.rates.pricing_evidence.unwrap().unused_hours.is_some(),
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.is_some(),
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().amount_micros() == 25,
-            result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().currency() =~= *b"USD",
+            result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().currency()                 =~= [85, 83, 68],
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().unit() == PriceUnit::BundleHour,
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().service() == PriceService::WorkSpaces,
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().source_document_sha256() =~= specs::proof_digest(3),
@@ -1266,7 +1260,7 @@ pub mod verus_defs {
             result.rates.pricing_evidence.unwrap().directory_count.unwrap().scope =~= specs::proof_digest(9),
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().parts().0 == 1500,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().parts().12 == Some(DirectoryEdition::SimpleAd),
-            result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().currency() =~= *b"USD",
+            result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().currency()                 =~= [85, 83, 68],
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().unit() == PriceUnit::DirectoryMonth,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().service() == PriceService::DirectoryService,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().source_document_sha256() =~= specs::proof_digest(3),
@@ -1285,7 +1279,7 @@ pub mod verus_defs {
         let pricing_scope = [9u8; 32];
         let workspace_quote = PriceQuote {
             amount_micros: 25,
-            currency: *b"USD",
+            currency: [85, 83, 68],
             unit: PriceUnit::BundleHour,
             service: PriceService::WorkSpaces,
             source_document_sha256: [3; 32],
@@ -1302,7 +1296,7 @@ pub mod verus_defs {
         };
         let directory_quote = PriceQuote {
             amount_micros: 1500,
-            currency: *b"USD",
+            currency: [85, 83, 68],
             unit: PriceUnit::DirectoryMonth,
             service: PriceService::DirectoryService,
             source_document_sha256: [3; 32],
@@ -1344,7 +1338,7 @@ pub mod verus_defs {
             reveal(PriceQuote::parts);
             assert(workspace_quote.parts() =~= specs::proof_price_quote(
                 25,
-                *b"USD",
+                [85, 83, 68],
                 PriceUnit::BundleHour,
                 PriceService::WorkSpaces,
                 specs::proof_price_date(120),
@@ -1364,7 +1358,7 @@ pub mod verus_defs {
             ).parts());
             assert(directory_quote =~= specs::proof_price_quote(
                 1500,
-                *b"USD",
+                [85, 83, 68],
                 PriceUnit::DirectoryMonth,
                 PriceService::DirectoryService,
                 specs::proof_price_date(120),
@@ -1373,7 +1367,7 @@ pub mod verus_defs {
                 Some(DirectoryEdition::SimpleAd),
             ));
             assert(workspace_quote.amount_micros_spec() == 25);
-            assert(workspace_quote.currency_spec() =~= *b"USD");
+            assert(workspace_quote.currency_spec()                 =~= [85, 83, 68]);
             assert(workspace_quote.unit_spec() == PriceUnit::BundleHour);
             assert(workspace_quote.service_spec() == PriceService::WorkSpaces);
             assert(workspace_quote.source_document_sha256_spec() =~= specs::proof_digest(3));
@@ -1384,7 +1378,7 @@ pub mod verus_defs {
             assert(workspace_quote.period_spec() == 1);
             assert(workspace_quote.dimension_is_unambiguous_spec());
             assert(directory_quote.amount_micros_spec() == 1500);
-            assert(directory_quote.currency_spec() =~= *b"USD");
+            assert(directory_quote.currency_spec()                 =~= [85, 83, 68]);
             assert(directory_quote.unit_spec() == PriceUnit::DirectoryMonth);
             assert(directory_quote.service_spec() == PriceService::DirectoryService);
             assert(directory_quote.source_document_sha256_spec() =~= specs::proof_digest(3));
@@ -1464,7 +1458,7 @@ pub mod verus_defs {
             reveal(PriceQuote::parts);
             assert(workspace_quote.parts() =~= specs::proof_price_quote(
                 25,
-                *b"USD",
+                [85, 83, 68],
                 PriceUnit::BundleHour,
                 PriceService::WorkSpaces,
                 specs::proof_price_date(120),
@@ -1498,7 +1492,7 @@ pub mod verus_defs {
         ensures
             result.evidence.kind == SubjectKind::Directory,
             result.evidence.evidence_reference =~= Some(specs::proof_digest(7)),
-            result.evidence.period == Some(1),
+            result.evidence.period == Some(1u64),
             result.evidence.pricing_scope =~= Some(specs::proof_digest(9)),
             result.evidence.pricing_as_of == Some(specs::proof_price_date(120)),
             result.evidence.scope == DependencyScope::DirectoryScope,
@@ -1507,15 +1501,15 @@ pub mod verus_defs {
             result.evidence.unused_days == Some(days),
             result.evidence.active_dependencies == Some(dependencies),
             result.evidence.retention_locked == false,
-            result.rates.unused_bundle_hours == None,
-            result.rates.rate_per_hour_month == None,
+            result.rates.unused_bundle_hours == None::<i128>,
+            result.rates.rate_per_hour_month == None::<i128>,
             result.rates.directory_fee == Some(DirectoryRate {
                 edition: DirectoryEdition::SimpleAd,
                 fee_per_month: 1500,
             }),
             result.rates.pricing_evidence.is_some(),
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().amount_micros() == 1500,
-            result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().currency() =~= *b"USD",
+            result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().currency()                 =~= [85, 83, 68],
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().unit() == PriceUnit::DirectoryMonth,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().service() == PriceService::DirectoryService,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().source_document_sha256() =~= specs::proof_digest(3),
@@ -1529,7 +1523,7 @@ pub mod verus_defs {
             result.rates.pricing_evidence.unwrap().unused_hours.is_some(),
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.is_some(),
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().amount_micros() == 25,
-            result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().currency() =~= *b"USD",
+            result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().currency()                 =~= [85, 83, 68],
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().unit() == PriceUnit::BundleHour,
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().service() == PriceService::WorkSpaces,
             result.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap().source_document_sha256() =~= specs::proof_digest(3),
@@ -1616,29 +1610,26 @@ pub fn quantities_valid(check: CheckId, evidence: SubjectEvidence) -> bool {
             None => true,
         },
     };
-    let result = days_valid && dependencies_valid;
-    result
+    days_valid && dependencies_valid
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::check_accepts_kind_spec(check, kind)))]
 pub fn check_accepts_kind(check: CheckId, kind: SubjectKind) -> bool {
-    let result = match (check, kind) {
+    matches!(
+        (check, kind),
         (CheckId::IdleWorkspace, SubjectKind::Workspace)
-        | (CheckId::UnusedDirectory, SubjectKind::Directory) => true,
-        _ => false,
-    };
-    result
+            | (CheckId::UnusedDirectory, SubjectKind::Directory)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::remediation_for_spec(check)))]
 pub fn remediation_for(check: CheckId) -> Remediation {
-    let result = match check {
+    match check {
         CheckId::IdleWorkspace => Remediation::StopWorkspace,
         CheckId::UnusedDirectory => Remediation::DeleteDirectory,
-    };
-    result
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1792,8 +1783,12 @@ fn classify_unused_directory(
         }
         return result;
     };
-    match evidence.active_dependencies {
-        None => {
+    let dependency_count = evidence.active_dependencies.unwrap_or(0);
+    match flux_core::directory_dependency_state(
+        evidence.active_dependencies.is_some(),
+        dependency_count,
+    ) {
+        0 => {
             let result = Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
             #[cfg(inventory_verus)]
             proof! {
@@ -1803,7 +1798,7 @@ fn classify_unused_directory(
             }
             return result;
         }
-        Some(count) if count < 0 => {
+        1 => {
             let result = Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             #[cfg(inventory_verus)]
             proof! {
@@ -1813,18 +1808,19 @@ fn classify_unused_directory(
             }
             return result;
         }
-        Some(count) if count > 0 => {
+        2 => {
             let result = Classification::NotEligible;
             #[cfg(inventory_verus)]
             proof! {
                 assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
                     reveal(specs::classify_unused_directory_spec);
-                    assert(evidence.active_dependencies == Some(count));
+                    assert(evidence.active_dependencies == Some(dependency_count));
                 }
             }
             return result;
         }
-        Some(count) => count,
+        3 => dependency_count,
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     };
     let Some(directory_rate) = rates.directory_fee else {
         let result = Classification::NotAssessed(NotAssessedReason::MissingDirectoryFee);
@@ -1853,7 +1849,7 @@ fn classify_unused_directory(
         return result;
     }
     let fee = directory_rate.fee_per_month;
-    if fee < 0 {
+    if !flux_core::directory_fee_admissible(fee) {
         let result = Classification::NotAssessed(NotAssessedReason::InvalidRate);
         #[cfg(inventory_verus)]
         proof! {
@@ -1863,7 +1859,7 @@ fn classify_unused_directory(
         }
         return result;
     }
-    if days < 30 || fee <= 0 {
+    if !flux_core::directory_priceable(days, fee, 0, directory_rate.edition == evidence_edition) {
         let result = Classification::BelowThreshold { unused_days: days };
         #[cfg(inventory_verus)]
         proof! {
@@ -2078,8 +2074,14 @@ fn pricing_evidence_reason_exec(
         }
         return result;
     };
-    if scope == [0; 32] {
+    if digest_bytes_equal(&scope, &[0; 32]) {
         let result = Some(NotAssessedReason::MissingPricingScope);
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(specs::pricing_evidence_reason_with_scope(check, evidence, rates, scope) == Some(NotAssessedReason::MissingPricingScope)) by {
+                reveal(specs::pricing_evidence_reason_with_scope);
+            }
+        }
         #[cfg(inventory_verus)]
         proof! {
             assert(result == specs::pricing_evidence_reason(check, evidence, rates)) by {
@@ -2111,8 +2113,14 @@ fn pricing_evidence_reason_exec(
         }
         return result;
     };
-    if identity == [0; 32] {
+    if digest_bytes_equal(&identity, &[0; 32]) {
         let result = Some(NotAssessedReason::MissingEvidenceIdentity);
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(specs::pricing_evidence_reason_with_scope(check, evidence, rates, scope) == Some(NotAssessedReason::MissingEvidenceIdentity)) by {
+                reveal(specs::pricing_evidence_reason_with_scope);
+            }
+        }
         #[cfg(inventory_verus)]
         proof! {
             assert(result == specs::pricing_evidence_reason(check, evidence, rates)) by {
@@ -2356,6 +2364,56 @@ fn pricing_evidence_reason_exec(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (currency[0] == 85 && currency[1] == 83 && currency[2] == 68)))]
+fn currency_is_usd(currency: [u8; 3]) -> bool {
+    currency[0] == 85 && currency[1] == 83 && currency[2] == 68
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ =~= right@)))]
+fn digest_bytes_equal(left: &[u8; 32], right: &[u8; 32]) -> bool {
+    #[cfg(not(inventory_verus))]
+    {
+        left == right
+    }
+    #[cfg(inventory_verus)]
+    {
+        proof! {
+            assert(left@.len() == 32);
+            assert(right@.len() == 32);
+        }
+        let mut index = 0usize;
+        #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= 32,
+            forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
+        decreases 32 - index,
+    ))]
+        while index < 32 {
+            if left[index] != right[index] {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(0 <= index as int);
+                    assert((index as int) < 32);
+                    assert(left@[index as int] != right@[index as int]);
+                    assert(left@ != right@);
+                }
+                return false;
+            }
+            index += 1;
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            assert forall|i: int| 0 <= i < 32 implies left@[i] == right@[i] by {
+                assert(left@[i] == right@[i]);
+            }
+            assert(left@ =~= right@);
+        }
+        true
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::validate_quantity_public(quantity, expected_unit, identity, period, scope)))]
 fn validate_quantity_exec(
     quantity: ProvenQuantity,
@@ -2364,15 +2422,13 @@ fn validate_quantity_exec(
     period: u64,
     scope: [u8; 32],
 ) -> Option<NotAssessedReason> {
-    let result = if quantity.amount < 0 {
+    let result = if quantity.amount < 0
+        || quantity.unit != expected_unit
+        || !digest_bytes_equal(&quantity.evidence_reference, &identity)
+        || quantity.period != period
+    {
         Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if quantity.unit != expected_unit {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if quantity.evidence_reference != identity {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if quantity.period != period {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if quantity.scope != scope {
+    } else if !digest_bytes_equal(&quantity.scope, &scope) {
         Some(NotAssessedReason::UnboundPriceScope)
     } else {
         None
@@ -2408,27 +2464,31 @@ fn validate_quote_exec(
     let quote_scope = quote.scope();
     let quote_period = quote.period();
     let dimension_is_unambiguous = quote.dimension_is_unambiguous();
-    let result = if amount < 0 {
+    let result = if amount < 0
+        || digest_bytes_equal(&source_document_sha256, &zero_digest)
+        || source_date.day < 0
+        || effective_date.day < 0
+        || assessment_date.day < 0
+    {
         Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if source_document_sha256 == zero_digest {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if source_date.day < 0 {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if effective_date.day < 0 {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if assessment_date.day < 0 {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if currency != *b"USD" {
+    } else if !currency_is_usd(currency) {
         Some(NotAssessedReason::WrongPriceCurrency)
     } else if unit != expected_unit || service != expected_service {
         Some(NotAssessedReason::WrongPriceUnit)
-    } else if assessment_date != as_of {
+    } else if assessment_date != as_of
+        || effective_date.day > as_of.day
+        || matches!(
+            as_of.day.checked_sub(effective_date.day),
+            Some(age) if age > 30
+        )
+        || source_date.day > as_of.day
+        || matches!(
+            as_of.day.checked_sub(source_date.day),
+            Some(age) if age > 30
+        )
+    {
         Some(NotAssessedReason::StalePriceQuote)
-    } else if effective_date.day > as_of.day || as_of.day - effective_date.day > 30 {
-        Some(NotAssessedReason::StalePriceQuote)
-    } else if source_date.day > as_of.day || as_of.day - source_date.day > 30 {
-        Some(NotAssessedReason::StalePriceQuote)
-    } else if quote_scope != scope || quote_period != period {
+    } else if !digest_bytes_equal(&quote_scope, &scope) || quote_period != period {
         Some(NotAssessedReason::UnboundPriceScope)
     } else if !dimension_is_unambiguous {
         Some(NotAssessedReason::PricingEvidenceMismatch)
@@ -2617,12 +2677,12 @@ pub fn assess_other<'a>(
     if rows.len() > MAX_EVIDENCE_ROWS {
         return Err(ConsumerError::TooManyRows);
     }
-    if let Some((first, _)) = rows.first() {
-        if rows.iter().any(|(resource, _)| {
+    if let Some((first, _)) = rows.first()
+        && rows.iter().any(|(resource, _)| {
             resource.account != first.account || resource.region != first.region
-        }) {
-            return Err(ConsumerError::MixedScope);
-        }
+        })
+    {
+        return Err(ConsumerError::MixedScope);
     }
     if rows
         .iter()
@@ -2696,7 +2756,7 @@ fn resource_kind_matches_evidence(
 
 #[cfg(not(inventory_verus))]
 mod savings {
-    use super::{Assessment, CheckId, Classification, DirectoryEdition, check_accepts_kind};
+    use super::{Assessment, CheckId, Classification, DirectoryEdition};
     use crate::evidence::fact::{AmountBasis, Eligibility, ResourceScope};
     use crate::evidence::view::{AssessmentView, FindingView};
     use crate::report::csv::savings::{

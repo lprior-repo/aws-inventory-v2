@@ -45,10 +45,10 @@ fn witness_idle_workspace_is_priced_for_its_own_id() -> (result: Classification)
             specs::proof_digest(7),
             1,
             specs::proof_digest(9),
-        ) == None);
+        ) == None::<NotAssessedReason>);
         let quote = fixture.rates.pricing_evidence.unwrap().workspace_hourly_rate.unwrap();
         assert(quote.amount_micros() == 25);
-        assert(quote.currency() =~= *b"USD");
+        assert(quote.currency() =~= [85, 83, 68]);
         assert(quote.unit() == PriceUnit::BundleHour);
         assert(quote.service() == PriceService::WorkSpaces);
         assert(quote.source_document_sha256() =~= specs::proof_digest(3));
@@ -66,8 +66,8 @@ fn witness_idle_workspace_is_priced_for_its_own_id() -> (result: Classification)
             specs::proof_price_date(120),
             specs::proof_digest(9),
             1,
-        ) == None);
-        assert(specs::pricing_evidence_reason(CheckId::IdleWorkspace, fixture.evidence, fixture.rates) == None);
+        ) == None::<NotAssessedReason>);
+        assert(specs::pricing_evidence_reason(CheckId::IdleWorkspace, fixture.evidence, fixture.rates) == None::<NotAssessedReason>);
         assert(result == specs::classify_spec(CheckId::IdleWorkspace, fixture.evidence, fixture.rates));
         assert(specs::classify_spec(CheckId::IdleWorkspace, fixture.evidence, fixture.rates) == Classification::Priced {
             monthly_savings: 1000,
