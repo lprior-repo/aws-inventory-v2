@@ -8,6 +8,7 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
+        SnapshotTables,
     },
 };
 use inventory_core::{
