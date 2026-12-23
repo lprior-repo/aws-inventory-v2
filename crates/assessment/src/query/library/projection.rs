@@ -1,4 +1,5 @@
 use super::decision;
+use super::LibraryRunError;
 pub use super::decision_core::{CapturedDetail, DetailMissingReason};
 use super::decision_core::{
     InventoryRow, StateProjection, project_inventory_row, project_text_state, published_row,
