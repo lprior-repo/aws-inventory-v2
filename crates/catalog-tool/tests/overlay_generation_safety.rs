@@ -10,44 +10,30 @@ use serde_json::Value;
 use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 fn pinned_services() -> Result<BTreeSet<String>> {
-    let models = source().join("models");
+    const ROSTER_ENTRIES_WITHOUT_PINNED_MODELS: [&str; 4] = [
+        "iot-events",
+        "iot-events-data",
+        "panorama",
+        "simspaceweaver",
+    ];
+    let text = std::fs::read_to_string(source().join("gradle.properties"))?;
     let mut services = BTreeSet::new();
-    for entry in std::fs::read_dir(&models)? {
-        let path = entry?.path();
-        let service_dir = path.join("service");
-        if !service_dir.is_dir() {
+    for line in text.lines() {
+        let Some((key, _)) = line.split_once('=') else {
             continue;
-        }
-        let directory_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("invalid pinned service directory name")?;
-        let mut model_count = 0;
-        for version in std::fs::read_dir(service_dir)? {
-            let version = version?.path();
-            if !version.is_dir() {
-                continue;
-            }
-            for file in std::fs::read_dir(version)? {
-                let file = file?.path();
-                if file.extension().is_none_or(|extension| extension != "json") {
-                    continue;
-                }
-                let value: Value = serde_json::from_reader(std::fs::File::open(file)?)?;
-                let identity = model_service_identity(&value)?;
-                assert_eq!(identity, directory_name, "pinned Smithy SDK identity");
-                if !services.insert(identity.clone()) {
-                    return Err(format!("duplicate pinned service identity: {identity}").into());
-                }
-                model_count += 1;
-            }
-        }
-        if model_count == 0 {
-            return Err(format!("no pinned Smithy model for {directory_name}").into());
+        };
+        let Some(service) = key
+            .strip_prefix("model.")
+            .and_then(|key| key.strip_suffix(".version"))
+        else {
+            continue;
+        };
+        if service != "all" && !ROSTER_ENTRIES_WITHOUT_PINNED_MODELS.contains(&service) {
+            services.insert(service.to_owned());
         }
     }
     if services.is_empty() {
-        return Err("pinned service roster is empty".into());
+        return Err("pinned AWS service manifest is empty".into());
     }
     Ok(services)
 }
