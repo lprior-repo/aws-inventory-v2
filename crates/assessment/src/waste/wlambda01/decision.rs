@@ -565,7 +565,8 @@ pub(super) fn idle_observation_is_idle(invocations: i128, present: bool) -> bool
 }))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 2 && peak <= provisioned - 2),
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 2
+        && peak <= provisioned - 2),
 ))]
 pub(super) fn excess_capacity_is_reducible(
     peak: i128,
@@ -576,7 +577,16 @@ pub(super) fn excess_capacity_is_reducible(
     if !has_peak || !has_provisioned || peak < 0 || provisioned < 2 {
         return false;
     }
-    provisioned >= peak && provisioned - peak >= 2
+    #[cfg(any(flux, inventory_verus))]
+    {
+        provisioned >= peak && provisioned - peak >= 2
+    }
+    #[cfg(not(any(flux, inventory_verus)))]
+    {
+        provisioned
+            .checked_sub(peak)
+            .is_some_and(|spare| spare >= 2)
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
