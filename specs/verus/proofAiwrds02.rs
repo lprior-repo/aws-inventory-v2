@@ -363,6 +363,79 @@ proof fn witness_idle_reader_priced()
     assert(!decision::eligible_kind_spec(CheckId::UnusedProxy, ResourceKind::ReaderInstance));
 }
 
+proof fn witness_missing_billed_quantity_not_assessed()
+    ensures
+        decision::classify_spec(
+            CheckId::IdleReader,
+            RdsEvidence { billed_reader_hours_scaled: None, ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            spec_supplied_monthly_rate(RATE), THRESHOLD,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity),
+{
+    reveal(decision::classify_spec);
+    assert(decision::classify_spec(
+        CheckId::IdleReader,
+        RdsEvidence { billed_reader_hours_scaled: None, ..spec_reader_evidence(0i128, reader_digest_spec()) },
+        spec_supplied_monthly_rate(RATE), THRESHOLD,
+    ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity));
+}
+
+proof fn witness_negative_billed_quantity_not_assessed()
+    ensures
+        decision::classify_spec(
+            CheckId::IdleReader,
+            RdsEvidence { billed_reader_hours_scaled: Some(-2i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            spec_supplied_monthly_rate(RATE), THRESHOLD,
+        ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    reveal(decision::classify_spec);
+    reveal(decision::quantities_valid_spec);
+    assert(decision::classify_spec(
+        CheckId::IdleReader,
+        RdsEvidence { billed_reader_hours_scaled: Some(-2i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+        spec_supplied_monthly_rate(RATE), THRESHOLD,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+}
+
+proof fn witness_half_billed_quantity_remains_classifiable()
+    ensures
+        decision::classify_spec(
+            CheckId::IdleReader,
+            RdsEvidence { billed_reader_hours_scaled: Some(3650i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            spec_supplied_monthly_rate(RATE / 2), THRESHOLD,
+        ) == (Classification::Priced { monthly_savings: RATE / 2 }),
+{
+    reveal(decision::classify_spec);
+    reveal(decision::quantities_valid_spec);
+    reveal(decision::opt_nonneg_spec);
+    reveal(decision::reader_role_valid_spec);
+    reveal(decision::eligible_kind_spec);
+    reveal(decision::reader_duties_clear_spec);
+    reveal(decision::idle_spec);
+    assert(decision::classify_spec(
+        CheckId::IdleReader,
+        RdsEvidence { billed_reader_hours_scaled: Some(3650i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+        spec_supplied_monthly_rate(RATE / 2), THRESHOLD,
+    ) == (Classification::Priced { monthly_savings: RATE / 2 }));
+}
+proof fn witness_mismatched_billed_digest_not_assessed()
+    ensures
+        reader_digest_spec() != [12u8; 32usize],
+        decision::classify_spec(
+            CheckId::IdleReader,
+            RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            spec_supplied_monthly_rate(RATE), THRESHOLD,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity),
+{
+    reveal(decision::classify_spec);
+    assert(reader_digest_spec() == [7u8; 32usize]);
+    assert(reader_digest_spec() != [12u8; 32usize]);
+    assert(decision::classify_spec(
+        CheckId::IdleReader,
+        RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+        spec_supplied_monthly_rate(RATE), THRESHOLD,
+    ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity));
+}
+
 proof fn witness_unused_proxy_not_priced()
     ensures
         decision::classify_spec(

@@ -57,6 +57,11 @@ Input(check, res, rate) ==
 
 ReaderInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
 ReaderOneConnectionInput == Input("idle-reader", Reader(1, 720, 7, "reader"), Rate)
+ReaderMissingBilledQuantityInput == [ReaderInput EXCEPT !.res.billedHours = Missing]
+ReaderNegativeBilledQuantityInput == [ReaderInput EXCEPT !.res.billedHours = -2]
+ReaderMismatchedBilledDigestInput == [ReaderInput EXCEPT !.res.billedDigest = 8]
+ReaderHalfBilledInput == [ReaderInput EXCEPT !.res.billedHours = 3650, !.threshold = 50]
+
 ReaderRoleFalseInput == Input("idle-reader", Reader(0, 720, 7, "not-reader"), Rate)
 ReaderRoleMissingInput == Input("idle-reader", Reader(0, 720, 7, "unknown"), Rate)
 ReaderDutyInput == Input("idle-reader", ReaderRes(0, 720, 7, "reader", BoolFalse, BoolTrue), Rate)
@@ -110,7 +115,10 @@ NoDigestInput == Input("idle-reader", Reader(0, 720, 0, "reader"), Rate)
 ProtectedInput == Input("idle-reader",
     [Reader(0, 720, 7, "reader") EXCEPT !.protection = "deletion"], Rate)
 ForeignInput == Input("idle-reader", ProxyRes(0, 744, 11, 0, BoolTrue, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
-AllInputs == {ReaderInput, ReaderOneConnectionInput, ProxyInput, ProxySharedDigestInput,
+AllInputs == {ReaderInput, ReaderMissingBilledQuantityInput,
+              ReaderNegativeBilledQuantityInput, ReaderMismatchedBilledDigestInput,
+              ReaderHalfBilledInput,
+              ReaderOneConnectionInput, ProxyInput, ProxySharedDigestInput,
               ProxyOneConnectionInput, ProxyMissingTargetInput, ProxyLatentConsumerInput,
               MissingConnectionMetricsReaderInput, MissingConnectionMetricsProxyInput,
               ProxyMissingConsumerInput, ProxyIncompleteTargetInput, ReaderDutyInput,
@@ -137,7 +145,8 @@ EvidencePresent(input) ==
     /\ input.res.lookback >= 720
     /\ input.res.digest >= 1
     /\ (input.check # "idle-reader"
-        \/ (input.res.billedHours >= 0 /\ input.res.billedDigest = input.res.digest))
+        \/ (input.res.billedHours # Missing /\ input.res.billedHours >= 0
+            /\ input.res.billedDigest = input.res.digest))
     /\ input.res.protection = "none"
     /\ input.res.kind = CheckKind(input.check)
     /\ (IF input.check = "idle-reader" THEN input.res.isReader = "reader"
@@ -165,9 +174,16 @@ EvidencePresent(input) ==
     /\ input.unit = "Hrs"
     /\ input.term = "OnDemand"
 
+BilledHours(input) ==
+    IF input.check # "idle-reader" THEN 0
+    ELSE IF input.res.billedHours = Missing
+         \/ input.res.billedDigest # input.res.digest
+         \/ input.res.billedHours < 0
+         THEN 0
+    ELSE input.res.billedHours
+
 Delta(input) == IF input.check = "idle-reader"
-    THEN (input.rate \div 7300) * input.res.billedHours
-         + ((input.rate % 7300) * input.res.billedHours) \div 7300
+    THEN (input.rate * BilledHours(input)) \div 7300
     ELSE input.rate
 
 DecisionClassChecked(row) ==
@@ -220,7 +236,7 @@ DecisionClassChecked(row) ==
     ELSE IF row.check = "unused-proxy" THEN "not-assessed"
     ELSE IF row.rate = Missing THEN "not-assessed"
     ELSE IF row.rate < 0 THEN "not-assessed"
-    ELSE IF row.rate > 0 /\ row.rate >= row.threshold THEN "priced"
+    ELSE IF Delta(row) > 0 /\ Delta(row) >= row.threshold THEN "priced"
     ELSE "below-threshold"
 
 DecisionClass(row) == DecisionClassChecked(row)
@@ -296,7 +312,10 @@ Calls ==
              MismatchedCurrencyInput, MismatchedDateInput,
              MismatchedResourceInput, MismatchedScopeInput, MismatchedUnitInput,
              ReaderInput>>
-      [] Scenario = "edge" -> <<BoundaryInput>>
+      [] Scenario = "edge" -> <<ReaderInput, ReaderMissingBilledQuantityInput,
+                              ReaderNegativeBilledQuantityInput,
+                              ReaderMismatchedBilledDigestInput,
+                              ReaderHalfBilledInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 PublicationDomain == {<<>>} \cup {<<PricedSavings(i)>> : i \in AllInputs}
@@ -376,12 +395,18 @@ EvidenceDutyAndReferences ==
 EvidencePriceAndConstants ==
     /\ \A input \in AllInputs :
         /\ input.res.digest \in {0, 7, 11, 12}
-        /\ input.res.billedHours \in {Missing, 7300}
-        /\ input.res.billedDigest \in {Missing, 0, 7, 11, 12}
+        /\ input.res.billedHours \in {Missing, 0, -2, 3650, 7300}
+        /\ input.res.billedDigest \in {Missing, 0, 7, 8, 11, 12}
         /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 999999}
-        /\ input.threshold = Threshold
+        /\ input.threshold \in {50, Threshold}
 EvidenceTypes == EvidenceKinds /\ EvidenceConnections
     /\ EvidenceWindowsAndProtection /\ EvidenceDutyAndReferences /\ EvidencePriceAndConstants
+    /\ ReaderInput.res.billedHours = 7300
+    /\ ReaderInput.res.billedDigest = ReaderInput.res.digest
+    /\ ReaderMissingBilledQuantityInput.res.billedHours = Missing
+    /\ ReaderNegativeBilledQuantityInput.res.billedHours < 0
+    /\ ReaderMismatchedBilledDigestInput.res.billedDigest # ReaderMismatchedBilledDigestInput.res.digest
+    /\ ReaderHalfBilledInput.res.billedHours = 3650
     /\ ZeroReaderInput.res.lookback = 0
     /\ ZeroProxyInput.res.lookback = 0
     /\ ZeroConnectionReaderInput.res.connections = 0
@@ -405,6 +430,12 @@ EligibilityIsolatesCheck ==
          (Eligible(input) <=> Classify(input) # "not-eligible")
     /\ Classify(ForeignInput) = "not-eligible"
     /\ Classify(ReaderInput) = "priced"
+    /\ Classify(ReaderMissingBilledQuantityInput) = "not-assessed"
+    /\ Classify(ReaderNegativeBilledQuantityInput) = "not-assessed"
+    /\ Classify(ReaderMismatchedBilledDigestInput) = "not-assessed"
+    /\ PricedSavings(ReaderMissingBilledQuantityInput) = 0
+    /\ PricedSavings(ReaderNegativeBilledQuantityInput) = 0
+    /\ PricedSavings(ReaderMismatchedBilledDigestInput) = 0
     /\ Classify(ReaderDutyInput) = "below-threshold"
     /\ Classify(ReaderDutyMissingInput) = "not-assessed"
     /\ Classify(ReaderOneConnectionInput) = "below-threshold"
@@ -454,11 +485,18 @@ NotAssessedHasNoSavings ==
     /\ Classify(ReaderDutyMissingInput) = "not-assessed"
     /\ Classify(ProxyMissingTargetInput) = "not-assessed"
     /\ Classify(NoIntervalInput) = "not-assessed"
+    /\ Classify(ReaderMissingBilledQuantityInput) = "not-assessed"
+    /\ Classify(ReaderNegativeBilledQuantityInput) = "not-assessed"
+    /\ Classify(ReaderMismatchedBilledDigestInput) = "not-assessed"
+    /\ PricedSavings(ReaderMissingBilledQuantityInput) = 0
+    /\ PricedSavings(ReaderNegativeBilledQuantityInput) = 0
+    /\ PricedSavings(ReaderMismatchedBilledDigestInput) = 0
     /\ Classify(ThresholdLookbackReaderInput) = "priced"
     /\ Classify(ZeroConnectionReaderInput) = "priced"
     /\ Classify(ReaderInput) = "priced"
     /\ Delta(ReaderInput) = Rate
-    /\ Delta([ReaderInput EXCEPT !.res.billedHours = 3650]) = Rate \div 2
+    /\ Classify(ReaderHalfBilledInput) = "priced"
+    /\ Delta(ReaderHalfBilledInput) = Rate \div 2
     /\ Classify(ShortReaderInput) = "not-assessed"
     /\ Classify(ShortProxyInput) = "not-assessed"
     /\ Classify(NegativeLookbackInput) = "not-assessed"
@@ -521,6 +559,7 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced" =>
          publication = <<PricedSavings(public_result.input)>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ \A input \in AllInputs : Classify(input) = "not-assessed" => PricedSavings(input) = 0
 
 PositiveReaderRequiresExactEvidence ==
     /\ Classify(ReaderInput) = "priced"
@@ -542,6 +581,34 @@ HappyWitnessIsReaderThenUnpricedProxy ==
         /\ Result(ReaderInput).classification = "priced"
         /\ Result(ProxyInput).classification = "not-assessed"
         /\ Result(ProxyInput).savings = 0
+
+BilledQuantityEdgeWitness ==
+    (Scenario = "edge" /\ phase = "done") =>
+        /\ Len(history) = 5
+        /\ history[1] = Result(ReaderInput)
+        /\ history[1].classification = "priced"
+        /\ history[2] = Result(ReaderMissingBilledQuantityInput)
+        /\ history[2].classification = "not-assessed"
+        /\ history[2].savings = 0
+        /\ DecisionClassChecked(ReaderMissingBilledQuantityInput) = "not-assessed"
+        /\ PricedSavings(ReaderMissingBilledQuantityInput) = 0
+        /\ history[3] = Result(ReaderNegativeBilledQuantityInput)
+        /\ history[3].classification = "not-assessed"
+        /\ history[3].savings = 0
+        /\ DecisionClassChecked(ReaderNegativeBilledQuantityInput) = "not-assessed"
+        /\ PricedSavings(ReaderNegativeBilledQuantityInput) = 0
+        /\ history[4] = Result(ReaderMismatchedBilledDigestInput)
+        /\ history[4].classification = "not-assessed"
+        /\ history[4].savings = 0
+        /\ DecisionClassChecked(ReaderMismatchedBilledDigestInput) = "not-assessed"
+        /\ PricedSavings(ReaderMismatchedBilledDigestInput) = 0
+        /\ history[5] = Result(ReaderHalfBilledInput)
+        /\ history[5].classification = "priced"
+        /\ history[5].savings = Rate \div 2
+        /\ ReaderHalfBilledInput.threshold = 50
+        /\ Delta(ReaderHalfBilledInput) = Rate \div 2
+        /\ PricedSavings(ReaderHalfBilledInput) = Rate \div 2
+        /\ publication = <<Rate \div 2>>
 
 HappyWitness ==
     /\ Scenario = "happy"

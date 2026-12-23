@@ -338,6 +338,60 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     assert_recommendation(&first, &finding, Some("0.73"))?;
 
     let repeated = project_row_public(&view, &valid)?;
+    let half_billed_hours = RdsEvidence {
+        billed_reader_hours_scaled: Some(3_650_000_000_000),
+        billed_resource_digest: Some(digest),
+        ..evidence
+    };
+    let half_billed = row(CheckId::IdleReader, half_billed_hours, request, RATE / 2);
+    let half_billed = project_row_public(&view, &half_billed)?;
+    ensure_eq!(
+        half_billed.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: digest,
+            monthly_savings: RATE / 2,
+        }
+    );
+    ensure_eq!(half_billed.monthly_savings(), Some(RATE / 2));
+    assert_recommendation(&half_billed, &finding, Some("0.365"))?;
+
+    for (evidence, reason) in [
+        (
+            RdsEvidence {
+                billed_reader_hours_scaled: None,
+                ..evidence
+            },
+            NotAssessedReason::MissingBilledQuantity,
+        ),
+        (
+            RdsEvidence {
+                billed_reader_hours_scaled: Some(-1),
+                ..evidence
+            },
+            NotAssessedReason::InvalidQuantity,
+        ),
+        (
+            RdsEvidence {
+                billed_resource_digest: Some([11; 32]),
+                ..evidence
+            },
+            NotAssessedReason::MissingBilledQuantity,
+        ),
+    ] {
+        let guarded = row(CheckId::IdleReader, evidence, request, RATE);
+        let guarded = project_row_public(&view, &guarded)?;
+        ensure_eq!(
+            guarded.outcome(),
+            BoundaryOutcome::NotPriced {
+                check: CheckId::IdleReader,
+                reason: UnpricedReason::NotAssessed(reason),
+            }
+        );
+        ensure_eq!(guarded.monthly_savings(), None);
+        assert_recommendation(&guarded, &finding, None)?;
+    }
+
     ensure_eq!(repeated.outcome(), first.outcome());
     ensure_eq!(repeated.monthly_savings(), Some(RATE));
 

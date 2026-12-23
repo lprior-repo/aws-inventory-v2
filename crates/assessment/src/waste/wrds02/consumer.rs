@@ -332,12 +332,8 @@ fn resolve_monthly_rate(
             NotAssessedReason::MissingReaderRole
         }
     })?;
-    if evidence.billed_resource_digest != Some(request.resource_digest) {
-        return Err(NotAssessedReason::MissingBilledQuantity);
-    }
-    let billed_hours = evidence
-        .billed_reader_hours_scaled
-        .ok_or(NotAssessedReason::MissingBilledQuantity)?;
+    let billed_hours =
+        super::decision::billed_hours_for_pricing(evidence, request.resource_digest)?;
     let candidates = [RateCandidate {
         sku: request.sku,
         dimension_code: request.dimension_code,
