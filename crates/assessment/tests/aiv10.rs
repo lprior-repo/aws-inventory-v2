@@ -456,7 +456,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             &metadata_census,
             EVIDENCE_KEY,
         )?];
-        assert_eq!(changed_metadata_edges[0], original_edge.clone());
+        assert!(changed_metadata_edges[0].eq(&**original_edge));
         assert!(!changed_metadata_edges[0]
             .evidence_keys()
             .iter()
@@ -490,7 +490,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             ResolutionStatus::VerifiedResolved
         );
         assert_eq!(changed_verified_relation_edges[0].evidence_keys(), original_edge.evidence_keys());
-        assert_ne!(changed_verified_relation_edges[0], original_edge.clone());
+        assert!(!changed_verified_relation_edges[0].eq(&**original_edge));
         let changed_verified_relation_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: graph.coverage(),
             nodes,
