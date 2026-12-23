@@ -12,6 +12,7 @@ QuoteSources == {"synthetic", "catalog"}
 ZeroDays == 0..29
 
 RequiredMinimum(p95) == (5 * p95 + 3) \div 4
+
 AllZero == [day \in ZeroDays |-> 0]
 AllTwo == [day \in ZeroDays |-> 2]
 AllThree == [day \in ZeroDays |-> 3]

@@ -197,17 +197,12 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(p95_concurrent_requests: i128) -> Option<u64[(p95_concurrent_requests * 5 + 3) / 4]>[
-    p95_concurrent_requests >= 0
-        && p95_concurrent_requests <= (i128::MAX - 3) / 5
-        && (p95_concurrent_requests * 5 + 3) / 4 <= u64::MAX
-]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures
         result.is_some() == (
             p95_concurrent_requests >= 0
-            && (5 * (p95_concurrent_requests as int) + 3) / 4 <= u64::MAX as int
+            && p95_concurrent_requests <= 14_757_395_258_967_641_292
         ),
         result.is_some() ==> result->Some_0 as int ==
             (5 * (p95_concurrent_requests as int) + 3) / 4,
@@ -216,11 +211,32 @@ pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
     if p95_concurrent_requests < 0 {
         return None;
     }
-    let rounded = p95_concurrent_requests
-        .checked_mul(5)?
-        .checked_add(3)?
-        .checked_div(4)?;
-    u64::try_from(rounded).ok()
+    let p95 = u64::try_from(p95_concurrent_requests).ok()?;
+    if p95 > 14_757_395_258_967_641_292 {
+        return None;
+    }
+    let quotient = p95 / 4;
+    let remainder = match p95 % 4 {
+        0 => 0,
+        1 => 2,
+        2 => 3,
+        _ => 4,
+    };
+    quotient.checked_mul(5)?.checked_add(remainder)
+}
+
+#[cfg(test)]
+mod arithmetic_boundary_tests {
+    use super::required_minimum_replicas;
+
+    #[test]
+    fn accepts_largest_p95_whose_required_minimum_fits_u64() {
+        assert_eq!(
+            required_minimum_replicas(14_757_395_258_967_641_292),
+            Some(u64::MAX),
+        );
+        assert_eq!(required_minimum_replicas(14_757_395_258_967_641_293), None,);
+    }
 }
 
 fn paired_delta(
@@ -315,6 +331,9 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
             let Some(p95) = complete_daily_p95(&samples) else {
                 return Classification::NotAssessed(NotAssessedReason::MissingObservation);
             };
+            if p95 < 0 || p95 > 14_757_395_258_967_641_292 {
+                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+            }
             let Some(required) = required_minimum_replicas(p95) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
             };

@@ -108,6 +108,11 @@ fn contract_ids_and_required_minimum_boundaries() {
     );
     assert_eq!(required_minimum_replicas(2), Some(3));
     assert_eq!(required_minimum_replicas(3), Some(4));
+    assert_eq!(
+        required_minimum_replicas(14_757_395_258_967_641_292),
+        Some(u64::MAX),
+    );
+    assert_eq!(required_minimum_replicas(14_757_395_258_967_641_293), None);
 }
 
 #[test]
