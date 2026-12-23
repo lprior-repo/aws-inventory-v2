@@ -14,19 +14,19 @@ pub open spec fn some_units(units: i128) -> Option<i128> {
     Some(units)
 }
 
-proof fn threshold_boundary_exact(delta: i128, threshold: i128)
+proof fn threshold_boundary_exact(delta: i128)
     ensures
-        match wrds03::threshold_classification_spec(delta, threshold) {
+        match wrds03::threshold_classification_spec(delta) {
             Classification::Priced { monthly_savings } => {
-                monthly_savings == delta && delta > 0 && delta >= threshold
+                monthly_savings == delta && delta > 0
             },
             Classification::BelowThreshold { delta: d } => {
-                d == delta && (delta <= 0 || delta < threshold)
+                d == delta && delta <= 0
             },
             _ => false,
         },
 {
-    assert(wrds03::either_side_spec(delta, threshold));
+    assert(wrds03::either_side_spec(delta));
 }
 
 proof fn witness_proxy_priced()
@@ -35,7 +35,6 @@ proof fn witness_proxy_priced()
             CheckId::OverprovisionedProxyCapacity,
             witness_proxy_evidence(),
             witness_resolved_cost(1_000),
-            100,
         ) == (Classification::Priced { monthly_savings: 6_000 }),
 {
     let e = witness_proxy_evidence();
@@ -43,14 +42,13 @@ proof fn witness_proxy_priced()
         CheckId::OverprovisionedProxyCapacity,
         e,
         witness_resolved_cost(1_000),
-        100,
     );
     assert(wrds03::quantities_valid_spec(e));
-    assert(wrds03::classify_proxy_spec(e, 1_000, 100) == (Classification::Priced {
+    assert(wrds03::classify_proxy_spec(e, 1_000) == (Classification::Priced {
         monthly_savings: 6_000,
     }));
     assert(wrds03::proxy_delta_spec(100, 94, 1_000) == 6_000);
-    assert(wrds03::threshold_classification_spec(6_000, 100) == (Classification::Priced {
+    assert(wrds03::threshold_classification_spec(6_000) == (Classification::Priced {
         monthly_savings: 6_000,
     }));
     assert(result == (Classification::Priced { monthly_savings: 6_000 }));
@@ -66,7 +64,6 @@ proof fn witness_tampered_measurement_never_prices()
                 ..witness_proxy_evidence()
             },
             witness_resolved_cost(1_000),
-            100,
             false,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 {
@@ -78,7 +75,6 @@ proof fn witness_tampered_measurement_never_prices()
             ..witness_proxy_evidence()
         },
         witness_resolved_cost(1_000),
-        100,
         false,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
 }
@@ -89,7 +85,6 @@ proof fn witness_unbound_observation_never_prices()
             CheckId::OverprovisionedProxyCapacity,
             witness_proxy_evidence(),
             witness_resolved_cost(1_000),
-            100,
             false,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 {
@@ -97,7 +92,6 @@ proof fn witness_unbound_observation_never_prices()
         CheckId::OverprovisionedProxyCapacity,
         witness_proxy_evidence(),
         witness_resolved_cost(1_000),
-        100,
         false,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
 }
@@ -108,7 +102,6 @@ proof fn witness_bound_observation_classifies_proxy()
             CheckId::OverprovisionedProxyCapacity,
             witness_proxy_evidence(),
             witness_resolved_cost(1_000),
-            100,
             true,
         ) == (Classification::Priced { monthly_savings: 6_000 }),
 {
@@ -116,19 +109,16 @@ proof fn witness_bound_observation_classifies_proxy()
         CheckId::OverprovisionedProxyCapacity,
         witness_proxy_evidence(),
         witness_resolved_cost(1_000),
-        100,
         true,
     ) == wrds03::classify_spec(
         CheckId::OverprovisionedProxyCapacity,
         witness_proxy_evidence(),
         witness_resolved_cost(1_000),
-        100,
     ));
     assert(wrds03::classify_spec(
         CheckId::OverprovisionedProxyCapacity,
         witness_proxy_evidence(),
         witness_resolved_cost(1_000),
-        100,
     ) == (Classification::Priced { monthly_savings: 6_000 }));
 }
 
@@ -154,7 +144,6 @@ proof fn witness_aurora_incomplete_cluster_pricing_scope()
             CheckId::IdleAuroraCluster,
             witness_aurora_evidence(),
             witness_resolved_cost(5_000),
-            100,
         ) == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope),
 {
     let e = witness_aurora_evidence();
@@ -162,10 +151,9 @@ proof fn witness_aurora_incomplete_cluster_pricing_scope()
         CheckId::IdleAuroraCluster,
         e,
         witness_resolved_cost(5_000),
-        100,
     );
     assert(wrds03::quantities_valid_spec(e));
-    assert(wrds03::classify_idle_spec(e, 5_000, 100) == Classification::NotAssessed(
+    assert(wrds03::classify_idle_spec(e, 5_000) == Classification::NotAssessed(
         NotAssessedReason::IncompleteClusterPricingScope,
     ));
     assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
@@ -197,7 +185,6 @@ proof fn witness_missing_need_not_assessed()
             CheckId::OverprovisionedProxyCapacity,
             witness_proxy_evidence_without_need(),
             witness_resolved_cost(1_000),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::MissingObservedNeed)),
 {
     let e = witness_proxy_evidence_without_need();
@@ -205,7 +192,6 @@ proof fn witness_missing_need_not_assessed()
         CheckId::OverprovisionedProxyCapacity,
         e,
         witness_resolved_cost(1_000),
-        100,
     );
     assert(wrds03::quantities_valid_spec(e));
     assert(!wrds03::excluded_by_protection_spec(e));
@@ -234,7 +220,6 @@ proof fn witness_missing_lookback_not_assessed()
             CheckId::IdleAuroraCluster,
             witness_aurora_evidence_without_lookback(),
             witness_resolved_cost(5_000),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)),
 {
     let e = witness_aurora_evidence_without_lookback();
@@ -242,7 +227,6 @@ proof fn witness_missing_lookback_not_assessed()
         CheckId::IdleAuroraCluster,
         e,
         witness_resolved_cost(5_000),
-        100,
     );
     assert(wrds03::quantities_valid_spec(e));
     assert(!wrds03::excluded_by_protection_spec(e));
@@ -307,7 +291,6 @@ proof fn witness_active_aurora_no_match()
             CheckId::IdleAuroraCluster,
             witness_active_aurora_evidence(),
             witness_resolved_cost(5_000),
-            100,
         ) == (Classification::BelowThreshold { delta: 0 }),
 {
     let e = witness_active_aurora_evidence();
@@ -315,7 +298,6 @@ proof fn witness_active_aurora_no_match()
         CheckId::IdleAuroraCluster,
         e,
         witness_resolved_cost(5_000),
-        100,
     );
     assert(wrds03::quantities_valid_spec(e));
     assert(!wrds03::excluded_by_protection_spec(e));
@@ -344,13 +326,11 @@ proof fn witness_wrong_kind_not_eligible()
             CheckId::OverprovisionedProxyCapacity,
             witness_aurora_evidence(),
             witness_resolved_cost(5_000),
-            100,
         ) == Classification::NotEligible,
         wrds03::classify_spec(
             CheckId::IdleAuroraCluster,
             witness_proxy_evidence(),
             witness_resolved_cost(1_000),
-            100,
         ) == Classification::NotEligible,
 {
     assert(witness_aurora_evidence().kind != EligibleKind::RdsProxy);
@@ -363,7 +343,6 @@ proof fn witness_protection_excluded()
             CheckId::OverprovisionedProxyCapacity,
             witness_protected_proxy_evidence(),
             witness_resolved_cost(1_000),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::ExcludedProtected)),
 {
     let e = witness_protected_proxy_evidence();
@@ -373,7 +352,6 @@ proof fn witness_protection_excluded()
         CheckId::OverprovisionedProxyCapacity,
         e,
         witness_resolved_cost(1_000),
-        100,
     ) == (Classification::NotAssessed(NotAssessedReason::ExcludedProtected)));
 }
 
@@ -399,13 +377,11 @@ proof fn witness_unknown_protection_excluded()
             CheckId::OverprovisionedProxyCapacity,
             RdsEvidence { deletion_protection: None, ..witness_proxy_evidence() },
             witness_resolved_cost(1_000),
-            100,
         ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected),
         wrds03::classify_spec(
             CheckId::OverprovisionedProxyCapacity,
             RdsEvidence { backup_retention_days: None, ..witness_proxy_evidence() },
             witness_resolved_cost(1_000),
-            100,
         ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected),
         wrds03::classify_spec(
             CheckId::OverprovisionedProxyCapacity,
@@ -415,7 +391,6 @@ proof fn witness_unknown_protection_excluded()
                 ..witness_proxy_evidence()
             },
             witness_resolved_cost(1_000),
-            100,
         ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected),
 {
     let missing_protection = RdsEvidence { deletion_protection: None, ..witness_proxy_evidence() };
@@ -432,32 +407,29 @@ proof fn witness_unknown_protection_excluded()
         CheckId::OverprovisionedProxyCapacity,
         missing_protection,
         witness_resolved_cost(1_000),
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected));
     assert(wrds03::classify_spec(
         CheckId::OverprovisionedProxyCapacity,
         missing_retention,
         witness_resolved_cost(1_000),
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected));
     assert(wrds03::classify_spec(
         CheckId::OverprovisionedProxyCapacity,
         missing_both,
         witness_resolved_cost(1_000),
-        100,
     ) == Classification::NotAssessed(NotAssessedReason::ExcludedProtected));
 }
 
 proof fn witness_threshold_either_side_symbolic()
     ensures
-        forall|delta: i128, threshold: i128| wrds03::either_side_spec(delta, threshold),
+        forall|delta: i128| wrds03::either_side_spec(delta),
 {
-    assert forall|delta: i128, threshold: i128| wrds03::either_side_spec(delta, threshold) by {
-        if delta > 0 && delta >= threshold {
-            assert(wrds03::threshold_classification_spec(delta, threshold)
+    assert forall|delta: i128| wrds03::either_side_spec(delta) by {
+        if delta > 0 {
+            assert(wrds03::threshold_classification_spec(delta)
                 == Classification::Priced { monthly_savings: delta });
         } else {
-            assert(wrds03::threshold_classification_spec(delta, threshold)
+            assert(wrds03::threshold_classification_spec(delta)
                 == Classification::BelowThreshold { delta });
         }
     }
@@ -465,15 +437,15 @@ proof fn witness_threshold_either_side_symbolic()
 
 proof fn witness_threshold_boundary()
     ensures
-        wrds03::threshold_classification_spec(100, 100) == (Classification::Priced {
+        wrds03::threshold_classification_spec(100) == (Classification::Priced {
             monthly_savings: 100,
         }),
-        wrds03::threshold_classification_spec(99, 100) == (Classification::BelowThreshold {
-            delta: 99,
+        wrds03::threshold_classification_spec(99) == (Classification::Priced {
+            monthly_savings: 99,
         }),
 {
-    assert(wrds03::either_side_spec(100, 100));
-    assert(wrds03::either_side_spec(99, 100));
+    assert(wrds03::either_side_spec(100));
+    assert(wrds03::either_side_spec(99));
 }
 
 proof fn witness_negative_quantity_invalid()
@@ -482,7 +454,6 @@ proof fn witness_negative_quantity_invalid()
             CheckId::OverprovisionedProxyCapacity,
             witness_negative_capacity_evidence(),
             witness_resolved_cost(1_000),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::InvalidQuantity)),
 {
     let e = witness_negative_capacity_evidence();
@@ -491,7 +462,6 @@ proof fn witness_negative_quantity_invalid()
         CheckId::OverprovisionedProxyCapacity,
         e,
         witness_resolved_cost(1_000),
-        100,
     ) == (Classification::NotAssessed(NotAssessedReason::InvalidQuantity)));
 }
 
@@ -520,14 +490,14 @@ proof fn witness_negative_cost_not_resolved()
 
 proof fn witness_zero_delta_zero_threshold()
     ensures
-        wrds03::threshold_classification_spec(0, 0) == (Classification::BelowThreshold {
+        wrds03::threshold_classification_spec(0) == (Classification::BelowThreshold {
             delta: 0,
         }),
-        wrds03::threshold_classification_spec(-200i128, -1_000i128) == (
+        wrds03::threshold_classification_spec(-200i128) == (
         Classification::BelowThreshold { delta: -200i128 }),
 {
-    assert(wrds03::either_side_spec(0, 0));
-    assert(wrds03::either_side_spec(-200i128, -1_000i128));
+    assert(wrds03::either_side_spec(0));
+    assert(wrds03::either_side_spec(-200i128));
 }
 
 fn exec_witness_proxy_evidence() -> (e: RdsEvidence)
@@ -730,7 +700,7 @@ fn exec_witness_production_classify_proxy() -> (result: Classification)
         reveal(wrds03::resolved_cost_spec);
         reveal(wrds03::threshold_classification_spec);
     }
-    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost);
     assert(result == Classification::Priced { monthly_savings: 6_000 });
     result
 }
@@ -745,7 +715,6 @@ fn exec_witness_unmatched_proxy_fails_closed() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         evidence,
         cost,
-        100,
         false,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
@@ -776,7 +745,7 @@ fn exec_witness_proxy_priced() -> (result: Classification)
         reveal(wrds03::resolved_cost_spec);
         reveal(wrds03::threshold_classification_spec);
     }
-    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost);
     assert(result == Classification::Priced { monthly_savings: 6_000 });
     result
 }
@@ -796,14 +765,14 @@ fn exec_witness_aurora_priced() -> (result: Classification)
         reveal(wrds03::resolved_cost_spec);
         reveal(wrds03::threshold_classification_spec);
     }
-    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost);
     assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
     result
 }
 
 fn exec_witness_proxy_below_threshold() -> (result: Classification)
     ensures
-        result == (Classification::BelowThreshold { delta: 99 }),
+        result == (Classification::Priced { monthly_savings: 99 }),
 {
     proof! {
         reveal(wrds03::classify_spec);
@@ -840,9 +809,8 @@ fn exec_witness_proxy_below_threshold() -> (result: Classification)
             deletion_protection: Some(false),
         },
         cost,
-        100,
     );
-    assert(result == Classification::BelowThreshold { delta: 99 });
+    assert(result == Classification::Priced { monthly_savings: 99 });
     result
 }
 
@@ -885,7 +853,6 @@ fn exec_witness_proxy_at_threshold() -> (result: Classification)
             deletion_protection: Some(false),
         },
         cost,
-        100,
     );
     assert(result == Classification::Priced { monthly_savings: 100 });
     result
@@ -920,7 +887,6 @@ fn exec_witness_aurora_below_threshold() -> (result: Classification)
             deletion_protection: Some(false),
         },
         ComponentCost::unbound(Some(99)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
     result
@@ -941,7 +907,7 @@ fn exec_witness_aurora_active_no_match() -> (result: Classification)
         reveal(wrds03::resolved_cost_spec);
         reveal(wrds03::threshold_classification_spec);
     }
-    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost);
     assert(result == (Classification::BelowThreshold { delta: 0 }));
     result
 }
@@ -950,7 +916,7 @@ fn exec_witness_production_threshold_at_boundary() -> (result: Classification)
     ensures
         result == (Classification::Priced { monthly_savings: 100 }),
 {
-    let result = wrds03::threshold_classification(100, 100);
+    let result = wrds03::threshold_classification(100);
     assert(result == (Classification::Priced { monthly_savings: 100 }));
     result
 }
@@ -959,17 +925,17 @@ fn exec_witness_threshold_at_boundary() -> (result: Classification)
     ensures
         result == (Classification::Priced { monthly_savings: 100 }),
 {
-    let result = wrds03::threshold_classification(100, 100);
+    let result = wrds03::threshold_classification(100);
     assert(result == (Classification::Priced { monthly_savings: 100 }));
     result
 }
 
 fn exec_witness_threshold_below_boundary() -> (result: Classification)
     ensures
-        result == (Classification::BelowThreshold { delta: 99 }),
+        result == (Classification::Priced { monthly_savings: 99 }),
 {
-    let result = wrds03::threshold_classification(99, 100);
-    assert(result == (Classification::BelowThreshold { delta: 99 }));
+    let result = wrds03::threshold_classification(99);
+    assert(result == (Classification::Priced { monthly_savings: 99 }));
     result
 }
 
@@ -978,8 +944,8 @@ fn exec_witness_threshold_nonpositive() -> (result: (Classification, Classificat
         result.0 == (Classification::BelowThreshold { delta: 0 }),
         result.1 == (Classification::BelowThreshold { delta: -200i128 }),
 {
-    let zero = wrds03::threshold_classification(0, 0);
-    let negative = wrds03::threshold_classification(-200i128, -1_000i128);
+    let zero = wrds03::threshold_classification(0);
+    let negative = wrds03::threshold_classification(-200i128);
     assert(zero == (Classification::BelowThreshold { delta: 0 }));
     assert(negative == (Classification::BelowThreshold { delta: -200i128 }));
     (zero, negative)
@@ -1019,7 +985,6 @@ fn exec_witness_missing_capacity_not_assessed() -> (result: Classification)
             deletion_protection: Some(false),
         },
         ComponentCost::unbound(Some(1_000)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity));
     result
@@ -1045,7 +1010,6 @@ fn exec_witness_missing_connections_not_assessed() -> (result: Classification)
             deletion_protection: Some(false),
         },
         ComponentCost::unbound(Some(5_000)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingConnectionCount));
     result
@@ -1064,7 +1028,7 @@ fn exec_witness_missing_lookback_not_assessed() -> (result: Classification)
         reveal(wrds03::excluded_by_protection_spec);
         reveal(wrds03::resolved_cost_spec);
     }
-    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::IdleAuroraCluster, evidence, cost);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
     result
 }
@@ -1077,7 +1041,6 @@ fn exec_witness_missing_cost_not_assessed() -> (result: Classification)
         CheckId::IdleAuroraCluster,
         exec_witness_aurora_evidence(),
         ComponentCost::unbound(None),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingComponentCost));
     result
@@ -1093,7 +1056,7 @@ fn exec_witness_invalid_quantity_not_assessed() -> (result: Classification)
         reveal(wrds03::classify_spec);
         reveal(wrds03::quantities_valid_spec);
     }
-    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost);
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     result
 }
@@ -1118,7 +1081,6 @@ fn exec_witness_need_above_capacity_invalid() -> (result: Classification)
             deletion_protection: Some(false),
         },
         ComponentCost::unbound(Some(1_000)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     result
@@ -1134,7 +1096,7 @@ fn exec_witness_protection_excluded() -> (result: Classification)
         reveal(wrds03::classify_spec);
         reveal(wrds03::excluded_by_protection_spec);
     }
-    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost, 100);
+    let result = wrds03::classify(CheckId::OverprovisionedProxyCapacity, evidence, cost);
     assert(result == Classification::NotAssessed(NotAssessedReason::ExcludedProtected));
     result
 }
@@ -1159,7 +1121,6 @@ fn exec_witness_retention_excluded() -> (result: Classification)
             deletion_protection: Some(false),
         },
         ComponentCost::unbound(Some(5_000)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::ExcludedProtected));
     result
@@ -1176,11 +1137,10 @@ fn exec_witness_wrong_kind_not_eligible() -> (result: (Classification, Classific
         CheckId::OverprovisionedProxyCapacity,
         aurora_evidence,
         proxy_cost,
-        100,
     );
     let proxy_evidence = exec_witness_proxy_evidence();
     let aurora_cost = ComponentCost::unbound(Some(1_000));
-    let aurora = wrds03::classify(CheckId::IdleAuroraCluster, proxy_evidence, aurora_cost, 100);
+    let aurora = wrds03::classify(CheckId::IdleAuroraCluster, proxy_evidence, aurora_cost);
     assert(proxy == Classification::NotEligible);
     assert(aurora == Classification::NotEligible);
     (proxy, aurora)
