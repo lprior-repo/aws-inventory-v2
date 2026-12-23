@@ -18,12 +18,8 @@ pub fn subnet_kind_is_rejected_by_endpoint_projection() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn incomplete_subnet_scope_does_not_block_complete_endpoint_scope() -> bool {
     let selected = production_query_core::coverage_scope_step(false, true, true, true);
-    let nonmatching = production_query_core::coverage_scope_step_text(
-        selected.0,
-        selected.1,
-        false,
-        false,
-    );
+    let nonmatching =
+        production_query_core::coverage_scope_step(selected.0, selected.1, false, false);
     production_query_core::coverage_scope_result(nonmatching.0, nonmatching.1)
 }
 
@@ -36,12 +32,8 @@ fn incomplete_wrong_kind_does_not_mark_any_selected_scope() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn incomplete_other_region_does_not_block_selected_endpoint_scope() -> bool {
     let selected = production_query_core::coverage_scope_step(false, true, true, true);
-    let nonmatching = production_query_core::coverage_scope_step(
-        selected.0,
-        selected.1,
-        false,
-        false,
-    );
+    let nonmatching =
+        production_query_core::coverage_scope_step(selected.0, selected.1, false, false);
     production_query_core::coverage_scope_result(nonmatching.0, nonmatching.1)
 }
 
