@@ -114,6 +114,7 @@ pub enum ViewError {
 pub struct FindingView<'a> {
     finding: &'a Finding,
     resource: &'a ResourceKey,
+    scoped_subject: bool,
     rank: u32,
 }
 
@@ -151,11 +152,24 @@ impl<'a> FindingView<'a> {
 pub struct FindingResourceBinding<'a> {
     finding: &'a Finding,
     resource: &'a ResourceKey,
+    scoped_subject: bool,
 }
 
 impl<'a> FindingResourceBinding<'a> {
     pub fn new(finding: &'a Finding, resource: &'a ResourceKey) -> Self {
-        Self { finding, resource }
+        Self {
+            finding,
+            resource,
+            scoped_subject: false,
+        }
+    }
+
+    pub fn new_scoped(finding: &'a Finding, resource: &'a ResourceKey) -> Self {
+        Self {
+            finding,
+            resource,
+            scoped_subject: true,
+        }
     }
 
     pub fn finding(&self) -> &'a Finding {
@@ -887,7 +901,7 @@ impl<'a> ViewBuilder<'a> {
             .try_reserve_exact(findings.len())
             .map_err(|_| ViewError::Allocation)?;
         for finding in findings.iter().copied() {
-            let resource = finding_resource_binding(
+            let (resource, scoped_subject) = finding_resource_binding(
                 &bindings,
                 &coverage,
                 &links,
@@ -897,6 +911,7 @@ impl<'a> ViewBuilder<'a> {
             ranked.push(FindingView {
                 finding,
                 resource,
+                scoped_subject,
                 rank: u32::from(finding.envelope().coverage_rank()),
             });
         }
@@ -1008,6 +1023,7 @@ fn section_evidence_complete(section: &SectionView<'_>) -> Result<bool, ViewErro
             &section.source_links,
             finding.finding,
             finding.resource,
+            finding.scoped_subject,
             section.status == SectionStatus::Complete,
         )
     });
@@ -1104,7 +1120,7 @@ fn finding_resource_binding<'a>(
     links: &[SourceLink<'a>],
     finding: &Finding,
     require_observed: bool,
-) -> Result<&'a ResourceKey, ViewError> {
+) -> Result<(&'a ResourceKey, bool), ViewError> {
     let stable_id = finding.stable_id();
     let index = bindings.partition_point(|binding| binding.finding.stable_id() < stable_id);
     let mut matching = bindings
@@ -1114,13 +1130,20 @@ fn finding_resource_binding<'a>(
         .take_while(|binding| binding.finding.stable_id() == stable_id)
         .filter(|binding| binding.finding == finding);
     let source = finding.evidence_source();
-    let resource = if let Some(binding) = matching.next() {
-        if binding.resource.id.as_str().as_bytes() != finding.subject_key()
-            || matching.any(|other| other.resource != binding.resource)
+    let (resource, scoped_subject) = if let Some(binding) = matching.next() {
+        let subject_matches = if binding.scoped_subject {
+            finding.subject_key() == scoped_resource_subject_key(binding.resource).as_slice()
+        } else {
+            binding.resource.id.as_str().as_bytes() == finding.subject_key()
+        };
+        if !subject_matches
+            || matching.any(|other| {
+                other.resource != binding.resource || other.scoped_subject != binding.scoped_subject
+            })
         {
             return Err(ViewError::FindingWithoutEvidence);
         }
-        binding.resource
+        (binding.resource, binding.scoped_subject)
     } else {
         let index = links.partition_point(|link| {
             link.evidence_source
@@ -1142,7 +1165,7 @@ fn finding_resource_binding<'a>(
         if matching_links.next().is_some() {
             return Err(ViewError::FindingWithoutEvidence);
         }
-        link.key
+        (link.key, false)
     };
     let scope = finding.envelope().context().scope();
     let (scope_is_known, scope_bytes): (bool, &[u8]) = match &scope {
@@ -1175,10 +1198,30 @@ fn finding_resource_binding<'a>(
                 && (!require_observed || item.observed)
         });
     if linked && covered {
-        Ok(resource)
+        Ok((resource, scoped_subject))
     } else {
         Err(ViewError::FindingWithoutEvidence)
     }
+}
+
+const SCOPED_RESOURCE_SUBJECT_PREFIX: &[u8] = b"\0aws-resource-key/v1\0";
+
+pub fn scoped_resource_subject_key(resource: &ResourceKey) -> [u8; 53] {
+    let mut subject = [0; 53];
+    for (destination, source) in subject
+        .iter_mut()
+        .zip(SCOPED_RESOURCE_SUBJECT_PREFIX.iter().copied())
+    {
+        *destination = source;
+    }
+    for (destination, source) in subject
+        .iter_mut()
+        .skip(SCOPED_RESOURCE_SUBJECT_PREFIX.len())
+        .zip(resource.digest().as_bytes().iter().copied())
+    {
+        *destination = source;
+    }
+    subject
 }
 
 pub(crate) fn finding_context_matches_resource_account(
@@ -1219,10 +1262,16 @@ fn finding_coverage_complete(
     links: &[SourceLink<'_>],
     finding: &Finding,
     resource_key: &ResourceKey,
+    scoped_subject: bool,
     require_observed: bool,
 ) -> bool {
     let source = finding.evidence_source();
-    if resource_key.id.as_str().as_bytes() != finding.subject_key() {
+    let subject_matches = if scoped_subject {
+        finding.subject_key() == scoped_resource_subject_key(resource_key).as_slice()
+    } else {
+        resource_key.id.as_str().as_bytes() == finding.subject_key()
+    };
+    if !subject_matches {
         return false;
     }
     let linked = links
