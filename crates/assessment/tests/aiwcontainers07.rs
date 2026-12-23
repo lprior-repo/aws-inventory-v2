@@ -131,11 +131,12 @@ fn project(
         b"aws.containers.scan",
     )];
     let source_links = [(key, b"aws.containers.scan" as &'static [u8])];
+    let findings = [finding as &Finding];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "containers-waste",
         status: SectionStatus::Partial,
-        findings: &[finding],
+        findings: &findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1,
