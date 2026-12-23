@@ -587,7 +587,9 @@ fn classify_idle(e: LambdaEvidence, rate: i128) -> Classification {
         Some(true) => Classification::NotEligible,
         Some(false) => match e.lookback_hours {
             Some(720) => match e.observed_invocations {
-                None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
+                None => {
+                    Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
+                }
                 Some(invocations) if !idle_observation_is_idle(invocations, true) => {
                     Classification::NotEligible
                 }
@@ -663,9 +665,7 @@ pub(super) fn classify_bound_resource(
     let deployed_identity_matches = deployed_identity_matches(e, resource_digest);
     let initial_classification = classify(check, e, policy, rate);
     let mut classification = initial_classification;
-    if !deployed_identity_matches
-        && matches!(classification, Classification::Priced { .. })
-    {
+    if !deployed_identity_matches && matches!(classification, Classification::Priced { .. }) {
         classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }
     #[cfg(inventory_verus)]

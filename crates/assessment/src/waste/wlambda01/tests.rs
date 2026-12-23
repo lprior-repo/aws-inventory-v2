@@ -314,12 +314,7 @@ fn deployed_digest(id: &str) -> [u8; 32] {
         .as_bytes()
 }
 
-fn idle_ev(
-    id: &str,
-    provisioned: i128,
-    lookback: i128,
-    invocations: i128,
-) -> LambdaEvidence {
+fn idle_ev(id: &str, provisioned: i128, lookback: i128, invocations: i128) -> LambdaEvidence {
     LambdaEvidence {
         resource_kind: ResourceKind::LambdaFunction,
         provisioned_concurrency: Some(provisioned),
@@ -336,12 +331,7 @@ fn idle_ev(
     }
 }
 
-fn excess_ev(
-    id: &str,
-    provisioned: i128,
-    lookback: i128,
-    peak: Option<i128>,
-) -> LambdaEvidence {
+fn excess_ev(id: &str, provisioned: i128, lookback: i128, peak: Option<i128>) -> LambdaEvidence {
     LambdaEvidence {
         resource_kind: ResourceKind::LambdaFunction,
         provisioned_concurrency: Some(provisioned),

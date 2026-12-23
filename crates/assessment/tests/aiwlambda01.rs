@@ -591,7 +591,10 @@ fn idle_requires_complete_coverage_and_excludes_required_capacity() -> Result<()
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);
-    let required = assess_lambda(&view, &request(vec![required], LambdaPolicy::default_policy(), rate));
+    let required = assess_lambda(
+        &view,
+        &request(vec![required], LambdaPolicy::default_policy(), rate),
+    );
     assert_not_eligible(&view, &required, CheckId::IdleProvisionedConcurrency);
 
     let mut active = valid.clone();
@@ -658,7 +661,10 @@ fn excess_uses_peak_spare_and_ignores_invocation_observations() -> Result<(), Bo
 
     let mut required = valid.clone();
     required.evidence.required_floor_excluded = Some(true);
-    let required = assess_lambda(&view, &request(vec![required], LambdaPolicy::default_policy(), rate));
+    let required = assess_lambda(
+        &view,
+        &request(vec![required], LambdaPolicy::default_policy(), rate),
+    );
     assert_not_eligible(&view, &required, CheckId::ExcessProvisionedConcurrency);
     Ok(())
 }
