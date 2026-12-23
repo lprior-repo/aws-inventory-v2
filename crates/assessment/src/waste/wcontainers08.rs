@@ -3,6 +3,8 @@ use crate::evidence::fact::{
     Finding, FindingLog, ReasonCode, StableId,
 };
 use inventory_core::inventory::{AccountId, Region, ResourceKey};
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 const RULE_VERSION: &[u8] = b"1";
 const SOURCE: &[u8] = b"cloudformation:DescribeStacks/ListStackResources";
@@ -29,7 +31,7 @@ pub struct PolicyDefinition {
     pub aws_source: &'static str,
     pub units: &'static str,
     pub signal: &'static str,
-    pub minimum_expired_days: u8,
+    pub minimum_expired_ms: i64,
     pub lookback: &'static str,
     pub exclusions: &'static str,
     pub remediation: &'static str,
@@ -40,9 +42,9 @@ impl PolicyDefinition {
         id: CheckId::ExpiredPreviewEnvironment,
         eligible_kind: "AWS::CloudFormation::Stack",
         aws_source: "cloudformation:DescribeStacks/ListStackResources",
-        units: "UTC epoch milliseconds; owned stack resource count",
+        units: "UTC epoch milliseconds; stack ownership and reference state",
         signal: "deployed, complete preview stack expiry is at least one full day in the past with complete owner and reference closure",
-        minimum_expired_days: 1,
+        minimum_expired_ms: 86_400_000,
         lookback: "expiry timestamp compared with observation time; no rolling lookback",
         exclusions: "retention, legal hold, incomplete owner or reference closure",
         remediation: "notify stack owner for review; do not cascade-delete resources",
@@ -62,7 +64,6 @@ pub struct StackEvidence {
     pub stack_complete: Option<bool>,
     pub expires_at_ms: Option<i64>,
     pub now_ms: i64,
-    pub resource_count: Option<u32>,
     pub ownership_inventory_complete: Option<bool>,
     pub owner_tag: Option<String>,
     pub reference_closure_complete: Option<bool>,
@@ -79,7 +80,6 @@ pub enum NotAssessedReason {
     InvalidTimestamp,
     MissingOwnershipInventory,
     MissingOwnerTag,
-    MissingResourceCount,
     MissingReferenceClosure,
     MissingProtectionState,
 }
@@ -104,14 +104,61 @@ pub enum Classification {
     Excluded(ExclusionReason),
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn expiry_boundary_spec(now_ms: int, expires_at_ms: int) -> bool {
+        now_ms >= 0 && expires_at_ms >= 0 && now_ms >= expires_at_ms + 86_400_000
+    }
+
+    pub open spec fn preview_stack_finding_spec(
+        deployed: bool,
+        preview: bool,
+        complete: bool,
+        ownership: bool,
+        owner_present: bool,
+        references: bool,
+        expires_at_ms: int,
+        now_ms: int,
+        retain: bool,
+        legal_hold: bool,
+    ) -> bool {
+        deployed && preview && complete && ownership && owner_present && references
+            && expiry_boundary_spec(now_ms, expires_at_ms) && !retain && !legal_hold
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(expiry_boundary_spec))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == expiry_boundary_spec(now_ms as int, expires_at_ms as int)))]
+fn meets_expiry_threshold(now_ms: i64, expires_at_ms: i64) -> bool {
+    flux_core::valid_timestamps(now_ms, expires_at_ms)
+        && flux_core::is_past_expiry(now_ms, expires_at_ms)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(preview_stack_finding_spec))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == preview_stack_finding_spec(deployed, preview, complete, ownership, owner_present, references, expires_at_ms as int, now_ms as int, retain, legal_hold)))]
+fn preview_stack_finding(
+    deployed: bool,
+    preview: bool,
+    complete: bool,
+    ownership: bool,
+    owner_present: bool,
+    references: bool,
+    expires_at_ms: i64,
+    now_ms: i64,
+    retain: bool,
+    legal_hold: bool,
+) -> bool {
+    deployed && preview && complete && ownership && owner_present && references
+        && meets_expiry_threshold(now_ms, expires_at_ms) && !retain && !legal_hold
+}
+
 pub fn classify(evidence: &StackEvidence) -> Classification {
     let Some(deployed) = evidence.deployed else {
         return Classification::NotAssessed(NotAssessedReason::MissingDeploymentState);
     };
     if !deployed {
-        return Classification::NoFinding(NoFindingReason::StackNotDeployed);
-    }
-    if evidence.stack_complete == Some(false) {
         return Classification::NoFinding(NoFindingReason::StackNotDeployed);
     }
     let Some(preview_environment) = evidence.preview_environment else {
@@ -124,7 +171,7 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
         return Classification::NotAssessed(NotAssessedReason::MissingStackCompletion);
     };
     if !stack_complete {
-        return Classification::NoFinding(NoFindingReason::StackNotDeployed);
+        return Classification::NotAssessed(NotAssessedReason::MissingStackCompletion);
     }
     let Some(expires_at_ms) = evidence.expires_at_ms else {
         return Classification::NotAssessed(NotAssessedReason::MissingExpiry);
@@ -132,20 +179,15 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
     if !flux_core::valid_timestamps(evidence.now_ms, expires_at_ms) {
         return Classification::NotAssessed(NotAssessedReason::InvalidTimestamp);
     }
-    if !flux_core::is_past_expiry(evidence.now_ms, expires_at_ms) {
-        return Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached);
-    }
-    if evidence.ownership_inventory_complete != Some(true) {
-        return Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory);
+    if !flux_core::closed_inventory(evidence.ownership_inventory_complete, evidence.reference_closure_complete) {
+        return if evidence.ownership_inventory_complete != Some(true) {
+            Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+        };
     }
     if evidence.owner_tag.as_deref().is_none_or(|owner| owner.trim().is_empty()) {
         return Classification::NotAssessed(NotAssessedReason::MissingOwnerTag);
-    }
-    if evidence.resource_count.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingResourceCount);
-    }
-    if !flux_core::closed_inventory(evidence.ownership_inventory_complete, evidence.reference_closure_complete) {
-        return Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure);
     }
     let (Some(retain), Some(legal_hold)) = (evidence.retain, evidence.legal_hold) else {
         return Classification::NotAssessed(NotAssessedReason::MissingProtectionState);
@@ -156,7 +198,22 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
     if legal_hold {
         return Classification::Excluded(ExclusionReason::LegalHold);
     }
-    Classification::Finding
+    if preview_stack_finding(
+        deployed,
+        preview_environment,
+        stack_complete,
+        evidence.ownership_inventory_complete == Some(true),
+        evidence.owner_tag.as_deref().is_some_and(|owner| !owner.trim().is_empty()),
+        evidence.reference_closure_complete == Some(true),
+        expires_at_ms,
+        evidence.now_ms,
+        retain,
+        legal_hold,
+    ) {
+        Classification::Finding
+    } else {
+        Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -281,8 +338,8 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
             let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
             let envelope = Envelope::new(
                 context,
-                CoverageClass::Fresh,
-                ReasonCode::None,
+                CoverageClass::NoCoverage,
+                ReasonCode::FieldAbsent,
                 observation.observed_at_ms,
                 1000,
                 AmountBasis::Absent,
@@ -332,7 +389,6 @@ mod tests {
             stack_complete: Some(true),
             expires_at_ms: Some(1_000),
             now_ms: 86_401_000,
-            resource_count: Some(1),
             ownership_inventory_complete: Some(true),
             owner_tag: Some("team".to_owned()),
             reference_closure_complete: Some(true),
@@ -345,8 +401,12 @@ mod tests {
     fn expiry_boundary_and_one_millisecond_near_miss() {
         let mut evidence = qualifying();
         assert_eq!(classify(&evidence), Classification::Finding);
-        evidence.expires_at_ms = Some(evidence.now_ms + 86_400_000);
+        evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000 + 1);
         assert_eq!(classify(&evidence), Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached));
+        evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000);
+        assert_eq!(classify(&evidence), Classification::Finding);
+        evidence.expires_at_ms = Some(evidence.now_ms - 86_400_000 - 1);
+        assert_eq!(classify(&evidence), Classification::Finding);
     }
 
     #[test]
@@ -355,8 +415,20 @@ mod tests {
         evidence.preview_environment = None;
         assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingPreviewMarker));
         evidence = qualifying();
+        evidence.expires_at_ms = None;
+        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingExpiry));
+        evidence = qualifying();
         evidence.stack_complete = None;
         assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingStackCompletion));
+        evidence = qualifying();
+        evidence.stack_complete = Some(false);
+        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingStackCompletion));
+        evidence = qualifying();
+        evidence.ownership_inventory_complete = Some(false);
+        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingOwnershipInventory));
+        evidence = qualifying();
+        evidence.reference_closure_complete = Some(false);
+        assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure));
         evidence = qualifying();
         evidence.owner_tag = None;
         assert_eq!(classify(&evidence), Classification::NotAssessed(NotAssessedReason::MissingOwnerTag));
@@ -365,7 +437,3 @@ mod tests {
         assert_eq!(classify(&evidence), Classification::Excluded(ExclusionReason::LegalHold));
     }
 }
-
-#[path = "../../../../specs/verus/proofAiwcontainers08.rs"]
-#[cfg(inventory_verus)]
-mod verus_proof;

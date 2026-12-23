@@ -15,7 +15,6 @@ fn evidence() -> StackEvidence {
         stack_complete: Some(true),
         expires_at_ms: Some(1_000),
         now_ms: 1_000 + DAY_MS,
-        resource_count: Some(2),
         ownership_inventory_complete: Some(true),
         owner_tag: Some("team-a".to_owned()),
         reference_closure_complete: Some(true),
@@ -41,8 +40,17 @@ fn observation(account: &str, region: &str, id: &str) -> Result<StackObservation
             SOURCE_REFERENCE,
         ),
         period: 42,
-        observed_at_ms: 1_000 + DAY_MS,
+        observed_at_ms: 1_000 + DAY_MS as u64,
     })
+}
+
+#[test]
+fn policy_contract_declares_exact_expiry_minimum() {
+    let policy = inventory_assessment::waste::wcontainers08::policy_for(
+        inventory_assessment::waste::wcontainers08::CheckId::ExpiredPreviewEnvironment,
+    );
+    assert_eq!(policy.minimum_expired_ms, DAY_MS);
+    assert_eq!(policy.eligible_kind, "AWS::CloudFormation::Stack");
 }
 
 #[test]
@@ -52,6 +60,12 @@ fn expiry_boundary_requires_full_ownership_scope_and_emits_only_stack_finding() 
 
     case.expires_at_ms = Some(case.now_ms + DAY_MS);
     assert_eq!(classify(&case), Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached));
+    case.expires_at_ms = Some(case.now_ms - DAY_MS + 1);
+    assert_eq!(classify(&case), Classification::NoFinding(NoFindingReason::ExpiryThresholdNotReached));
+    case.expires_at_ms = Some(case.now_ms - DAY_MS);
+    assert_eq!(classify(&case), Classification::Finding);
+    case.expires_at_ms = Some(case.now_ms - DAY_MS - 1);
+    assert_eq!(classify(&case), Classification::Finding);
 
     case = evidence();
     case.reference_closure_complete = None;
@@ -81,8 +95,8 @@ fn ownership_and_protection_gaps_never_publish_findings() {
     case.owner_tag = None;
     assert_eq!(classify(&case), Classification::NotAssessed(NotAssessedReason::MissingOwnerTag));
     case = evidence();
-    case.resource_count = None;
-    assert_eq!(classify(&case), Classification::NotAssessed(NotAssessedReason::MissingResourceCount));
+    case.stack_complete = Some(false);
+    assert_eq!(classify(&case), Classification::NotAssessed(NotAssessedReason::MissingStackCompletion));
     case = evidence();
     case.retain = Some(true);
     assert_eq!(classify(&case), Classification::Excluded(ExclusionReason::Retention));

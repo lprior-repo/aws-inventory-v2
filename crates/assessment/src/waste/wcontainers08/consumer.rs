@@ -1,5 +1,5 @@
 use super::{Assessment, Classification, CheckId, ExclusionReason, NotAssessedReason};
-use crate::evidence::fact::{Finding, ResourceScope, StableId};
+use crate::evidence::fact::{AmountBasis, CoverageClass, Finding, ReasonCode, ResourceScope, StableId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConsumerDisposition {
@@ -78,6 +78,9 @@ pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError>
                     && finding.selected_provenance().evidence_reference() == item.evidence_reference
                     && finding.selected_provenance().source()
                         == b"cloudformation:DescribeStacks/ListStackResources"
+                    && finding.envelope().coverage_class() == CoverageClass::NoCoverage
+                    && finding.envelope().reason_code() == ReasonCode::FieldAbsent
+                    && finding.envelope().amount_basis() == AmountBasis::Absent
                     && scope_matches(
                         finding.selected_context().scope(),
                         item.resource.account.as_str().as_bytes(),
