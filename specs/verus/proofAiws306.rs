@@ -48,8 +48,8 @@ fn future_expiry_is_not_a_finding() {
     assert(!expired_at_least_31_days_spec(1u64, 2_678_400_000u64));
 }
 
-fn expiry_subtraction_is_saturating_for_future_deadlines() {
-    assert(!expired_at_least_31_days_spec(u64::MAX, 0));
+fn maximum_expiry_is_not_a_finding() {
+    assert(!expired_at_least_31_days_spec(u64::MAX, u64::MAX));
 }
 
 fn main() {}

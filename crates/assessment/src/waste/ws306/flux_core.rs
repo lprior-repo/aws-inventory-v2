@@ -13,6 +13,7 @@ macro_rules! verifiable {
 
 #[cfg(inventory_verus)]
 verus! {
+
 pub open spec fn duplicate_replica_is_waste_spec(
     complete: bool,
     identity_matches: Option<bool>,
@@ -120,6 +121,6 @@ pub fn duplicate_replica_is_waste(
 ))]
 #[cfg_attr(flux, flux::sig(fn(expires_at_ms: u64, observed_at_ms: u64) -> bool{result: result == (observed_at_ms >= expires_at_ms && observed_at_ms - expires_at_ms >= 2_678_400_000)}))]
 pub fn expired_at_least_31_days(expires_at_ms: u64, observed_at_ms: u64) -> bool {
-    observed_at_ms >= expires_at_ms && observed_at_ms - expires_at_ms >= 2_678_400_000
+    observed_at_ms.saturating_sub(expires_at_ms) >= 2_678_400_000
 }
 }

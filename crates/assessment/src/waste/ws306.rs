@@ -189,8 +189,15 @@ pub fn assess_observation(
     };
     let subject_key = observation.resource.id.as_str().as_bytes();
     let mut scope = Vec::new();
+    let scope_len = observation
+        .resource
+        .account
+        .as_str()
+        .len()
+        .checked_add(4)
+        .ok_or(FactError::AllocationFailed)?;
     scope
-        .try_reserve_exact(4 + observation.resource.account.as_str().len())
+        .try_reserve_exact(scope_len)
         .map_err(|_| FactError::AllocationFailed)?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(observation.resource.account.as_str().as_bytes());

@@ -1,5 +1,5 @@
 use inventory_assessment::evidence::fact::{
-    AmountBasis, DedupOutcome, EvidenceReference, FindingLog,
+    AmountBasis, CoverageClass, DedupOutcome, EvidenceReference, FindingLog, ReasonCode,
 };
 use inventory_assessment::waste::ws306::{
     CheckId, Classification, ConsumerClosure, DuplicateReplicaEvidence, EconomicEffect, Evidence,
@@ -9,11 +9,15 @@ use inventory_assessment::waste::ws306::{
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 fn resource(kind: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
+    resource_with_id(kind, "bucket/export/key")
+}
+
+fn resource_with_id(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
         kind: Kind::parse(kind)?,
-        id: ResourceId::parse("bucket/export/key")?,
+        id: ResourceId::parse(id)?,
     })
 }
 
@@ -328,7 +332,7 @@ fn export_requires_expiry_owner_consumer_closure_and_no_retention()
 
     let future = match expired_export() {
         Evidence::TemporaryExport(evidence) => Evidence::TemporaryExport(TemporaryExportEvidence {
-            expires_at_ms: Some(31 * 24 * 60 * 60 * 1000 + 1),
+            expires_at_ms: Some(31 * 24 * 60 * 60 * 1000 - 1),
             ..evidence
         }),
         Evidence::DuplicateReplica(_) => return Err("unexpected evidence variant".into()),
@@ -502,6 +506,186 @@ fn export_requires_expiry_owner_consumer_closure_and_no_retention()
         )?
         .classification,
         Classification::NoFinding
+    );
+    Ok(())
+}
+
+#[test]
+fn future_expiry_is_not_a_finding_at_the_public_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
+    let resource = resource("AWS::S3::ObjectPrefix")?;
+    let mut log = FindingLog::new();
+    let evidence = match expired_export() {
+        Evidence::TemporaryExport(evidence) => Evidence::TemporaryExport(TemporaryExportEvidence {
+            expires_at_ms: Some(u64::MAX),
+            ..evidence
+        }),
+        Evidence::DuplicateReplica(_) => return Err("unexpected evidence variant".into()),
+    };
+    let result = assess_observation(
+        &mut log,
+        Observation {
+            resource: &resource,
+            check: CheckId::TemporaryExportExpiry,
+            evidence,
+            evidence_reference: reference(22),
+            period: 22,
+            observed_at_ms: 0,
+        },
+    )?;
+    assert_eq!(result.classification, Classification::NoFinding);
+    assert_eq!(result.economic_effect, EconomicEffect::HygieneOnly);
+    assert_eq!(result.finding, Some(DedupOutcome::Added));
+    Ok(())
+}
+
+#[test]
+fn missing_export_evidence_is_unassessed_at_the_public_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let valid_resource = resource("AWS::S3::ObjectPrefix")?;
+    let mut log = FindingLog::new();
+    let valid = assess_observation(
+        &mut log,
+        Observation {
+            resource: &valid_resource,
+            check: CheckId::TemporaryExportExpiry,
+            evidence: expired_export(),
+            evidence_reference: reference(20),
+            period: 20,
+            observed_at_ms: 31 * 24 * 60 * 60 * 1000,
+        },
+    )?;
+    assert_eq!(valid.classification, Classification::Finding);
+    assert_eq!(valid.economic_effect, EconomicEffect::HygieneOnly);
+    assert_eq!(log.len(), 1);
+
+    let cases = [
+        (
+            "bucket/export/missing-owner",
+            TemporaryExportEvidence {
+                owner_confirmed: None,
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingOwnerConfirmation,
+        ),
+        (
+            "bucket/export/missing-expiry",
+            TemporaryExportEvidence {
+                expires_at_ms: None,
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingExportExpiry,
+        ),
+        (
+            "bucket/export/unknown-retention",
+            TemporaryExportEvidence {
+                retention: RetentionStatus::Unknown,
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingRetentionStatus,
+        ),
+        (
+            "bucket/export/incomplete-closure",
+            TemporaryExportEvidence {
+                consumer_closure: ConsumerClosure::Incomplete,
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingConsumerClosure,
+        ),
+        (
+            "bucket/export/no-prefix",
+            TemporaryExportEvidence {
+                prefix: None,
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingExportPrefix,
+        ),
+        (
+            "bucket/export/prefix-mismatch",
+            TemporaryExportEvidence {
+                prefix: Some(b"bucket/export/different-key"),
+                ..match expired_export() {
+                    Evidence::TemporaryExport(evidence) => evidence,
+                    Evidence::DuplicateReplica(_) => {
+                        return Err("unexpected evidence variant".into());
+                    }
+                }
+            },
+            NotAssessedReason::MissingExportPrefix,
+        ),
+    ];
+
+    for (id, evidence, reason) in cases {
+        let resource = resource_with_id("AWS::S3::ObjectPrefix", id)?;
+        let evidence = if reason == NotAssessedReason::MissingExportPrefix {
+            evidence
+        } else {
+            TemporaryExportEvidence {
+                prefix: Some(id.as_bytes()),
+                ..evidence
+            }
+        };
+        let result = assess_observation(
+            &mut log,
+            Observation {
+                resource: &resource,
+                check: CheckId::TemporaryExportExpiry,
+                evidence: Evidence::TemporaryExport(evidence),
+                evidence_reference: reference(21),
+                period: 21,
+                observed_at_ms: 31 * 24 * 60 * 60 * 1000,
+            },
+        )?;
+        assert_eq!(result.classification, Classification::NotAssessed(reason));
+        assert_eq!(result.economic_effect, EconomicEffect::HygieneOnly);
+        assert_eq!(result.finding, Some(DedupOutcome::Added));
+
+        let finding = log
+            .entries()
+            .iter()
+            .find(|entry| entry.subject_key() == id.as_bytes())
+            .ok_or("missing-evidence result was not recorded")?;
+        assert_eq!(
+            finding.envelope().coverage_class(),
+            CoverageClass::NoCoverage
+        );
+        assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
+        assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
+    }
+
+    assert_eq!(log.len(), 7);
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::Fresh
+    );
+    assert_eq!(
+        log.entries()[0].envelope().amount_basis(),
+        AmountBasis::KnownZero
     );
     Ok(())
 }
