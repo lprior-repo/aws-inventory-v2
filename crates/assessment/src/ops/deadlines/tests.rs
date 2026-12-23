@@ -3,7 +3,7 @@ use time::{Duration, Month};
 use crate::ops::calendar::parse_date;
 use crate::ops::deadlines::{
     DeadlineBucket, DeadlineError, DeadlineReport, OperationalSignal, SignalState,
-    assemble_deadlines,
+    UnknownDeadlineReason, assemble_deadlines,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -58,6 +58,89 @@ fn civil_days(date: time::Date) -> i64 {
 
 fn assemble<'a>(signals: &'a [OperationalSignal<'a>]) -> DeadlineReport<'a> {
     assemble_deadlines(signals, as_of()).expect("bounded fixtures assemble successfully")
+}
+
+#[test]
+fn checked_day_subtraction_preserves_i64_boundaries_and_recovers() {
+    use super::decision::days_remaining;
+
+    assert_eq!(days_remaining(0, i64::MIN), Some(i64::MIN));
+    assert_eq!(days_remaining(0, i64::MIN + 1), Some(i64::MIN + 1));
+    assert_eq!(days_remaining(0, i64::MAX - 1), Some(i64::MAX - 1));
+    assert_eq!(days_remaining(0, i64::MAX), Some(i64::MAX));
+    assert_eq!(days_remaining(1, i64::MIN), None);
+    assert_eq!(days_remaining(-1, i64::MAX), None);
+    assert_eq!(days_remaining(1, i64::MIN + 1), Some(i64::MIN));
+    assert_eq!(days_remaining(-1, i64::MAX - 1), Some(i64::MAX));
+}
+
+#[test]
+fn consumer_classifies_extreme_dates_and_recovers_after_unrepresentable_differences() {
+    let cases = [
+        (
+            i64::MAX,
+            parse_date("1969-12-30").expect("underflow date fixture"),
+            -2,
+            "underflow",
+            None,
+        ),
+        (
+            i64::MAX,
+            parse_date("1969-12-31").expect("minimum near-miss date fixture"),
+            -1,
+            "minimum-near-miss",
+            Some((i64::MIN, DeadlineBucket::Overdue)),
+        ),
+        (
+            i64::MIN,
+            parse_date("1969-12-31").expect("maximum near-miss date fixture"),
+            -1,
+            "maximum-near-miss",
+            Some((i64::MAX, DeadlineBucket::Beyond180Days)),
+        ),
+        (
+            i64::MIN,
+            parse_date("1970-01-01").expect("overflow date fixture"),
+            0,
+            "overflow",
+            None,
+        ),
+    ];
+    for (as_of_day, date, deadline_day, id, expected) in cases {
+        assert_eq!(civil_days(date), deadline_day);
+        let signal = signal(id, SignalState::Pending, Some(date), SOURCE);
+        match expected {
+            Some((days_remaining, bucket)) => assert_eq!(
+                super::classify_signal(&signal, as_of_day),
+                super::ClassifiedSignal::Pending {
+                    date,
+                    days_remaining,
+                    bucket,
+                }
+            ),
+            None => assert_eq!(
+                super::classify_signal(&signal, as_of_day),
+                super::ClassifiedSignal::Unknown(
+                    UnknownDeadlineReason::UnrepresentableDateDifference
+                )
+            ),
+        }
+    }
+    let recovery_date = parse_date("1969-12-31").expect("recovery date fixture");
+    let recovery = signal(
+        "recovery",
+        SignalState::Pending,
+        Some(recovery_date),
+        SOURCE,
+    );
+    assert_eq!(
+        super::classify_signal(&recovery, i64::MIN + 1),
+        super::ClassifiedSignal::Pending {
+            date: recovery_date,
+            days_remaining: i64::MAX - 1,
+            bucket: DeadlineBucket::Beyond180Days,
+        }
+    );
 }
 
 #[test]
