@@ -128,6 +128,63 @@ fn minimum_incomplete_demand_is_not_assessed() {
 }
 
 #[test]
+fn minimum_incomplete_observation_interval_is_not_assessed() {
+    let mut evidence = premium_evidence();
+    evidence.interval_hours = 24;
+    let result = evaluate(
+        CheckId::AutoscalingMinimumPremium,
+        evidence,
+        DynamoDbRates::resolved(3),
+    );
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+    );
+    assert_eq!(
+        result.economic_effect,
+        no_economic(NoEconomicClaimReason::NoVerifiedOpportunity)
+    );
+}
+
+#[test]
+fn minimum_missing_scaling_policy_is_not_assessed() {
+    let mut evidence = premium_evidence();
+    evidence.scaling_policy_observed = false;
+    let result = evaluate(
+        CheckId::AutoscalingMinimumPremium,
+        evidence,
+        DynamoDbRates::resolved(3),
+    );
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingScalingPolicy)
+    );
+    assert_eq!(
+        result.economic_effect,
+        no_economic(NoEconomicClaimReason::NoVerifiedOpportunity)
+    );
+}
+
+#[test]
+fn minimum_missing_min_capacity_is_not_assessed() {
+    let mut evidence = premium_evidence();
+    evidence.min_capacity_observed = false;
+    let result = evaluate(
+        CheckId::AutoscalingMinimumPremium,
+        evidence,
+        DynamoDbRates::resolved(3),
+    );
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingCapacity)
+    );
+    assert_eq!(
+        result.economic_effect,
+        no_economic(NoEconomicClaimReason::NoVerifiedOpportunity)
+    );
+}
+
+#[test]
 fn minimum_positive_unpriced_capacity_is_finding_without_invented_savings() {
     let result = evaluate(
         CheckId::AutoscalingMinimumPremium,
