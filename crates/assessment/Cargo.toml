@@ -45,6 +45,10 @@ xmlparser = "=0.13.6"
 ciborium = "=0.2.2"
 
 [[test]]
+name = "aiwcloudwatch01"
+path = "tests/aiwcloudwatch01.rs"
+
+[[test]]
 name = "aiq06"
 path = "tests/aiq06.rs"
 
