@@ -367,6 +367,11 @@ async fn setup(url: &str, pool: &PgPool) -> TestResult<Fixture> {
     })
 }
 
+fn clock_ms() -> TestResult<u64> {
+    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    Ok(u64::try_from(elapsed.as_millis())?)
+}
+
 async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let fixture = setup(url, pool).await?;
     let cost = fixture.cost_args()?;
@@ -378,8 +383,15 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     extra.extend([
         "--query", "Q11", "--query", "Q12", "--query", "Q21", "--query", "Q31",
     ]);
+    let before = clock_ms()?;
     published(&fixture.database("json", &path, &extra)?)?;
+    let after = clock_ms()?;
     let client = json_report(&path)?;
+    let read_at = client["source"]["snapshot_time_ms"].as_u64();
+    check!(
+        read_at.is_some_and(|ms| (before..=after).contains(&ms)),
+        "snapshot time {read_at:?}, run {before}..={after}"
+    );
     let estate = &client["estate"];
     let sum: u64 = ["deployed", "excluded", "unknown", "unreadable"]
         .iter()
@@ -481,6 +493,13 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "Source",
     ] {
         check!(text.contains(needle), "{needle} missing from the PDF text");
+    }
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lines = pdf_cost_lines(&expected)?;
+    // USD and EUR, each with a total, accounts, regions and categories.
+    check!(lines.len() >= 9, "too few cost lines to compare: {lines:?}");
+    for line in lines {
+        check!(words.contains(&line), "{line:?} missing from the PDF text");
     }
 
     // Never overwrite; the existing output keeps its bytes.
@@ -641,6 +660,51 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
+/// Every amount of the cost command's JSON as the PDF's cost page words it.
+fn pdf_cost_lines(cost: &Value) -> TestResult<Vec<String>> {
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| anyhow::anyhow!("not text: {value}"))
+    };
+    let list = |value: &Value| {
+        value
+            .as_array()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("not a list: {value}"))
+    };
+    let mut lines = Vec::new();
+    for currency in list(&cost["currencies"])? {
+        lines.push(format!(
+            "{}: total {} over {} lines ({} rounded)",
+            text(&currency["currency"])?,
+            text(&currency["total"])?,
+            currency["lines"],
+            currency["rounded_lines"]
+        ));
+        for (field, label) in [
+            ("accounts", "account"),
+            ("regions", "region"),
+            ("categories", "category"),
+        ] {
+            for bucket in list(&currency[field])? {
+                lines.push(format!(
+                    "{label} {}: {} ({} lines)",
+                    text(&bucket[label])?,
+                    text(&bucket["total"])?,
+                    bucket["lines"]
+                ));
+            }
+        }
+    }
+    lines.push(format!(
+        "{} matched, {} unmatched.",
+        cost["candidate_match"]["matched"], cost["candidate_match"]["unmatched"]
+    ));
+    Ok(lines)
+}
+
 fn pdf_text(path: &Path) -> TestResult<String> {
     let output = Command::new("pdftotext").arg(path).arg("-").output()?;
     check!(
@@ -737,6 +801,206 @@ async fn bounds(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(
         refusal(&fixture.database("json", &whole, &["--account", B])?)?,
         "source_too_large"
+    );
+    check_eq!(fixture.out_entries()?, entries);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL (PostgreSQL 18)"]
+async fn a_commit_during_the_read_is_not_seen_and_an_honest_zero_is_reported() -> TestResult {
+    let database = TestDatabase::create(&admin_url().map_err(|error| anyhow::anyhow!("{error}"))?)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let pool = PgPool::connect(database.url()).await?;
+    let result = one_source(database.url(), &pool).await;
+    pool.close().await;
+    database
+        .finish()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    result
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL (PostgreSQL 18)"]
+async fn the_byte_bound_counts_record_bytes_only_and_refuses_by_name() -> TestResult {
+    let database = TestDatabase::create(&admin_url().map_err(|error| anyhow::anyhow!("{error}"))?)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let pool = PgPool::connect(database.url()).await?;
+    let result = byte_bound(database.url(), &pool).await;
+    pool.close().await;
+    database
+        .finish()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    result
+}
+
+/// An instance record of about `bytes` bytes.
+fn large_record(bytes: usize) -> TestResult<Record> {
+    let mut builder = RecordBuilder::new(bytes + 1_024, 16, 4)?;
+    builder.begin_map(None)?;
+    let text = "x".repeat(bytes);
+    builder.scalar(
+        Some(KeyRef::Field(FieldId::new(26_130)?)),
+        ValueRef::Text(&text),
+    )?;
+    builder.end()?;
+    Ok(builder.finish()?)
+}
+
+async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
+    const MIB: usize = 1_048_576;
+    let fixture = setup(url, pool).await?;
+    // One resource the reader rejects on its own cannot be read in halves:
+    // the run ends with an error and writes nothing.
+    let max_tags = i32::try_from(inventory_core::inventory::MAX_RESOURCE_TAGS)?;
+    sqlx::query(
+        "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value)
+         SELECT r.account,r.region,r.kind,r.id,'key-'||n,'v'
+         FROM inventory.resources r CROSS JOIN generate_series(0,$1) n
+         WHERE r.id='vol-1'",
+    )
+    .bind(max_tags)
+    .execute(pool)
+    .await?;
+    let entries = fixture.out_entries()?;
+    let output = fixture.database("json", &fixture.out("tags.json"), &[])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    check_eq!(output.status.code(), Some(1), "{stderr}");
+    check!(stderr.contains("retained-byte budget"), "{stderr}");
+    check!(output.stdout.is_empty(), "an error printed a result");
+    check_eq!(fixture.out_entries()?, entries);
+    sqlx::query("DELETE FROM inventory.tags WHERE id='vol-1'")
+        .execute(pool)
+        .await?;
+    // 60 MiB of records is within the 64 MiB bound. The tags of the same
+    // page, which the report does not use, must not count against it.
+    for index in 0..5 {
+        let id = format!("vol-large-{index}");
+        store(pool, VOLUME, A, &id, &large_record(12 * MIB)?).await?;
+    }
+    bulk(pool, A, "i-tagged-", 300).await?;
+    sqlx::query(
+        "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value)
+         SELECT r.account,r.region,r.kind,r.id,'key-'||n,repeat('v',256)
+         FROM inventory.resources r CROSS JOIN generate_series(1,50) n
+         WHERE r.id LIKE 'i-tagged-%'",
+    )
+    .execute(pool)
+    .await?;
+    let within = fixture.out("within.json");
+    published(&fixture.database("json", &within, &[])?)?;
+    check_eq!(json_report(&within)?["estate"]["resources"], json!(309));
+    // One more large record passes the bound: refused by name, not exit 1.
+    store(pool, VOLUME, A, "vol-large-5", &large_record(12 * MIB)?).await?;
+    let entries = fixture.out_entries()?;
+    check_eq!(
+        refusal(&fixture.database("json", &fixture.out("over.json"), &[])?)?,
+        "source_too_large"
+    );
+    check_eq!(fixture.out_entries()?, entries);
+    Ok(())
+}
+
+/// Waits until a session of the test database waits for a relation lock.
+async fn wait_until_blocked(pool: &PgPool) -> TestResult {
+    for _ in 0..600 {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND locktype='relation'
+             AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))",
+        )
+        .fetch_one(pool)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    anyhow::bail!("the report never reached the locked table")
+}
+
+async fn one_source(url: &str, pool: &PgPool) -> TestResult {
+    let fixture = setup(url, pool).await?;
+    // `OneSource`: hold the report between its key page and its record page,
+    // commit a new resource and a partial scope, then let it go on.
+    let table: String = sqlx::query_scalar("SELECT table_name FROM inventory.kinds WHERE kind=$1")
+        .bind(INSTANCE)
+        .fetch_one(pool)
+        .await?;
+    let mut writer = pool.begin().await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "LOCK TABLE inventory.\"{table}\" IN ACCESS EXCLUSIVE MODE"
+    )))
+    .execute(&mut *writer)
+    .await?;
+    let path = fixture.out("one.json");
+    let running = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["report", "--format", "json", "--output"])
+        .arg(&path)
+        .arg("--catalog")
+        .arg(&fixture.catalog)
+        .args(["--database-env", ENV, "--query", "Q12"])
+        .env_clear()
+        .env(ENV, &fixture.url)
+        .env("RUST_LOG", "off")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    wait_until_blocked(pool).await?;
+    store(pool, VOLUME, B, "vol-new", &record(&[26_130], "available")?).await?;
+    observe(pool, B, &INSTANCE_ROOTS, "partial").await?;
+    writer.commit().await?;
+    published(&running.wait_with_output()?)?;
+    let client = json_report(&path)?;
+    check_eq!(client["estate"]["resources"], json!(4));
+    check!(
+        client["scopes"]
+            .as_array()
+            .is_some_and(|scopes| scopes.iter().all(|scope| scope["outcome"] == "complete")),
+        "a scope committed during the read is in the report: {}",
+        client["scopes"]
+    );
+    check_eq!(client["queries"][0]["rows"], json!([[A, 2], [B, 1]]));
+    // The next run sees the commit; its PDF names the partial scope's place.
+    let after = fixture.out("after.pdf");
+    published(&fixture.database("pdf", &after, &["--query", "Q12"])?)?;
+    let text = pdf_text(&after)?;
+    for needle in [
+        "222222222222 us-east-1 ec2 DescribeInstances: partial",
+        "222222222222 us-east-1 AWS::EC2::Volume vol-new: ",
+        "withheld: coverage_incomplete",
+    ] {
+        check!(text.contains(needle), "{needle} missing from {text}");
+    }
+
+    // A swept account without volumes: answered, no rows, one CSV row.
+    observe(pool, NOBODY, &VOLUME_ROOTS, "complete").await?;
+    let zero = fixture.out("zero");
+    published(&fixture.database("csv", &zero, &["--account", NOBODY, "--query", "Q21"])?)?;
+    let queries = fs::read_to_string(zero.join("queries.csv"))?;
+    check_eq!(queries.lines().count(), 2, "{queries}");
+    check!(
+        queries.contains("Q21,ailib02.identifiers,answered,,,,,,,no_rows"),
+        "{queries}"
+    );
+
+    // A name the publisher rejects fails before any source is opened.
+    let entries = fixture.out_entries()?;
+    let named = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["report", "--format", "json", "--output"])
+        .arg(fixture.out("con.json"))
+        .arg("--catalog")
+        .arg(&fixture.catalog)
+        .args(["--database-env", ENV])
+        .env_clear()
+        .output()?;
+    check_eq!(named.status.code(), Some(1), "{named:?}");
+    check!(
+        String::from_utf8_lossy(&named.stderr).contains("not a portable file name"),
+        "{named:?}"
     );
     check_eq!(fixture.out_entries()?, entries);
     Ok(())

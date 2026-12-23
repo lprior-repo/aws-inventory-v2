@@ -7,8 +7,8 @@ use inventory_assessment::snapshot::{
     SnapshotIdentity,
     s01::{MAX_FILE_BYTES, SectionCodec, SectionDirectory, SectionFrame, SectionKind},
     s02::{
-        MAX_SWEEP_COVERAGE, ScopeCoverage, SweepCodecError, SweepCompletion, SweepIdentity, SweepIdentityInput,
-        SweepMode, SweepSnapshot,
+        MAX_SWEEP_COVERAGE, ScopeCoverage, SweepCodecError, SweepCompletion, SweepIdentity,
+        SweepIdentityInput, SweepMode, SweepSnapshot,
     },
     s03::{ObservationHistory, ResourceIdentity},
     s04::{TagCodecError, TagHistory, TagPair},
@@ -206,13 +206,15 @@ pub(crate) fn fold_scope(
 pub(crate) fn folded_scopes(folded: BTreeMap<OwnedScopeTuple, ScopeOutcome>) -> Vec<StoredScope> {
     folded
         .into_iter()
-        .map(|((account, region, service, operation), outcome)| StoredScope {
-            account,
-            region,
-            service,
-            operation,
-            outcome,
-        })
+        .map(
+            |((account, region, service, operation), outcome)| StoredScope {
+                account,
+                region,
+                service,
+                operation,
+                outcome,
+            },
+        )
         .collect()
 }
 

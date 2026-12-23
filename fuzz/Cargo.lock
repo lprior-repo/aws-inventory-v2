@@ -259,9 +259,20 @@ dependencies = [
 name = "aws-inventory-fuzz"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "aws-inventory",
+ "base16ct",
  "bytes",
+ "inventory-assessment",
+ "inventory-core",
+ "inventory-deployment",
+ "inventory-fleet-core",
+ "inventory-read",
  "libfuzzer-sys",
+ "minicbor",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio-util",
 ]
 
 [[package]]
