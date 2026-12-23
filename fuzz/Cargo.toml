@@ -17,6 +17,7 @@ bytes = "1"
 inventory-assessment = { path = "../crates/assessment" }
 inventory-core = { path = "../crates/core" }
 inventory-fleet-core = { path = "../crates/fleet-core" }
+inventory-read = { path = "../crates/inventory-read" }
 libfuzzer-sys = "0.4.13"
 minicbor = { version = "2.3.1", features = ["std"] }
 sha2 = "0.11.1"
@@ -45,6 +46,20 @@ bench = false
 [[bin]]
 name = "cost_part"
 path = "fuzz_targets/cost_part.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scope_head"
+path = "fuzz_targets/scope_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query_select"
+path = "fuzz_targets/query_select.rs"
 test = false
 doc = false
 bench = false

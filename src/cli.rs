@@ -39,7 +39,7 @@ pub enum Command {
     #[command(about = "Run one bounded, read-only PostgreSQL statement using a reader role")]
     Sql(SqlArgs),
 
-    #[command(about = "List, inspect, and run bundled offline named sample queries")]
+    #[command(about = "List, inspect, and run bundled samples and inventory library questions")]
     Query {
         #[command(subcommand)]
         command: QueryCommand,
@@ -218,23 +218,32 @@ pub struct McpArgs {
 
 #[derive(Subcommand)]
 pub enum QueryCommand {
-    #[command(about = "List locally bundled named queries")]
+    #[command(about = "List the bundled sample queries and the inventory library questions")]
     List,
     #[command(about = "Show a query definition and its validated plan hash")]
     Show {
-        #[arg(
-            value_name = "QUERY",
-            help = "Query ID (Q1) or exact bundled query name"
-        )]
+        #[arg(value_name = "QUERY", help = "Query ID (Q1, Q11) or exact query name")]
         query: String,
     },
-    #[command(about = "Execute a query against the bundled offline sample snapshot")]
+    #[command(
+        about = "Execute a bundled sample offline, or a library question against stored inventory"
+    )]
     Execute {
         #[arg(
             value_name = "QUERY",
-            help = "Query ID (Q1) or exact bundled query name"
+            help = "Query ID (Q1, Q11) or exact query name (sample_resources, ailib01.identifiers)"
         )]
         query: String,
+        #[arg(
+            long,
+            value_name = "NAME",
+            help = "Environment variable holding the PostgreSQL reader URL (library questions)"
+        )]
+        database_env: Option<String>,
+        #[arg(long, value_name = "ACCOUNT", help = "Only this 12-digit account")]
+        account: Option<String>,
+        #[arg(long, value_name = "REGION", help = "Only this region (or global)")]
+        region: Option<String>,
     },
 }
 

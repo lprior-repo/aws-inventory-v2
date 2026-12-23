@@ -66,6 +66,17 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     .execute(pool)
     .await?;
 
+    // 1,500 more stored keys, child scopes of the same tuple: more than one
+    // 1,000-key page of the paged scope read, folded into one entry.
+    let parent = format!(
+        "'\\x01'::bytea||{}||{}||{}||{}",
+        field("$1"),
+        field("$2"),
+        field("'AWS::Example::Kind0'"),
+        field("'parent-'||n")
+    );
+    insert_scopes(pool, "'ListThings0'", &parent, 1_500).await?;
+
     let files = tempfile::tempdir()?;
     let catalog_path = files.path().join("catalog");
     fs::write(&catalog_path, &catalog_bytes)?;
@@ -171,6 +182,43 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(tagged.status.code(), Some(3));
     check_eq!(String::from_utf8(tagged.stdout)?, "refused bounds\n");
     check_eq!(names(&history)?.len(), 2);
+
+    // Without the tags, more than `MAX_SWEEP_COVERAGE` (4,096) distinct
+    // (account, region, service, operation) entries refuse rather than drop.
+    sqlx::query("DELETE FROM inventory.tags")
+        .execute(pool)
+        .await?;
+    let unchanged = snapshot(url, &catalog_path, &history).await?;
+    check_eq!(String::from_utf8(unchanged.stdout)?, "unchanged\n");
+    insert_scopes(pool, "'ListMany'||n", "'\\x00'::bytea", 4_096).await?;
+    let wide = snapshot(url, &catalog_path, &history).await?;
+    check_eq!(wide.status.code(), Some(3));
+    check_eq!(String::from_utf8(wide.stdout)?, "refused bounds\n");
+    check_eq!(names(&history)?.len(), 2);
+    Ok(())
+}
+
+/// One length-prefixed scope key field, as the engine encodes it.
+fn field(text: &str) -> String {
+    format!("(int4send(octet_length(({text})::text))||convert_to(({text})::text,'UTF8'))")
+}
+
+/// Inserts `count` complete scope outcomes keyed by `$1`, `$2`, service
+/// `example`, `operation` and `tail`, for each `n` in 1..=count.
+async fn insert_scopes(pool: &PgPool, operation: &str, tail: &str, count: u32) -> TestResult {
+    let sql = format!(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         SELECT 's1', {}||{}||{}||{}||{tail}, 'complete', 30 FROM generate_series(1,{count}) n",
+        field("$1"),
+        field("$2"),
+        field("'example'"),
+        field(operation),
+    );
+    sqlx::query(AssertSqlSafe(sql))
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

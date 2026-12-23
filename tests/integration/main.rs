@@ -37,6 +37,7 @@ mod graph_rebuild_cli;
 mod mcp_cli;
 mod product_is_read_only;
 mod query_cli;
+mod query_library_cli;
 mod read_freshness;
 mod read_get;
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]

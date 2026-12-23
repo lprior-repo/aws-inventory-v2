@@ -52,7 +52,7 @@ content. `base[w]` is a ghost: the contents of the latest visible files when
 |---|---|
 | `Start` | `src/snapshot_command.rs::run` (`:25`; `started_at` = `now_ms` `:84`, before connecting) and `read` (`:126`): `inventory_read::pg` `snapshot()` opens `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` (`crates/inventory-read/src/pg.rs:145`); every later query uses that `Snapshot`'s `tx`; `started_at` = clock |
 | `ReadA` | `read_snapshot` (`src/snapshot_command.rs:142`): `Snapshot::reviewed_catalog` (`pg/catalog.rs:9`), `visit_records_bounded` (`pg/scan.rs:474`) with `max_rows` = 16,384 (`q01::MAX_RESOURCES`; `preflight_record_scan` `scan.rs:539` already fails with `RecordVisitLimit::Rows` above it, so no `+1` probe) and byte bounds |
-| `ReadB` | `page_row_slice` (`pg/snapshot.rs:85`) followed page by page; refuse when a row has `tags_truncated` (`pg.rs:196`, more than 1,000 tags dropped; `src/snapshot_command.rs:181`). Its `truncated` flag also means the page stopped at the 10 MiB `ROW_PAGE_BYTES` budget (`pg.rs:337`) with `next` set, which loses nothing, so that alone is not refused. `scope_freshness` (`pg/freshness.rs:202`, `src/snapshot_command.rs:209`; refuse when `total_scopes` != rows listed, i.e. more than 1,000 scopes, or when it is 0); `finished_at` = clock after the transaction ends |
+| `ReadB` | `page_row_slice` (`pg/snapshot.rs:85`) followed page by page; refuse when a row has `tags_truncated` (`pg.rs:196`, more than 1,000 tags dropped; `src/snapshot_command.rs:181`). Its `truncated` flag also means the page stopped at the 10 MiB `ROW_PAGE_BYTES` budget (`pg.rs:337`) with `next` set, which loses nothing, so that alone is not refused. every page of `latest_scope_outcomes` (`inventory-read/src/pg/scope_outcomes.rs:199`, `src/snapshot_command.rs:214`), folded by `plan::fold_scope` (`plan.rs:189`); refuse past 4,096 folded entries or when no scope was observed; `finished_at` = clock after the transaction ends |
 | `BuildStep` (`Refusal`, `Build`) | pure `src/snapshot_command/plan.rs`: `checks` (`:105`) reduced to `Checks`, decided by `first_refusal` (`plan/decision.rs:55`); `plan::build` (`:307`); both run from `plan::candidate` (`:504`) |
 | `SealStep` | pure `plan::seal` (`:463`) over `decision::fixed_point` (`plan/decision.rs:87`): `SectionDirectory::build(0x7f, frames, len)` and `encode` until the directory length is a fixed point, at most 16 encodings, else refuse `seal`. Deviation: the first guess is `SEAL_START` = 4,096 (above any 8-frame directory) rather than 0, so the guesses fall to the fixed point instead of rising to it; the accepted length is still checked to encode to itself, and `snap::open` validates the result |
 | `Validate` | `snap::open(&SnapshotIdentity::for_catalog(Aws, catalog), &bytes)` (`snap.rs:247`) in `plan::candidate`; `publish_new` validates the frames again before it takes the lock |
@@ -185,7 +185,8 @@ and content is a deterministic function of what was read plus
 `(started_at, finished_at)`. Sizes are units of the 64 MiB directory budget;
 per-snapshot bounds are one `fault` each and must refuse: `resources` and
 `section` (16,384 resources, 64 MiB per section) in the first half, `scopes`
-for every second-half refusal (more than 1,000 scope keys, no observed scope,
+for every second-half refusal (more than 1,000 scope keys today, more than
+4,096 folded coverage entries after the amendment below, no observed scope,
 which `SweepIdentity::new` rejects `s02.rs:103`, `page_row_slice` truncation,
 more than 100 tags on one resource, which `TagHistory` rejects; omitting them
 would be silent truncation). Sort, uniqueness, coverage folding and hash
@@ -212,10 +213,38 @@ and are ignored by the reader and the budget, but they use disk space.
 - Kani: `verification/snapshot-writer-kani` includes the production
   `plan/decision.rs` and `plan/proofs.rs` by path (`cargo kani` there).
 - Fuzz: `fuzz/fuzz_targets/snapshot_plan.rs`.
-- Known limit: `scope_freshness` lists at most 1,000 scopes and has no
-  cursor, so an inventory with more stored scope keys is refused `bounds`;
-  the `.snap` sweep section itself allows at most 4,096 coverage entries
-  (`s02::MAX_SWEEP_COVERAGE`).
+- The scope read pages `latest_scope_outcomes` (amendment below):
+  `src/snapshot_command.rs` `read_snapshot` folds each page with the pure
+  `plan::fold_scope` (`src/snapshot_command/plan.rs`), which refuses `bounds`
+  past `s02::MAX_SWEEP_COVERAGE` (4,096) folded entries; `checks` keeps the
+  same bound for any `Read`. `tests/integration/snapshot_cli.rs` publishes
+  with 1,500 extra (child) scope keys, more than one page, and refuses
+  `bounds` at 4,097 folded entries; `plan/tests.rs` pins the bound and that
+  folding page by page equals folding all keys at once (proptest). A commit
+  between scope pages is covered by
+  `crates/inventory-read/src/pg/scope_outcomes/tests.rs`
+  (`postgres_pages_see_only_their_snapshot_while_writers_commit_between_pages`).
+
+## Amendment (query library review, Dec 22): paged scope read
+
+`ReadB`'s scope coverage moves from `scope_freshness(0, 1000)` to every page
+of `latest_scope_outcomes` (no filter, root and child keys; defined in
+`specs/tla/query_library/README.md`) on the same `Snapshot`, so a
+multi-region inventory with more than 1,000 scope keys is no longer refused.
+`read_snapshot` folds each page into `fold_coverage`'s map as it reads and
+refuses `bounds` when the map passes `s02::MAX_SWEEP_COVERAGE` (4,096)
+entries or when no scope was observed; `scopes_total != listed` goes away.
+Each key's outcome is chosen with `latest_scope_observation`'s order, which
+differs from `scope_freshness`'s only by ranking ties more conservatively (a
+tied `complete` without retained order becomes `unobserved`), so the
+writer's coverage can only become less complete, never more. The model is
+unchanged: `ReadB` already reads all of its second half from one PostgreSQL
+version and `fault = "scopes"` already stands for every second-half bound
+refusal; only the comments in `SnapshotWriter.tla` that named
+`scope_freshness` were updated, and all 28 configs were re-run (see below).
+New Rust obligations: an integration test with more than 1,000 scope keys
+that publishes, one with more than 4,096 folded entries that refuses
+`bounds`, and one that commits between scope pages.
 
 ## Design decisions beyond the brief
 

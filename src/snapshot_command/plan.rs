@@ -7,7 +7,7 @@ use inventory_assessment::snapshot::{
     SnapshotIdentity,
     s01::{MAX_FILE_BYTES, SectionCodec, SectionDirectory, SectionFrame, SectionKind},
     s02::{
-        ScopeCoverage, SweepCodecError, SweepCompletion, SweepIdentity, SweepIdentityInput,
+        MAX_SWEEP_COVERAGE, ScopeCoverage, SweepCodecError, SweepCompletion, SweepIdentity, SweepIdentityInput,
         SweepMode, SweepSnapshot,
     },
     s03::{ObservationHistory, ResourceIdentity},
@@ -94,7 +94,6 @@ pub(crate) struct Read {
     pub rows: Vec<StoredRow>,
     pub rows_truncated: bool,
     pub scopes: Vec<StoredScope>,
-    pub scopes_total: u64,
 }
 
 /// One stored scope key per row; parent-scoped keys repeat the 4-tuple.
@@ -104,7 +103,6 @@ pub(crate) fn fold_outcome(left: ScopeOutcome, right: ScopeOutcome) -> ScopeOutc
 
 pub(crate) fn checks(read: &Read, catalog: &[u8], started_ms: i64, finished_ms: i64) -> Checks {
     let max_resources = usize::try_from(MAX_RESOURCE_COUNT).unwrap_or(usize::MAX);
-    let listed = u64::try_from(read.scopes.len()).unwrap_or(u64::MAX);
     Checks {
         catalog_matches: read.catalog.as_deref() == Some(catalog),
         started_ms,
@@ -113,7 +111,7 @@ pub(crate) fn checks(read: &Read, catalog: &[u8], started_ms: i64, finished_ms: 
             || read.rows.len() > max_resources
             || read.rows_truncated
             || read.scopes.is_empty()
-            || read.scopes_total != listed,
+            || fold_coverage(&read.scopes).len() > MAX_SWEEP_COVERAGE,
         latest_stored_ms: read
             .rows
             .iter()
@@ -180,6 +178,42 @@ pub(crate) fn fold_coverage(scopes: &[StoredScope]) -> BTreeMap<ScopeTuple<'_>, 
             .or_insert(scope.outcome);
     }
     folded
+}
+
+/// One `(account, region, service, operation)` coverage entry, owned.
+pub(crate) type OwnedScopeTuple = (String, String, String, String);
+
+/// Folds one stored scope key into the running coverage map the shell keeps
+/// while it pages, so it holds one page plus the map. Refuses `Bounds` once
+/// the map would pass `MAX_SWEEP_COVERAGE` entries.
+pub(crate) fn fold_scope(
+    folded: &mut BTreeMap<OwnedScopeTuple, ScopeOutcome>,
+    scope: StoredScope,
+) -> Result<(), Refusal> {
+    let tuple = (scope.account, scope.region, scope.service, scope.operation);
+    if let Some(outcome) = folded.get_mut(&tuple) {
+        *outcome = fold_outcome(*outcome, scope.outcome);
+        return Ok(());
+    }
+    if folded.len() >= MAX_SWEEP_COVERAGE {
+        return Err(Refusal::Bounds);
+    }
+    folded.insert(tuple, scope.outcome);
+    Ok(())
+}
+
+/// The folded map as one stored scope per entry, in tuple order.
+pub(crate) fn folded_scopes(folded: BTreeMap<OwnedScopeTuple, ScopeOutcome>) -> Vec<StoredScope> {
+    folded
+        .into_iter()
+        .map(|((account, region, service, operation), outcome)| StoredScope {
+            account,
+            region,
+            service,
+            operation,
+            outcome,
+        })
+        .collect()
 }
 
 /// The account/region pairs whose tags may be written, and the honest

@@ -1,0 +1,239 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "test assertions in fallible tests"
+)]
+
+use super::*;
+use crate::query::library::{
+    InventoryLibrary, Question, inventory_snapshot_schema,
+    projection::{
+        CapturedCoverage, CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
+        CapturedScope, DetailMissingReason,
+    },
+};
+use crate::query::q03::{QueryBudget, QueryOutcome, Scalar};
+use inventory_core::{
+    inventory::{AccountId, Region, ResourceId, ResourceKey},
+    record::{KeyRef, Record, RecordBuilder, ValueRef},
+};
+use inventory_read::native::NativeReadContract;
+use tokio_util::sync::CancellationToken;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn catalog() -> TestResult<RuntimeCatalog<'static>> {
+    Ok(RuntimeCatalog::from_bytes(include_bytes!(
+        "../../../../../../catalog/aws-api.catalog"
+    ))?)
+}
+
+fn ids(values: &[u32]) -> TestResult<Vec<FieldId>> {
+    Ok(values
+        .iter()
+        .map(|value| FieldId::new(*value))
+        .collect::<Result<_, _>>()?)
+}
+
+/// The field path each `tests/ailibNN.rs` pack builds, by its pinned ids.
+fn pinned(subject: Subject) -> TestResult<SubjectFieldPath> {
+    Ok(match subject {
+        Subject::Instances => SubjectFieldPath::new(subject, ids(&[26_130, 17_136])?),
+        Subject::Volumes
+        | Subject::Snapshots
+        | Subject::Vpcs
+        | Subject::Subnets
+        | Subject::NatGateways
+        | Subject::Functions
+        | Subject::Endpoints => SubjectFieldPath::new(subject, ids(&[26_130])?),
+        Subject::Addresses => {
+            SubjectFieldPath::eip_association(ids(&[1_848])?, ids(&[13_214])?, ids(&[17_307])?)
+        }
+        Subject::LoadBalancers => SubjectFieldPath::new(subject, ids(&[26_130, 4_497])?),
+        Subject::Databases => SubjectFieldPath::new(subject, ids(&[6_442])?),
+        Subject::Clusters | Subject::Containers | Subject::Certificates => {
+            SubjectFieldPath::new(subject, ids(&[26_218])?)
+        }
+        Subject::Buckets => SubjectFieldPath::new(subject, ids(&[3_222])?),
+        Subject::Queues => SubjectFieldPath::queue_fifo(ids(&[2_003, 17_136])?),
+        Subject::Topics => SubjectFieldPath::topic_fifo_attribute(ids(&[2_003])?),
+        Subject::LogGroups => SubjectFieldPath::new(subject, ids(&[40_163])?),
+        Subject::Backups => SubjectFieldPath::new(subject, ids(&[29_687])?),
+        Subject::Stacks => SubjectFieldPath::new(subject, ids(&[25_956])?),
+    })
+}
+
+fn contract() -> NativeReadContract {
+    NativeReadContract {
+        endpoint_host: "fixture".to_owned(),
+        endpoint_port: 5432,
+        catalog_digest: [1; 32],
+        database_name: "inventory".to_owned(),
+        database_oid: 1,
+        collation: "C".to_owned(),
+        collation_version: None,
+        collation_provider: "libc".to_owned(),
+        locale: Some("C".to_owned()),
+        actual_collation_version: None,
+    }
+}
+
+#[test]
+fn every_subject_resolves_to_the_path_its_pack_tests_pin() -> TestResult {
+    let catalog = catalog()?;
+    let registrations = subject_fields(&catalog)?;
+    assert_eq!(registrations.len(), Subject::ALL.len());
+    for (subject, registration) in Subject::ALL.into_iter().zip(&registrations) {
+        assert_eq!(registration.field, pinned(subject)?, "{subject:?}");
+        assert_eq!(registration.field.subject(), subject);
+        assert_eq!(registration.schema.kind().as_str(), subject.catalog_kind());
+        assert_eq!(
+            subject_registration(&catalog, subject)?,
+            registration.clone()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn every_registration_is_accepted_by_the_capture_and_projects_its_subject() -> TestResult {
+    let catalog = catalog()?;
+    for registration in subject_fields(&catalog)? {
+        let subject = registration.field.subject();
+        let capture = CapturedInventory::new(
+            contract(),
+            vec![registration.schema.clone()],
+            vec![registration.field.clone()],
+            Vec::new(),
+            Vec::new(),
+        )?;
+        let projection = CapturedProjection::project(&capture, subject)?;
+        assert!(projection.coverage().scopes().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_catalog_name_that_is_missing_refuses_unsupported_schema() -> TestResult {
+    let catalog = catalog()?;
+    assert_eq!(
+        path(&catalog, &["State", "NoSuchFieldNameInTheCatalog"]),
+        Err(ProjectionError::UnsupportedSchema)
+    );
+    assert_eq!(path(&catalog, &["State"])?, ids(&[26_130])?);
+    assert_eq!(path(&catalog, &[])?, Vec::new());
+    Ok(())
+}
+
+fn record(build: impl FnOnce(&mut RecordBuilder) -> TestResult) -> TestResult<Record> {
+    let mut builder = RecordBuilder::new(1024, 16, 4)?;
+    builder.begin_map(None)?;
+    build(&mut builder)?;
+    builder.end()?;
+    Ok(builder.finish()?)
+}
+
+async fn state_rows(
+    registration: &SubjectRegistration,
+    record: Record,
+) -> TestResult<Vec<Vec<Scalar>>> {
+    let subject = registration.field.subject();
+    let account = AccountId::parse("111111111111")?;
+    let region = Region::parse("us-east-1")?;
+    let kind = Kind::parse(subject.catalog_kind())?;
+    let capture = CapturedInventory::new(
+        contract(),
+        vec![registration.schema.clone()],
+        vec![registration.field.clone()],
+        vec![CapturedScope::new(
+            account.clone(),
+            region.clone(),
+            kind.clone(),
+            CapturedCoverage::Complete,
+        )],
+        vec![CapturedResource::new(
+            ResourceKey {
+                account,
+                region,
+                kind,
+                id: ResourceId::parse("r-1")?,
+            },
+            record,
+            CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+        )],
+    )?;
+    let (tables, coverage) = CapturedProjection::project(&capture, subject)?.into_parts();
+    let schema = inventory_snapshot_schema()?;
+    let library = InventoryLibrary::new(&schema)?;
+    match library
+        .run(
+            subject,
+            Question::ByState,
+            &tables,
+            &coverage,
+            None,
+            None,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?
+    {
+        QueryOutcome::Complete { rows, .. } => Ok(rows.into_iter().map(|row| row.0).collect()),
+        other => Err(format!("unexpected outcome {other:?}").into()),
+    }
+}
+
+#[tokio::test]
+async fn registered_paths_read_the_state_the_pack_tests_expect() -> TestResult {
+    let catalog = catalog()?;
+    let text = |value: &str| Scalar::Text(value.into());
+    let row = |state: &str| {
+        vec![
+            text("111111111111"),
+            text("us-east-1"),
+            text(state),
+            Scalar::Integer(1),
+        ]
+    };
+
+    let instances = subject_registration(&catalog, Subject::Instances)?;
+    let [state, name] = ids(&[26_130, 17_136])?[..] else {
+        return Err("path".into());
+    };
+    let running = record(|builder| {
+        builder.begin_map(Some(KeyRef::Field(state)))?;
+        builder.scalar(Some(KeyRef::Field(name)), ValueRef::Text("running"))?;
+        builder.end()?;
+        Ok(())
+    })?;
+    assert_eq!(state_rows(&instances, running).await?, vec![row("running")]);
+
+    let queues = subject_registration(&catalog, Subject::Queues)?;
+    let [attributes, name] = ids(&[2_003, 17_136])?[..] else {
+        return Err("path".into());
+    };
+    let fifo = record(|builder| {
+        builder.begin_map(Some(KeyRef::Field(attributes)))?;
+        builder.scalar(Some(KeyRef::Field(name)), ValueRef::Text("true"))?;
+        builder.end()?;
+        Ok(())
+    })?;
+    assert_eq!(state_rows(&queues, fifo).await?, vec![row("fifo")]);
+
+    let stacks = subject_registration(&catalog, Subject::Stacks)?;
+    let status = FieldId::new(25_956)?;
+    let created = record(|builder| {
+        builder.scalar(
+            Some(KeyRef::Field(status)),
+            ValueRef::Text("CREATE_COMPLETE"),
+        )?;
+        Ok(())
+    })?;
+    assert_eq!(
+        state_rows(&stacks, created).await?,
+        vec![row("CREATE_COMPLETE")]
+    );
+    // A record without the field has no observed state, so no group.
+    let empty = record(|_| Ok(()))?;
+    assert_eq!(state_rows(&stacks, empty).await?, Vec::<Vec<Scalar>>::new());
+    Ok(())
+}

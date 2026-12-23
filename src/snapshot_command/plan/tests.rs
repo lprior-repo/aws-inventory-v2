@@ -66,7 +66,6 @@ fn read(ids: &[&str]) -> Read {
             "DescribeInstances",
             ScopeOutcome::Complete,
         )],
-        scopes_total: 1,
         ..Read::default()
     };
     for id in ids {
@@ -207,12 +206,7 @@ fn checks_read_every_bound_and_stored_time() {
         ..base.clone()
     }));
     assert!(over(Read {
-        scopes_total: 2,
-        ..base.clone()
-    }));
-    assert!(over(Read {
         scopes: Vec::new(),
-        scopes_total: 0,
         ..base.clone()
     }));
     let limit = usize::try_from(MAX_RESOURCES).unwrap_or(usize::MAX);
@@ -433,7 +427,6 @@ fn candidate_opens_with_admitted_tags_and_honest_completion() -> TestResult {
         "DescribeInstances",
         ScopeOutcome::Failed,
     ));
-    partial.scopes_total = 2;
     let partial = built(&partial, 1, 40).map_err(Refusal::as_str)?;
     let (tags, records) = opened(&partial, |snapshot| {
         (tag_count(snapshot), records_complete(snapshot))
@@ -774,7 +767,6 @@ fn arbitrary_read() -> impl Strategy<Value = Read> {
             for (account, region, operation, outcome) in scopes {
                 read.scopes.push(scope(account, region, operation, outcome));
             }
-            read.scopes_total = u64::try_from(read.scopes.len()).unwrap_or(u64::MAX);
             read
         })
 }
@@ -833,10 +825,8 @@ fn sweep_axis_bounds_refuse_rather_than_truncate() {
             )
         })
         .collect();
-    wide.scopes_total = 257;
     assert_eq!(built(&wide, 1, 40), Err(Refusal::Bounds));
     wide.scopes.pop();
-    wide.scopes_total = 256;
     assert_eq!(built(&wide, 1, 40).err(), None);
 }
 
@@ -854,4 +844,66 @@ fn directory_refuses_a_file_over_the_size_limit() -> TestResult {
         Err(Refusal::Bounds)
     );
     Ok(())
+}
+
+#[test]
+fn fold_scope_keeps_one_entry_per_tuple_and_refuses_past_the_coverage_bound() {
+    let mut folded = BTreeMap::new();
+    let entry = |index: usize, outcome| {
+        scope(
+            &format!("{:012}", index / 64),
+            "us-east-1",
+            &format!("Describe{}", index % 64),
+            outcome,
+        )
+    };
+    for index in 0..MAX_SWEEP_COVERAGE {
+        assert_eq!(
+            fold_scope(&mut folded, entry(index, ScopeOutcome::Complete)),
+            Ok(())
+        );
+    }
+    // A repeated tuple (a parent-scoped key) folds without a new entry, at
+    // the bound too.
+    assert_eq!(
+        fold_scope(&mut folded, entry(0, ScopeOutcome::Failed)),
+        Ok(())
+    );
+    assert_eq!(folded.len(), MAX_SWEEP_COVERAGE);
+    assert_eq!(
+        folded.values().filter(|outcome| **outcome != ScopeOutcome::Complete).count(),
+        1
+    );
+    assert_eq!(
+        fold_scope(&mut folded, entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete)),
+        Err(Refusal::Bounds)
+    );
+    assert_eq!(folded.len(), MAX_SWEEP_COVERAGE);
+
+    let mut read = read(&[]);
+    read.scopes = folded_scopes(folded);
+    assert!(!checks(&read, CATALOG, 1, 40).over_bounds);
+    read.scopes.push(entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete));
+    assert!(checks(&read, CATALOG, 1, 40).over_bounds);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn folding_page_by_page_equals_folding_every_key_at_once(read in arbitrary_read(), split in 0_usize..8) {
+        let mut folded = BTreeMap::new();
+        let (first, second) = read.scopes.split_at(split.min(read.scopes.len()));
+        for scope in second.iter().chain(first) {
+            prop_assert_eq!(fold_scope(&mut folded, scope.clone()), Ok(()));
+        }
+        let paged = folded_scopes(folded);
+        prop_assert_eq!(
+            fold_coverage(&paged).into_iter().collect::<Vec<_>>(),
+            fold_coverage(&read.scopes).into_iter().collect::<Vec<_>>()
+        );
+        let mut once = read.clone();
+        once.scopes = paged;
+        prop_assert_eq!(built(&once, 50, 60), built(&read, 50, 60));
+    }
 }

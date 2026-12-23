@@ -55,9 +55,11 @@ CatalogFaults == {"catalog_other", "catalog_absent"}
 \* Read in the first half of the transaction (catalog, records) ...
 BoundFaultsA == {"resources", "section"}
 \* ... and in the second half (history, tags, scope coverage): "scopes" stands
-\* for every second-half refusal (scope_freshness total_scopes > rows listed,
-\* no observed scope at all, page_row_slice truncated, > 100 tags on one
-\* resource); the code reports them with finer reasons.
+\* for every second-half refusal (more than s02::MAX_SWEEP_COVERAGE = 4,096
+\* folded (account, region, service, operation) entries from the paged
+\* latest_scope_outcomes read, no observed scope at all, page_row_slice
+\* truncated, > 100 tags on one resource); the code reports them with finer
+\* reasons.  (Amended: scope_freshness's 1,000-key cap no longer applies.)
 CompleteIn(cov) == {s \in Scopes : cov[s] = "complete"}
 
 \* Encoded directory length for a guessed directory length d and payload p.
@@ -231,7 +233,8 @@ ReadA(w) ==
     /\ UNCHANGED <<envVars, reason, pin, verB, dB, started, finished, cand,
                    seal, tmp, tmpDur, touched, base>>
 
-\* page_row_slice (history, tags), scope_freshness; finished_at = clock.
+\* page_row_slice (history, tags), every page of latest_scope_outcomes, all
+\* in the one transaction; finished_at = clock.
 ReadB(w) ==
     /\ pc[w] = "readB"
     /\ verB' = [verB EXCEPT ![w] = ReadVersion(w)]
