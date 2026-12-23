@@ -345,7 +345,7 @@ fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> C
             && ev.alias_has_event_source_mapping.is_some(),
         ev.alias_references_complete == Some(true),
         match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
-        match ev.alias_name { Some(name) => alias_name_is_test_spec(name), None => false }
+        match ev.alias_name { Some(name) => alias_name_is_test_exec(name), None => false }
             && ev.alias_invocations_90d == Some(0)
             && ev.alias_references_complete == Some(true)
             && ev.alias_has_production_reference == Some(false)
@@ -358,6 +358,18 @@ fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> C
     }
     result
 }
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(name)))]
+fn alias_name_is_test_exec(name: [u8; 128]) -> bool {
+    name[0] == b't'
+        && name[1] == b'e'
+        && name[2] == b's'
+        && name[3] == b't'
+        && name[4] == b'-'
+        && name[5] != 0
 }
 
 #[cfg(not(inventory_verus))]

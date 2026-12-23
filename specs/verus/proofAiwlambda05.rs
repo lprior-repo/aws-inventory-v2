@@ -143,7 +143,7 @@ proof fn positive_delta_below_ten_percent_is_rejected()
 
 proof fn alias_requires_complete_nonproduction_zero_invocation_evidence(evidence: FunctionEvidence)
     requires
-        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
         evidence.alias_invocations_90d == Some(0),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(false),
@@ -192,7 +192,7 @@ proof fn incomplete_alias_evidence_is_not_assessed()
 
 proof fn active_invocation_excludes_test_alias(evidence: FunctionEvidence)
     requires
-        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
         evidence.alias_invocations_90d == Some(1),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(false),
@@ -205,7 +205,7 @@ proof fn active_invocation_excludes_test_alias(evidence: FunctionEvidence)
 
 proof fn production_reference_excludes_test_alias(evidence: FunctionEvidence)
     requires
-        evidence.alias_name.is_some_and(wlambda05::alias_name_is_test_spec),
+        match evidence.alias_name { Some(name) => wlambda05::alias_name_is_test_spec(name), None => false },
         evidence.alias_invocations_90d == Some(0),
         evidence.alias_references_complete == Some(true),
         evidence.alias_has_production_reference == Some(true),

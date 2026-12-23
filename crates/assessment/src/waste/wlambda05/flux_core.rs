@@ -34,7 +34,7 @@ use vstd::prelude::{verus_spec, verus_verify};
 verus! {
     pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
         x86 > 0 && arm >= 0 && arm <= x86
-            && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0i128 } else { 1i128 }
+            && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 }
     }
 }
 
