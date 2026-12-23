@@ -123,8 +123,23 @@ pub struct SavingsPublication {
 }
 
 pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
+    if items.len() > MAX_WS304_OBJECTS * 2 {
+        return SavingsPublication::default();
+    }
     let mut publication = SavingsPublication::default();
-    for item in items {
+    if publication.lines.try_reserve_exact(items.len()).is_err() {
+        return publication;
+    }
+    for (index, item) in items.iter().enumerate() {
+        if let Some(previous) = items[..index]
+            .iter()
+            .find(|previous| previous.subject_id == item.subject_id && previous.check == item.check)
+        {
+            if previous != item {
+                return SavingsPublication::default();
+            }
+            continue;
+        }
         if let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result.economic_effect
         {
             publication.lines.push(SavingsLine {

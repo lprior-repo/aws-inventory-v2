@@ -532,3 +532,30 @@ fn evaluator_accepts_512_distinct_objects_and_rejects_513() {
         })
     );
 }
+
+#[test]
+fn publication_deduplicates_repeated_items_and_rejects_conflicts() {
+    let items = super::consumer::evaluate_ws304(&[cold(90)]).unwrap();
+    assert_eq!(items.len(), 1);
+
+    let single = super::consumer::publish_ws304_savings(&items);
+    let duplicate = super::consumer::publish_ws304_savings(&[items[0], items[0]]);
+    assert_eq!(duplicate, single);
+
+    let mut conflict = items[0];
+    if let EconomicEffect::AvoidableSavings {
+        amount_micros,
+        quote_source,
+    } = conflict.result.economic_effect
+    {
+        conflict.result.economic_effect = EconomicEffect::AvoidableSavings {
+            amount_micros: amount_micros + 1,
+            quote_source,
+        };
+    }
+    assert!(
+        super::consumer::publish_ws304_savings(&[items[0], conflict])
+            .lines
+            .is_empty()
+    );
+}
