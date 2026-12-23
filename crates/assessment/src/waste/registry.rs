@@ -132,7 +132,11 @@ pub const CHECKS: &[Check] = &[
     check!("dynamodb.unconsumed_stream_retention", ["AWS::DynamoDB::Table"], "stream configuration"; "complete 30-day stream consumer history"),
     check!("ebs.gp2_to_gp3_delta", ["AWS::EC2::Volume"], "volume type, size and capacity"; "compatible gp3 performance scenario and matched baseline/alternative quotes"),
     check!("ebs.io1_to_io2_delta", ["AWS::EC2::Volume"], "volume type, size and IOPS"; "compatible io2 performance scenario and matched baseline/alternative quotes"),
+    check!("ebs.stopped_instance_retention", ["AWS::EC2::Volume"], "volume identity, complete EC2 stopped-instance attachment mapping, billed GiB-month, and protection state"; "DescribeInstances/DescribeVolumes attachment mapping, stopped-state duration, CUR billed quantity, and retention/protection evidence"),
+    check!("ebs.unclaimed_kubernetes_disk", ["AWS::EC2::Volume"], "volume identity, backing PV, complete Kubernetes PV/PVC/pod reference closure, billed GiB-month, and protection state"; "complete cluster and EC2 volume scope, PV/PVC/pod references for the 90-day window, CUR billed quantity, and retention/protection evidence"),
     check!("ec2.oversized_memory", ["AWS::EC2::Instance"], "instance configuration"; "complete 30-day guest memory p95 and compatible smaller-instance quote"),
+    check!("ec2.legacy_generation_price_gap", ["AWS::EC2::Instance"], "instance identity/type, compatible performance evidence, measured billed hours, and exact same-region old/current generation quotes"; "complete EC2 inventory and compatibility evidence, measured billed hours, and matched regional offers"),
+    check!("ec2.burstable_credit_premium", ["AWS::EC2::Instance"], "instance identity/type, complete 30-day CPU-credit balance and surplus-credit charges, and approved alternative quote"; "authoritative subject- and period-bound CPU-credit balance/charge ledger for a complete 30-day window and matched alternative pricing"),
     check!("ec2.underused_accelerator", ["AWS::EC2::Instance"], "instance configuration"; "complete 30-day accelerator utilization and compatibility evidence"),
     check!("ec2.off_hours_nonproduction_runtime", ["AWS::EC2::Instance"], "instance identity and tags"; "owner-approved stop schedule and complete 30-day runtime history"),
     check!("ec2.unmatched_reserved_instance", ["AWS::EC2::Instance"], "instance and reservation attributes"; "complete 30-day eligible instance-hour matching, not just CUR charges"),
@@ -189,6 +193,42 @@ mod tests {
             .iter()
             .find(|check| check.id == id)
             .expect("registered check")
+    }
+
+    #[test]
+    fn newly_published_ebs_and_ec2_checks_fail_closed() {
+        let expected = [
+            (
+                "ebs.stopped_instance_retention",
+                "AWS::EC2::Volume",
+                "volume identity, complete EC2 stopped-instance attachment mapping, billed GiB-month, and protection state",
+                "DescribeInstances/DescribeVolumes attachment mapping, stopped-state duration, CUR billed quantity, and retention/protection evidence",
+            ),
+            (
+                "ebs.unclaimed_kubernetes_disk",
+                "AWS::EC2::Volume",
+                "volume identity, backing PV, complete Kubernetes PV/PVC/pod reference closure, billed GiB-month, and protection state",
+                "complete cluster and EC2 volume scope, PV/PVC/pod references for the 90-day window, CUR billed quantity, and retention/protection evidence",
+            ),
+            (
+                "ec2.legacy_generation_price_gap",
+                "AWS::EC2::Instance",
+                "instance identity/type, compatible performance evidence, measured billed hours, and exact same-region old/current generation quotes",
+                "complete EC2 inventory and compatibility evidence, measured billed hours, and matched regional offers",
+            ),
+            (
+                "ec2.burstable_credit_premium",
+                "AWS::EC2::Instance",
+                "instance identity/type, complete 30-day CPU-credit balance and surplus-credit charges, and approved alternative quote",
+                "authoritative subject- and period-bound CPU-credit balance/charge ledger for a complete 30-day window and matched alternative pricing",
+            ),
+        ];
+        for (id, kind, available, missing) in expected {
+            let check = check(id);
+            assert_eq!(check.kinds, &[kind]);
+            assert_eq!(check.required_evidence, format!("{available}; {missing}"));
+            assert!(matches!(check.runner, Runner::Unavailable(actual) if actual == missing));
+        }
     }
 
     #[test]

@@ -363,15 +363,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -383,8 +381,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -392,8 +389,7 @@ async fn run_consumer(
         .run(
             Subject::Clusters,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -487,33 +483,16 @@ fn status_groups(recovered: bool) -> Vec<EvalRow> {
 
 async fn assert_status_consumer_answers(
     consumer: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     recovered: bool,
 ) -> TestResult {
     assert_rows(
-        run_consumer(
-            consumer,
-            Question::Identifiers,
-            tables,
-            coverage,
-            None,
-            None,
-        )
-        .await?,
+        run_consumer(consumer, Question::Identifiers, projection, None, None).await?,
         Question::Identifiers,
         status_identifiers(),
     )?;
     assert_rows(
-        run_consumer(
-            consumer,
-            Question::CountByAccount,
-            tables,
-            coverage,
-            None,
-            None,
-        )
-        .await?,
+        run_consumer(consumer, Question::CountByAccount, projection, None, None).await?,
         Question::CountByAccount,
         vec![
             row(vec![text(ACCOUNT_A), integer(2)]),
@@ -521,7 +500,7 @@ async fn assert_status_consumer_answers(
         ],
     )?;
     assert_rows(
-        run_consumer(consumer, Question::ByState, tables, coverage, None, None).await?,
+        run_consumer(consumer, Question::ByState, projection, None, None).await?,
         Question::ByState,
         status_groups(recovered),
     )
@@ -531,7 +510,7 @@ async fn assert_status_consumer_answers(
 async fn all_five_cluster_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Clusters)?.into_parts();
+    let projection = fixture.project(Subject::Clusters)?.into_parts();
     let direct = ailib10::new(&schema)?;
     let registered = ailib10::register(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
@@ -626,12 +605,12 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
         assert_eq!(actual_schema, expected_schema(question));
         let rows = expected(question).1;
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            run_consumer(&library, question, &projection, None, None).await?,
             question,
             rows,
         )?;
@@ -640,8 +619,7 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
         run_pack(
             consumer,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -687,8 +665,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -703,11 +680,11 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&library, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -715,8 +692,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -727,8 +703,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -739,8 +714,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -752,8 +726,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -774,15 +747,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     let single_parts = single_scope.project(Subject::Clusters)?.into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(
-                &library,
-                question,
-                &single_parts.0,
-                &single_parts.1,
-                None,
-                None
-            )
-            .await,
+            run_consumer(&library, question, &single_parts, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -790,8 +755,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::CountByAccount,
-            &single_parts.0,
-            &single_parts.1,
+            &single_parts,
             Some(ACCOUNT_A),
             None
         )
@@ -802,8 +766,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::CountByAccount,
-            &single_parts.0,
-            &single_parts.1,
+            &single_parts,
             Some(ACCOUNT_B),
             None,
         )
@@ -815,8 +778,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         run_consumer(
             &library,
             Question::Identifiers,
-            &single_parts.0,
-            &single_parts.1,
+            &single_parts,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -832,12 +794,12 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            run_consumer(&library, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -906,7 +868,7 @@ async fn model_shaped_cluster_status_payloads_are_counted_by_state() -> TestResu
             )],
             vec![CapturedResource::new(key, record, CapturedDetail::Complete)],
         )?;
-        let (tables, coverage) =
+        let projection =
             library::projection::CapturedProjection::project(&capture, subject)?.into_parts();
         let schema = snapshot_schema()?;
         let pack = InventoryLibrary::new(&schema)?;
@@ -915,8 +877,7 @@ async fn model_shaped_cluster_status_payloads_are_counted_by_state() -> TestResu
                 .ok_or_else(|| std::io::Error::other("subject pack is not registered"))?
                 .run(
                     Question::ByState,
-                    &tables,
-                    &coverage,
+                    &projection,
                     None,
                     None,
                     QueryBudget::default(),
@@ -942,14 +903,14 @@ async fn absent_cluster_status_is_unobserved_and_recovers_without_losing_rows() 
     let absent = status_fixture(false)?
         .project(Subject::Clusters)?
         .into_parts();
-    check_status_projection(&absent.0, false)?;
-    assert_status_consumer_answers(&consumer, &absent.0, &absent.1, false).await?;
+    check_status_projection(absent.tables(), false)?;
+    assert_status_consumer_answers(&consumer, &absent, false).await?;
 
     let recovered = status_fixture(true)?
         .project(Subject::Clusters)?
         .into_parts();
-    check_status_projection(&recovered.0, true)?;
-    assert_status_consumer_answers(&consumer, &recovered.0, &recovered.1, true).await
+    check_status_projection(recovered.tables(), true)?;
+    assert_status_consumer_answers(&consumer, &recovered, true).await
 }
 
 proptest! {
@@ -973,13 +934,13 @@ proptest! {
             let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let direct_before = run_pack(&pack, question, &base.0, &base.1, None, None).await
+                let direct_before = run_pack(&pack, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let direct_after = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let direct_after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_before = run_consumer(&consumer, question, &base.0, &base.1, None, None).await
+                let consumer_before = run_consumer(&consumer, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_after = run_consumer(&consumer, question, &permuted.0, &permuted.1, None, None).await
+                let consumer_after = run_consumer(&consumer, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
