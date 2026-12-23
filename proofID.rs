@@ -3,6 +3,9 @@
 
 #[path = "crates/assessment/src/prices/p08/decision.rs"]
 mod p08_decision;
+use p08_decision::ConversionError;
+#[path = "crates/assessment/src/prices/p08/arithmetic.rs"]
+mod p08_arithmetic;
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -26,11 +29,123 @@ verus! {
         assert(cache_dimension == Some(p08_decision::CapacityDimension::Cache));
         assert(inference_dimension == Some(p08_decision::CapacityDimension::Inference));
         assert(database_dimension == Some(p08_decision::CapacityDimension::DatabaseThroughput));
-        assert(request_dimension == None);
-        assert(unknown_dimension == None);
+        assert(request_dimension == None::<p08_decision::CapacityDimension>);
+        assert(unknown_dimension == None::<p08_decision::CapacityDimension>);
     }
 
-    proof fn capacity_factor_one_hour_doubles_exactly() {
+    proof fn capacity_gcd_is_divisor(value: int, divisor: int)
+        requires value >= 0, divisor > 0, value % divisor == 0,
+        ensures p08_decision::gcd_spec(value, divisor) == divisor,
+    {
+        reveal_with_fuel(p08_decision::gcd_spec, 2);
+        vstd::arithmetic::div_mod::lemma_mod_self_0(divisor);
+        assert(p08_decision::gcd_spec(value, divisor) == p08_decision::gcd_spec(divisor, 0));
+        assert(p08_decision::gcd_spec(divisor, 0) == divisor);
+    }
+
+    proof fn capacity_fractional_spec(units: i128)
+        requires 0 <= units && units <= i128::MAX / 3_600,
+        ensures p08_arithmetic::capacity_quantity_model(units as int, 1_800int, 2int, 1int)
+            == Ok::<i128, ConversionError>(units),
+    {
+        if units == 0 {
+            reveal_with_fuel(p08_arithmetic::capacity_quantity_model, 1);
+        } else {
+            let product = units as int * 3_600int;
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(product, 3_600int);
+            assert(product % 3_600int == 0) by (nonlinear_arith)
+                requires product == units as int * 3_600int;
+            assert(product / 3_600int == units as int) by (nonlinear_arith)
+                requires product == units as int * 3_600int,
+                    product % 3_600int == 0,
+                    product == 3_600int * (product / 3_600int)
+                        + product % 3_600int;
+            p08_arithmetic::exact_capacity_quantity(
+                units as int, 1_800int, 2int, 1int, 3_600int, units as int, units as int,
+            );
+        }
+    }
+    proof fn capacity_one_hour_exact(units: i128)
+        requires 0 <= units && units <= i128::MAX,
+        ensures p08_decision::capacity_quantity_spec(units, 3_600, 1, 1)
+            == Ok::<i128, p08_decision::ConversionError>(units),
+    {
+        let capacity = units as int;
+        let duration = 3_600int;
+        let common = p08_decision::gcd_spec(capacity, duration);
+        p08_decision::gcd_positive(capacity, duration);
+        p08_decision::gcd_divides_inputs(capacity, duration);
+        let reduced_capacity = capacity / common;
+        let reduced_duration = duration / common;
+        assert(capacity % common == 0);
+        assert(duration % common == 0);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(capacity, common);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(duration, common);
+        assert(capacity == common * reduced_capacity) by (nonlinear_arith)
+            requires capacity % common == 0,
+                reduced_capacity == capacity / common,
+                capacity == common * (capacity / common) + capacity % common;
+        assert(duration == common * reduced_duration) by (nonlinear_arith)
+            requires duration % common == 0,
+                reduced_duration == duration / common,
+                duration == common * (duration / common) + duration % common;
+        assert(reduced_duration > 0) by (nonlinear_arith)
+            requires common > 0, duration > 0, duration == common * reduced_duration;
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(duration, reduced_duration);
+        vstd::arithmetic::div_mod::lemma_mod_multiples_vanish(common, 0, reduced_duration);
+        assert(duration % reduced_duration == 0);
+        capacity_gcd_is_divisor(duration, reduced_duration);
+
+        let second = p08_decision::gcd_spec(duration, reduced_duration);
+        p08_decision::gcd_positive(duration, reduced_duration);
+        p08_decision::gcd_divides_inputs(duration, reduced_duration);
+        capacity_gcd_is_divisor(duration, reduced_duration);
+        assert(second == reduced_duration);
+        assert(duration == 3_600);
+        assert(duration == common * reduced_duration);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(duration, reduced_duration);
+        assert(duration % reduced_duration == 0);
+        assert(duration == reduced_duration * (duration / reduced_duration)
+            + duration % reduced_duration);
+        assert(duration >= reduced_duration) by (nonlinear_arith)
+            requires duration == common * reduced_duration,
+                common > 0, reduced_duration > 0;
+        vstd::arithmetic::div_mod::lemma_div_pos_is_pos(duration, reduced_duration);
+        assert(duration / reduced_duration == common) by (nonlinear_arith)
+            requires duration == common * reduced_duration,
+                duration == reduced_duration * (duration / reduced_duration)
+                    + duration % reduced_duration,
+                duration % reduced_duration == 0,
+                duration / reduced_duration > 0,
+                common > 0, reduced_duration > 0;
+        let numerator_gcd = p08_decision::gcd_spec(1, 1);
+        capacity_gcd_is_divisor(1, 1);
+        assert(numerator_gcd == 1);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(1, numerator_gcd);
+        assert(1int / numerator_gcd == 1int);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(capacity, common);
+        assert(capacity == common * reduced_capacity) by (nonlinear_arith)
+            requires capacity % common == 0,
+                reduced_capacity == capacity / common,
+                capacity == common * (capacity / common) + capacity % common;
+        assert(reduced_capacity * common == capacity) by (nonlinear_arith)
+            requires capacity == common * reduced_capacity;
+        reveal_with_fuel(p08_decision::capacity_quantity_spec, 1);
+    }
+
+    proof fn capacity_factor_one_hour_doubles_exactly(units: i128)
+        requires 0 <= units && units <= i128::MAX / 7_200,
+        ensures p08_decision::capacity_quantity_spec((units * 2) as i128, 3_600, 1, 1)
+            == Ok::<i128, p08_decision::ConversionError>((units * 2) as i128),
+    {
+        let doubled = (units * 2) as i128;
+        assert(doubled <= i128::MAX) by (nonlinear_arith)
+            requires units <= i128::MAX / 7_200, units >= 0;
+        capacity_one_hour_exact(units);
+        capacity_one_hour_exact(doubled);
+        assert(p08_decision::capacity_quantity_spec((units * 2) as i128, 3_600, 1, 1)
+            == Ok::<i128, p08_decision::ConversionError>((units * 2) as i128));
+
         let one = p08_decision::capacity_quantity(10_000_000_000i128, 3_600, 1, 1);
         let two = p08_decision::capacity_quantity(20_000_000_000i128, 3_600, 1, 1);
         assert(one == p08_decision::capacity_quantity_spec(10_000_000_000i128, 3_600, 1, 1));
@@ -41,7 +156,16 @@ verus! {
             == Ok::<i128, p08_decision::ConversionError>(20_000_000_000i128)) by (compute);
     }
 
-    proof fn capacity_rejects_nonpositive_conversion_factors() {
+    proof fn capacity_rejects_nonpositive_conversion_factors(units: i128)
+        requires units >= 0,
+    {
+        let zero_numerator = p08_decision::capacity_quantity(units, 3_600, 0, 1);
+        let zero_denominator = p08_decision::capacity_quantity(units, 3_600, 1, 0);
+        assert(zero_numerator == p08_decision::capacity_quantity_spec(units, 3_600, 0, 1));
+        assert(zero_denominator == p08_decision::capacity_quantity_spec(units, 3_600, 1, 0));
+        assert(zero_numerator == Err::<i128, p08_decision::ConversionError>(p08_decision::ConversionError::InvalidFactor));
+        assert(zero_denominator == Err::<i128, p08_decision::ConversionError>(p08_decision::ConversionError::InvalidFactor));
+
         let zero_numerator = p08_decision::capacity_quantity(10_000_000_000i128, 3_600, 0, 1);
         let zero_denominator = p08_decision::capacity_quantity(10_000_000_000i128, 3_600, 1, 0);
         assert(zero_numerator == p08_decision::capacity_quantity_spec(10_000_000_000i128, 3_600, 0, 1));
@@ -50,7 +174,20 @@ verus! {
         assert(zero_denominator == Err::<i128, p08_decision::ConversionError>(p08_decision::ConversionError::InvalidFactor));
     }
 
-    proof fn capacity_exact_fractional_time_conserves() {
+    proof fn capacity_exact_fractional_time_conserves(units: i128)
+        requires 0 <= units && units <= i128::MAX / 3_600,
+        ensures p08_arithmetic::capacity_quantity_model(units as int, 1_800int, 2int, 1int)
+                == Ok::<i128, p08_decision::ConversionError>(units),
+            p08_decision::capacity_quantity_spec(units, 3_600, 1, 1)
+                == Ok::<i128, p08_decision::ConversionError>(units),
+    {
+        let half_hour = p08_decision::capacity_quantity(units, 1_800, 2, 1);
+        let full_hour = p08_decision::capacity_quantity(units, 3_600, 1, 1);
+        assert(half_hour == p08_decision::capacity_quantity_spec(units, 1_800, 2, 1));
+        assert(full_hour == p08_decision::capacity_quantity_spec(units, 3_600, 1, 1));
+        capacity_one_hour_exact(units);
+        capacity_fractional_spec(units);
+
         let half_hour = p08_decision::capacity_quantity(10_000_000_000i128, 1_800, 2, 1);
         let full_hour = p08_decision::capacity_quantity(10_000_000_000i128, 3_600, 1, 1);
         assert(half_hour == p08_decision::capacity_quantity_spec(10_000_000_000i128, 1_800, 2, 1));
