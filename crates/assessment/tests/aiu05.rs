@@ -323,19 +323,33 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ServiceMetadataMismatch
         ))
     ));
-    assert!(matches!(
-        compose_report_with_ownership(
-            &report_view,
-            &inventory_template,
-            ReportFilter::default(),
-            &[],
-            &redaction,
-            &[accepted_binding],
-        ),
-        Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(
-            inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ServiceMetadataMismatch
-        ))
-    ));
+    let survives_without_metadata = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &[],
+        &redaction,
+        &[accepted_binding],
+    )?;
+    assert_eq!(
+        survives_without_metadata.ownership_coverage(),
+        Some(composed_coverage.as_str())
+    );
+    let none_service_metadata = [ResourceMetadata::new(&service, None, None)];
+    let none_binding =
+        OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
+    let none_service_presentation = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &none_service_metadata,
+        &redaction,
+        &[none_binding],
+    )?;
+    assert_eq!(
+        none_service_presentation.ownership_coverage(),
+        Some(composed_coverage.as_str())
+    );
     let accepted_report = OwnershipReport::from_assets(&[CoverageAsset {
         service: &service_id,
         deployed: true,

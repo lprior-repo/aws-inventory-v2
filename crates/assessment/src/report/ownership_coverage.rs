@@ -168,12 +168,12 @@ pub(super) fn ownership_coverage_report(
             let binding = ordered
                 .get(index)
                 .ok_or(OwnershipCoverageError::MissingBinding)?;
-            let service = metadata
+            if let Some(service) = metadata
                 .iter()
                 .find(|entry| entry.resource() == row.resource())
                 .and_then(ResourceMetadata::service)
-                .ok_or(OwnershipCoverageError::ServiceMetadataMismatch)?;
-            if binding.service.as_str() != service.as_str() {
+                && binding.service.as_str() != service.as_str()
+            {
                 return Err(OwnershipCoverageError::ServiceMetadataMismatch);
             }
             if binding.deployed && row.eligibility() == Eligibility::Eligible {
