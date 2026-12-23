@@ -112,18 +112,18 @@ fn evidence_only() -> AssessmentInput {
             expiry: Some(ExpiryEvidence {
                 expires_at: BASE_TIME,
                 observed_at: BASE_TIME,
-                observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
+                observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             }),
             observation: Some(ObservationInterval {
                 started_at: BASE_TIME,
-                ended_at: BASE_TIME + POLICY.expiry_threshold_seconds,
+                ended_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
                 complete: true,
             }),
             dependency_scope: Some(DependencyScope {
                 resource_digest: SUBJECT,
                 scope_digest: [10; 32],
-                observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
+                observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
                 complete: true,
                 dependent_count: 0,
             }),
@@ -367,9 +367,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active = accepted.evidence;
     active.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + POLICY.expiry_threshold_seconds,
+        expires_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
+        observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     assert_eq!(
@@ -378,9 +378,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active_input = accepted;
     active_input.evidence.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + POLICY.expiry_threshold_seconds,
+        expires_at: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
+        observed_through: BASE_TIME + EXPIRY_THRESHOLD_SECONDS,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     let active_consumer = project_consumer(&[active_input]);
@@ -635,7 +635,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
     let mut tomorrow = priced_valid();
     let ended = test_some(tomorrow.evidence.observation).ended_at;
     if let Some(expiry) = tomorrow.evidence.expiry.as_mut() {
-        expiry.expires_at = ended + POLICY.expiry_threshold_seconds;
+        expiry.expires_at = ended + EXPIRY_THRESHOLD_SECONDS;
     }
     let tomorrow_consumer = project_consumer(&[tomorrow]);
     assert_eq!(tomorrow_consumer.items().len(), 1);
@@ -672,9 +672,9 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         Classification::NotEligible
     );
     let mut at_expiry_boundary = priced_valid();
-    let ended = BASE_TIME + POLICY.expiry_threshold_seconds;
+    let ended = BASE_TIME + EXPIRY_THRESHOLD_SECONDS;
     if let Some(expiry) = at_expiry_boundary.evidence.expiry.as_mut() {
-        expiry.expires_at = ended - POLICY.expiry_threshold_seconds;
+        expiry.expires_at = ended - EXPIRY_THRESHOLD_SECONDS;
         expiry.observed_through = ended;
     }
     assert_eq!(
@@ -808,7 +808,7 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         }
     );
     let mut retained = priced_valid();
-    retained.evidence.retention_until = Some(BASE_TIME + POLICY.expiry_threshold_seconds + 1);
+    retained.evidence.retention_until = Some(BASE_TIME + EXPIRY_THRESHOLD_SECONDS + 1);
     assert_eq!(
         classify(retained.evidence, retained.price),
         Classification::Priced {
@@ -968,7 +968,7 @@ fn consumer_projection_has_no_stale_publication_and_recovers_after_rejection() {
 
     let mut active = accepted;
     if let Some(expiry) = active.evidence.expiry.as_mut() {
-        expiry.expires_at += POLICY.expiry_threshold_seconds + 1;
+        expiry.expires_at += EXPIRY_THRESHOLD_SECONDS + 1;
     }
     let counterexample = project_consumer(&[active]);
     assert!(counterexample.publication().is_empty());

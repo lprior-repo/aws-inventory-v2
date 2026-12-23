@@ -137,7 +137,7 @@ RevokeOwnerConfirmation ==
   /\ prior' = outcome
   /\ evidence' = [evidence EXCEPT !.ownerKnown = TRUE,
       !.ownerConfirmed = FALSE]
-  /\ outcome' = "unknown"
+  /\ outcome' = "not-eligible"
   /\ publication' = FALSE
   /\ guidance' = "unknown"
   /\ UNCHANGED <<protection, retained>>
@@ -146,7 +146,7 @@ RestoreOwnerConfirmation ==
   /\ phase = "assessed"
   /\ Scenario = "owner-adverse"
   /\ prior = "priced"
-  /\ outcome = "unknown"
+  /\ outcome = "not-eligible"
   /\ ~evidence.ownerConfirmed
   /\ phase' = "idle"
   /\ evidence' = [evidence EXCEPT !.ownerKnown = TRUE,

@@ -22,7 +22,7 @@ const RATE_DIMENSIONS: [(&str, &str); 4] = [
 ];
 
 fn observation_end() -> i64 {
-    STARTED_AT + POLICY.expiry_threshold_seconds
+    STARTED_AT + EXPIRY_THRESHOLD_SECONDS
 }
 
 fn evidence(subject: [u8; 32]) -> RdsEvidence {
@@ -275,7 +275,7 @@ fn complete_short_observation_is_sufficient_without_a_lookback_floor() {
     let rate = indexed_rate(&index, &region);
     let subject = [9; 32];
     let mut short = evidence(subject);
-    let end = STARTED_AT + POLICY.expiry_threshold_seconds;
+    let end = STARTED_AT + EXPIRY_THRESHOLD_SECONDS;
     short.observation = Some(ObservationInterval {
         started_at: end - 1,
         ended_at: end,
@@ -318,7 +318,7 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
             .expiry
             .as_mut()
             .expect("expiry observed")
-            .expires_at = observation_end() - POLICY.expiry_threshold_seconds + 1;
+            .expires_at = observation_end() - EXPIRY_THRESHOLD_SECONDS + 1;
         assert_unpublished(
             &assess(below_expiry, &region, rate),
             below_expiry,
