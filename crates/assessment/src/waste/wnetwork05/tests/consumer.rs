@@ -338,7 +338,7 @@ fn public_consumer_deduplicates_exact_evidence_and_isolates_conflicts() {
     assert_eq!(per_subject.iter().map(savings).sum::<u64>(), 0);
 
     let mut conflict = ipam;
-    conflict.inventory_scope = Some(inventory_core::inventory::ScopeOutcome::Partial);
+    conflict.inventory_scope = Some(InventoryScope::Incomplete);
     let forward = consume(&[ipam, conflict]);
     let reverse = consume(&[conflict, ipam]);
     assert_eq!(forward, reverse);

@@ -307,6 +307,13 @@ pub enum ScopeCompleteness {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InventoryScope {
+    Complete,
+    Incomplete,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkScopeEvidence<'a> {
     pub account: &'a str,
     pub region: &'a str,
@@ -333,7 +340,7 @@ pub struct NetworkObservation<'a> {
     pub(crate) kind: Option<NetworkKind>,
     pub(crate) source: Option<AwsSource>,
     pub(crate) interval: Option<Interval>,
-    pub(crate) inventory_scope: Option<inventory_core::inventory::ScopeOutcome>,
+    pub(crate) inventory_scope: Option<InventoryScope>,
     pub(crate) endpoint_scope: Option<NetworkScopeEvidence<'a>>,
     pub(crate) signal: Option<Signal<'a>>,
     pub(crate) quantity: Option<ProvenQuantity<'a>>,
@@ -770,7 +777,10 @@ impl<'a> NetworkObservation<'a> {
             kind: Some(spec.kind),
             source: Some(spec.source),
             interval: Some(interval),
-            inventory_scope: options.inventory_scope,
+            inventory_scope: options.inventory_scope.map(|scope| match scope {
+                inventory_core::inventory::ScopeOutcome::Complete => InventoryScope::Complete,
+                _ => InventoryScope::Incomplete,
+            }),
             endpoint_scope: options.endpoint_scope,
             signal: Some(signal),
             quantity,
@@ -1278,7 +1288,7 @@ verus! {
                 end_ms: 1_700_003_600_000,
                 as_of_ms: 1_700_003_600_000,
             }),
-        inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+        inventory_scope: Some(InventoryScope::Complete),
         endpoint_scope: None,
         signal: Some(Signal::IpamAllocation { resource_id: Some(None) }),
             quantity: Some(ProvenQuantity {
@@ -1367,7 +1377,7 @@ verus! {
 
     pub(super) open spec fn ipam_conflict_assessment_input() -> NetworkObservation<'static> {
         NetworkObservation {
-            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Partial),
+            inventory_scope: Some(InventoryScope::Incomplete),
             ..ipam_assessment_input()
         }
     }
@@ -1414,7 +1424,7 @@ verus! {
 
     pub(super) open spec fn endpoint_incomplete_scope_assessment_input() -> NetworkObservation<'static> {
         NetworkObservation {
-            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            inventory_scope: Some(InventoryScope::Incomplete),
             ..endpoint_supplied_quote_assessment_input()
         }
     }
@@ -1506,7 +1516,7 @@ verus! {
                 end_ms: 1_700_003_600_000,
                 as_of_ms: 1_700_003_600_000,
             }),
-        inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+        inventory_scope: Some(InventoryScope::Complete),
         endpoint_scope: Some(NetworkScopeEvidence {
             account: "123456789012",
             region: "us-east-1",
@@ -1597,7 +1607,7 @@ verus! {
                     network_interface_count: Some(0),
                 },
             },
-            decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
+            decision: CostDecision::Priced { amount_micro_usd: 1_000_000 },
             remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
         }
     }
@@ -1640,7 +1650,7 @@ verus! {
                     id,
                     reason: UnknownReason::IncompleteDependencyScope,
                 },
-                Some(inventory_core::inventory::ScopeOutcome::Complete)
+                Some(InventoryScope::Complete)
                     if id == PolicyId::OrphanedInterfaceEndpoint => match observation.endpoint_scope {
                         None => Assessment::Unknown { id, reason: UnknownReason::MissingEndpointScope },
                         Some(scope) => {
@@ -1689,7 +1699,7 @@ verus! {
                             }}
                         },
                     },
-                Some(inventory_core::inventory::ScopeOutcome::Complete) => match observation.signal {
+                Some(InventoryScope::Complete) => match observation.signal {
                     None => Assessment::Unknown { id, reason: UnknownReason::MissingSignal },
                     Some(signal) => match observation.quantity {
                         None => Assessment::Unknown { id, reason: UnknownReason::MissingQuantity },
@@ -2091,7 +2101,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             reason: UnknownReason::IncompleteDependencyScope,
         };
     };
-    if inventory_scope != inventory_core::inventory::ScopeOutcome::Complete {
+    if inventory_scope != InventoryScope::Complete {
         return Assessment::Unknown {
             id,
             reason: UnknownReason::IncompleteDependencyScope,

@@ -126,7 +126,7 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
             kind: Some(NetworkKind::IpamPoolAllocation),
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
             interval: Some(interval()),
-            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            inventory_scope: Some(InventoryScope::Complete),
             endpoint_scope: None,
             signal: Some(Signal::IpamAllocation {
                 resource_id: Some(None),
@@ -153,7 +153,7 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
             kind: Some(NetworkKind::VpcEndpoint),
             source: Some(AwsSource::Ec2DescribeVpcEndpoints),
             interval: Some(interval()),
-            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            inventory_scope: Some(InventoryScope::Complete),
             endpoint_scope: Some(NetworkScopeEvidence {
                 account: "123456789012",
                 region: "us-east-1",
@@ -497,7 +497,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             }
         }
         Mutation::ScopeIncomplete | Mutation::ScopeFalse => {
-            value.inventory_scope = Some(inventory_core::inventory::ScopeOutcome::Partial)
+            value.inventory_scope = Some(InventoryScope::Incomplete)
         }
         Mutation::EndpointRoutesMissing => {
             if let Some(scope) = value.endpoint_scope.as_mut() {

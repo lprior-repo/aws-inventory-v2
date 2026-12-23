@@ -235,7 +235,7 @@ pub const CONTROLS: [(Control, Control); 89] = [
         n(N::ActiveCounterexample)
     ),
     both!(EndpointCountTwo, UP, n(N::ActiveCounterexample)),
-    both!(QuantityOneIpam, UP, n(N::BelowSavingsThreshold)),
+    both!(QuantityOneIpam, UP, p(1_000_000)),
     both!(
         QuantityTwoEndpoint,
         n(N::BelowSavingsThreshold),
