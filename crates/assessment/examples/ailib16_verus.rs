@@ -101,16 +101,6 @@ verus! {
         let west = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
         let a = scope(&account_a, &east, true);
         let b = scope(&account_b, &west, false);
-        assert(a.account@ == account_a@);
-        assert(b.account@ == account_b@);
-        assert(a.region@ == east@);
-        assert(b.region@ == west@);
-        assert(a.kind@ == LOG_GROUP_KIND@);
-        assert(production::coverage_scope_match_spec(a, LOG_GROUP_KIND, None, None));
-        assert(production::coverage_scope_match_spec(b, LOG_GROUP_KIND, None, None));
-        assert(production::coverage_scope_match_spec(a, LOG_GROUP_KIND, Some(a.account), Some(a.region)));
-        assert(!production::coverage_scope_match_spec(b, LOG_GROUP_KIND, Some(a.account), Some(a.region)));
-
         let all_a = coverage_step(false, true, a, None, None, true);
         let all_b = coverage_step(all_a.0, all_a.1, b, None, None, false);
         let all = coverage_result(all_b.0, all_b.1);

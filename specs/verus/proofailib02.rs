@@ -33,8 +33,9 @@ verus! {
         production::coverage_scope_result(matched, all_complete)
     }
 
-    // Production matching and fold are applied to the scope records together;
-    // a partial matching scope cannot be hidden by an unrelated complete one.
+    // Production byte matching and fold are applied to scope records together;
+    // this proves the exact decision-core match+fold used by the scope iterator,
+    // not the ordinary Rust CoverageReport iterator or its callers.
     pub fn partial_scope_filtering_and_fold() -> (ok: bool)
         ensures ok,
     {
