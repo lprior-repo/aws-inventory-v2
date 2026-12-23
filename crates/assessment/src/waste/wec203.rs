@@ -325,13 +325,15 @@ fn invalid_hour_units(check: CheckId, evidence: &Ec2Evidence<'_>) -> bool {
         CheckId::LegacyGenerationPriceGap => evidence
             .billed_hours
             .is_some_and(|hours| hours.unit() != Unit::Hours),
-        CheckId::BurstableCreditPremium => false,
+        CheckId::BurstableCreditPremium => evidence
+            .billed_hours
+            .is_some_and(|hours| hours.unit() != Unit::Hours),
     }
 }
 
 fn burst_credit_status<'id, 'data>(
     evidence: &Ec2Evidence<'_>,
-    billing: &BillReconciliation<'id, 'data>,
+    billing: &'id BillReconciliation<'id, 'data>,
     costs: &Cur2CostEvidence,
 ) -> CreditEvidenceStatus {
     use crate::finance::cur2_adapter::Cur2Line;
@@ -342,13 +344,13 @@ fn burst_credit_status<'id, 'data>(
         let Some(contribution) = billing.contributions().iter().find(|contribution| {
             contribution.source_file_id() == shard.partition()
                 && contribution.source_line().row_number() == row_cost.source_row_number()
-                && billing.source_rows(contribution.source_file_index()).is_some_and(
-                    |(source, rows)| {
+                && billing
+                    .source_rows(contribution.source_file_index())
+                    .is_some_and(|(source, rows)| {
                         source.content_checksum() == shard.source_checksum()
                             && rows.get(contribution.source_line_index())
                                 == Some(&row_cost.source_row_number())
-                    },
-                )
+                    })
         }) else {
             continue;
         };
@@ -379,15 +381,24 @@ fn burst_credit_status<'id, 'data>(
         let period = normalized.billing_period();
         let period_prefix = period.as_str();
         if !line.usage_interval().start().starts_with(period_prefix)
-            || line.usage_interval().start().as_bytes().get(period_prefix.len()) != Some(&b'-')
+            || line
+                .usage_interval()
+                .start()
+                .as_bytes()
+                .get(period_prefix.len())
+                != Some(&b'-')
             || !line.usage_interval().end().starts_with(period_prefix)
-            || line.usage_interval().end().as_bytes().get(period_prefix.len()) != Some(&b'-')
+            || line
+                .usage_interval()
+                .end()
+                .as_bytes()
+                .get(period_prefix.len())
+                != Some(&b'-')
         {
             continue;
         }
-        let (Ok(start), Ok(end)) = (i64::try_from(start.value()), i64::try_from(end.value())) else {
-            continue;
-        };
+        let start = start.value();
+        let end = end.value();
         if start < window.start_ms || end > window.end_ms || end <= start {
             continue;
         }
@@ -417,7 +428,11 @@ pub fn assess_burstable_with_cur2<'a, 'id, 'data>(
     costs: &Cur2CostEvidence,
 ) -> AssessmentOutcome<'a> {
     let mut outcome = assess_one(CheckId::BurstableCreditPremium, evidence);
-    if outcome.classification == Classification::NotAssessed(NotAssessedReason::MissingCreditCharge) {
+    if matches!(
+        outcome.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
+            | Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+    ) {
         outcome.credit_evidence = Some(burst_credit_status(evidence, billing, costs));
     }
     outcome
@@ -847,7 +862,9 @@ impl std::fmt::Display for AssessmentReportError {
             Self::Evidence(error) => write!(formatter, "EC2 evidence batch failed: {error}"),
             Self::UnboundEvidence => formatter
                 .write_str("assessment outcome has no exact finding in the requested report"),
-            Self::MixedScope => formatter.write_str("EC2 report batch spans multiple account-region scopes"),
+            Self::MixedScope => {
+                formatter.write_str("EC2 report batch spans multiple account-region scopes")
+            }
             Self::Allocation => formatter.write_str("unable to allocate EC2 savings report"),
             Self::Projection(error) => write!(formatter, "EC2 savings projection failed: {error}"),
             Self::Report(error) => write!(formatter, "EC2 savings report failed: {error}"),
@@ -910,8 +927,11 @@ pub fn project_assessment_batch_with_cur2<'a, 'id, 'data>(
     let mut outcomes = assess_many(evidence).map_err(AssessmentReportError::Evidence)?;
     for outcome in &mut outcomes {
         if outcome.check_id != CheckId::BurstableCreditPremium
-            || outcome.classification
-                != Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+            || !matches!(
+                outcome.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
+                    | Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+            )
         {
             continue;
         }
@@ -935,7 +955,10 @@ fn encode_assessment_outcomes<'a>(
 ) -> Result<String, AssessmentReportError> {
     let mut scope = None;
     for outcome in outcomes {
-        let key = (outcome.resource.account.as_str(), outcome.resource.region.as_str());
+        let key = (
+            outcome.resource.account.as_str(),
+            outcome.resource.region.as_str(),
+        );
         if let Some(existing) = scope {
             if existing != key {
                 return Err(AssessmentReportError::MixedScope);

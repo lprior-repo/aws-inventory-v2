@@ -44,11 +44,23 @@ LegacyConflict ==
     Input("legacy-gap", "legacy-a", "general", "legacy", "large", "current-general", "large", 720, 0, 6650, 4800,
           499 * Scale, Missing, Missing, "none")
 BurstableFull ==
-    Input("burstable-premium", "burst-a", "burstable", "current", "small", "missing", "missing", 720, 0, Missing, Missing,
+    Input("burstable-premium", "burst-a", "burstable", "current", "small", "current-general", "small", 720, 0, Missing, Missing,
           Missing, Missing, Missing, "none")
 BurstCallerQuote ==
-    Input("burstable-premium", "burst-b", "burstable", "current", "small", "missing", "missing", 720, 0, Missing, Missing,
-          Missing, 40 * Scale, 2 * Scale, "none")
+    Input("burstable-premium", "burst-b", "burstable", "current", "small", "current-general", "small", 720, 0, Missing, Missing,
+          40 * Scale, 40 * Scale, 2 * Scale, "none")
+
+BurstMissingTarget ==
+    [BurstableFull EXCEPT !.subject = "burst-missing-target", !.targetKind = "missing", !.targetSize = "missing"]
+
+BurstMissingCharge ==
+    [BurstableFull EXCEPT !.subject = "burst-missing-charge", !.creditHours = 720 * Scale,
+     !.creditCharge = Missing]
+
+BurstNoAlternative ==
+    [BurstableFull EXCEPT !.subject = "burst-no-alternative", !.targetKind = "current-burstable"]
+BurstInvalidHours ==
+    [BurstCallerQuote EXCEPT !.subject = "burst-invalid-hours", !.creditHours = -Scale]
 BurstableRetained ==
     Input("burstable-premium", "burstable", "burstable", "current", "small", "missing", "missing", 720, 0, Missing, Missing,
           Missing, Missing, Missing, "retention")
@@ -62,11 +74,15 @@ LegacyWrongSize == [LegacyFull EXCEPT !.subject = "legacy-wrong-size", !.targetS
 LegacyWrongType == [LegacyFull EXCEPT !.subject = "legacy-wrong-type", !.targetKind = "current-burstable"]
 AnnualRequest == [LegacyFull EXCEPT !.requestedPeriod = "annual"]
 AllInputs == {LegacyFull, LegacyNoTarget, LegacyNoWindow, LegacyProtected, LegacyConflict,
-              BurstableFull, BurstCallerQuote, BurstableRetained, BoundaryExact, BoundaryBelow,
+              BurstableFull, BurstCallerQuote, BurstMissingTarget, BurstMissingCharge, BurstNoAlternative,
+              BurstInvalidHours, BurstableRetained, BoundaryExact, BoundaryBelow,
               LegacyWrongSize, LegacyWrongType, AnnualRequest}
 
 TargetMatches(input) ==
     input.targetKind = "current-general" /\ input.targetSize = input.size
+
+TargetTypeIsCurrentGeneral(input) ==
+    input.targetKind = "current-general"
 
 Eligible(input) ==
     CASE input.check = "legacy-gap" -> input.family = "general" /\ input.gen = "legacy"
@@ -100,16 +116,28 @@ Classify(input) ==
         ELSE IF LegacyDelta(input) > 0 /\ LegacyDelta(input) >= Threshold
              THEN "priced"
              ELSE "below-threshold"
+    ELSE IF input.check = "burstable-premium" THEN
+        IF ~TargetMatches(input) THEN "not-assessed"
+        ELSE IF ~BurstableKnown(input) THEN "not-assessed"
+        ELSE "not-assessed"
     ELSE "not-assessed"
+
+NotAssessedReason(input) ==
+    IF input.check = "burstable-premium" /\ Eligible(input) /\ ~Excluded(input)
+    THEN IF input.targetKind = "missing" THEN "missing-target"
+         ELSE IF ~TargetMatches(input) THEN "invalid-target"
+         ELSE IF input.creditHours = Missing THEN "missing-credit-hours"
+         ELSE IF input.creditHours < 0 \/ input.creditHours > input.windowHours * Scale THEN "invalid-quantity"
+         ELSE IF input.creditCharge = Missing THEN "missing-credit-charge"
+         ELSE "missing-authoritative-credit-source"
+    ELSE "other"
 
 CanPublishForPeriod(input, period) ==
     Classify(input) = "priced" /\ period = "monthly"
         /\ input.windowHours = RequiredLookback /\ input.windowRemainderMs = 0
 
 PricedSavings(input) ==
-    IF Classify(input) = "priced"
-    THEN IF input.check = "legacy-gap" THEN LegacyDelta(input) ELSE input.creditCharge
-    ELSE 0
+    IF Classify(input) = "priced" THEN LegacyDelta(input) ELSE 0
 
 Guidance(input) ==
     IF Classify(input) = "priced"
@@ -120,16 +148,17 @@ ProjectionError(input) ==
     Classify(input) = "priced" /\ ~CanPublishForPeriod(input, input.requestedPeriod)
 
 Result(input) ==
-    [check |-> input.check,
+     [check |-> input.check,
      classification |-> Classify(input),
      savings |-> PricedSavings(input),
      guidance |-> Guidance(input),
      billingPeriod |-> IF Classify(input) = "priced" THEN input.requestedPeriod ELSE "unknown",
+     reason |-> IF Classify(input) = "not-assessed" THEN NotAssessedReason(input) ELSE "none",
      input |-> input]
 
 NoResult ==
     [check |-> "none", classification |-> "not-eligible", savings |-> 0,
-      guidance |-> "", billingPeriod |-> "unknown",
+      guidance |-> "", billingPeriod |-> "unknown", reason |-> "none",
       input |-> Input("none", "none", "general", "legacy", "missing", "missing", "missing", 0, 0, 0, 0, 0, 0, 0, "none")]
 
 Calls ==
@@ -264,10 +293,21 @@ TypeOK ==
 
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
-        (Eligible(input) <=> Classify(input) # "not-eligible")
+        (~Eligible(input) => Classify(input) = "not-eligible")
+        /\ (Eligible(input) /\ ~Excluded(input) => Classify(input) # "not-eligible")
     /\     Classify(LegacyFull) = "priced"
     /\ Classify(BurstableFull) = "not-assessed"
     /\ Classify(BurstCallerQuote) = "not-assessed"
+     /\ Classify(BurstMissingTarget) = "not-assessed"
+     /\ NotAssessedReason(BurstMissingTarget) = "missing-target"
+     /\ NotAssessedReason(BurstNoAlternative) = "invalid-target"
+     /\ NotAssessedReason(BurstableFull) = "missing-credit-hours"
+     /\ NotAssessedReason(BurstCallerQuote) = "missing-authoritative-credit-source"
+     /\ Classify(BurstMissingCharge) = "not-assessed"
+     /\ NotAssessedReason(BurstMissingCharge) = "missing-credit-charge"
+     /\ NotAssessedReason(BurstInvalidHours) = "invalid-quantity"
+     /\ Classify(BurstNoAlternative) = "not-assessed"
+     /\ Classify(BurstableRetained) = "excluded"
     /\ PricedSavings(BurstableFull) = 0
     /\ PricedSavings(BurstCallerQuote) = 0
     /\ Result(LegacyFull).check = "legacy-gap"
@@ -275,12 +315,9 @@ EligibilityIsolatesCheck ==
 
 ThresholdEitherSide ==
     /\ \A input \in AllInputs :
-        (Eligible(input) /\ ~Excluded(input) /\ (input.check = "legacy-gap" => LegacyKnown(input))
-         /\ (input.check = "burstable-premium" => BurstableKnown(input))
+        (Eligible(input) /\ ~Excluded(input) /\ input.check = "legacy-gap" /\ LegacyKnown(input)
          => (Classify(input) = "priced" <=>
-             (IF input.check = "legacy-gap"
-              THEN LegacyDelta(input) > 0 /\ LegacyDelta(input) >= Threshold
-              ELSE input.creditCharge > 0 /\ input.creditCharge >= Threshold))
+             LegacyDelta(input) > 0 /\ LegacyDelta(input) >= Threshold)
             /\ (Classify(input) = "below-threshold" <=> Classify(input) # "priced"))
     /\ Classify(BoundaryExact) = "priced"
     /\ Classify(BoundaryBelow) = "below-threshold"
@@ -289,10 +326,31 @@ ThresholdEitherSide ==
 
 TargetTypeAndSizeAreRequired ==
     /\ \A input \in AllInputs :
-        Classify(input) = "priced" => TargetMatches(input)
-    /\ TargetMatches(LegacyFull)
-    /\ ~TargetMatches(LegacyWrongSize)
-    /\ ~TargetMatches(LegacyWrongType)
+         Classify(input) = "priced" => TargetMatches(input)
+     /\ TargetMatches(LegacyFull)
+     /\ ~TargetMatches(LegacyWrongSize)
+     /\ ~TargetMatches(LegacyWrongType)
+     /\ TargetMatches(BurstCallerQuote)
+     /\ ~TargetMatches(BurstNoAlternative)
+     /\ Classify(BurstNoAlternative) = "not-assessed"
+     /\ Classify(BurstCallerQuote) = "not-assessed"
+     /\ PricedSavings(BurstCallerQuote) = 0
+     /\ Classify(BurstMissingTarget) = "not-assessed"
+     /\ PricedSavings(BurstMissingTarget) = 0
+     /\ TargetMatches(BurstableFull)
+     /\ TargetTypeIsCurrentGeneral(BurstCallerQuote)
+     /\ TargetMatches(BurstCallerQuote)
+     /\ ~TargetMatches(BurstMissingTarget)
+     /\ ~TargetMatches(BurstNoAlternative)
+     /\ NotAssessedReason(BurstCallerQuote) = "missing-authoritative-credit-source"
+     /\ Classify(BurstableFull) = "not-assessed"
+     /\ Classify(BurstMissingCharge) = "not-assessed"
+     /\ Classify(BurstInvalidHours) = "not-assessed"
+     /\ NotAssessedReason(BurstableFull) = "missing-credit-hours"
+     /\ NotAssessedReason(BurstMissingCharge) = "missing-credit-charge"
+     /\ NotAssessedReason(BurstInvalidHours) = "invalid-quantity"
+     /\ PricedSavings(BurstMissingCharge) = 0
+     /\ PricedSavings(BurstInvalidHours) = 0
     /\ Classify(LegacyFull) = "priced"
     /\ Classify(LegacyWrongSize) = "not-assessed"
     /\ Classify(LegacyWrongType) = "not-assessed"
@@ -309,9 +367,16 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(LegacyWrongType) = 0
     /\ Classify(LegacyNoWindow) = "not-assessed"
     /\ Classify(BurstCallerQuote) = "not-assessed"
+    /\ Classify(BurstMissingTarget) = "not-assessed"
+    /\ Classify(BurstMissingCharge) = "not-assessed"
+    /\ Classify(BurstNoAlternative) = "not-assessed"
     /\ PricedSavings(LegacyNoTarget) = 0
     /\ PricedSavings(LegacyNoWindow) = 0
     /\ PricedSavings(BurstCallerQuote) = 0
+    /\ PricedSavings(BurstMissingTarget) = 0
+    /\ PricedSavings(BurstMissingCharge) = 0
+    /\ PricedSavings(BurstNoAlternative) = 0
+    /\ PricedSavings(BurstInvalidHours) = 0
 
 ExcludedBlocksGuidance ==
     /\ \A input \in AllInputs :
@@ -323,8 +388,7 @@ ExcludedBlocksGuidance ==
 PricedSavingsEqualsDelta ==
     /\ \A input \in AllInputs :
         (Classify(input) = "priced" =>
-            PricedSavings(input) =
-                (IF input.check = "legacy-gap" THEN LegacyDelta(input) ELSE input.creditCharge))
+            PricedSavings(input) = LegacyDelta(input))
 
 DuplicateEvidenceOneItemPerID ==
     /\ (Scenario = "edge" /\ phase = "accepted" => Len(Calls) = 6

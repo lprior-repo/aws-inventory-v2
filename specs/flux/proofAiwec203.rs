@@ -58,23 +58,79 @@ pub fn legacy_negative_delta_is_not_priced() -> Classification {
     production_legacy_threshold(-1, 1)
 }
 
-#[cfg_attr(flux, flux::sig(fn(facts: EvidenceFacts, config: production::PolicyConfig, lookback: i128) -> Classification[2, 0]))]
-fn burstable_credit_without_authority_stays_unpriced(
+#[cfg_attr(flux, flux::sig(fn(target: Option<production::InstanceProfile>, facts: EvidenceFacts, config: production::PolicyConfig, lookback: i128) -> Classification[2, 0]))]
+fn burstable_credit_classification(
+    target: Option<production::InstanceProfile>,
     facts: EvidenceFacts,
     config: production::PolicyConfig,
     lookback: i128,
 ) -> Classification {
-    production::burstable_classification(facts, config, lookback)
+    production::burstable_classification(
+        target,
+        production::InstanceProfile {
+            family: production::Family::Burstable,
+            generation: production::Generation::Current,
+            size_code: production::SizeCode::Small,
+        },
+        facts,
+        config,
+        lookback,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
-pub fn burstable_positive_credit_cannot_price() -> Classification {
-    production::burstable_classification(
+pub fn burstable_positive_credit_remains_unassessed_without_authoritative_coverage()
+-> Classification {
+    burstable_credit_classification(
+        Some(production::InstanceProfile {
+            family: production::Family::GeneralPurpose,
+            generation: production::Generation::Current,
+            size_code: production::SizeCode::Small,
+        }),
         EvidenceFacts {
+            observation: Some(production::ObservationWindow {
+                start_ms: 0,
+                end_ms: 2_592_000_000,
+            }),
+            legacy_cost_scaled: Some(100 * production::MONEY_SCALE),
+            target_cost_scaled: Some(130 * production::MONEY_SCALE),
             credit_hours_scaled: Some(720 * production::MONEY_SCALE),
             credit_cost_scaled: Some(50 * production::MONEY_SCALE),
             ..EvidenceFacts::default()
         },
+        production::PolicyConfig {
+            required_lookback_hours: 720,
+            savings_threshold_scaled: production::MONEY_SCALE,
+        },
+        720,
+    )
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
+pub fn burstable_charge_missing_is_not_assessed() -> Classification {
+    burstable_credit_classification(
+        Some(production::InstanceProfile {
+            family: production::Family::GeneralPurpose,
+            generation: production::Generation::Current,
+            size_code: production::SizeCode::Small,
+        }),
+        EvidenceFacts {
+            credit_hours_scaled: Some(720 * production::MONEY_SCALE),
+            ..EvidenceFacts::default()
+        },
+        production::PolicyConfig {
+            required_lookback_hours: 720,
+            savings_threshold_scaled: production::MONEY_SCALE,
+        },
+        720,
+    )
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
+pub fn burstable_target_missing_is_not_assessed() -> Classification {
+    burstable_credit_classification(
+        None,
+        EvidenceFacts::default(),
         production::PolicyConfig {
             required_lookback_hours: 720,
             savings_threshold_scaled: production::MONEY_SCALE,

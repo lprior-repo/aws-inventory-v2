@@ -8,18 +8,12 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::status::SectionStatus;
-use inventory_assessment::finance::b27::{ReadBounds, read_cur2_from_local_manifest_with};
-use inventory_assessment::finance::cur_line::BillingPeriod as CurBillingPeriod;
-use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
-use parquet::basic::Compression;
-use parquet::data_type::{ByteArray, ByteArrayType};
-use parquet::file::properties::WriterProperties;
-use parquet::file::writer::SerializedFileWriter;
-use parquet::schema::parser::parse_message_type;
-use sha2::{Digest, Sha256};
 use inventory_assessment::evidence::view::{
     ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, ViewBuilder,
 };
+use inventory_assessment::finance::b27::{ReadBounds, read_cur2_from_local_manifest_with};
+use inventory_assessment::finance::cur_line::BillingPeriod as CurBillingPeriod;
+use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
 use inventory_assessment::prices::p01::{
     Currency, DecimalScaled, Money, PriceDate, Rate, Unit, UsageQuantity, price_quantity,
 };
@@ -37,8 +31,14 @@ use inventory_assessment::waste::wec203::{
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_core::record::{Exclusions, FieldId, KeyRef, MAX_DEPTH, RecordBuilder, ValueRef};
 use inventory_fleet_core::Partition;
+use parquet::basic::Compression;
+use parquet::data_type::{ByteArray, ByteArrayType};
+use parquet::file::properties::WriterProperties;
+use parquet::file::writer::SerializedFileWriter;
+use parquet::schema::parser::parse_message_type;
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 macro_rules! ensure_eq {
     ($left:expr, $right:expr $(,)?) => {{
@@ -78,6 +78,7 @@ const AT: &str = "2026-02-15T00:00:00Z";
 const LEGACY_SKU: &str = "SYNLEGACY";
 const CURRENT_SKU: &str = "SYNCURRENT";
 const BURSTABLE_SKU: &str = "SYNBURSTABLE";
+const BURSTABLE_ALTERNATIVE_SKU: &str = "SYNBURSTALTERNATIVE";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const UNIT_SCALED: i128 = 10_000_000_000;
 const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
@@ -106,7 +107,9 @@ fn write_credit_manifest(root: &Path) -> Result<(), Box<dyn Error>> {
         .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
         .collect::<Vec<_>>()
         .join(" ");
-    let schema = Arc::new(parse_message_type(&format!("message cur {{ {schema_fields} }}"))?);
+    let schema = Arc::new(parse_message_type(&format!(
+        "message cur {{ {schema_fields} }}"
+    ))?);
     let properties = Arc::new(
         WriterProperties::builder()
             .set_compression(Compression::UNCOMPRESSED)
@@ -120,9 +123,9 @@ fn write_credit_manifest(root: &Path) -> Result<(), Box<dyn Error>> {
             "bill_billing_period_start_date" => "2026-01-01T00:00:00Z",
             "bill_payer_account_id" | "line_item_usage_account_id" => "123456789012",
             "line_item_line_item_type" => "Usage",
-            "line_item_usage_start_date" => "2026-01-05T12:00:00Z",
-            "line_item_usage_end_date" => "2026-01-05T13:00:00Z",
-            "line_item_usage_amount" => "1",
+            "line_item_usage_start_date" => "2026-01-01T00:00:00Z",
+            "line_item_usage_end_date" => "2026-01-31T00:00:00Z",
+            "line_item_usage_amount" => "720",
             "line_item_currency_code" => "USD",
             "line_item_usage_type" => "CPUSurplusCredits",
             "product_servicecode" => "AmazonEC2",
@@ -135,9 +138,11 @@ fn write_credit_manifest(root: &Path) -> Result<(), Box<dyn Error>> {
         let mut column_writer = row_group
             .next_column()?
             .ok_or("Parquet writer ended before its schema")?;
-        column_writer
-            .typed::<ByteArrayType>()
-            .write_batch(&[ByteArray::from(value)], Some(&[1]), None)?;
+        column_writer.typed::<ByteArrayType>().write_batch(
+            &[ByteArray::from(value)],
+            Some(&[1]),
+            None,
+        )?;
         column_writer.close()?;
     }
     row_group.close()?;
@@ -440,6 +445,8 @@ const LEGACY_TYPE: &str = "m3.large";
 const CURRENT_TYPE: &str = "m5.large";
 const BURSTABLE_TYPE: &str = "t3.small";
 const BURSTABLE_RATE: &str = "0.0208000000";
+const BURSTABLE_ALTERNATIVE_TYPE: &str = "m5.small";
+const BURSTABLE_ALTERNATIVE_RATE: &str = "0.0100000000";
 
 fn legacy_pricing<'a>(
     index: &'a PriceIndex,
@@ -528,9 +535,12 @@ fn full_burstable<'a>(
             resource,
             deployed: BURSTABLE_TYPE,
         },
-        None,
-        Some(legacy_window()),
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
+        Some(ObservationWindow {
+            start_ms: 1_767_225_600_000,
+            end_ms: 1_769_817_600_000,
+        }),
+        Some(hours(720)?),
         None,
         None,
     )
@@ -618,17 +628,32 @@ fn legacy_gap_prices_only_the_price_gap_id() -> Result<(), Box<dyn Error>> {
 #[test]
 fn cur2_credit_status_retains_verified_source_provenance() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let case = Case {
         index: &index,
         region: &region,
     };
-    let mut evidence = full_burstable(&case, &key)?;
-    evidence.observation = Some(ObservationWindow {
-        start_ms: 1_767_225_600_000,
-        end_ms: 1_769_817_600_000,
-    });
+    let evidence = full_burstable(&case, &key)?;
+    let source: &[u8] = b"aws.ec2.instance-description+aws.cur.line-item";
+    let finding = finding_for_check(
+        CheckId::BurstableCreditPremium,
+        source,
+        key.id.as_str().as_bytes(),
+        evidence.evidence_period,
+    )?;
+    let (view, _) = view_of(&finding, &key, source)?;
+    let safe = safe_report_of(&view)?;
     let root = tempfile::tempdir()?;
     write_credit_manifest(root.path())?;
     let period = CurBillingPeriod::parse("2026-01")?;
@@ -638,35 +663,111 @@ fn cur2_credit_status_retains_verified_source_provenance() -> Result<(), Box<dyn
         &period,
         &ReadBounds::standard(),
         |billing, costs| {
-            let outcome = wec203::assess_burstable_with_cur2(&evidence, billing, costs);
-            Ok::<_, std::convert::Infallible>(outcome.credit_evidence().cloned())
+            wec203::project_assessment_batch_with_cur2(
+                &view,
+                &safe,
+                std::slice::from_ref(&evidence),
+                billing,
+                costs,
+                "USD",
+                Wec203BillingPeriod::Monthly,
+            )
+            .map_err(Box::<dyn Error>::from)
         },
     )?;
-    ensure_eq!(read.coverage(), inventory_assessment::finance::b27::Cur2Coverage::CompleteProvisional);
-    let status = projected
+    ensure_eq!(
+        read.coverage(),
+        inventory_assessment::finance::b27::Cur2Coverage::CompleteProvisional
+    );
+    let projection = projected
         .ok_or("complete CUR2 manifest did not invoke the consumer")?
-        .map_err(|never| match never {})?
-        .ok_or("CUR2 row did not produce a status")?;
-    match status {
-        wec203::CreditEvidenceStatus::QualifyingUnpriced {
+        .map_err(|error| format!("CUR2 consumer projection failed: {error}"))?;
+    let outcome = projection
+        .outcomes()
+        .iter()
+        .find(|outcome| outcome.check_id() == CheckId::BurstableCreditPremium)
+        .ok_or("consumer omitted the burstable premium outcome")?;
+    ensure_eq!(
+        outcome.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
+    );
+    match outcome.credit_evidence() {
+        Some(wec203::CreditEvidenceStatus::QualifyingUnpriced {
             source_file_id,
             row_number,
             cost_column,
             ..
-        } => {
+        }) => {
             ensure_eq!(source_file_id, "credit-partition");
-            ensure_eq!(row_number, 1);
-            ensure_eq!(cost_column, Cur2CostColumn::UnblendedCost);
+            ensure_eq!(*row_number, 1);
+            ensure_eq!(*cost_column, Cur2CostColumn::UnblendedCost);
         }
         other => return Err(format!("expected bound CUR2 provenance, got {other:?}").into()),
     }
+    ensure!(
+        projection
+            .csv()
+            .ends_with("123456789012,,USD,monthly,unknown\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn burstable_requires_approved_same_size_alternative() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let evidence = case.evidence(
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
+        None,
+        Some(legacy_window()),
+        Some(hours(720)?),
+        None,
+        None,
+    )?;
+    ensure_eq!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingTargetType),
+    );
+    let wrong_family = case.evidence(
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
+        Some(BURSTABLE_TYPE),
+        Some(legacy_window()),
+        Some(hours(720)?),
+        None,
+        None,
+    )?;
+    ensure_eq!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &wrong_family).classification(),
+        Classification::NotAssessed(NotAssessedReason::InvalidTarget),
+    );
     Ok(())
 }
 
 #[test]
 fn burstable_without_subject_bound_cur_charge_stays_unpriced() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let case = Case {
         index: &index,
@@ -676,7 +777,7 @@ fn burstable_without_subject_bound_cur_charge_stays_unpriced() -> Result<(), Box
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     ensure_eq!(
         outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     ensure_eq!(outcome.savings_scaled(), None);
     ensure_eq!(outcome.currency(), None);
@@ -693,7 +794,17 @@ fn burstable_without_subject_bound_cur_charge_stays_unpriced() -> Result<(), Box
 fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Result<(), Box<dyn Error>>
 {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let case = Case {
         index: &index,
@@ -704,7 +815,7 @@ fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Resul
             resource: &key,
             deployed: BURSTABLE_TYPE,
         },
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
         Some(legacy_window()),
         None,
         Some(credit_charge(
@@ -718,7 +829,7 @@ fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Resul
     let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
     ensure_eq!(
         outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     ensure_eq!(outcome.currency(), None);
     ensure_eq!(
@@ -804,7 +915,7 @@ fn public_policy_ids_case(
             resource: &key,
             deployed: BURSTABLE_TYPE,
         },
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
         Some(legacy_window()),
         None,
         Some(credit_charge(
@@ -818,7 +929,7 @@ fn public_policy_ids_case(
     let burst_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burst);
     ensure_eq!(
         burst_outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     ensure_eq!(burst_outcome.savings_scaled(), None);
     ensure_eq!(burst_outcome.currency(), None);
@@ -1163,7 +1274,17 @@ fn zero_and_negative_delta_never_flag() -> Result<(), Box<dyn Error>> {
 #[test]
 fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let case = Case {
         index: &index,
@@ -1174,9 +1295,9 @@ fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn
             resource: &key,
             deployed: BURSTABLE_TYPE,
         },
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
         Some(legacy_window()),
-        None,
+        Some(hours(40)?),
         Some(credit_charge(
             hours(40)?,
             UNBOUND_QUOTE_SCALED,
@@ -1189,7 +1310,7 @@ fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn
         wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification();
     ensure_eq!(
         classification,
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     Ok(())
 }
@@ -1384,7 +1505,7 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
             resource: &key,
             deployed: BURSTABLE_TYPE,
         },
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
         Some(legacy_window()),
         None,
         Some(credit_charge(hours(720)?, 0, Currency::USD, Unit::Hours)?),
@@ -1392,7 +1513,7 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
     )?;
     ensure_eq!(
         wec203::assess_one(CheckId::BurstableCreditPremium, &no_cost).classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     Ok(())
 }
@@ -1514,7 +1635,17 @@ fn inventory_type_mismatch_cannot_price_another_resource_as_legacy() -> Result<(
 #[test]
 fn retention_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let outcomes = exclusion_case(&index, &region, &key, Exclusion::Retention, true)?;
     ensure!(!any_priced(&outcomes));
@@ -1564,7 +1695,7 @@ fn priced_legacy_subject_gets_guidance_but_burstable_stays_unpriced() -> Result<
     ensure_eq!(burstable_outcome.lookback_hours(), Some(720));
     ensure_eq!(
         burstable_outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
     );
     ensure_eq!(burstable_outcome.remediation(), None);
     ensure_eq!(burstable_outcome.savings_scaled(), None);
@@ -1593,7 +1724,7 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
             resource: &key,
             deployed: BURSTABLE_TYPE,
         },
-        None,
+        Some(BURSTABLE_ALTERNATIVE_TYPE),
         Some(legacy_window()),
         None,
         Some(credit_charge(
@@ -1608,7 +1739,7 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
     )?;
     ensure_eq!(
         wec203::assess_one(CheckId::BurstableCreditPremium, &evidence).classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
     );
     Ok(())
 }
@@ -1643,6 +1774,88 @@ fn negative_config_is_invalid_config_not_savings() -> Result<(), Box<dyn Error>>
         )
         .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidConfig)
+    );
+    Ok(())
+}
+
+#[test]
+fn burstable_core_requires_billed_charge_and_approved_alternative() -> Result<(), Box<dyn Error>> {
+    let deployed = wec203::profile_for(BURSTABLE_TYPE).ok_or("burstable profile is unknown")?;
+    let target = wec203::profile_for(BURSTABLE_ALTERNATIVE_TYPE);
+    let observation = Some(legacy_window());
+    let facts = wec203::core::EvidenceFacts {
+        observation,
+        legacy_cost_scaled: Some(100 * UNIT_SCALED),
+        target_cost_scaled: Some(148 * UNIT_SCALED),
+        credit_hours_scaled: None,
+        credit_cost_scaled: None,
+        ..wec203::core::EvidenceFacts::default()
+    };
+    let classification = |facts, target| {
+        wec203::core::classify(
+            CheckId::BurstableCreditPremium,
+            deployed,
+            target,
+            facts,
+            CONFIG,
+        )
+        .classification
+    };
+    ensure_eq!(
+        classification(
+            wec203::core::EvidenceFacts {
+                credit_cost_scaled: None,
+                ..facts
+            },
+            target
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+    );
+    ensure_eq!(
+        classification(
+            wec203::core::EvidenceFacts {
+                credit_cost_scaled: Some(0),
+                ..facts
+            },
+            target
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+    );
+    let known_hours = wec203::core::EvidenceFacts {
+        credit_hours_scaled: Some(720 * UNIT_SCALED),
+        ..facts
+    };
+    ensure_eq!(
+        classification(known_hours, target),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
+    ensure_eq!(
+        classification(facts, None),
+        Classification::NotAssessed(NotAssessedReason::MissingTargetType),
+    );
+    ensure_eq!(
+        classification(
+            wec203::core::EvidenceFacts {
+                target_cost_scaled: None,
+                ..facts
+            },
+            target
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+    );
+    ensure_eq!(
+        classification(facts, target),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+    );
+    ensure_eq!(
+        classification(
+            wec203::core::EvidenceFacts {
+                credit_hours_scaled: Some(-1),
+                ..facts
+            },
+            target
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     );
     Ok(())
 }
@@ -1767,7 +1980,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
         .ok_or("missing burstable outcome")?;
     ensure_eq!(
         burstable_outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     Ok(())
 }
@@ -1833,7 +2046,17 @@ fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn E
 fn burstable_consumer_preserves_provenance_without_unverified_savings() -> Result<(), Box<dyn Error>>
 {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
-    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let index = index_for(
+        &region,
+        [
+            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (
+                BURSTABLE_ALTERNATIVE_SKU,
+                BURSTABLE_ALTERNATIVE_TYPE,
+                BURSTABLE_ALTERNATIVE_RATE,
+            ),
+        ],
+    )?;
     let key = resource_key()?;
     let case = Case {
         index: &index,
@@ -1858,7 +2081,7 @@ fn burstable_consumer_preserves_provenance_without_unverified_savings() -> Resul
     let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
     ensure_eq!(
         outcome.classification(),
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
     );
     ensure!(
         csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
@@ -2065,10 +2288,16 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         None,
     )?;
     mismatched_evidence.subject_key = "i-other-subject";
-    let invalid_identity = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &mismatched_evidence);
+    let invalid_identity =
+        wec203::assess_one(CheckId::LegacyGenerationPriceGap, &mismatched_evidence);
     ensure_eq!(invalid_identity.savings_scaled(), None);
     ensure!(matches!(
-        wec203::recommendation_projection(&invalid_identity, bound, "USD", Wec203BillingPeriod::Monthly),
+        wec203::recommendation_projection(
+            &invalid_identity,
+            bound,
+            "USD",
+            Wec203BillingPeriod::Monthly
+        ),
         Err(wec203::ProjectionError::SubjectKeyMismatch)
     ));
     let (_mismatched_view, mismatched_bound) = stage(
@@ -2114,7 +2343,12 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         "bind same resource to another region",
     )?;
     ensure!(matches!(
-        wec203::recommendation_projection(&outcome, wrong_region_bound, "USD", Wec203BillingPeriod::Monthly),
+        wec203::recommendation_projection(
+            &outcome,
+            wrong_region_bound,
+            "USD",
+            Wec203BillingPeriod::Monthly
+        ),
         Err(wec203::ProjectionError::ScopeMismatch)
     ));
     ensure!(
@@ -2149,7 +2383,10 @@ fn assessment_batch_rejects_mixed_account_or_region_scopes() -> Result<(), Box<d
         kind: key.kind.clone(),
         id: ResourceId::parse("i-0abc5678")?,
     };
-    let case = Case { index: &index, region: &region };
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
     let first = full_legacy(&case, &key)?;
     let second = full_legacy(&case, &other_account)?;
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
@@ -2167,7 +2404,11 @@ fn assessment_batch_rejects_mixed_account_or_region_scopes() -> Result<(), Box<d
     let account_safe = safe_report_of(&account_view)?;
     ensure!(matches!(
         wec203::encode_assessment_batch(
-            &account_view, &account_safe, &[first.clone(), second], "USD", Wec203BillingPeriod::Monthly,
+            &account_view,
+            &account_safe,
+            &[first.clone(), second],
+            "USD",
+            Wec203BillingPeriod::Monthly,
         ),
         Err(wec203::AssessmentReportError::MixedScope)
     ));
@@ -2185,7 +2426,11 @@ fn assessment_batch_rejects_mixed_account_or_region_scopes() -> Result<(), Box<d
     let region_safe = safe_report_of(&region_view)?;
     ensure!(matches!(
         wec203::encode_assessment_batch(
-            &region_view, &region_safe, &[first, third], "USD", Wec203BillingPeriod::Monthly,
+            &region_view,
+            &region_safe,
+            &[first, third],
+            "USD",
+            Wec203BillingPeriod::Monthly,
         ),
         Err(wec203::AssessmentReportError::MixedScope)
     ));

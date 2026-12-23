@@ -63,6 +63,18 @@ fn current_profile_spec() -> (result: InstanceProfile)
     }
 }
 
+fn current_burstable_alternative_profile_spec() -> (result: InstanceProfile)
+    ensures
+        result.family == Family::GeneralPurpose && result.generation == Generation::Current
+            && result.size_code == SizeCode::Small,
+{
+    InstanceProfile {
+        family: Family::GeneralPurpose,
+        generation: Generation::Current,
+        size_code: SizeCode::Small,
+    }
+}
+
 fn burstable_profile_spec() -> (result: InstanceProfile)
     ensures
         result.family == Family::Burstable && result.generation == Generation::Current
@@ -99,17 +111,20 @@ fn burst_full_spec() -> (result: EvidenceFacts)
     ensures
         result.observation.is_some() && result.observation.get_Some_0().start_ms == 0
             && result.observation.get_Some_0().end_ms == 2_592_000_000
-            && result.billed_hours_scaled.is_none() && result.legacy_cost_scaled.is_none()
-            && result.target_cost_scaled.is_none() && result.credit_hours_scaled.is_none()
-            && result.credit_cost_scaled.is_none() && result.exclusion.is_none(),
+            && result.billed_hours_scaled == Some(7_200_000_000_000i128)
+            && result.legacy_cost_scaled == Some(100_000_000_000i128)
+            && result.target_cost_scaled == Some(130_000_000_000i128)
+            && result.credit_hours_scaled == Some(7_200_000_000_000i128)
+            && result.credit_cost_scaled == Some(50_000_000_000i128)
+            && result.exclusion.is_none(),
 {
     EvidenceFacts {
         observation: Some(window_spec()),
-        billed_hours_scaled: None,
-        legacy_cost_scaled: None,
-        target_cost_scaled: None,
-        credit_hours_scaled: None,
-        credit_cost_scaled: None,
+        billed_hours_scaled: Some(7_200_000_000_000i128),
+        legacy_cost_scaled: Some(100_000_000_000i128),
+        target_cost_scaled: Some(130_000_000_000i128),
+        credit_hours_scaled: Some(7_200_000_000_000i128),
+        credit_cost_scaled: Some(50_000_000_000i128),
         exclusion: None,
     }
 }
@@ -149,35 +164,32 @@ fn witness_legacy_priced_only_gap_id() -> (result: Assessment)
     result
 }
 
-fn witness_burstable_premium_is_unassessed_without_cur_binding() -> (result: Assessment)
+fn witness_burstable_premium_requires_target_but_stays_unassessed() -> (result: Assessment)
     ensures
-        result.classification == Classification::NotAssessed(
-            NotAssessedReason::MissingCreditCharge,
-        ),
+        result.classification == Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
 {
-    let base = burst_full_spec();
-    let caller_quote = EvidenceFacts {
-        credit_hours_scaled: Some(400_000_000_000i128),
-        credit_cost_scaled: Some(20_000_000_000i128),
-        ..base
-    };
+    let facts = burst_full_spec();
     let check = CheckId::BurstableCreditPremium;
     let deployed = burstable_profile_spec();
+    let alternative = Some(current_burstable_alternative_profile_spec());
     let config = config_spec();
-    let result = classify(check, deployed, None, caller_quote, config);
+    let result = classify(check, deployed, alternative, facts, config);
     proof! {
-        assert(result == classify_spec(check, deployed, None, caller_quote, config));
+        assert(result == classify_spec(check, deployed, alternative, facts, config));
         reveal(classify_spec);
         reveal(eligible_spec);
         reveal(observation_hours_spec);
+        reveal(target_matches_spec);
         reveal(burstable_classification_spec);
     }
-    assert(result.classification == Classification::NotAssessed(
-        NotAssessedReason::MissingCreditCharge,
-    ));
+    assert(result.classification == Classification::NotAssessed(NotAssessedReason::MissingCreditCharge));
     proof! { reveal(classify_spec); }
     assert(result.lookback_hours == Some(720));
-    let other = classify(CheckId::LegacyGenerationPriceGap, deployed, None, base, config);
+    let missing_target = classify(check, deployed, None, facts, config);
+    assert(missing_target.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingTargetType,
+    ));
+    let other = classify(CheckId::LegacyGenerationPriceGap, deployed, None, facts, config);
     assert(other.classification == Classification::NotEligible);
     assert(other.lookback_hours == None);
     result
@@ -234,6 +246,20 @@ fn witness_missing_observation_not_assessed() {
     );
     assert(burst.classification == Classification::NotAssessed(
         NotAssessedReason::MissingObservation,
+    ));
+    let missing_charge_facts = EvidenceFacts {
+        credit_cost_scaled: None,
+        ..burst_full_spec()
+    };
+    let missing_charge = classify(
+        CheckId::BurstableCreditPremium,
+        burstable_profile_spec(),
+        Some(current_burstable_alternative_profile_spec()),
+        missing_charge_facts,
+        config_spec(),
+    );
+    assert(missing_charge.classification == Classification::NotAssessed(
+        NotAssessedReason::MissingCreditCharge,
     ));
 }
 

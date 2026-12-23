@@ -126,7 +126,7 @@ fn duplicate_batch_publication_emits_one_row_per_check() -> Result<(), Box<dyn E
     )?;
     ensure_eq!(
         burst_result,
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
     );
     ensure_eq!(
         burst_csv.lines().count(),
@@ -224,7 +224,7 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
                 resource: &key,
                 deployed: BURSTABLE_TYPE,
             },
-            None,
+            Some(BURSTABLE_ALTERNATIVE_TYPE),
             Some(legacy_window()),
             None,
             Some(credit_charge(
@@ -238,7 +238,7 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         let outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &evidence);
         ensure_eq!(
             outcome.classification(),
-            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+            Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
         );
         ensure_eq!(outcome.savings_scaled(), None);
         ensure_eq!(
@@ -266,7 +266,7 @@ fn assert_conflicting_duplicate_recovers(
         (CheckId::BurstableCreditPremium, None) => {
             ensure_eq!(
                 accepted,
-                Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+                Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
             );
             "123456789012,,USD,monthly,unknown\r\n".to_owned()
         }

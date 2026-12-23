@@ -391,21 +391,29 @@ wec203_core! {
         delta_classification(delta, config.savings_threshold_scaled)
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == burstable_classification_spec(facts, config, lookback),))]
-    #[cfg_attr(flux, flux::sig(fn(facts: EvidenceFacts, config: PolicyConfig, lookback: i128) -> Classification[2, 0]))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == burstable_classification_spec(target, deployed, facts, config, lookback),))]
+    #[cfg_attr(flux, flux::sig(fn(target: Option<InstanceProfile>, deployed: InstanceProfile, facts: EvidenceFacts, config: PolicyConfig, lookback: i128) -> Classification[2, 0]))]
     pub fn burstable_classification(
+        target: Option<InstanceProfile>,
+        deployed: InstanceProfile,
         facts: EvidenceFacts,
         config: PolicyConfig,
         lookback: i128,
     ) -> Classification {
-        let _ = (facts, config, lookback);
-        let result = Classification::NotAssessed(NotAssessedReason::MissingCreditCharge);
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(burstable_classification_spec);
-            assert(result == burstable_classification_spec(facts, config, lookback));
+        if let Err(reason) = target_matches(deployed, target) {
+            return Classification::NotAssessed(reason);
         }
-        result
+        let Some(hours) = facts.credit_hours_scaled else {
+            return Classification::NotAssessed(NotAssessedReason::MissingCreditHours);
+        };
+        match valid_quantities(hours, lookback) {
+            Ok(_) => (),
+            Err(reason) => return Classification::NotAssessed(reason),
+        }
+        let _ = (facts.credit_cost_scaled, config);
+        // The current adapter has no authoritative, complete-window credit ledger.
+        // Caller-shaped values cannot stand in for that missing source.
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     }
 
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
@@ -451,7 +459,7 @@ wec203_core! {
                                 legacy_classification(deployed, target, facts, config, lookback)
                             }
                             CheckId::BurstableCreditPremium => {
-                                burstable_classification(facts, config, lookback)
+                                burstable_classification(target, deployed, facts, config, lookback)
                             }
                         };
                         let remediation = match classification {
@@ -622,7 +630,7 @@ verus! {
                         } else {
                             let classification = match id {
                                 CheckId::LegacyGenerationPriceGap => legacy_classification_spec(deployed, target, facts, config, lookback),
-                                CheckId::BurstableCreditPremium => Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+                                CheckId::BurstableCreditPremium => burstable_classification_spec(target, deployed, facts, config, lookback),
                             };
                             let remediation = match (id, classification) {
                                 (_, Classification::Priced { .. }) => Some(match id {
@@ -640,11 +648,22 @@ verus! {
     }
 
     pub open spec fn burstable_classification_spec(
-        _facts: EvidenceFacts,
+        target: Option<InstanceProfile>,
+        deployed: InstanceProfile,
+        facts: EvidenceFacts,
         _config: PolicyConfig,
-        _lookback: i128,
+        lookback: i128,
     ) -> Classification {
-        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
+        match target_matches_spec(deployed, target) {
+            Err(reason) => Classification::NotAssessed(reason),
+            Ok(_) => match facts.credit_hours_scaled {
+                None => Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+                Some(hours) => match valid_quantities_spec(hours, lookback) {
+                    Err(reason) => Classification::NotAssessed(reason),
+                    Ok(_) => Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+                },
+            },
+        }
     }
 
     pub open spec fn profile_for_parts_spec(family_token: &str, size: &str) -> Option<InstanceProfile> {

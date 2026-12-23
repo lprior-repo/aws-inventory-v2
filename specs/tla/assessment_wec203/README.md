@@ -15,10 +15,7 @@ invented durations. Thus 720-hour evidence cannot be published with an annual
 label and unchanged amount. The public integration regression
 `recommendation_projection_rejects_period_not_supported_by_measured_window`
 checks this guard and successful monthly CSV output for both check IDs. The TLC `NoPeriodRelabeling` invariant separately records the fixed-window
-publication rule for modeled priced results. The burstable premium remains
-unpriced because caller-provided credit amounts are not authoritative CUR
-records bound to a subject and period; the model includes an adverse positive
-credit quote to preserve that behavior.
+publication rule for modeled priced results. The current producer does not expose complete CPU-credit balance and charge coverage for the full window. Consequently every burstable classification stays `NotAssessed` with no savings claim, even when a provisional CUR2 row has positive surplus-credit charges. A target profile is still required to describe a comparable alternative; neither a row nor a caller-supplied credit quote alone establishes the contract's positive case. The model's `NotAssessedReason` records whether the target, hours, or charge is absent/invalid; a complete-looking caller quote without authoritative source coverage gets `missing-authoritative-credit-source`.
 
 The `happy`, `failure`, `edge`, and `conflict` configurations check `TypeOK`,
 `EligibilityIsolatesCheck`, `ThresholdEitherSide`, `TargetTypeAndSizeAreRequired`,
