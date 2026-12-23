@@ -762,7 +762,7 @@ mod tests {
         );
         let r = ClassRates {
             previous_rate_per_hour: Some(i128::MAX),
-            current_rate_per_hour: Some(i128::MIN),
+            current_rate_per_hour: Some(0),
             ..rates()
         };
         assert_eq!(

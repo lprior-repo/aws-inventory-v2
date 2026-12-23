@@ -24,7 +24,7 @@ use inventory_fleet_core::Partition;
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const SOURCE: &[u8] = b"cloudwatch://rds-lookback";
-const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"BASE":{"sku":"BASE","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREMIUM":{"sku":"PREMIUM","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREVIOUS":{"sku":"PREVIOUS","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"CURRENT":{"sku":"CURRENT","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}}},"terms":{"OnDemand":{"BASE":{"BASE.TERM":{"sku":"BASE","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"BASE.RATE":{"rateCode":"BASE.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0002400000"}}}},"PREMIUM":{"PREMIUM.TERM":{"sku":"PREMIUM","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREMIUM.RATE":{"rateCode":"PREMIUM.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000600000"}}}},"PREVIOUS":{"PREVIOUS.TERM":{"sku":"PREVIOUS","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREVIOUS.RATE":{"rateCode":"PREVIOUS.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0003000000"}}}},"CURRENT":{"CURRENT.TERM":{"sku":"CURRENT","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"CURRENT.RATE":{"rateCode":"CURRENT.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001200000"}}}}}}}}}}}"#;
+const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"BASE":{"sku":"BASE","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREMIUM":{"sku":"PREMIUM","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREVIOUS":{"sku":"PREVIOUS","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"CURRENT":{"sku":"CURRENT","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}}},"terms":{"OnDemand":{"BASE":{"BASE.TERM":{"sku":"BASE","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"BASE.TERM.hourly":{"rateCode":"BASE.TERM.hourly","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0002400000"}}}},"PREMIUM":{"PREMIUM.TERM":{"sku":"PREMIUM","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREMIUM.TERM.hourly":{"rateCode":"PREMIUM.TERM.hourly","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000600000"}}}},"PREVIOUS":{"PREVIOUS.TERM":{"sku":"PREVIOUS","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREVIOUS.TERM.hourly":{"rateCode":"PREVIOUS.TERM.hourly","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0003000000"}}}},"CURRENT":{"CURRENT.TERM":{"sku":"CURRENT","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"CURRENT.TERM.hourly":{"rateCode":"CURRENT.TERM.hourly","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001200000"}}}}}}}}}}}"#;
 
 fn rds_evidence(check: CheckId, running: Option<i128>) -> RdsEvidence {
     RdsEvidence {
@@ -69,7 +69,7 @@ fn price_evidence_for<'a>(
             multi_az: Some(false),
             support: Some(support),
             sku: Some("BASE"),
-            dimension_code: Some("BASE.RATE"),
+            dimension_code: Some("BASE.TERM.hourly"),
             currency: Currency::USD,
             at,
         },
@@ -80,7 +80,7 @@ fn price_evidence_for<'a>(
             multi_az: Some(false),
             support: Some(support),
             sku: Some("PREMIUM"),
-            dimension_code: Some("PREMIUM.RATE"),
+            dimension_code: Some("PREMIUM.TERM.hourly"),
             currency: Currency::USD,
             at,
         },
@@ -91,7 +91,7 @@ fn price_evidence_for<'a>(
             multi_az: Some(false),
             support: Some(support),
             sku: Some("PREVIOUS"),
-            dimension_code: Some("PREVIOUS.RATE"),
+            dimension_code: Some("PREVIOUS.TERM.hourly"),
             currency: Currency::USD,
             at,
         },
@@ -102,7 +102,7 @@ fn price_evidence_for<'a>(
             multi_az: Some(false),
             support: Some(support),
             sku: Some("CURRENT"),
-            dimension_code: Some("CURRENT.RATE"),
+            dimension_code: Some("CURRENT.TERM.hourly"),
             currency: Currency::USD,
             at,
         },

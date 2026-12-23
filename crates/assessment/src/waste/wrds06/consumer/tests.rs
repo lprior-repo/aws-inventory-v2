@@ -167,7 +167,7 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers()
             let valid = project_savings_batch(view, safe, &rows, index)?;
             assert_eq!(valid, expected);
 
-            for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
+            for (check, finding, bound, price, _threshold) in [premium_row, previous_row] {
                 let (first, second) = if check == premium_check {
                     (premium_row, previous_row)
                 } else {
