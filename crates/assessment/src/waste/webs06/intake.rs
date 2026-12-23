@@ -292,6 +292,7 @@ pub fn current_savings_recommendation<'view, 'identity>(
         |error| match error {
             SavingsInputError::InvalidCurrency => IntakeError::InvalidCurrency,
             SavingsInputError::InvalidAmount => IntakeError::AmountNotRenderable,
+            SavingsInputError::InvalidKnownZeroEvidence => IntakeError::UnbackedSavings,
         },
     )
 }
