@@ -28,7 +28,11 @@ use serde_json::json;
 const BACKUP_SKU: &str = "BACKUP-WARM-STORAGE";
 const BACKUP_DIMENSION: &str = "BACKUP-WARM-STORAGE.MONTH";
 fn vault_evidence_scope(resource: &ResourceKey) -> String {
-    format!("aws/{}/{}", resource.account.as_str(), resource.region.as_str())
+    format!(
+        "aws/{}/{}",
+        resource.account.as_str(),
+        resource.region.as_str()
+    )
 }
 
 fn vault_evidence_source(resource: &ResourceKey) -> Vec<u8> {
@@ -88,7 +92,11 @@ fn report_finding(subject: &[u8], rule: &[u8]) -> Result<Finding, Box<dyn Error>
         .strip_prefix(b"backup://rp/")
         .ok_or("invalid Backup fixture subject")?;
     let resource = key_with_id(std::str::from_utf8(id)?)?;
-    let scope = format!("aws/{}/{}", resource.account.as_str(), resource.region.as_str());
+    let scope = format!(
+        "aws/{}/{}",
+        resource.account.as_str(),
+        resource.region.as_str()
+    );
     report_finding_from(subject, rule, scope.as_bytes())
 }
 
@@ -318,9 +326,13 @@ fn priced_orphan() -> BackupEvidence<'static> {
         binding_quote_ref: None,
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("governance"),
-        vault_lock_mode_ref: Some("backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/vault-lock-mode"),
+        vault_lock_mode_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/vault-lock-mode",
+        ),
         retention_expires_at_ms: Some(1_767_225_600_000),
-        retention_expires_at_ref: Some("backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/retention-expires-at"),
+        retention_expires_at_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/retention-expires-at",
+        ),
         kind: Some(BackupKind::ClusterSnapshot),
         observation_interval: Some(ObservationInterval {
             started_at_ms: 0,
@@ -329,13 +341,13 @@ fn priced_orphan() -> BackupEvidence<'static> {
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
         storage_class: Some(BackupStorageClass::Warm),
-            rate: Some(
-                ScopedMonthlyRate::new(
-                    2_500_000_000,
-                    inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
-                    2,
-                    "USD",
-                    "aws/123456789012/us-east-1",
+        rate: Some(
+            ScopedMonthlyRate::new(
+                2_500_000_000,
+                inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
+                2,
+                "USD",
+                "aws/123456789012/us-east-1",
                 0,
                 i64::MAX,
                 "test-only:synthetic-projection-fixture",
@@ -610,8 +622,16 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         scoped_backup_key("111111111111", "us-east-1")?,
         scoped_backup_key("222222222222", "us-west-2")?,
     ];
-    let first_scope = format!("aws/{}/{}", keys[0].account.as_str(), keys[0].region.as_str());
-    let second_scope = format!("aws/{}/{}", keys[1].account.as_str(), keys[1].region.as_str());
+    let first_scope = format!(
+        "aws/{}/{}",
+        keys[0].account.as_str(),
+        keys[0].region.as_str()
+    );
+    let second_scope = format!(
+        "aws/{}/{}",
+        keys[1].account.as_str(),
+        keys[1].region.as_str()
+    );
     let findings = [
         report_finding_for_resource(
             b"backup.orphaned_cluster_snapshot",
@@ -773,11 +793,35 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
     let vault_first = vault_finding_for(&vault_keys[0])?;
     let vault_second = vault_finding_for(&vault_keys[1])?;
     let first_scope = vault_evidence_scope(&vault_keys[0]);
-    let first_mode_ref = format!("backup-source://{}/{}/{}/{}/vault-lock-mode", vault_keys[0].account.as_str(), vault_keys[0].region.as_str(), vault_keys[0].kind.as_str(), vault_keys[0].id.as_str());
-    let first_retention_ref = format!("backup-source://{}/{}/{}/{}/retention-expires-at", vault_keys[0].account.as_str(), vault_keys[0].region.as_str(), vault_keys[0].kind.as_str(), vault_keys[0].id.as_str());
+    let first_mode_ref = format!(
+        "backup-source://{}/{}/{}/{}/vault-lock-mode",
+        vault_keys[0].account.as_str(),
+        vault_keys[0].region.as_str(),
+        vault_keys[0].kind.as_str(),
+        vault_keys[0].id.as_str()
+    );
+    let first_retention_ref = format!(
+        "backup-source://{}/{}/{}/{}/retention-expires-at",
+        vault_keys[0].account.as_str(),
+        vault_keys[0].region.as_str(),
+        vault_keys[0].kind.as_str(),
+        vault_keys[0].id.as_str()
+    );
     let second_scope = vault_evidence_scope(&vault_keys[1]);
-    let second_mode_ref = format!("backup-source://{}/{}/{}/{}/vault-lock-mode", vault_keys[1].account.as_str(), vault_keys[1].region.as_str(), vault_keys[1].kind.as_str(), vault_keys[1].id.as_str());
-    let second_retention_ref = format!("backup-source://{}/{}/{}/{}/retention-expires-at", vault_keys[1].account.as_str(), vault_keys[1].region.as_str(), vault_keys[1].kind.as_str(), vault_keys[1].id.as_str());
+    let second_mode_ref = format!(
+        "backup-source://{}/{}/{}/{}/vault-lock-mode",
+        vault_keys[1].account.as_str(),
+        vault_keys[1].region.as_str(),
+        vault_keys[1].kind.as_str(),
+        vault_keys[1].id.as_str()
+    );
+    let second_retention_ref = format!(
+        "backup-source://{}/{}/{}/{}/retention-expires-at",
+        vault_keys[1].account.as_str(),
+        vault_keys[1].region.as_str(),
+        vault_keys[1].kind.as_str(),
+        vault_keys[1].id.as_str()
+    );
     let vault_evidence_first = BackupEvidence {
         dependency_scope: Some(first_scope.as_str()),
         recovery_point_id: Some(vault_keys[0].id.as_str()),
@@ -823,7 +867,14 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         assess_current_batch(
             &vault_view,
             &vault_safe,
-            &[(CheckId::VaultLockExcludedCleanup, vault_first, wrong_mode_binding, None, THRESHOLD, LOOKBACK)]
+            &[(
+                CheckId::VaultLockExcludedCleanup,
+                vault_first,
+                wrong_mode_binding,
+                None,
+                THRESHOLD,
+                LOOKBACK
+            )]
         ),
         Err(BackupConsumerError::FindingBinding)
     ));
@@ -941,7 +992,14 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         let result = assess_current_batch(
             &vault_view,
             &vault_safe,
-            &[(CheckId::VaultLockExcludedCleanup, vault_first, unknown_evidence, None, THRESHOLD, LOOKBACK)],
+            &[(
+                CheckId::VaultLockExcludedCleanup,
+                vault_first,
+                unknown_evidence,
+                None,
+                THRESHOLD,
+                LOOKBACK,
+            )],
         )?;
         assert_eq!(
             result.assessments[0].findings[0].outcome,
@@ -968,13 +1026,26 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         &key,
     )?;
     let mismatched_view = view_for(&mismatched_vault, &key)?;
-    let mismatched_finding = mismatched_view.findings().next().ok_or("mismatched finding missing")?;
+    let mismatched_finding = mismatched_view
+        .findings()
+        .next()
+        .ok_or("mismatched finding missing")?;
     let mismatched_result = assess_current_batch(
         &mismatched_view,
         &safe_report(&mismatched_view, true)?,
-        &[(CheckId::VaultLockExcludedCleanup, mismatched_finding, vault_evidence, None, THRESHOLD, LOOKBACK)],
+        &[(
+            CheckId::VaultLockExcludedCleanup,
+            mismatched_finding,
+            vault_evidence,
+            None,
+            THRESHOLD,
+            LOOKBACK,
+        )],
     );
-    assert!(matches!(mismatched_result, Err(BackupConsumerError::FindingBinding)));
+    assert!(matches!(
+        mismatched_result,
+        Err(BackupConsumerError::FindingBinding)
+    ));
     assert_eq!(
         rejected_vault.assessments[0].findings[0].outcome,
         Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown)
@@ -1082,9 +1153,13 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
         storage_class: Some(BackupStorageClass::Warm),
         rate: None,
         vault_lock_mode: Some("compliance"),
-        vault_lock_mode_ref: Some("backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode"),
+        vault_lock_mode_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
+        ),
         retention_expires_at_ms: Some(1_767_225_600_000),
-        retention_expires_at_ref: Some("backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at"),
+        retention_expires_at_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at",
+        ),
         vault_lock_status: VaultLockStatus::Enabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,
         cluster_ownership_status: ClusterOwnershipStatus::Absent,
@@ -1144,9 +1219,13 @@ fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
         storage_class: Some(BackupStorageClass::Warm),
         rate: None,
         vault_lock_mode: Some("governance"),
-        vault_lock_mode_ref: Some("backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode"),
+        vault_lock_mode_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
+        ),
         retention_expires_at_ms: Some(0),
-        retention_expires_at_ref: Some("backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at"),
+        retention_expires_at_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at",
+        ),
         vault_lock_status: VaultLockStatus::Disabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,
         cluster_ownership_status: ClusterOwnershipStatus::Absent,

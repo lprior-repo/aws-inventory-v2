@@ -13,8 +13,8 @@ use crate::report::redaction::ShareSafeReport;
 
 use super::{
     Assessment, BackupEvidence, CheckId, Classification, EvidenceUnavailable, PriceUnit,
-    ScopedMonthlyRate, assess, policy, priced_classification,
-    priced_recommendation_for_amount, unpriced_reason,
+    ScopedMonthlyRate, assess, policy, priced_classification, priced_recommendation_for_amount,
+    unpriced_reason,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,38 +206,55 @@ pub(super) fn evidence_source_matches(
     }
     match check {
         CheckId::OrphanedClusterSnapshot => {
-            evidence.measured_monthly_charge_ref.is_none_or(|reference| {
-                resource_evidence_reference_matches(
-                    Some(scope), Some(id), kind, "measured-monthly-charge", Some(reference),
-                )
-            }) && evidence.binding_quote_ref.is_none_or(|reference| {
-                resource_evidence_reference_matches(
-                    Some(scope), Some(id), kind, "binding-quote", Some(reference),
-                )
-            })
+            evidence
+                .measured_monthly_charge_ref
+                .is_none_or(|reference| {
+                    resource_evidence_reference_matches(
+                        Some(scope),
+                        Some(id),
+                        kind,
+                        "measured-monthly-charge",
+                        Some(reference),
+                    )
+                })
+                && evidence.binding_quote_ref.is_none_or(|reference| {
+                    resource_evidence_reference_matches(
+                        Some(scope),
+                        Some(id),
+                        kind,
+                        "binding-quote",
+                        Some(reference),
+                    )
+                })
         }
         CheckId::VaultLockExcludedCleanup => {
             evidence.vault_lock_mode_ref.is_none_or(|reference| {
                 resource_evidence_reference_matches(
-                    Some(scope), Some(id), kind, "vault-lock-mode", Some(reference),
+                    Some(scope),
+                    Some(id),
+                    kind,
+                    "vault-lock-mode",
+                    Some(reference),
                 )
             }) && evidence.retention_expires_at_ref.is_none_or(|reference| {
                 resource_evidence_reference_matches(
-                    Some(scope), Some(id), kind, "retention-expires-at", Some(reference),
+                    Some(scope),
+                    Some(id),
+                    kind,
+                    "retention-expires-at",
+                    Some(reference),
                 )
             })
         }
     }
 }
 
-
 fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: FindingView<'_>) -> bool {
     let resource = finding.resource();
     if !source_matches_evidence(check, evidence, resource) {
         return false;
     }
-    let subject_matches =
-        finding.finding().subject_key() == resource.id.as_str().as_bytes();
+    let subject_matches = finding.finding().subject_key() == resource.id.as_str().as_bytes();
     subject_matches
         && match check {
             CheckId::VaultLockExcludedCleanup => {
@@ -253,7 +270,9 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
         && evidence.kind == Some(check.eligible_kind())
         && !finding.finding().evidence_source().is_empty()
         && finding.finding().rule_id() == check.as_str().as_bytes()
-        && evidence.dependency_scope.is_some_and(|scope| !scope.is_empty())
+        && evidence
+            .dependency_scope
+            .is_some_and(|scope| !scope.is_empty())
         && evidence_source_matches(
             check,
             evidence,

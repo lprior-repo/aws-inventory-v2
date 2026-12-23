@@ -864,17 +864,19 @@ pub fn classify(
     match check {
         CheckId::VaultLockExcludedCleanup => {
             if evidence.vault_lock_status == VaultLockStatus::Unknown
-                || evidence.vault_lock_mode_ref.is_none_or(|reference| {
-                    required_text_missing(Some(reference))
-                })
-                || evidence.retention_expires_at_ref.is_none_or(|reference| {
-                    required_text_missing(Some(reference))
-                })
+                || evidence
+                    .vault_lock_mode_ref
+                    .is_none_or(|reference| required_text_missing(Some(reference)))
+                || evidence
+                    .retention_expires_at_ref
+                    .is_none_or(|reference| required_text_missing(Some(reference)))
                 || evidence.vault_lock_mode.is_none_or(|mode| {
                     required_text_missing(Some(mode))
                         || (mode != "compliance" && mode != "governance")
                 })
-                || evidence.retention_expires_at_ms.is_none_or(|timestamp| timestamp < 0)
+                || evidence
+                    .retention_expires_at_ms
+                    .is_none_or(|timestamp| timestamp < 0)
                 || evidence.protection_status == ProtectionStatus::Unknown
                 || evidence.retention_status == RetentionStatus::Unknown
             {
@@ -885,9 +887,9 @@ pub fn classify(
                 VaultLockStatus::NotConfigured | VaultLockStatus::Disabled => {
                     if evidence.protection_status == ProtectionStatus::Enforced
                         || evidence.retention_status == RetentionStatus::Locked
-                        || evidence.retention_expires_at_ms.is_some_and(|expires| {
-                            expires > interval.observed_at_ms
-                        })
+                        || evidence
+                            .retention_expires_at_ms
+                            .is_some_and(|expires| expires > interval.observed_at_ms)
                     {
                         Classification::Excluded
                     } else {
@@ -906,7 +908,9 @@ pub fn classify(
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
             }
             if evidence.cluster_inventory_status != ClusterInventoryStatus::Complete {
-                return Classification::NotAssessed(EvidenceUnavailable::IncompleteClusterInventory);
+                return Classification::NotAssessed(
+                    EvidenceUnavailable::IncompleteClusterInventory,
+                );
             }
             let Some(snapshot_age_days) = evidence.snapshot_age_days else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
@@ -928,19 +932,23 @@ pub fn classify(
                 2 => return Classification::Excluded,
                 _ => {}
             }
-            if evidence.measured_monthly_charge_minor.is_some_and(|amount| amount < 0) {
+            if evidence
+                .measured_monthly_charge_minor
+                .is_some_and(|amount| amount < 0)
+            {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
             if evidence.measured_monthly_charge_minor.is_none()
-                || evidence.measured_monthly_charge_ref.is_none_or(|reference| {
-                    required_text_missing(Some(reference))
-                })
+                || evidence
+                    .measured_monthly_charge_ref
+                    .is_none_or(|reference| required_text_missing(Some(reference)))
             {
                 return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
             }
-            if evidence.binding_quote_ref.is_none_or(|reference| {
-                required_text_missing(Some(reference))
-            }) {
+            if evidence
+                .binding_quote_ref
+                .is_none_or(|reference| required_text_missing(Some(reference)))
+            {
                 return Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote);
             }
             let Some(measured_charge) = evidence.measured_monthly_charge_minor else {
@@ -1058,8 +1066,12 @@ pub struct Assessment {
 fn unpriced_reason(check: CheckId, outcome: Classification) -> Option<&'static str> {
     match outcome {
         Classification::Priced { .. } => None,
-        Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge) => Some("orphan snapshot has no measured charge"),
-        Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote) => Some("orphan snapshot has no binding quote"),
+        Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge) => {
+            Some("orphan snapshot has no measured charge")
+        }
+        Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote) => {
+            Some("orphan snapshot has no binding quote")
+        }
         Classification::BelowThreshold => {
             Some("positive proven cost is below the configured threshold")
         }
@@ -1290,15 +1302,19 @@ mod tests {
         BackupEvidence {
             recovery_point_id: Some("recovery-point-1"),
             dependency_scope: Some("210987654321:us-east-1:AWSBackup"),
-        snapshot_age_days: Some(91),
-        measured_monthly_charge_minor: None,
-        measured_monthly_charge_ref: None,
-        binding_quote_ref: None,
-        cluster_inventory_status: ClusterInventoryStatus::Complete,
+            snapshot_age_days: Some(91),
+            measured_monthly_charge_minor: None,
+            measured_monthly_charge_ref: None,
+            binding_quote_ref: None,
+            cluster_inventory_status: ClusterInventoryStatus::Complete,
             vault_lock_mode: Some("compliance"),
-            vault_lock_mode_ref: Some("backup-source://210987654321/us-east-1/AWS::Backup::RecoveryPoint/recovery-point-1/vault-lock-mode"),
+            vault_lock_mode_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::Backup::RecoveryPoint/recovery-point-1/vault-lock-mode",
+            ),
             retention_expires_at_ms: Some(1_767_225_600_000),
-            retention_expires_at_ref: Some("backup-source://210987654321/us-east-1/AWS::Backup::RecoveryPoint/recovery-point-1/retention-expires-at"),
+            retention_expires_at_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::Backup::RecoveryPoint/recovery-point-1/retention-expires-at",
+            ),
             kind: Some(BackupKind::RecoveryPoint),
             observation_interval: Some(ObservationInterval {
                 started_at_ms: 0,
@@ -1342,13 +1358,19 @@ mod tests {
     fn exact_measured_charge_and_quote_enable_threshold_outcome() {
         let evidence = BackupEvidence {
             measured_monthly_charge_minor: Some(100),
-            measured_monthly_charge_ref: Some("backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/measured-monthly-charge"),
-            binding_quote_ref: Some("backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/binding-quote"),
+            measured_monthly_charge_ref: Some(
+                "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/measured-monthly-charge",
+            ),
+            binding_quote_ref: Some(
+                "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/binding-quote",
+            ),
             ..orphan_evidence()
         };
         assert_eq!(
             classify(CheckId::OrphanedClusterSnapshot, evidence, 100, 30),
-            Classification::Priced { monthly_savings: 100 },
+            Classification::Priced {
+                monthly_savings: 100
+            },
         );
     }
 
@@ -1442,14 +1464,8 @@ mod tests {
             assert!(!policy.remediation.is_empty());
             assert_eq!(policy.check.eligible_kind(), policy.eligible_kind);
         }
-        assert_eq!(
-            VAULT_LOCK_POLICY.pricing_claim,
-            PricingClaim::Never
-        );
-        assert_eq!(
-            ORPHANED_CLUSTER_POLICY.pricing_claim,
-            PricingClaim::Never
-        );
+        assert_eq!(VAULT_LOCK_POLICY.pricing_claim, PricingClaim::Never);
+        assert_eq!(ORPHANED_CLUSTER_POLICY.pricing_claim, PricingClaim::Never);
     }
 
     #[test]
@@ -1494,7 +1510,10 @@ mod tests {
             Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
         );
         assert_eq!(priced_component(orphan), None);
-        assert_eq!(orphan.unpriced_reason, Some("orphan snapshot has no measured charge"));
+        assert_eq!(
+            orphan.unpriced_reason,
+            Some("orphan snapshot has no measured charge")
+        );
         assert_eq!(vault.outcome, Classification::NotMatched);
         assert_eq!(priced_component(vault), None);
     }
@@ -1536,7 +1555,10 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::OrphanedClusterSnapshot,
-                BackupEvidence { snapshot_age_days: Some(90), ..orphan_evidence() },
+                BackupEvidence {
+                    snapshot_age_days: Some(90),
+                    ..orphan_evidence()
+                },
                 269,
                 30
             ),
