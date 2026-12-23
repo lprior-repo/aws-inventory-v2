@@ -195,10 +195,18 @@ fn witness_burstable_premium_requires_target_but_stays_unassessed() -> (result: 
     result
 }
 
-proof fn witness_burstable_caller_cost_threshold_edges_never_yield_savings() {
+fn witness_burstable_caller_cost_threshold_edges_never_yield_savings() {
     let check = CheckId::BurstableCreditPremium;
-    let deployed = burstable_profile_spec();
-    let target = Some(current_burstable_alternative_profile_spec());
+    let deployed = InstanceProfile {
+        family: Family::Burstable,
+        generation: Generation::Current,
+        size_code: SizeCode::Small,
+    };
+    let target = Some(InstanceProfile {
+        family: Family::GeneralPurpose,
+        generation: Generation::Current,
+        size_code: SizeCode::Small,
+    });
     let config = config_spec();
 
     let below_facts = EvidenceFacts {
