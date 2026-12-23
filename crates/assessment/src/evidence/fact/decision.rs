@@ -795,23 +795,23 @@ pub(crate) fn merge<C: Copy>(
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn ordinary_fresh_model<C>(evidence: Evidence<C>) -> bool {
+    closed spec fn ordinary_fresh_model<C>(evidence: Evidence<C>) -> bool {
         evidence.coverage_class is Fresh && evidence.reason_code is None
             && !(evidence.amount_basis is Absent)
     }
 
-    pub closed spec fn ordinary_stale_model<C>(evidence: Evidence<C>) -> bool {
+    closed spec fn ordinary_stale_model<C>(evidence: Evidence<C>) -> bool {
         evidence.coverage_class is Stale && evidence.reason_code is StaleWindow
             && evidence.amount_basis is Gross
     }
 
-    pub closed spec fn competing_recovery_model<C>(prior: Evidence<C>, new: Evidence<C>) -> bool {
+    closed spec fn competing_recovery_model<C>(prior: Evidence<C>, new: Evidence<C>) -> bool {
         prior.observed_at_ms != new.observed_at_ms && prior.amount_basis == new.amount_basis
             && ((ordinary_fresh_model(prior) && (ordinary_fresh_model(new) || ordinary_stale_model(new)))
                 || (ordinary_stale_model(prior) && ordinary_fresh_model(new)))
     }
 
-    pub closed spec fn recovery_supersedes(observed: SnapshotEnvelope, at: u64) -> bool {
+    closed spec fn recovery_supersedes(observed: SnapshotEnvelope, at: u64) -> bool {
         observed.observed_at_model() < at
             && observed.0.reason_code != ReasonCode::RuleVersionMismatch
             && observed.0.reason_code != ReasonCode::SuppressionExpired
