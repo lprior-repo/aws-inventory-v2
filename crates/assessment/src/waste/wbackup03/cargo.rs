@@ -684,6 +684,7 @@ mod schedule_pair_identity {
         let mut expression_values = Vec::with_capacity(pairs.len());
         for pair in pairs {
             if pair.rule_id.is_empty()
+                || !matches!(pair.active, Observed::Known(_))
                 || pair.vault_id.is_empty()
                 || pair.resource_selector_id.is_empty()
                 || pair.frequency.is_empty()
@@ -692,9 +693,11 @@ mod schedule_pair_identity {
             {
                 return (Observed::Missing, Observed::Missing);
             }
-            rule_id_values.push(pair.rule_id.as_bytes().to_vec());
-            frequency_values.push(schedule_identity_bytes(pair));
-            expression_values.push(pair.expression.as_bytes().to_vec());
+            if pair.active == Observed::Known(true) {
+                rule_id_values.push(pair.rule_id.as_bytes().to_vec());
+                frequency_values.push(schedule_identity_bytes(pair));
+                expression_values.push(pair.expression.as_bytes().to_vec());
+            }
         }
         let (duplicate, count) =
             duplicate_rule_pair_count(rule_id_values, frequency_values, expression_values);

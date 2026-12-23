@@ -102,6 +102,7 @@ pub enum Remediation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupSchedulePair {
     pub rule_id: String,
+    pub active: Observed<bool>,
     pub vault_id: String,
     pub resource_selector_id: String,
     pub frequency: String,

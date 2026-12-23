@@ -437,6 +437,7 @@ fn ami(day: i64) -> Wbackup03Evidence {
 fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSchedulePair {
     BackupSchedulePair {
         rule_id: rule_id.to_string(),
+        active: Observed::Known(true),
         vault_id: "vault-primary".to_string(),
         resource_selector_id: "selector-production".to_string(),
         frequency: frequency.to_string(),
@@ -787,6 +788,32 @@ fn stale_ami_missing_evidence_is_not_assessed() {
 
 #[test]
 fn duplicate_schedules_exact_threshold_either_side() {
+    let mut inactive = plan(DUPLICATE_SCHEDULE_COUNT);
+    if let Observed::Known(pairs) = &mut inactive.schedule_pairs {
+        pairs[1].active = Observed::Known(false);
+    }
+    assert!(matches!(
+        evaluate_wbackup03(&inactive).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::DuplicateCount(1),
+            threshold_or_counterexample: PredicateObserved::DuplicateThreshold(2),
+        })
+    ));
+    assert_eq!(
+        evaluate_wbackup03(&inactive).evidence.occurrence_count,
+        Some(1)
+    );
+
+    let mut unknown_activity = plan(DUPLICATE_SCHEDULE_COUNT);
+    if let Observed::Known(pairs) = &mut unknown_activity.schedule_pairs {
+        pairs[1].active = Observed::Partial;
+    }
+    assert_eq!(
+        evaluate_wbackup03(&unknown_activity).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SchedulePairs
+        ))
+    );
     let at = evaluate_wbackup03(&plan(DUPLICATE_SCHEDULE_COUNT));
     assert!(matches!(
         at.disposition,
@@ -1149,6 +1176,7 @@ fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_
         schedule_pairs: Observed::Known(vec![
             BackupSchedulePair {
                 rule_id: "rule-a".to_string(),
+                active: Observed::Known(true),
                 vault_id: "vault-primary".to_string(),
                 resource_selector_id: "selector-production".to_string(),
                 frequency: "daily".to_string(),
@@ -1157,6 +1185,7 @@ fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_
             },
             BackupSchedulePair {
                 rule_id: "rule-b".to_string(),
+                active: Observed::Known(true),
                 vault_id: "vault-primary".to_string(),
                 resource_selector_id: "selector-production".to_string(),
                 frequency: "daily".to_string(),

@@ -29,6 +29,7 @@ fn ami(day: i64) -> Wbackup03Evidence {
 fn schedule_pair(rule_id: &str, frequency: &str, expression: &str) -> BackupSchedulePair {
     BackupSchedulePair {
         rule_id: rule_id.to_string(),
+        active: Observed::Known(true),
         vault_id: "vault-primary".to_string(),
         resource_selector_id: "selector-production".to_string(),
         frequency: frequency.to_string(),
@@ -401,6 +402,67 @@ fn duplicate_schedules_exact_threshold_either_side() {
         schedule_pair("rule-weekly", "weekly", "cron(0 1 ? * MON *)"),
     ]);
     let distinct = evaluate_wbackup03(&distinct_ev);
+    let mut inactive_counterexample = plan(DUPLICATE_SCHEDULE_COUNT);
+    inactive_counterexample
+        .subject_id
+        .push_str("-inactive-counterexample");
+    if let Observed::Known(pairs) = &mut inactive_counterexample.schedule_pairs {
+        pairs[1].active = Observed::Known(false);
+    }
+    assert!(matches!(
+        evaluate_wbackup03(&inactive_counterexample).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::DuplicateCount(1),
+            threshold_or_counterexample: PredicateObserved::DuplicateThreshold(2),
+        })
+    ));
+    assert_eq!(
+        evaluate_wbackup03(&inactive_counterexample)
+            .evidence
+            .occurrence_count,
+        Some(1)
+    );
+
+    let mut active_duplicate_with_inactive_extra = plan(3);
+    active_duplicate_with_inactive_extra
+        .subject_id
+        .push_str("-two-active-one-inactive");
+    if let Observed::Known(pairs) = &mut active_duplicate_with_inactive_extra.schedule_pairs {
+        pairs[2].active = Observed::Known(false);
+    }
+    assert!(matches!(
+        evaluate_wbackup03(&active_duplicate_with_inactive_extra).disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::DuplicatePolicySchedules,
+        }
+    ));
+    assert_eq!(
+        evaluate_wbackup03(&active_duplicate_with_inactive_extra)
+            .evidence
+            .occurrence_count,
+        Some(2)
+    );
+
+    let mut unknown_active_state = plan(DUPLICATE_SCHEDULE_COUNT);
+    unknown_active_state
+        .subject_id
+        .push_str("-unknown-active-state");
+    if let Observed::Known(pairs) = &mut unknown_active_state.schedule_pairs {
+        pairs[1].active = Observed::Partial;
+    }
+    assert!(matches!(
+        evaluate_wbackup03(&unknown_active_state).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SchedulePairs
+        ))
+    ));
+    assert_eq!(
+        evaluate_wbackup03(&unknown_active_state)
+            .evidence
+            .occurrence_count,
+        None
+    );
     let mut same_frequency_distinct_expression = valid_ev.clone();
     same_frequency_distinct_expression
         .subject_id
