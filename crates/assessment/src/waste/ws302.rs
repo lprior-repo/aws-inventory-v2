@@ -635,9 +635,6 @@ pub open spec fn classify_with_policy_spec(
                         (None, _) | (_, None) => {
                             Classification::NotAssessed(NotAssessedReason::MissingMarkerCount)
                         }
-                        (Some(total), Some(qualified)) if total == 0 || qualified == 0 => {
-                            Classification::NotEligible
-                        }
                         (Some(total), Some(qualified)) => match ev.expired_marker_lifecycle_enabled {
                             None => Classification::NotAssessed(
                                 NotAssessedReason::MissingMarkerLifecycle,
@@ -648,6 +645,11 @@ pub open spec fn classify_with_policy_spec(
                                     NotAssessedReason::MissingMarkerCleanupAction,
                                 ),
                                 Some(false) => Classification::NotEligible,
+                                Some(true)
+                                    if total == 0 || qualified < policy.minimum_billable_quantity =>
+                                {
+                                    Classification::NotEligible
+                                }
                                 Some(true) => match ev.expired_markers_are_current {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingMarkerCurrentStatus,
