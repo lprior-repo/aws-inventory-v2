@@ -2,7 +2,11 @@
 mod flux_core;
 
 #[cfg_attr(flux, flux::sig(fn(started_at: i64, ended_at: i64, complete: bool) -> bool[started_at <= ended_at && complete]))]
-pub fn observation_interval_contract_is_exact(started_at: i64, ended_at: i64, complete: bool) -> bool {
+pub fn observation_interval_contract_is_exact(
+    started_at: i64,
+    ended_at: i64,
+    complete: bool,
+) -> bool {
     flux_core::observation_interval_valid(started_at, ended_at, complete)
 }
 
