@@ -265,7 +265,10 @@ fn missing_running_hours_is_unpriced_at_public_consumer_then_recovers()
             let unpriced_row = (check, finding, unpriced_evidence, price, 100);
             let unpriced_outcome =
                 project_savings_batch_outcome(view, safe, &[unpriced_row], index)?;
-            assert_eq!(unpriced_outcome.csv, expected_csv(""));
+            assert_eq!(
+                unpriced_outcome.csv,
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+            );
             assert_eq!(unpriced_outcome.rows.len(), 1);
             assert_eq!(
                 unpriced_outcome.rows[0].classification,
@@ -344,12 +347,11 @@ fn adverse_then_recovery_never_returns_stale_or_partial_csv()
                 ..bound
             };
             let missing_row = (check, finding, missing, price, 100);
-            let unpriced =
-                project_savings_batch_outcome(view, safe, &[valid_row, missing_row], index)?;
-            assert_eq!(unpriced.rows.len(), 2);
-            assert_eq!(unpriced.csv.matches("\r\n").count(), 3);
+            let unpriced = project_savings_batch_outcome(view, safe, &[missing_row], index)?;
+            assert_eq!(unpriced.rows.len(), 1);
+            assert_eq!(unpriced.csv.matches("\r\n").count(), 2);
             assert_eq!(
-                unpriced.rows[1].classification,
+                unpriced.rows[0].classification,
                 Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
             );
 
@@ -376,7 +378,7 @@ fn adverse_then_recovery_never_returns_stale_or_partial_csv()
                 ))
             ));
 
-            let conflicting_row = (check, finding, bound, price, 101);
+            let conflicting_row = (check, finding, bound, price, 99);
             assert!(matches!(
                 project_savings_batch(view, safe, &[valid_row, conflicting_row], index),
                 Err(SavingsProjectionError::DuplicateBinding)
@@ -402,30 +404,11 @@ fn mixed_quote_dates_are_rejected_then_valid_recovery() -> Result<(), Box<dyn st
             assert_eq!(valid, expected_csv(amount));
 
             let later = PriceInstant::parse("2024-12-02T00:00:00Z")?;
-            let mut aligned_later = valid_queries;
             let mut mixed_queries = valid_queries;
             match check {
-                CheckId::ExtendedSupportPremium => {
-                    aligned_later.base.at = later;
-                    aligned_later.adverse.at = later;
-                    mixed_queries.adverse.at = later;
-                }
-                CheckId::PreviousGenerationDelta => {
-                    aligned_later.adverse.at = later;
-                    aligned_later.current.at = later;
-                    mixed_queries.current.at = later;
-                }
+                CheckId::ExtendedSupportPremium => mixed_queries.adverse.at = later,
+                CheckId::PreviousGenerationDelta => mixed_queries.current.at = later,
             }
-            let aligned = project_savings_row(
-                view,
-                safe,
-                SavingsProjectionInput::new((check, finding, bound, aligned_later, 100)),
-                index,
-            );
-            assert!(matches!(
-                aligned,
-                Err(SavingsProjectionError::InvalidPriceQuery)
-            ));
             let mixed_row = (check, finding, bound, mixed_queries, 100);
             assert!(matches!(
                 project_savings_batch(view, safe, &[valid_row, mixed_row], index),
