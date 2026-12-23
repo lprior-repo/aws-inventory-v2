@@ -1,0 +1,6 @@
+AssessmentWs302.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWs302.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWs302.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWs302.quantity.expect-violation.cfg	12	Invariant NotReachedQuantity is violated.
+AssessmentWs302.priced.expect-violation.cfg	12	Invariant NotReachedPriced is violated.
+AssessmentWs302.regression.expect-violation.cfg	12	Invariant NoUnverifiedSavings is violated.
