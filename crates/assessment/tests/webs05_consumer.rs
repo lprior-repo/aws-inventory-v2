@@ -21,8 +21,8 @@ use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
 };
 use inventory_assessment::waste::webs05::{
-    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, MonthlyRateEvidence,
-    Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName,
+    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, KubernetesReferenceState,
+    MonthlyRateEvidence, Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -191,7 +191,9 @@ fn evidence(
         resource_kind: ResourceKind::EbsVolume,
         volume_api_name: Some(VolumeApiName::Gp3),
         instance_state,
+        instance_volume_attached: instance_state.map(|state| state == InstanceState::Stopped),
         claim_state,
+        kubernetes_references: Some(KubernetesReferenceState::Unreferenced),
         observation_window_days: Some(window_days),
         observed_days: Some(observed_days),
         dependency_scope_complete: Some(true),
@@ -205,18 +207,19 @@ fn evidence(
 }
 
 fn cases() -> Result<[Case; 2], Box<dyn Error>> {
-    let stopped = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
+    let stopped = evidence(Some(InstanceState::Stopped), None, 31, 90)?;
     let mut stopped_active = stopped;
     stopped_active.instance_state = Some(InstanceState::Running);
-    let unclaimed = evidence(None, Some(ClaimState::Released), 14, 30)?;
+    let unclaimed = evidence(None, Some(ClaimState::Released), 31, 90)?;
     let mut unclaimed_active = unclaimed;
     unclaimed_active.claim_state = Some(ClaimState::Bound);
+    unclaimed_active.kubernetes_references = Some(KubernetesReferenceState::Referenced);
     Ok([
         Case {
             check: STOPPED,
             subject: b"vol-0web05stopped",
             resource: volume_key(b"vol-0web05stopped")?,
-            threshold: 30,
+            threshold: 31,
             window: 90,
             valid: stopped,
             active: stopped_active,
@@ -225,8 +228,8 @@ fn cases() -> Result<[Case; 2], Box<dyn Error>> {
             check: UNCLAIMED,
             subject: b"vol-0web05unclaimed",
             resource: volume_key(b"vol-0web05unclaimed")?,
-            threshold: 14,
-            window: 30,
+            threshold: 31,
+            window: 90,
             valid: unclaimed,
             active: unclaimed_active,
         },
@@ -655,7 +658,7 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
     let shared_evidence = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
-        30,
+        31,
         90,
     )?;
     let resource = volume_key(subject)?;
@@ -713,7 +716,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let subject = b"vol-0web05regional";
     let first_resource = volume_key_in_region(subject, "us-east-1")?;
     let second_resource = volume_key_in_region(subject, "us-west-2")?;
-    let mut first_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
+    let mut first_evidence = evidence(Some(InstanceState::Stopped), None, 31, 90)?;
     first_evidence.provisioned_gib = Some(40);
     first_evidence.priced_gib = Some(40);
     let mut second_region_evidence = first_evidence;
@@ -924,10 +927,10 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     let first_evidence = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
-        30,
+        31,
         90,
     )?;
-    let second_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
+    let second_evidence = evidence(Some(InstanceState::Stopped), None, 31, 90)?;
     let observations = [
         Observation {
             subject_key: first_subject,
@@ -1202,7 +1205,7 @@ proptest! {
             expected_micros / 1_000_000,
             expected_micros % 1_000_000,
         );
-        let stopped_expected = if observed_days < 30 {
+        let stopped_expected = if observed_days < 31 {
             Outcome::NoMatch(Exclusion::BelowThreshold)
         } else {
             Outcome::Match {
@@ -1211,7 +1214,7 @@ proptest! {
                 component: Component::Priced { monthly_micros: expected_micros },
             }
         };
-        let unclaimed_expected = if observed_days < 14 {
+        let unclaimed_expected = if observed_days < 31 {
             Outcome::NoMatch(Exclusion::BelowThreshold)
         } else {
             Outcome::Match {
@@ -1245,9 +1248,9 @@ proptest! {
             &safe,
             projection_context("USD", BillingPeriod::Monthly),
         ));
-        let expected_row_count = if observed_days >= 14 { 1 } else { 0 };
+        let expected_row_count = if observed_days >= 31 { 1 } else { 0 };
         prop_assert_eq!(csv.matches("123456789012,").count(), expected_row_count);
-        let expected_csv = if observed_days < 14 {
+        let expected_csv = if observed_days < 31 {
             SAVINGS_CSV_HEADER.to_owned()
         } else {
             format!(
@@ -1268,17 +1271,11 @@ proptest! {
         let standalone_rows = standalone_outputs.iter()
             .map(|output| output.matches("123456789012,").count())
             .sum::<usize>();
-        let expected_standalone_rows = if observed_days < 14 {
-            0
-        } else if observed_days < 30 {
-            1
-        } else {
-            2
-        };
+        let expected_standalone_rows = if observed_days < 31 { 0 } else { 2 };
         prop_assert_eq!(standalone_rows, expected_standalone_rows);
         for (assessment, output) in assessments.iter().zip(&standalone_outputs) {
-            let expected = if (assessment.check == UNCLAIMED && observed_days >= 14)
-                || (assessment.check == STOPPED && observed_days >= 30)
+            let expected = if (assessment.check == UNCLAIMED && observed_days >= 31)
+                || (assessment.check == STOPPED && observed_days >= 31)
             {
                 expected_csv.as_str()
             } else {
@@ -1286,7 +1283,7 @@ proptest! {
             };
             prop_assert_eq!(output.as_str(), expected);
         }
-        if observed_days >= 14 {
+        if observed_days >= 31 {
             let unclaimed = assessments
                 .iter()
                 .find(|assessment| assessment.check == UNCLAIMED)

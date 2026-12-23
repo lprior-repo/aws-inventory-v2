@@ -113,7 +113,9 @@ fn stopped_evidence(observed: i128) -> Evidence {
         resource_kind: ResourceKind::EbsVolume,
         volume_api_name: Some(VolumeApiName::Gp3),
         instance_state: Some(InstanceState::Stopped),
+        instance_volume_attached: Some(true),
         claim_state: None,
+        kubernetes_references: Some(super::KubernetesReferenceState::Unreferenced),
         observation_window_days: Some(90),
         observed_days: Some(observed),
         dependency_scope_complete: Some(true),
@@ -130,7 +132,7 @@ fn unclaimed_evidence(observed: i128) -> Evidence {
     Evidence {
         claim_state: Some(ClaimState::Released),
         instance_state: None,
-        observation_window_days: Some(30),
+        observation_window_days: Some(90),
         ..stopped_evidence(observed)
     }
 }
@@ -144,12 +146,12 @@ fn unbound_evidence(observed: i128) -> Evidence {
 
 #[test]
 fn stopped_priced_when_proven_days_meet_threshold() {
-    let o = classify(STOPPED, stopped_evidence(30));
+    let o = classify(STOPPED, stopped_evidence(31));
     assert_eq!(
         o,
         Outcome::Match {
             check: STOPPED,
-            observed_days: 30,
+            observed_days: 31,
             component: Component::Priced {
                 monthly_micros: 500_000
             },
@@ -159,7 +161,7 @@ fn stopped_priced_when_proven_days_meet_threshold() {
 
 #[test]
 fn public_classifier_rejects_rate_from_another_region() {
-    let evidence = stopped_evidence(30);
+    let evidence = stopped_evidence(31);
     let region = Region::parse("us-west-2").expect("valid fixture region");
     assert_eq!(
         super::classify(STOPPED, evidence, &region),
@@ -169,12 +171,12 @@ fn public_classifier_rejects_rate_from_another_region() {
 
 #[test]
 fn released_claim_priced_only_by_unclaimed_check() {
-    let o = classify(UNCLAIMED, unclaimed_evidence(14));
+    let o = classify(UNCLAIMED, unclaimed_evidence(31));
     assert_eq!(
         o,
         Outcome::Match {
             check: UNCLAIMED,
-            observed_days: 14,
+            observed_days: 31,
             component: Component::Priced {
                 monthly_micros: 500_000
             },
@@ -184,7 +186,7 @@ fn released_claim_priced_only_by_unclaimed_check() {
 
 #[test]
 fn unbound_claim_matches_unclaimed_check() {
-    let o = classify(UNCLAIMED, unbound_evidence(20));
+    let o = classify(UNCLAIMED, unbound_evidence(31));
     assert!(matches!(
         o,
         Outcome::Match {
@@ -197,7 +199,7 @@ fn unbound_claim_matches_unclaimed_check() {
 #[test]
 fn stopped_threshold_one_below_is_near_miss() {
     assert_eq!(
-        classify(STOPPED, stopped_evidence(29)),
+        classify(STOPPED, stopped_evidence(30)),
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
 }
@@ -205,15 +207,23 @@ fn stopped_threshold_one_below_is_near_miss() {
 #[test]
 fn stopped_threshold_exact_equality_matches() {
     assert!(matches!(
-        classify(STOPPED, stopped_evidence(30)),
+        classify(STOPPED, stopped_evidence(31)),
         Outcome::Match { .. }
     ));
 }
 
 #[test]
+fn stopped_exact_contract_boundary_is_near_miss() {
+    assert_eq!(
+        classify(STOPPED, stopped_evidence(30)),
+        Outcome::NoMatch(Exclusion::BelowThreshold)
+    );
+}
+
+#[test]
 fn unclaimed_threshold_one_below_is_near_miss() {
     assert_eq!(
-        classify(UNCLAIMED, unclaimed_evidence(13)),
+        classify(UNCLAIMED, unclaimed_evidence(30)),
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
 }
@@ -221,9 +231,36 @@ fn unclaimed_threshold_one_below_is_near_miss() {
 #[test]
 fn unclaimed_threshold_one_above_matches() {
     assert!(matches!(
-        classify(UNCLAIMED, unclaimed_evidence(15)),
+        classify(UNCLAIMED, unclaimed_evidence(32)),
         Outcome::Match { .. }
     ));
+}
+
+#[test]
+fn stopped_volume_without_proven_attachment_is_not_assessed() {
+    let mut evidence = stopped_evidence(31);
+    evidence.instance_volume_attached = None;
+    assert_eq!(
+        classify(STOPPED, evidence),
+        Outcome::NotAssessed(Unknown::MissingVolumeAttachment)
+    );
+}
+
+#[test]
+fn unclaimed_volume_with_missing_or_live_kubernetes_reference_is_rejected() {
+    let mut evidence = unclaimed_evidence(31);
+    evidence.kubernetes_references = None;
+    assert_eq!(
+        classify(UNCLAIMED, evidence),
+        Outcome::NotAssessed(Unknown::MissingKubernetesReferences)
+    );
+
+    let mut evidence = unclaimed_evidence(31);
+    evidence.kubernetes_references = Some(super::KubernetesReferenceState::Referenced);
+    assert_eq!(
+        classify(UNCLAIMED, evidence),
+        Outcome::NoMatch(Exclusion::ActiveCounterexample)
+    );
 }
 
 #[test]
@@ -610,8 +647,8 @@ fn window_below_lookback_is_unknown() {
         Outcome::NotAssessed(Unknown::ShortLookback)
     );
     let ev = Evidence {
-        observation_window_days: Some(29),
-        ..unclaimed_evidence(14)
+        observation_window_days: Some(89),
+        ..unclaimed_evidence(31)
     };
     assert_eq!(
         classify(UNCLAIMED, ev),
@@ -753,7 +790,7 @@ fn overflow_is_not_assessed_not_panicked() {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
         monthly_rate: monthly_rate("USD", "0.005", "OnDemand", "GB-Mo"),
-        ..unclaimed_evidence(20)
+        ..unclaimed_evidence(31)
     };
     assert_eq!(
         classify(UNCLAIMED, ev),
@@ -794,7 +831,7 @@ fn each_volume_matches_exactly_one_id() {
         }
     ));
     assert_eq!(b, Outcome::NotAssessed(Unknown::MissingClaimState));
-    let unclaimed = unclaimed_evidence(20);
+    let unclaimed = unclaimed_evidence(31);
     let a = classify(STOPPED, unclaimed);
     let b = classify(UNCLAIMED, unclaimed);
     assert_eq!(a, Outcome::NotAssessed(Unknown::MissingInstanceState));
@@ -852,12 +889,12 @@ fn check_id_strings_are_stable() {
 
 #[test]
 fn rule_table_describes_each_id() {
-    assert_eq!(rule(STOPPED).threshold_days, 30);
+    assert_eq!(rule(STOPPED).threshold_days, 31);
     assert_eq!(rule(STOPPED).lookback_days, 90);
-    assert_eq!(rule(STOPPED).unit, "GiB-month");
-    assert_eq!(rule(UNCLAIMED).threshold_days, 14);
-    assert_eq!(rule(UNCLAIMED).lookback_days, 30);
-    assert_eq!(rule(UNCLAIMED).unit, "GiB-month");
+    assert_eq!(rule(STOPPED).unit, "billed GiB-month; USD/month");
+    assert_eq!(rule(UNCLAIMED).threshold_days, 31);
+    assert_eq!(rule(UNCLAIMED).lookback_days, 90);
+    assert_eq!(rule(UNCLAIMED).unit, "billed GiB-month; USD/month");
     assert_eq!(RULES.len(), 2);
     assert_eq!(RULES.first().map(|rule| rule.id), Some(STOPPED.as_str()));
     assert_eq!(RULES.get(1).map(|rule| rule.id), Some(UNCLAIMED.as_str()));

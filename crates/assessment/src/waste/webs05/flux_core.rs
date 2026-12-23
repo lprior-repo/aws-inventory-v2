@@ -3,14 +3,14 @@ use vstd::prelude::{
     OptionAdditionalFns, SpecEq, SpecMul, SpecNeg, SpecOrd, int, verus_spec, verus_verify,
 };
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[30]))]
+#[cfg_attr(flux, flux::sig(fn() -> i128[31]))]
 pub const fn stopped_threshold_days() -> i128 {
-    30
+    31
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[14]))]
+#[cfg_attr(flux, flux::sig(fn() -> i128[31]))]
 pub const fn unclaimed_threshold_days() -> i128 {
-    14
+    31
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[90]))]
@@ -18,9 +18,9 @@ pub const fn stopped_lookback_days() -> i128 {
     90
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[30]))]
+#[cfg_attr(flux, flux::sig(fn() -> i128[90]))]
 pub const fn unclaimed_lookback_days() -> i128 {
-    30
+    90
 }
 
 #[cfg_attr(flux, flux::sig(fn(

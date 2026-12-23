@@ -22,8 +22,8 @@ use inventory_assessment::waste::webs05::savings::{
     ProjectionError, priced_monthly_micros, recommendation, savings_amount_text,
 };
 use inventory_assessment::waste::webs05::{
-    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
-    Unknown, Unpriced, VolumeApiName, classify as classify_with_region,
+    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, KubernetesReferenceState,
+    Outcome, ResourceKind, Unknown, Unpriced, VolumeApiName, classify as classify_with_region,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -159,7 +159,15 @@ fn volume_evidence(
         resource_kind: ResourceKind::EbsVolume,
         volume_api_name: Some(VolumeApiName::Gp3),
         instance_state,
+        instance_volume_attached: instance_state.map(|state| state == InstanceState::Stopped),
         claim_state,
+        kubernetes_references: claim_state.map(|state| {
+            if state == ClaimState::Bound {
+                KubernetesReferenceState::Referenced
+            } else {
+                KubernetesReferenceState::Unreferenced
+            }
+        }),
         observation_window_days: Some(window_days),
         observed_days: Some(observed_days),
         dependency_scope_complete: Some(true),
@@ -279,7 +287,9 @@ fn valid_stopped_evidence(observed_days: i128) -> Result<Evidence, Box<dyn Error
 }
 
 fn valid_unclaimed_evidence(observed_days: i128) -> Result<Evidence, Box<dyn Error>> {
-    volume_evidence(None, Some(ClaimState::Released), observed_days, 30)
+    let mut evidence = volume_evidence(None, Some(ClaimState::Released), observed_days, 90)?;
+    evidence.kubernetes_references = Some(KubernetesReferenceState::Unreferenced);
+    Ok(evidence)
 }
 
 #[test]
@@ -311,12 +321,12 @@ fn micros_render_as_exact_usd_decimals() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     ensure_eq!(
         outcome,
         Outcome::Match {
             check: STOPPED,
-            observed_days: 30,
+            observed_days: 31,
             component: Component::Priced {
                 monthly_micros: MONTHLY_MICROS
             },
@@ -340,7 +350,7 @@ fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn released_claim_prices_only_the_unclaimed_id() -> Result<(), Box<dyn Error>> {
-    let outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?)?;
+    let outcome = classify(UNCLAIMED, valid_unclaimed_evidence(31)?)?;
     ensure!(matches!(
         outcome,
         Outcome::Match {
@@ -445,11 +455,11 @@ fn unpriced_match_yields_no_recommendation_even_with_amount_text() -> Result<(),
 #[test]
 fn near_miss_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
     ensure_eq!(
-        classify(STOPPED, valid_stopped_evidence(29)?)?,
+        classify(STOPPED, valid_stopped_evidence(30)?)?,
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
     ensure_eq!(
-        classify(UNCLAIMED, valid_unclaimed_evidence(13)?)?,
+        classify(UNCLAIMED, valid_unclaimed_evidence(30)?)?,
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
     Ok(())
@@ -458,7 +468,7 @@ fn near_miss_is_rejected_never_projected() -> Result<(), Box<dyn Error>> {
 #[test]
 fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let valid = valid_stopped_evidence(30)?;
+    let valid = valid_stopped_evidence(31)?;
     let first = classify(STOPPED, valid)?;
     let finding = finding_for(b"cur://webs05-recovery", MONTHLY_MICROS_U64)?;
     let view = view_for(
@@ -499,7 +509,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
     ensure_eq!(adverse_csv, SAVINGS_CSV_HEADER);
     ensure!(!adverse_csv.contains(EXPECTED_AMOUNT_TEXT));
 
-    let recovered = valid_stopped_evidence(30)?;
+    let recovered = valid_stopped_evidence(31)?;
     let recovery_outcome = classify(STOPPED, recovered)?;
     let recovery_finding = finding_for(b"cur://webs05-recovery-restored", MONTHLY_MICROS_U64)?;
     let recovery_view = view_for(
@@ -581,7 +591,7 @@ fn missing_priced_quantity_is_explicitly_unpriced() -> Result<(), Box<dyn Error>
             ..
         }
     ));
-    let mut mismatch = valid_stopped_evidence(30)?;
+    let mut mismatch = valid_stopped_evidence(31)?;
     mismatch.priced_gib = Some(PROVISIONED_GIB - 1);
     ensure!(matches!(
         classify(STOPPED, mismatch)?,
@@ -595,7 +605,7 @@ fn missing_priced_quantity_is_explicitly_unpriced() -> Result<(), Box<dyn Error>
 
 #[test]
 fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Error>> {
-    let base = valid_stopped_evidence(30)?;
+    let base = valid_stopped_evidence(31)?;
     let overflowing = Evidence {
         provisioned_gib: Some(i128::MAX),
         priced_gib: Some(i128::MAX),
@@ -612,7 +622,7 @@ fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Erro
 #[test]
 fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     let finding = finding_for(b"cur://webs05-binding", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
@@ -693,7 +703,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
         b"cur://webs05-misprice-current",
         SectionStatus::Complete,
     )?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     ensure!(matches!(
         outcome,
         Outcome::Match {
@@ -820,7 +830,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
         SectionStatus::Complete,
     )?;
     let view_finding = view.findings().next().ok_or("no finding")?;
-    let sibling_outcome = classify(UNCLAIMED, valid_unclaimed_evidence(14)?)?;
+    let sibling_outcome = classify(UNCLAIMED, valid_unclaimed_evidence(31)?)?;
     ensure_eq!(
         recommendation(
             view_finding,
@@ -935,7 +945,7 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
         b"cur://webs05-current",
         SectionStatus::Complete,
     )?;
-    let outcome = classify(STOPPED, valid_stopped_evidence(30)?)?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     let bound = savings::current_recommendation(
         view.sections(),
         outcome,

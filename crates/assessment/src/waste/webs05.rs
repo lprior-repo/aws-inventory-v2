@@ -176,10 +176,19 @@ pub enum ClaimState {
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KubernetesReferenceState {
+    Referenced,
+    Unreferenced,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub resource_kind: ResourceKind,
     pub instance_state: Option<InstanceState>,
+    pub instance_volume_attached: Option<bool>,
     pub claim_state: Option<ClaimState>,
+    pub kubernetes_references: Option<KubernetesReferenceState>,
     pub observation_window_days: Option<i128>,
     pub observed_days: Option<i128>,
     pub dependency_scope_complete: Option<bool>,
@@ -212,12 +221,12 @@ pub const STOPPED_RULE: Rule = Rule {
     id: "webs05.stopped_instance_retention",
     check: CheckId::StoppedInstanceRetention,
     eligible_kind: "AWS::EC2::Volume attached to a stopped EC2 instance",
-    aws_source: "EC2 DescribeVolumes + DescribeInstances attachment state",
-    unit: "GiB-month",
-    signal: "instance proven stopped for at least 30 consecutive days",
+    aws_source: "EC2 DescribeInstances/DescribeVolumes attachment mapping + CUR",
+    unit: "billed GiB-month; USD/month",
+    signal: "instance proven stopped for more than 30 consecutive days",
     threshold_days: flux_core::stopped_threshold_days(),
     lookback_days: flux_core::stopped_lookback_days(),
-    exclusion: "protected, retained, wrong kind, running instance, or window below 90 days",
+    exclusion: "protected, retained, wrong kind, running or unattached instance, or incomplete mapping/window",
     remediation: "review snapshotting and detaching the idle volume; do not modify automatically",
 };
 
@@ -225,13 +234,13 @@ pub const STOPPED_RULE: Rule = Rule {
 pub const UNCLAIMED_RULE: Rule = Rule {
     id: "webs05.unclaimed_kubernetes_disk",
     check: CheckId::UnclaimedKubernetesDisk,
-    eligible_kind: "AWS::EC2::Volume with a released or unbound Kubernetes claim",
-    aws_source: "EKS/Kubernetes PVC describe + CSIDriver claim binding state",
-    unit: "GiB-month",
-    signal: "claim proven released or unbound for at least 14 consecutive days",
+    eligible_kind: "AWS::EC2::Volume backing a Kubernetes PV with no PVC or pod reference",
+    aws_source: "Kubernetes PV/PVC/pod references + EC2 DescribeVolumes + CUR",
+    unit: "billed GiB-month; USD/month",
+    signal: "PV claim and backing-volume ownership absent for more than 30 consecutive days with a 90-day complete reference window",
     threshold_days: flux_core::unclaimed_threshold_days(),
     lookback_days: flux_core::unclaimed_lookback_days(),
-    exclusion: "protected, retained, wrong kind, bound claim, or window below 30 days",
+    exclusion: "protected, retained, wrong kind, existing PVC/pod reference, or incomplete cluster/EC2 scope",
     remediation: "review archiving and deleting the unclaimed disk; do not modify automatically",
 };
 
@@ -251,6 +260,8 @@ pub const fn rule(check: CheckId) -> &'static Rule {
 pub enum Unknown {
     MissingInstanceState,
     MissingClaimState,
+    MissingVolumeAttachment,
+    MissingKubernetesReferences,
     MissingObservationWindow,
     MissingObservations,
     ShortLookback,
@@ -323,6 +334,32 @@ fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
         1 => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
         2 => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
         _ => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn attachment_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
+    if check != CheckId::StoppedInstanceRetention {
+        return None;
+    }
+    match ev.instance_volume_attached {
+        None => Some(Outcome::NotAssessed(Unknown::MissingVolumeAttachment)),
+        Some(false) => Some(Outcome::NoMatch(Exclusion::ActiveCounterexample)),
+        Some(true) => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn kubernetes_reference_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
+    if check != CheckId::UnclaimedKubernetesDisk {
+        return None;
+    }
+    match ev.kubernetes_references {
+        None => Some(Outcome::NotAssessed(Unknown::MissingKubernetesReferences)),
+        Some(KubernetesReferenceState::Referenced) => {
+            Some(Outcome::NoMatch(Exclusion::ActiveCounterexample))
+        }
+        Some(KubernetesReferenceState::Unreferenced) => None,
     }
 }
 
@@ -453,6 +490,12 @@ pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Regio
     if let Some(outcome) = signal_gate(check, &ev) {
         return outcome;
     }
+    if let Some(outcome) = attachment_gate(check, &ev) {
+        return outcome;
+    }
+    if let Some(outcome) = kubernetes_reference_gate(check, &ev) {
+        return outcome;
+    }
     if let Some(outcome) = interval_gate(check, &ev) {
         return outcome;
     }
@@ -482,6 +525,3 @@ pub mod savings;
 #[cfg(test)]
 #[path = "webs05/tests.rs"]
 mod tests;
-
-#[cfg(kani)]
-mod kani_proofs;

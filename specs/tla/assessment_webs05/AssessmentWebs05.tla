@@ -11,15 +11,17 @@ Regions == {"us-east-1", "us-west-2"}
 PublicationAmounts == {500000, 5000000}
 
 Threshold(check) ==
-    IF check = "stopped-instance-retention" THEN 30 ELSE 14
+    IF check = "stopped-instance-retention" THEN 31 ELSE 31
 Lookback(check) ==
-    IF check = "stopped-instance-retention" THEN 90 ELSE 30
+    IF check = "stopped-instance-retention" THEN 90 ELSE 90
 
 Ev(kind, instance, claim, window, observed, depScope, protected, retained,
    quantity, priced, rate, priceScope) ==
     [kind |-> kind,
      instance |-> instance,
      claim |-> claim,
+     attached |-> IF instance = "stopped" THEN "attached" ELSE "unattached",
+     kubeRefs |-> IF claim = "bound" THEN "referenced" ELSE "unreferenced",
      window |-> window,
      observed |-> observed,
      depScope |-> depScope,
@@ -39,7 +41,7 @@ StoppedEv(observed) ==
     Ev("ebs-volume", "stopped", "missing", 90, observed, "complete", FALSE, FALSE,
        100, 100, 5000, "complete")
 UnclaimedEv(observed) ==
-    Ev("ebs-volume", "missing", "released", 30, observed, "complete", FALSE, FALSE,
+    Ev("ebs-volume", "missing", "released", 90, observed, "complete", FALSE, FALSE,
        100, 100, 5000, "complete")
 
 SignalOutcome(check, ev) ==
@@ -50,6 +52,18 @@ SignalOutcome(check, ev) ==
     ELSE IF ev.claim = "missing" THEN "missing-claim-state"
          ELSE IF ev.claim = "bound" THEN "active-counterexample"
          ELSE "ok"
+
+AttachmentOutcome(check, ev) ==
+    IF check /= "stopped-instance-retention" THEN "ok"
+    ELSE IF ev.attached = "missing" THEN "missing-volume-attachment"
+    ELSE IF ev.attached = "unattached" THEN "active-counterexample"
+    ELSE "ok"
+
+KubernetesReferenceOutcome(check, ev) ==
+    IF check /= "unclaimed-kubernetes-disk" THEN "ok"
+    ELSE IF ev.kubeRefs = "missing" THEN "missing-kubernetes-references"
+    ELSE IF ev.kubeRefs = "referenced" THEN "active-counterexample"
+    ELSE "ok"
 
 IntervalOutcome(check, ev) ==
     IF ev.window = MissingInt THEN "missing-observation-window"
@@ -116,9 +130,17 @@ Result(check, ev) ==
                    THEN Res("no-match", check, "active-counterexample", "none", 0, ev.observed)
                    ELSE IF SignalOutcome(check, ev) /= "ok"
                         THEN UnknownRes(check, SignalOutcome(check, ev), ev.observed)
-                        ELSE IF IntervalOutcome(check, ev) /= "ok"
-                             THEN UnknownRes(check, IntervalOutcome(check, ev), ev.observed)
-                             ELSE IF ScopeOutcome(ev) /= "ok"
+                         ELSE IF AttachmentOutcome(check, ev) = "active-counterexample"
+                              THEN Res("no-match", check, "active-counterexample", "none", 0, ev.observed)
+                              ELSE IF AttachmentOutcome(check, ev) /= "ok"
+                                   THEN UnknownRes(check, AttachmentOutcome(check, ev), ev.observed)
+                                   ELSE IF KubernetesReferenceOutcome(check, ev) = "active-counterexample"
+                                        THEN Res("no-match", check, "active-counterexample", "none", 0, ev.observed)
+                                        ELSE IF KubernetesReferenceOutcome(check, ev) /= "ok"
+                                             THEN UnknownRes(check, KubernetesReferenceOutcome(check, ev), ev.observed)
+                                             ELSE IF IntervalOutcome(check, ev) /= "ok"
+                                             THEN UnknownRes(check, IntervalOutcome(check, ev), ev.observed)
+                                             ELSE IF ScopeOutcome(ev) /= "ok"
                                   THEN UnknownRes(check, ScopeOutcome(ev), ev.observed)
                                   ELSE IF ev.observed < Threshold(check)
                                        THEN Res("no-match", check, "below-threshold", "none", 0, ev.observed)
@@ -133,49 +155,49 @@ Publication(r, ev) ==
     THEN <<r.savings>>
     ELSE <<>>
 
-UnclaimedInput == [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]
+UnclaimedInput == [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(31)]
 UnclaimedRecoveryInput ==
-    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(20)]
+    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(40)]
 NonUsdInput ==
     [check |-> "stopped-instance-retention",
      ev |-> [StoppedEv(40) EXCEPT !.currency = "EUR"]]
-StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
+StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(31)]
 RegionMismatchInput ==
     [check |-> "stopped-instance-retention",
-     ev |-> [StoppedEv(30) EXCEPT !.rateRegion = "us-west-2"]]
+     ev |-> [StoppedEv(31) EXCEPT !.rateRegion = "us-west-2"]]
 ScopedResource(region) ==
     [account |-> "123456789012", region |-> region,
      kind |-> "AWS::EC2::Volume", id |-> "vol-0web05regional"]
 ScopedObservation(resource, ev) ==
     [resource |-> resource, check |-> "stopped-instance-retention", ev |-> ev]
 ScopedBatch ==
-    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31)),
       ScopedObservation(ScopedResource("us-west-2"),
-          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
-      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+          [StoppedEv(31) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31))>>
 ScopedSameEvidenceBatch ==
-    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
-      ScopedObservation(ScopedResource("us-west-2"), StoppedEv(30))>>
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31)),
+      ScopedObservation(ScopedResource("us-west-2"), StoppedEv(31))>>
 ScopedConflictBatch ==
-    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31)),
       ScopedObservation(ScopedResource("us-east-1"),
-          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
+          [StoppedEv(31) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
 ScopedConflictReverseBatch ==
     <<ScopedObservation(ScopedResource("us-east-1"),
-          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
-      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+          [StoppedEv(31) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31))>>
 ScopedLocalIdCollisionBatch ==
-    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31)),
       ScopedObservation(ScopedResource("us-west-2"),
-          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
+          [StoppedEv(31) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000])>>
 ScopedLocalIdCollisionReverseBatch ==
     <<ScopedObservation(ScopedResource("us-west-2"),
-          [StoppedEv(30) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
-      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30))>>
+          [StoppedEv(31) EXCEPT !.quantity = 80, !.priced = 80, !.recorded = 400000]),
+      ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31))>>
 ScopedPolicyBatch ==
-    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(30)),
+    <<ScopedObservation(ScopedResource("us-east-1"), StoppedEv(31)),
       [resource |-> ScopedResource("us-east-1"),
-       check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]>>
+       check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(31)]>>
 ScopedBatchKey(input) == <<input.resource, input.check>>
 ScopedBatchKeys(batch) == {ScopedBatchKey(batch[i]) : i \in DOMAIN batch}
 ScopedBatchEvidence(batch, key) ==
@@ -183,17 +205,29 @@ ScopedBatchEvidence(batch, key) ==
 
 AnnualInput ==
     [check |-> "stopped-instance-retention",
-     ev |-> [StoppedEv(30) EXCEPT !.billingPeriod = "annual"]]
+     ev |-> [StoppedEv(31) EXCEPT !.billingPeriod = "annual"]]
 MispricedInput ==
     [check |-> "stopped-instance-retention",
-     ev |-> [StoppedEv(30) EXCEPT !.recorded = 5000000]]
-StoppedNearMissInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(29)]
+     ev |-> [StoppedEv(31) EXCEPT !.recorded = 5000000]]
+StoppedNearMissInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
 RemovedWindowInput ==
     [check |-> "stopped-instance-retention",
      ev |-> Ev("ebs-volume", "stopped", "missing", MissingInt, 30, "complete",
                FALSE, FALSE, 100, 100, 5000, "complete")]
 UnclaimedNearMissInput ==
-    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(13)]
+    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(30)]
+MissingAttachmentInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> [StoppedEv(40) EXCEPT !.attached = "missing"]]
+UnattachedInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> [StoppedEv(40) EXCEPT !.attached = "unattached"]]
+MissingKubernetesReferencesInput ==
+    [check |-> "unclaimed-kubernetes-disk",
+     ev |-> [UnclaimedEv(40) EXCEPT !.kubeRefs = "missing"]]
+ReferencedKubernetesInput ==
+    [check |-> "unclaimed-kubernetes-disk",
+     ev |-> [UnclaimedEv(40) EXCEPT !.kubeRefs = "referenced"]]
 UnpricedInput ==
     [check |-> "stopped-instance-retention",
      ev |-> Ev("ebs-volume", "stopped", "missing", 90, 40, "complete",
@@ -218,7 +252,8 @@ RetainedInput ==
 AllInputs ==
     {StoppedInput, StoppedNearMissInput, RemovedWindowInput, UnclaimedInput,
      UnpricedInput, RunningInput, SnapshotInput, ProtectedInput, RetainedInput,
-     UnclaimedNearMissInput, MispricedInput, AnnualInput, NonUsdInput,
+     UnclaimedNearMissInput, MissingAttachmentInput, UnattachedInput, MissingKubernetesReferencesInput,
+     ReferencedKubernetesInput, MispricedInput, AnnualInput, NonUsdInput,
      RegionMismatchInput,
      UnclaimedRecoveryInput}
 
@@ -325,8 +360,10 @@ EvidenceTypes ==
          /\ input.ev.kind \in {"ebs-volume", "snapshot"}
          /\ input.ev.instance \in {"running", "stopped", "missing"}
          /\ input.ev.claim \in {"bound", "released", "unbound", "missing"}
-         /\ input.ev.window \in {-1, 30, 90}
-         /\ input.ev.observed \in {-1, 13, 14, 20, 29, 30, 40}
+         /\ input.ev.attached \in {"attached", "unattached", "missing"}
+         /\ input.ev.kubeRefs \in {"referenced", "unreferenced", "missing"}
+         /\ input.ev.window \in {-1, 30, 31, 90}
+         /\ input.ev.observed \in {-1, 20, 29, 30, 31, 40}
          /\ input.ev.depScope \in {"missing", "incomplete", "complete"}
          /\ input.ev.quantity \in {-1, 100}
          /\ input.ev.priced \in {-1, 100}
@@ -338,6 +375,14 @@ EvidenceTypes ==
          /\ input.ev.rateRegion \in Regions
 
 EligibilityIsolatesCheck ==
+    /\ (Result("stopped-instance-retention", MissingAttachmentInput.ev)).classification = "not-assessed"
+    /\ (Result("stopped-instance-retention", MissingAttachmentInput.ev)).reason = "missing-volume-attachment"
+    /\ (Result("stopped-instance-retention", UnattachedInput.ev)).classification = "no-match"
+    /\ (Result("stopped-instance-retention", UnattachedInput.ev)).reason = "active-counterexample"
+    /\ (Result("unclaimed-kubernetes-disk", MissingKubernetesReferencesInput.ev)).classification = "not-assessed"
+    /\ (Result("unclaimed-kubernetes-disk", MissingKubernetesReferencesInput.ev)).reason = "missing-kubernetes-references"
+    /\ (Result("unclaimed-kubernetes-disk", ReferencedKubernetesInput.ev)).classification = "no-match"
+    /\ (Result("unclaimed-kubernetes-disk", ReferencedKubernetesInput.ev)).reason = "active-counterexample"
     /\ \A i \in AllInputs :
          i.ev.kind /= "ebs-volume" =>
              ((Result(i.check, i.ev)).classification = "no-match"
@@ -580,7 +625,7 @@ UnclaimedRecoveryWitness ==
     /\ history[3] = InputResult(UnclaimedRecoveryInput)
     /\ history[3].classification = "match"
     /\ history[3].component = "priced"
-    /\ history[3].observed = 20
+    /\ history[3].observed = 40
     /\ history[3].savings = 500000
     /\ publication_history = <<<<500000>>, <<>>, <<500000>>>>
     /\ public_result = history[3]

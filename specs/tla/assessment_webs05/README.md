@@ -35,12 +35,13 @@ Seven bounded scenario constants, each with a `.safety.cfg` checking safety
 predicates, including a scenario completion condition, and a `.expect-violation.cfg`
 checking that its positive witness is reachable through the expected exit-12
 counterexample. The
-finite model bounds use observed days {-1, 13, 14, 20, 29, 30, 40}, windows
-{-1, 30, 90}, quantities {-1, 100} GiB and rates {-1, 5,000}
+finite model bounds use observed days {-1, 30, 31, 32, 40}, windows
+{-1, 30, 31, 90}, quantities {-1, 100} GiB and rates {-1, 5,000}
 USD-micros/GiB-month; savings publications range only over the
 witness outcome (500,000 USD-micros) and the mismatched recorded basis
-(5,000,000 USD-micros). Threshold checks include exact values and one-day-below
-near misses (30/29 and 14/13 days).
+(5,000,000 USD-micros). Threshold checks include exact 31-day values and one-day-below
+near misses (stopped 30 and unclaimed 30 days); unclaimed reference closure
+also requires the complete 90-day lookback.
 
 | Scenario | Calls | Safety predicate; reachable witness in the expected-violation config |
 |---|---|---|
@@ -49,7 +50,7 @@ near misses (30/29 and 14/13 days).
 | `recovery` | priced, mismatched recorded basis (publication rejected), then fresh exact-basis priced match | `RecoveryWitness`; `NotReachedRecovery` |
 | `unclaimed-recovery` | priced unclaimed disk, retained exclusion, then fresh unclaimed match | `UnclaimedRecoveryWitness`; `NotReachedUnclaimedRecovery` |
 | `active-recovery` | priced stopped instance, running counterexample, then fresh stopped match | `ActiveRecoveryWitness`; `NotReachedActiveRecovery` |
-| `edge` | exact stopped and unclaimed thresholds, followed by their one-day-below cases | `EdgeStoppedThresholdTransition` + `EdgeUnclaimedThresholdTransition`; `NotReachedEdge`
+| `edge` | exact stopped and unclaimed >30-day thresholds, followed by their one-day-below cases | `EdgeStoppedThresholdTransition` + `EdgeUnclaimedThresholdTransition`; `NotReachedEdge`
 | `region-recovery` | correctly priced, region-mismatched rate, then fresh same-region pricing | `PriceRegionBinding`; `NotReachedRegionRecovery`
 
 ## Invariants
@@ -59,10 +60,11 @@ near misses (30/29 and 14/13 days).
   satisfies `HappyWitness`.
 - `TypeOK`, `EvidenceTypes` — state and evidence domain bounds.
 - `EligibilityIsolatesCheck` — wrong kind excludes; each ID's missing signal
-  state is unknown, never a second match.
+  state is unknown, never a second match. Stopped retention requires proven
+  attachment; unclaimed-disk assessment requires complete Kubernetes references.
 - `HygieneFlagsSuppressMatch` — protected/retained are exclusions.
 - `ThresholdEitherSide` — a match requires `observed >= Threshold`; the exact
-  boundary matches and one day below is a near-miss.
+  31-day boundary matches and 30 days is a near-miss.
 - `NotAssessedHasNoSavings` — unknown and unpriced results publish nothing.
 - `PriceRegionBinding` — a known monthly rate whose region differs from the
   resource region yields `price-region-mismatch` and cannot be priced or
@@ -88,8 +90,7 @@ near misses (30/29 and 14/13 days).
 
 `witnesses.tsv` records the expected TLC exit code (12) and first diagnostic
 for each `.expect-violation.cfg`; for failure and edge, `NotReached*` must fail
-only after their complete reachable witness is reached. No TLC run has been executed for this
-change; the rows document expected outcomes for `scripts/verify-tla.sh`.
+only after their complete reachable witness is reached. All seven safety configurations and all seven expected-violation configurations passed `scripts/verify-tla.sh` for this change.
 These are bounded safety/reachability checks, not Rust implementation proof;
 the Rust boundary is exercised by `crates/assessment/src/waste/webs05/tests.rs`
 and the savings projection by `crates/assessment/tests/webs05_savings.rs`.
