@@ -1,4 +1,6 @@
-use super::super::{NoMatchReason as N, PolicyId as I, UnknownReason as U};
+use super::super::{
+    Assessment, NoMatchReason as N, PolicyId, PolicyId as I, UnknownReason as U, assess,
+};
 use super::fixtures::*;
 
 #[derive(Clone, Copy)]
@@ -40,7 +42,7 @@ const fn e(reason: super::super::ExclusionReason) -> Expect {
     Expect::Excluded(reason)
 }
 
-pub const CONTROLS: [(Control, Control); 80] = [
+pub const CONTROLS: [(Control, Control); 90] = [
     both!(None, UP, p(1_000_000)),
     both!(MissingSubject, u(U::MissingSubject), u(U::MissingSubject)),
     both!(MissingKind, u(U::MissingKind), u(U::MissingKind)),
@@ -173,9 +175,30 @@ pub const CONTROLS: [(Control, Control); 80] = [
         u(U::IncompleteDependencyScope),
         u(U::IncompleteDependencyScope)
     ),
+    both!(EndpointRoutesMissing, UP, u(U::MissingRouteEvidence)),
+    both!(EndpointRoutesPartial, UP, u(U::PartialRouteEvidence)),
+    both!(EndpointDnsMissing, UP, u(U::MissingDnsEvidence)),
+    both!(EndpointDnsPartial, UP, u(U::PartialDnsEvidence)),
+    both!(
+        EndpointConsumersMissing,
+        UP,
+        u(U::MissingServiceConsumerEvidence)
+    ),
+    both!(
+        EndpointConsumersPartial,
+        UP,
+        u(U::PartialServiceConsumerEvidence)
+    ),
+    both!(
+        EndpointScopeIdentityMismatch,
+        UP,
+        u(U::EndpointScopeIdentityMismatch)
+    ),
+    both!(EndpointScopeShort, UP, u(U::EndpointScopeTooShort)),
+    both!(EndpointShared, UP, n(N::SharedEndpoint)),
+    both!(EndpointPrivateDns, UP, n(N::PrivateDnsUse)),
     both!(PriceMissing, UP, UP),
     both!(PriceWrongUnit, UP, u(U::InvalidPrice)),
-    both!(PriceUnverified, UP, u(U::UnverifiedPriceSource)),
     both!(PriceZero, UP, Z),
     both!(PriceBelow, UP, n(N::BelowSavingsThreshold)),
     both!(PriceExact, UP, p(1_000_000)),
@@ -274,6 +297,70 @@ pub const CONTROLS: [(Control, Control); 80] = [
         e(super::super::ExclusionReason::Protected)
     ),
 ];
+
+#[test]
+fn network_scope_controls_reject_incomplete_evidence() {
+    let cases = [
+        (
+            Mutation::EndpointRoutesMissing,
+            UnknownReason::MissingRouteEvidence,
+        ),
+        (
+            Mutation::EndpointRoutesPartial,
+            UnknownReason::PartialRouteEvidence,
+        ),
+        (
+            Mutation::EndpointDnsMissing,
+            UnknownReason::MissingDnsEvidence,
+        ),
+        (
+            Mutation::EndpointDnsPartial,
+            UnknownReason::PartialDnsEvidence,
+        ),
+        (
+            Mutation::EndpointConsumersMissing,
+            UnknownReason::MissingServiceConsumerEvidence,
+        ),
+        (
+            Mutation::EndpointConsumersPartial,
+            UnknownReason::PartialServiceConsumerEvidence,
+        ),
+        (
+            Mutation::EndpointScopeIdentityMismatch,
+            UnknownReason::EndpointScopeIdentityMismatch,
+        ),
+        (
+            Mutation::EndpointScopeShort,
+            UnknownReason::EndpointScopeTooShort,
+        ),
+    ];
+    for (mutation, expected) in cases {
+        assert!(matches!(
+            assess(fixture(PolicyId::OrphanedInterfaceEndpoint, mutation)),
+            Assessment::Unknown { reason, .. } if reason == expected
+        ));
+    }
+    assert!(matches!(
+        assess(fixture(
+            PolicyId::OrphanedInterfaceEndpoint,
+            Mutation::EndpointShared
+        )),
+        Assessment::NoMatch {
+            reason: NoMatchReason::SharedEndpoint,
+            ..
+        }
+    ));
+    assert!(matches!(
+        assess(fixture(
+            PolicyId::OrphanedInterfaceEndpoint,
+            Mutation::EndpointPrivateDns
+        )),
+        Assessment::NoMatch {
+            reason: NoMatchReason::PrivateDnsUse,
+            ..
+        }
+    ));
+}
 
 #[test]
 fn preserves_stable_policy_ids() {

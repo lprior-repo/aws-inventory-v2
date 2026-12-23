@@ -11,8 +11,10 @@ use inventory_assessment::{
     },
     snapshot::{SnapshotIdentity, snap::SnapshotManifest},
     waste::wnetwork05::{
-        Assessment, CostDecision, NetworkEvidenceFields, NetworkInventoryInput, NoMatchReason,
-        PolicyId, Remediation, UnknownReason, UnpricedReason, assess_inventory_report,
+        Assessment, CostDecision, EndpointPriceComponents, Interval, NetworkAssessmentOptions,
+        NetworkEvidenceFields, NetworkInventoryInput, NetworkScopeEvidence, NoMatchReason,
+        PolicyId, Remediation, ScopeCompleteness, UnknownReason, UnpricedReason,
+        assess_inventory_report,
     },
 };
 use inventory_core::{
@@ -109,6 +111,35 @@ fn endpoint_with_type_and_state(
     )
 }
 
+fn endpoint_scope(
+    resource: &StoredResource,
+    snapshot: &SnapshotManifest<'_, '_>,
+) -> NetworkScopeEvidence<'static> {
+    let end_ms = snapshot.finished_at_ms.max(0) as u64;
+    let start_ms = end_ms.saturating_sub(2_592_000_000);
+    NetworkScopeEvidence {
+        account: resource.key.account.as_str(),
+        region: resource.key.region.as_str(),
+        subject: resource.key.id.as_str(),
+        vpc_id: "vpc-1",
+        interval: Interval {
+            start_ms,
+            end_ms,
+            as_of_ms: end_ms,
+        },
+        routes: ScopeCompleteness::Complete,
+        dns: ScopeCompleteness::Complete,
+        service_consumers: ScopeCompleteness::Complete,
+        evidence_reference: [1; 32],
+        routes_consumer: false,
+        dns_consumer: false,
+        service_consumer: false,
+        shared: false,
+        private_dns_enabled: false,
+        data_bytes: Some(0),
+    }
+}
+
 fn manifest(end: i64) -> SnapshotManifest<'static, 'static> {
     SnapshotManifest {
         major: 1,
@@ -118,6 +149,25 @@ fn manifest(end: i64) -> SnapshotManifest<'static, 'static> {
         },
         finished_at_ms: end,
         frames: &[],
+    }
+}
+
+fn spec<'a>(
+    component: NetworkingComponent,
+    sku: &'a str,
+    service_code: &'a str,
+    dimensions: &'a [(&'a str, &'a str)],
+    dimension_code: &'a str,
+) -> ComponentRateSpec<'a> {
+    ComponentRateSpec {
+        component,
+        sku,
+        service_code,
+        dimensions,
+        dimension_code,
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
     }
 }
 
@@ -143,18 +193,6 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
     let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes()).unwrap();
     let dims = [("regionCode", "us-east-1"), ("servicecode", "AmazonVPC")];
     let missing = [("regionCode", "us-east-1"), ("servicecode", "AmazonEC2")];
-    let spec = |component, sku, service_code, dimensions: &[(&str, &str)], dimension_code| {
-        ComponentRateSpec {
-            component,
-            sku,
-            service_code,
-            dimensions,
-            dimension_code,
-            term_type: "OnDemand",
-            term_attributes: &[],
-            applicable_to: &[],
-        }
-    };
     let components = [
         spec(
             NetworkingComponent::PublicIpv4,
@@ -241,11 +279,19 @@ fn input<'resource, 'snapshot>(
         resource,
         snapshot,
         fields,
-        dependency_scope_complete: true,
-        price,
-        protected: false,
-        retention_blocks_cleanup: false,
-        active_counterexample: false,
+        options: NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: (policy == PolicyId::OrphanedInterfaceEndpoint)
+                .then_some(endpoint_scope(resource, snapshot)),
+            prices: EndpointPriceComponents::hourly(
+                (policy == PolicyId::OrphanedInterfaceEndpoint)
+                    .then_some(price)
+                    .flatten(),
+            ),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     }
 }
 
@@ -344,7 +390,11 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     assert_eq!(unknown_quantity.priced_total_micro_usd(), 0);
 
     let incomplete = NetworkInventoryInput {
-        dependency_scope_complete: false,
+        options: NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Partial),
+            endpoint_scope: None,
+            ..accepted.options
+        },
         ..accepted
     };
     let unknown_scope = assess_inventory_report(&[incomplete]).unwrap();
@@ -360,7 +410,10 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     assert_eq!(duplicate.items().len(), 1);
     assert_eq!(duplicate.priced_total_micro_usd(), 0);
     let retained = NetworkInventoryInput {
-        retention_blocks_cleanup: true,
+        options: NetworkAssessmentOptions {
+            retention_blocks_cleanup: true,
+            ..accepted.options
+        },
         ..accepted
     };
     let retained_report = assess_inventory_report(&[retained]).unwrap();
@@ -379,7 +432,10 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
 
     let protected = NetworkInventoryInput {
-        protected: true,
+        options: NetworkAssessmentOptions {
+            protected: true,
+            ..accepted.options
+        },
         ..accepted
     };
     let protected_report = assess_inventory_report(&[protected]).unwrap();
@@ -570,7 +626,11 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
     ));
     assert_eq!(unknown.priced_total_micro_usd(), 0);
     let incomplete = NetworkInventoryInput {
-        dependency_scope_complete: false,
+        options: NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Partial),
+            endpoint_scope: None,
+            ..accepted.options
+        },
         ..accepted
     };
     assert!(matches!(
@@ -581,7 +641,10 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         }]
     ));
     let retained = NetworkInventoryInput {
-        retention_blocks_cleanup: true,
+        options: NetworkAssessmentOptions {
+            retention_blocks_cleanup: true,
+            ..accepted.options
+        },
         ..accepted
     };
     let retained_report = assess_inventory_report(&[retained]).unwrap();
@@ -599,7 +662,10 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
     assert_eq!(retained_report.priced_total_micro_usd(), 0);
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
     let protected = NetworkInventoryInput {
-        protected: true,
+        options: NetworkAssessmentOptions {
+            protected: true,
+            ..accepted.options
+        },
         ..accepted
     };
     let protected_report = assess_inventory_report(&[protected]).unwrap();

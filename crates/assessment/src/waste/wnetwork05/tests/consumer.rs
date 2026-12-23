@@ -71,7 +71,7 @@ proptest! {
 #[test]
 fn public_consumer_repeats_unpriced_ipam_and_priced_endpoint_without_double_counting() {
     let mut ipam = base(PolicyId::UnassociatedIpamAllocationCost);
-    ipam.price = None;
+    ipam.prices.eni_hourly = None;
     let endpoint = base(PolicyId::OrphanedInterfaceEndpoint);
     let first = consume(&[ipam, endpoint]);
     assert_eq!(first.len(), 2);
@@ -250,7 +250,7 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     if let Some(quantity) = below.quantity.as_mut() {
         quantity.subject = "endpoint-below";
     }
-    if let Some(price) = below.price.as_mut() {
+    if let Some(price) = below.prices.eni_hourly.as_mut() {
         price.micro_usd_per_unit_hour = 999_999;
     }
     let mut above = exact;
@@ -258,7 +258,7 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
     if let Some(quantity) = above.quantity.as_mut() {
         quantity.subject = "endpoint-above";
     }
-    if let Some(price) = above.price.as_mut() {
+    if let Some(price) = above.prices.eni_hourly.as_mut() {
         price.micro_usd_per_unit_hour = 1_000_001;
     }
 
@@ -297,7 +297,7 @@ fn endpoint_report_threshold_and_duplicate_evidence_publish_once() {
 #[test]
 fn public_consumer_deduplicates_exact_evidence_and_isolates_conflicts() {
     let mut ipam = base(PolicyId::UnassociatedIpamAllocationCost);
-    ipam.price = None;
+    ipam.prices.eni_hourly = None;
     let duplicates = consume(&[ipam, ipam]);
     assert_eq!(duplicates.len(), 1);
     assert_eq!(duplicates.first().map(savings), Some(0));
@@ -319,7 +319,7 @@ fn public_consumer_deduplicates_exact_evidence_and_isolates_conflicts() {
     assert_eq!(per_subject.iter().map(savings).sum::<u64>(), 0);
 
     let mut conflict = ipam;
-    conflict.dependency_scope_complete = Some(false);
+    conflict.inventory_scope = Some(inventory_core::inventory::ScopeOutcome::Partial);
     let forward = consume(&[ipam, conflict]);
     let reverse = consume(&[conflict, ipam]);
     assert_eq!(forward, reverse);
@@ -441,14 +441,14 @@ fn invalid_price_intervals_are_unknown_and_do_not_poison_later_recovery() {
         return;
     };
     let mut expired = valid;
-    if let Some(price) = expired.price.as_mut() {
+    if let Some(price) = expired.prices.eni_hourly.as_mut() {
         price.effective_end_ms = Some(interval.start_ms);
     } else {
         assert!(false, "expired fixture price is present");
         return;
     }
     let mut future = valid;
-    if let Some(price) = future.price.as_mut() {
+    if let Some(price) = future.prices.eni_hourly.as_mut() {
         price.queried_at_ms = interval.end_ms.saturating_add(1);
     } else {
         assert!(false, "fixture price is present");
@@ -657,7 +657,7 @@ fn public_consumer_deduplicates_missing_subjects_and_orders_unknowns() {
     missing_interval.interval = None;
     let mut missing_scope = base(PolicyId::UnassociatedIpamAllocationCost);
     missing_scope.subject = Some("endpoint-a");
-    missing_scope.dependency_scope_complete = None;
+    missing_scope.inventory_scope = None;
     let forward = consume(&[missing_interval, missing_scope]);
     let reverse = consume(&[missing_scope, missing_interval]);
     assert_eq!(forward, reverse);

@@ -44,9 +44,18 @@ pub enum Mutation {
     IntervalDurationLookbackExact,
     IntervalDurationLookbackOutside,
     ScopeIncomplete,
+    EndpointRoutesMissing,
+    EndpointRoutesPartial,
+    EndpointDnsMissing,
+    EndpointDnsPartial,
+    EndpointConsumersMissing,
+    EndpointConsumersPartial,
+    EndpointScopeIdentityMismatch,
+    EndpointScopeShort,
+    EndpointShared,
+    EndpointPrivateDns,
     PriceMissing,
     PriceWrongUnit,
-    PriceUnverified,
     PriceZero,
     PriceBelow,
     PriceExact,
@@ -117,7 +126,8 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
             kind: Some(NetworkKind::IpamPoolAllocation),
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
             interval: Some(interval()),
-            dependency_scope_complete: Some(true),
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: None,
             signal: Some(Signal::IpamAllocation {
                 resource_id: Some(None),
             }),
@@ -128,7 +138,10 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
                 source: AwsSource::Ec2DescribeIpamPoolAllocations,
                 provenance: Provenance::AllocationCidr,
             }),
-            price: None,
+            prices: EndpointPriceComponents {
+                eni_hourly: None,
+                data_processing: None,
+            },
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
@@ -136,11 +149,32 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
         PolicyId::OrphanedInterfaceEndpoint => NetworkObservation {
             id,
             subject: Some("endpoint-1"),
-            resource_identity: None,
+            resource_identity: Some(("123456789012", "us-east-1", "endpoint-1")),
             kind: Some(NetworkKind::VpcEndpoint),
             source: Some(AwsSource::Ec2DescribeVpcEndpoints),
             interval: Some(interval()),
-            dependency_scope_complete: Some(true),
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(NetworkScopeEvidence {
+                account: "123456789012",
+                region: "us-east-1",
+                subject: "endpoint-1",
+                vpc_id: "vpc-1",
+                interval: Interval {
+                    start_ms: START_MS - LOOKBACK_MS,
+                    end_ms: END_MS,
+                    as_of_ms: END_MS,
+                },
+                routes: ScopeCompleteness::Complete,
+                dns: ScopeCompleteness::Complete,
+                service_consumers: ScopeCompleteness::Complete,
+                evidence_reference: [1; 32],
+                routes_consumer: false,
+                dns_consumer: false,
+                service_consumer: false,
+                shared: false,
+                private_dns_enabled: false,
+                data_bytes: Some(0),
+            }),
             signal: Some(Signal::InterfaceEndpoint {
                 endpoint_type: Some(EndpointType::Interface),
                 state: Some(EndpointState::Available),
@@ -153,28 +187,31 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
                 source: AwsSource::Ec2DescribeVpcEndpoints,
                 provenance: Provenance::EndpointInventory,
             }),
-            price: Some(PriceQuote {
-                unit: Unit::Endpoint,
-                micro_usd_per_unit_hour: 1_000_000,
-                source: PriceSource::AwsPricing,
-                queried_at_ms: 0,
-                effective_start_ms: 0,
-                effective_end_ms: None,
-                partition_code: 0,
-                region_bytes: std::array::from_fn(|index| match index {
-                    0 => b'u',
-                    1 => b's',
-                    2 => b'-',
-                    3 => b'e',
-                    4 => b'a',
-                    5 => b's',
-                    6 => b't',
-                    7 => b'-',
-                    8 => b'1',
-                    _ => 0,
+            prices: EndpointPriceComponents {
+                eni_hourly: Some(PriceQuote {
+                    unit: Unit::Endpoint,
+                    micro_usd_per_unit_hour: 1_000_000,
+                    source: PriceSource::AwsPricing,
+                    queried_at_ms: 0,
+                    effective_start_ms: 0,
+                    effective_end_ms: None,
+                    partition_code: 0,
+                    region_bytes: std::array::from_fn(|index| match index {
+                        0 => b'u',
+                        1 => b's',
+                        2 => b'-',
+                        3 => b'e',
+                        4 => b'a',
+                        5 => b's',
+                        6 => b't',
+                        7 => b'-',
+                        8 => b'1',
+                        _ => 0,
+                    }),
+                    region_len: 9,
                 }),
-                region_len: 9,
-            }),
+                data_processing: None,
+            },
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
@@ -239,7 +276,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
         Mutation::MissingKind => value.kind = None,
         Mutation::MissingSource => value.source = None,
         Mutation::MissingInterval => value.interval = None,
-        Mutation::MissingDependencyScope => value.dependency_scope_complete = None,
+        Mutation::MissingDependencyScope => value.inventory_scope = None,
         Mutation::MissingSignal => value.signal = None,
         Mutation::MissingQuantity => value.quantity = None,
         Mutation::MissingSignalField => match id {
@@ -423,26 +460,71 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             });
         }
         Mutation::ScopeIncomplete | Mutation::ScopeFalse => {
-            value.dependency_scope_complete = Some(false)
+            value.inventory_scope = Some(inventory_core::inventory::ScopeOutcome::Partial)
         }
-        Mutation::PriceMissing => value.price = None,
+        Mutation::EndpointRoutesMissing => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.routes = ScopeCompleteness::Missing;
+            }
+        }
+        Mutation::EndpointRoutesPartial => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.routes = ScopeCompleteness::Partial;
+            }
+        }
+        Mutation::EndpointDnsMissing => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.dns = ScopeCompleteness::Missing;
+            }
+        }
+        Mutation::EndpointDnsPartial => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.dns = ScopeCompleteness::Partial;
+            }
+        }
+        Mutation::EndpointConsumersMissing => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.service_consumers = ScopeCompleteness::Missing;
+            }
+        }
+        Mutation::EndpointConsumersPartial => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.service_consumers = ScopeCompleteness::Partial;
+            }
+        }
+        Mutation::EndpointScopeIdentityMismatch => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.account = "000000000000";
+            }
+        }
+        Mutation::EndpointScopeShort => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.interval.start_ms = scope.interval.end_ms;
+            }
+        }
+        Mutation::EndpointShared => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.shared = true;
+            }
+        }
+        Mutation::EndpointPrivateDns => {
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.private_dns_enabled = true;
+            }
+        }
+        Mutation::PriceMissing => value.prices.eni_hourly = None,
         Mutation::PriceWrongUnit | Mutation::PriceOtherUnit => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.unit = other_unit(id);
             }
         }
-        Mutation::PriceUnverified => {
-            if let Some(price) = value.price.as_mut() {
-                price.source = PriceSource::Unverified;
-            }
-        }
         Mutation::PriceZero => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = 0;
             }
         }
         Mutation::PriceBelow => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = match id {
                     PolicyId::UnassociatedIpamAllocationCost => 999,
                     PolicyId::OrphanedInterfaceEndpoint => 999_999,
@@ -450,7 +532,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             }
         }
         Mutation::PriceAbove | Mutation::ConflictingPrice => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = match id {
                     PolicyId::UnassociatedIpamAllocationCost => 1001,
                     PolicyId::OrphanedInterfaceEndpoint => 1_000_001,
@@ -458,7 +540,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             }
         }
         Mutation::PriceOverflow => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = u64::MAX;
             }
             match id {
@@ -479,7 +561,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
         Mutation::Protected => value.protected = true,
         Mutation::ProtectedUnpriced => {
             value.protected = true;
-            value.price = None;
+            value.prices.eni_hourly = None;
         }
         Mutation::Retention => value.retention_blocks_cleanup = true,
         Mutation::ProtectedAndRetention => {
@@ -519,12 +601,12 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             }
         }
         Mutation::PriceOne => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = 1;
             }
         }
         Mutation::PriceMax => {
-            if let Some(price) = value.price.as_mut() {
+            if let Some(price) = value.prices.eni_hourly.as_mut() {
                 price.micro_usd_per_unit_hour = u64::MAX;
             }
         }
@@ -679,7 +761,7 @@ fn assert_match(
             assert_eq!(evidence.hours, hours);
             assert_eq!(Some(evidence.signal), observation.signal);
             assert_eq!(Some(evidence.quantity), observation.quantity);
-            assert_eq!(evidence.price, observation.price);
+            assert_eq!(evidence.prices, observation.prices);
             assert_eq!(decision, expected_decision);
             assert_eq!(remediation, expected_remediation);
         }

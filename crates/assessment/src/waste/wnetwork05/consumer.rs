@@ -90,11 +90,7 @@ pub struct NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames> {
     pub resource: &'resource StoredResource,
     pub snapshot: &'snapshot SnapshotManifest<'manifest, 'frames>,
     pub fields: NetworkEvidenceFields,
-    pub dependency_scope_complete: bool,
-    pub price: Option<super::PriceQuote>,
-    pub protected: bool,
-    pub retention_blocks_cleanup: bool,
-    pub active_counterexample: bool,
+    pub options: super::NetworkAssessmentOptions,
 }
 
 /// Convert deployed inventory inputs and publish one conflict-resolved report.
@@ -114,11 +110,7 @@ pub fn assess_inventory_report<'resource, 'snapshot, 'manifest, 'frames>(
             input.resource,
             input.snapshot,
             input.fields,
-            input.dependency_scope_complete,
-            input.price,
-            input.protected,
-            input.retention_blocks_cleanup,
-            input.active_counterexample,
+            input.options,
         )?);
     }
     Ok(assess_report(&observations)?)
@@ -1075,13 +1067,9 @@ fn assessment_id(item: &Assessment<'_>) -> PolicyId {
     result == identity_key_spec(*observation),
 ))]
 fn identity_key<'a>(observation: &NetworkObservation<'a>) -> Option<(&'a str, &'a str, &'a str)> {
-    let result = match observation.resource_identity {
-        Some(identity) => Some(identity),
-        None => match observation.subject {
-            Some(subject) => Some(("", "", subject)),
-            None => None,
-        },
-    };
+    let result = observation
+        .resource_identity
+        .or_else(|| observation.subject.map(|subject| ("", "", subject)));
     #[cfg(inventory_verus)]
     proof! {
         reveal(identity_key_spec);
@@ -1415,11 +1403,4 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
         assert(published@ == consume_spec(observations@));
     }
     published
-}
-pub const fn item_id(item: &Assessment<'_>) -> PolicyId {
-    match item {
-        Assessment::Match { id, .. }
-        | Assessment::Unknown { id, .. }
-        | Assessment::NoMatch { id, .. } => *id,
-    }
 }

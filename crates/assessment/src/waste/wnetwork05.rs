@@ -82,6 +82,7 @@ pub enum AwsSource {
 pub enum Unit {
     Address,
     Endpoint,
+    Byte,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -95,7 +96,6 @@ pub enum Provenance {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PriceSource {
     AwsPricing,
-    Unverified,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -245,6 +245,22 @@ pub struct PriceQuote {
     pub(crate) region_len: u8,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndpointPriceComponents {
+    pub eni_hourly: Option<PriceQuote>,
+    pub data_processing: Option<PriceQuote>,
+}
+
+impl EndpointPriceComponents {
+    pub const fn hourly(eni_hourly: Option<PriceQuote>) -> Self {
+        Self {
+            eni_hourly,
+            data_processing: None,
+        }
+    }
+}
+
 impl PriceQuote {
     pub const fn unit(self) -> Unit {
         self.unit
@@ -283,6 +299,33 @@ pub enum Signal<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeCompleteness {
+    Complete,
+    Partial,
+    Missing,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkScopeEvidence<'a> {
+    pub account: &'a str,
+    pub region: &'a str,
+    pub subject: &'a str,
+    pub vpc_id: &'a str,
+    pub interval: Interval,
+    pub routes: ScopeCompleteness,
+    pub dns: ScopeCompleteness,
+    pub service_consumers: ScopeCompleteness,
+    pub evidence_reference: [u8; 32],
+    pub routes_consumer: bool,
+    pub dns_consumer: bool,
+    pub service_consumer: bool,
+    pub shared: bool,
+    pub private_dns_enabled: bool,
+    pub data_bytes: Option<u64>,
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkObservation<'a> {
     pub(crate) id: PolicyId,
     pub(crate) subject: Option<&'a str>,
@@ -290,61 +333,14 @@ pub struct NetworkObservation<'a> {
     pub(crate) kind: Option<NetworkKind>,
     pub(crate) source: Option<AwsSource>,
     pub(crate) interval: Option<Interval>,
-    pub(crate) dependency_scope_complete: Option<bool>,
+    pub(crate) inventory_scope: Option<inventory_core::inventory::ScopeOutcome>,
+    pub(crate) endpoint_scope: Option<NetworkScopeEvidence<'a>>,
     pub(crate) signal: Option<Signal<'a>>,
     pub(crate) quantity: Option<ProvenQuantity<'a>>,
-    pub(crate) price: Option<PriceQuote>,
+    pub(crate) prices: EndpointPriceComponents,
     pub(crate) protected: bool,
     pub(crate) retention_blocks_cleanup: bool,
     pub(crate) active_counterexample: bool,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.id == id,
-    result.subject == subject,
-    result.resource_identity == resource_identity,
-    result.kind == kind,
-    result.source == source,
-    result.interval == interval,
-    result.dependency_scope_complete == dependency_scope_complete,
-    result.signal == signal,
-    result.quantity == quantity,
-    result.price == price,
-    result.protected == protected,
-    result.retention_blocks_cleanup == retention_blocks_cleanup,
-    result.active_counterexample == active_counterexample,
-))]
-pub(crate) fn bind_network_observation<'a>(
-    id: PolicyId,
-    subject: Option<&'a str>,
-    resource_identity: Option<(&'a str, &'a str, &'a str)>,
-    kind: Option<NetworkKind>,
-    source: Option<AwsSource>,
-    interval: Option<Interval>,
-    dependency_scope_complete: Option<bool>,
-    signal: Option<Signal<'a>>,
-    quantity: Option<ProvenQuantity<'a>>,
-    price: Option<PriceQuote>,
-    protected: bool,
-    retention_blocks_cleanup: bool,
-    active_counterexample: bool,
-) -> NetworkObservation<'a> {
-    NetworkObservation {
-        id,
-        subject,
-        resource_identity,
-        kind,
-        source,
-        interval,
-        dependency_scope_complete,
-        signal,
-        quantity,
-        price,
-        protected,
-        retention_blocks_cleanup,
-        active_counterexample,
-    }
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -467,10 +463,7 @@ impl<'a> ProvenQuantity<'a> {
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
-fn inventory_subject<'a>(
-    observation: &'a Observation,
-    kind: NetworkKind,
-) -> Result<&'a str, EvidenceError> {
+fn inventory_subject(observation: &Observation, kind: NetworkKind) -> Result<&str, EvidenceError> {
     let expected = match kind {
         NetworkKind::IpamPoolAllocation => "AWS::EC2::IPAMAllocation",
         NetworkKind::VpcEndpoint => "AWS::EC2::VPCEndpoint",
@@ -572,13 +565,15 @@ impl PriceQuote {
         let quote = Self::from_indexed_rate(
             policy_spec(id).unit,
             charge.rate(),
-            queried_at_ms,
-            effective_start_ms,
-            effective_end_ms,
-            price_partition_code(index.partition()),
-            region_bytes,
-            u8::try_from(index.region().as_str().len())
-                .map_err(|_| EvidenceError::PriceScopeMismatch)?,
+            PriceQuoteScope {
+                queried_at_ms,
+                effective_start_ms,
+                effective_end_ms,
+                partition_code: price_partition_code(index.partition()),
+                region_bytes,
+                region_len: u8::try_from(index.region().as_str().len())
+                    .map_err(|_| EvidenceError::PriceScopeMismatch)?,
+            },
         )?;
         if queried_at_ms < effective_start_ms
             || effective_end_ms.is_some_and(|end| queried_at_ms >= end)
@@ -591,12 +586,7 @@ impl PriceQuote {
     fn from_indexed_rate(
         unit: Unit,
         rate: &IndexedRate,
-        queried_at_ms: u64,
-        effective_start_ms: u64,
-        effective_end_ms: Option<u64>,
-        partition_code: u8,
-        region_bytes: [u8; 64],
-        region_len: u8,
+        scope: PriceQuoteScope,
     ) -> Result<Self, EvidenceError> {
         let scalar = rate.as_rate().ok_or(EvidenceError::UnsupportedRate)?;
         if scalar.unit() != crate::prices::p01::Unit::Hours {
@@ -618,14 +608,24 @@ impl PriceQuote {
             unit,
             micro_usd_per_unit_hour: micro_usd,
             source: PriceSource::AwsPricing,
-            queried_at_ms,
-            effective_start_ms,
-            effective_end_ms,
-            partition_code,
-            region_bytes,
-            region_len,
+            queried_at_ms: scope.queried_at_ms,
+            effective_start_ms: scope.effective_start_ms,
+            effective_end_ms: scope.effective_end_ms,
+            partition_code: scope.partition_code,
+            region_bytes: scope.region_bytes,
+            region_len: scope.region_len,
         })
     }
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+struct PriceQuoteScope {
+    queried_at_ms: u64,
+    effective_start_ms: u64,
+    effective_end_ms: Option<u64>,
+    partition_code: u8,
+    region_bytes: [u8; 64],
+    region_len: u8,
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -660,6 +660,17 @@ fn price_scope_matches(
 
 #[cfg(not(any(inventory_verus, flux)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkAssessmentOptions<'a> {
+    pub inventory_scope: Option<inventory_core::inventory::ScopeOutcome>,
+    pub endpoint_scope: Option<NetworkScopeEvidence<'a>>,
+    pub prices: EndpointPriceComponents,
+    pub protected: bool,
+    pub retention_blocks_cleanup: bool,
+    pub active_counterexample: bool,
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkEvidenceFields {
     IpamAllocation {
         resource_id: FieldId,
@@ -679,11 +690,7 @@ impl<'a> NetworkObservation<'a> {
         resource: &'a StoredResource,
         snapshot: &SnapshotManifest<'_, '_>,
         fields: NetworkEvidenceFields,
-        dependency_scope_complete: bool,
-        price: Option<PriceQuote>,
-        protected: bool,
-        retention_blocks_cleanup: bool,
-        active_counterexample: bool,
+        options: NetworkAssessmentOptions,
     ) -> Result<Self, EvidenceError> {
         let spec = policy_spec(id);
         let expected_kind = match id {
@@ -702,13 +709,21 @@ impl<'a> NetworkObservation<'a> {
             return Err(EvidenceError::InventoryScopeMismatch);
         }
         let interval = native_interval(resource, snapshot)?;
-        if id == PolicyId::UnassociatedIpamAllocationCost && price.is_some() {
+        if id == PolicyId::UnassociatedIpamAllocationCost
+            && (options.prices.eni_hourly.is_some() || options.prices.data_processing.is_some())
+        {
             return Err(EvidenceError::UnsupportedComponent);
         }
-        if price.is_some_and(|quote| {
-            !price_scope_matches(quote, snapshot.identity.partition, &resource.key.region)
-        }) {
-            return Err(EvidenceError::PriceScopeMismatch);
+        for quote in [options.prices.eni_hourly, options.prices.data_processing]
+            .into_iter()
+            .flatten()
+        {
+            if !price_scope_matches(quote, snapshot.identity.partition, &resource.key.region) {
+                return Err(EvidenceError::PriceScopeMismatch);
+            }
+            if !price_covers_interval(quote, interval) {
+                return Err(EvidenceError::PriceIntervalNotCovered);
+            }
         }
         let (signal, quantity) = match (id, fields) {
             (
@@ -733,31 +748,37 @@ impl<'a> NetworkObservation<'a> {
             }
             _ => return Err(EvidenceError::FieldPolicyMismatch),
         };
-        if price.is_some_and(|price| quantity.is_some_and(|quantity| price.unit != quantity.unit)) {
+        if options
+            .prices
+            .eni_hourly
+            .is_some_and(|price| price.unit != Unit::Endpoint)
+            || options
+                .prices
+                .data_processing
+                .is_some_and(|price| price.unit != Unit::Byte)
+        {
             return Err(EvidenceError::PriceUnitMismatch);
         }
-        if price.is_some_and(|price| !price_covers_interval(price, interval)) {
-            return Err(EvidenceError::PriceIntervalNotCovered);
-        }
-        Ok(bind_network_observation(
+        Ok(Self {
             id,
-            Some(resource.key.id.as_str()),
-            Some((
+            subject: Some(resource.key.id.as_str()),
+            resource_identity: Some((
                 resource.key.account.as_str(),
                 resource.key.region.as_str(),
                 resource.key.id.as_str(),
             )),
-            Some(spec.kind),
-            Some(spec.source),
-            Some(interval),
-            Some(dependency_scope_complete),
-            Some(signal),
+            kind: Some(spec.kind),
+            source: Some(spec.source),
+            interval: Some(interval),
+            inventory_scope: options.inventory_scope,
+            endpoint_scope: options.endpoint_scope,
+            signal: Some(signal),
             quantity,
-            price,
-            protected,
-            retention_blocks_cleanup,
-            active_counterexample,
-        ))
+            prices: options.prices,
+            protected: options.protected,
+            retention_blocks_cleanup: options.retention_blocks_cleanup,
+            active_counterexample: options.active_counterexample,
+        })
     }
 }
 
@@ -903,7 +924,7 @@ pub struct Evidence<'a> {
     pub interval: Interval,
     pub hours: u64,
     pub quantity: ProvenQuantity<'a>,
-    pub price: Option<PriceQuote>,
+    pub prices: EndpointPriceComponents,
     pub signal: Signal<'a>,
 }
 
@@ -917,13 +938,29 @@ pub enum UnknownReason {
     InvalidInterval,
     ObservationOutsideLookback,
     IncompleteDependencyScope,
+    MissingEndpointScope,
+    EndpointScopeIdentityMismatch,
+    EndpointScopeIntervalMismatch,
+    EndpointScopeTooShort,
+    InvalidEndpointScopeEvidence,
+    MissingRouteEvidence,
+    PartialRouteEvidence,
+    MissingDnsEvidence,
+    PartialDnsEvidence,
+    MissingServiceConsumerEvidence,
+    PartialServiceConsumerEvidence,
+    SharedEndpoint,
+    PrivateDnsEnabled,
     MissingSignal,
     MissingSignalField,
     MissingQuantity,
     QuantitySubjectMismatch,
     QuantityProvenanceMismatch,
     InvalidPrice,
-    UnverifiedPriceSource,
+    MissingEniHourlyPrice,
+    MissingDataProcessingPrice,
+    MissingDataBytes,
+    MissingScopeEvidenceReference,
     AmountOverflow,
     ConflictingEvidence,
 }
@@ -937,6 +974,9 @@ pub enum NoMatchReason {
     ActiveCounterexample,
     EndpointNotInterface,
     EndpointNotAvailable,
+    EndpointConsumerPresent,
+    SharedEndpoint,
+    PrivateDnsUse,
     BelowQuantityThreshold,
     BelowSavingsThreshold,
 }
@@ -957,12 +997,30 @@ pub enum ExclusionReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CostDecision {
-    Priced { amount_micro_usd: u64 },
+    Priced {
+        amount_micro_usd: u64,
+    },
+    PartiallyPriced {
+        amount_micro_usd: u64,
+        missing: MissingPriceComponents,
+    },
     CredibleZero,
-    Unpriced { reason: UnpricedReason },
-    Excluded { reason: ExclusionReason },
+    Unpriced {
+        reason: UnpricedReason,
+    },
+    Excluded {
+        reason: ExclusionReason,
+    },
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissingPriceComponents {
+    pub eni_hourly: bool,
+    pub data_processing: bool,
+}
+
+#[allow(clippy::large_enum_variant)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assessment<'a> {
@@ -999,7 +1057,11 @@ impl<'a> Assessment<'a> {
     pub const fn amount_micro_usd(&self) -> Option<u64> {
         match self {
             Self::Match {
-                decision: CostDecision::Priced { amount_micro_usd },
+                decision:
+                    CostDecision::Priced { amount_micro_usd }
+                    | CostDecision::PartiallyPriced {
+                        amount_micro_usd, ..
+                    },
                 ..
             } => Some(*amount_micro_usd),
             Self::Match {
@@ -1014,7 +1076,7 @@ impl<'a> Assessment<'a> {
         matches!(
             self,
             Self::Match {
-                decision: CostDecision::Priced { .. },
+                decision: CostDecision::Priced { .. } | CostDecision::PartiallyPriced { .. },
                 ..
             }
         )
@@ -1042,6 +1104,92 @@ verus! {
                 Some(end) => price.queried_at_ms < end && interval.end_ms <= end,
                 None => true,
             }
+    }
+
+    pub open spec fn endpoint_scope_reason_spec(
+        observation: NetworkObservation<'static>,
+        subject: &'static str,
+        interval: Interval,
+    ) -> Option<UnknownReason> {
+        match observation.endpoint_scope {
+            None => Some(UnknownReason::MissingEndpointScope),
+            Some(scope) => {
+                if observation.resource_identity != Some((scope.account, scope.region, scope.subject))
+                    || subject != scope.subject {
+                    Some(UnknownReason::EndpointScopeIdentityMismatch)
+                } else if scope.vpc_id == "" || scope.evidence_reference == [0; 32] {
+                    Some(UnknownReason::InvalidEndpointScopeEvidence)
+                } else if scope.interval.start_ms > interval.start_ms
+                    || scope.interval.end_ms < interval.end_ms {
+                    Some(UnknownReason::EndpointScopeIntervalMismatch)
+                } else if scope.interval.end_ms - scope.interval.start_ms < LOOKBACK_MS {
+                    Some(UnknownReason::EndpointScopeTooShort)
+                } else if scope.routes != ScopeCompleteness::Complete {
+                    Some(match scope.routes {
+                        ScopeCompleteness::Missing => UnknownReason::MissingRouteEvidence,
+                        ScopeCompleteness::Partial => UnknownReason::PartialRouteEvidence,
+                        ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                    })
+                } else if scope.dns != ScopeCompleteness::Complete {
+                    Some(match scope.dns {
+                        ScopeCompleteness::Missing => UnknownReason::MissingDnsEvidence,
+                        ScopeCompleteness::Partial => UnknownReason::PartialDnsEvidence,
+                        ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                    })
+                } else if scope.service_consumers != ScopeCompleteness::Complete {
+                    Some(match scope.service_consumers {
+                        ScopeCompleteness::Missing => UnknownReason::MissingServiceConsumerEvidence,
+                        ScopeCompleteness::Partial => UnknownReason::PartialServiceConsumerEvidence,
+                        ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                    })
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub open spec fn endpoint_priced_amount_spec(
+        observation: NetworkObservation<'static>,
+        hours: u64,
+    ) -> Result<(Option<u64>, MissingPriceComponents), UnknownReason> {
+        let missing = MissingPriceComponents {
+            eni_hourly: observation.prices.eni_hourly.is_none(),
+            data_processing: observation.prices.data_processing.is_none(),
+        };
+        let hourly = match observation.prices.eni_hourly {
+            Some(price) => match priced_amount_spec(
+                observation.quantity.unwrap().value,
+                hours,
+                price.micro_usd_per_unit_hour,
+            ) {
+                Some(amount) => Some(amount),
+                None => return Err(UnknownReason::AmountOverflow),
+            },
+            None => None,
+        };
+        let bytes = match observation.endpoint_scope {
+            Some(scope) => scope.data_bytes,
+            None => None,
+        };
+        let data = match observation.prices.data_processing {
+            Some(price) => match bytes {
+                Some(bytes) => match priced_amount_spec(bytes, 1, price.micro_usd_per_unit_hour) {
+                    Some(amount) => Some(amount),
+                    None => return Err(UnknownReason::AmountOverflow),
+                },
+                None => return Err(UnknownReason::MissingDataBytes),
+            },
+            None => None,
+        };
+        match (hourly, data) {
+            (None, None) => Ok((None, missing)),
+            (Some(amount), None) | (None, Some(amount)) => Ok((Some(amount), missing)),
+            (Some(hourly), Some(data)) => match hourly.checked_add(data) {
+                Some(amount) => Ok((Some(amount), missing)),
+                None => Err(UnknownReason::AmountOverflow),
+            },
+        }
     }
 
     pub open spec fn priced_amount_spec(quantity: u64, hours: u64, price: u64) -> Option<u64> {
@@ -1147,8 +1295,9 @@ verus! {
                 end_ms: 1_700_003_600_000,
                 as_of_ms: 1_700_003_600_000,
             }),
-            dependency_scope_complete: Some(true),
-            signal: Some(Signal::IpamAllocation { resource_id: Some(None) }),
+        inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+        endpoint_scope: None,
+        signal: Some(Signal::IpamAllocation { resource_id: Some(None) }),
             quantity: Some(ProvenQuantity {
                 subject: "ipam-allocation-1",
                 value: 256,
@@ -1156,7 +1305,7 @@ verus! {
                 source: AwsSource::Ec2DescribeIpamPoolAllocations,
                 provenance: Provenance::AllocationCidr,
             }),
-            price: None,
+            prices: EndpointPriceComponents { eni_hourly: None, data_processing: None },
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
@@ -1184,7 +1333,7 @@ verus! {
                     source: AwsSource::Ec2DescribeIpamPoolAllocations,
                     provenance: Provenance::AllocationCidr,
                 },
-                price: None,
+                prices: EndpointPriceComponents { eni_hourly: None, data_processing: None },
                 signal: Signal::IpamAllocation { resource_id: Some(None) },
             },
             decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
@@ -1235,7 +1384,7 @@ verus! {
 
     pub(super) open spec fn ipam_conflict_assessment_input() -> NetworkObservation<'static> {
         NetworkObservation {
-            dependency_scope_complete: Some(false),
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Partial),
             ..ipam_assessment_input()
         }
     }
@@ -1282,7 +1431,7 @@ verus! {
 
     pub(super) open spec fn endpoint_incomplete_scope_assessment_input() -> NetworkObservation<'static> {
         NetworkObservation {
-            dependency_scope_complete: None,
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             ..endpoint_supplied_quote_assessment_input()
         }
     }
@@ -1374,8 +1523,25 @@ verus! {
                 end_ms: 1_700_003_600_000,
                 as_of_ms: 1_700_003_600_000,
             }),
-            dependency_scope_complete: Some(true),
-            signal: Some(Signal::InterfaceEndpoint {
+        inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+        endpoint_scope: Some(NetworkScopeEvidence {
+            account: "123456789012",
+            region: "us-east-1",
+            subject: "vpce-1",
+            vpc_id: "vpc-1",
+            interval: Interval { start_ms: 1_697_408_000_000, end_ms: 1_700_003_600_000, as_of_ms: 1_700_003_600_000 },
+            routes: ScopeCompleteness::Complete,
+            dns: ScopeCompleteness::Complete,
+            service_consumers: ScopeCompleteness::Complete,
+            evidence_reference: [1; 32],
+            routes_consumer: false,
+            dns_consumer: false,
+            service_consumer: false,
+            shared: false,
+            private_dns_enabled: false,
+            data_bytes: Some(0),
+        }),
+        signal: Some(Signal::InterfaceEndpoint {
                 endpoint_type: Some(EndpointType::Interface),
                 state: Some(EndpointState::Available),
                 network_interface_count: Some(0),
@@ -1387,17 +1553,20 @@ verus! {
                 source: AwsSource::Ec2DescribeVpcEndpoints,
                 provenance: Provenance::EndpointInventory,
             }),
-            price: Some(PriceQuote {
-                unit: Unit::Endpoint,
-                micro_usd_per_unit_hour: 1_000_000,
-                source: PriceSource::AwsPricing,
-                queried_at_ms: 0,
-                effective_start_ms: 0,
-                effective_end_ms: None,
-                partition_code: 0,
-                region_bytes: [117, 115, 45, 101, 97, 115, 116, 45, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                region_len: 9,
-            }),
+            prices: EndpointPriceComponents {
+                eni_hourly: Some(PriceQuote {
+                    unit: Unit::Endpoint,
+                    micro_usd_per_unit_hour: 1_000_000,
+                    source: PriceSource::AwsPricing,
+                    queried_at_ms: 0,
+                    effective_start_ms: 0,
+                    effective_end_ms: None,
+                    partition_code: 0,
+                    region_bytes: [117, 115, 45, 101, 97, 115, 116, 45, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    region_len: 9,
+                }),
+                data_processing: None,
+            },
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
@@ -1425,7 +1594,8 @@ verus! {
                     source: AwsSource::Ec2DescribeVpcEndpoints,
                     provenance: Provenance::EndpointInventory,
                 },
-                price: Some(PriceQuote {
+                prices: EndpointPriceComponents {
+                    eni_hourly: Some(PriceQuote {
                     unit: Unit::Endpoint,
                     micro_usd_per_unit_hour: 1_000_000,
                     source: PriceSource::AwsPricing,
@@ -1435,8 +1605,10 @@ verus! {
                     partition_code: 0,
                     region_bytes: [117, 115, 45, 101, 97, 115, 116, 45, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                     region_len: 9,
-                }),
-                signal: Signal::InterfaceEndpoint {
+                    }),
+                data_processing: None,
+            },
+            signal: Signal::InterfaceEndpoint {
                     endpoint_type: Some(EndpointType::Interface),
                     state: Some(EndpointState::Available),
                     network_interface_count: Some(0),
@@ -1479,16 +1651,65 @@ verus! {
         let id = observation.id;
         match interval_hours_detailed_spec(interval) {
             Err(reason) => Assessment::Unknown { id, reason },
-            Ok(hours) => match observation.dependency_scope_complete {
+            Ok(hours) => match observation.inventory_scope {
                 None => Assessment::Unknown {
                     id,
                     reason: UnknownReason::IncompleteDependencyScope,
                 },
-                Some(false) => Assessment::Unknown {
-                    id,
-                    reason: UnknownReason::IncompleteDependencyScope,
-                },
-                Some(true) => match observation.signal {
+                Some(inventory_core::inventory::ScopeOutcome::Complete)
+                    if id == PolicyId::OrphanedInterfaceEndpoint => match observation.endpoint_scope {
+                        None => Assessment::Unknown { id, reason: UnknownReason::MissingEndpointScope },
+                        Some(scope) => {
+                            let identity_matches = observation.resource_identity
+                                == Some((scope.account, scope.region, scope.subject))
+                                && subject == scope.subject;
+                            if !identity_matches {
+                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIdentityMismatch }
+                            } else if scope.vpc_id == "" {
+                                Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
+                            } else if scope.evidence_reference == [0; 32] {
+                                Assessment::Unknown { id, reason: UnknownReason::MissingScopeEvidenceReference }
+                            } else if scope.interval.start_ms > interval.start_ms
+                                || scope.interval.end_ms < interval.end_ms {
+                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIntervalMismatch }
+                            } else if scope.interval.end_ms - scope.interval.start_ms < LOOKBACK_MS {
+                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeTooShort }
+                            } else if scope.routes != ScopeCompleteness::Complete {
+                                Assessment::Unknown { id, reason: match scope.routes {
+                                    ScopeCompleteness::Missing => UnknownReason::MissingRouteEvidence,
+                                    ScopeCompleteness::Partial => UnknownReason::PartialRouteEvidence,
+                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                                }}
+                            } else if scope.dns != ScopeCompleteness::Complete {
+                                Assessment::Unknown { id, reason: match scope.dns {
+                                    ScopeCompleteness::Missing => UnknownReason::MissingDnsEvidence,
+                                    ScopeCompleteness::Partial => UnknownReason::PartialDnsEvidence,
+                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                                }}
+                            } else if scope.service_consumers != ScopeCompleteness::Complete {
+                                Assessment::Unknown { id, reason: match scope.service_consumers {
+                                    ScopeCompleteness::Missing => UnknownReason::MissingServiceConsumerEvidence,
+                                    ScopeCompleteness::Partial => UnknownReason::PartialServiceConsumerEvidence,
+                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+                                }}
+                            } else if scope.shared {
+                                Assessment::NoMatch { id, reason: NoMatchReason::SharedEndpoint }
+                            } else if scope.private_dns_enabled {
+                                Assessment::NoMatch { id, reason: NoMatchReason::PrivateDnsUse }
+                            } else if scope.routes_consumer || scope.dns_consumer || scope.service_consumer {
+                                Assessment::NoMatch { id, reason: NoMatchReason::EndpointConsumerPresent }
+                            } else { match observation.signal {
+                                None => Assessment::Unknown { id, reason: UnknownReason::MissingSignal },
+                                Some(signal) => match observation.quantity {
+                                    None => Assessment::Unknown { id, reason: UnknownReason::MissingQuantity },
+                                    Some(quantity) => assess_proven_spec(
+                                        observation, subject, kind, source, interval, hours, signal, quantity,
+                                    ),
+                                },
+                            }}
+                        },
+                    },
+                Some(inventory_core::inventory::ScopeOutcome::Complete) => match observation.signal {
                     None => Assessment::Unknown { id, reason: UnknownReason::MissingSignal },
                     Some(signal) => match observation.quantity {
                         None => Assessment::Unknown { id, reason: UnknownReason::MissingQuantity },
@@ -1496,6 +1717,10 @@ verus! {
                             observation, subject, kind, source, interval, hours, signal, quantity,
                         ),
                     },
+                },
+                Some(_) => Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::IncompleteDependencyScope,
                 },
             },
         }
@@ -1573,9 +1798,28 @@ verus! {
                                 reason: NoMatchReason::ActiveCounterexample,
                             }
                         } else {
-                            assess_quantity_spec(
-                                observation, subject, kind, source, interval, hours, signal, quantity,
-                            )
+                            match endpoint_scope_reason_spec(observation, subject, interval) {
+                                Some(reason) => Assessment::Unknown { id, reason },
+                                None => match observation.endpoint_scope {
+                                    Some(scope) if scope.shared => Assessment::NoMatch {
+                                        id,
+                                        reason: NoMatchReason::SharedEndpoint,
+                                    },
+                                    Some(scope) if scope.private_dns_enabled => Assessment::NoMatch {
+                                        id,
+                                        reason: NoMatchReason::PrivateDnsUse,
+                                    },
+                                    Some(scope) if scope.routes_consumer || scope.dns_consumer || scope.service_consumer => {
+                                        Assessment::NoMatch {
+                                            id,
+                                            reason: NoMatchReason::EndpointConsumerPresent,
+                                        }
+                                    }
+                                    _ => assess_quantity_spec(
+                                        observation, subject, kind, source, interval, hours, signal, quantity,
+                                    ),
+                                },
+                            }
                         }
                     }
                     _ => Assessment::Unknown { id, reason: UnknownReason::MissingSignalField },
@@ -1598,16 +1842,14 @@ verus! {
         let id = observation.id;
         let spec = policy_spec_spec(id);
         let below_quantity_threshold = quantity.value < 1
-                || match spec.exact_quantity {
-                    Some(expected) => quantity.value != expected,
-                    None => false,
-                };
+            || match spec.exact_quantity {
+                Some(expected) => quantity.value != expected,
+                None => false,
+            };
         if below_quantity_threshold {
             Assessment::NoMatch { id, reason: NoMatchReason::BelowQuantityThreshold }
         } else {
-            assess_pricing_spec(
-                observation, subject, kind, source, interval, hours, signal, quantity,
-            )
+            assess_pricing_spec(observation, subject, kind, source, interval, hours, signal, quantity)
         }
     }
 
@@ -1631,7 +1873,7 @@ verus! {
             interval,
             hours,
             quantity,
-            price: observation.price,
+            prices: observation.prices,
             signal,
         };
         if observation.protected {
@@ -1656,46 +1898,25 @@ verus! {
                 remediation: Some(spec.remediation),
             }
         } else {
-            match observation.price {
-                None => Assessment::Match {
+            match endpoint_priced_amount_spec(observation, hours) {
+                Err(reason) => Assessment::Unknown { id, reason },
+                Ok((None, _)) => Assessment::Match {
                     id,
                     evidence,
                     decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
                     remediation: Some(spec.remediation),
                 },
-                Some(price) => if price.unit != quantity.unit {
-                    Assessment::Unknown { id, reason: UnknownReason::InvalidPrice }
-                } else if price.source != PriceSource::AwsPricing {
-                    Assessment::Unknown { id, reason: UnknownReason::UnverifiedPriceSource }
-                } else if !price_covers_interval_spec(price, interval) {
-                    Assessment::Unknown { id, reason: UnknownReason::InvalidPrice }
-                } else {
-                    match priced_amount_spec(
-                        quantity.value,
-                        hours,
-                        price.micro_usd_per_unit_hour,
-                    ) {
-                        None => Assessment::Unknown { id, reason: UnknownReason::AmountOverflow },
-                        Some(0) => Assessment::Match {
-                            id,
-                            evidence,
-                            decision: CostDecision::CredibleZero,
-                            remediation: None,
-                        },
-                        Some(amount) => if !threshold_met_spec(amount) {
-                            Assessment::NoMatch {
-                                id,
-                                reason: NoMatchReason::BelowSavingsThreshold,
-                            }
-                        } else {
-                            Assessment::Match {
-                                id,
-                                evidence,
-                                decision: CostDecision::Priced { amount_micro_usd: amount },
-                                remediation: Some(spec.remediation),
-                            }
-                        },
-                    }
+                Ok((Some(amount), missing)) if !threshold_met_spec(amount) => Assessment::NoMatch {
+                    id,
+                    reason: NoMatchReason::BelowSavingsThreshold,
+                },
+                Ok((Some(amount), missing)) => {
+                    let decision = if missing.eni_hourly || missing.data_processing {
+                        CostDecision::PartiallyPriced { amount_micro_usd: amount, missing }
+                    } else {
+                        CostDecision::Priced { amount_micro_usd: amount }
+                    };
+                    Assessment::Match { id, evidence, decision, remediation: Some(spec.remediation) }
                 },
             }
         }
@@ -1747,17 +1968,66 @@ pub fn interval_hours_detailed(interval: Interval) -> Result<u64, UnknownReason>
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+fn validate_endpoint_scope(
+    observation: NetworkObservation<'_>,
+    interval: Interval,
+    scope: NetworkScopeEvidence<'_>,
+) -> Result<(), UnknownReason> {
+    let Some((account, region, endpoint)) = observation.resource_identity else {
+        return Err(UnknownReason::InvalidEndpointScopeEvidence);
+    };
+    if scope.account != account || scope.region != region || scope.subject != endpoint {
+        return Err(UnknownReason::EndpointScopeIdentityMismatch);
+    }
+    if scope.vpc_id.is_empty() {
+        return Err(UnknownReason::InvalidEndpointScopeEvidence);
+    }
+    if scope.evidence_reference == [0; 32] {
+        return Err(UnknownReason::MissingScopeEvidenceReference);
+    }
+    if scope.interval.end_ms < interval.end_ms || scope.interval.start_ms > interval.start_ms {
+        return Err(UnknownReason::EndpointScopeIntervalMismatch);
+    }
+    let duration = scope
+        .interval
+        .end_ms
+        .checked_sub(scope.interval.start_ms)
+        .ok_or(UnknownReason::InvalidInterval)?;
+    if duration < LOOKBACK_MS {
+        return Err(UnknownReason::EndpointScopeTooShort);
+    }
+    if scope.routes != ScopeCompleteness::Complete {
+        return Err(match scope.routes {
+            ScopeCompleteness::Missing => UnknownReason::MissingRouteEvidence,
+            ScopeCompleteness::Partial => UnknownReason::PartialRouteEvidence,
+            ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+        });
+    }
+    if scope.dns != ScopeCompleteness::Complete {
+        return Err(match scope.dns {
+            ScopeCompleteness::Missing => UnknownReason::MissingDnsEvidence,
+            ScopeCompleteness::Partial => UnknownReason::PartialDnsEvidence,
+            ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+        });
+    }
+    if scope.service_consumers != ScopeCompleteness::Complete {
+        return Err(match scope.service_consumers {
+            ScopeCompleteness::Missing => UnknownReason::MissingServiceConsumerEvidence,
+            ScopeCompleteness::Partial => UnknownReason::PartialServiceConsumerEvidence,
+            ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
+        });
+    }
+    Ok(())
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_amount_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_amount_spec(quantity, hours, price),))]
 #[cfg_attr(flux, flux::sig(fn(quantity: u64, hours: u64, price: u64) -> Option<u64{v: v == quantity * hours * price}>[hours == 0 || quantity <= u64::MAX / hours && (quantity * hours == 0 || price <= u64::MAX / (quantity * hours))]))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
-    let Some(unit_hours) = quantity.checked_mul(hours) else {
-        return None;
-    };
-    let Some(amount) = unit_hours.checked_mul(price) else {
-        return None;
-    };
+    let unit_hours = quantity.checked_mul(hours)?;
+    let amount = unit_hours.checked_mul(price)?;
     Some(amount)
 }
 
@@ -1811,13 +2081,42 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         Ok(hours) => hours,
         Err(reason) => return Assessment::Unknown { id, reason },
     };
-    let Some(scope_complete) = observation.dependency_scope_complete else {
+    if id == PolicyId::OrphanedInterfaceEndpoint {
+        let Some(scope) = observation.endpoint_scope else {
+            return Assessment::Unknown {
+                id,
+                reason: UnknownReason::MissingEndpointScope,
+            };
+        };
+        if let Err(reason) = validate_endpoint_scope(observation, interval, scope) {
+            return Assessment::Unknown { id, reason };
+        }
+        if scope.shared {
+            return Assessment::NoMatch {
+                id,
+                reason: NoMatchReason::SharedEndpoint,
+            };
+        }
+        if scope.private_dns_enabled {
+            return Assessment::NoMatch {
+                id,
+                reason: NoMatchReason::PrivateDnsUse,
+            };
+        }
+        if scope.routes_consumer || scope.dns_consumer || scope.service_consumer {
+            return Assessment::NoMatch {
+                id,
+                reason: NoMatchReason::EndpointConsumerPresent,
+            };
+        }
+    }
+    let Some(inventory_scope) = observation.inventory_scope else {
         return Assessment::Unknown {
             id,
             reason: UnknownReason::IncompleteDependencyScope,
         };
     };
-    if !scope_complete {
+    if inventory_scope != inventory_core::inventory::ScopeOutcome::Complete {
         return Assessment::Unknown {
             id,
             reason: UnknownReason::IncompleteDependencyScope,
@@ -1950,7 +2249,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         interval,
         hours,
         quantity,
-        price: observation.price,
+        prices: observation.prices,
         signal,
     };
     if observation.protected {
@@ -1973,16 +2272,6 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: None,
         };
     }
-    let Some(price) = observation.price else {
-        return Assessment::Match {
-            id,
-            evidence,
-            decision: CostDecision::Unpriced {
-                reason: UnpricedReason::MissingPrice,
-            },
-            remediation: Some(spec.remediation),
-        };
-    };
     if id == PolicyId::UnassociatedIpamAllocationCost {
         return Assessment::Match {
             id,
@@ -1993,29 +2282,81 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: Some(spec.remediation),
         };
     }
-    if price.unit != quantity.unit {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::InvalidPrice,
-        };
-    }
-    if price.source != PriceSource::AwsPricing {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::UnverifiedPriceSource,
-        };
-    }
-    if !price_covers_interval(price, interval) {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::InvalidPrice,
-        };
-    }
-    let Some(amount) = priced_amount(quantity.value, hours, price.micro_usd_per_unit_hour) else {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::AmountOverflow,
-        };
+    let missing = MissingPriceComponents {
+        eni_hourly: observation.prices.eni_hourly.is_none(),
+        data_processing: observation.prices.data_processing.is_none(),
+    };
+    let hourly = match observation.prices.eni_hourly {
+        Some(price) if price.unit != Unit::Endpoint || !price_covers_interval(price, interval) => {
+            return Assessment::Unknown {
+                id,
+                reason: UnknownReason::InvalidPrice,
+            };
+        }
+        Some(price) => match priced_amount(quantity.value, hours, price.micro_usd_per_unit_hour) {
+            Some(amount) => Some(amount),
+            None => {
+                return Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::AmountOverflow,
+                };
+            }
+        },
+        None => None,
+    };
+    let data = match observation.prices.data_processing {
+        Some(price) if price.unit != Unit::Byte || !price_covers_interval(price, interval) => {
+            return Assessment::Unknown {
+                id,
+                reason: UnknownReason::InvalidPrice,
+            };
+        }
+        Some(price) => {
+            let Some(scope) = observation.endpoint_scope else {
+                return Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::MissingEndpointScope,
+                };
+            };
+            let Some(bytes) = scope.data_bytes else {
+                return Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::MissingDataBytes,
+                };
+            };
+            match priced_amount(bytes, 1, price.micro_usd_per_unit_hour) {
+                Some(amount) => Some(amount),
+                None => {
+                    return Assessment::Unknown {
+                        id,
+                        reason: UnknownReason::AmountOverflow,
+                    };
+                }
+            }
+        }
+        None => None,
+    };
+    let amount = match (hourly, data) {
+        (None, None) => {
+            return Assessment::Match {
+                id,
+                evidence,
+                decision: CostDecision::Unpriced {
+                    reason: UnpricedReason::MissingPrice,
+                },
+                remediation: Some(spec.remediation),
+            };
+        }
+        (Some(amount), None) | (None, Some(amount)) => amount,
+        (Some(hourly), Some(data)) => match hourly.checked_add(data) {
+            Some(amount) => amount,
+            None => {
+                return Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::AmountOverflow,
+                };
+            }
+        },
     };
     if amount == 0 {
         return Assessment::Match {
@@ -2031,12 +2372,20 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             reason: NoMatchReason::BelowSavingsThreshold,
         };
     }
+    let decision = if missing.eni_hourly || missing.data_processing {
+        CostDecision::PartiallyPriced {
+            amount_micro_usd: amount,
+            missing,
+        }
+    } else {
+        CostDecision::Priced {
+            amount_micro_usd: amount,
+        }
+    };
     Assessment::Match {
         id,
         evidence,
-        decision: CostDecision::Priced {
-            amount_micro_usd: amount,
-        },
+        decision,
         remediation: Some(spec.remediation),
     }
 }

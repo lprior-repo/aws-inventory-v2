@@ -1222,14 +1222,14 @@ proof fn exact_threshold_and_either_side()
         threshold_met_spec(1_000_000),
         !threshold_met_spec(999_999),
         threshold_met_spec(1_000_001),
-        priced_amount_spec(1000, 1, 1000) == Some(1_000_000),
-        priced_amount_spec(999, 1, 1000) == Some(999_000),
+        priced_amount_spec(1000, 1, 1000) == Some(1_000_000u64),
+        priced_amount_spec(999, 1, 1000) == Some(999_000u64),
 {
 }
 
 proof fn credible_zero_is_not_missing_evidence()
     ensures
-        priced_amount_spec(1, 1, 0) == Some(0),
+        priced_amount_spec(1, 1, 0) == Some(0u64),
         priced_amount_spec(1, 1, 0) != None,
 {
 }

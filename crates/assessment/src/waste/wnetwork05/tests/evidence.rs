@@ -93,6 +93,32 @@ fn endpoint_fields() -> NetworkEvidenceFields {
     }
 }
 
+fn endpoint_scope(snapshot: &SnapshotManifest<'_, '_>) -> NetworkScopeEvidence<'static> {
+    let end_ms = snapshot.finished_at_ms.max(0) as u64;
+    let start_ms = end_ms.saturating_sub(LOOKBACK_MS);
+    NetworkScopeEvidence {
+        account: "123456789012",
+        region: "us-east-1",
+        subject: "vpce-1",
+        vpc_id: "vpc-1",
+        interval: Interval {
+            start_ms,
+            end_ms,
+            as_of_ms: end_ms,
+        },
+        routes: ScopeCompleteness::Complete,
+        dns: ScopeCompleteness::Complete,
+        service_consumers: ScopeCompleteness::Complete,
+        evidence_reference: [1; 32],
+        routes_consumer: false,
+        dns_consumer: false,
+        service_consumer: false,
+        shared: false,
+        private_dns_enabled: false,
+        data_bytes: Some(0),
+    }
+}
+
 fn endpoint_resource(state: &str, enis: &[&str], last_changed_ms: i64) -> StoredResource {
     let endpoint_type = FieldId::new(1).unwrap();
     let state_field = FieldId::new(2).unwrap();
@@ -364,11 +390,14 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
             &foreign,
             &snapshot,
             endpoint_fields(),
-            true,
-            Some(quote),
-            false,
-            false,
-            false,
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(quote)),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         ),
         Err(EvidenceError::PriceScopeMismatch)
     ));
@@ -383,11 +412,14 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
         &matching,
         &snapshot,
         endpoint_fields(),
-        true,
-        Some(quote),
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(Some(quote)),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(matches!(
         consume(&[recovered]).as_slice(),
@@ -426,11 +458,14 @@ fn future_price_cannot_cover_an_earlier_snapshot() {
             &resource,
             &snapshot,
             endpoint_fields(),
-            true,
-            Some(endpoint_quote()),
-            false,
-            false,
-            false,
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         ),
         Err(EvidenceError::PriceIntervalNotCovered)
     ));
@@ -459,11 +494,14 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
             &crossing,
             &crossing_snapshot,
             endpoint_fields(),
-            true,
-            Some(quote),
-            false,
-            false,
-            false,
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(quote)),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         ),
         Err(EvidenceError::PriceIntervalNotCovered)
     ));
@@ -476,11 +514,14 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
         &boundary,
         &boundary_snapshot,
         endpoint_fields(),
-        true,
-        Some(quote),
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(Some(quote)),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(matches!(
         assess(recovered),
@@ -504,11 +545,14 @@ fn newly_orphaned_endpoint_cannot_claim_the_full_window() {
             &recent,
             &snapshot,
             endpoint_fields(),
-            true,
-            Some(endpoint_quote()),
-            false,
-            false,
-            false,
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         ),
         Err(EvidenceError::OrphanDurationNotProven)
     ));
@@ -520,11 +564,14 @@ fn newly_orphaned_endpoint_cannot_claim_the_full_window() {
         &two_hours,
         &snapshot,
         endpoint_fields(),
-        true,
-        Some(endpoint_quote()),
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(
         observation.interval.is_some(),
@@ -565,11 +612,14 @@ fn stale_and_deleted_endpoints_are_not_priced() {
             &stale,
             &snapshot,
             endpoint_fields(),
-            true,
-            Some(endpoint_quote()),
-            false,
-            false,
-            false,
+            NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         ),
         Err(EvidenceError::ObservationOutsideLookback)
     ));
@@ -580,11 +630,14 @@ fn stale_and_deleted_endpoints_are_not_priced() {
         &deleted,
         &snapshot,
         endpoint_fields(),
-        true,
-        Some(endpoint_quote()),
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(matches!(
         assess(observation),
@@ -606,11 +659,14 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         &associated,
         &snapshot,
         endpoint_fields(),
-        true,
-        Some(endpoint_quote()),
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(matches!(
         assess(observation),
@@ -638,11 +694,14 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         &ipam,
         &snapshot,
         NetworkEvidenceFields::IpamAllocation { resource_id, cidr },
-        true,
-        None,
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(None),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     assert!(matches!(
         assess(observation),
@@ -668,11 +727,14 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         &orphan,
         &snapshot,
         NetworkEvidenceFields::IpamAllocation { resource_id, cidr },
-        true,
-        None,
-        false,
-        false,
-        false,
+        NetworkAssessmentOptions {
+            inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+            endpoint_scope: Some(endpoint_scope(&snapshot)),
+            prices: EndpointPriceComponents::hourly(None),
+            protected: false,
+            retention_blocks_cleanup: false,
+            active_counterexample: false,
+        },
     ));
     let Some(quantity) = observation.quantity else {
         assert!(false, "validated IPAM quantity is present");
@@ -733,22 +795,28 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             resource: &ipam,
             snapshot: &snapshot,
             fields: NetworkEvidenceFields::IpamAllocation { resource_id, cidr },
-            dependency_scope_complete: true,
-            price: None,
-            protected: false,
-            retention_blocks_cleanup: false,
-            active_counterexample: false,
+            options: NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(None),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         },
         NetworkInventoryInput {
             id: PolicyId::OrphanedInterfaceEndpoint,
             resource: &endpoint,
             snapshot: &snapshot,
             fields: endpoint_fields(),
-            dependency_scope_complete: true,
-            price: Some(endpoint_quote()),
-            protected: false,
-            retention_blocks_cleanup: false,
-            active_counterexample: false,
+            options: NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
+                endpoint_scope: Some(endpoint_scope(&snapshot)),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                protected: false,
+                retention_blocks_cleanup: false,
+                active_counterexample: false,
+            },
         },
     ];
 
@@ -761,7 +829,10 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         return;
     };
     let priced_ipam = NetworkInventoryInput {
-        price: Some(endpoint_quote()),
+        options: NetworkAssessmentOptions {
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            ..ipam_input.options
+        },
         ..ipam_input
     };
     assert!(matches!(
@@ -807,6 +878,10 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         endpoint_input,
         NetworkInventoryInput {
             resource: &active_endpoint,
+            options: NetworkAssessmentOptions {
+                active_counterexample: true,
+                ..endpoint_input.options
+            },
             ..endpoint_input
         },
     ]));
@@ -847,7 +922,11 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     let rejected_inputs = [
         endpoint_input_for_rejection,
         NetworkInventoryInput {
-            dependency_scope_complete: false,
+            options: NetworkAssessmentOptions {
+                inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Partial),
+                endpoint_scope: None,
+                ..endpoint_input_for_rejection.options
+            },
             ..endpoint_input_for_rejection
         },
     ];
@@ -874,7 +953,10 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         return;
     };
     let retained_ipam_input = NetworkInventoryInput {
-        retention_blocks_cleanup: true,
+        options: NetworkAssessmentOptions {
+            retention_blocks_cleanup: true,
+            ..ipam_input_for_retention.options
+        },
         ..ipam_input_for_retention
     };
     let retained_ipam = test_ok!(assess_inventory_report(&[retained_ipam_input]));
