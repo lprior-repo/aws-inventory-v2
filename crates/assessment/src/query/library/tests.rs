@@ -7,7 +7,10 @@ use std::sync::Arc;
 #[path = "../../../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
-fn fixture() -> Result<(SnapshotSchema, inventory_questions::CapturedQuestionFixture), Box<dyn std::error::Error>> {
+fn fixture() -> Result<
+    (SnapshotSchema, inventory_questions::CapturedQuestionFixture),
+    Box<dyn std::error::Error>,
+> {
     let kind = Kind::parse(Subject::Instances.catalog_kind())?;
     let state_path = [FieldId::new(26_130)?, FieldId::new(17_136)?];
     let kind_schema = Arc::new(inventory_core::inventory::KindSchema::new(
@@ -41,17 +44,285 @@ fn fixture() -> Result<(SnapshotSchema, inventory_questions::CapturedQuestionFix
         } else {
             projection::CapturedDetail::Missing(projection::DetailMissingReason::Truncated)
         };
-        Ok(projection::CapturedResource::new(key, builder.finish()?, detail))
+        Ok(projection::CapturedResource::new(
+            key,
+            builder.finish()?,
+            detail,
+        ))
     })
     .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     let fixture = inventory_questions::CapturedQuestionFixture::two_account(
         Subject::Instances,
         vec![kind_schema],
-        vec![projection::SubjectFieldPath::new(Subject::Instances, state_path.to_vec())],
+        vec![projection::SubjectFieldPath::new(
+            Subject::Instances,
+            state_path.to_vec(),
+        )],
         rows,
         0xA11B_0001,
     )?;
     Ok((inventory_snapshot_schema()?, fixture))
+}
+
+fn load_balancer_fixture()
+-> Result<inventory_questions::CapturedQuestionFixture, Box<dyn std::error::Error>> {
+    let subject = Subject::LoadBalancers;
+    let kind = Kind::parse(subject.catalog_kind())?;
+    let state_path = [FieldId::new(26_130)?, FieldId::new(17_136)?];
+    let kind_schema = Arc::new(inventory_core::inventory::KindSchema::new(
+        kind.clone(),
+        inventory_core::inventory::SqlName::parse("load_balancer")?,
+        vec![inventory_core::inventory::Column::new(
+            state_path.to_vec(),
+            ScalarType::Text,
+        )?],
+    )?);
+    let rows = [
+        ("111111111111", "us-east-1", "lb-a", Some("active"), true),
+        ("111111111111", "us-east-1", "lb-d", None, true),
+        (
+            "222222222222",
+            "us-west-2",
+            "lb-b",
+            Some("provisioning"),
+            true,
+        ),
+        ("222222222222", "us-west-2", "lb-c", Some("active"), false),
+    ]
+    .into_iter()
+    .map(|(account, region, id, state, complete)| {
+        let key = ResourceKey {
+            account: AccountId::parse(account)?,
+            region: inventory_core::inventory::Region::parse(region)?,
+            kind: kind.clone(),
+            id: ResourceId::parse(id)?,
+        };
+        let mut builder = RecordBuilder::new(1024, 16, 4)?;
+        builder.begin_map(None)?;
+        if let Some(state) = state {
+            builder.begin_map(Some(KeyRef::Field(state_path[0])))?;
+            builder.scalar(Some(KeyRef::Field(state_path[1])), ValueRef::Text(state))?;
+            builder.end()?;
+        }
+        builder.end()?;
+        let detail = if complete {
+            projection::CapturedDetail::Complete
+        } else {
+            projection::CapturedDetail::Missing(projection::DetailMissingReason::Truncated)
+        };
+        Ok(projection::CapturedResource::new(
+            key,
+            builder.finish()?,
+            detail,
+        ))
+    })
+    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    inventory_questions::CapturedQuestionFixture::two_account(
+        subject,
+        vec![kind_schema],
+        vec![projection::SubjectFieldPath::new(
+            subject,
+            state_path.to_vec(),
+        )],
+        rows,
+        0xA11B_0808,
+    )
+}
+
+#[tokio::test]
+async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_results()
+-> Result<(), Box<dyn std::error::Error>> {
+    let subject = Subject::LoadBalancers;
+    let schema = inventory_snapshot_schema()?;
+    let library = InventoryLibrary::new(&schema)?;
+    let captured = load_balancer_fixture()?;
+    let projection = captured.project(subject)?.into_parts();
+
+    let exact_answers = [
+        (
+            Question::Identifiers,
+            vec![
+                EvalRow(vec![
+                    Scalar::Text("111111111111".into()),
+                    Scalar::Text("us-east-1".into()),
+                    Scalar::Text("lb-a".into()),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("111111111111".into()),
+                    Scalar::Text("us-east-1".into()),
+                    Scalar::Text("lb-d".into()),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("222222222222".into()),
+                    Scalar::Text("us-west-2".into()),
+                    Scalar::Text("lb-b".into()),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("222222222222".into()),
+                    Scalar::Text("us-west-2".into()),
+                    Scalar::Text("lb-c".into()),
+                ]),
+            ],
+        ),
+        (
+            Question::CountByAccount,
+            vec![
+                EvalRow(vec![
+                    Scalar::Text("111111111111".into()),
+                    Scalar::Integer(2),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("222222222222".into()),
+                    Scalar::Integer(2),
+                ]),
+            ],
+        ),
+        (
+            Question::CountByRegion,
+            vec![
+                EvalRow(vec![Scalar::Text("us-east-1".into()), Scalar::Integer(2)]),
+                EvalRow(vec![Scalar::Text("us-west-2".into()), Scalar::Integer(2)]),
+            ],
+        ),
+        (
+            Question::ByState,
+            vec![
+                EvalRow(vec![
+                    Scalar::Text("111111111111".into()),
+                    Scalar::Text("us-east-1".into()),
+                    Scalar::Null,
+                    Scalar::Integer(1),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("111111111111".into()),
+                    Scalar::Text("us-east-1".into()),
+                    Scalar::Text("active".into()),
+                    Scalar::Integer(1),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("222222222222".into()),
+                    Scalar::Text("us-west-2".into()),
+                    Scalar::Text("active".into()),
+                    Scalar::Integer(1),
+                ]),
+                EvalRow(vec![
+                    Scalar::Text("222222222222".into()),
+                    Scalar::Text("us-west-2".into()),
+                    Scalar::Text("provisioning".into()),
+                    Scalar::Integer(1),
+                ]),
+            ],
+        ),
+        (
+            Question::MissingDetails,
+            vec![EvalRow(vec![
+                Scalar::Text("222222222222".into()),
+                Scalar::Text("us-west-2".into()),
+                Scalar::Text("lb-c".into()),
+                Scalar::Text("truncated".into()),
+            ])],
+        ),
+    ];
+    for (question, expected) in &exact_answers {
+        let outcome = library
+            .run(
+                subject,
+                *question,
+                &projection,
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            )
+            .await?;
+        assert!(
+            matches!(outcome, QueryOutcome::Complete { ref rows, .. } if rows == expected),
+            "unexpected result for {question:?}: {outcome:?}"
+        );
+    }
+
+    let adverse = captured
+        .without_coverage("111111111111")?
+        .project(subject)?
+        .into_parts();
+    for question in Question::ALL {
+        for (account, region) in [
+            (None, None),
+            (Some("111111111111"), None),
+            (Some("111111111111"), Some("us-east-1")),
+            (Some("999999999999"), None),
+        ] {
+            let result = library
+                .run(
+                    subject,
+                    question,
+                    &adverse,
+                    account,
+                    region,
+                    QueryBudget::default(),
+                    &CancellationToken::new(),
+                )
+                .await;
+            assert!(matches!(result, Err(LibraryRunError::CoverageIncomplete)));
+        }
+    }
+    let surviving = library
+        .run(
+            subject,
+            Question::CountByAccount,
+            &adverse,
+            Some("222222222222"),
+            None,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
+    assert!(
+        matches!(surviving, QueryOutcome::Complete { rows, .. } if rows == vec![
+            EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(2)])
+        ])
+    );
+
+    let reordered = captured
+        .permuted(0x1234, false)?
+        .project(subject)?
+        .into_parts();
+    for (question, expected) in &exact_answers {
+        let outcome = library
+            .run(
+                subject,
+                *question,
+                &reordered,
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            )
+            .await?;
+        assert!(
+            matches!(outcome, QueryOutcome::Complete { ref rows, .. } if rows == expected),
+            "unexpected result for {question:?}: {outcome:?}"
+        );
+    }
+    let repeated = captured
+        .permuted(0x5678, true)?
+        .project(subject)?
+        .into_parts();
+    let repeated_count = library
+        .run(
+            subject,
+            Question::CountByAccount,
+            &repeated,
+            None,
+            None,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
+    assert!(
+        matches!(repeated_count, QueryOutcome::Complete { rows, .. } if rows == exact_answers[1].1)
+    );
+    Ok(())
 }
 
 #[test]
@@ -275,7 +546,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
                 Scalar::Text("222222222222".into()),
                 Scalar::Text("us-west-2".into()),
                 Scalar::Text("i-b".into()),
-                Scalar::Text("detail-unavailable".into()),
+                Scalar::Text("truncated".into()),
             ])]
         ),
         outcome => {
@@ -290,7 +561,7 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
 -> Result<(), Box<dyn std::error::Error>> {
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
-    let baseline = captured_fixture()?;
+    let (_, baseline) = fixture()?;
     let admitted = baseline.project(Subject::Instances)?.into_parts();
     assert!(admitted.admitted(Subject::Instances, None, None)?);
     let baseline_revision = admitted.tables().provenance().revision_id.clone();
@@ -317,7 +588,10 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
         assert!(matches!(rejected, Err(LibraryRunError::CoverageIncomplete)));
     }
 
-    let recovered = baseline.recovered().project(Subject::Instances)?.into_parts();
+    let recovered = baseline
+        .recovered()
+        .project(Subject::Instances)?
+        .into_parts();
     assert!(recovered.admitted(Subject::Instances, None, None)?);
     let outcome = library
         .run(
@@ -330,10 +604,12 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
             &CancellationToken::new(),
         )
         .await?;
-    assert!(matches!(outcome, QueryOutcome::Complete { rows, .. } if rows == vec![
-        EvalRow(vec![Scalar::Text("111111111111".into()), Scalar::Integer(1)]),
-        EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(1)]),
-    ]));
+    assert!(
+        matches!(outcome, QueryOutcome::Complete { rows, .. } if rows == vec![
+            EvalRow(vec![Scalar::Text("111111111111".into()), Scalar::Integer(1)]),
+            EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(1)]),
+        ])
+    );
     assert_eq!(
         recovered.tables().provenance().revision_id,
         baseline_revision
@@ -349,7 +625,6 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
 async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
 -> Result<(), Box<dyn std::error::Error>> {
     let (schema, fixture) = fixture()?;
-    let pack = InventoryPack::new(Subject::Instances, &schema)?;
     let incomplete = fixture
         .without_coverage("111111111111")?
         .project(Subject::Instances)?
@@ -401,7 +676,10 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             &CancellationToken::new(),
         )
         .await;
-    assert!(matches!(no_scope_outcome, Err(LibraryRunError::CoverageIncomplete)));
+    assert!(matches!(
+        no_scope_outcome,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
     let covered_account = library
         .run(
             Subject::Instances,
@@ -416,7 +694,10 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
     assert!(
         matches!(covered_account, QueryOutcome::Complete { rows, .. } if rows == vec![EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(1)])])
     );
-    let recovered_projection = fixture.recovered().project(Subject::Instances)?.into_parts();
+    let recovered_projection = fixture
+        .recovered()
+        .project(Subject::Instances)?
+        .into_parts();
     let recovered = library
         .run(
             Subject::Instances,

@@ -1,5 +1,5 @@
-use super::decision;
 use super::LibraryRunError;
+use super::decision;
 pub use super::decision_core::{CapturedDetail, DetailMissingReason};
 use super::decision_core::{
     InventoryRow, StateProjection, project_inventory_row, project_text_state, published_row,
@@ -476,6 +476,8 @@ impl Projection {
     }
 }
 
+/// The query rows and their coverage are inseparable: fields are private and
+/// the only constructor is `CapturedProjection::project`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundProjection {
     tables: SnapshotTables,
