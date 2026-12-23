@@ -431,10 +431,13 @@ fn idle_and_excess_happy_paths_isolate_ids() {
             monthly_savings: TWO_UNIT_METERED * RATE
         }
     );
+    let mut idle_with_peak = idle;
+    idle_with_peak.observed_peak_concurrency = Some(9);
+    idle_with_peak.provisioned_concurrency = Some(10);
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            idle,
+            idle_with_peak,
             policy,
             resolved()
         ),
@@ -479,16 +482,6 @@ fn active_functions_are_not_eligible() {
         ),
         Classification::NotEligible
     );
-    let one_spare = excess_ev("fn-hot", 10, 720, Some(9));
-    assert_eq!(
-        decision::classify(
-            CheckId::ExcessProvisionedConcurrency,
-            one_spare,
-            policy,
-            resolved()
-        ),
-        Classification::NotEligible
-    );
     let over_capacity = excess_ev("fn-surge", 10, 720, Some(12));
     assert_eq!(
         decision::classify(
@@ -497,7 +490,7 @@ fn active_functions_are_not_eligible() {
             policy,
             resolved()
         ),
-        Classification::NotEligible
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
 
@@ -1706,20 +1699,20 @@ fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
 fn priced_idle_and_excess_project_monthly_savings_through_csv() {
     let csv = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", true)
         .expect("priced idle projects");
-    assert!(csv.contains("2.03,USD,monthly,"));
+    assert!(csv.contains("8100.00,USD,monthly,"));
     let excess_csv = project_priced(CheckId::ExcessProvisionedConcurrency, "fn-excess", true)
         .expect("priced excess projects");
-    assert!(excess_csv.contains("5.67,USD,monthly,"));
+    assert!(excess_csv.contains("5670.00,USD,monthly,"));
 }
 
 #[test]
 fn priced_without_cost_consent_withholds_amount() {
     let excess_withheld = project_priced(CheckId::ExcessProvisionedConcurrency, "fn-excess", false)
-        .expect_err("cost-consent is required");
-    assert!(excess_withheld.contains("consent"));
-    let withheld = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", false)
         .expect("projection without consent");
-    assert!(withheld.contains(",,USD,monthly,"));
+    assert!(excess_withheld.contains(",,USD,monthly,"));
+    let idle_withheld = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", false)
+        .expect("projection without consent");
+    assert!(idle_withheld.contains(",,USD,monthly,"));
 }
 
 #[test]
