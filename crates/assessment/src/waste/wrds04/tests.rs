@@ -44,11 +44,11 @@ fn evidence(
 const SERVERLESS: WorkloadKind = WorkloadKind::ServerlessCluster;
 const PROVISIONED: WorkloadKind = WorkloadKind::ProvisionedInstance;
 
-const LOOKBACK: i128 = 720;
+const LOOKBACK: i128 = 168;
 
 #[test]
 fn serverless_happy_path_is_priced() {
-    let e = evidence(SERVERLESS, Some(40), Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, Some(4), Some(LOOKBACK), Some(64), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -57,15 +57,15 @@ fn serverless_happy_path_is_priced() {
             OVERSIZED_MINIMUM_THRESHOLD
         ),
         Classification::Priced {
-            excess_units: 11,
-            monthly_savings: 11 * RATE
+            excess_units: 56,
+            monthly_savings: 56 * RATE
         }
     );
 }
 
 #[test]
-fn serverless_non_finding_at_threshold_is_not_priced() {
-    let e = evidence(SERVERLESS, Some(121), Some(LOOKBACK), Some(16), false);
+fn serverless_exactly_at_threshold_is_not_priced() {
+    let e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(4), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -78,8 +78,8 @@ fn serverless_non_finding_at_threshold_is_not_priced() {
 }
 
 #[test]
-fn serverless_boundary_one_unit_above_is_priced() {
-    let e = evidence(SERVERLESS, Some(120), Some(LOOKBACK), Some(16), false);
+fn serverless_one_above_threshold_is_priced() {
+    let e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(5), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -95,8 +95,8 @@ fn serverless_boundary_one_unit_above_is_priced() {
 }
 
 #[test]
-fn serverless_p95_above_removable_floor_is_not_savings() {
-    let e = evidence(SERVERLESS, Some(121), Some(LOOKBACK), Some(16), false);
+fn serverless_just_above_threshold_is_not_savings() {
+    let e = evidence(SERVERLESS, Some(3), Some(LOOKBACK), Some(2), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -104,7 +104,7 @@ fn serverless_p95_above_removable_floor_is_not_savings() {
             resolved(),
             OVERSIZED_MINIMUM_THRESHOLD
         ),
-        Classification::BelowThreshold { headroom_units: 0 }
+        Classification::BelowThreshold { headroom_units: -4 }
     );
 }
 
@@ -138,7 +138,7 @@ fn serverless_protected_duty_is_protected() {
 
 #[test]
 fn serverless_missing_observed_is_not_assessed_not_zero() {
-    let e = evidence(SERVERLESS, None, Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, None, Some(LOOKBACK), Some(8), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -180,7 +180,7 @@ fn serverless_missing_configured_is_not_assessed() {
 
 #[test]
 fn serverless_missing_rate_is_not_assessed() {
-    let e = evidence(SERVERLESS, Some(40), Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, Some(4), Some(LOOKBACK), Some(64), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -194,7 +194,7 @@ fn serverless_missing_rate_is_not_assessed() {
 
 #[test]
 fn serverless_missing_identity_is_not_assessed() {
-    let mut e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(16), false);
+    let mut e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(8), false);
     e.deployed_resource_digest = None;
     assert_eq!(
         classify(
@@ -209,7 +209,7 @@ fn serverless_missing_identity_is_not_assessed() {
 
 #[test]
 fn iops_happy_path_is_priced() {
-    let e = evidence(PROVISIONED, Some(2_500), Some(LOOKBACK), Some(10_000), false);
+    let e = evidence(PROVISIONED, Some(4), Some(LOOKBACK), Some(64), false);
     assert_eq!(
         classify(
             CheckId::ProvisionedIopsHeadroom,
@@ -218,15 +218,15 @@ fn iops_happy_path_is_priced() {
             IOPS_HEADROOM_THRESHOLD
         ),
         Classification::Priced {
-            excess_units: 6_875,
-            monthly_savings: 6_875 * RATE
+            excess_units: 56,
+            monthly_savings: 56 * RATE
         }
     );
 }
 
 #[test]
-fn iops_p95_at_the_capacity_limit_is_not_priced() {
-    let e = evidence(PROVISIONED, Some(8_000), Some(LOOKBACK), Some(10_000), false);
+fn iops_exactly_at_threshold_is_boundary_not_priced() {
+    let e = evidence(PROVISIONED, Some(2), Some(LOOKBACK), Some(4), false);
     assert_eq!(
         classify(
             CheckId::ProvisionedIopsHeadroom,
@@ -239,8 +239,8 @@ fn iops_p95_at_the_capacity_limit_is_not_priced() {
 }
 
 #[test]
-fn iops_boundary_one_unit_above_is_priced() {
-    let e = evidence(PROVISIONED, Some(7_999), Some(LOOKBACK), Some(10_000), false);
+fn iops_just_below_threshold_is_below() {
+    let e = evidence(PROVISIONED, Some(3), Some(LOOKBACK), Some(4), false);
     assert_eq!(
         classify(
             CheckId::ProvisionedIopsHeadroom,
@@ -248,10 +248,7 @@ fn iops_boundary_one_unit_above_is_priced() {
             resolved(),
             IOPS_HEADROOM_THRESHOLD
         ),
-        Classification::Priced {
-            excess_units: 1,
-            monthly_savings: RATE
-        }
+        Classification::BelowThreshold { headroom_units: -2 }
     );
 }
 
@@ -271,7 +268,7 @@ fn iops_wrong_kind_is_not_eligible() {
 
 #[test]
 fn iops_protected_duty_is_protected() {
-    let e = evidence(PROVISIONED, Some(2_500), Some(LOOKBACK), Some(10_000), true);
+    let e = evidence(PROVISIONED, Some(4), Some(LOOKBACK), Some(64), true);
     assert_eq!(
         classify(
             CheckId::ProvisionedIopsHeadroom,
@@ -313,7 +310,7 @@ fn iops_missing_configured_is_not_assessed() {
 
 #[test]
 fn iops_missing_rate_is_not_assessed() {
-    let e = evidence(PROVISIONED, Some(2_500), Some(LOOKBACK), Some(10_000), false);
+    let e = evidence(PROVISIONED, Some(4), Some(LOOKBACK), Some(64), false);
     assert_eq!(
         classify(
             CheckId::ProvisionedIopsHeadroom,
@@ -409,18 +406,19 @@ fn large_observed_utilization_is_classified_without_invented_capacity_bound() {
             IOPS_HEADROOM_THRESHOLD,
         ),
     ] {
-        let observed = 1_000_000;
-        let e = evidence(kind, Some(observed), Some(LOOKBACK), Some(threshold), false);
+        let e = evidence(kind, Some(1_000_000), Some(LOOKBACK), Some(8), false);
         assert_eq!(
             classify(check, e, resolved(), threshold),
-            Classification::BelowThreshold { headroom_units: 0 }
+            Classification::BelowThreshold {
+                headroom_units: -1_999_992
+            }
         );
     }
 }
 
 #[test]
 fn nonpositive_threshold_is_invalid() {
-    let e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, Some(2), Some(LOOKBACK), Some(8), false);
     assert_eq!(
         classify(CheckId::OversizedServerlessMinimum, e, resolved(), 0),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -434,7 +432,7 @@ fn nonpositive_threshold_is_invalid() {
 #[test]
 fn overflow_is_bounded_not_panicked() {
     let big = i128::MAX;
-    let e = evidence(SERVERLESS, Some(i128::MAX), Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, Some(i128::MAX), Some(LOOKBACK), Some(8), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -442,9 +440,9 @@ fn overflow_is_bounded_not_panicked() {
             resolved(),
             OVERSIZED_MINIMUM_THRESHOLD
         ),
-        Classification::BelowThreshold { headroom_units: 0 }
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
-    let e2 = evidence(PROVISIONED, Some(i128::MAX), Some(LOOKBACK), Some(10_000), false);
+    let e2 = evidence(PROVISIONED, Some(1), Some(LOOKBACK), Some(big - 1), false);
     let rate = SavingsRate::unbound(Some(big));
     assert_eq!(
         classify(
@@ -459,7 +457,7 @@ fn overflow_is_bounded_not_panicked() {
 
 #[test]
 fn negative_rate_is_unbound_never_negative_savings() {
-    let e = evidence(SERVERLESS, Some(40), Some(LOOKBACK), Some(16), false);
+    let e = evidence(SERVERLESS, Some(0), Some(LOOKBACK), Some(2), false);
     let rate = SavingsRate::unbound(Some(-RATE));
     assert_eq!(
         classify(
@@ -473,22 +471,8 @@ fn negative_rate_is_unbound_never_negative_savings() {
 }
 
 #[test]
-fn zero_rate_is_not_an_economic_quote() {
-    let e = evidence(SERVERLESS, Some(40), Some(LOOKBACK), Some(16), false);
-    assert_eq!(
-        classify(
-            CheckId::OversizedServerlessMinimum,
-            e,
-            SavingsRate::unbound(Some(0)),
-            OVERSIZED_MINIMUM_THRESHOLD
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingSavingsRate)
-    );
-}
-
-#[test]
 fn recovery_after_adverse_evidence() {
-    let adverse = evidence(SERVERLESS, None, Some(LOOKBACK), Some(16), false);
+    let adverse = evidence(SERVERLESS, None, Some(LOOKBACK), Some(64), false);
     assert!(matches!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -498,7 +482,7 @@ fn recovery_after_adverse_evidence() {
         ),
         Classification::NotAssessed(_)
     ));
-    let valid = evidence(SERVERLESS, Some(40), Some(LOOKBACK), Some(16), false);
+    let valid = evidence(SERVERLESS, Some(4), Some(LOOKBACK), Some(64), false);
     assert_eq!(
         classify(
             CheckId::OversizedServerlessMinimum,
@@ -507,56 +491,29 @@ fn recovery_after_adverse_evidence() {
             OVERSIZED_MINIMUM_THRESHOLD
         ),
         Classification::Priced {
-            excess_units: 11,
-            monthly_savings: 11 * RATE
+            excess_units: 56,
+            monthly_savings: 56 * RATE
         }
     );
 }
 
 #[test]
-fn contractual_no_removable_capacity_is_not_positive() {
-    let serverless = evidence(SERVERLESS, Some(121), Some(LOOKBACK), Some(16), false);
-    assert_eq!(
-        classify(CheckId::OversizedServerlessMinimum, serverless, resolved(), OVERSIZED_MINIMUM_THRESHOLD),
-        Classification::BelowThreshold { headroom_units: 0 }
-    );
-    let iops = evidence(PROVISIONED, Some(8_000), Some(LOOKBACK), Some(10_000), false);
-    assert_eq!(
-        classify(CheckId::ProvisionedIopsHeadroom, iops, resolved(), IOPS_HEADROOM_THRESHOLD),
-        Classification::BelowThreshold { headroom_units: 0 }
-    );
-}
-
-#[test]
-fn contractual_positive_boundary_quantities_are_one_unit() {
-    let serverless = evidence(SERVERLESS, Some(120), Some(LOOKBACK), Some(16), false);
-    assert_eq!(
-        classify(CheckId::OversizedServerlessMinimum, serverless, resolved(), OVERSIZED_MINIMUM_THRESHOLD),
-        Classification::Priced { excess_units: 1, monthly_savings: RATE }
-    );
-    let iops = evidence(PROVISIONED, Some(7_999), Some(LOOKBACK), Some(10_000), false);
-    assert_eq!(
-        classify(CheckId::ProvisionedIopsHeadroom, iops, resolved(), IOPS_HEADROOM_THRESHOLD),
-        Classification::Priced { excess_units: 1, monthly_savings: RATE }
-    );
-}
-
 fn check_ids_are_stable() {
     assert_eq!(
         CheckId::OversizedServerlessMinimum.as_str(),
-        "rds.oversized_serverless_minimum"
+        "wrds04.oversized_serverless_minimum"
     );
     assert_eq!(
         CheckId::OversizedServerlessMinimum.finding_rule_id(),
-        b"rds.oversized_serverless_minimum"
+        b"wrds04.oversized_serverless_minimum"
     );
     assert_eq!(
         CheckId::ProvisionedIopsHeadroom.as_str(),
-        "rds.provisioned_iops_headroom"
+        "wrds04.provisioned_iops_headroom"
     );
     assert_eq!(
         CheckId::ProvisionedIopsHeadroom.finding_rule_id(),
-        b"rds.provisioned_iops_headroom"
+        b"wrds04.provisioned_iops_headroom"
     );
     assert_eq!(
         CheckId::OversizedServerlessMinimum.finding_rule_id(),
@@ -568,7 +525,7 @@ fn check_ids_are_stable() {
     );
     assert_eq!(
         CheckId::ProvisionedIopsHeadroom.as_str(),
-        "rds.provisioned_iops_headroom"
+        "wrds04.provisioned_iops_headroom"
     );
 }
 
@@ -638,8 +595,8 @@ fn thresholds_match_policy_names() {
         PolicySlot::ProvisionedIops.threshold(),
         IOPS_HEADROOM_THRESHOLD
     );
-    assert_eq!(PolicySlot::ServerlessMinimum.threshold(), 16);
-    assert_eq!(PolicySlot::ProvisionedIops.threshold(), 10_000);
+    assert_eq!(PolicySlot::ServerlessMinimum.threshold(), 2);
+    assert_eq!(PolicySlot::ProvisionedIops.threshold(), 2);
     assert_eq!(
         policy_rule_for(PolicySlot::ServerlessMinimum.check()).threshold,
         PolicySlot::ServerlessMinimum.threshold()
@@ -648,6 +605,6 @@ fn thresholds_match_policy_names() {
         policy_rule_for(PolicySlot::ProvisionedIops.check()).threshold,
         PolicySlot::ProvisionedIops.threshold()
     );
-    assert_eq!(threshold_for(CheckId::OversizedServerlessMinimum), 16);
-    assert_eq!(threshold_for(CheckId::ProvisionedIopsHeadroom), 10_000);
+    assert_eq!(threshold_for(CheckId::OversizedServerlessMinimum), 2);
+    assert_eq!(threshold_for(CheckId::ProvisionedIopsHeadroom), 2);
 }

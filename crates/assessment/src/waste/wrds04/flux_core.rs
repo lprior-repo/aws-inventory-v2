@@ -44,12 +44,12 @@ impl WorkloadKind {
         }
     }
 }
-#[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy]) -> i128{v: if policy == 0 { v == 16 } else { v == 10_000 }}))]
+#[cfg_attr(flux, flux::sig(fn(check: CheckId) -> i128{v: v == 2}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(super) const fn policy_threshold(check: CheckId) -> i128 {
     match check {
-        CheckId::OversizedServerlessMinimum => 16,
-        CheckId::ProvisionedIopsHeadroom => 10_000,
+        CheckId::OversizedServerlessMinimum => 2,
+        CheckId::ProvisionedIopsHeadroom => 2,
     }
 }
 
@@ -88,25 +88,19 @@ fn checked_difference(left: i128, right: i128) -> Option<i128> {
     left.checked_sub(right)
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy], observed: i128, configured: i128, target: i128) -> Option<i128>))]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(super) fn checked_excess(check: CheckId, observed: i128, configured: i128, target: i128) -> Option<i128> {
-    if observed < 0 || target != policy_threshold(check) || configured != target {
-        return None;
+#[cfg_attr(flux, flux::sig(fn(observed: i128, configured: i128, threshold: i128) -> Option<i128[configured - observed * threshold]>[
+    i128::MIN <= observed * threshold && observed * threshold <= i128::MAX
+        && i128::MIN <= configured - observed * threshold
+        && configured - observed * threshold <= i128::MAX
+]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == super::excess_units_spec(observed, configured, threshold),
+))]
+pub(super) fn checked_excess(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
+    match checked_product(observed, threshold) {
+        Some(product) => checked_difference(configured, product),
+        None => None,
     }
-    let required = match check {
-        CheckId::OversizedServerlessMinimum => {
-            let whole = observed / 8;
-            if observed % 8 == 0 { whole } else { whole.checked_add(1)? }.max(4)
-        }
-        CheckId::ProvisionedIopsHeadroom => {
-            let scaled = checked_product(observed, 5)?;
-            let whole = scaled / 4;
-            if scaled % 4 == 0 { whole } else { whole.checked_add(1)? }
-        }
-    };
-    Some(checked_difference(target, required)?.max(0))
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -119,23 +113,23 @@ pub(super) fn checked_savings(units: i128, rate: i128) -> Option<i128> {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(scaled: i128, serverless: bool) -> Option<i128[(if serverless { scaled * 720 } else { scaled }) / 10_000]>[
-    scaled > 0 &&
-    (!serverless || (i128::MIN <= scaled * 720 && scaled * 720 <= i128::MAX)) &&
-    (if serverless { scaled * 720 } else { scaled }) % 10_000 == 0
+#[cfg_attr(flux, flux::sig(fn(scaled: i128, serverless: bool) -> Option<i128[(if serverless { scaled * 744 } else { scaled }) / 10_000]>[
+    scaled > 0
+        && (!serverless || (i128::MIN <= scaled * 744 && scaled * 744 <= i128::MAX))
+        && (if serverless { scaled * 744 } else { scaled }) % 10_000 == 0
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (scaled > 0
-        && (!serverless || (i128::MIN as int <= scaled as int * 720
-            && scaled as int * 720 <= i128::MAX as int))
-        && (if serverless { scaled as int * 720 } else { scaled as int }) % 10_000 == 0),
+        && (!serverless || (i128::MIN as int <= scaled as int * 744
+            && scaled as int * 744 <= i128::MAX as int))
+        && (if serverless { scaled as int * 744 } else { scaled as int }) % 10_000 == 0),
     result.is_some() ==> result->Some_0 as int
-        == (if serverless { scaled as int * 720 } else { scaled as int }) / 10_000,
+        == (if serverless { scaled as int * 744 } else { scaled as int }) / 10_000,
 ))]
 pub(crate) fn monthly_micros_unit_price(scaled: i128, serverless: bool) -> Option<i128> {
     let monthly_scaled = if serverless {
-        match checked_product(scaled, 720) {
+        match checked_product(scaled, 744) {
             Some(value) => value,
             None => return None,
         }

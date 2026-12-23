@@ -35,7 +35,7 @@ fn iops_policy_rejects_serverless_cluster() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn serverless_exact_monthly_unit_conversion() -> bool {
-    production::monthly_micros_unit_price(10_000, true) == Some(720)
+    production::monthly_micros_unit_price(10_000, true) == Some(744)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -52,7 +52,7 @@ fn iops_conversion_is_not_hour_scaled() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn serverless_modeled_indexed_price_converts_to_hourly_rate() -> bool {
-    production::monthly_micros_unit_price(10_000_000, true) == Some(720_000)
+    production::monthly_micros_unit_price(10_000_000, true) == Some(744_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -68,19 +68,17 @@ fn iops_nonintegral_and_missing_prices_are_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn serverless_policy_threshold_and_boundary() -> bool {
-    production::checked_excess(production::CheckId::OversizedServerlessMinimum, 120, 16, 16) == Some(1)
-        && production::checked_excess(production::CheckId::OversizedServerlessMinimum, 121, 16, 16) == Some(0)
+    production::checked_excess(4, 8, 2) == Some(0) && production::checked_excess(4, 9, 2) == Some(1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn iops_policy_threshold_and_boundary() -> bool {
-    production::checked_excess(production::CheckId::ProvisionedIopsHeadroom, 7_999, 10_000, 10_000) == Some(1)
-        && production::checked_excess(production::CheckId::ProvisionedIopsHeadroom, 8_000, 10_000, 10_000) == Some(0)
+    production::checked_excess(4, 8, 2) == Some(0) && production::checked_excess(4, 9, 2) == Some(1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn both_policy_threshold_product_overflow_is_unavailable() -> bool {
-    match production::checked_excess(production::CheckId::ProvisionedIopsHeadroom, i128::MAX, 10_000, 10_000) {
+    match production::checked_excess(i128::MAX, i128::MAX, 2) {
         None => true,
         Some(_) => false,
     }
@@ -91,19 +89,20 @@ fn excess_is_exact_when_representable_and_none_on_overflow(
     configured: i128,
     threshold: i128,
 ) -> bool {
-    match production::checked_excess(
-        production::CheckId::OversizedServerlessMinimum,
-        observed,
-        configured,
-        production::policy_threshold(production::CheckId::OversizedServerlessMinimum),
-    ) {
+    match production::checked_excess(observed, configured, threshold) {
         Some(excess) => {
-            let required = if observed % 8 == 0 { observed / 8 } else { observed / 8 + 1 };
-            i128::MIN <= configured - required
-                && configured - required <= i128::MAX
-                && excess == (configured - required).max(0)
+            i128::MIN <= observed * threshold
+                && observed * threshold <= i128::MAX
+                && i128::MIN <= configured - observed * threshold
+                && configured - observed * threshold <= i128::MAX
+                && excess == configured - observed * threshold
         }
-        None => observed < 0 || configured != 16 || observed / 8 > i128::MAX - 1,
+        None => {
+            observed * threshold < i128::MIN
+                || observed * threshold > i128::MAX
+                || configured - observed * threshold < i128::MIN
+                || configured - observed * threshold > i128::MAX
+        }
     }
 }
 
