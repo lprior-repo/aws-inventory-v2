@@ -1,18 +1,16 @@
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext,
-    EvidenceReference, FactError, Finding, FindingLog, NextAction, ObservationKey, ReasonCode,
+    CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, FindingLog, NextAction, ObservationKey, ReasonCode,
 };
-use crate::prices::p01::{Money, Unit, UsageQuantity};
+use crate::prices::p01::{Unit, UsageQuantity};
 use crate::report::csv::field::{FieldError, append_field};
 use inventory_core::inventory::ResourceKey;
-use inventory_fleet_core::Partition;
 use thiserror::Error;
 #[path = "wec208/decision.rs"]
 mod decision;
-pub use decision::{CheckId, CoverageScope, NotAssessedReason, PlanKind};
+pub use decision::{CheckId, CoverageScope, NotAssessedReason};
 
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
-pub const LOW_COVERAGE_THRESHOLD_PERMILLE: i128 = 950;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exclusion {
@@ -21,108 +19,52 @@ pub enum Exclusion {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AwsSource {
-    CostExplorerSavingsPlansCoverage,
-    Cur2LineItems,
+pub enum NoEconomicClaimReason {
+    FixedCommitmentNotAvoidable,
+    NoVerifiedOpportunity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SignalUnit {
-    CoveragePermille,
-    BilledHours,
-    UsdMicros,
+pub enum EconomicEffect {
+    IncurredCost { usd_micros: u64 },
+    NoEconomicClaim(NoEconomicClaimReason),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Policy {
-    pub id: CheckId,
-    pub eligible_kind: &'static str,
-    pub plan_kind: PlanKind,
-    pub aws_source: [AwsSource; 2],
-    pub signal_unit: SignalUnit,
-    pub threshold_permille: i128,
-    pub lookback_hours: i128,
-    pub exclusions: &'static [Exclusion],
-    pub remediation: &'static str,
-}
-
-const EXCLUSIONS: &[Exclusion] = &[Exclusion::Protection, Exclusion::Retention];
-const COMPUTE_POLICY: Policy = Policy {
-    id: CheckId::ComputePlanUnscopedCoverage,
-    eligible_kind: "AWS::EC2::Instance",
-    plan_kind: PlanKind::Compute,
-    aws_source: [
-        AwsSource::CostExplorerSavingsPlansCoverage,
-        AwsSource::Cur2LineItems,
-    ],
-    signal_unit: SignalUnit::CoveragePermille,
-    threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
-    lookback_hours: REQUIRED_LOOKBACK_HOURS,
-    exclusions: EXCLUSIONS,
-    remediation: "Review account and workload scope for Compute Savings Plans",
-};
-const EC2_INSTANCE_POLICY: Policy = Policy {
-    id: CheckId::Ec2InstancePlanUnscopedCoverage,
-    eligible_kind: "AWS::EC2::Instance",
-    plan_kind: PlanKind::Ec2Instance,
-    aws_source: [
-        AwsSource::CostExplorerSavingsPlansCoverage,
-        AwsSource::Cur2LineItems,
-    ],
-    signal_unit: SignalUnit::CoveragePermille,
-    threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
-    lookback_hours: REQUIRED_LOOKBACK_HOURS,
-    exclusions: EXCLUSIONS,
-    remediation: "Review region and instance-family scope for EC2 Instance Savings Plans",
-};
-pub const POLICIES: [Policy; 2] = [COMPUTE_POLICY, EC2_INSTANCE_POLICY];
-
-#[derive(Clone, Copy, Debug)]
-pub struct PriceEvidence<'a> {
-    pub ec2: Option<crate::prices::p04::Ec2Price<'a>>,
+impl NoEconomicClaimReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FixedCommitmentNotAvoidable => "fixed_commitment_not_avoidable",
+            Self::NoVerifiedOpportunity => "no_verified_opportunity",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Cur2UsageEvidence<'a> {
     pub resource: &'a ResourceKey,
     pub period: u64,
-    pub hours: UsageQuantity,
+    pub eligible_hours: UsageQuantity,
+    pub cur_complete: Option<bool>,
+    pub attributed_amortized_plan_charge_usd_micros: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Evidence<'a> {
     pub resource: &'a ResourceKey,
     pub subject_key: &'a str,
-    pub deployed_instance_type: &'a str,
-    pub platform: crate::prices::p04::Platform,
-    pub operating_system: crate::prices::p04::OperatingSystem,
-    pub tenancy: crate::prices::p04::Tenancy,
-    pub license_model: crate::prices::p04::LicenseModel,
-    pub price_partition: Partition,
-    pub price_at: crate::prices::p02::PriceInstant,
-    pub currency: crate::prices::p01::Currency,
-    pub plan_kind: PlanKind,
+    pub active_plan: Option<bool>,
     pub coverage_scope: CoverageScope,
-    pub coverage_permille: Option<i128>,
-    pub lookback_hours: Option<i128>,
-    pub on_demand_usage: Option<Cur2UsageEvidence<'a>>,
+    pub eligible_usage: Option<Cur2UsageEvidence<'a>>,
     pub coverage_period: Option<u64>,
-    pub price: PriceEvidence<'a>,
+    pub lookback_hours: Option<i128>,
+    pub future_workload_owner: Option<bool>,
     pub exclusion: Option<Exclusion>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObservedCost {
-    Priced(Money),
-    Unpriced(NotAssessedReason),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Flagged {
-        observed_on_demand_cost: ObservedCost,
-    },
-    BelowThreshold,
+    Finding(EconomicEffect),
+    NoFinding(NoEconomicClaimReason),
     NotAssessed(NotAssessedReason),
     NotEligible,
 }
@@ -135,199 +77,81 @@ pub struct Assessment<'a> {
     pub outcome: Outcome,
 }
 
-pub const fn policy(id: CheckId) -> &'static Policy {
-    match id {
-        CheckId::ComputePlanUnscopedCoverage => &COMPUTE_POLICY,
-        CheckId::Ec2InstancePlanUnscopedCoverage => &EC2_INSTANCE_POLICY,
+pub fn assess(id: CheckId, evidence: &Evidence<'_>) -> Outcome {
+    if let Some(reason) = evidence.exclusion {
+        return Outcome::NotAssessed(match reason {
+            Exclusion::Protection => NotAssessedReason::Protected,
+            Exclusion::Retention => NotAssessedReason::Retained,
+        });
+    }
+    match evidence.active_plan {
+        Some(true) => {}
+        Some(false) => return Outcome::NoFinding(NoEconomicClaimReason::NoVerifiedOpportunity),
+        None => return Outcome::NotAssessed(NotAssessedReason::MissingPlanStatus),
+    }
+    match evidence.coverage_scope {
+        CoverageScope::Unscoped => {}
+        CoverageScope::SubjectScoped => {
+            return Outcome::NoFinding(NoEconomicClaimReason::NoVerifiedOpportunity);
+        }
+        CoverageScope::Unknown => {
+            return Outcome::NotAssessed(NotAssessedReason::MissingCoverageScope);
+        }
+    }
+    if evidence.lookback_hours != Some(REQUIRED_LOOKBACK_HOURS) {
+        return Outcome::NotAssessed(match evidence.lookback_hours {
+            Some(_) => NotAssessedReason::IncompleteLookback,
+            None => NotAssessedReason::MissingLookback,
+        });
+    }
+    let Some(usage) = evidence.eligible_usage else {
+        return Outcome::NotAssessed(NotAssessedReason::MissingEligibleUsage);
+    };
+    if usage.resource != evidence.resource || evidence.subject_key != evidence.resource.id.as_str() {
+        return Outcome::NotAssessed(NotAssessedReason::MissingResourceBinding);
+    }
+    if evidence.coverage_period != Some(usage.period) {
+        return Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding);
+    }
+    if usage.eligible_hours.unit() != Unit::Hours {
+        return Outcome::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let scaled_hours = usage.eligible_hours.amount().scaled_units();
+    if scaled_hours < 0 || scaled_hours > REQUIRED_LOOKBACK_HOURS * 10_000_000_000 {
+        return Outcome::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let Some(cur_complete) = usage.cur_complete else {
+        return Outcome::NotAssessed(NotAssessedReason::MissingCurCoverage);
+    };
+    if !cur_complete {
+        return Outcome::NotAssessed(NotAssessedReason::IncompleteCurCoverage);
+    }
+    let Some(has_future_owner) = evidence.future_workload_owner else {
+        return Outcome::NotAssessed(NotAssessedReason::MissingWorkloadOwnership);
+    };
+    if has_future_owner {
+        return Outcome::NoFinding(NoEconomicClaimReason::NoVerifiedOpportunity);
+    }
+    if decision::eligible_usage_is_zero(scaled_hours) {
+        let effect = match usage.attributed_amortized_plan_charge_usd_micros {
+            Some(usd_micros) => EconomicEffect::IncurredCost { usd_micros },
+            None => EconomicEffect::NoEconomicClaim(
+                NoEconomicClaimReason::FixedCommitmentNotAvoidable,
+            ),
+        };
+        Outcome::Finding(effect)
+    } else {
+        Outcome::NoFinding(NoEconomicClaimReason::NoVerifiedOpportunity)
     }
 }
 
-pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
-    let result = |outcome| Assessment {
-        id,
+pub fn assess_all<'a>(evidence: &'a Evidence<'a>) -> [Assessment<'a>; 1] {
+    [Assessment {
+        id: CheckId::UnscopedSavingsPlanCoverage,
         resource: evidence.resource,
         subject_key: evidence.subject_key,
-        outcome,
-    };
-    let eligible = decision::assessment_eligible(
-        id,
-        evidence.plan_kind,
-        evidence.resource.kind.as_str(),
-        policy(id).eligible_kind,
-        evidence.subject_key,
-        evidence.resource.id.as_str(),
-        evidence.deployed_instance_type,
-    );
-    if !eligible {
-        return result(Outcome::NotEligible);
-    }
-    match evidence.exclusion {
-        Some(Exclusion::Protection) => {
-            return result(Outcome::NotAssessed(NotAssessedReason::Protected));
-        }
-        Some(Exclusion::Retention) => {
-            return result(Outcome::NotAssessed(NotAssessedReason::Retained));
-        }
-        None => {}
-    }
-    match decision::classify_plan_coverage(
-        id,
-        evidence.plan_kind,
-        evidence.coverage_scope,
-        evidence.coverage_permille,
-        evidence.lookback_hours,
-        REQUIRED_LOOKBACK_HOURS,
-        LOW_COVERAGE_THRESHOLD_PERMILLE,
-    ) {
-        decision::CoverageDecision::Flagged => {}
-        decision::CoverageDecision::BelowThreshold => return result(Outcome::BelowThreshold),
-        decision::CoverageDecision::NotEligible => return result(Outcome::NotEligible),
-        decision::CoverageDecision::NotAssessed(failure) => {
-            let reason = match failure {
-                decision::CoverageFailure::MissingCoverageObservation => {
-                    NotAssessedReason::MissingCoverageObservation
-                }
-                decision::CoverageFailure::MissingLookback => NotAssessedReason::MissingLookback,
-                decision::CoverageFailure::InvalidQuantity => NotAssessedReason::InvalidQuantity,
-                decision::CoverageFailure::IncompleteLookback => {
-                    NotAssessedReason::IncompleteLookback
-                }
-            };
-            return result(Outcome::NotAssessed(reason));
-        }
-    }
-    let lookback = match evidence.lookback_hours {
-        Some(value) => value,
-        None => return result(Outcome::NotAssessed(NotAssessedReason::MissingLookback)),
-    };
-    let billed = evidence.on_demand_usage;
-    if let Some(usage) = billed {
-        if usage.resource != evidence.resource {
-            return result(Outcome::NotAssessed(
-                NotAssessedReason::MissingResourceBinding,
-            ));
-        }
-    }
-    let billed_period = billed.map(|usage| usage.period);
-    let scaled_hours = match decision::validated_billed_hours(
-        evidence.coverage_period,
-        billed_period,
-        billed.map(|usage| usage.hours.amount().scaled_units()),
-        billed.is_some_and(|usage| usage.hours.unit() == Unit::Hours),
-        lookback,
-    ) {
-        Ok(scaled) => scaled,
-        Err(reason) => return result(Outcome::NotAssessed(reason)),
-    };
-    let hours = match UsageQuantity::new(
-        Unit::Hours,
-        crate::prices::p01::DecimalScaled::from_scaled(scaled_hours),
-    ) {
-        Ok(hours) => hours,
-        Err(_) => return result(Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)),
-    };
-    if evidence.currency != crate::prices::p01::Currency::USD {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(
-                NotAssessedReason::PriceCurrencyMismatch,
-            ),
-        });
-    }
-    let Some(priced) = evidence.price.ec2 else {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice),
-        });
-    };
-    if priced.hours() != hours {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::PriceUsageMismatch),
-        });
-    }
-    if priced.source().partition() != evidence.price_partition {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(
-                NotAssessedReason::PricePartitionMismatch,
-            ),
-        });
-    }
-    if priced.source().region() != &evidence.resource.region {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::PriceRegionMismatch),
-        });
-    }
-    if priced.rate().amount().currency() != crate::prices::p01::Currency::USD
-        || priced.amount().currency() != crate::prices::p01::Currency::USD
-    {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(
-                NotAssessedReason::PriceCurrencyMismatch,
-            ),
-        });
-    }
-    if !priced
-        .rate()
-        .effective_interval()
-        .contains_instant(evidence.price_at)
-    {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::PricePeriodMismatch),
-        });
-    }
-    let dimensions_match =
-        priced.offer().dimensions().iter().any(|(name, value)| {
-            name == "instanceType" && value == evidence.deployed_instance_type
-        }) && priced.offer().dimensions().iter().any(|(name, value)| {
-            name == "operatingSystem"
-                && value
-                    == match evidence.operating_system {
-                        crate::prices::p04::OperatingSystem::Linux => "Linux",
-                        crate::prices::p04::OperatingSystem::Windows => "Windows",
-                    }
-        }) && priced.offer().dimensions().iter().any(|(name, value)| {
-            name == "platform"
-                && value
-                    == match evidence.platform {
-                        crate::prices::p04::Platform::Linux => "NA",
-                        crate::prices::p04::Platform::Windows => "Windows",
-                    }
-        }) && priced.offer().dimensions().iter().any(|(name, value)| {
-            name == "tenancy"
-                && value
-                    == match evidence.tenancy {
-                        crate::prices::p04::Tenancy::Shared => "Shared",
-                        crate::prices::p04::Tenancy::Dedicated => "Dedicated",
-                        crate::prices::p04::Tenancy::Host => "Host",
-                    }
-        }) && priced.offer().dimensions().iter().any(|(name, value)| {
-            name == "licenseModel"
-                && value
-                    == match evidence.license_model {
-                        crate::prices::p04::LicenseModel::NoLicenseRequired => {
-                            "No License required"
-                        }
-                        crate::prices::p04::LicenseModel::LicenseIncluded => "License included",
-                        crate::prices::p04::LicenseModel::BringYourOwnLicense => {
-                            "Bring your own license"
-                        }
-                    }
-        });
-    if !dimensions_match {
-        return result(Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(
-                NotAssessedReason::PriceDimensionMismatch,
-            ),
-        });
-    }
-    result(Outcome::Flagged {
-        observed_on_demand_cost: ObservedCost::Priced(priced.amount()),
-    })
-}
-
-pub fn assess_all<'a>(evidence: &'a Evidence<'a>) -> [Assessment<'a>; 2] {
-    [
-        assess(CheckId::ComputePlanUnscopedCoverage, evidence),
-        assess(CheckId::Ec2InstancePlanUnscopedCoverage, evidence),
-    ]
+        outcome: assess(CheckId::UnscopedSavingsPlanCoverage, evidence),
+    }]
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -344,8 +168,6 @@ pub enum PublicationError {
     Fact(#[from] FactError),
     #[error(transparent)]
     Csv(#[from] FieldError),
-    #[error("observed cost is not exact non-negative USD micro-USD")]
-    InvalidObservedCost,
     #[error("finding contains non-UTF-8 text")]
     InvalidFindingText,
     #[error("duplicate observation for {0:?}")]
@@ -374,10 +196,7 @@ pub fn publish_batch<'a>(
 ) -> Result<Vec<Option<String>>, PublicationError> {
     for request in requests {
         if let Some(coverage_period) = request.evidence.coverage_period {
-            if !decision::publication_period_matches(
-                Some(coverage_period),
-                request.observation.period,
-            ) {
+            if coverage_period != request.observation.period {
                 invalidate_mislabeled_observation(
                     request.id,
                     request.evidence,
@@ -414,7 +233,7 @@ pub fn publish<'a>(
     log: &mut FindingLog,
 ) -> Result<Option<String>, PublicationError> {
     if let Some(coverage_period) = evidence.coverage_period {
-        if !decision::publication_period_matches(Some(coverage_period), observation.period) {
+        if coverage_period != observation.period {
             invalidate_mislabeled_observation(id, evidence, observation, coverage_period, log)?;
             return Err(PublicationError::ObservationPeriodMismatch {
                 observation_period: observation.period,
@@ -422,55 +241,44 @@ pub fn publish<'a>(
             });
         }
     }
-    let assessment = assess(id, evidence);
-    let (coverage, reason, basis, confidence, eligibility) = match assessment.outcome {
-        Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Priced(amount),
-        } => {
-            if amount.currency() != crate::prices::p01::Currency::USD {
-                return Err(PublicationError::InvalidObservedCost);
-            }
-            let usd_micros = decision::observed_cost_micros(amount.scaled_units())
-                .ok_or(PublicationError::InvalidObservedCost)?;
-            (
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                AmountBasis::Gross { usd_micros },
-                observation.confidence_permille,
-                Eligibility::Eligible,
-            )
-        }
-        Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(_),
-        } => (
+    if !decision::text_is_present(evidence.subject_key) {
+        return Ok(None);
+    }
+    match assess(id, evidence) {
+        Outcome::NotEligible => return Ok(None),
+        Outcome::Finding(_) | Outcome::NoFinding(_) | Outcome::NotAssessed(_) => {}
+    }
+    let outcome = assess(id, evidence);
+    let (coverage, reason, basis, confidence, eligibility) = match outcome {
+        Outcome::Finding(EconomicEffect::IncurredCost { usd_micros }) => (
             CoverageClass::Fresh,
             ReasonCode::None,
-            AmountBasis::Uncertain { usd_micros: 0 },
-            0,
-            Eligibility::Eligible,
-        ),
-        Outcome::BelowThreshold => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            AmountBasis::KnownZero,
+            crate::evidence::fact::AmountBasis::Gross { usd_micros },
             observation.confidence_permille,
             Eligibility::Eligible,
         ),
-        Outcome::NotEligible
-        | Outcome::NotAssessed(NotAssessedReason::Protected | NotAssessedReason::Retained) => (
+        Outcome::Finding(EconomicEffect::NoEconomicClaim(_)) => (
             CoverageClass::Fresh,
             ReasonCode::None,
-            AmountBasis::Uncertain { usd_micros: 0 },
+            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
             0,
-            Eligibility::Unknown,
+            Eligibility::Eligible,
+        ),
+        Outcome::NoFinding(_) => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
+            observation.confidence_permille,
+            Eligibility::Eligible,
         ),
         Outcome::NotAssessed(_) => (
             CoverageClass::NoCoverage,
             ReasonCode::FieldAbsent,
-            AmountBasis::Absent,
+            crate::evidence::fact::AmountBasis::Absent,
             0,
-            Eligibility::Eligible,
+            Eligibility::Unknown,
         ),
+        Outcome::NotEligible => return Ok(None),
     };
     let resource_scope = evidence.resource.digest();
     let subject_key = hex(resource_scope.as_bytes());
@@ -505,11 +313,7 @@ pub fn publish<'a>(
                 .iter()
                 .find(|entry| entry.observation_key() == key)
                 .ok_or(PublicationError::MissingPublishedFinding(key))?;
-            Ok(Some(encode_csv(
-                retained,
-                assessment.outcome,
-                evidence.resource,
-            )?))
+            Ok(Some(encode_csv(retained, outcome, evidence.resource)?))
         }
         DedupOutcome::Duplicate { observation_key } => {
             Err(PublicationError::DuplicateObservation(observation_key))
@@ -627,26 +431,30 @@ fn next_action_label(value: NextAction) -> &'static str {
     }
 }
 
-fn amount_fields(value: AmountBasis) -> (&'static str, String) {
+fn amount_fields(value: crate::evidence::fact::AmountBasis) -> (&'static str, String) {
     match value {
-        AmountBasis::Absent => ("absent", String::new()),
-        AmountBasis::KnownZero => ("known_zero", "0".to_string()),
-        AmountBasis::Gross { usd_micros } => ("gross", usd_micros.to_string()),
-        AmountBasis::Incremental { usd_micros } => ("incremental", usd_micros.to_string()),
-        AmountBasis::Uncertain { usd_micros } => ("uncertain", usd_micros.to_string()),
+        crate::evidence::fact::AmountBasis::Absent => ("absent", String::new()),
+        crate::evidence::fact::AmountBasis::KnownZero => ("known_zero", "0".to_string()),
+        crate::evidence::fact::AmountBasis::Gross { usd_micros } => {
+            ("gross", usd_micros.to_string())
+        }
+        crate::evidence::fact::AmountBasis::Incremental { usd_micros } => {
+            ("incremental", usd_micros.to_string())
+        }
+        crate::evidence::fact::AmountBasis::Uncertain { usd_micros } => {
+            ("uncertain", usd_micros.to_string())
+        }
     }
 }
 
 fn outcome_fields(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
-        Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Priced(_),
-        } => ("flagged_priced", ""),
-        Outcome::Flagged {
-            observed_on_demand_cost: ObservedCost::Unpriced(reason),
-        } => ("flagged_unpriced", reason.as_str()),
+        Outcome::Finding(EconomicEffect::IncurredCost { .. }) => ("finding", "incurred_cost"),
+        Outcome::Finding(EconomicEffect::NoEconomicClaim(reason)) => {
+            ("finding", reason.as_str())
+        }
+        Outcome::NoFinding(reason) => ("no_finding", reason.as_str()),
         Outcome::NotAssessed(reason) => ("not_assessed", reason.as_str()),
-        Outcome::BelowThreshold => ("below_threshold", ""),
         Outcome::NotEligible => ("not_eligible", ""),
     }
 }
@@ -660,18 +468,16 @@ fn encode_csv(
     let envelope = finding.envelope();
     let provenance = finding.selected_provenance();
     let (basis, amount) = amount_fields(envelope.amount_basis());
-    let semantics = match (outcome, envelope.amount_basis()) {
+    let semantics = match (envelope.amount_basis(), outcome) {
         (
-            Outcome::Flagged {
-                observed_on_demand_cost: ObservedCost::Priced(_),
-            },
-            AmountBasis::Gross { .. },
-        ) => "observed_on_demand_cost",
-        (_, AmountBasis::Absent) => "absent",
-        (_, AmountBasis::KnownZero) => "known_zero",
-        (_, AmountBasis::Uncertain { .. }) => "uncertain",
-        (_, AmountBasis::Gross { .. }) => "gross",
-        (_, AmountBasis::Incremental { .. }) => "incremental",
+            crate::evidence::fact::AmountBasis::Gross { .. },
+            Outcome::Finding(EconomicEffect::IncurredCost { .. }),
+        ) => "incurred_cost",
+        (crate::evidence::fact::AmountBasis::Absent, _) => "absent",
+        (crate::evidence::fact::AmountBasis::KnownZero, _) => "known_zero",
+        (crate::evidence::fact::AmountBasis::Uncertain { .. }, _) => "no_economic_claim",
+        (crate::evidence::fact::AmountBasis::Gross { .. }, _) => "gross",
+        (crate::evidence::fact::AmountBasis::Incremental { .. }, _) => "incremental",
     };
     let (outcome, detail) = outcome_fields(outcome);
     let evidence_reference = hex(provenance.evidence_reference().as_bytes());

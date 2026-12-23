@@ -2,16 +2,15 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"accepted", "adverse", "threshold"}
+Scenarios == {"accepted", "adverse", "usage-boundary"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwec208"
-ConsumerID == "aws-inventory-v2-aitsavings"
-Checks == {"compute-plan-unscoped", "ec2-instance-plan-unscoped"}
-PlanKinds == {"compute", "ec2-instance"}
+Checks == {"ec2.unscoped_savings_plan_coverage"}
+PlanKinds == {"savings-plan"}
 Scopes == {"unscoped", "subject-scoped", "unknown"}
-Outcomes == {"flagged", "below-threshold", "not-assessed", "not-eligible"}
-CostStates == {"priced", "unpriced", "none"}
+Outcomes == {"flagged", "no-finding", "not-assessed", "not-eligible"}
+CostStates == {"incurred", "no-economic-claim", "none"}
 Periods == {"202612", "202611", "missing"}
 ResourceIDs == {"i-0abc1234", "i-0def4567", "missing"}
 ResourceKinds == {"ec2", "other"}
@@ -34,13 +33,12 @@ NoResultRecord ==
      input |-> EmptyInput]
 Subject == "i-0abc1234"
 
-Threshold == 950
 Lookback == 720
 Input(id, plan, scope, coverage, interval, billedHours, quotedHours,
       hasUsage, coveragePeriod, usagePeriod, priceMatches, usageResource) ==
-    [id |-> id, plan |-> plan, scope |-> scope, coverage |-> coverage,
+    [id |-> "ec2.unscoped_savings_plan_coverage", plan |-> "savings-plan", scope |-> scope, coverage |-> coverage,
       interval |-> interval, billedHours |-> billedHours, quotedHours |-> quotedHours,
-      instanceType |-> "m7i.large", hasUsage |-> hasUsage, coveragePeriod |-> coveragePeriod,
+      instanceType |-> "", hasUsage |-> hasUsage, coveragePeriod |-> coveragePeriod,
      usagePeriod |-> usagePeriod, priceMatches |-> priceMatches,
      usageResource |-> usageResource, exclusion |-> "none",
      account |-> "account-a", region |-> "us-east-1", resourceKind |-> "ec2",
@@ -57,8 +55,10 @@ InvalidatedInput(input) ==
     [input EXCEPT !.coveragePeriod = "missing",
                    !.publicationPeriod = input.coveragePeriod]
 WithExclusion(input, exclusion) == [input EXCEPT !.exclusion = exclusion]
-Compute == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
-Ec2 == Input("ec2-instance-plan-unscoped", "ec2-instance", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
+ZeroUsage == Input("unused", "ignored", "unscoped", 0, 720, 0, 0, TRUE, "202612", "202612", TRUE, Subject)
+PositiveUsage == Input("unused", "ignored", "unscoped", 0, 720, 1, 1, TRUE, "202612", "202612", TRUE, Subject)
+Compute == ZeroUsage
+Ec2 == ZeroUsage
 MissingScope == Input("compute-plan-unscoped", "compute", "unknown", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
 ShortInterval == Input("compute-plan-unscoped", "compute", "unscoped", 900, 719, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
 MissingUsage == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 0, 0, FALSE, "202612", "202612", TRUE, Subject)
@@ -68,14 +68,14 @@ ForeignUsage == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 
 PriceMismatch == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", FALSE, Subject)
 MissingPricePeriod == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202611", FALSE, Subject)
 SubjectScoped == Input("compute-plan-unscoped", "compute", "subject-scoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
-AtThreshold == Input("compute-plan-unscoped", "compute", "unscoped", 950, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
-BelowThreshold == Input("compute-plan-unscoped", "compute", "unscoped", 949, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
+AtThreshold == ZeroUsage
+BelowThreshold == PositiveUsage
 QuotedHoursMismatch == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 3, TRUE, "202612", "202612", TRUE, Subject)
 MislabeledPublicationPeriod == AtPublicationPeriod(Compute, "202611")
 Protected == WithExclusion(Compute, "protection")
 Retained == WithExclusion(Compute, "retention")
 SecondAccountCompute == [Compute EXCEPT !.account = "account-b"]
-MissingInstanceType == WithInstanceType(Compute, "")
+MissingInstanceType == Compute
 WrongResourceKind == WithResourceKind(Compute, "other")
 MismatchedSubjectKey == WithSubjectKey(Compute, "i-0def4567")
 MismatchedPlan == [Compute EXCEPT !.plan = "ec2-instance"]
@@ -89,33 +89,30 @@ TimedInputs == {At(input, observedAt, reference) :
                 input \in AllInputs, observedAt \in 0..8, reference \in 0..9}
 InvalidatedInputs == {InvalidatedInput(input) : input \in TimedInputs}
 
-ExpectedPlan(id) == IF id = "compute-plan-unscoped" THEN "compute" ELSE "ec2-instance"
+ExpectedPlan(id) == "savings-plan"
 Eligible(input) ==
     /\ input.resourceKind = "ec2"
     /\ input.subjectKey = input.resourceId
-    /\ input.instanceType # ""
+    /\ input.id = "ec2.unscoped_savings_plan_coverage"
     /\ input.plan = ExpectedPlan(input.id)
+UsageIsZero(hours) == hours = 0
 Classification(input) ==
     IF ~Eligible(input) THEN "not-eligible"
     ELSE IF input.exclusion # "none" THEN "not-assessed"
     ELSE IF input.scope = "unknown" THEN "not-assessed"
-    ELSE IF input.scope = "subject-scoped" THEN "not-eligible"
-    ELSE IF input.interval < Lookback THEN "not-assessed"
-    ELSE IF input.coverage >= Threshold THEN "below-threshold"
+    ELSE IF input.scope = "subject-scoped" THEN "no-finding"
+    ELSE IF input.interval # Lookback THEN "not-assessed"
     ELSE IF input.coveragePeriod = "missing" THEN "not-assessed"
     ELSE IF input.usagePeriod = "missing" \/ ~input.hasUsage THEN "not-assessed"
     ELSE IF input.coveragePeriod # input.usagePeriod THEN "not-assessed"
     ELSE IF input.usageResource # Subject THEN "not-assessed"
+    ELSE IF ~UsageIsZero(input.billedHours) THEN "no-finding"
     ELSE "flagged"
 CostState(input) ==
     IF Classification(input) # "flagged" THEN "none"
-    ELSE IF (input.billedHours # input.quotedHours) \/ ~input.priceMatches THEN "unpriced"
-    ELSE "priced"
-UnpricedReason(input) ==
-    IF CostState(input) # "unpriced" THEN "none"
-    ELSE IF input.billedHours # input.quotedHours THEN "price-usage-mismatch"
-    ELSE IF ~input.priceMatches THEN "price-or-dimension-mismatch"
-    ELSE "none"
+    ELSE IF input.priceMatches THEN "incurred"
+    ELSE "no-economic-claim"
+UnpricedReason(input) == "none"
 NotAssessedReason(input) ==
     IF Classification(input) # "not-assessed" THEN "none"
     ELSE IF input.exclusion = "protection" THEN "protected"
@@ -132,8 +129,8 @@ CoverageClass(input) ==
     THEN "no-coverage" ELSE "fresh"
 ReasonCode(input) == IF CoverageClass(input) = "no-coverage" THEN "field-absent" ELSE "none"
 AmountBasis(input) ==
-    IF CostState(input) = "priced" THEN "gross"
-    ELSE IF Classification(input) = "below-threshold" THEN "known-zero"
+    IF CostState(input) = "incurred" THEN "incurred-cost"
+    ELSE IF Classification(input) = "no-finding" THEN "uncertain"
     ELSE IF Classification(input) = "not-assessed" /\ input.exclusion = "none"
     THEN "absent"
     ELSE "uncertain"
@@ -144,10 +141,10 @@ NextAction(input) ==
     ELSE IF Classification(input) = "not-assessed" /\ input.scope = "unknown"
     THEN "resolve-scope"
     ELSE IF Classification(input) = "not-assessed" THEN "collect-missing"
-    ELSE IF CostState(input) = "unpriced" THEN "collect-missing"
+    ELSE IF CostState(input) = "no-economic-claim" THEN "collect-missing"
     ELSE "assess"
-ObservedCents(input) == IF CostState(input) = "priced" THEN 14400 ELSE 0
-ObservedMicros(input) == IF CostState(input) = "priced" THEN 144000000 ELSE 0
+ObservedCents(input) == 0
+ObservedMicros(input) == IF CostState(input) = "incurred" THEN 144000000 ELSE 0
 SavingsClaim(input) == 0
 Result(input) ==
     [id |-> input.id, account |-> input.account, region |-> input.region,
@@ -174,7 +171,7 @@ AdverseCalls == <<At(Compute, 1, 1),
 ThresholdCalls == <<At(AtThreshold, 1, 1), At(BelowThreshold, 2, 2)>>
 Calls == CASE Scenario = "accepted" -> AcceptedCalls
            [] Scenario = "adverse" -> AdverseCalls
-           [] Scenario = "threshold" -> ThresholdCalls
+           [] Scenario = "usage-boundary" -> ThresholdCalls
 CallLimit == Len(Calls)
 MaxRetained == 9
 ASSUME CallLimit <= 10
@@ -304,7 +301,7 @@ AdverseEvidenceUnknown ==
     /\ AmountBasis(PeriodMismatch) = "absent" /\ ObservedMicros(PeriodMismatch) = 0
     /\ Classification(MissingCoveragePeriod) = "not-assessed"
     /\ Classification(MislabeledPublicationPeriod) = "flagged"
-    /\ CostState(MislabeledPublicationPeriod) = "priced"
+    /\ CostState(MislabeledPublicationPeriod) = "no-economic-claim"
     /\ Classification(InvalidatedInput(MislabeledPublicationPeriod)) = "not-assessed"
     /\ CostState(InvalidatedInput(MislabeledPublicationPeriod)) = "none"
     /\ NotAssessedReason(InvalidatedInput(MislabeledPublicationPeriod)) = "missing-period-binding"
@@ -319,17 +316,16 @@ AdverseEvidenceUnknown ==
     /\ CostState(ForeignUsage) = "none"
     /\ AmountBasis(ForeignUsage) = "absent" /\ ObservedMicros(ForeignUsage) = 0
     /\ AmountBasis(PeriodMismatch) = "absent" /\ ObservedMicros(PeriodMismatch) = 0
-    /\ CostState(PriceMismatch) = "unpriced" /\ AmountBasis(PriceMismatch) = "uncertain"
-    /\ UnpricedReason(PriceMismatch) = "price-or-dimension-mismatch"
+    /\ CostState(PriceMismatch) = "no-economic-claim" /\ AmountBasis(PriceMismatch) = "uncertain"
     /\ Classification(MissingPricePeriod) = "not-assessed"
     /\ NotAssessedReason(MissingPricePeriod) = "missing-period-binding"
     /\ CostState(MissingPricePeriod) = "none"
-    /\ Classification(SubjectScoped) = "not-eligible" /\ NextAction(SubjectScoped) = "review-eligibility"
+    /\ Classification(SubjectScoped) = "no-finding" /\ NextAction(SubjectScoped) = "assess"
     /\ AmountBasis(SubjectScoped) = "uncertain"
 AssessEligibilityGuard ==
     /\ Eligible(Compute)
-    /\ ~Eligible(MissingInstanceType)
-    /\ Classification(MissingInstanceType) = "not-eligible"
+    /\ Eligible(MissingInstanceType)
+    /\ Classification(MissingInstanceType) = "flagged"
     /\ ~Eligible(WrongResourceKind)
     /\ Classification(WrongResourceKind) = "not-eligible"
     /\ ~Eligible(MismatchedSubjectKey)
@@ -337,14 +333,11 @@ AssessEligibilityGuard ==
     /\ ~Eligible(MismatchedPlan)
     /\ Classification(MismatchedPlan) = "not-eligible"
 BoundaryIsExact ==
-    /\ Classification(AtThreshold) = "below-threshold" /\ NextAction(AtThreshold) = "assess"
-    /\ AmountBasis(AtThreshold) = "known-zero"
-    /\ Classification(BelowThreshold) = "flagged" /\ AmountBasis(BelowThreshold) = "gross"
-    /\ Classification(QuotedHoursMismatch) = "flagged"
-    /\ CostState(QuotedHoursMismatch) = "unpriced"
-    /\ UnpricedReason(QuotedHoursMismatch) = "price-usage-mismatch"
-    /\ AmountBasis(QuotedHoursMismatch) = "uncertain"
-    /\ Classification(SubjectScoped) = "not-eligible"
+    /\ Classification(AtThreshold) = "flagged"
+    /\ AmountBasis(AtThreshold) = "uncertain"
+    /\ Classification(BelowThreshold) = "no-finding"
+    /\ AmountBasis(BelowThreshold) = "uncertain"
+    /\ Classification(SubjectScoped) = "no-finding"
 DuplicateBounded ==
     /\ Cardinality({<<Result(Compute).id, Result(Compute).account, Result(Compute).region,
                      Result(Compute).resourceKind, Result(Compute).subject>>,
@@ -437,7 +430,7 @@ FreshAdverseResultHasNoStaleSuccess ==
              /\ rejectedEvents[4] = Result(AtPublicationPeriod(At(Compute, 7, 9), "202611"))
              /\ events[7] = Result(At(Compute, 8, 8))
              /\ lastError = "period-mismatch"
-             /\ events[1].outcome = "flagged" /\ events[1].cost = "priced"
+             /\ events[1].outcome = "flagged" /\ events[1].cost = "no-economic-claim"
              /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
              /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
              /\ events[3].notAssessedReason = "missing-period-binding"
@@ -447,7 +440,7 @@ FreshAdverseResultHasNoStaleSuccess ==
              /\ publicResult = events[7] /\ consumerResult = events[7]
              /\ retained[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] =
                 {events[1], events[2], events[3], events[4], events[5], events[6], events[7]}
-             /\ publicResult.outcome = "flagged" /\ publicResult.cost = "priced"
+             /\ publicResult.outcome = "flagged" /\ publicResult.cost = "incurred"
              /\ publicResult.observedAt = 8 /\ publicResult.reference = 8
              /\ lastPublicationAt = 8 /\ lastError = "period-mismatch" /\ publishedSavings = 0
 AcceptedWitness ==
@@ -455,8 +448,8 @@ AcceptedWitness ==
     /\ Len(rejectedEvents) = 0 /\ lastError = "duplicate"
     /\ Len(duplicateEvents) = 1
     /\ duplicateEvents[1] = Result(At(Compute, 1, 1))
-    /\ events[1] = Result(At(Compute, 1, 1)) /\ events[1].cost = "priced"
-    /\ events[1].observedCents = 14400 /\ events[1].savingsClaim = 0
+    /\ events[1] = Result(At(Compute, 1, 1)) /\ events[1].cost = "incurred"
+    /\ events[1].observedCents = 0 /\ events[1].savingsClaim = 0
     /\ events[2] = Result(At(SecondAccountCompute, 1, 1))
     /\ events[2].id = events[1].id /\ events[2].subject = events[1].subject
     /\ events[3] = Result(At(Ec2, 2, 2))
@@ -480,7 +473,7 @@ AdverseWitness ==
     /\ rejectedEvents[4] = Result(AtPublicationPeriod(At(Compute, 7, 9), "202611"))
     /\ events[7] = Result(At(Compute, 8, 8))
     /\ lastError = "period-mismatch"
-    /\ events[1].outcome = "flagged" /\ events[1].cost = "priced"
+    /\ events[1].outcome = "flagged" /\ events[1].cost = "no-economic-claim"
     /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
     /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
     /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
@@ -490,7 +483,7 @@ AdverseWitness ==
     /\ events[5].notAssessedReason = "missing-resource-binding"
     /\ events[6].notAssessedReason = "missing-period-binding"
     /\ events[7] = Result(At(Compute, 8, 8))
-    /\ events[7].cost = "priced" /\ events[7].observedAt = 8
+    /\ events[7].cost = "incurred" /\ events[7].observedAt = 8
     /\ events[7].reference = 8
     /\ publicResult = events[7] /\ consumerResult = events[7]
     /\ ledger[<<events[7].id, events[7].account, events[7].region, events[7].resourceKind, events[7].subject>>] = events[7]
@@ -499,8 +492,8 @@ AdverseWitness ==
     /\ lastPublicationAt = 8 /\ publishedSavings = 0
 ThresholdWitness ==
     /\ phase = "done" /\ Len(events) = 2
-    /\ events[1].outcome = "below-threshold" /\ events[1].amountBasis = "known-zero"
-    /\ events[2].outcome = "flagged" /\ events[2].amountBasis = "gross"
+    /\ events[1].outcome = "flagged" /\ events[1].amountBasis = "uncertain"
+    /\ events[2].outcome = "no-finding" /\ events[2].amountBasis = "uncertain"
     /\ publicResult = events[2] /\ consumerResult = events[2] /\ lastPublicationAt = 2
     /\ ledger[<<events[2].id, events[2].account, events[2].region, events[2].resourceKind, events[2].subject>>] = events[2]
 AcceptedWitnessInvariant == phase # "done" \/ AcceptedWitness
