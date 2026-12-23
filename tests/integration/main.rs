@@ -31,15 +31,19 @@ fn decode_report(mut bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
 
 mod aix05_portable;
 mod catalog_models;
+mod cost_cli;
 mod fleet_e2e;
 mod graph_rebuild_cli;
 mod mcp_cli;
 mod product_is_read_only;
 mod query_cli;
+mod query_library_cli;
 mod read_freshness;
 mod read_get;
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
 mod read_support;
+mod report_cli;
+mod snapshot_cli;
 mod sql_cli;
 mod asof_sql_cli;
 mod sweep_ctrl_c;
