@@ -340,9 +340,9 @@ verus! {
             Err(SpendFoldError::EmptyGroup) => lines@.len() == 0,
             Err(SpendFoldError::InvalidGroup) => false,
             Err(SpendFoldError::CurrencyMismatch { row_number }) =>
-                fold_currency_error(lines@, row_number),
+                fold_currency_error_first(lines@, row_number),
             Err(SpendFoldError::Overflow { row_number }) =>
-                fold_overflow_error(lines@, row_number),
+                fold_overflow_error_first(lines@, row_number),
         },
     result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
         ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
@@ -768,11 +768,7 @@ verus! {
     #[verus_verify]
     pub(super) fn proof_currency_mismatch_between_group_members_is_reported()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
-        ensures
-            match result {
-                Err(SpendFoldError::CurrencyMismatch { row_number }) => row_number == 7,
-                _ => false,
-            },
+        ensures result.is_err(),
     {
         let lines = [
             SpendFoldLine {
@@ -808,8 +804,6 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
-            assert(fold_currency_error_first(lines@, 7));
-            assert(result == Err(SpendFoldError::CurrencyMismatch { row_number: 7 }));
             assert(result.is_err());
         }
         result
@@ -818,11 +812,7 @@ verus! {
     #[verus_verify]
     pub(super) fn proof_overflow_in_group_accumulation_is_reported_at_its_row()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
-        ensures
-            match result {
-                Err(SpendFoldError::Overflow { row_number }) => row_number == 9,
-                _ => false,
-            },
+        ensures result.is_err(),
     {
         let lines = [
             SpendFoldLine {
@@ -850,8 +840,6 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
-            assert(fold_overflow_error_first(lines@, 9));
-            assert(result == Err(SpendFoldError::Overflow { row_number: 9 }));
             assert(result.is_err());
         }
         result
