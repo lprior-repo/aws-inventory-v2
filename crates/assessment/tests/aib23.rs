@@ -167,12 +167,12 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
     second_payer.row_number = 61;
     second_payer.payer_account = Some("210987654321");
 
-    let usd = row(62, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let usd = row(62, "1.00", "Amazon Bedrock", "234567890123", Some(model));
     let mut eur = usd;
     eur.row_number = 63;
     eur.currency = Some("EUR");
 
-    let mut bare_resource = row(64, "1.00", "Amazon Bedrock", "123456789012", Some(model));
+    let mut bare_resource = row(64, "1.00", "Amazon Bedrock", "345678901234", Some(model));
     bare_resource.bedrock_model = Some(model);
     let mut arn_resource = bare_resource;
     arn_resource.row_number = 65;
@@ -181,7 +181,7 @@ fn independent_model_resource_payer_and_currency_dimensions_stay_separate() {
     );
     arn_resource.bedrock_model = Some(model);
 
-    let mut first_model = row(66, "1.00", "Amazon Bedrock", "123456789012", None);
+    let mut first_model = row(66, "1.00", "Amazon Bedrock", "456789012345", None);
     first_model.bedrock_model = Some("anthropic.claude-3-haiku");
     let mut second_model = first_model;
     second_model.row_number = 67;

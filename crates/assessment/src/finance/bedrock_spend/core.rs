@@ -456,6 +456,7 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
         #[cfg(inventory_verus)]
         proof! {
             reveal(checked_add_spec);
+            reveal(fold_sum_out_of_range);
             reveal_with_fuel(fold_usage_prefix, 4);
             reveal_with_fuel(fold_spend_prefix, 4);
             let line_view = lines@[(index - 1) as int];
@@ -471,6 +472,8 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
             assert(prefix =~= prev_prefix.push(line_view));
             assert(fold_usage_prefix(prefix) == fold_usage_prefix(prev_prefix) + line_view.usage_units as int);
             assert(fold_spend_prefix(prefix) == fold_spend_prefix(prev_prefix) + line_view.spend_units as int);
+            assert(!fold_sum_out_of_range(fold_usage_sum(lines@, index as int)));
+            assert(!fold_sum_out_of_range(fold_spend_sum(lines@, index as int)));
         }
     }
     #[cfg(inventory_verus)]
@@ -743,6 +746,7 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            assert(result == Err(SpendFoldError::CurrencyMismatch { row_number: 7 }));
             assert(result.is_err());
         }
         result
@@ -783,6 +787,7 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            assert(result == Err(SpendFoldError::Overflow { row_number: 9 }));
             assert(result.is_err());
         }
         result
