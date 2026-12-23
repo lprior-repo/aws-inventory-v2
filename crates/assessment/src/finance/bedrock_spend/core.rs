@@ -804,6 +804,13 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            reveal(fold_currency_error_first);
+            reveal(fold_currencies_differ);
+            assert(fold_currency_error_first(lines@, 7)) by {
+                let index = 1int;
+                assert(lines@[index].row_number == 7);
+                assert(fold_currencies_differ(lines@[index].currency, lines@[0].currency));
+            }
             assert(result.is_err());
         }
         result
@@ -840,6 +847,21 @@ verus! {
             reveal(fold_credit_usage_zero);
             assert(fold_models_agree(lines@));
             assert(fold_credit_usage_zero(lines@));
+            reveal(fold_overflow_error_first);
+            reveal(fold_sum_out_of_range);
+            reveal(fold_usage_sum);
+            reveal(fold_usage_prefix);
+            assert(fold_overflow_error_first(lines@, 9)) by {
+                let index = 1int;
+                assert(lines@[index].row_number == 9);
+                assert(fold_currencies_agree(lines@[index].currency, lines@[0].currency));
+                assert(fold_usage_sum(lines@, index) == i128::MAX as int) by {
+                    reveal_with_fuel(fold_usage_prefix, 3);
+                }
+                assert(fold_sum_out_of_range(
+                    fold_usage_sum(lines@, index) + lines@[index].usage_units as int,
+                ));
+            }
             assert(result.is_err());
         }
         result
