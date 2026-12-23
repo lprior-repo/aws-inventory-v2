@@ -130,7 +130,7 @@ async fn consumer_filters_region_and_preserves_recovery_after_missing_binding() 
         } => {
             check_eq!(
                 columns,
-                vec![q03::ColumnSchema::new("id", q03::ScalarType::Text, true)]
+                vec![q03::ColumnSchema::new("id", q03::ScalarType::Text, false)]
             );
             check_eq!(
                 rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
