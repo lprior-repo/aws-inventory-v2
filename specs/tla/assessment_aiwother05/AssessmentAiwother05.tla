@@ -132,8 +132,13 @@ Outcome(in) ==
     ELSE IF in.qty < 0 THEN "invalid-quantity"
     ELSE IF MissingRateReason(in) THEN "missing-rate"
     ELSE IF in.rateUnit < 0 THEN "invalid-rate"
-    ELSE IF in.qty * in.rateUnit >= Threshold THEN "priced"
+    ELSE IF in.qty > 0 /\ in.qty * in.rateUnit >= Threshold THEN "priced"
     ELSE "below-threshold"
+
+ZeroCostMakesNoClaim ==
+    \A in \in Inputs :
+        (in.qty = 0 \/ in.rateUnit = 0) =>
+            Outcome(in) # "priced" /\ Savings(in) = 0
 
 Init ==
     /\ phase = "load"
@@ -208,7 +213,7 @@ TypeOK ==
     /\ sawRecovery \in BOOLEAN
     /\ sawEffectiveDateRejected \in BOOLEAN
 
-NoClaimUnlessPriced == outputSavings # 0 => result = "priced"
+NoClaimUnlessPriced == outputSavings # 0 => result = "priced" /\ outputSavings > 0
 PricedMeetsThreshold == result = "priced" =>
     outputSavings >= Threshold /\ current.check = "dms" /\ current.quoteValid /\ DmsQuoteFields(current)
 OnlyIdAndSubjectWhenPriced == result = "priced" => outputCheck = current.check /\ outputSubject = current.subject

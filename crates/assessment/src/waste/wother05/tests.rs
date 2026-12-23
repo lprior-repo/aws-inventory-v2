@@ -134,6 +134,38 @@ fn expected_pipeline_property_class(evidence: OtherEvidence) -> Classification {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     }
 }
+/// The stale/unpriced outcome is reachable only through the P signal: zero
+/// executions across the whole lookback and inactivity strictly past 90 days.
+/// Both boundary directions are pinned here, and the unpriced result never
+/// carries a savings claim.
+#[test]
+fn stale_pipeline_boundary_reaches_unpriced_assessment() -> TestResult {
+    let stale = pipeline_input("stale-past-lookback", pipeline_evidence(0, 91));
+    assert_class(
+        stale,
+        Classification::NotAssessed(NotAssessedReason::MissingRate),
+    )?;
+    let stale = one(stale)?;
+    assert!(
+        !stale.is_priced(),
+        "unpriced stale pipeline claimed savings"
+    );
+    assert_eq!(stale.monthly_savings(), 0);
+
+    // Boundary direction one: inactivity exactly at the lookback edge is still
+    // active, so the signal does not qualify.
+    assert_class(
+        pipeline_input("active-at-lookback", pipeline_evidence(0, 90)),
+        Classification::NotEligible,
+    )?;
+    // Boundary direction two: any execution inside the lookback excludes the
+    // subject regardless of inactivity.
+    assert_class(
+        pipeline_input("active-one-execution", pipeline_evidence(1, 91)),
+        Classification::NotEligible,
+    )?;
+    Ok(())
+}
 
 proptest! {
     #![proptest_config(ProptestConfig {
