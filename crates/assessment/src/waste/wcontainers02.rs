@@ -42,7 +42,7 @@ verus! {
             if byte == 0 || byte > 127 {
                 None
             } else {
-                let mut bytes = [0; 255];
+                let mut bytes = [0u8; 255];
                 bytes[0] = byte;
                 Some(TaskDefinitionFamily { bytes, length: 1 })
             }
@@ -103,44 +103,51 @@ verus! {
             ObservedFamily { state: ObservedFamilyState::Known, family }
         }
 
-        pub closed spec fn missing_spec() -> Self {
-            ObservedFamily {
-                state: ObservedFamilyState::Missing,
-                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
-            }
-        }
-
-        pub closed spec fn partial_spec() -> Self {
-            ObservedFamily {
-                state: ObservedFamilyState::Partial,
-                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
-            }
-        }
-
         #[cfg_attr(inventory_verus, verifier::when_used_as_spec(known_spec))]
         pub fn known(family: TaskDefinitionFamily) -> (result: Self)
-            ensures result == Self::known_spec(family)
+            ensures
+                result == Self::known_spec(family),
+                Self::is_known(result),
+                Self::known_family(result) == family,
         {
             ObservedFamily { state: ObservedFamilyState::Known, family }
         }
 
-        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(missing_spec))]
+        pub closed spec fn is_known(this: Self) -> bool {
+            this.state == ObservedFamilyState::Known
+        }
+
+        pub closed spec fn known_family(this: Self) -> TaskDefinitionFamily {
+            this.family
+        }
+
+        pub closed spec fn is_missing(this: Self) -> bool {
+            this.state == ObservedFamilyState::Missing
+        }
+
         pub fn missing() -> (result: Self)
-            ensures result == Self::missing_spec()
+            ensures Self::is_missing(result), !Self::is_known(result)
         {
+            let mut bytes = [0u8; 255];
+            bytes[0] = 0;
             ObservedFamily {
                 state: ObservedFamilyState::Missing,
-                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes, length: 0 },
             }
         }
 
-        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(partial_spec))]
+        pub closed spec fn is_partial(this: Self) -> bool {
+            this.state == ObservedFamilyState::Partial
+        }
+
         pub fn partial() -> (result: Self)
-            ensures result == Self::partial_spec()
+            ensures Self::is_partial(result), !Self::is_known(result)
         {
+            let mut bytes = [0u8; 255];
+            bytes[0] = 0;
             ObservedFamily {
                 state: ObservedFamilyState::Partial,
-                family: TaskDefinitionFamily { bytes: [0u8; 255], length: 0 },
+                family: TaskDefinitionFamily { bytes, length: 0 },
             }
         }
     }
@@ -277,23 +284,28 @@ verus! {
 
 
 
-    pub closed spec fn observed_families_match(
+    pub open spec fn observed_families_match(
         requested: ObservedFamily,
         active: ObservedFamily,
         metric: ObservedFamily,
         window: ObservedFamily,
     ) -> bool {
-        match (requested, active, metric, window) {
-            (
-            ObservedFamily { state: ObservedFamilyState::Known, family: requested },
-            ObservedFamily { state: ObservedFamilyState::Known, family: active },
-            ObservedFamily { state: ObservedFamilyState::Known, family: metric },
-            ObservedFamily { state: ObservedFamilyState::Known, family: window },
-        ) => task_families_match(requested, active)
-            && task_families_match(requested, metric)
-            && task_families_match(requested, window),
-            _ => false,
-        }
+        ObservedFamily::is_known(requested)
+            && ObservedFamily::is_known(active)
+            && ObservedFamily::is_known(metric)
+            && ObservedFamily::is_known(window)
+            && task_families_match(
+                ObservedFamily::known_family(requested),
+                ObservedFamily::known_family(active),
+            )
+            && task_families_match(
+                ObservedFamily::known_family(requested),
+                ObservedFamily::known_family(metric),
+            )
+            && task_families_match(
+                ObservedFamily::known_family(requested),
+                ObservedFamily::known_family(window),
+            )
     }
 
 
@@ -466,7 +478,7 @@ verus! {
         )
     }
 
-    pub closed spec fn res_classification_model(ev: ContainerEvidence) -> Classification {
+    pub open spec fn res_classification_model(ev: ContainerEvidence) -> Classification {
         match ev.reserved_units {
             Observed::Missing => Classification::NotAssessed(NotAssessedReason::MissingReservedUnits),
             Observed::Partial => Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
@@ -543,7 +555,29 @@ fn task_families_match_exec(
     requested: TaskDefinitionFamily,
     candidate: TaskDefinitionFamily,
 ) -> bool {
-    let bytes_equal = requested.bytes.eq(&candidate.bytes);
+    #[cfg(inventory_verus)]
+    let bytes_equal = {
+        let mut bytes_equal = true;
+        let mut index: usize = 0;
+        verus_exec_expr! {
+            while index < requested.bytes.len()
+                invariant index <= 255,
+                    bytes_equal == (forall|i: int| 0 <= i < index as int
+                        ==> requested.bytes@[i] == candidate.bytes@[i]),
+                decreases requested.bytes.len() - index,
+            {
+                bytes_equal = bytes_equal && requested.bytes[index] == candidate.bytes[index];
+                index += 1;
+            }
+        }
+        bytes_equal
+    };
+    #[cfg(not(inventory_verus))]
+    let bytes_equal = requested
+        .bytes
+        .iter()
+        .zip(candidate.bytes.iter())
+        .all(|(left, right)| left == right);
     #[cfg(inventory_verus)]
     proof! {
         assert(bytes_equal == (requested.bytes@ =~= candidate.bytes@));
@@ -748,6 +782,28 @@ pub fn classify(check: CheckId, ev: ContainerEvidence) -> Classification {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_window_complete(start, end, covered_days)))]
+fn reservation_window_complete_exec(
+    start: Observed,
+    end: Observed,
+    covered_days: Observed,
+) -> bool {
+    let result = match (start, end, covered_days) {
+        (Observed::Known(start_day), Observed::Known(end_day), Observed::Known(days)) => {
+            match flux_core::checked_sub_i128(end_day, start_day) {
+                Some(duration) => flux_core::reservation_window_coverage(start_day, duration, days),
+                None => false,
+            }
+        }
+        _ => false,
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(reservation_window_complete);
+    }
+    result
+}
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == reservation_windows_match_fields(schedule_start, schedule_end, schedule_covered, history_start, history_end, history_covered)))]
 fn reservation_windows_match_exec(
     schedule_start: Observed,
@@ -757,12 +813,24 @@ fn reservation_windows_match_exec(
     history_end: Observed,
     history_covered: Observed,
 ) -> bool {
-    reservation_window_complete_exec(schedule_start, schedule_end, schedule_covered)
+    let result = reservation_window_complete_exec(schedule_start, schedule_end, schedule_covered)
         && reservation_window_complete_exec(history_start, history_end, history_covered)
-        && schedule_start == history_start
-        && schedule_end == history_end
+        && observed_equal_exec(schedule_start, history_start)
+        && observed_equal_exec(schedule_end, history_end);
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(reservation_window_complete);
+        reveal(reservation_windows_match_fields);
+        assert(result == reservation_windows_match_fields(
+            schedule_start, schedule_end, schedule_covered,
+            history_start, history_end, history_covered,
+        ));
+    }
+    result
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == complete_memory_coverage(observed, required, covered_days, start, end)))]
 fn observed_coverage_complete(
     observed: Observed,
     required: Observed,
@@ -869,6 +937,11 @@ fn mem_classify(ev: ContainerEvidence) -> Classification {
     }
     let interval_complete =
         memory_window_interval_complete(ev.memory_window_start_day, ev.memory_window_end_day);
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(complete_memory_coverage);
+        reveal(complete_p95_coverage);
+    }
     let memory_coverage_complete = observed_coverage_complete(
         ev.memory_window_sample_count,
         ev.memory_window_required_sample_count,

@@ -22,6 +22,14 @@ fn mem_ev(
         result.active_task_definition_family == ObservedFamily::known_spec(family),
         result.metric_task_definition_family == ObservedFamily::known_spec(family),
         result.memory_window_task_definition_family == ObservedFamily::known_spec(family),
+        ObservedFamily::is_known(result.task_definition_family),
+        ObservedFamily::is_known(result.active_task_definition_family),
+        ObservedFamily::is_known(result.metric_task_definition_family),
+        ObservedFamily::is_known(result.memory_window_task_definition_family),
+        ObservedFamily::known_family(result.task_definition_family) == family,
+        ObservedFamily::known_family(result.active_task_definition_family) == family,
+        ObservedFamily::known_family(result.metric_task_definition_family) == family,
+        ObservedFamily::known_family(result.memory_window_task_definition_family) == family,
         result.active_task_definition_revision == Observed::Known(7),
         result.metric_task_definition_revision == Observed::Known(7),
         result.memory_window_task_definition_revision == Observed::Known(7),
@@ -47,7 +55,7 @@ fn mem_ev(
         !result.standby,
         result.cleanup_safety == CleanupSafety::Clear,
         result.memory_rate_per_mib_month == rate,
-        result.reserved_unit_rate_per_month == None,
+        result.reserved_unit_rate_per_month == None::<i128>,
 {
     ContainerEvidence {
         kind: ResourceKind::EcsTaskDefinition,
@@ -109,7 +117,7 @@ fn svc_ev(units: i128, assigned: Observed, rate: Option<i128>) -> (result: Conta
         result.task_history_covered_day_count == Observed::Known(30),
         !result.standby,
         result.cleanup_safety == CleanupSafety::Clear,
-        result.memory_rate_per_mib_month == None,
+        result.memory_rate_per_mib_month == None::<i128>,
         result.reserved_unit_rate_per_month == rate,
 {
     ContainerEvidence {
@@ -158,7 +166,7 @@ fn witness_memory_exact_threshold() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -176,7 +184,7 @@ fn witness_memory_one_mib_outside_threshold() -> (result: Classification)
         1024,
         Observed::Known(257),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -194,7 +202,7 @@ fn witness_memory_stale_active_revision() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence {
         active_task_definition_revision: Observed::Known(8),
@@ -215,7 +223,7 @@ fn witness_memory_stale_metric_revision() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence {
         metric_task_definition_revision: Observed::Known(8),
@@ -236,7 +244,7 @@ fn witness_memory_matching_revisions() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -254,7 +262,7 @@ fn witness_memory_missing_observation() -> (result: Classification)
         1024,
         Observed::Missing,
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -271,7 +279,7 @@ fn witness_memory_incomplete_interval() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { memory_window_complete: false, ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -289,7 +297,7 @@ fn witness_memory_missing_task_family() -> (result: Classification)
         1024,
         Observed::Known(0),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence {
         task_definition_family: ObservedFamily::missing(),
@@ -310,7 +318,7 @@ fn witness_memory_sparse_window_coverage() -> (result: Classification)
         1024,
         Observed::Known(0),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { memory_window_sample_count: Observed::Known(1), ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -328,7 +336,7 @@ fn witness_memory_clustered_day_coverage() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence {
         memory_window_covered_day_count: Observed::Known(1),
@@ -350,7 +358,7 @@ fn witness_memory_sparse_p95_coverage() -> (result: Classification)
         1024,
         Observed::Known(0),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { p95_sample_count: Observed::Known(1), ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -368,7 +376,7 @@ fn witness_memory_p95_window_mismatch() -> (result: Classification)
         1024,
         Observed::Known(0),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { p95_window_end_day: Observed::Known(29), ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -386,7 +394,7 @@ fn witness_memory_missing_revision() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { task_definition_revision: Observed::Missing, ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -404,7 +412,7 @@ fn witness_memory_missing_rate() -> (result: Classification)
         1024,
         Observed::Known(256),
         None,
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -421,7 +429,7 @@ fn witness_memory_invalid_quantity() -> (result: Classification)
         -5,
         Observed::Known(1),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -438,7 +446,7 @@ fn witness_memory_zero_delta() -> (result: Classification)
         1024,
         Observed::Known(1024),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -455,7 +463,7 @@ fn witness_memory_arithmetic_overflow() -> (result: Classification)
         i128::MAX,
         Observed::Known(i128::MAX),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -472,7 +480,7 @@ fn witness_memory_savings_overflow() -> (result: Classification)
         2,
         Observed::Known(0),
         Some(i128::MAX),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -489,7 +497,7 @@ fn witness_memory_stale_window_revision() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence {
         memory_window_task_definition_revision: Observed::Known(8),
@@ -510,7 +518,7 @@ fn witness_memory_short_interval_is_not_assessed() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { memory_window_end_day: Observed::Known(29), ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -528,7 +536,7 @@ fn witness_memory_missing_interval_is_not_assessed() -> (result: Classification)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let evidence = ContainerEvidence { memory_window_end_day: Observed::Missing, ..complete };
     let result = classify(CheckId::LowRequestedMemory, evidence);
@@ -546,7 +554,7 @@ fn witness_memory_partial_observation() -> (result: Classification)
         1024,
         Observed::Partial,
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let result = classify(CheckId::LowRequestedMemory, evidence);
     reveal(classification_model);
@@ -741,7 +749,7 @@ fn witness_check_id_kind_isolation() -> (result: bool)
         1024,
         Observed::Known(256),
         Some(1),
-        TaskDefinitionFamily::from_single_ascii(b'A').unwrap(),
+        TaskDefinitionFamily::from_single_ascii(65u8).unwrap(),
     );
     let reservation_result = classify(CheckId::UnscheduledReservedCapacity, task);
     assert(reservation_result == Classification::NotEligible);

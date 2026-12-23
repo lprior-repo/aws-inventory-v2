@@ -553,9 +553,13 @@ pub fn assess_and_project_recommendation<'a>(
         selected.evidence_reference(),
         finding.finding().period(),
     );
-    let projection = match AdmittedContainerObservation::bind(finding, observation) {
-        Ok(admitted) => project_admitted_observation(admitted, price, period, amount_buffer),
-        Err(error) => Err(error),
+    let projection = if matches!(classification, Classification::NotAssessed(_)) {
+        Ok(None)
+    } else {
+        match AdmittedContainerObservation::bind(finding, observation) {
+            Ok(admitted) => project_admitted_observation(admitted, price, period, amount_buffer),
+            Err(error) => Err(error),
+        }
     };
     CurrentRecommendation {
         classification,

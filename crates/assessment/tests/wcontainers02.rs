@@ -523,10 +523,7 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
                 == ConsumerEligibility::Withheld(Withheld::NotAssessed(
                     NotAssessedReason::MissingCleanupSafety,
                 ))
-            && matches!(
-                unknown_result.projection,
-                Err(RecommendationError::EvidenceMismatch)
-            )
+            && matches!(unknown_result.projection, Ok(None))
             && output.is_empty(),
         "unknown safety evidence changed the finding or published savings",
     )?;
@@ -570,10 +567,7 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
                 == ConsumerEligibility::Withheld(Withheld::NotAssessed(
                     NotAssessedReason::ArithmeticOverflow,
                 ))
-            && matches!(
-                overflow_result.projection,
-                Err(RecommendationError::EvidenceMismatch)
-            )
+            && matches!(overflow_result.projection, Ok(None))
             && output.is_empty(),
         "overflow reservation evidence changed the finding or published savings",
     )?;
@@ -1545,10 +1539,7 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
             "missing or partial sample evidence retained a priced classification",
         )?;
         ensure(
-            matches!(
-                rejected.projection,
-                Err(RecommendationError::EvidenceMismatch)
-            ),
+            matches!(rejected.projection, Ok(None)),
             "unbound missing or partial sample evidence was accepted",
         )?;
         ensure(
@@ -1673,7 +1664,7 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         )?;
         ensure(
             matches!(incomplete_result.projection, Ok(None)),
-            "incomplete sample coverage reached the savings consumer",
+            "incomplete sample coverage was accepted against stale finding provenance",
         )?;
         ensure(
             current_buffer == "caller-prefix",
@@ -1776,7 +1767,19 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         "2024-01-01T00:00:00Z",
     )?;
     let zero_rate_price = priced_container(&zero_rate_index, "0.75")?;
-    let zero_rate_evidence = mem(1024, Observed::Known(256), Some(0));
+    let zero_rate_evidence = ContainerEvidence {
+        memory_rate_per_mib_month: Some(0),
+        ..priced
+    };
+    let zero_rate_source = b"cur://wcontainers02-zero-rate";
+    let (zero_rate_finding, zero_rate_key) =
+        container_finding_for_memory_observation(zero_rate_source, zero_rate_evidence)?;
+    let zero_rate_view = container_view(&zero_rate_finding, &zero_rate_key, zero_rate_source)?;
+    let zero_rate_finding_view = zero_rate_view
+        .findings()
+        .next()
+        .ok_or("zero-rate finding missing")?;
+    let zero_rate_safe = container_safe_report(&zero_rate_view)?;
     let zero_rate_classification = classify(CheckId::LowRequestedMemory, zero_rate_evidence);
     ensure(
         zero_rate_classification == Classification::Priced { monthly_savings: 0 },
@@ -1784,7 +1787,7 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let mut zero_rate_buffer = String::new();
     let zero_rate_result = assess_and_project_recommendation(
-        finding_view,
+        zero_rate_finding_view,
         CheckId::LowRequestedMemory,
         zero_rate_evidence,
         zero_rate_price,
@@ -1809,7 +1812,7 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let zero_batch = BatchRecommendation::new(
         CheckId::LowRequestedMemory,
-        finding_view,
+        zero_rate_finding_view,
         zero_rate_evidence,
         zero_rate_classification,
         zero_recommendation,
@@ -1820,7 +1823,7 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         zero_deduplicated.len() == 1,
         "zero recommendation was discarded",
     )?;
-    let zero_csv = encode_savings_csv(&view, &safe, &zero_deduplicated)?;
+    let zero_csv = encode_savings_csv(&zero_rate_view, &zero_rate_safe, &zero_deduplicated)?;
     ensure(
         zero_csv == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
         "zero savings recommendation changed at CSV boundary",
@@ -2007,7 +2010,7 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         memory_source,
         "AWS::ECS::TaskDefinition",
         "ecs-task-wcontainers02",
-        "ecs-container-workload-wcontainers02",
+        "ecs-task-wcontainers02",
         ContainerScope {
             account: "123456789012",
             region: "us-east-1",
@@ -2022,7 +2025,7 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         reserved_source,
         "AWS::ECS::Service",
         "ecs-container-wcontainers02",
-        "ecs-container-workload-wcontainers02",
+        "ecs-container-wcontainers02",
         ContainerScope {
             account: "123456789012",
             region: "us-east-1",
@@ -2331,8 +2334,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "recovery emitted unsupported savings",
     )?;
     ensure(
-        memory_view.finding().subject_key() == reserved_view.finding().subject_key(),
-        "distinct rules unexpectedly changed the shared ECS workload subject",
+        memory_view.finding().subject_key() == memory_view.resource().id.as_str().as_bytes()
+            && reserved_view.finding().subject_key()
+                == reserved_view.resource().id.as_str().as_bytes(),
+        "container finding subject keys did not match their resource IDs",
     )?;
     ensure(
         memory_view.stable_id() != reserved_view.stable_id(),
