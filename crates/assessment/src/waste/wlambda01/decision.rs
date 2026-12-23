@@ -15,22 +15,22 @@ impl CheckId {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result@ == match self {
             CheckId::IdleProvisionedConcurrency =>
-                "wlambda01.idle_provisioned_concurrency"@,
+                "lambda.idle_provisioned_concurrency"@,
             CheckId::ExcessProvisionedConcurrency =>
-                "wlambda01.excess_provisioned_concurrency"@,
+                "lambda.excess_provisioned_concurrency"@,
         },
     ))]
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::IdleProvisionedConcurrency => "wlambda01.idle_provisioned_concurrency",
-            CheckId::ExcessProvisionedConcurrency => "wlambda01.excess_provisioned_concurrency",
+            CheckId::IdleProvisionedConcurrency => "lambda.idle_provisioned_concurrency",
+            CheckId::ExcessProvisionedConcurrency => "lambda.excess_provisioned_concurrency",
         }
     }
 
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
-            CheckId::IdleProvisionedConcurrency => b"wlambda01.idle_provisioned_concurrency",
-            CheckId::ExcessProvisionedConcurrency => b"wlambda01.excess_provisioned_concurrency",
+            CheckId::IdleProvisionedConcurrency => b"lambda.idle_provisioned_concurrency",
+            CheckId::ExcessProvisionedConcurrency => b"lambda.excess_provisioned_concurrency",
         }
     }
 
@@ -38,12 +38,12 @@ impl CheckId {
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::IdleProvisionedConcurrency => (
-                "lambda:GetFunctionConfiguration+CloudWatch",
-                "concurrency-hour",
+                "lambda:GetProvisionedConcurrencyConfig+cloudwatch:Invocations",
+                "concurrency-units+invocations+allocated-GB-seconds",
             ),
             CheckId::ExcessProvisionedConcurrency => (
-                "lambda:GetFunctionConfiguration+CloudWatch",
-                "concurrency-hour",
+                "lambda:GetProvisionedConcurrencyConfig+cloudwatch:ConcurrentExecutions",
+                "concurrency-units+peak-concurrency+allocated-GB-seconds",
             ),
         }
     }
@@ -61,13 +61,14 @@ pub enum ResourceKind {
 pub struct LambdaEvidence {
     pub resource_kind: ResourceKind,
     pub provisioned_concurrency: Option<i128>,
+    pub required_floor_excluded: Option<bool>,
     pub lookback_hours: Option<i128>,
     pub observed_invocations: Option<i128>,
     pub observed_peak_concurrency: Option<i128>,
     pub memory_mib: Option<i128>,
+    pub metered_gb_seconds: Option<i128>,
     pub region_digest: Option<[u8; 32]>,
     pub deployed_resource_digest: Option<[u8; 32]>,
-    pub age_days: i128,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -83,52 +84,34 @@ pub(super) fn deployed_identity_matches(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaPolicy {
-    pub idle_threshold: i128,
-    pub excess_threshold: i128,
-    pub retention_days: i128,
-}
+pub struct LambdaPolicy;
 
-#[cfg(not(inventory_verus))]
 impl LambdaPolicy {
     pub const fn default_policy() -> Self {
-        Self {
-            idle_threshold: 1_000_000,
-            excess_threshold: 1_000_000,
-            retention_days: 7,
-        }
+        Self
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRate {
-    pub(super) usd_micros_per_concurrency_hour: Option<i128>,
-    pub(super) memory_mib: Option<i128>,
-    pub(super) region_digest: Option<[u8; 32]>,
-    pub(super) source_digest: Option<[u8; 32]>,
-    quote_authority: bool,
-    quote_unit: Option<u8>,
-    quote_currency: Option<u8>,
-    quote_memory_mib: Option<i128>,
-    quote_region_digest: Option<[u8; 32]>,
-    quote_source_digest: Option<[u8; 32]>,
-    quote_validated: bool,
+    pub(crate) usd_micros_per_gb_second: Option<i128>,
+    pub(crate) memory_mib: Option<i128>,
+    pub(crate) region_digest: Option<[u8; 32]>,
+    pub(crate) source_digest: Option<[u8; 32]>,
+    pub(crate) quote_authority: bool,
+    pub(crate) quote_unit: Option<u8>,
+    pub(crate) quote_currency: Option<u8>,
+    pub(crate) quote_memory_mib: Option<i128>,
+    pub(crate) quote_region_digest: Option<[u8; 32]>,
+    pub(crate) quote_source_digest: Option<[u8; 32]>,
+    pub(crate) quote_validated: bool,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl ResolvedRate {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_concurrency_hour == Some(rate),
-        result.memory_mib == Some(memory_mib),
-        result.region_digest == Some(region_digest),
-        result.source_digest == Some(source_digest),
-        result.quote_authority && result.quote_unit == Some(1) && result.quote_currency == Some(1)
-            && result.quote_memory_mib == Some(memory_mib)
-            && result.quote_region_digest == Some(region_digest)
-            && result.quote_source_digest == Some(source_digest),
-        result.quote_validated == (rate >= 0 && memory_mib > 0),
         resolved_rate_spec(result) == if rate >= 0 && memory_mib > 0 { Some(rate) } else { None },
     ))]
     pub(super) const fn from_published_quote(
@@ -139,7 +122,7 @@ impl ResolvedRate {
     ) -> Self {
         let valid_quote = rate >= 0 && memory_mib > 0;
         let result = Self {
-            usd_micros_per_concurrency_hour: Some(rate),
+            usd_micros_per_gb_second: Some(rate),
             memory_mib: Some(memory_mib),
             region_digest: Some(region_digest),
             source_digest: Some(source_digest),
@@ -161,7 +144,7 @@ impl ResolvedRate {
 
     pub const fn unpriced(memory_mib: Option<i128>, region_digest: Option<[u8; 32]>) -> Self {
         Self {
-            usd_micros_per_concurrency_hour: None,
+            usd_micros_per_gb_second: None,
             memory_mib,
             region_digest,
             source_digest: None,
@@ -177,13 +160,6 @@ impl ResolvedRate {
 
     #[cfg(any(test, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_concurrency_hour == rate,
-        result.memory_mib == memory_mib,
-        result.region_digest == region_digest,
-        result.source_digest == source_digest,
-        !result.quote_authority && result.quote_unit.is_none() && result.quote_currency.is_none()
-            && result.quote_memory_mib.is_none() && result.quote_region_digest.is_none()
-            && result.quote_source_digest.is_none() && !result.quote_validated,
         resolved_rate_spec(result).is_none(),
     ))]
     pub const fn for_memory(
@@ -193,7 +169,7 @@ impl ResolvedRate {
         source_digest: Option<[u8; 32]>,
     ) -> Self {
         Self {
-            usd_micros_per_concurrency_hour: rate,
+            usd_micros_per_gb_second: rate,
             memory_mib,
             region_digest,
             source_digest,
@@ -209,11 +185,7 @@ impl ResolvedRate {
 
     #[cfg(any(test, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_concurrency_hour == rate,
-        result.memory_mib.is_none() && result.region_digest.is_none() && result.source_digest.is_none()
-            && !result.quote_authority && result.quote_unit.is_none() && result.quote_currency.is_none()
-            && result.quote_memory_mib.is_none() && result.quote_region_digest.is_none()
-            && result.quote_source_digest.is_none() && !result.quote_validated,
+        resolved_rate_spec(result).is_none(),
     ))]
     pub const fn unbound(rate: Option<i128>) -> Self {
         Self::for_memory(rate, None, None, None)
@@ -229,12 +201,12 @@ pub enum NotAssessedReason {
     MissingMemoryConfiguration,
     MissingProvisionedLevel,
     MissingLookbackHours,
+    MissingRequiredConcurrencyFloor,
     MissingInvocationObservation,
     MissingPeakObservation,
+    MissingMeteredQuantity,
     InvalidQuantity,
-    InvalidAge,
     InvalidRate,
-    InvalidPolicy,
     ArithmeticOverflow,
     IncompleteScope,
 }
@@ -243,7 +215,6 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Priced { monthly_savings: i128 },
-    BelowThreshold { delta: i128 },
     NotAssessed(NotAssessedReason),
     NotEligible,
 }
@@ -260,82 +231,42 @@ pub open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 
 pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
     opt_nonneg_spec(e.provisioned_concurrency)
-        && match e.lookback_hours {
-            Some(hours) => hours > 0,
-            None => true,
-        }
+        && opt_nonneg_spec(e.lookback_hours)
         && opt_nonneg_spec(e.observed_invocations)
         && opt_nonneg_spec(e.observed_peak_concurrency)
-        && e.age_days >= 0 && match e.memory_mib {
-        Some(memory) => memory > 0,
-        None => true,
-    }
+        && opt_nonneg_spec(e.metered_gb_seconds)
+        && match e.memory_mib {
+            Some(memory) => memory > 0,
+            None => true,
+        }
 }
 
-pub open spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
+pub closed spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
     match (
-        rate.usd_micros_per_concurrency_hour,
+        rate.usd_micros_per_gb_second,
         rate.source_digest,
         rate.quote_authority,
         rate.quote_unit,
         rate.quote_currency,
     ) {
         (Some(r), Some(source), true, Some(1), Some(1)) if r >= 0
-            && matches!(rate.memory_mib, Some(memory) if memory > 0) && rate.quote_memory_mib
-            == rate.memory_mib && rate.region_digest.is_some() && rate.quote_region_digest
-            == rate.region_digest && rate.quote_source_digest == Some(source)
-            && rate.quote_validated => Some(r),
+            && matches!(rate.memory_mib, Some(memory) if memory > 0)
+            && rate.quote_memory_mib == rate.memory_mib
+            && rate.region_digest.is_some() && rate.quote_region_digest == rate.region_digest
+            && rate.quote_source_digest == Some(source) && rate.quote_validated => Some(r),
         _ => None,
     }
 }
 
-pub open spec fn policy_valid_spec(policy: LambdaPolicy) -> bool {
-    policy.idle_threshold >= 0 && policy.excess_threshold >= 0 && policy.retention_days >= 0
+pub open spec fn excess_delta_spec(metered_gb_seconds: i128, rate: i128) -> int {
+    metered_gb_seconds * rate
 }
 
-pub open spec fn idle_delta_spec(provisioned: i128, _lookback: i128, rate: i128) -> int {
-    provisioned * 730 * rate
-}
-
-pub open spec fn excess_delta_spec(
-    provisioned: i128,
-    peak: i128,
-    _lookback: i128,
-    rate: i128,
-) -> int {
-    (provisioned - peak) * 730 * rate
-}
-
-pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+pub open spec fn positive_pricing_classification_spec(delta: i128) -> Classification {
+    if delta > 0 {
         Classification::Priced { monthly_savings: delta }
     } else {
-        Classification::BelowThreshold { delta }
-    }
-}
-
-pub open spec fn either_side_spec(delta: i128, threshold: i128) -> bool {
-    match threshold_classification_spec(delta, threshold) {
-        Classification::Priced { monthly_savings } => {
-            monthly_savings == delta && delta > 0 && delta >= threshold
-        },
-        Classification::BelowThreshold { delta: d } => {
-            d == delta && (delta <= 0 || delta < threshold)
-        },
-        _ => false,
-    }
-}
-
-#[verifier::opaque]
-pub open spec fn checked_level_product_spec(a: i128, b: i128) -> Option<i128> {
-    a.checked_mul(b)
-}
-
-#[verifier::opaque]
-pub open spec fn checked_excess_product_spec(provisioned: i128, peak: i128) -> Option<i128> {
-    match provisioned.checked_sub(peak) {
-        None => None,
-        Some(levels) => levels.checked_mul(730),
+        Classification::NotEligible
     }
 }
 
@@ -344,101 +275,70 @@ pub open spec fn checked_rate_delta_spec(scaled: i128, rate: i128) -> Option<i12
     scaled.checked_mul(rate)
 }
 
-pub open spec fn priced_gate_spec(
-    e: LambdaEvidence,
-    policy: LambdaPolicy,
-    rate: i128,
-    threshold: i128,
-) -> Classification {
-    match (e.provisioned_concurrency, e.lookback_hours) {
-        (Some(provisioned), Some(_)) => {
-            match checked_level_product_spec(provisioned, 730) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(scaled) => match checked_rate_delta_spec(scaled, rate) {
-                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                    Some(delta) => {
-                        if e.age_days < policy.retention_days {
-                            Classification::NotEligible
-                        } else {
-                            threshold_classification_spec(delta, threshold)
-                        }
-                    },
-                },
-            }
+pub open spec fn priced_gate_spec(e: LambdaEvidence, rate: i128) -> Classification {
+    match (e.lookback_hours, e.metered_gb_seconds) {
+        (Some(720), Some(metered)) => match checked_rate_delta_spec(metered, rate) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(delta) => positive_pricing_classification_spec(delta),
         },
-        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel),
-        (_, None) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingMeteredQuantity),
+        (Some(_), Some(_)) => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
     }
 }
 
 pub open spec fn classify_idle_spec(
     e: LambdaEvidence,
-    policy: LambdaPolicy,
     rate: i128,
 ) -> Classification {
-    match e.observed_invocations {
-        None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
-        Some(invocations) => {
-            if invocations != 0 {
-                Classification::NotEligible
-            } else {
-                priced_gate_spec(e, policy, rate, policy.idle_threshold)
-            }
+    match e.required_floor_excluded {
+        None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
+        Some(true) => Classification::NotEligible,
+        Some(false) => match e.lookback_hours {
+            Some(720) => match e.observed_invocations {
+                None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
+                Some(invocations) => {
+                    if invocations != 0 {
+                        Classification::NotEligible
+                    } else {
+                        priced_gate_spec(e, rate)
+                    }
+                },
+            },
+            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
         },
     }
 }
 
-pub open spec fn classify_excess_spec(
-    e: LambdaEvidence,
-    policy: LambdaPolicy,
-    rate: i128,
-) -> Classification {
-    match (
-        e.observed_invocations,
-        e.observed_peak_concurrency,
-        e.provisioned_concurrency,
-        e.lookback_hours,
-    ) {
-        (None, _, _, _) => {
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
-        },
-        (Some(0), _, _, _) => Classification::NotEligible,
-        (Some(_), None, _, _) => {
-            Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
-        },
-        (Some(_), Some(_), None, _) => {
-            Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
-        },
-        (Some(_), Some(peak), Some(provisioned), _) if peak >= provisioned => {
-            Classification::NotEligible
-        },
-        (Some(_), Some(peak), Some(provisioned), _) if peak < 0 || provisioned < 0 => {
-            Classification::NotEligible
-        },
-        (Some(_), Some(_), Some(_), None) => {
-            Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-        },
-        (Some(_), Some(peak), Some(provisioned), Some(_)) => {
-            match checked_excess_product_spec(provisioned, peak) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(scaled) => match checked_rate_delta_spec(scaled, rate) {
-                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                    Some(delta) => {
-                        if e.age_days < policy.retention_days {
+pub open spec fn classify_excess_spec(e: LambdaEvidence, rate: i128) -> Classification {
+    match e.required_floor_excluded {
+        None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
+        Some(true) => Classification::NotEligible,
+        Some(false) => match e.lookback_hours {
+            Some(720) => match (e.observed_peak_concurrency, e.provisioned_concurrency) {
+                (None, _) => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
+                (Some(_), None) => {
+                    Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
+                },
+                (Some(peak), Some(provisioned)) => match provisioned.checked_sub(peak) {
+                    None => Classification::NotEligible,
+                    Some(spare) => {
+                        if spare < 2 {
                             Classification::NotEligible
                         } else {
-                            threshold_classification_spec(delta, policy.excess_threshold)
+                            priced_gate_spec(e, rate)
                         }
                     },
                 },
-            }
+            },
+            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
         },
     }
 }
 
-pub open spec fn rate_invalid_spec(rate: ResolvedRate, e: LambdaEvidence) -> bool {
+pub closed spec fn rate_invalid_spec(rate: ResolvedRate, e: LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib || rate.region_digest != e.region_digest
-        || rate.usd_micros_per_concurrency_hour.is_some() && resolved_rate_spec(rate).is_none()
+        || rate.usd_micros_per_gb_second.is_some() && resolved_rate_spec(rate).is_none()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -474,9 +374,6 @@ pub(super) open spec fn classify_bound_spec(
             Classification::Priced { monthly_savings: _ } => {
                 Classification::NotAssessed(NotAssessedReason::InvalidBinding)
             }
-            Classification::BelowThreshold { delta: _ } => {
-                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
-            }
             other => other,
         }
     } else {
@@ -487,7 +384,7 @@ pub(super) open spec fn classify_bound_spec(
 pub open spec fn classify_spec(
     check: CheckId,
     e: LambdaEvidence,
-    policy: LambdaPolicy,
+    _policy: LambdaPolicy,
     rate: ResolvedRate,
 ) -> Classification {
     match e.resource_kind {
@@ -501,8 +398,6 @@ pub open spec fn classify_spec(
                 Classification::NotAssessed(NotAssessedReason::InvalidRate)
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if !policy_valid_spec(policy) {
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             } else if e.provisioned_concurrency.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
             } else if e.lookback_hours.is_none() {
@@ -512,10 +407,10 @@ pub open spec fn classify_spec(
                     None => Classification::NotAssessed(NotAssessedReason::InvalidRate),
                     Some(resolved) => match check {
                         CheckId::IdleProvisionedConcurrency => {
-                            classify_idle_spec(e, policy, resolved)
+                            classify_idle_spec(e, resolved)
                         }
                         CheckId::ExcessProvisionedConcurrency => {
-                            classify_excess_spec(e, policy, resolved)
+                            classify_excess_spec(e, resolved)
                         }
                     },
                 }
@@ -526,64 +421,17 @@ pub open spec fn classify_spec(
 
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(provisioned: i128, peak: i128) -> Option<i128{v: v == (provisioned - peak) * 730}>[
-    i128::MIN <= provisioned - peak && provisioned - peak <= i128::MAX
-        && i128::MIN <= (provisioned - peak) * 730 && (provisioned - peak) * 730 <= i128::MAX
-]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == checked_excess_product_spec(provisioned, peak),
-))]
-pub(super) fn checked_excess_product(provisioned: i128, peak: i128) -> Option<i128> {
-    let difference = match checked_level_difference(provisioned, peak) {
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(checked_excess_product_spec);
-                assert(checked_excess_product_spec(provisioned, peak).is_none());
-            }
-            return None;
-        }
-        Some(difference) => difference,
-    };
-    let result = checked_level_product(difference, 730);
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(checked_excess_product_spec);
-        assert(provisioned.checked_sub(peak) == Some(difference));
-        assert(result == difference.checked_mul(730));
-        assert(result == checked_excess_product_spec(provisioned, peak));
-    }
-    result
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == !quantities_valid_spec(e),
 ))]
 fn quantities_are_invalid(e: LambdaEvidence) -> bool {
     matches!(e.provisioned_concurrency, Some(level) if level < 0)
-        || matches!(e.lookback_hours, Some(hours) if hours <= 0)
+        || matches!(e.lookback_hours, Some(hours) if hours < 0)
         || matches!(e.observed_invocations, Some(count) if count < 0)
         || matches!(e.observed_peak_concurrency, Some(peak) if peak < 0)
-        || e.age_days < 0
+        || matches!(e.metered_gb_seconds, Some(quantity) if quantity < 0)
         || matches!(e.memory_mib, Some(memory) if memory <= 0)
-}
-
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(
-    flux,
-    flux::sig(fn(provisioned: i128, peak: i128) -> Option<i128{v: v == provisioned - peak}>[
-        i128::MIN <= provisioned - peak && provisioned - peak <= i128::MAX
-    ])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == provisioned.checked_sub(peak),
-))]
-fn checked_level_difference(provisioned: i128, peak: i128) -> Option<i128> {
-    provisioned.checked_sub(peak)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -592,7 +440,7 @@ fn checked_level_difference(provisioned: i128, peak: i128) -> Option<i128> {
 ))]
 pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
     match (
-        rate.usd_micros_per_concurrency_hour,
+        rate.usd_micros_per_gb_second,
         rate.source_digest,
         rate.quote_authority,
         rate.quote_unit,
@@ -620,44 +468,20 @@ pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
 pub(super) fn rate_is_invalid(rate: ResolvedRate, e: LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib
         || rate.region_digest != e.region_digest
-        || rate.usd_micros_per_concurrency_hour.is_some() && resolved_rate(rate).is_none()
+        || rate.usd_micros_per_gb_second.is_some() && resolved_rate(rate).is_none()
 }
 
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
+#[cfg_attr(flux, flux::sig(fn(delta: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (delta > 0 && delta >= threshold),
+    result == positive_pricing_classification_spec(delta),
 ))]
-pub(super) fn delta_meets_threshold(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == threshold_classification_spec(delta, threshold),
-))]
-pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta_meets_threshold(delta, threshold) {
-        Classification::Priced {
-            monthly_savings: delta,
-        }
+fn positive_pricing_classification(delta: i128) -> Classification {
+    if delta > 0 {
+        Classification::Priced { monthly_savings: delta }
     } else {
-        Classification::BelowThreshold { delta }
+        Classification::NotEligible
     }
-}
-
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(a: i128, b: i128) -> Option<i128{v: v == a * b}>[
-    i128::MIN <= a * b && a * b <= i128::MAX
-]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (i128::MIN as int <= a as int * b as int
-        && a as int * b as int <= i128::MAX as int),
-    result.is_some() ==> result->Some_0 as int == a as int * b as int,
-))]
-pub(super) fn checked_level_product(a: i128, b: i128) -> Option<i128> {
-    a.checked_mul(b)
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -672,50 +496,29 @@ pub(super) fn checked_level_product(a: i128, b: i128) -> Option<i128> {
     result == checked_rate_delta_spec(scaled, rate),
 ))]
 pub(super) fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
-    let result = checked_level_product(scaled, rate);
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(checked_rate_delta_spec);
-        reveal(checked_level_product_spec);
-        assert(result == scaled.checked_mul(rate));
-    }
-    result
+    scaled.checked_mul(rate)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(e, policy, rate, threshold),
+    result == priced_gate_spec(e, rate),
 ))]
-fn priced_gate(
-    e: LambdaEvidence,
-    policy: LambdaPolicy,
-    rate: i128,
-    threshold: i128,
-) -> Classification {
-    let result = match (e.provisioned_concurrency, e.lookback_hours) {
-        (Some(provisioned), Some(_)) => match checked_level_product(provisioned, 730) {
+fn priced_gate(e: LambdaEvidence, rate: i128) -> Classification {
+    let result = match (e.lookback_hours, e.metered_gb_seconds) {
+        (Some(720), Some(metered)) => match checked_rate_delta(metered, rate) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(scaled) => match checked_rate_delta(scaled, rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => {
-                    if e.age_days < policy.retention_days {
-                        Classification::NotEligible
-                    } else {
-                        threshold_classification(delta, threshold)
-                    }
-                }
-            },
+            Some(delta) => positive_pricing_classification(delta),
         },
-        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel),
-        (_, None) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        (None, _) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingMeteredQuantity),
+        (Some(_), Some(_)) => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(e, policy, rate, threshold)) by {
+        assert(result == priced_gate_spec(e, rate)) by {
             reveal(priced_gate_spec);
-            reveal(checked_level_product_spec);
             reveal(checked_rate_delta_spec);
-            reveal(threshold_classification_spec);
+            reveal(positive_pricing_classification_spec);
         }
     }
     result
@@ -732,14 +535,12 @@ pub(super) fn idle_observation_is_idle(invocations: i128, present: bool) -> bool
     present && invocations == 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(
-    peak: i128, provisioned: i128, has_peak: bool, has_provisioned: bool,
-) -> bool{result:
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && peak < provisioned)
+#[cfg_attr(flux, flux::sig(fn(peak: i128, provisioned: i128, has_peak: bool, has_provisioned: bool) -> bool{result:
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && match provisioned.checked_sub(peak) { Some(spare) => spare >= 2, None => false })
 }))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && peak < provisioned),
+    result == (has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && provisioned - peak >= 2),
 ))]
 pub(super) fn excess_capacity_is_reducible(
     peak: i128,
@@ -747,143 +548,95 @@ pub(super) fn excess_capacity_is_reducible(
     has_peak: bool,
     has_provisioned: bool,
 ) -> bool {
-    has_peak && has_provisioned && peak >= 0 && provisioned >= 0 && peak < provisioned
+    if !has_peak || !has_provisioned || peak < 0 || provisioned < 0 {
+        return false;
+    }
+    match provisioned.checked_sub(peak) {
+        Some(spare) => spare >= 2,
+        None => false,
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128, memory_mib: i128) -> Option<i128{v: v == rate_scaled_usd * memory_mib * 3_600 / 10_240_000}>[
-    rate_scaled_usd >= 0 && memory_mib > 0
-        && i128::MIN <= rate_scaled_usd * memory_mib
-        && rate_scaled_usd * memory_mib <= i128::MAX
-        && i128::MIN <= rate_scaled_usd * memory_mib * 3_600
-        && rate_scaled_usd * memory_mib * 3_600 <= i128::MAX
-        && (rate_scaled_usd * memory_mib * 3_600) % 10_240_000 == 0
-]))]
+#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128) -> Option<i128{v: v == rate_scaled_usd / 10_000}>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() ==> result->Some_0 as int
-        == rate_scaled_usd as int * memory_mib as int * 3_600 / 10_240_000,
-    result.is_some() == (rate_scaled_usd >= 0 && memory_mib > 0
-        && i128::MIN as int <= rate_scaled_usd as int * memory_mib as int
-        && rate_scaled_usd as int * memory_mib as int <= i128::MAX as int
-        && i128::MIN as int <= (rate_scaled_usd as int * memory_mib as int) * 3_600
-        && (rate_scaled_usd as int * memory_mib as int) * 3_600 <= i128::MAX as int
-        && (rate_scaled_usd as int * memory_mib as int) * 3_600 % 10_240_000 == 0),
+    result.is_some() ==> result->Some_0 as int == rate_scaled_usd as int / 10_000,
+    result.is_some() == (rate_scaled_usd >= 0 && rate_scaled_usd % 10_000 == 0),
 ))]
-pub(super) fn rate_micros_per_concurrency_hour(
-    rate_scaled_usd: i128,
-    memory_mib: i128,
-) -> Option<i128> {
-    if rate_scaled_usd < 0 || memory_mib <= 0 {
+pub(super) fn rate_micros_per_gb_second(rate_scaled_usd: i128) -> Option<i128> {
+    if rate_scaled_usd < 0 {
         return None;
     }
-    let scaled_rate = checked_level_product(rate_scaled_usd, memory_mib)?;
-    let numerator = checked_level_product(scaled_rate, 3_600)?;
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(numerator as int == rate_scaled_usd as int * memory_mib as int * 3_600);
-    }
-    if numerator % 10_240_000 != 0 {
+    if rate_scaled_usd % 10_000 != 0 {
         return None;
     }
-    let result = Some(numerator / 10_240_000);
+    Some(rate_scaled_usd / 10_000)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_idle_spec(e, rate),
+))]
+fn classify_idle(e: LambdaEvidence, rate: i128) -> Classification {
+    let result = match e.required_floor_excluded {
+        None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
+        Some(true) => Classification::NotEligible,
+        Some(false) => match e.lookback_hours {
+            Some(720) => match e.observed_invocations {
+                None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
+                Some(invocations) if !idle_observation_is_idle(invocations, true) => {
+                    Classification::NotEligible
+                }
+                Some(_) => priced_gate(e, rate),
+            },
+            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
+        },
+    };
     #[cfg(inventory_verus)]
     proof! {
-        reveal(checked_level_product_spec);
-        assert(scaled_rate as int == rate_scaled_usd as int * memory_mib as int);
-        assert(numerator as int == scaled_rate as int * 3_600);
-        assert(result.is_some());
-        assert(result.unwrap() as int == rate_scaled_usd as int * memory_mib as int * 3_600 / 10_240_000);
+        assert(result == classify_idle_spec(e, rate)) by {
+            reveal(classify_idle_spec);
+            reveal(priced_gate_spec);
+            reveal(checked_rate_delta_spec);
+            reveal(positive_pricing_classification_spec);
+        }
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_idle_spec(e, policy, rate),
+    result == classify_excess_spec(e, rate),
 ))]
-fn classify_idle(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Classification {
-    match e.observed_invocations {
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
-                    == classify_idle_spec(e, policy, rate)) by {
-                    reveal(classify_idle_spec);
+fn classify_excess(e: LambdaEvidence, rate: i128) -> Classification {
+    let result = match e.required_floor_excluded {
+        None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
+        Some(true) => Classification::NotEligible,
+        Some(false) => match e.lookback_hours {
+            Some(720) => match (e.observed_peak_concurrency, e.provisioned_concurrency) {
+                (None, _) => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
+                (Some(_), None) => {
+                    Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
                 }
-            }
-            Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
-        }
-        Some(invocations) if !idle_observation_is_idle(invocations, true) => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotEligible == classify_idle_spec(e, policy, rate)) by {
-                    reveal(classify_idle_spec);
+                (Some(peak), Some(provisioned)) => {
+                    if excess_capacity_is_reducible(peak, provisioned, true, true) {
+                        priced_gate(e, rate)
+                    } else {
+                        Classification::NotEligible
+                    }
                 }
-            }
-            Classification::NotEligible
-        }
-        Some(_) => {
-            let result = priced_gate(e, policy, rate, policy.idle_threshold);
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(result == classify_idle_spec(e, policy, rate)) by {
-                    reveal(classify_idle_spec);
-                    reveal(priced_gate_spec);
-                }
-            }
-            result
-        }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_excess_spec(e, policy, rate),
-))]
-fn classify_excess(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Classification {
-    let result = match e.observed_invocations {
-        None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
-        Some(invocations) if idle_observation_is_idle(invocations, true) => {
-            Classification::NotEligible
-        }
-        Some(_) => match e.observed_peak_concurrency {
-            None => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
-            Some(peak) => match e.provisioned_concurrency {
-                None => Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel),
-                Some(provisioned)
-                    if !excess_capacity_is_reducible(peak, provisioned, true, true) =>
-                {
-                    Classification::NotEligible
-                }
-                Some(provisioned) => match e.lookback_hours {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
-                    Some(_) => match checked_excess_product(provisioned, peak) {
-                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(scaled) => match checked_rate_delta(scaled, rate) {
-                            None => {
-                                Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                            }
-                            Some(delta) => {
-                                if e.age_days < policy.retention_days {
-                                    Classification::NotEligible
-                                } else {
-                                    threshold_classification(delta, policy.excess_threshold)
-                                }
-                            }
-                        },
-                    },
-                },
             },
+            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
         },
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_excess_spec(e, policy, rate)) by {
+        assert(result == classify_excess_spec(e, rate)) by {
             reveal(classify_excess_spec);
-            reveal(checked_excess_product_spec);
+            reveal(priced_gate_spec);
             reveal(checked_rate_delta_spec);
-            reveal(threshold_classification_spec);
+            reveal(positive_pricing_classification_spec);
         }
     }
     result
@@ -894,8 +647,7 @@ fn classify_excess(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Class
     result.0 == classify_bound_spec(check, e, policy, rate, resource_digest),
     result.1 == (e.deployed_resource_digest == Some(resource_digest)),
     e.deployed_resource_digest != Some(resource_digest)
-        && matches!(classify_spec(check, e, policy, rate), Classification::Priced { .. }
-            | Classification::BelowThreshold { .. })
+        && matches!(classify_spec(check, e, policy, rate), Classification::Priced { .. })
         ==> result.0 == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 ))]
 pub(super) fn classify_bound_resource(
@@ -911,7 +663,7 @@ pub(super) fn classify_bound_resource(
     if !deployed_identity_matches
         && matches!(
             classification,
-            Classification::Priced { .. } | Classification::BelowThreshold { .. }
+            Classification::Priced { .. }
         )
     {
         classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
@@ -926,7 +678,7 @@ pub(super) fn classify_bound_resource(
         }
         if !deployed_identity_matches
             && matches!(classify_spec(check, e, policy, rate), Classification::Priced { .. }
-                | Classification::BelowThreshold { .. })
+                )
         {
             assert(classification == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
         }
@@ -961,27 +713,21 @@ pub fn classify(
             proof! {
                 assert(Classification::NotEligible == classify_spec(check, e, policy, rate)) by {
                     reveal(classify_spec);
-                    reveal(classify_bound_spec);
-                    reveal(rate_invalid_spec);
-                    reveal(resolved_rate_spec);
                 }
             }
             return Classification::NotEligible;
         }
         ResourceKind::LambdaFunction => {}
     }
-    match e.deployed_resource_digest {
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-                    == classify_spec(check, e, policy, rate)) by {
-                    reveal(classify_spec);
-                }
+    if e.deployed_resource_digest.is_none() {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+                == classify_spec(check, e, policy, rate)) by {
+                reveal(classify_spec);
             }
-            return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
         }
-        Some(_) => {}
+        return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
     }
     if e.memory_mib.is_none() {
         #[cfg(inventory_verus)]
@@ -993,11 +739,9 @@ pub fn classify(
         }
         return Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration);
     }
-    let invalid_rate = rate_is_invalid(rate, e);
-    if invalid_rate {
+    if rate_is_invalid(rate, e) {
         #[cfg(inventory_verus)]
         proof! {
-            assert(invalid_rate);
             assert(Classification::NotAssessed(NotAssessedReason::InvalidRate)
                 == classify_spec(check, e, policy, rate)) by {
                 reveal(classify_spec);
@@ -1017,20 +761,7 @@ pub fn classify(
         }
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let policy_valid =
-        policy.idle_threshold >= 0 && policy.excess_threshold >= 0 && policy.retention_days >= 0;
-    if !policy_valid {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-                reveal(policy_valid_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
-    }
-    let Some(provisioned) = e.provisioned_concurrency else {
+    if e.provisioned_concurrency.is_none() {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
@@ -1039,8 +770,8 @@ pub fn classify(
             }
         }
         return Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel);
-    };
-    let Some(lookback) = e.lookback_hours else {
+    }
+    if e.lookback_hours.is_none() {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
@@ -1049,10 +780,8 @@ pub fn classify(
             }
         }
         return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
-    };
-    let _ = (provisioned, lookback);
-    let resolved_rate_result = resolved_rate(rate);
-    let resolved = match resolved_rate_result {
+    }
+    let resolved = match resolved_rate(rate) {
         Some(value) => value,
         None => {
             #[cfg(inventory_verus)]
@@ -1067,8 +796,8 @@ pub fn classify(
         }
     };
     let result = match check {
-        CheckId::IdleProvisionedConcurrency => classify_idle(e, policy, resolved),
-        CheckId::ExcessProvisionedConcurrency => classify_excess(e, policy, resolved),
+        CheckId::IdleProvisionedConcurrency => classify_idle(e, resolved),
+        CheckId::ExcessProvisionedConcurrency => classify_excess(e, resolved),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -1076,6 +805,9 @@ pub fn classify(
             reveal(classify_spec);
             reveal(classify_idle_spec);
             reveal(classify_excess_spec);
+            reveal(priced_gate_spec);
+            reveal(checked_rate_delta_spec);
+            reveal(positive_pricing_classification_spec);
         }
     }
     result

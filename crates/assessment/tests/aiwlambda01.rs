@@ -26,14 +26,14 @@ const SOURCE: &[u8] = b"lambda://provisioned-concurrency";
 const SOURCE_TEXT: &str = "lambda://provisioned-concurrency";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const MEMORY_MIB: i128 = 128;
-const MONTHLY_HOURS: i128 = 730;
-const RATE_MICROS: i128 = 1_125_000;
-const IDLE_DELTA: i128 = 10 * MONTHLY_HOURS * RATE_MICROS;
-const EXCESS_DELTA: i128 = 7 * MONTHLY_HOURS * RATE_MICROS;
-const IDLE_ID: &str = "wlambda01.idle_provisioned_concurrency";
-const EXCESS_ID: &str = "wlambda01.excess_provisioned_concurrency";
+const MONTHLY_HOURS: i128 = 720;
+const RATE_MICROS: i128 = 2_500;
+const GB_SECONDS_PER_CONCURRENCY_HOUR: i128 = 450;
+const IDLE_DELTA: i128 = 10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR * RATE_MICROS;
+const EXCESS_DELTA: i128 = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR * RATE_MICROS;
+const IDLE_ID: &str = "lambda.idle_provisioned_concurrency";
+const EXCESS_ID: &str = "lambda.excess_provisioned_concurrency";
 
-const OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"LAMBDA-TEST":{"sku":"LAMBDA-TEST","productFamily":"AWSLambda","attributes":{"regionCode":"us-east-1","memorytype":"128 MB","group":"AWS-Lambda-Provisioned-Concurrency-GB-Second"}}},"terms":{"OnDemand":{"LAMBDA-TEST":{"LAMBDA-ONDEMAND":{"sku":"LAMBDA-TEST","offerTermCode":"LAMBDA-ONDEMAND","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LAMBDA-ONDEMAND.gb-second":{"rateCode":"LAMBDA-ONDEMAND.gb-second","description":"Lambda GB-second","unit":"GB-Second","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0025"}}}}}}}}}"#;
 
 struct Fixture {
     input: LambdaInput,
@@ -73,18 +73,22 @@ fn fixture(
     )?;
     let (observed_invocations, observed_peak_concurrency) = match check {
         CheckId::IdleProvisionedConcurrency => (0, None),
-        CheckId::ExcessProvisionedConcurrency => (120, Some(3)),
+        CheckId::ExcessProvisionedConcurrency => (120, Some(8)),
     };
     let evidence = LambdaEvidence {
         resource_kind: ResourceKind::LambdaFunction,
         provisioned_concurrency: Some(10),
-        lookback_hours: Some(744),
+        required_floor_excluded: Some(false),
+        lookback_hours: Some(720),
         observed_invocations: Some(observed_invocations),
         observed_peak_concurrency,
         memory_mib: Some(MEMORY_MIB),
+        metered_gb_seconds: Some(match check {
+            CheckId::IdleProvisionedConcurrency => 10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR,
+            CheckId::ExcessProvisionedConcurrency => 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR,
+        }),
         region_digest: Some(region_binding(&region)),
         deployed_resource_digest: Some(*resource.digest().as_bytes()),
-        age_days: 14,
     };
     let binding = LambdaBinding {
         resource: resource.clone(),
@@ -143,7 +147,46 @@ fn view_for<'a>(
 
 fn rates() -> Result<(ResolvedRate, ResolvedRate), Box<dyn Error>> {
     let region = Region::parse("us-east-1")?;
-    let index = ingest_offer_file(Partition::Aws, region.clone(), OFFER.as_bytes())?;
+    let offer = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": {
+            "LAMBDA-TEST": {
+                "sku": "LAMBDA-TEST",
+                "productFamily": "AWSLambda",
+                "attributes": {
+                    "regionCode": region.as_str(),
+                    "memorytype": "128 MB",
+                    "group": "AWS-Lambda-Provisioned-Concurrency-GB-Second",
+                },
+            },
+        },
+        "terms": {
+            "OnDemand": {
+                "LAMBDA-TEST": {
+                    "LAMBDA-ONDEMAND": {
+                        "sku": "LAMBDA-TEST",
+                        "offerTermCode": "LAMBDA-ONDEMAND",
+                        "effectiveDate": "2026-01-01T00:00:00Z",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second": {
+                                "rateCode": "LAMBDA-TEST.LAMBDA-ONDEMAND.LAMBDA-ONDEMAND.gb-second",
+                                "description": "Lambda GB-second",
+                                "unit": "GB-Second",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": {"USD": "0.0025"},
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    });
+    let offer = serde_json::to_vec(&offer)?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &offer)?;
     let resolved = resolve_published_rate(
         &index,
         Partition::Aws,
@@ -222,9 +265,7 @@ fn assert_priced(
     assert_eq!(&item.evidence, evidence);
     assert_eq!(
         item.classification,
-        Classification::Priced {
-            monthly_savings: delta,
-        }
+        Classification::Priced { monthly_savings: delta }
     );
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(assessment.priced_total_monthly_savings(), delta);
@@ -300,14 +341,14 @@ fn idle_public_consumer_repeats_and_recovers_after_missing_interval() -> Result<
     );
     assert_eq!(
         project_csv(&view, &accepted, valid.check)?,
-        priced_csv("8212.50")
+        priced_csv("8100.00")
     );
 
     let repeated = assess_lambda(&view, &accepted_request);
     assert_eq!(repeated, accepted);
     assert_eq!(
         project_csv(&view, &repeated, valid.check)?,
-        priced_csv("8212.50")
+        priced_csv("8100.00")
     );
 
     let mut empty_interval = valid.clone();
@@ -360,7 +401,7 @@ fn idle_public_consumer_repeats_and_recovers_after_missing_interval() -> Result<
     assert_eq!(recovered, accepted);
     assert_eq!(
         project_csv(&view, &recovered, valid.check)?,
-        priced_csv("8212.50")
+        priced_csv("8100.00")
     );
 
     let duplicate = assess_lambda(
@@ -415,14 +456,14 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
     );
     assert_eq!(
         project_csv(&view, &accepted, valid.check)?,
-        priced_csv("5748.75")
+        priced_csv("1620.00")
     );
 
     let repeated = assess_lambda(&view, &accepted_request);
     assert_eq!(repeated, accepted);
     assert_eq!(
         project_csv(&view, &repeated, valid.check)?,
-        priced_csv("5748.75")
+        priced_csv("1620.00")
     );
 
     let mut adverse = valid.clone();
@@ -474,7 +515,7 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
     assert_eq!(recovered, accepted);
     assert_eq!(
         project_csv(&view, &recovered, valid.check)?,
-        priced_csv("5748.75")
+        priced_csv("1620.00")
     );
 
     let duplicate = assess_lambda(
@@ -505,131 +546,64 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
     Ok(())
 }
 
-fn check_boundaries(
-    fixture: Fixture,
-    rate: ResolvedRate,
-    check: CheckId,
-    expected_id: &str,
-    delta: i128,
-) -> Result<(), Box<dyn Error>> {
+#[test]
+fn idle_requires_complete_coverage_and_excludes_required_capacity() -> Result<(), Box<dyn Error>> {
+    let fixture = fixture(CheckId::IdleProvisionedConcurrency, "fn-idle-boundary", 51, 51)?;
     let key = fixture.input.binding.resource.clone();
     let view = view_for(&fixture.finding, &key)?;
+    let (rate, _) = rates()?;
     let valid = fixture.input.clone();
 
-    let mut at_policy = LambdaPolicy::default_policy();
-    let mut below_policy = LambdaPolicy::default_policy();
-    match check {
-        CheckId::IdleProvisionedConcurrency => {
-            at_policy.idle_threshold = delta;
-            below_policy.idle_threshold = delta + 1;
-        }
-        CheckId::ExcessProvisionedConcurrency => {
-            at_policy.excess_threshold = delta;
-            below_policy.excess_threshold = delta + 1;
-        }
-    }
-    let at_threshold = assess_lambda(&view, &request(vec![valid.clone()], at_policy, rate));
-    assert_priced(
-        &at_threshold,
-        check,
-        expected_id,
-        valid.binding.resource.id.as_str(),
-        &valid.evidence,
-        delta,
-    );
+    let accepted = assess_lambda(&view, &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate));
+    assert_priced(&accepted, CheckId::IdleProvisionedConcurrency, IDLE_ID, "fn-idle-boundary", &valid.evidence, IDLE_DELTA);
 
-    let below_threshold = assess_lambda(&view, &request(vec![valid.clone()], below_policy, rate));
-    assert_eq!(below_threshold.items().len(), 1);
-    assert_eq!(
-        below_threshold.items()[0].classification,
-        Classification::BelowThreshold { delta }
-    );
-    assert!(below_threshold.publication().is_empty());
-    assert_eq!(below_threshold.priced_total_monthly_savings(), 0);
-    let below_recommendations = current_recommendations(&view, &below_threshold);
-    assert_eq!(below_recommendations.len(), 1);
-    assert_eq!(
-        below_recommendations[0].outcome,
-        SavingsOutcome::BelowThreshold
-    );
-    assert_eq!(priced_amount_text(&below_recommendations[0]), None);
-    assert_eq!(
-        project_csv(&view, &below_threshold, check)?,
-        SAVINGS_CSV_HEADER.to_string()
-    );
+    let mut incomplete = valid.clone();
+    incomplete.evidence.lookback_hours = Some(719);
+    let incomplete = assess_lambda(&view, &request(vec![incomplete], LambdaPolicy::default_policy(), rate));
+    assert_not_assessed(&incomplete, CheckId::IdleProvisionedConcurrency, NotAssessedReason::IncompleteScope);
 
-    let mut at_retention = valid.clone();
-    at_retention.evidence.age_days = 7;
-    let accepted_at_retention = assess_lambda(
-        &view,
-        &request(
-            vec![at_retention.clone()],
-            LambdaPolicy::default_policy(),
-            rate,
-        ),
-    );
-    assert_priced(
-        &accepted_at_retention,
-        check,
-        expected_id,
-        at_retention.binding.resource.id.as_str(),
-        &at_retention.evidence,
-        delta,
-    );
-
-    let mut fresh = valid.clone();
-    fresh.evidence.age_days = 6;
-    let retained = assess_lambda(
-        &view,
-        &request(vec![fresh], LambdaPolicy::default_policy(), rate),
-    );
-    assert_not_eligible(&view, &retained, check);
+    let mut required = valid.clone();
+    required.evidence.required_floor_excluded = Some(true);
+    let required = assess_lambda(&view, &request(vec![required], LambdaPolicy::default_policy(), rate));
+    assert_not_eligible(&view, &required, CheckId::IdleProvisionedConcurrency);
 
     let mut active = valid.clone();
-    match check {
-        CheckId::IdleProvisionedConcurrency => active.evidence.observed_invocations = Some(1),
-        CheckId::ExcessProvisionedConcurrency => active.evidence.observed_invocations = Some(0),
-    }
-    let counterexample = assess_lambda(
-        &view,
-        &request(vec![active], LambdaPolicy::default_policy(), rate),
-    );
-    assert_not_eligible(&view, &counterexample, check);
+    active.evidence.observed_invocations = Some(1);
+    let active = assess_lambda(&view, &request(vec![active], LambdaPolicy::default_policy(), rate));
+    assert_not_eligible(&view, &active, CheckId::IdleProvisionedConcurrency);
     Ok(())
 }
 
 #[test]
-fn idle_threshold_retention_and_counterexample_boundaries() -> Result<(), Box<dyn Error>> {
-    let fixture = fixture(
-        CheckId::IdleProvisionedConcurrency,
-        "fn-idle-boundary",
-        51,
-        51,
-    )?;
+fn excess_uses_peak_spare_and_ignores_invocation_observations() -> Result<(), Box<dyn Error>> {
+    let fixture = fixture(CheckId::ExcessProvisionedConcurrency, "fn-excess-boundary", 52, 52)?;
+    let key = fixture.input.binding.resource.clone();
+    let view = view_for(&fixture.finding, &key)?;
     let (rate, _) = rates()?;
-    check_boundaries(
-        fixture,
-        rate,
-        CheckId::IdleProvisionedConcurrency,
-        IDLE_ID,
-        IDLE_DELTA,
-    )
-}
+    let mut valid = fixture.input.clone();
+    valid.evidence.provisioned_concurrency = Some(10);
+    valid.evidence.observed_peak_concurrency = Some(8);
+    valid.evidence.metered_gb_seconds = Some(2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR);
+    valid.evidence.observed_invocations = None;
 
-#[test]
-fn excess_threshold_retention_and_counterexample_boundaries() -> Result<(), Box<dyn Error>> {
-    let fixture = fixture(
-        CheckId::ExcessProvisionedConcurrency,
-        "fn-excess-boundary",
-        52,
-        52,
-    )?;
-    let (rate, _) = rates()?;
-    check_boundaries(
-        fixture,
-        rate,
-        CheckId::ExcessProvisionedConcurrency,
-        EXCESS_ID,
-        EXCESS_DELTA,
-    )
+    let accepted = assess_lambda(&view, &request(vec![valid.clone()], LambdaPolicy::default_policy(), rate));
+    let expected = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR * RATE_MICROS;
+    assert_priced(&accepted, CheckId::ExcessProvisionedConcurrency, EXCESS_ID, "fn-excess-boundary", &valid.evidence, expected);
+
+    let mut near_miss = valid.clone();
+    near_miss.evidence.observed_peak_concurrency = Some(9);
+    near_miss.evidence.metered_gb_seconds = Some(MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR);
+    let near_miss = assess_lambda(&view, &request(vec![near_miss], LambdaPolicy::default_policy(), rate));
+    assert_not_eligible(&view, &near_miss, CheckId::ExcessProvisionedConcurrency);
+
+    let mut missing_peak = valid.clone();
+    missing_peak.evidence.observed_peak_concurrency = None;
+    let missing_peak = assess_lambda(&view, &request(vec![missing_peak], LambdaPolicy::default_policy(), rate));
+    assert_not_assessed(&missing_peak, CheckId::ExcessProvisionedConcurrency, NotAssessedReason::MissingPeakObservation);
+
+    let mut required = valid.clone();
+    required.evidence.required_floor_excluded = Some(true);
+    let required = assess_lambda(&view, &request(vec![required], LambdaPolicy::default_policy(), rate));
+    assert_not_eligible(&view, &required, CheckId::ExcessProvisionedConcurrency);
+    Ok(())
 }

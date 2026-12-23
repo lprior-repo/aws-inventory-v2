@@ -1,9 +1,8 @@
 mod decision;
-use decision::classify;
 
 pub use decision::{
     CheckId, Classification, LambdaEvidence, LambdaPolicy, NotAssessedReason, ResolvedRate,
-    ResourceKind, threshold_classification,
+    ResourceKind,
 };
 
 #[cfg(not(inventory_verus))]
@@ -83,13 +82,11 @@ pub fn resolve_published_rate(
     let Some(rate_scaled_usd) = selected else {
         return unpriced();
     };
-    let Some(rate_micros_per_concurrency_hour) =
-        decision::rate_micros_per_concurrency_hour(rate_scaled_usd, memory_mib)
-    else {
+    let Some(rate_micros_per_gb_second) = decision::rate_micros_per_gb_second(rate_scaled_usd) else {
         return unpriced();
     };
     ResolvedRate::from_published_quote(
-        rate_micros_per_concurrency_hour,
+        rate_micros_per_gb_second,
         memory_mib,
         binding,
         *index.source_sha256(),
@@ -200,12 +197,7 @@ pub fn classify_batch(
             result.evidence.region_digest == Some(region_binding(&result.binding.resource.region));
         let bound_finding = finding_for_result(view, &result);
         let binding_valid = deployed_identity_matches && region_matches && bound_finding.is_some();
-        if !binding_valid
-            && matches!(
-                result.classification,
-                Classification::Priced { .. } | Classification::BelowThreshold { .. }
-            )
-        {
+        if !binding_valid && matches!(result.classification, Classification::Priced { .. }) {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
         if let Some((existing, existing_valid)) = results
@@ -248,10 +240,12 @@ pub fn classify_batch(
                     || a.evidence.provisioned_concurrency != b.evidence.provisioned_concurrency
                     || a.evidence.lookback_hours != b.evidence.lookback_hours
                     || a.evidence.observed_invocations != b.evidence.observed_invocations
+                    || a.evidence.observed_peak_concurrency != b.evidence.observed_peak_concurrency
+                    || a.evidence.metered_gb_seconds != b.evidence.metered_gb_seconds
+                    || a.evidence.required_floor_excluded != b.evidence.required_floor_excluded
                     || a.evidence.memory_mib != b.evidence.memory_mib
                     || a.evidence.region_digest != b.evidence.region_digest
-                    || a.evidence.deployed_resource_digest != b.evidence.deployed_resource_digest
-                    || a.evidence.age_days != b.evidence.age_days)
+                    || a.evidence.deployed_resource_digest != b.evidence.deployed_resource_digest)
             {
                 results[left].classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
@@ -298,7 +292,6 @@ pub enum SavingsOutcome {
     Priced { monthly_savings_micros: i128 },
     NotPriced { reason: NotAssessedReason },
     NotEligible,
-    BelowThreshold,
 }
 
 #[cfg(not(inventory_verus))]
@@ -307,7 +300,6 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
         Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
             monthly_savings_micros: monthly_savings,
         },
-        Classification::BelowThreshold { .. } => SavingsOutcome::BelowThreshold,
         Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason },
         Classification::NotEligible => SavingsOutcome::NotEligible,
     }
@@ -345,8 +337,7 @@ impl<'view> SavingsRecommendation<'view> {
             } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
             SavingsOutcome::Priced { .. }
             | SavingsOutcome::NotPriced { .. }
-            | SavingsOutcome::NotEligible
-            | SavingsOutcome::BelowThreshold => None,
+            | SavingsOutcome::NotEligible => None,
         }
     }
 }
@@ -464,8 +455,7 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
             monthly_savings_micros,
         } => Ok(Some(format_priced_amount(monthly_savings_micros))),
         SavingsOutcome::NotPriced { .. }
-        | SavingsOutcome::NotEligible
-        | SavingsOutcome::BelowThreshold => Ok(None),
+        | SavingsOutcome::NotEligible => Ok(None),
     }
 }
 
