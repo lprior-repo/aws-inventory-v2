@@ -247,3 +247,18 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-tla]
     options:
       cache: false
+
+  formal-aiwec206-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-flux]
+    options:
+      cache: false
+
+  formal-aiwec206-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-verus]
+    options:
+      cache: false
+
+  formal-aiwec206-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-tla]
+    options:
+      cache: false
