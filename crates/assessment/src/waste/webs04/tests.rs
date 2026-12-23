@@ -15,6 +15,8 @@ fn input(
 ) -> Result<EbsVolumeInput, Box<dyn std::error::Error>> {
     Ok(EbsVolumeInput {
         partition: Partition::Aws,
+        period: 1,
+        observed_at_ms: 1_000,
         resource: ResourceKey {
             account: AccountId::parse("123456789012")?,
             region: Region::parse("us-east-1")?,
@@ -25,6 +27,7 @@ fn input(
             volume_id: id,
             volume_type,
             state,
+            attached: Some(state == VolumeState::InUse),
             provisioned_gib,
             provisioned_iops,
             observed_iops_p95: p95.map(|(p95, window_complete_30d)| UtilizationObservation {
@@ -80,7 +83,7 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
         VolumeType::Io2,
         VolumeState::InUse,
         Some(3_999),
-        Some((1_000, true)),
+        Some((1, true)),
         None,
         None,
         None,
@@ -90,11 +93,26 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
         classified(&below_provisioned, CheckId::UnderusedIo2Iops),
         Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
+    let low_provision_low_p95 = input(
+        "vol-io2-low-provision-low-p95",
+        VolumeType::Io2,
+        VolumeState::InUse,
+        Some(2_000),
+        Some((1, true)),
+        None,
+        None,
+        None,
+        ProtectionState::Unprotected,
+    )?;
+    assert_eq!(
+        classified(&low_provision_low_p95, CheckId::UnderusedIo2Iops),
+        Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
+    );
     let above_p95 = input(
         "vol-io2-above",
         VolumeType::Io2,
         VolumeState::InUse,
-        Some(4_000),
+        Some(8_000),
         Some((1_001, true)),
         None,
         None,
@@ -105,12 +123,34 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
         classified(&above_p95, CheckId::UnderusedIo2Iops),
         Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
+    let unattached_io2 = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            attached: Some(false),
+            ..at_threshold.evidence
+        },
+        ..at_threshold.clone()
+    };
+    assert_eq!(
+        classified(&unattached_io2, CheckId::UnderusedIo2Iops),
+        Disposition::NotEligible
+    );
+    let unknown_attachment_io2 = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            attached: None,
+            ..at_threshold.evidence
+        },
+        ..at_threshold.clone()
+    };
+    assert_eq!(
+        classified(&unknown_attachment_io2, CheckId::UnderusedIo2Iops),
+        Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
+    );
     let protected = input(
         "vol-io2-protected",
         VolumeType::Io2,
         VolumeState::InUse,
         Some(8_000),
-        Some((800, true)),
+        Some((1_000, true)),
         None,
         None,
         None,
@@ -119,7 +159,7 @@ fn table_and_io2_threshold_are_exact_and_unpriced() -> Result<(), Box<dyn std::e
     assert_eq!(
         classified(&protected, CheckId::UnderusedIo2Iops),
         Disposition::Finding {
-            removable_quantity: 7_200,
+            removable_quantity: 7_000,
             guidance: Guidance::BlockedBy(ProtectionState::Retained),
         }
     );
@@ -140,6 +180,28 @@ fn unmounted_requires_guest_proof_for_complete_thirty_days()
         Some(30),
         ProtectionState::Unprotected,
     )?;
+    let unattached = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            attached: Some(false),
+            ..exact.evidence
+        },
+        ..exact.clone()
+    };
+    assert_eq!(
+        classified(&unattached, CheckId::UnmountedProvisionedCapacity),
+        Disposition::NotEligible
+    );
+    let unknown_attachment = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            attached: None,
+            ..exact.evidence
+        },
+        ..exact.clone()
+    };
+    assert_eq!(
+        classified(&unknown_attachment, CheckId::UnmountedProvisionedCapacity),
+        Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
+    );
     assert_eq!(
         classified(&exact, CheckId::UnmountedProvisionedCapacity),
         Disposition::Finding {
@@ -147,6 +209,26 @@ fn unmounted_requires_guest_proof_for_complete_thirty_days()
             guidance: Guidance::Available,
         }
     );
+    let different_disposition = EbsVolumeInput {
+        evidence: VolumeEvidence {
+            attached: Some(false),
+            ..exact.evidence.clone()
+        },
+        ..exact.clone()
+    };
+    let mixed_findings = evaluate_webs04(&[exact.clone(), different_disposition])?;
+    assert_eq!(mixed_findings.findings.len(), 1);
+    assert!(matches!(
+        mixed_findings.findings[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+    ));
+    let mixed_view = build_webs04_view(&mixed_findings)?;
+    let mixed_safe = crate::report::redaction::share_view(
+        &mixed_view,
+        &crate::report::redaction::RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let mixed_csv = evaluate_webs04_report_csv(&mixed_findings, &mixed_view, &mixed_safe)?;
+    assert_eq!(mixed_csv.lines().count(), 1);
     let one_short = input(
         "vol-unmounted-short",
         VolumeType::Other,
@@ -290,10 +372,10 @@ fn evaluation_rejects_mixed_scope_and_resource_identity() -> Result<(), Box<dyn 
         },
         ..first.clone()
     };
-    assert_eq!(
+    assert!(matches!(
         evaluate_webs04(&[first.clone(), other_region]),
         Err(Webs04InputError::MixedScope)
-    );
+    ));
     let mismatch = EbsVolumeInput {
         evidence: VolumeEvidence {
             volume_id: "vol-not-resource",
@@ -301,10 +383,62 @@ fn evaluation_rejects_mixed_scope_and_resource_identity() -> Result<(), Box<dyn 
         },
         ..first.clone()
     };
-    assert_eq!(
+    assert!(matches!(
         evaluate_webs04(&[mismatch]),
         Err(Webs04InputError::ResourceMismatch)
+    ));
+    Ok(())
+}
+
+#[test]
+fn report_consumer_emits_only_unpriced_evidence_bound_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let volume = input(
+        "vol-report",
+        VolumeType::Io2,
+        VolumeState::InUse,
+        Some(4_000),
+        Some((1_000, true)),
+        None,
+        None,
+        None,
+        ProtectionState::Unprotected,
+    )?;
+    let assessment = evaluate_webs04(&[volume])?;
+    let view = build_webs04_view(&assessment)?;
+    let safe = crate::report::redaction::share_view(
+        &view,
+        &crate::report::redaction::RedactionPolicy::new(&[], &[], &[]),
+    )?;
+    let csv = evaluate_webs04_report_csv(&assessment, &view, &safe)?;
+    assert!(csv.starts_with(crate::report::csv::savings::SAVINGS_CSV_HEADER));
+    assert!(csv.contains("123456789012,,USD,monthly,unknown\r\n"));
+    assert!(
+        view.sections()
+            .iter()
+            .all(|section| { section.status() == crate::evidence::view::SectionStatus::Partial })
     );
+    let io2_section = view.section(CheckId::UnderusedIo2Iops.as_str()).unwrap();
+    assert_eq!(io2_section.findings().len(), 1);
+    assert_eq!(
+        io2_section.findings()[0].amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
+    );
+    let unmounted_section = view
+        .section(CheckId::UnmountedProvisionedCapacity.as_str())
+        .unwrap();
+    assert_eq!(unmounted_section.findings().len(), 1);
+    assert_eq!(
+        unmounted_section.findings()[0].amount_basis(),
+        AmountBasis::Absent
+    );
+    assert_eq!(
+        assessment.findings[0].economic_effect,
+        crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
+            crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly
+        )
+    );
+    assert!(!csv.contains("0.000001"));
     Ok(())
 }
 
@@ -323,15 +457,18 @@ fn duplicate_inputs_emit_each_subject_check_once_and_conflicts_are_unknown()
         ProtectionState::Unprotected,
     )?;
     let identical = evaluate_webs04(&[first.clone(), first.clone()])?;
-    assert_eq!(identical.len(), 2);
-    assert_eq!(identical[0].check, CheckId::UnderusedIo2Iops);
-    assert_eq!(identical[1].check, CheckId::UnmountedProvisionedCapacity);
+    assert_eq!(identical.findings.len(), 2);
+    assert_eq!(identical.findings[0].check, CheckId::UnderusedIo2Iops);
     assert_eq!(
-        identical[1].disposition,
+        identical.findings[1].check,
+        CheckId::UnmountedProvisionedCapacity
+    );
+    assert_eq!(
+        identical.findings[1].disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
     );
     assert_eq!(
-        identical[0].economic_effect,
+        identical.findings[0].economic_effect,
         crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
             crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly
         )
@@ -344,8 +481,8 @@ fn duplicate_inputs_emit_each_subject_check_once_and_conflicts_are_unknown()
         ..first.clone()
     };
     let conflict = evaluate_webs04(&[first, conflicting])?;
-    assert_eq!(conflict.len(), 2);
-    assert!(conflict.iter().all(|finding| finding.disposition
+    assert_eq!(conflict.findings.len(), 2);
+    assert!(conflict.findings.iter().all(|finding| finding.disposition
         == Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)));
     Ok(())
 }

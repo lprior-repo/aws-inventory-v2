@@ -1,5 +1,9 @@
 use std::collections::HashMap;
 
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FactError,
+    Finding as FactFinding, FindingLog, ObservationInput, ReasonCode,
+};
 use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
@@ -58,6 +62,7 @@ pub struct VolumeEvidence {
     pub volume_id: &'static str,
     pub volume_type: VolumeType,
     pub state: VolumeState,
+    pub attached: Option<bool>,
     pub provisioned_gib: Option<i128>,
     pub provisioned_iops: Option<i128>,
     pub observed_iops_p95: Option<UtilizationObservation>,
@@ -118,7 +123,7 @@ pub const IO2_IOPS_SPEC: CheckSpec = CheckSpec {
     aws_source: "ec2:DescribeVolumes plus CloudWatch VolumeReadOps and VolumeWriteOps",
     units: "provisioned IOPS and observed IOPS",
     signal: "complete 30-day p95 read-plus-write IOPS observation",
-    threshold: "provisioned IOPS >= 4000 and p95 IOPS <= 1000; hygiene only, no savings claim",
+    threshold: "provisioned IOPS >= 4000 and observed p95 IOPS <= 1000; hygiene only, no savings claim",
     lookback: "complete 30-day utilization window, p95",
     exclusions: "available or unknown state, non-io2 volume, incomplete utilization window",
     remediation: Remediation::ReduceProvisionedIops,
@@ -142,16 +147,40 @@ pub const CHECK_TABLE: [CheckSpec; 2] = [IO2_IOPS_SPEC, UNMOUNTED_CAPACITY_SPEC]
 pub struct EbsVolumeInput {
     pub partition: Partition,
     pub resource: ResourceKey,
+    pub period: u64,
+    pub observed_at_ms: u64,
     pub evidence: VolumeEvidence,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub volume_id: &'static str,
     pub check: CheckId,
     pub disposition: Disposition,
     pub economic_effect: crate::waste::wbackup01::EconomicEffect,
     pub resource: ResourceKey,
+    pub fact: FactFinding,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Producer {
+    Ec2DescribeVolumes,
+    CloudWatchVolumeOps,
+    GuestFilesystemTelemetry,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissingProducer {
+    pub volume_id: &'static str,
+    pub check: CheckId,
+    pub producer: Producer,
+}
+
+#[derive(Debug)]
+pub struct Assessment {
+    pub findings: Vec<Finding>,
+    pub missing_producers: Vec<MissingProducer>,
+    pub finding_log: FindingLog,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -162,6 +191,10 @@ pub enum Webs04InputError {
     ResourceMismatch,
     #[error("webs04 batch exceeds available memory")]
     Allocation,
+    #[error("webs04 internal grouping index is inconsistent")]
+    GroupingInvariant,
+    #[error(transparent)]
+    Fact(#[from] FactError),
 }
 
 fn guidance_for(protection: ProtectionState) -> Guidance {
@@ -174,6 +207,11 @@ fn guidance_for(protection: ProtectionState) -> Guidance {
 fn classify_iops(evidence: &VolumeEvidence) -> Disposition {
     if evidence.volume_type != VolumeType::Io2 || evidence.state != VolumeState::InUse {
         return Disposition::NotEligible;
+    }
+    match evidence.attached {
+        Some(true) => {}
+        Some(false) => return Disposition::NotEligible,
+        None => return Disposition::NotAssessed(NotAssessedReason::MissingRequiredField),
     }
     let observation = match evidence.observed_iops_p95 {
         Some(observation) => observation,
@@ -192,8 +230,13 @@ fn classify_iops(evidence: &VolumeEvidence) -> Disposition {
     if !flux_core::io2_qualifies(provisioned, observation.p95) {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
+    // The qualification guard bounds this subtraction to at least 3,000 IOPS.
+    let removable_quantity = match provisioned.checked_sub(observation.p95) {
+        Some(quantity) => quantity,
+        None => return Disposition::NotAssessed(NotAssessedReason::InvalidQuantity),
+    };
     Disposition::Finding {
-        removable_quantity: provisioned - observation.p95,
+        removable_quantity,
         guidance: guidance_for(evidence.protection),
     }
 }
@@ -201,6 +244,11 @@ fn classify_iops(evidence: &VolumeEvidence) -> Disposition {
 fn classify_unmounted(evidence: &VolumeEvidence) -> Disposition {
     if evidence.state != VolumeState::InUse {
         return Disposition::NotEligible;
+    }
+    match evidence.attached {
+        Some(true) => {}
+        Some(false) => return Disposition::NotEligible,
+        None => return Disposition::NotAssessed(NotAssessedReason::MissingRequiredField),
     }
     match evidence.guest_filesystem_mounted {
         Some(true) => return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity),
@@ -244,9 +292,13 @@ fn is_applicable(check: CheckId, evidence: &VolumeEvidence) -> bool {
     }
 }
 
-pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Vec<Finding>, Webs04InputError> {
+pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04InputError> {
     let Some(first) = volumes.first() else {
-        return Ok(Vec::new());
+        return Ok(Assessment {
+            findings: Vec::new(),
+            missing_producers: Vec::new(),
+            finding_log: FindingLog::new(),
+        });
     };
     let expected_scope = (
         first.partition,
@@ -285,7 +337,9 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Vec<Finding>, Webs0
         let applicable_unmounted =
             is_applicable(CheckId::UnmountedProvisionedCapacity, &input.evidence);
         if let Some(position) = positions.get(&identity).copied() {
-            let group = &mut groups[position];
+            let Some(group) = groups.get_mut(position) else {
+                return Err(Webs04InputError::GroupingInvariant);
+            };
             group.1 |= group.0.evidence != input.evidence;
             group.2 |= applicable_iops;
             group.3 |= applicable_unmounted;
@@ -294,11 +348,24 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Vec<Finding>, Webs0
             groups.push((input, false, applicable_iops, applicable_unmounted));
         }
     }
+    let finding_capacity = groups
+        .len()
+        .checked_mul(2)
+        .ok_or(Webs04InputError::Allocation)?;
+    let missing_producer_capacity = groups
+        .len()
+        .checked_mul(4)
+        .ok_or(Webs04InputError::Allocation)?;
     let mut findings = Vec::new();
     findings
-        .try_reserve(groups.len().saturating_mul(2))
+        .try_reserve_exact(finding_capacity)
         .map_err(|_| Webs04InputError::Allocation)?;
-    for (input, conflict, applicable_iops, applicable_unmounted) in groups {
+    let mut missing_producers = Vec::new();
+    missing_producers
+        .try_reserve_exact(missing_producer_capacity)
+        .map_err(|_| Webs04InputError::Allocation)?;
+    let mut finding_log = FindingLog::new();
+    for (input, conflict, applicable_iops, applicable_unmounted) in groups.iter().copied() {
         for (check, applicable) in [
             (CheckId::UnderusedIo2Iops, applicable_iops),
             (CheckId::UnmountedProvisionedCapacity, applicable_unmounted),
@@ -311,20 +378,362 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Vec<Finding>, Webs0
             } else {
                 classify(check, &input.evidence)
             };
-            if disposition != Disposition::NotEligible {
-                findings.push(Finding {
-                    volume_id: input.evidence.volume_id,
-                    check,
-                    disposition,
-                    economic_effect: crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
-                        crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly,
-                    ),
-                    resource: input.resource.clone(),
-                });
+            if disposition == Disposition::NotEligible {
+                continue;
+            }
+            collect_missing_producers(input, check, &disposition, &mut missing_producers);
+            let fact = finding_for(input, check, &disposition, &mut finding_log)?;
+            findings.push(Finding {
+                volume_id: input.evidence.volume_id,
+                check,
+                disposition,
+                economic_effect: crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
+                    crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly,
+                ),
+                resource: input.resource.clone(),
+                fact,
+            });
+        }
+    }
+    Ok(Assessment {
+        findings,
+        missing_producers,
+        finding_log,
+    })
+}
+
+fn collect_missing_producers(
+    input: &EbsVolumeInput,
+    check: CheckId,
+    disposition: &Disposition,
+    missing: &mut Vec<MissingProducer>,
+) {
+    if !matches!(disposition, Disposition::NotAssessed(_)) {
+        return;
+    }
+    let mut push = |producer| {
+        missing.push(MissingProducer {
+            volume_id: input.evidence.volume_id,
+            check,
+            producer,
+        });
+    };
+    match check {
+        CheckId::UnderusedIo2Iops => {
+            if input.evidence.state == VolumeState::Unknown
+                || input.evidence.attached.is_none()
+                || input.evidence.provisioned_iops.is_none()
+            {
+                push(Producer::Ec2DescribeVolumes);
+            }
+            if input
+                .evidence
+                .observed_iops_p95
+                .is_none_or(|observation| !observation.window_complete_30d)
+            {
+                push(Producer::CloudWatchVolumeOps);
+            }
+        }
+        CheckId::UnmountedProvisionedCapacity => {
+            if input.evidence.state == VolumeState::Unknown
+                || input.evidence.attached.is_none()
+                || input.evidence.provisioned_gib.is_none()
+            {
+                push(Producer::Ec2DescribeVolumes);
+            }
+            if input.evidence.guest_filesystem_mounted.is_none()
+                || input.evidence.guest_unmounted_days.is_none()
+            {
+                push(Producer::GuestFilesystemTelemetry);
             }
         }
     }
-    Ok(findings)
+}
+
+fn finding_for(
+    input: &EbsVolumeInput,
+    check: CheckId,
+    disposition: &Disposition,
+    log: &mut FindingLog,
+) -> Result<FactFinding, FactError> {
+    let mut scope = [0; crate::evidence::fact::MAX_SCOPE_ID_BYTES];
+    let account = input.resource.account.as_str().as_bytes();
+    let prefix_len = b"aws/".len();
+    let scope_len = prefix_len
+        .checked_add(account.len())
+        .ok_or(FactError::OutputTooSmall {
+            needed: usize::MAX,
+            available: scope.len(),
+        })?;
+    let available = scope.len();
+    let scope_bytes = scope
+        .get_mut(..scope_len)
+        .ok_or(FactError::OutputTooSmall {
+            needed: scope_len,
+            available,
+        })?;
+    let (prefix, account_bytes) = scope_bytes.split_at_mut(prefix_len);
+    prefix.copy_from_slice(b"aws/");
+    account_bytes.copy_from_slice(account);
+    let eligibility = if input.evidence.state == VolumeState::Unknown {
+        Eligibility::Unknown
+    } else {
+        Eligibility::Eligible
+    };
+    let context = EvidenceContext::known(eligibility, scope_bytes)?;
+    let reference = fact_reference(input, check);
+    let source: &[u8] = match check {
+        CheckId::UnderusedIo2Iops => b"ec2:DescribeVolumes+CloudWatch:VolumeReadOps,VolumeWriteOps",
+        CheckId::UnmountedProvisionedCapacity => b"ec2:DescribeVolumes+guest:filesystem-mounts",
+    };
+    let (coverage_class, reason_code, amount_basis) = match disposition {
+        Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete) => (
+            CoverageClass::Partial,
+            ReasonCode::PartialCoverage,
+            AmountBasis::Uncertain { usd_micros: 0 },
+        ),
+        Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence)
+        | Disposition::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        | Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
+        | Disposition::NotAssessed(NotAssessedReason::StateUnknown)
+        | Disposition::NotAssessed(NotAssessedReason::InvalidQuantity)
+        | Disposition::NotAssessed(NotAssessedReason::ConflictingObservations) => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+        Disposition::Finding { .. } => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
+        ),
+        Disposition::NoFinding(_) => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
+        ),
+        Disposition::NotEligible => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+    };
+    log.record_observation(ObservationInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: input.resource.id.as_str().as_bytes(),
+        evidence_source: source,
+        evidence_reference: reference,
+        period: input.period,
+        context,
+        coverage_class,
+        reason_code,
+        observed_at_ms: input.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis,
+    })?;
+    log.entries()
+        .iter()
+        .find(|entry| {
+            entry.rule_id() == check.as_str().as_bytes()
+                && entry.subject_key() == input.resource.id.as_str().as_bytes()
+                && entry.period() == input.period
+        })
+        .copied()
+        .ok_or(FactError::OutputTooSmall {
+            needed: 1,
+            available: 0,
+        })
+}
+
+fn fact_reference(input: &EbsVolumeInput, check: CheckId) -> EvidenceReference {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"webs04.evidence.v1");
+    hasher.update(check.as_str().as_bytes());
+    hasher.update(input.resource.account.as_str().as_bytes());
+    hasher.update(input.resource.region.as_str().as_bytes());
+    hasher.update(input.resource.id.as_str().as_bytes());
+    hasher.update(&input.period.to_be_bytes());
+    hasher.update(&input.observed_at_ms.to_be_bytes());
+    EvidenceReference::from_bytes(*hasher.finalize().as_bytes())
+}
+
+#[cfg(not(inventory_verus))]
+pub fn build_webs04_view(
+    assessment: &Assessment,
+) -> Result<crate::evidence::view::AssessmentView<'_>, crate::evidence::view::ViewError> {
+    use crate::evidence::view::{
+        FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, SectionInput,
+        SectionStatus, ViewBuilder,
+    };
+    let mut builder = ViewBuilder::new();
+    for check in [
+        CheckId::UnderusedIo2Iops,
+        CheckId::UnmountedProvisionedCapacity,
+    ] {
+        let matching = assessment
+            .findings
+            .iter()
+            .filter(|item| item.check == check)
+            .collect::<Vec<_>>();
+        let mut resources = Vec::<&ResourceKey>::new();
+        let mut findings = Vec::<&FactFinding>::new();
+        let mut bindings = Vec::<FindingResourceBinding<'_>>::new();
+        let mut source_links = Vec::<(&ResourceKey, &[u8])>::new();
+        resources
+            .try_reserve_exact(matching.len())
+            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+        findings
+            .try_reserve_exact(matching.len())
+            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+        bindings
+            .try_reserve_exact(matching.len())
+            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+        source_links
+            .try_reserve_exact(matching.len())
+            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+        for item in &matching {
+            findings.push(&item.fact);
+            bindings.push(FindingResourceBinding::new(&item.fact, &item.resource));
+            if !resources.iter().any(|resource| **resource == item.resource) {
+                resources.push(&item.resource);
+            }
+            source_links.push((&item.resource, item.fact.evidence_source()));
+        }
+        let mut coverage = Vec::new();
+        coverage
+            .try_reserve_exact(resources.len())
+            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+        for resource in &resources {
+            let item = matching
+                .iter()
+                .find(|item| item.resource == **resource)
+                .ok_or(crate::evidence::view::ViewError::ResourceCoverageWithoutLink)?;
+            coverage.push(ResourceCoverageEvidence::new(
+                resource,
+                item.fact.envelope().context().eligibility(),
+                true,
+                item.fact.evidence_source(),
+            ));
+        }
+        let eligible = u32::try_from(resources.len())
+            .map_err(|_| crate::evidence::view::ViewError::InvalidDenominator)?;
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id: check.as_str(),
+                status: SectionStatus::Partial,
+                findings: &findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible,
+                    observed: eligible,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: crate::evidence::view::ScopeDenominator::Unknown,
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: matching
+                    .iter()
+                    .map(|item| item.fact.envelope().observed_at_ms())
+                    .max()
+                    .unwrap_or(0),
+            },
+            &bindings,
+        )?;
+    }
+    Ok(builder.finish())
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Debug, thiserror::Error)]
+pub enum Webs04ReportError {
+    #[error("webs04 results exceed the savings recommendation limit")]
+    TooManyResults,
+    #[error("webs04 result has no exact current report finding")]
+    MissingReportFinding,
+    #[error("webs04 batch repeats a check and volume")]
+    DuplicateResult,
+    #[error("unable to allocate webs04 report projection")]
+    Allocation,
+    #[error(transparent)]
+    Savings(#[from] crate::report::csv::savings::SavingsProjectionError),
+    #[error(transparent)]
+    Input(#[from] crate::report::csv::savings::SavingsInputError),
+}
+
+#[cfg(not(inventory_verus))]
+pub fn encode_webs04_savings_csv(
+    results: &[Finding],
+    view: &crate::evidence::view::AssessmentView<'_>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'_>,
+) -> Result<String, Webs04ReportError> {
+    use crate::evidence::view::FindingView;
+    use crate::report::csv::savings::{
+        MAX_SAVINGS_RECOMMENDATIONS, SavingsRecommendationInput, encode_savings_csv,
+    };
+    if results.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(Webs04ReportError::TooManyResults);
+    }
+    let mut recommendations = Vec::<SavingsRecommendationInput<'_>>::new();
+    recommendations
+        .try_reserve_exact(results.len())
+        .map_err(|_| Webs04ReportError::Allocation)?;
+    for (position, result) in results.iter().enumerate() {
+        if !matches!(result.disposition, Disposition::Finding { .. }) {
+            continue;
+        }
+        if results.iter().take(position).any(|previous| {
+            previous.check == result.check
+                && previous.volume_id == result.volume_id
+                && matches!(previous.disposition, Disposition::Finding { .. })
+        }) {
+            return Err(Webs04ReportError::DuplicateResult);
+        }
+        let expected_source = match result.check {
+            CheckId::UnderusedIo2Iops => {
+                b"ec2:DescribeVolumes+CloudWatch:VolumeReadOps,VolumeWriteOps".as_slice()
+            }
+            CheckId::UnmountedProvisionedCapacity => {
+                b"ec2:DescribeVolumes+guest:filesystem-mounts".as_slice()
+            }
+        };
+        let mut candidates = view.findings().filter(|finding: &FindingView<'_>| {
+            finding.finding() == &result.fact
+                && finding.finding().rule_id() == result.check.as_str().as_bytes()
+                && finding.finding().subject_key() == result.volume_id.as_bytes()
+                && finding.finding().period() == result.fact.period()
+                && finding.finding().evidence_source() == expected_source
+                && finding.resource() == &result.resource
+                && finding.resource().id.as_str() == result.volume_id
+                && finding.resource().kind.as_str() == "AWS::EC2::Volume"
+        });
+        let finding = candidates
+            .next()
+            .ok_or(Webs04ReportError::MissingReportFinding)?;
+        if candidates.next().is_some() {
+            return Err(Webs04ReportError::MissingReportFinding);
+        }
+        recommendations.push(SavingsRecommendationInput::new(
+            finding,
+            None,
+            "USD",
+            crate::report::csv::savings::BillingPeriod::Monthly,
+        )?);
+    }
+    encode_savings_csv(view, safe_report, &recommendations).map_err(Into::into)
+}
+
+#[cfg(not(inventory_verus))]
+pub fn evaluate_webs04_report_csv(
+    assessment: &Assessment,
+    view: &crate::evidence::view::AssessmentView<'_>,
+    safe_report: &crate::report::redaction::ShareSafeReport<'_>,
+) -> Result<String, Webs04ReportError> {
+    encode_webs04_savings_csv(&assessment.findings, view, safe_report)
 }
 
 #[cfg(test)]
