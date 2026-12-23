@@ -21,6 +21,14 @@ fn standard_vol(gib: i128) -> (r: VolumeEvidence)
             volume_type: VolumeType::Standard,
             provisioned_gib: gib,
             guest_filesystem: None,
+            supported_target_gib: None,
+            documented_performance: Some(true),
+            attached: Some(false),
+            mounted: Some(false),
+            in_ami_chain: Some(false),
+            stopped_recovery_asset: Some(false),
+            kubernetes_claim: Some(false),
+            compliance_retention: Some(false),
             lookback_hours: 24i128,
             protection: Protection::Unprotected,
         }),
@@ -30,6 +38,14 @@ fn standard_vol(gib: i128) -> (r: VolumeEvidence)
         volume_type: VolumeType::Standard,
         provisioned_gib: gib,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24i128,
         protection: Protection::Unprotected,
     }
@@ -42,10 +58,18 @@ fn gp3_vol(gib: i128, used: Option<i128>, protection: Protection) -> (r: VolumeE
             volume_type: VolumeType::Gp3,
             provisioned_gib: gib,
             guest_filesystem: match used {
-                Some(u) => Some(FilesystemObservation { used_gib: u, window_complete: true }),
+                Some(u) => Some(FilesystemObservation { used_gib: u, allocated_gib: gib, window_complete: true }),
                 None => None,
             },
-            lookback_hours: 24i128,
+            supported_target_gib: match used { Some(u) => Some(if u > 0 { u } else { 1 }), None => None },
+            documented_performance: None,
+            attached: Some(false),
+            mounted: Some(false),
+            in_ami_chain: Some(false),
+            stopped_recovery_asset: Some(false),
+            kubernetes_claim: Some(false),
+            compliance_retention: Some(false),
+            lookback_hours: 720i128,
             protection: protection,
         }),
 {
@@ -54,10 +78,18 @@ fn gp3_vol(gib: i128, used: Option<i128>, protection: Protection) -> (r: VolumeE
         volume_type: VolumeType::Gp3,
         provisioned_gib: gib,
         guest_filesystem: match used {
-            Some(u) => Some(FilesystemObservation { used_gib: u, window_complete: true }),
+            Some(u) => Some(FilesystemObservation { used_gib: u, allocated_gib: gib, window_complete: true }),
             None => None,
         },
-        lookback_hours: 24i128,
+        supported_target_gib: match used { Some(u) => Some(if u > 0 { u } else { 1 }), None => None },
+        documented_performance: None,
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
+        lookback_hours: 720i128,
         protection: protection,
     }
 }
@@ -105,7 +137,7 @@ fn witness_public_oversized_priced() {
     };
     let result = classify(CheckId::OversizedFilesystem, volume, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 70_800_000i128,
+        monthly_savings: 72_000_000i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -117,7 +149,7 @@ fn witness_oversized_priced() {
     };
     let result = classify(CheckId::OversizedFilesystem, vol, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 70_800_000i128,
+        monthly_savings: 72_000_000i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -143,9 +175,8 @@ fn witness_incomplete_window_not_assessed() {
         volume_id: VolumeId(3i128),
         volume_type: VolumeType::Gp3,
         provisioned_gib: 1000i128,
-        guest_filesystem: Some(FilesystemObservation { used_gib: 100i128, window_complete: false }),
-        lookback_hours: 24i128,
-        protection: Protection::Unprotected,
+        guest_filesystem: Some(FilesystemObservation { used_gib: 100i128, allocated_gib: 1000i128, window_complete: false }),
+        ..gp3_vol(1000i128, Some(100i128), Protection::Unprotected)
     };
     let result = classify(CheckId::OversizedFilesystem, vol, rates_all(), 100i128);
     assert(result == Classification::NotAssessed(NotAssessedReason::ObservationIncomplete));
@@ -168,7 +199,7 @@ fn witness_threshold_boundary() {
         monthly_savings: 100i128,
         guidance: Guidance::Actionable,
     });
-    assert(below == Classification::BelowThreshold { delta: 99i128 });
+    assert(below == Classification::Priced { monthly_savings: 99i128, guidance: Guidance::Actionable });
     assert(above == Classification::Priced {
         monthly_savings: 101i128,
         guidance: Guidance::Actionable,
@@ -205,18 +236,9 @@ fn witness_protection_blocks_guidance() {
         rates_all(),
         100i128,
     );
-    assert(deletion_protected == Classification::Priced {
-        monthly_savings: 2_000_000i128,
-        guidance: Guidance::Blocked,
-    });
-    assert(retained == Classification::Priced {
-        monthly_savings: 2_000_000i128,
-        guidance: Guidance::Blocked,
-    });
-    assert(unobserved == Classification::Priced {
-        monthly_savings: 2_000_000i128,
-        guidance: Guidance::Blocked,
-    });
+    assert(deletion_protected == Classification::NotEligible);
+    assert(retained == Classification::NotEligible);
+    assert(unobserved == Classification::NotAssessed(NotAssessedReason::ObservationIncomplete));
 }
 
 fn witness_negative_inputs_invalid() {
@@ -248,12 +270,12 @@ fn witness_public_classifier_complete_guest_accepts_then_rejects_and_recovers() 
     let rates = rates_all();
     let accepted = classify(CheckId::OversizedFilesystem, volume, rates, 100i128);
     assert(accepted == Classification::Priced {
-        monthly_savings: 70_800_000i128,
+        monthly_savings: 72_000_000i128,
         guidance: Guidance::Actionable,
     });
 
     let rejected_volume = VolumeEvidence {
-        guest_filesystem: Some(FilesystemObservation { used_gib: 100i128, window_complete: false }),
+        guest_filesystem: Some(FilesystemObservation { used_gib: 100i128, allocated_gib: 1000i128, window_complete: false }),
         ..volume
     };
     let rejected = classify(CheckId::OversizedFilesystem, rejected_volume, rates, 100i128);
@@ -261,7 +283,7 @@ fn witness_public_classifier_complete_guest_accepts_then_rejects_and_recovers() 
 
     let recovered = classify(CheckId::OversizedFilesystem, volume, rates, 100i128);
     assert(recovered == Classification::Priced {
-        monthly_savings: 70_800_000i128,
+        monthly_savings: 72_000_000i128,
         guidance: Guidance::Actionable,
     });
 }

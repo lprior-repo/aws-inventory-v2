@@ -27,23 +27,36 @@ verified_core_items! {
         (legacy_check && standard) || (!legacy_check && gp3)
     }
 
-    #[cfg_attr(flux, flux::sig(fn(lookback_hours: i128) -> bool[lookback_hours >= 1]))]
+    #[allow(dead_code)]
+    #[cfg_attr(flux, flux::sig(fn(lookback_hours: i128) -> bool[lookback_hours == 720]))]
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback_hours >= 1)))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback_hours == 720)))]
     pub(crate) fn observation_interval_admissible(lookback_hours: i128) -> bool {
-        lookback_hours >= 1i128
+        lookback_hours == 720i128
     }
 
-    #[cfg_attr(
-        flux,
-        flux::sig(fn(delta: i128, threshold: i128) -> bool{v: v == (delta > 0 && delta >= threshold)})
-    )]
+    #[cfg_attr(flux, flux::sig(fn(used: i128{used >= 0}, allocation: i128{allocation > 0}, provisioned: i128{provisioned >= 500}) -> bool{v: v == (used <= allocation / 5)}))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => requires used >= 0 && allocation > 0 && provisioned >= 500, ensures result == (used <= allocation / 5)))]
+    pub(crate) fn filesystem_utilization_admissible(used: i128, allocation: i128, provisioned: i128) -> bool {
+        used >= 0 && allocation > 0 && provisioned >= 500 && used <= allocation / 5
+    }
+
+    #[allow(dead_code)]
+    #[cfg_attr(flux, flux::sig(fn(complete: bool, excluded: bool) -> bool{v: v == (complete && !excluded)}))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && !excluded)))]
+    pub fn exclusion_evidence_admissible(complete: bool, excluded: bool) -> bool {
+        complete && !excluded
+    }
+
+    #[cfg_attr(flux, flux::sig(fn(delta: i128, _threshold: i128) -> bool{v: v == (delta > 0)}))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == (delta > 0 && delta >= threshold),
+        result == (delta > 0),
     ))]
-    pub(crate) fn threshold_reached(delta: i128, threshold: i128) -> bool {
-        delta > 0i128 && delta >= threshold
+    pub(crate) fn threshold_reached(delta: i128, _threshold: i128) -> bool {
+        delta > 0i128
     }
 
     #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -70,34 +83,20 @@ verified_core_items! {
         quantity.checked_mul(rate)
     }
 
-    #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-    #[cfg_attr(flux, flux::sig(fn(used: i128{0 <= used && used <= (i128::MAX - 99) / 115}) -> Option<i128{v: v == (used * 115 + 99) / 100 && v >= used}>))]
+    #[cfg(any(test, flux, inventory_verus))]
+    #[cfg_attr(flux, flux::sig(fn(used: i128) -> Option<i128{v: v == used}>[0 <= used]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == if (used as int * 115int) >= i128::MIN as int
-            && (used as int * 115int) <= i128::MAX as int
-            && (used as int * 115int + 99int) >= i128::MIN as int
-            && (used as int * 115int + 99int) <= i128::MAX as int
-        {
-            let numerator = used as int * 115int + 99int;
-            let quotient = if numerator < 0int {
-                -((-numerator) / 100int)
-            } else {
-                numerator / 100int
-            };
-            Some(quotient as i128)
-        } else { None },
+        result == if used >= 0 { Some(used) } else { None },
     ))]
     pub(crate) fn checked_oversized_target(used: i128) -> Option<i128> {
-        let scaled = used.checked_mul(115i128)?;
-        let numerator = scaled.checked_add(99i128)?;
-        Some(numerator / 100i128)
+        if used >= 0 { Some(used) } else { None }
     }
 
     #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
     #[cfg_attr(
         flux,
-        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>[i128::MIN <= provisioned - target && provisioned - target <= i128::MAX])
+        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>[true])
     )]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => requires
@@ -112,7 +111,7 @@ verified_core_items! {
         }
     }
 
-    #[cfg(any(flux, inventory_verus))]
+    #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == present))]
@@ -120,7 +119,7 @@ verified_core_items! {
         present
     }
 
-    #[cfg(any(flux, inventory_verus))]
+    #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(present: bool) -> bool[present]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == present))]
@@ -142,7 +141,7 @@ verified_core_items! {
         quantity >= 0i128
     }
 
-    #[cfg(any(flux, inventory_verus))]
+    #[cfg(any(test, flux, inventory_verus))]
     #[cfg_attr(
         flux,
         flux::sig(fn(present: bool, complete: bool) -> bool{v: v == (present && complete)})

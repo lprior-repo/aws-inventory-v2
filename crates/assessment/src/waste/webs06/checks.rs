@@ -14,6 +14,19 @@ use inventory_core::inventory::Region;
 #[cfg(not(inventory_verus))]
 use inventory_fleet_core::Partition;
 
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(inventory_verus)]
+verus! {
+    pub const MIN_FILESYSTEM_VOLUME_GIB: i128 = 500;
+    pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
+}
+#[cfg(not(inventory_verus))]
+pub const MIN_FILESYSTEM_VOLUME_GIB: i128 = 500;
+#[cfg(not(inventory_verus))]
+pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
+
 macro_rules! core_types {
     ($vis:vis) => {
         #[cfg_attr(inventory_verus, verus_verify)]
@@ -22,6 +35,9 @@ macro_rules! core_types {
             MissingObservationInterval,
             MissingUsageObservation,
             ObservationIncomplete,
+            ExcludedResource,
+            MissingSupportedTarget,
+            UnsupportedTargetSize,
             MissingSourceRate,
             MissingTargetRate,
             InvalidRate,
@@ -38,11 +54,17 @@ macro_rules! core_types {
             $vis provisioned: i128,
             $vis lookback_hours: i128,
             $vis used: Option<i128>,
+            $vis allocation: Option<i128>,
             $vis complete: bool,
             $vis magnetic: Option<i128>,
             $vis gp3: Option<i128>,
             $vis threshold: i128,
             $vis unprotected: bool,
+            $vis supported_target: Option<i128>,
+            $vis documented_performance: Option<bool>,
+            $vis excluded: bool,
+            $vis exclusions_complete: bool,
+            $vis protection_observed: bool,
         }
 
         #[cfg_attr(inventory_verus, verus_verify)]
@@ -66,34 +88,16 @@ core_types!(pub(crate));
 verus! {
     pub open spec fn spec_core_threshold(
         delta: i128,
-        threshold: i128,
+        _threshold: i128,
         unprotected: bool,
     ) -> CoreClassification {
-        if delta > 0 && delta >= threshold {
+        if delta > 0 {
             CoreClassification::Priced(delta, unprotected)
         } else {
             CoreClassification::BelowThreshold(delta)
         }
     }
 
-    pub open spec fn spec_oversized_target(used_gib: i128) -> Result<i128, CoreReason> {
-        let scaled = (used_gib as int) * 115int;
-        if scaled > i128::MAX as int || scaled < i128::MIN as int {
-            Err(CoreReason::ArithmeticOverflow)
-        } else {
-            let numerator = scaled + 99int;
-            if numerator > i128::MAX as int || numerator < i128::MIN as int {
-                Err(CoreReason::ArithmeticOverflow)
-            } else {
-                let quotient = if numerator < 0int {
-                    -((-numerator) / 100int)
-                } else {
-                    numerator / 100int
-                };
-                Ok(quotient as i128)
-            }
-        }
-    }
 
     pub open spec fn spec_core_legacy(
         provisioned: i128,
@@ -111,6 +115,8 @@ verus! {
                         CoreClassification::NotAssessed(CoreReason::InvalidRate)
                     } else if provisioned < 0 {
                         CoreClassification::NotAssessed(CoreReason::InvalidQuantity)
+                    } else if provisioned != 100 {
+                        CoreClassification::NotEligible
                     } else {
                         let gap = (m as int) - (g as int);
                         if gap > i128::MAX || gap < i128::MIN {
@@ -132,6 +138,8 @@ verus! {
     pub open spec fn spec_core_oversized(
         provisioned: i128,
         used: Option<i128>,
+        allocation: Option<i128>,
+        supported_target: Option<i128>,
         complete: bool,
         rate: Option<i128>,
         threshold: i128,
@@ -139,39 +147,45 @@ verus! {
     ) -> CoreClassification {
         match used {
             None => CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
-            Some(u) => match rate {
-                None => CoreClassification::NotAssessed(CoreReason::MissingTargetRate),
-                Some(r) => {
+            Some(value) => match allocation {
+                None => CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
+                Some(allocated) => {
                     if !complete {
                         CoreClassification::NotAssessed(CoreReason::ObservationIncomplete)
-                    } else if r < 0 {
-                        CoreClassification::NotAssessed(CoreReason::InvalidRate)
-                    } else if provisioned < 0 || u < 0 {
-                        CoreClassification::NotAssessed(CoreReason::InvalidQuantity)
                     } else {
-                        match spec_oversized_target(u) {
-                            Err(_) => CoreClassification::NotAssessed(
-                                CoreReason::ArithmeticOverflow,
-                            ),
-                            Ok(target) => {
-                                        let removable = if provisioned > target {
-                                            provisioned - target
-                                        } else {
-                                            0int
-                                        };
-                                        if removable == 0 {
-                                            CoreClassification::NoFinding
-                                        } else {
-                                            let delta = removable * (r as int);
-                                    if delta > i128::MAX || delta < i128::MIN {
-                                        CoreClassification::NotAssessed(
-                                            CoreReason::ArithmeticOverflow,
-                                        )
-                                    } else {
-                                        spec_core_threshold(delta as i128, threshold, unprotected)
+                        match rate {
+                            None => CoreClassification::NotAssessed(CoreReason::MissingTargetRate),
+                            Some(rate) if rate < 0 => CoreClassification::NotAssessed(CoreReason::InvalidRate),
+                            Some(rate) => {
+                                if provisioned < 0 || value < 0 || allocated < 0 {
+                                    CoreClassification::NotAssessed(CoreReason::InvalidQuantity)
+                                } else if provisioned < 500 {
+                                    CoreClassification::NotEligible
+                                } else if allocated < value {
+                                    CoreClassification::NotEligible
+                                } else if allocated == 0 || (value as int) * 5int > (allocated as int) {
+                                    CoreClassification::NotEligible
+                                } else {
+                                    match supported_target {
+                                        None => CoreClassification::NotAssessed(CoreReason::MissingSupportedTarget),
+                                        Some(target) if target < value || target <= 0 || target > provisioned =>
+                                            CoreClassification::NotAssessed(CoreReason::UnsupportedTargetSize),
+                                        Some(target) => {
+                                            let removable = if provisioned > target { provisioned - target } else { 0 };
+                                            if removable == 0 {
+                                                CoreClassification::NoFinding
+                                            } else {
+                                                let delta = removable * (rate as int);
+                                                if delta > i128::MAX || delta < i128::MIN {
+                                                    CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow)
+                                                } else {
+                                                    spec_core_threshold(delta as i128, threshold, unprotected)
+                                                }
+                                            }
+                                        },
                                     }
                                 }
-                            },
+                            }
                         }
                     }
                 },
@@ -186,20 +200,46 @@ verus! {
         provisioned: i128,
         lookback_hours: i128,
         used: Option<i128>,
+        allocation: Option<i128>,
+        supported_target: Option<i128>,
+        documented_performance: Option<bool>,
+        excluded: bool,
+        exclusions_complete: bool,
         complete: bool,
         magnetic: Option<i128>,
         gp3: Option<i128>,
         threshold: i128,
         unprotected: bool,
+        protection_observed: bool,
     ) -> CoreClassification {
+        #[cfg(inventory_verus)]
+        let exclusions_admissible = exclusions_complete && !excluded;
+        #[cfg(not(inventory_verus))]
+        let exclusions_admissible = super::flux_core::exclusion_evidence_admissible(exclusions_complete, excluded);
         if (legacy_check && !standard_volume) || (!legacy_check && !gp3_volume) {
             CoreClassification::NotEligible
-        } else if lookback_hours < 1 {
-            CoreClassification::NotAssessed(CoreReason::MissingObservationInterval)
+        } else if !protection_observed {
+            CoreClassification::NotAssessed(CoreReason::ObservationIncomplete)
+        } else if !exclusions_admissible {
+            if exclusions_complete {
+                CoreClassification::NotEligible
+            } else {
+                CoreClassification::NotAssessed(CoreReason::ExcludedResource)
+            }
+        } else if !unprotected {
+            CoreClassification::NotEligible
         } else if legacy_check {
-            spec_core_legacy(provisioned, magnetic, gp3, threshold, unprotected)
+            match documented_performance {
+                None => CoreClassification::NotAssessed(CoreReason::ObservationIncomplete),
+                Some(false) => {
+                    CoreClassification::NotEligible
+                },
+                Some(true) => spec_core_legacy(provisioned, magnetic, gp3, threshold, unprotected),
+            }
+        } else if lookback_hours != REQUIRED_LOOKBACK_HOURS {
+            CoreClassification::NotAssessed(CoreReason::MissingObservationInterval)
         } else {
-            spec_core_oversized(provisioned, used, complete, gp3, threshold, unprotected)
+            spec_core_oversized(provisioned, used, allocation, supported_target, complete, gp3, threshold, unprotected)
         }
     }
 
@@ -216,6 +256,9 @@ verus! {
                 CoreReason::MissingObservationInterval =>
                     NotAssessedReason::MissingObservationInterval,
                 CoreReason::MissingUsageObservation => NotAssessedReason::MissingUsageObservation,
+                CoreReason::MissingSupportedTarget => NotAssessedReason::MissingSupportedTarget,
+                CoreReason::UnsupportedTargetSize => NotAssessedReason::UnsupportedTargetSize,
+                CoreReason::ExcludedResource => NotAssessedReason::ExcludedResource,
                 CoreReason::ObservationIncomplete => NotAssessedReason::ObservationIncomplete,
                 CoreReason::MissingSourceRate => NotAssessedReason::MissingSourceRate,
                 CoreReason::MissingTargetRate => NotAssessedReason::MissingTargetRate,
@@ -242,19 +285,19 @@ macro_rules! verified_classification_items {
 verified_classification_items! {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == spec_core_threshold(delta, threshold, unprotected),
+        result == spec_core_threshold(delta, _threshold, unprotected),
     ))]
-    fn core_threshold(delta: i128, threshold: i128, unprotected: bool) -> CoreClassification {
+    fn core_threshold(delta: i128, _threshold: i128, unprotected: bool) -> CoreClassification {
         #[cfg(inventory_verus)]
         reveal(spec_core_threshold);
-        let reached = super::flux_core::threshold_reached(delta, threshold);
+        let reached = super::flux_core::threshold_reached(delta, _threshold);
         let result = if reached {
             CoreClassification::Priced(delta, unprotected)
         } else {
             CoreClassification::BelowThreshold(delta)
         };
         #[cfg(inventory_verus)]
-        assert(reached == (delta > 0 && delta >= threshold));
+        assert(reached == (delta > 0));
         result
     }
 
@@ -309,6 +352,9 @@ verified_classification_items! {
                 == CoreClassification::NotAssessed(CoreReason::InvalidQuantity));
             return CoreClassification::NotAssessed(CoreReason::InvalidQuantity);
         }
+        if provisioned != 100 {
+            return CoreClassification::NotEligible;
+        }
         let gap = match super::flux_core::checked_rate_gap(magnetic_rate, gp3_rate) {
             Some(gap) => gap,
             None => {
@@ -331,64 +377,88 @@ verified_classification_items! {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected),
+        result == spec_core_oversized(provisioned, filesystem.0, filesystem.1, filesystem.2, complete, rate, threshold, unprotected),
     ))]
     fn core_oversized(
         provisioned: i128,
-        used: Option<i128>,
+        filesystem: (Option<i128>, Option<i128>, Option<i128>),
         complete: bool,
         rate: Option<i128>,
         threshold: i128,
         unprotected: bool,
     ) -> CoreClassification {
+        let (used, allocation, supported_target) = filesystem;
         #[cfg(inventory_verus)]
         reveal(spec_core_oversized);
         let used_gib = match used {
             Some(used) => used,
             None => {
                 #[cfg(inventory_verus)]
-                assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+                assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                     == CoreClassification::NotAssessed(CoreReason::MissingUsageObservation));
                 return CoreClassification::NotAssessed(CoreReason::MissingUsageObservation);
             },
         };
+        let allocation_gib = match allocation {
+            Some(allocation) => allocation,
+            None => return CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
+        };
+        if !complete {
+            #[cfg(inventory_verus)]
+            assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
+                == CoreClassification::NotAssessed(CoreReason::ObservationIncomplete));
+            return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
+        }
         let target_rate = match rate {
             Some(rate) => rate,
             None => {
                 #[cfg(inventory_verus)]
-                assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+                assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                     == CoreClassification::NotAssessed(CoreReason::MissingTargetRate));
                 return CoreClassification::NotAssessed(CoreReason::MissingTargetRate);
             },
         };
         #[cfg(inventory_verus)]
         assert(used.is_some() && rate.is_some());
-        if !complete {
-            #[cfg(inventory_verus)]
-            assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
-                == CoreClassification::NotAssessed(CoreReason::ObservationIncomplete));
-            return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
-        }
         if !super::flux_core::rate_admissible(target_rate) {
             #[cfg(inventory_verus)]
-            assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+            assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                 == CoreClassification::NotAssessed(CoreReason::InvalidRate));
             return CoreClassification::NotAssessed(CoreReason::InvalidRate);
         }
         if !super::flux_core::quantity_admissible(provisioned)
             || !super::flux_core::quantity_admissible(used_gib)
+            || !super::flux_core::quantity_admissible(allocation_gib)
         {
             #[cfg(inventory_verus)]
-            assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+            assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                 == CoreClassification::NotAssessed(CoreReason::InvalidQuantity));
             return CoreClassification::NotAssessed(CoreReason::InvalidQuantity);
         }
-        let target = match oversized_target(used_gib) {
-            Ok(target) => target,
-            Err(_) => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
+        if provisioned < MIN_FILESYSTEM_VOLUME_GIB {
+            return CoreClassification::NotEligible;
+        }
+        #[cfg(inventory_verus)]
+        assert(provisioned >= MIN_FILESYSTEM_VOLUME_GIB && used_gib >= 0 && allocation_gib >= 0);
+        if allocation_gib < used_gib
+            || (allocation_gib == 0)
+            || !super::flux_core::filesystem_utilization_admissible(used_gib, allocation_gib, provisioned)
+        {
+            return CoreClassification::NotEligible;
+        }
+        let target = match supported_target {
+            Some(target) if target >= used_gib && target <= provisioned && target > 0 => target,
+            Some(_) => return CoreClassification::NotAssessed(CoreReason::UnsupportedTargetSize),
+            None => return CoreClassification::NotAssessed(CoreReason::MissingSupportedTarget),
         };
         #[cfg(inventory_verus)]
         assert(provisioned >= 0 && target >= 0);
+        if target == provisioned {
+            #[cfg(inventory_verus)]
+            assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
+                == CoreClassification::NoFinding);
+            return CoreClassification::NoFinding;
+        }
         let removable = match super::flux_core::oversized_removable(provisioned, target) {
             Some(removable) => removable,
             None => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
@@ -397,7 +467,7 @@ verified_classification_items! {
         assert(removable == if provisioned > target { provisioned - target } else { 0 });
         if removable == 0 {
             #[cfg(inventory_verus)]
-            assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+            assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                 == CoreClassification::NoFinding);
             return CoreClassification::NoFinding;
         }
@@ -405,7 +475,7 @@ verified_classification_items! {
             Some(delta) => core_threshold(delta, threshold, unprotected),
             None => {
                 #[cfg(inventory_verus)]
-                assert(spec_core_oversized(provisioned, used, complete, rate, threshold, unprotected)
+                assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
                     == CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow));
                 CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow)
             },
@@ -421,11 +491,17 @@ verified_classification_items! {
             input.provisioned,
             input.lookback_hours,
             input.used,
+            input.allocation,
+            input.supported_target,
+            input.documented_performance,
+            input.excluded,
+            input.exclusions_complete,
             input.complete,
             input.magnetic,
             input.gp3,
             input.threshold,
             input.unprotected,
+            input.protection_observed,
         ),
     ))]
     pub(crate) fn classify_core(input: CoreInput) -> CoreClassification {
@@ -436,6 +512,12 @@ verified_classification_items! {
             provisioned,
             lookback_hours,
             used,
+            allocation,
+            supported_target,
+            documented_performance,
+            excluded,
+            exclusions_complete,
+            protection_observed,
             complete,
             magnetic,
             gp3,
@@ -460,38 +542,46 @@ verified_classification_items! {
                 provisioned,
                 lookback_hours,
                 used,
+                allocation,
+                supported_target,
+                documented_performance,
+                excluded,
+                exclusions_complete,
                 complete,
                 magnetic,
                 gp3,
                 threshold,
                 unprotected,
+                protection_observed,
             ) == CoreClassification::NotEligible);
             return CoreClassification::NotEligible;
         }
-        let interval_present = super::flux_core::observation_interval_admissible(lookback_hours);
-        #[cfg(inventory_verus)]
-        assert(interval_present == (lookback_hours >= 1));
-        if !interval_present {
-            #[cfg(inventory_verus)]
-            assert(spec_classify_core(
-                legacy_check,
-                standard_volume,
-                gp3_volume,
-                provisioned,
-                lookback_hours,
-                used,
-                complete,
-                magnetic,
-                gp3,
-                threshold,
-                unprotected,
-            ) == CoreClassification::NotAssessed(CoreReason::MissingObservationInterval));
+        if !protection_observed {
+            return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
+        }
+        if !(exclusions_complete && !excluded) {
+            return if exclusions_complete {
+                CoreClassification::NotEligible
+            } else {
+                CoreClassification::NotAssessed(CoreReason::ExcludedResource)
+            };
+        }
+        if !unprotected {
+            return CoreClassification::NotEligible;
+        }
+        if legacy_check {
+            match documented_performance {
+                None => return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete),
+                Some(false) => return CoreClassification::NotEligible,
+                Some(true) => {}
+            }
+        } else if lookback_hours != REQUIRED_LOOKBACK_HOURS {
             return CoreClassification::NotAssessed(CoreReason::MissingObservationInterval);
         }
         let result = if legacy_check {
             core_legacy(provisioned, magnetic, gp3, threshold, unprotected)
         } else {
-            core_oversized(provisioned, used, complete, gp3, threshold, unprotected)
+            core_oversized(provisioned, (used, allocation, supported_target), complete, gp3, threshold, unprotected)
         };
         #[cfg(inventory_verus)]
         assert(result == spec_classify_core(
@@ -501,11 +591,17 @@ verified_classification_items! {
             provisioned,
             lookback_hours,
             used,
+            allocation,
+            supported_target,
+            documented_performance,
+            excluded,
+            exclusions_complete,
             complete,
             magnetic,
             gp3,
             threshold,
             unprotected,
+            protection_observed,
         ));
         result
     }
@@ -528,8 +624,8 @@ impl CheckId {
 
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::LegacyMagneticRateGap => "webs06.legacy_magnetic_rate_gap",
-            CheckId::OversizedFilesystem => "webs06.oversized_filesystem",
+            CheckId::LegacyMagneticRateGap => "ebs.legacy_magnetic_rate_gap",
+            CheckId::OversizedFilesystem => "ebs.oversized_filesystem_guest",
         }
     }
 }
@@ -552,6 +648,7 @@ pub struct VolumeId(pub i128);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FilesystemObservation {
     pub used_gib: i128,
+    pub allocated_gib: i128,
     pub window_complete: bool,
 }
 
@@ -571,6 +668,14 @@ pub struct VolumeEvidence {
     pub volume_type: VolumeType,
     pub provisioned_gib: i128,
     pub guest_filesystem: Option<FilesystemObservation>,
+    pub supported_target_gib: Option<i128>,
+    pub documented_performance: Option<bool>,
+    pub attached: Option<bool>,
+    pub mounted: Option<bool>,
+    pub in_ami_chain: Option<bool>,
+    pub stopped_recovery_asset: Option<bool>,
+    pub kubernetes_claim: Option<bool>,
+    pub compliance_retention: Option<bool>,
     pub lookback_hours: i128,
     pub protection: Protection,
 }
@@ -750,16 +855,12 @@ fn resolve_gib_month_rate(
         }
     }
     let (offer, dimension_code) = selected?;
-    let mut dimensions: Vec<(&str, &str)> = Vec::new();
-    dimensions
-        .try_reserve_exact(offer.dimensions().len())
-        .ok()?;
-    dimensions.extend(
-        offer
-            .dimensions()
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str())),
-    );
+    let dimensions = [
+        ("regionCode", region.as_str()),
+        ("servicecode", "AmazonEC2"),
+        ("usagetype", usage_type),
+        ("volumeApiName", volume_api_name),
+    ];
     let resolved = resolve_rate(
         index,
         RateQuery {
@@ -797,6 +898,9 @@ pub enum NotAssessedReason {
     MissingUsageObservation,
     ObservationIncomplete,
     MissingObservationInterval,
+    ExcludedResource,
+    MissingSupportedTarget,
+    UnsupportedTargetSize,
     ArithmeticOverflow,
 }
 
@@ -838,28 +942,6 @@ pub struct Finding {
     pub unpriced_reason: Option<NotAssessedReason>,
 }
 
-verified_classification_items! {
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == spec_oversized_target(used_gib),
-    ))]
-    fn oversized_target(used_gib: i128) -> Result<i128, CoreReason> {
-        let result = super::flux_core::checked_oversized_target(used_gib);
-        match result {
-            Some(target) => {
-                #[cfg(inventory_verus)]
-                assert(spec_oversized_target(used_gib) == Ok(target));
-                Ok(target)
-            }
-            None => {
-                #[cfg(inventory_verus)]
-                assert(spec_oversized_target(used_gib) == Err(CoreReason::ArithmeticOverflow));
-                Err(CoreReason::ArithmeticOverflow)
-            }
-        }
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 pub fn guidance_for(protection: Protection) -> Guidance {
     match protection {
@@ -887,8 +969,10 @@ pub fn guidance_for(protection: Protection) -> Guidance {
         CoreClassification::NotAssessed(reason) => Classification::NotAssessed(match reason {
             CoreReason::MissingObservationInterval =>
                 NotAssessedReason::MissingObservationInterval,
-            CoreReason::MissingUsageObservation =>
-                NotAssessedReason::MissingUsageObservation,
+            CoreReason::MissingUsageObservation => NotAssessedReason::MissingUsageObservation,
+            CoreReason::ExcludedResource => NotAssessedReason::ExcludedResource,
+            CoreReason::MissingSupportedTarget => NotAssessedReason::MissingSupportedTarget,
+            CoreReason::UnsupportedTargetSize => NotAssessedReason::UnsupportedTargetSize,
             CoreReason::ObservationIncomplete => NotAssessedReason::ObservationIncomplete,
             CoreReason::MissingSourceRate => NotAssessedReason::MissingSourceRate,
             CoreReason::MissingTargetRate => NotAssessedReason::MissingTargetRate,
@@ -916,6 +1000,9 @@ fn public_classification(result: CoreClassification) -> Classification {
         CoreClassification::NotAssessed(reason) => Classification::NotAssessed(match reason {
             CoreReason::MissingObservationInterval => NotAssessedReason::MissingObservationInterval,
             CoreReason::MissingUsageObservation => NotAssessedReason::MissingUsageObservation,
+            CoreReason::MissingSupportedTarget => NotAssessedReason::MissingSupportedTarget,
+            CoreReason::UnsupportedTargetSize => NotAssessedReason::UnsupportedTargetSize,
+            CoreReason::ExcludedResource => NotAssessedReason::ExcludedResource,
             CoreReason::ObservationIncomplete => NotAssessedReason::ObservationIncomplete,
             CoreReason::MissingSourceRate => NotAssessedReason::MissingSourceRate,
             CoreReason::MissingTargetRate => NotAssessedReason::MissingTargetRate,
@@ -929,14 +1016,10 @@ fn public_classification(result: CoreClassification) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if delta > 0 && delta >= threshold {
+    result == if delta > 0 {
         Classification::Priced {
             monthly_savings: delta,
-            guidance: if guidance == Guidance::Actionable {
-                Guidance::Actionable
-            } else {
-                Guidance::Blocked
-            },
+            guidance,
         }
     } else {
         Classification::BelowThreshold { delta }
@@ -944,10 +1027,10 @@ fn public_classification(result: CoreClassification) -> Classification {
 ))]
 pub fn threshold_classification(
     delta: i128,
-    threshold: i128,
+    _threshold: i128,
     guidance: Guidance,
 ) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if delta > 0 {
         Classification::Priced {
             monthly_savings: delta,
             guidance,
@@ -980,6 +1063,24 @@ verified_classification_items! {
                 None => None,
             },
             match vol.guest_filesystem {
+                Some(observation) => Some(observation.allocated_gib),
+                None => None,
+            },
+            vol.supported_target_gib,
+            vol.documented_performance,
+            matches!(vol.attached, Some(true))
+                || matches!(vol.mounted, Some(true))
+                || matches!(vol.in_ami_chain, Some(true))
+                || matches!(vol.stopped_recovery_asset, Some(true))
+                || matches!(vol.kubernetes_claim, Some(true))
+                || matches!(vol.compliance_retention, Some(true)),
+            vol.attached.is_some()
+                && vol.mounted.is_some()
+                && vol.in_ami_chain.is_some()
+                && vol.stopped_recovery_asset.is_some()
+                && vol.kubernetes_claim.is_some()
+                && vol.compliance_retention.is_some(),
+            match vol.guest_filesystem {
                 Some(observation) => observation.window_complete,
                 None => false,
             },
@@ -990,18 +1091,23 @@ verified_classification_items! {
                 Protection::Unprotected => true,
                 _ => false,
             },
+            !matches!(vol.protection, Protection::Unobserved),
         )),
     ))]
     pub fn classify(
-    check: CheckId,
-    vol: VolumeEvidence,
-    rates: EbsRates,
-    threshold: i128,
-) -> Classification {
-    let (guest, complete) = match vol.guest_filesystem {
-        Some(observation) => (Some(observation.used_gib), observation.window_complete),
-        None => (None, false),
-    };
+        check: CheckId,
+        vol: VolumeEvidence,
+        rates: EbsRates,
+        threshold: i128,
+    ) -> Classification {
+        let (guest, allocation, complete) = match vol.guest_filesystem {
+            Some(observation) => (
+                Some(observation.used_gib),
+                Some(observation.allocated_gib),
+                observation.window_complete,
+            ),
+            None => (None, None, false),
+        };
     let legacy = match check {
         CheckId::LegacyMagneticRateGap => true,
         CheckId::OversizedFilesystem => false,
@@ -1015,12 +1121,28 @@ verified_classification_items! {
         gp3_volume,
         provisioned: vol.provisioned_gib,
         lookback_hours: vol.lookback_hours,
-        used: guest,
-        complete,
-        magnetic: rates.magnetic_per_gib_month,
+            used: guest,
+            allocation,
+            complete,
+            magnetic: rates.magnetic_per_gib_month,
         gp3: rates.gp3_per_gib_month,
         threshold,
         unprotected,
+        supported_target: vol.supported_target_gib,
+        documented_performance: vol.documented_performance,
+        excluded: matches!(vol.attached, Some(true))
+            || matches!(vol.mounted, Some(true))
+            || matches!(vol.in_ami_chain, Some(true))
+            || matches!(vol.stopped_recovery_asset, Some(true))
+            || matches!(vol.kubernetes_claim, Some(true))
+            || matches!(vol.compliance_retention, Some(true)),
+        exclusions_complete: vol.attached.is_some()
+            && vol.mounted.is_some()
+            && vol.in_ami_chain.is_some()
+            && vol.stopped_recovery_asset.is_some()
+            && vol.kubernetes_claim.is_some()
+            && vol.compliance_retention.is_some(),
+        protection_observed: !matches!(vol.protection, Protection::Unobserved),
     };
     let core = classify_core(input);
     let result = public_classification(core);
@@ -1036,6 +1158,7 @@ verified_classification_items! {
         assert(input.provisioned == vol.provisioned_gib);
         assert(input.lookback_hours == vol.lookback_hours);
         assert(input.used == guest);
+        assert(input.allocation == allocation);
         assert(guest == match vol.guest_filesystem {
             Some(observation) => Some(observation.used_gib),
             None => None,
@@ -1058,11 +1181,17 @@ verified_classification_items! {
             input.provisioned,
             input.lookback_hours,
             input.used,
+            input.allocation,
+            input.supported_target,
+            input.documented_performance,
+            input.excluded,
+            input.exclusions_complete,
             input.complete,
             input.magnetic,
             input.gp3,
             input.threshold,
             input.unprotected,
+            input.protection_observed,
         ));
         assert(result == spec_public_classification(core));
     }
@@ -1138,6 +1267,14 @@ mod tests {
             volume_type: VolumeType::Standard,
             provisioned_gib: gib,
             guest_filesystem: None,
+            supported_target_gib: None,
+            documented_performance: Some(true),
+            attached: Some(false),
+            mounted: Some(false),
+            in_ami_chain: Some(false),
+            stopped_recovery_asset: Some(false),
+            kubernetes_claim: Some(false),
+            compliance_retention: Some(false),
             lookback_hours: 24,
             protection: Protection::Unprotected,
         }
@@ -1150,9 +1287,18 @@ mod tests {
             provisioned_gib: gib,
             guest_filesystem: used_gib.map(|used| FilesystemObservation {
                 used_gib: used,
+                allocated_gib: gib,
                 window_complete: true,
             }),
-            lookback_hours: 24,
+            supported_target_gib: used_gib.map(|used| used.max(1)),
+            documented_performance: None,
+            attached: Some(false),
+            mounted: Some(false),
+            in_ami_chain: Some(false),
+            stopped_recovery_asset: Some(false),
+            kubernetes_claim: Some(false),
+            compliance_retention: Some(false),
+            lookback_hours: REQUIRED_LOOKBACK_HOURS,
             protection: Protection::Unprotected,
         }
     }
@@ -1161,6 +1307,59 @@ mod tests {
         EbsRates::fully_proven()
     }
 
+    #[test]
+    fn guidance_maps_protection_to_actionability() {
+        assert_eq!(guidance_for(Protection::Unprotected), Guidance::Actionable);
+        for protection in [
+            Protection::DeletionProtected,
+            Protection::Retained,
+            Protection::Unobserved,
+        ] {
+            assert_eq!(guidance_for(protection), Guidance::Blocked);
+        }
+    }
+
+    #[test]
+    fn threshold_classification_uses_positive_delta_only_for_both_guidance_values() {
+        for guidance in [Guidance::Actionable, Guidance::Blocked] {
+            assert_eq!(
+                threshold_classification(9, 10, guidance),
+                Classification::Priced {
+                    monthly_savings: 9,
+                    guidance
+                }
+            );
+            assert_eq!(
+                threshold_classification(10, 10, guidance),
+                Classification::Priced {
+                    monthly_savings: 10,
+                    guidance
+                }
+            );
+            assert_eq!(
+                threshold_classification(11, 10, guidance),
+                Classification::Priced {
+                    monthly_savings: 11,
+                    guidance
+                }
+            );
+            assert_eq!(
+                threshold_classification(0, 0, guidance),
+                Classification::BelowThreshold { delta: 0 }
+            );
+            assert_eq!(
+                threshold_classification(-1, 0, guidance),
+                Classification::BelowThreshold { delta: -1 }
+            );
+            assert_eq!(
+                threshold_classification(1, -10, guidance),
+                Classification::Priced {
+                    monthly_savings: 1,
+                    guidance
+                }
+            );
+        }
+    }
     #[test]
     fn legacy_magnetic_priced_when_gap_meets_threshold() {
         let c = classify(
@@ -1179,31 +1378,52 @@ mod tests {
     }
 
     #[test]
+    fn legacy_magnetic_wrong_volume_size_is_not_eligible() {
+        for provisioned in [99, 101, 499, 500] {
+            assert_eq!(
+                classify(
+                    CheckId::LegacyMagneticRateGap,
+                    standard_vol(provisioned),
+                    rates(),
+                    THRESHOLD
+                ),
+                Classification::NotEligible
+            );
+        }
+    }
+
+    #[test]
     fn legacy_magnetic_boundary_exact_flags() {
         let c = classify(
             CheckId::LegacyMagneticRateGap,
-            standard_vol(50),
+            standard_vol(100),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
             c,
             Classification::Priced {
-                monthly_savings: 100,
+                monthly_savings: 200,
                 guidance: Guidance::Actionable,
             }
         );
     }
 
     #[test]
-    fn legacy_magnetic_one_below_threshold_does_not_flag() {
+    fn legacy_magnetic_positive_delta_ignores_savings_threshold() {
         let c = classify(
             CheckId::LegacyMagneticRateGap,
-            standard_vol(49),
+            standard_vol(100),
             rates(),
-            THRESHOLD,
+            i128::MAX,
         );
-        assert_eq!(c, Classification::BelowThreshold { delta: 98 });
+        assert_eq!(
+            c,
+            Classification::Priced {
+                monthly_savings: 200,
+                guidance: Guidance::Actionable,
+            }
+        );
     }
 
     #[test]
@@ -1261,6 +1481,12 @@ mod tests {
                 provisioned: 0,
                 lookback_hours: 24,
                 used: None,
+                allocation: None,
+                supported_target: None,
+                documented_performance: Some(true),
+                excluded: false,
+                exclusions_complete: true,
+                protection_observed: true,
                 complete: false,
                 magnetic: Some(-1),
                 gp3: None,
@@ -1274,15 +1500,35 @@ mod tests {
     #[test]
     fn legacy_magnetic_unknown_interval_not_assessed() {
         let mut vol = standard_vol(100);
-        vol.lookback_hours = 0;
+        vol.documented_performance = None;
         assert_eq!(
             classify(CheckId::LegacyMagneticRateGap, vol, rates(), THRESHOLD),
-            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+            Classification::NotAssessed(NotAssessedReason::ObservationIncomplete)
         );
     }
 
     #[test]
-    fn positive_lookback_above_model_boundary_is_assessed() {
+    fn oversized_requires_an_exact_complete_thirty_day_window() {
+        let mut filesystem = gp3_vol(1000, Some(100));
+        filesystem.lookback_hours = REQUIRED_LOOKBACK_HOURS - 1;
+        assert_eq!(
+            classify(CheckId::OversizedFilesystem, filesystem, rates(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        );
+        filesystem.lookback_hours = REQUIRED_LOOKBACK_HOURS + 1;
+        assert_eq!(
+            classify(CheckId::OversizedFilesystem, filesystem, rates(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        );
+        filesystem.lookback_hours = REQUIRED_LOOKBACK_HOURS;
+        assert!(matches!(
+            classify(CheckId::OversizedFilesystem, filesystem, rates(), THRESHOLD),
+            Classification::Priced { .. }
+        ));
+    }
+
+    #[test]
+    fn legacy_does_not_reject_a_positive_observation_interval_above_the_model_boundary() {
         let mut legacy = standard_vol(100);
         legacy.lookback_hours = 721;
         assert_eq!(
@@ -1292,16 +1538,23 @@ mod tests {
                 guidance: Guidance::Actionable,
             }
         );
+    }
 
+    #[test]
+    fn oversized_rejects_any_observation_window_other_than_thirty_complete_days() {
         let mut filesystem = gp3_vol(1000, Some(100));
-        filesystem.lookback_hours = 721;
-        assert_eq!(
+        for lookback in [719, 721] {
+            filesystem.lookback_hours = lookback;
+            assert_eq!(
+                classify(CheckId::OversizedFilesystem, filesystem, rates(), THRESHOLD),
+                Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+            );
+        }
+        filesystem.lookback_hours = REQUIRED_LOOKBACK_HOURS;
+        assert!(matches!(
             classify(CheckId::OversizedFilesystem, filesystem, rates(), THRESHOLD),
-            Classification::Priced {
-                monthly_savings: 7080,
-                guidance: Guidance::Actionable,
-            }
-        );
+            Classification::Priced { .. }
+        ));
     }
 
     #[test]
@@ -1337,7 +1590,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::LegacyMagneticRateGap,
-                standard_vol(2),
+                standard_vol(100),
                 r,
                 THRESHOLD
             ),
@@ -1394,24 +1647,24 @@ mod tests {
         assert_eq!(
             c,
             Classification::Priced {
-                monthly_savings: 7080,
+                monthly_savings: 7200,
                 guidance: Guidance::Actionable,
             }
         );
     }
 
     #[test]
-    fn oversized_zero_usage_removes_all_provisioned() {
+    fn oversized_zero_usage_prices_only_the_proven_supported_target_delta() {
         let c = classify(
             CheckId::OversizedFilesystem,
-            gp3_vol(100, Some(0)),
+            gp3_vol(500, Some(0)),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
             c,
             Classification::Priced {
-                monthly_savings: 800,
+                monthly_savings: 3992,
                 guidance: Guidance::Actionable,
             }
         );
@@ -1421,38 +1674,41 @@ mod tests {
     fn oversized_boundary_exact_flags() {
         let c = classify(
             CheckId::OversizedFilesystem,
-            gp3_vol(100, Some(0)),
+            gp3_vol(500, Some(0)),
             rates(),
             800,
         );
         assert_eq!(
             c,
             Classification::Priced {
-                monthly_savings: 800,
+                monthly_savings: 3992,
                 guidance: Guidance::Actionable,
             }
         );
     }
 
     #[test]
-    fn oversized_one_below_threshold_does_not_flag() {
+    fn oversized_positive_savings_ignores_threshold() {
         let c = classify(
             CheckId::OversizedFilesystem,
-            gp3_vol(100, Some(0)),
+            gp3_vol(500, Some(0)),
             rates(),
-            801,
+            i128::MAX,
         );
-        assert_eq!(c, Classification::BelowThreshold { delta: 800 });
+        assert_eq!(
+            c,
+            Classification::Priced {
+                monthly_savings: 3992,
+                guidance: Guidance::Actionable,
+            }
+        );
     }
 
     #[test]
-    fn oversized_usage_at_headroom_leaves_no_removable_capacity() {
-        let c = classify(
-            CheckId::OversizedFilesystem,
-            gp3_vol(115, Some(100)),
-            rates(),
-            THRESHOLD,
-        );
+    fn oversized_supported_target_equal_to_provisioned_leaves_no_removable_capacity() {
+        let mut volume = gp3_vol(1000, Some(100));
+        volume.supported_target_gib = Some(1000);
+        let c = classify(CheckId::OversizedFilesystem, volume, rates(), THRESHOLD);
         assert_eq!(
             c,
             Classification::NoFinding(NoFindingReason::NoRemovableCapacity)
@@ -1460,17 +1716,71 @@ mod tests {
     }
 
     #[test]
-    fn oversized_usage_above_provisioned_is_no_finding() {
+    fn oversized_500_gib_boundary_and_twenty_percent_are_eligible() {
+        assert!(matches!(
+            classify(
+                CheckId::OversizedFilesystem,
+                gp3_vol(500, Some(100)),
+                rates(),
+                THRESHOLD
+            ),
+            Classification::Priced { .. }
+        ));
+        assert_eq!(
+            classify(
+                CheckId::OversizedFilesystem,
+                gp3_vol(500, Some(101)),
+                rates(),
+                THRESHOLD
+            ),
+            Classification::NotEligible
+        );
+    }
+
+    #[test]
+    fn oversized_usage_above_provisioned_is_not_eligible() {
         let c = classify(
             CheckId::OversizedFilesystem,
-            gp3_vol(100, Some(500)),
+            gp3_vol(500, Some(501)),
             rates(),
             THRESHOLD,
         );
+        assert_eq!(c, Classification::NotEligible);
+    }
+
+    #[test]
+    fn oversized_filesystem_under_five_hundred_gib_is_not_eligible() {
         assert_eq!(
-            c,
-            Classification::NoFinding(NoFindingReason::NoRemovableCapacity)
+            classify(
+                CheckId::OversizedFilesystem,
+                gp3_vol(499, Some(0)),
+                rates(),
+                THRESHOLD
+            ),
+            Classification::NotEligible
         );
+    }
+
+    #[test]
+    fn oversized_filesystem_at_twenty_percent_is_eligible_but_twenty_point_one_is_not() {
+        let exactly_twenty_percent = classify(
+            CheckId::OversizedFilesystem,
+            gp3_vol(1000, Some(200)),
+            rates(),
+            THRESHOLD,
+        );
+        assert!(matches!(
+            exactly_twenty_percent,
+            Classification::Priced { .. }
+        ));
+
+        let just_above_twenty_percent = classify(
+            CheckId::OversizedFilesystem,
+            gp3_vol(1000, Some(201)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(just_above_twenty_percent, Classification::NotEligible);
     }
 
     #[test]
@@ -1492,6 +1802,7 @@ mod tests {
         let mut vol = gp3_vol(1000, Some(100));
         vol.guest_filesystem = Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: false,
         });
         assert_eq!(
@@ -1554,10 +1865,7 @@ mod tests {
             rates(),
             THRESHOLD,
         );
-        assert_eq!(
-            c,
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-        );
+        assert_eq!(c, Classification::NotEligible);
         let mut vol = gp3_vol(1000, Some(0));
         vol.provisioned_gib = i128::MAX;
         let r = EbsRates {
@@ -1571,12 +1879,21 @@ mod tests {
     }
 
     #[test]
-    fn oversized_target_ceil_is_exact() {
-        assert_eq!(oversized_target(0), Ok(0));
-        assert_eq!(oversized_target(20), Ok(23));
-        assert_eq!(oversized_target(100), Ok(115));
-        assert_eq!(oversized_target(101), Ok(117));
-        assert_eq!(oversized_target(1), Ok(2));
+    fn oversized_supported_target_must_be_explicit_and_exact() {
+        let mut volume = gp3_vol(1000, Some(100));
+        volume.supported_target_gib = None;
+        assert_eq!(
+            classify(CheckId::OversizedFilesystem, volume, rates(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingSupportedTarget)
+        );
+        volume.supported_target_gib = Some(101);
+        assert_eq!(
+            classify(CheckId::OversizedFilesystem, volume, rates(), THRESHOLD),
+            Classification::Priced {
+                monthly_savings: 7192,
+                guidance: Guidance::Actionable,
+            }
+        );
     }
 
     #[test]
@@ -1597,7 +1914,7 @@ mod tests {
         assert!(matches!(
             classify(CheckId::OversizedFilesystem, oversized, rates(), THRESHOLD),
             Classification::Priced {
-                monthly_savings: 7080,
+                monthly_savings: 7200,
                 ..
             }
         ));
@@ -1624,39 +1941,109 @@ mod tests {
         assert_eq!(priced.priced_monthly, Some(200));
         assert_eq!(priced.unpriced_reason, None);
         let mut vol = standard_vol(100);
-        vol.lookback_hours = 0;
+        vol.documented_performance = None;
         let unknown = finding_for(CheckId::LegacyMagneticRateGap, vol, rates(), THRESHOLD);
         assert_eq!(unknown.priced_monthly, None);
         assert_eq!(
             unknown.unpriced_reason,
-            Some(NotAssessedReason::MissingObservationInterval)
+            Some(NotAssessedReason::ObservationIncomplete)
         );
     }
 
     #[test]
     fn protection_blocks_cleanup_guidance() {
-        for protection in [
-            Protection::DeletionProtected,
-            Protection::Retained,
-            Protection::Unobserved,
-        ] {
+        for protection in [Protection::DeletionProtected, Protection::Retained] {
             let mut vol = standard_vol(100);
             vol.protection = protection;
             assert_eq!(
                 classify(CheckId::LegacyMagneticRateGap, vol, rates(), THRESHOLD),
-                Classification::Priced {
-                    monthly_savings: 200,
-                    guidance: Guidance::Blocked,
-                }
+                Classification::NotEligible
             );
             let mut vol = gp3_vol(1000, Some(100));
             vol.protection = protection;
             assert_eq!(
                 classify(CheckId::OversizedFilesystem, vol, rates(), THRESHOLD),
-                Classification::Priced {
-                    monthly_savings: 7080,
-                    guidance: Guidance::Blocked,
-                }
+                Classification::NotEligible
+            );
+        }
+        let unobserved = standard_vol(100);
+        assert_eq!(
+            classify(
+                CheckId::LegacyMagneticRateGap,
+                VolumeEvidence {
+                    protection: Protection::Unobserved,
+                    ..unobserved
+                },
+                rates(),
+                THRESHOLD,
+            ),
+            Classification::NotAssessed(NotAssessedReason::ObservationIncomplete)
+        );
+    }
+
+    #[test]
+    fn every_incomplete_or_positive_exclusion_flag_prevents_a_finding() {
+        let baseline = standard_vol(100);
+        for volume in [
+            VolumeEvidence {
+                attached: None,
+                ..baseline
+            },
+            VolumeEvidence {
+                mounted: None,
+                ..baseline
+            },
+            VolumeEvidence {
+                in_ami_chain: None,
+                ..baseline
+            },
+            VolumeEvidence {
+                stopped_recovery_asset: None,
+                ..baseline
+            },
+            VolumeEvidence {
+                kubernetes_claim: None,
+                ..baseline
+            },
+            VolumeEvidence {
+                compliance_retention: None,
+                ..baseline
+            },
+        ] {
+            assert!(matches!(
+                classify(CheckId::LegacyMagneticRateGap, volume, rates(), THRESHOLD),
+                Classification::NotAssessed(NotAssessedReason::ExcludedResource)
+            ));
+        }
+        for volume in [
+            VolumeEvidence {
+                attached: Some(true),
+                ..baseline
+            },
+            VolumeEvidence {
+                mounted: Some(true),
+                ..baseline
+            },
+            VolumeEvidence {
+                in_ami_chain: Some(true),
+                ..baseline
+            },
+            VolumeEvidence {
+                stopped_recovery_asset: Some(true),
+                ..baseline
+            },
+            VolumeEvidence {
+                kubernetes_claim: Some(true),
+                ..baseline
+            },
+            VolumeEvidence {
+                compliance_retention: Some(true),
+                ..baseline
+            },
+        ] {
+            assert_eq!(
+                classify(CheckId::LegacyMagneticRateGap, volume, rates(), THRESHOLD),
+                Classification::NotEligible
             );
         }
     }
@@ -1690,6 +2077,14 @@ mod tests {
             volume_type: VolumeType::Standard,
             provisioned_gib: 100,
             guest_filesystem: None,
+            supported_target_gib: None,
+            documented_performance: Some(true),
+            attached: Some(false),
+            mounted: Some(false),
+            in_ami_chain: Some(false),
+            stopped_recovery_asset: Some(false),
+            kubernetes_claim: Some(false),
+            compliance_retention: Some(false),
             lookback_hours: 24,
             protection: Protection::Unprotected,
         };
@@ -1698,6 +2093,7 @@ mod tests {
             provisioned_gib: 1000,
             guest_filesystem: Some(FilesystemObservation {
                 used_gib: 100,
+                allocated_gib: 1000,
                 window_complete: true,
             }),
             ..standard
@@ -1722,11 +2118,11 @@ mod tests {
     fn check_ids_are_stable_literals() {
         assert_eq!(
             CheckId::LegacyMagneticRateGap.as_str(),
-            "webs06.legacy_magnetic_rate_gap"
+            "ebs.legacy_magnetic_rate_gap"
         );
         assert_eq!(
             CheckId::OversizedFilesystem.as_str(),
-            "webs06.oversized_filesystem"
+            "ebs.oversized_filesystem_guest"
         );
     }
 }

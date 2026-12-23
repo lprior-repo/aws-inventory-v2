@@ -9,6 +9,7 @@ use super::checks::{CheckId, Classification, EbsRates, VolumeEvidence, classify}
 const MAX_AMOUNT_TEXT_BYTES: usize = 64;
 
 const MICRO_DIGITS: usize = 6;
+const RULE_VERSION: &[u8] = b"2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Webs06Identity<'a> {
@@ -19,10 +20,15 @@ pub struct Webs06Identity<'a> {
 }
 
 impl<'a> Webs06Identity<'a> {
-    pub fn new(check: CheckId, rule_version: &'a [u8], subject_key: &'a [u8], period: u64) -> Self {
+    pub fn new(
+        check: CheckId,
+        _rule_version: &'a [u8],
+        subject_key: &'a [u8],
+        period: u64,
+    ) -> Self {
         Self {
             rule_id: check.as_str().as_bytes(),
-            rule_version,
+            rule_version: RULE_VERSION,
             subject_key,
             period,
         }
@@ -31,7 +37,8 @@ impl<'a> Webs06Identity<'a> {
     pub fn matches(&self, finding: &FindingView<'_>) -> bool {
         let finding = finding.finding();
         finding.rule_id() == self.rule_id
-            && finding.rule_version() == self.rule_version
+            && self.rule_version == RULE_VERSION
+            && finding.rule_version() == RULE_VERSION
             && finding.subject_key() == self.subject_key
             && finding.period() == self.period
     }
@@ -167,11 +174,12 @@ fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<
         return false;
     }
     let source = provenance.source();
-    let source_date = price_date_text(authority.index.source_date());
     let mut fields = source.splitn(6, |byte| *byte == b'/');
     fields.next() == Some(b"aws-price-index".as_slice())
         && fields.next() == Some(authority.index.publication_timestamp().as_bytes())
-        && fields.next() == Some(source_date.as_bytes())
+        && fields
+            .next()
+            .is_some_and(|date| price_date_matches(date, authority.index.source_date()))
         && fields.next() == Some(authority.region.as_str().as_bytes())
         && fields.next() == Some(authority.check.as_str().as_bytes())
         && fields
@@ -179,17 +187,35 @@ fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<
             .is_some_and(|source| source.starts_with(b"cur://"))
 }
 
-fn price_date_text(date: PriceDate) -> String {
-    format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
+fn price_date_matches(text: &[u8], date: PriceDate) -> bool {
+    if text.len() != 10 || text.get(4) != Some(&b'-') || text.get(7) != Some(&b'-') {
+        return false;
+    }
+    let parse = |bytes: &[u8]| {
+        bytes.iter().try_fold(0u16, |value, byte| {
+            let digit = byte.checked_sub(b'0')?;
+            if digit > 9 {
+                return None;
+            }
+            value.checked_mul(10)?.checked_add(u16::from(digit))
+        })
+    };
+    match (text.get(0..4), text.get(5..7), text.get(8..10)) {
+        (Some(year), Some(month), Some(day)) => {
+            parse(year) == Some(date.year())
+                && parse(month) == Some(u16::from(date.month()))
+                && parse(day) == Some(u16::from(date.day()))
+        }
+        _ => false,
+    }
 }
 
-fn expected_monthly_savings(authority: &PricingAuthority<'_>) -> Option<u64> {
+fn expected_monthly_savings(authority: &PricingAuthority<'_>, rates: EbsRates) -> Option<u64> {
     if authority.index.region() != &authority.region
         || authority.index.partition() != inventory_fleet_core::Partition::Aws
     {
         return None;
     }
-    let rates = EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
     match classify(
         authority.check,
         authority.volume,
@@ -232,8 +258,12 @@ pub fn current_savings_recommendation<'view, 'identity>(
     {
         return Err(IntakeError::UnbackedSavings);
     }
+    let rates = EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
     let amount = match finding.finding().envelope().amount_basis() {
-        AmountBasis::Gross { usd_micros: 0 } | AmountBasis::KnownZero => None,
+        AmountBasis::KnownZero => return Err(IntakeError::UnbackedSavings),
+        AmountBasis::Absent | AmountBasis::Uncertain { .. } | AmountBasis::Incremental { .. } => {
+            None
+        }
         AmountBasis::Gross { usd_micros } => {
             if !matches!(
                 finding
@@ -246,21 +276,16 @@ pub fn current_savings_recommendation<'view, 'identity>(
             ) {
                 return Err(IntakeError::UnbackedSavings);
             }
-            let rates =
-                EbsRates::from_price_index(&authority.index, &authority.region, authority.at);
             if !rates.supports(finding_check) || !price_source_matches(&authority, &finding) {
                 return Err(IntakeError::UnbackedSavings);
             }
             let expected =
-                expected_monthly_savings(&authority).ok_or(IntakeError::UnbackedSavings)?;
+                expected_monthly_savings(&authority, rates).ok_or(IntakeError::UnbackedSavings)?;
             if expected != usd_micros {
                 return Err(IntakeError::UnbackedSavings);
             }
             write_amount_text(usd_micros, amount_buffer).ok_or(IntakeError::AmountNotRenderable)?;
             Some(amount_buffer.as_str())
-        }
-        AmountBasis::Absent | AmountBasis::Uncertain { .. } | AmountBasis::Incremental { .. } => {
-            None
         }
     };
     SavingsRecommendationInput::new(finding, amount, currency, period).map_err(

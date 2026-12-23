@@ -47,11 +47,21 @@ fn offer_product(
 }
 
 fn offer_term(sku: &str, unit: &str, currency: &str, amount: &str) -> serde_json::Value {
+    offer_term_at(sku, unit, currency, amount, "2026-01-01T00:00:00Z")
+}
+
+fn offer_term_at(
+    sku: &str,
+    unit: &str,
+    currency: &str,
+    amount: &str,
+    effective_date: &str,
+) -> serde_json::Value {
     let rate_code = format!("{sku}.TERM.CAPACITY-RATE");
     serde_json::json!({
         "sku": sku,
         "offerTermCode": "TERM",
-        "effectiveDate": "2026-01-01T00:00:00Z",
+        "effectiveDate": effective_date,
         "termAttributes": {},
         "priceDimensions": {(rate_code.clone()): {
             "rateCode": rate_code,
@@ -70,16 +80,25 @@ fn storage_index(
     standard_unit: &str,
     region: &str,
 ) -> Result<inventory_assessment::prices::p02::PriceIndex, Box<dyn Error>> {
+    storage_index_with_effective_date(currency, standard_unit, region, "2026-01-01T00:00:00Z")
+}
+
+fn storage_index_with_effective_date(
+    currency: &str,
+    standard_unit: &str,
+    region: &str,
+    effective_date: &str,
+) -> Result<inventory_assessment::prices::p02::PriceIndex, Box<dyn Error>> {
     let products = serde_json::json!({
         (STANDARD_SKU): offer_product(STANDARD_SKU, "standard", "EBS:VolumeUsage", region),
         (GP3_SKU): offer_product(GP3_SKU, "gp3", "EBS:VolumeUsage.gp3", region)
     });
     let terms = serde_json::json!({
-        "OnDemand": {
-            (STANDARD_SKU): {(format!("{STANDARD_SKU}.TERM")): offer_term(STANDARD_SKU, standard_unit, currency, "0.10")},
-            (GP3_SKU): {(format!("{GP3_SKU}.TERM")): offer_term(GP3_SKU, "GB-Mo", currency, "0.08")}
-        }
-    });
+            "OnDemand": {
+                (STANDARD_SKU): {(format!("{STANDARD_SKU}.TERM")): offer_term_at(STANDARD_SKU, standard_unit, currency, "0.10", effective_date)},
+    (GP3_SKU): {(format!("{GP3_SKU}.TERM")): offer_term_at(GP3_SKU, "GB-Mo", currency, "0.08", effective_date)}
+            }
+        });
     let bytes = serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
@@ -99,6 +118,14 @@ fn standard_volume() -> VolumeEvidence {
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     }
@@ -201,6 +228,14 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     };
@@ -265,8 +300,11 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: true,
         }),
+        supported_target_gib: Some(200),
+        lookback_hours: 720,
         ..standard_volume()
     };
     let oversized = classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100);
@@ -293,7 +331,7 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
     ensure(
         classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
             == Classification::Priced {
-                monthly_savings: 70_800_000,
+                monthly_savings: 64_000_000,
                 guidance: Guidance::Actionable,
             },
         "hourly input unit must not invalidate monthly target price",
@@ -315,6 +353,47 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
         classify(CheckId::OversizedFilesystem, oversized_volume, rates, 100)
             == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
         "wrong region target price must remain unavailable",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn offers_effective_after_observation_are_not_used() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse(AWS_REGION)?;
+    let at = PriceInstant::midnight(PriceDate::new(2026, 1, 15)?);
+    let future =
+        storage_index_with_effective_date("USD", "GB-Mo", AWS_REGION, "2026-02-01T00:00:00Z")?;
+    let future_rates = EbsRates::from_price_index(&future, &region, at);
+    ensure(
+        classify(
+            CheckId::LegacyMagneticRateGap,
+            standard_volume(),
+            future_rates,
+            0,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
+        "a future standard offer must not price an observation",
+    )?;
+    let mut guest_volume = standard_volume();
+    guest_volume.volume_type = VolumeType::Gp3;
+    guest_volume.provisioned_gib = 500;
+    guest_volume.guest_filesystem = Some(FilesystemObservation {
+        used_gib: 100,
+        allocated_gib: 500,
+        window_complete: true,
+    });
+    guest_volume.supported_target_gib = Some(200);
+    guest_volume.lookback_hours = 720;
+    ensure(
+        classify(CheckId::OversizedFilesystem, guest_volume, future_rates, 0)
+            == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
+        "a future gp3 offer must not price an observation",
+    )?;
+
+    let exact =
+        storage_index_with_effective_date("USD", "GB-Mo", AWS_REGION, "2026-01-15T00:00:00Z")?;
+    ensure(
+        EbsRates::from_price_index(&exact, &region, at).supports(CheckId::LegacyMagneticRateGap),
+        "an offer effective exactly at the observation instant must be accepted",
     )?;
     Ok(())
 }
@@ -482,6 +561,14 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     };
@@ -535,50 +622,19 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         return Err("CSV must retain the exact bound amount and coverage".into());
     }
 
-    let boundary_volume = VolumeEvidence {
+    let undersized_boundary = VolumeEvidence {
         provisioned_gib: 50,
         ..volume
     };
-    let boundary_finding_data =
-        finding_for(CheckId::LegacyMagneticRateGap, boundary_volume, rates, 100);
-    if boundary_finding_data.priced_monthly != Some(1_000_000) {
-        return Err("legacy exact-threshold evidence must price 50 GiB at 1,000,000 micros".into());
-    }
-    let boundary_source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
-    let boundary_finding = evidence_finding_bound(
-        CheckId::LegacyMagneticRateGap,
-        Some(1_000_000),
-        &boundary_source,
-        EvidenceReference::from_bytes([24; 32]),
-        Some(EvidenceReference::from_bytes(*index.source_sha256())),
+    ensure(
+        classify(
+            CheckId::LegacyMagneticRateGap,
+            undersized_boundary,
+            rates,
+            0,
+        ) == Classification::NotEligible,
+        "legacy rate-gap policy requires exactly 100 GiB",
     )?;
-    let boundary_view = view_for(
-        &boundary_finding,
-        &key,
-        &boundary_source,
-        SectionStatus::Complete,
-    )?;
-    let boundary = current_savings_recommendation(
-        &boundary_view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        {
-            let mut authority = pricing_authority(CheckId::LegacyMagneticRateGap, boundary_volume)?;
-            authority.threshold_micros = 1_000_000;
-            authority
-        },
-        &mut amount,
-    )?;
-    if boundary.amount().map(SavingsAmount::as_str) != Some("1.000000") {
-        return Err("legacy public projection must include the exact-threshold amount".into());
-    }
-    let boundary_safe = safe_report(&boundary_view, true)?;
-    let boundary_csv = encode_savings_csv(&boundary_view, &boundary_safe, &[boundary])?;
-    if boundary_csv != format!("{SAVINGS_CSV_HEADER}123456789012,1.000000,USD,monthly,known\r\n") {
-        return Err("legacy exact-threshold CSV must retain the 100-micro amount".into());
-    }
 
     let mut rejected_amount = String::new();
     let other_id = current_savings_recommendation(
@@ -657,8 +713,11 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: true,
         }),
+        supported_target_gib: Some(200),
+        lookback_hours: 720,
         ..standard
     };
     let emitted = evaluate_webs06(&[standard, standard, gp3, gp3], rates, 100);
@@ -673,7 +732,7 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
         || legacy.unpriced_reason.is_some()
         || oversized.volume_id != gp3.volume_id
         || oversized.check_id != CheckId::OversizedFilesystem
-        || oversized.priced_monthly != Some(70_800_000)
+        || oversized.priced_monthly != Some(64_000_000)
         || oversized.unpriced_reason.is_some()
     {
         return Err(
@@ -690,10 +749,10 @@ fn public_batch_prices_only_the_independently_qualified_policy() {
         rng_seed: RngSeed::Fixed(0xA1B0_6001),
         ..ProptestConfig::default()
     };
-    let gp3_usage =
-        (1i128..101).prop_flat_map(|gp3_gib| (proptest::strategy::Just(gp3_gib), 0i128..=gp3_gib));
+    let gp3_usage = (500i128..1001)
+        .prop_flat_map(|gp3_gib| (proptest::strategy::Just(gp3_gib), 0i128..=gp3_gib / 5));
     proptest!(config, |(
-        standard_gib in 1i128..101,
+        standard_gib in proptest::strategy::Just(100i128),
         gp3_case in gp3_usage,
         threshold in 1i128..1001,
     )| {
@@ -706,8 +765,7 @@ fn public_batch_prices_only_the_independently_qualified_policy() {
                 volume_type: VolumeType::Standard,
                 provisioned_gib: standard_gib,
                 guest_filesystem: None,
-                lookback_hours: 24,
-                protection: Protection::Unprotected,
+                ..standard_volume()
             };
             let gp3 = VolumeEvidence {
                 volume_id: VolumeId(102),
@@ -715,23 +773,22 @@ fn public_batch_prices_only_the_independently_qualified_policy() {
                 provisioned_gib: gp3_gib,
                 guest_filesystem: Some(FilesystemObservation {
                     used_gib,
+                    allocated_gib: 1000,
                     window_complete: true,
                 }),
-                lookback_hours: 24,
-                protection: Protection::Unprotected,
+                supported_target_gib: Some(used_gib.max(1)),
+                lookback_hours: 720,
+                ..standard_volume()
             };
 
             let arithmetic_error = || {
                 proptest::test_runner::TestCaseError::fail("bounded oracle arithmetic overflow")
             };
             let legacy_delta = standard_gib.checked_mul(20_000).ok_or_else(arithmetic_error)?;
-            let target_gib = used_gib
-                .checked_mul(115)
-                .and_then(|scaled| scaled.checked_add(99))
-                .and_then(|numerator| numerator.checked_div(100))
+            let target_gib = used_gib.max(1);
+            let oversized_delta = (gp3_gib - target_gib)
+                .checked_mul(80_000)
                 .ok_or_else(arithmetic_error)?;
-            let removable_gib = gp3_gib.saturating_sub(target_gib);
-            let oversized_delta = removable_gib.checked_mul(80_000).ok_or_else(arithmetic_error)?;
             let results = evaluate_webs06(&[standard, gp3], rates, threshold);
             prop_assert!(
                 results.len() == 2,
@@ -743,12 +800,11 @@ fn public_batch_prices_only_the_independently_qualified_policy() {
             prop_assert!(
                 legacy.check_id == CheckId::LegacyMagneticRateGap
                 && legacy.volume_id == standard.volume_id
-                && legacy.priced_monthly == (legacy_delta >= threshold).then_some(legacy_delta)
+                && legacy.priced_monthly == (legacy_delta > 0).then_some(legacy_delta)
                 && legacy.unpriced_reason.is_none()
                 && oversized.check_id == CheckId::OversizedFilesystem
                 && oversized.volume_id == gp3.volume_id
-                && oversized.priced_monthly
-                    == (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta)
+                && oversized.priced_monthly == (oversized_delta > 0).then_some(oversized_delta)
                 && oversized.unpriced_reason.is_none(),
                 "batch findings differ from the independent bounded pricing oracle",
             );
@@ -767,8 +823,11 @@ fn public_batch_rejects_conflicting_snapshots_regardless_of_order() -> Result<()
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: true,
         }),
+        supported_target_gib: Some(100),
+        lookback_hours: 720,
         ..standard
     };
 
@@ -805,14 +864,16 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: true,
         }),
-        lookback_hours: 24,
-        protection: Protection::Unprotected,
+        supported_target_gib: Some(200),
+        lookback_hours: 720,
+        ..standard_volume()
     };
     let emitted = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
     ensure(
-        emitted.priced_monthly == Some(70_800_000),
+        emitted.priced_monthly == Some(64_000_000),
         "oversized filesystem amount must derive from the removable capacity",
     )?;
     ensure(
@@ -862,7 +923,7 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     ensure(
-        csv == format!("{SAVINGS_CSV_HEADER}123456789012,70.800000,USD,monthly,known\r\n"),
+        csv == format!("{SAVINGS_CSV_HEADER}123456789012,64.000000,USD,monthly,known\r\n"),
         "CSV must publish exact removable-capacity savings",
     )?;
     Ok(())
@@ -877,10 +938,12 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
             used_gib: 100,
+            allocated_gib: 1000,
             window_complete: true,
         }),
-        lookback_hours: 24,
-        protection: Protection::Unprotected,
+        supported_target_gib: Some(200),
+        lookback_hours: 720,
+        ..standard_volume()
     };
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let region = Region::parse(AWS_REGION)?;
@@ -891,14 +954,14 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     );
     let finding_data = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
     ensure(
-        finding_data.priced_monthly == Some(70_800_000),
+        finding_data.priced_monthly == Some(64_000_000),
         "gp3 finding must emit exact removable-capacity savings",
     )?;
     let key = resource_key()?;
     let source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
     let finding = evidence_finding_bound(
         CheckId::OversizedFilesystem,
-        Some(70_800_000),
+        Some(64_000_000),
         &source,
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
@@ -916,7 +979,7 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         &mut amount,
     )?;
     ensure(
-        valid.amount().map(SavingsAmount::as_str) == Some("70.800000"),
+        valid.amount().map(SavingsAmount::as_str) == Some("64.000000"),
         "valid gp3 recommendation must retain its exact amount",
     )?;
     ensure(
@@ -989,7 +1052,8 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     )?;
 
     let boundary_volume = VolumeEvidence {
-        provisioned_gib: 128,
+        provisioned_gib: 500,
+        supported_target_gib: Some(472),
         ..volume
     };
     let boundary_finding_data = finding_for(
@@ -999,13 +1063,13 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         1_040_000,
     );
     ensure(
-        boundary_finding_data.priced_monthly == Some(1_040_000),
+        boundary_finding_data.priced_monthly == Some(2_240_000),
         "boundary gp3 finding must retain exact savings",
     )?;
     let boundary_source = price_evidence_source(&index, CheckId::OversizedFilesystem, &region);
     let boundary_finding = evidence_finding_bound(
         CheckId::OversizedFilesystem,
-        Some(1_040_000),
+        Some(2_240_000),
         &boundary_source,
         EvidenceReference::from_bytes([24; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
@@ -1030,7 +1094,7 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         &mut boundary_amount,
     )?;
     ensure(
-        boundary.amount().map(SavingsAmount::as_str) == Some("1.040000"),
+        boundary.amount().map(SavingsAmount::as_str) == Some("2.240000"),
         "boundary recommendation must retain exact amount",
     )?;
     ensure(
@@ -1044,7 +1108,7 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     let boundary_safe = safe_report(&boundary_view, true)?;
     let boundary_csv = encode_savings_csv(&boundary_view, &boundary_safe, &[boundary])?;
     ensure(
-        boundary_csv == format!("{SAVINGS_CSV_HEADER}123456789012,1.040000,USD,monthly,known\r\n"),
+        boundary_csv == format!("{SAVINGS_CSV_HEADER}123456789012,2.240000,USD,monthly,known\r\n"),
         "boundary CSV must retain exact amount and known coverage",
     )?;
 
@@ -1056,6 +1120,7 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         VolumeEvidence {
             guest_filesystem: Some(FilesystemObservation {
                 used_gib: 100,
+                allocated_gib: 1000,
                 window_complete: false,
             }),
             ..volume
@@ -1107,11 +1172,11 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index)?,
         &mut amount,
     )?;
-    if recovered.amount().map(SavingsAmount::as_str) != Some("70.800000") {
+    if recovered.amount().map(SavingsAmount::as_str) != Some("64.000000") {
         return Err("recovered gp3 recommendation must retain its priced amount".into());
     }
     ensure(
-        amount == "70.800000",
+        amount == "64.000000",
         "recovery must republish the exact amount",
     )?;
     Ok(())
@@ -1125,6 +1190,14 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     };
@@ -1225,6 +1298,24 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         return Err("CSV must preserve the correctly bound amount and coverage".into());
     }
 
+    for period in [
+        BillingPeriod::Hourly,
+        BillingPeriod::Daily,
+        BillingPeriod::Annual,
+    ] {
+        let rejected = current_savings_recommendation(
+            &bound_view,
+            &identity(),
+            SECTION_ID,
+            "USD",
+            period,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut amount,
+        );
+        if rejected != Err(IntakeError::UnbackedSavings) || !amount.is_empty() {
+            return Err("non-monthly projection must fail closed and clear its amount".into());
+        }
+    }
     for (mismatched_identity, section) in [
         (
             Webs06Identity {
@@ -1236,6 +1327,13 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         (
             Webs06Identity {
                 subject_key: b"vol-other",
+                ..identity()
+            },
+            SECTION_ID,
+        ),
+        (
+            Webs06Identity {
+                rule_version: b"3",
                 ..identity()
             },
             SECTION_ID,
@@ -1314,30 +1412,126 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
         return Err("recovered recommendation must retain the exact bound amount".into());
     }
 
-    let foreign_source = b"foreign";
-    let foreign_finding = evidence_finding(
+    let mut foreign_amount = String::from("stale");
+    for (source, price_reference) in [
+        (
+            source.clone(),
+            EvidenceReference::from_bytes([23; 32]),
+        ),
+        (
+            b"not-price-index/2026-01-15T00:00:00Z/2026-01-15/us-east-1/ebs.legacy_magnetic_rate_gap/cur://e".to_vec(),
+            price_reference,
+        ),
+        (
+            b"aws-price-index/2026-01-15T00:00:00Z/2026-01-15/us-east-1/ebs.legacy_magnetic_rate_gap/untrusted://e".to_vec(),
+            price_reference,
+        ),
+    ] {
+        let foreign_finding = evidence_finding_bound(
+            CheckId::LegacyMagneticRateGap,
+            Some(2_000_000),
+            &source,
+            EvidenceReference::from_bytes([23; 32]),
+            Some(price_reference),
+        )?;
+        let foreign_view = view_for(
+            &foreign_finding,
+            &key,
+            foreign_finding.evidence_source(),
+            SectionStatus::Complete,
+        )?;
+        let foreign_recommendation = current_savings_recommendation(
+            &foreign_view,
+            &identity(),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut foreign_amount,
+        );
+        if foreign_recommendation != Err(IntakeError::UnbackedSavings) || !foreign_amount.is_empty() {
+            return Err("unproven price provenance must reject the exact amount and clear the buffer".into());
+        }
+    }
+    let partial_gross = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
-        Some(999_999),
-        foreign_source,
+        Some(2_000_000),
+        &source,
+        EvidenceReference::from_bytes([23; 32]),
+        Some(price_reference),
     )?;
-    let foreign_view = view_for(
-        &foreign_finding,
-        &key,
-        foreign_finding.evidence_source(),
-        SectionStatus::Complete,
-    )?;
-    let mut foreign_amount = String::new();
-    let foreign_recommendation = current_savings_recommendation(
-        &foreign_view,
+    let partial_view = view_for(&partial_gross, &key, &source, SectionStatus::Partial)?;
+    let mut partial_amount = String::from("stale");
+    let rejected = current_savings_recommendation(
+        &partial_view,
         &identity(),
         SECTION_ID,
         "USD",
         BillingPeriod::Monthly,
         pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-        &mut foreign_amount,
+        &mut partial_amount,
     );
-    if foreign_recommendation != Err(IntakeError::UnbackedSavings) {
-        return Err("foreign price evidence must remain unbacked".into());
+    if rejected != Err(IntakeError::IdentityNotBound) || !partial_amount.is_empty() {
+        return Err("a partial gross finding must be rejected and clear the amount".into());
+    }
+    let known_zero = Finding::new(
+        identity().rule_id,
+        RULE_VERSION,
+        SUBJECT_KEY,
+        &source,
+        price_reference,
+        PERIOD,
+        inventory_assessment::evidence::fact::Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            inventory_assessment::evidence::fact::AmountBasis::KnownZero,
+        )?,
+    )?;
+    let gross_zero = evidence_finding_bound(
+        CheckId::LegacyMagneticRateGap,
+        Some(0),
+        &source,
+        price_reference,
+        Some(price_reference),
+    )?;
+    let gross_zero_view = view_for(&gross_zero, &key, &source, SectionStatus::Complete)?;
+    let mut gross_zero_amount = String::from("stale");
+    if current_savings_recommendation(
+        &gross_zero_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut gross_zero_amount,
+    ) != Err(IntakeError::UnbackedSavings)
+        || !gross_zero_amount.is_empty()
+    {
+        return Err("zero gross claim must be rejected and clear the amount".into());
+    }
+    for status in [SectionStatus::Partial, SectionStatus::Complete] {
+        let view = view_for(&known_zero, &key, &source, status)?;
+        let mut zero_amount = String::from("stale");
+        let rejection = current_savings_recommendation(
+            &view,
+            &identity(),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut zero_amount,
+        );
+        let expected_error = if status == SectionStatus::Partial {
+            IntakeError::IdentityNotBound
+        } else {
+            IntakeError::UnbackedSavings
+        };
+        if rejection != Err(expected_error) || !zero_amount.is_empty() {
+            return Err("KnownZero must fail closed and clear the amount".into());
+        }
     }
     Ok(())
 }
@@ -1350,6 +1544,14 @@ fn an_invalid_currency_is_rejected_before_any_projection() -> Result<(), Box<dyn
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     };
@@ -1406,19 +1608,20 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
         volume_type: VolumeType::Standard,
         provisioned_gib: 100,
         guest_filesystem: None,
+        supported_target_gib: None,
+        documented_performance: Some(true),
+        attached: Some(false),
+        mounted: Some(false),
+        in_ami_chain: Some(false),
+        stopped_recovery_asset: Some(false),
+        kubernetes_claim: Some(false),
+        compliance_retention: Some(false),
         lookback_hours: 24,
         protection: Protection::DeletionProtected,
     };
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
-    if emitted.classification
-        != (Classification::Priced {
-            monthly_savings: 2_000_000,
-            guidance: Guidance::Blocked,
-        })
-    {
-        return Err(
-            "deletion protection must block guidance without suppressing priced savings".into(),
-        );
+    if emitted.classification != Classification::NotEligible {
+        return Err("deletion-protected volume must not produce a cleanup finding".into());
     }
     let key = resource_key()?;
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
@@ -1441,13 +1644,9 @@ fn unpriced_guidance_blocked_finding_still_projects_without_amount() -> Result<(
         BillingPeriod::Monthly,
         pricing_authority(CheckId::LegacyMagneticRateGap, volume)?,
         &mut amount,
-    )?;
-    let safe = safe_report(&view, false)?;
-    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    if csv
-        != format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
-    {
-        return Err("blocked guidance without consent must not publish an amount".into());
+    );
+    if recommendation != Err(IntakeError::UnbackedSavings) || !amount.is_empty() {
+        return Err("protected finding must reject public pricing".into());
     }
     Ok(())
 }
