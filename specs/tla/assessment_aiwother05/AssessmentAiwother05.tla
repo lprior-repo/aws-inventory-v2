@@ -47,7 +47,8 @@ PipelineInput(subject, executions, days, kind) ==
      sku |-> PipelineNoQuoteFields.sku, dimension |-> PipelineNoQuoteFields.dimension,
      service |-> PipelineNoQuoteFields.service, currency |-> PipelineNoQuoteFields.currency,
      unit |-> PipelineNoQuoteFields.unit, region |-> PipelineNoQuoteFields.region,
-     rateDate |-> PipelineNoQuoteFields.rateDate, sourceDate |-> PipelineNoQuoteFields.sourceDate,
+     rateDate |-> PipelineNoQuoteFields.rateDate, rateDay |-> PipelineNoQuoteFields.rateDay,
+     sourceDate |-> PipelineNoQuoteFields.sourceDate,
      sourceSha256 |-> "none", protection |-> "none"]
 
 Inputs == <<
