@@ -235,3 +235,15 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, managed_db_proration_flux]
     options:
       cache: false
+  formal-aio25-deadline-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-verus]
+    options:
+      cache: false
+  formal-aio25-deadline-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-flux]
+    options:
+      cache: false
+  formal-aio25-deadline-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-tla]
+    options:
+      cache: false
