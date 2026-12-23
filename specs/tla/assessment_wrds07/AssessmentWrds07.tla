@@ -17,7 +17,9 @@ Missing == -999
 NoConsumer == <<>>
 FlagFalse == 0
 FlagTrue == 1
-StoppedThreshold == 24
+UnmatchedThreshold == 720
+StoppedThreshold == 720
+StoppedAgeThreshold == StoppedThreshold + 1
 Input(id, kind, status, age, scope, observed, lookback, continuous, reserved, active, gib, protection, retention) ==
     [id |-> id, kind |-> kind, status |-> status, age |-> age, scope |-> scope,
      observed |-> observed, lookback |-> lookback, continuous |-> continuous,
@@ -26,8 +28,8 @@ Input(id, kind, status, age, scope, observed, lookback, continuous, reserved, ac
      finding_id |-> id, finding_key |-> id, current_findings |-> <<id>>,
      historical_findings |-> <<>>, subject_digest |-> "resource-key",
      evidence_source_digest |-> "source", evidence_reference |-> "reference", period |-> 1]
-Reserved == Input("wrds07.unmatched_reserved_db", "RDS", "available", 720, 1, 24, 24, FlagTrue, 2, 1, 100, FlagFalse, FlagFalse)
-Stopped == Input("wrds07.stopped_retained_capacity", "RDS", "stopped", StoppedThreshold, 1, StoppedThreshold, StoppedThreshold, FlagTrue, 0, 0, 100, FlagFalse, FlagFalse)
+Reserved == Input("wrds07.unmatched_reserved_db", "RDS", "available", 720, 1, 720, 720, FlagTrue, 2, 1, 100, FlagFalse, FlagFalse)
+Stopped == Input("wrds07.stopped_retained_capacity", "RDS", "stopped", StoppedAgeThreshold, 1, StoppedThreshold, StoppedThreshold, FlagTrue, 0, 0, 100, FlagFalse, FlagFalse)
 MissingLookback == [Stopped EXCEPT !.lookback = Missing]
 ZeroLookback == [Stopped EXCEPT !.lookback = 0]
 InvalidLookback == [Stopped EXCEPT !.lookback = -1]
@@ -41,15 +43,15 @@ MissingUnmatchedContinuity == [Reserved EXCEPT !.continuous = Missing]
 UnmatchedMissingProtection == [Reserved EXCEPT !.protection = Missing, !.retention = Missing]
 MatchedReservation == [Reserved EXCEPT !.continuous = FlagFalse]
 MismatchedReservationScope == [Reserved EXCEPT !.scope = 2]
-UnmatchedLookbackBelowThreshold == [Reserved EXCEPT !.lookback = 23]
-UnmatchedObservedBelowThreshold == [Reserved EXCEPT !.observed = 23]
+UnmatchedLookbackBelowThreshold == [Reserved EXCEPT !.lookback = 719]
+UnmatchedObservedBelowThreshold == [Reserved EXCEPT !.observed = 719]
 UnmatchedExactThreshold == Reserved
 UnmatchedMissingLookbackFalseContinuity == [Reserved EXCEPT !.lookback = Missing, !.continuous = FlagFalse]
 UnmatchedMissingQuantityMismatchedScope == [Reserved EXCEPT !.scope = 2, !.reserved = Missing]
 UnmatchedNegativeReserved == [Reserved EXCEPT !.reserved = -1]
 Active == [Stopped EXCEPT !.status = "available", !.id = "wrds07.unmatched_reserved_db", !.finding_id = "wrds07.unmatched_reserved_db"]
 BelowThreshold == [Stopped EXCEPT !.observed = StoppedThreshold - 1]
-BelowStatusAge == [Stopped EXCEPT !.age = StoppedThreshold - 1]
+BelowStatusAge == [Stopped EXCEPT !.age = StoppedThreshold]
 ExactThreshold == Stopped
 Protected == [Stopped EXCEPT !.protection = FlagTrue]
 WrongFindingBinding == [Reserved EXCEPT !.finding_key = "stale-finding"]
@@ -73,7 +75,7 @@ Classify(i) ==
         IF i.scope = Missing THEN "not-assessed"
         ELSE IF i.lookback = Missing \/ i.observed = Missing \/ i.continuous = Missing THEN "not-assessed"
         ELSE IF i.lookback < 0 \/ i.observed < 0 THEN "not-assessed"
-        ELSE IF i.lookback < 24 \/ i.observed < 24 THEN "not-assessed"
+        ELSE IF i.lookback < UnmatchedThreshold \/ i.observed < UnmatchedThreshold THEN "not-assessed"
         ELSE IF i.continuous = FlagFalse THEN "not-eligible"
         ELSE IF i.reserved = Missing \/ i.active = Missing THEN "not-assessed"
         ELSE IF i.scope # 1 THEN "not-eligible"
@@ -82,7 +84,7 @@ Classify(i) ==
     ELSE IF i.scope = Missing \/ i.lookback = Missing \/ i.observed = Missing \/ i.age = Missing \/ i.continuous = Missing \/ i.protection = Missing \/ i.retention = Missing THEN "not-assessed"
     ELSE IF i.lookback < 0 \/ i.observed < 0 \/ i.age < 0 THEN "not-assessed"
     ELSE IF i.lookback < StoppedThreshold \/ i.observed < StoppedThreshold THEN "not-assessed"
-    ELSE IF i.continuous = FlagFalse \/ i.age < StoppedThreshold THEN "not-eligible"
+    ELSE IF i.continuous = FlagFalse \/ i.age < StoppedAgeThreshold THEN "not-eligible"
     ELSE IF i.protection = Missing \/ i.retention = Missing THEN "not-assessed"
     ELSE IF i.gib = Missing THEN "not-assessed"
     ELSE IF i.gib < 0 THEN "not-assessed-invalid-quantity"
