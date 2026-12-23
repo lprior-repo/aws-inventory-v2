@@ -871,11 +871,17 @@ fn fold_scope_keeps_one_entry_per_tuple_and_refuses_past_the_coverage_bound() {
     );
     assert_eq!(folded.len(), MAX_SWEEP_COVERAGE);
     assert_eq!(
-        folded.values().filter(|outcome| **outcome != ScopeOutcome::Complete).count(),
+        folded
+            .values()
+            .filter(|outcome| **outcome != ScopeOutcome::Complete)
+            .count(),
         1
     );
     assert_eq!(
-        fold_scope(&mut folded, entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete)),
+        fold_scope(
+            &mut folded,
+            entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete)
+        ),
         Err(Refusal::Bounds)
     );
     assert_eq!(folded.len(), MAX_SWEEP_COVERAGE);
@@ -883,7 +889,8 @@ fn fold_scope_keeps_one_entry_per_tuple_and_refuses_past_the_coverage_bound() {
     let mut read = read(&[]);
     read.scopes = folded_scopes(folded);
     assert!(!checks(&read, CATALOG, 1, 40).over_bounds);
-    read.scopes.push(entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete));
+    read.scopes
+        .push(entry(MAX_SWEEP_COVERAGE, ScopeOutcome::Complete));
     assert!(checks(&read, CATALOG, 1, 40).over_bounds);
 }
 

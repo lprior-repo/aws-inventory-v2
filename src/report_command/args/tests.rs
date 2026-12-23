@@ -177,3 +177,37 @@ fn syntax_errors_are_usage_errors_before_any_refusal() {
         Ok(Some("111111111111".to_owned()))
     );
 }
+
+/// A name the publisher never accepts is an argument error before anything
+/// is read, not an `io_failed` after the whole report was built.
+#[test]
+fn output_names_the_publisher_rejects_are_argument_errors() {
+    for (path, format) in [
+        ("con.json", Format::Json),
+        ("out/a:b.json", Format::Json),
+        ("a\\b.pdf", Format::Pdf),
+        ("a?.pdf", Format::Pdf),
+        ("NUL", Format::Csv),
+        ("a:b", Format::Csv),
+        ("bundle ", Format::Csv),
+        ("a\nb", Format::Csv),
+    ] {
+        assert!(
+            output(Path::new(path), format).is_err(),
+            "{path:?} {format:?}"
+        );
+    }
+}
+
+/// A Linux directory entry holds at most 255 bytes. A longer name could only
+/// fail when the finished report is published.
+#[test]
+fn an_output_name_over_255_bytes_is_an_argument_error() {
+    let json = |stem: String| output(Path::new(&format!("out/{stem}.json")), Format::Json);
+    assert!(json("a".repeat(250)).is_ok());
+    assert!(json("a".repeat(251)).is_err());
+    // 126 characters, 252 bytes: the limit counts bytes.
+    assert!(json("é".repeat(126)).is_err());
+    assert!(output(Path::new(&"b".repeat(255)), Format::Csv).is_ok());
+    assert!(output(Path::new(&"b".repeat(256)), Format::Csv).is_err());
+}
