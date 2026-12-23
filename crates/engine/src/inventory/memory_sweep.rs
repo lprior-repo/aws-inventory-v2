@@ -158,7 +158,9 @@ impl MemorySweep {
                         .map_or(true, |decoded| !self.registry.allows(&decoded))
                 })
             {
-                return Err(StoreError::Invalid("sweep plan does not match memory catalog"));
+                return Err(StoreError::Invalid(
+                    "sweep plan does not match memory catalog",
+                ));
             }
         }
         let started_at_ms = std::time::SystemTime::now()
