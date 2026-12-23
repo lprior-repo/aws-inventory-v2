@@ -67,6 +67,7 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 | `writer_owner/` | In-process writer task ownership and shutdown | `crates/inventory-writer/src/owner.rs` |
 | [assessment_aio09](assessment_aio09/) | EKS extended-support lifecycle pricing, evidence admission and rate recovery | `crates/assessment/src/ops/eks_extended_cost.rs` |
 | [cost_command](cost_command/) | `cost` command: CUR 2.0 export read, exact cost conversion, per-currency conservation and candidate join | `src/cost_command.rs` (planned) |
+| [query_library](query_library/) | `query list/show/execute` and MCP `named_query` over the 100 library questions: one-snapshot capture, honest scope coverage, refuse-not-truncate | `src/query_command.rs`, `src/mcp_command.rs` (planned) |
 | `memory_queue/` | In-memory work queue backend | `crates/engine/src/inventory/memory_queue.rs` |
 | `cadence_scheduler/` | Cadence scheduler (Idle/Pass/Stopped) | `crates/engine/src/cadence/scheduler.rs` |
 | `schema_state/` | Schema install (Absent/Incomplete/Ready) | `crates/engine/src/inventory/postgres/schema.rs` |
