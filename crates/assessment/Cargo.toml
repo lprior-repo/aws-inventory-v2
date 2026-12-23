@@ -64,5 +64,9 @@ path = "tests/aib21.rs"
 name = "aib24"
 path = "tests/aib24.rs"
 
+[[test]]
+name = "wbackup05_boundary"
+path = "tests/wbackup05_boundary.rs"
+
 [lints]
 workspace = true
