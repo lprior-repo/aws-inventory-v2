@@ -1,7 +1,7 @@
 #[path = "../../crates/assessment/src/waste/ws302/flux_core.rs"]
 mod production;
 
-#[cfg_attr(flux, flux::sig(fn(input: production::StaleEvidenceInput[@listing_complete, @age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (listing_complete && age_present && gib_present && age >= 0 && gib >= 0 && age >= lookback && qualified_gib_present && qualified_gib >= 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
+#[cfg_attr(flux, flux::sig(fn(input: production::StaleEvidenceInput[@listing_complete, @age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (listing_complete && age_present && gib_present && age >= 0 && gib > 0 && age >= lookback && qualified_gib_present && qualified_gib > 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
 fn stale_threshold_matches_production(input: production::StaleEvidenceInput) -> bool {
     production::stale_evidence_eligible(input)
 }
@@ -32,7 +32,7 @@ fn stale_ages_above_lookback_are_included() -> bool {
     })
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: production::MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count >= 0 && qualified_count >= 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
+#[cfg_attr(flux, flux::sig(fn(input: production::MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count > 0 && qualified_count > 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
 fn marker_threshold_matches_production(input: production::MarkerEvidenceInput) -> bool {
     production::marker_evidence_eligible(input)
 }

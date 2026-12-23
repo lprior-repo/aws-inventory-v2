@@ -1,5 +1,5 @@
 #[cfg_attr(flux, flux::refined_by(listing_complete: bool, age_present: bool, age: int, gib_present: bool, gib: int, qualified_gib_present: bool, qualified_gib: int, lookback: int, minimum: int))]
-#[cfg_attr(flux, flux::allow(unused))]
+#[allow(dead_code)]
 pub struct StaleEvidenceInput {
     #[cfg_attr(flux, flux::field(bool[listing_complete]))]
     pub version_listing_complete: bool,
@@ -22,7 +22,7 @@ pub struct StaleEvidenceInput {
 }
 
 #[cfg_attr(flux, flux::refined_by(listing_complete: bool, lifecycle_present: bool, lifecycle_enabled: bool, cleanup_present: bool, cleanup_enabled: bool, count_present: bool, count: int, qualified_count_present: bool, qualified_count: int, minimum: int, current_present: bool, current: bool, no_remaining_present: bool, no_remaining: bool))]
-#[cfg_attr(flux, flux::allow(unused))]
+#[allow(dead_code)]
 pub struct MarkerEvidenceInput {
     #[cfg_attr(flux, flux::field(bool[listing_complete]))]
     pub version_listing_complete: bool,
@@ -55,7 +55,7 @@ pub struct MarkerEvidenceInput {
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: StaleEvidenceInput[@listing_complete, @age_present, @age, @gib_present, @gib, @qualified_gib_present, @qualified_gib, @lookback, @minimum]) -> bool{v: v == (listing_complete && age_present && gib_present && age >= 0 && gib > 0 && age >= lookback && qualified_gib_present && qualified_gib > 0 && qualified_gib <= gib && qualified_gib >= minimum)}))]
-#[cfg_attr(flux, flux::allow(unused))]
+#[allow(dead_code)]
 pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
     input.version_listing_complete
         && input.age_present
@@ -71,7 +71,7 @@ pub fn stale_evidence_eligible(input: StaleEvidenceInput) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(input: MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count > 0 && qualified_count > 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
-#[cfg_attr(flux, flux::allow(unused))]
+#[allow(dead_code)]
 pub fn marker_evidence_eligible(input: MarkerEvidenceInput) -> bool {
     input.version_listing_complete
         && input.lifecycle_present

@@ -1,5 +1,3 @@
-use super::{CheckId, Classification, NotAssessedReason, VersioningState};
-
 #[cfg(not(inventory_verus))]
 macro_rules! stale_evidence_is_eligible {
     ($versioning:expr, $age:expr, $gib:expr, $qualified:expr, $policy:expr) => {{
@@ -160,12 +158,12 @@ macro_rules! classify_body {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingMarkerLifecycle,
                                     ),
-                                    Some(false) => Classification::NotEligible,
+                                    Some(false) => super::Classification::NotEligible,
                                     Some(true) => match $ev.expired_marker_cleanup_action_enabled {
                                         None => Classification::NotAssessed(
                                             NotAssessedReason::MissingMarkerCleanupAction,
                                         ),
-                                        Some(false) => Classification::NotEligible,
+                                        Some(false) => super::Classification::NotEligible,
                                         Some(true) if total == 0 || qualified < $policy.minimum_billable_quantity => {
                                             Classification::NotEligible
                                         }
@@ -173,12 +171,12 @@ macro_rules! classify_body {
                                             None => Classification::NotAssessed(
                                                 NotAssessedReason::MissingMarkerCurrentStatus,
                                             ),
-                                            Some(false) => Classification::NotEligible,
+                                            Some(false) => super::Classification::NotEligible,
                                             Some(true) => match $ev.no_remaining_object_versions {
                                                 None => Classification::NotAssessed(
                                                     NotAssessedReason::MissingRemainingObjectVersions,
                                                 ),
-                                                Some(false) => Classification::NotEligible,
+                                                Some(false) => super::Classification::NotEligible,
                                                 Some(true) => {
                                                     let eligible = marker_evidence_is_eligible!(
                                                         $ev.version_listing_complete,

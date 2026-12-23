@@ -529,18 +529,23 @@ ConsumerUnknownPreservesCurrentFinding ==
              /\ history[Len(history) - 1].unpriced_reason = "MissingMarkerRate"
         ELSE TRUE)
 
-ConsumerRejectClearsPrior ==
+ConsumerRejectReflectsLatestEvidence ==
     /\ (consumer_status = "rejected" => Len(history) > 0)
     /\ (consumer_status = "rejected" => history[Len(history)].classification = "not-eligible")
     /\ (IF consumer_status = "rejected" /\ Scenario = "edge" /\ phase = "done"
-        THEN history[Len(history) - 1].classification = "not-assessed"
-             /\ history[Len(history) - 2].classification = "not-eligible"
+        THEN history[Len(history) - 1].classification = "not-eligible"
+             /\ history[Len(history) - 2].classification = "not-assessed"
+             /\ history[Len(history) - 2].unpriced_reason = "MissingMarkerRate"
+             /\ history[Len(history) - 3].classification = "not-eligible"
         ELSE TRUE)
     /\ (consumer_status = "rejected" => consumer_result = NoResult)
     /\ (consumer_status = "rejected" => publication = <<>>)
     /\ (IF consumer_status = "rejected" /\ Scenario = "failure" /\ phase = "done"
         THEN history[Len(history) - 1].classification = "not-assessed"
         ELSE TRUE)
+
+ConsumerRejectClearsPrior ==
+    /\ (consumer_status = "rejected" => consumer_result = NoResult)
 
 HappyWitness ==
     IF phase = "done" THEN

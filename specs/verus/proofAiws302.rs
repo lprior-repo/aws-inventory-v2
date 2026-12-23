@@ -728,7 +728,7 @@ fn witness_adverse_inputs_never_price() {
     let priced_e = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-            Some(1),
+        Some(100),
         Some(95),
         None,
         None,
@@ -744,7 +744,7 @@ fn witness_protection_does_not_create_price() {
     let locked = ev(
         VersioningState::Enabled,
         BucketProtection::ObjectLockEnabled,
-            Some(1),
+        Some(100),
         Some(95),
         None,
         None,
@@ -843,7 +843,7 @@ fn witness_public_assessment_keeps_distinct_ids_unpriced() {
     let stale_evidence = ev(
         VersioningState::Enabled,
         BucketProtection::Unprotected,
-            Some(1),
+        Some(100),
         Some(95),
         None,
         None,

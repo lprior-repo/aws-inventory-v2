@@ -264,6 +264,23 @@ fn invalid_secondary_quantities_precede_missing_primary_quantities() {
         age_qualified_noncurrent_gib: Some(-1),
         ..stale_ev(None, Some(95))
     };
+    let overqualified_stale = BucketEvidence {
+        noncurrent_gib: Some(1),
+        age_qualified_noncurrent_gib: Some(2),
+        ..stale_ev(Some(1), Some(95))
+    };
+    assert_eq!(
+        assess(
+            CheckId::StaleNoncurrentVersions,
+            overqualified_stale,
+            rates()
+        )
+        .outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+        ))
+    );
+
     assert_eq!(
         classify(CheckId::StaleNoncurrentVersions, stale, rates()),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -341,17 +358,20 @@ fn missing_evidence_has_distinct_not_assessed_reasons() {
 
 #[test]
 fn delete_markers_require_current_and_no_remaining_versions_evidence() {
-    let missing_current = marker_ev_with_conditions(Some(2500), Some(true), None, Some(true));
+    let missing_current =
+        marker_ev_with_conditions(Some(2500), Some(true), Some(true), None, Some(true));
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, missing_current, rates()),
         Classification::NotAssessed(NotAssessedReason::MissingMarkerCurrentStatus)
     );
-    let not_current = marker_ev_with_conditions(Some(2500), Some(true), Some(false), Some(true));
+    let not_current =
+        marker_ev_with_conditions(Some(2500), Some(true), Some(true), Some(false), Some(true));
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, not_current, rates()),
         Classification::NotEligible
     );
-    let missing_remaining = marker_ev_with_conditions(Some(2500), Some(true), Some(true), None);
+    let missing_remaining =
+        marker_ev_with_conditions(Some(2500), Some(true), Some(true), Some(true), None);
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, missing_remaining, rates()),
         Classification::NotAssessed(NotAssessedReason::MissingRemainingObjectVersions)
@@ -385,7 +405,7 @@ fn delete_markers_require_current_and_no_remaining_versions_evidence() {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     let remaining_versions =
-        marker_ev_with_conditions(Some(2500), Some(true), Some(true), Some(false));
+        marker_ev_with_conditions(Some(2500), Some(true), Some(true), Some(true), Some(false));
     assert_eq!(
         classify(CheckId::ExpiredDeleteMarkers, remaining_versions, rates()),
         Classification::NotEligible
@@ -853,6 +873,36 @@ fn policy_table_specifies_every_check_dimension_and_stable_id() {
     assert_eq!(
         policy_for(CheckId::StaleNoncurrentVersions).aws_source,
         "s3:GetBucketVersioning+s3:ListObjectVersions"
+    );
+    let stale = policy_for(CheckId::StaleNoncurrentVersions);
+    assert_eq!(
+        stale.evidenced_signal,
+        "at least 1 whole GiB individually evidenced as noncurrent for at least the lookback"
+    );
+    assert_eq!(stale.priced_quantity_units, "GiB-month");
+    assert_eq!(stale.lookback_days, 91);
+    assert_eq!(
+        stale.exclusions,
+        "object-lock/legal-hold buckets block cleanup guidance"
+    );
+    assert_eq!(
+        stale.remediation,
+        "lifecycle transition or expire noncurrent versions past the lookback; currently withheld without an authoritative catalog quote"
+    );
+    let markers = policy_for(CheckId::ExpiredDeleteMarkers);
+    assert_eq!(
+        markers.evidenced_signal,
+        "at least 1 expired delete marker individually evidenced as current, with no remaining object versions and an enabled expired-marker cleanup action"
+    );
+    assert_eq!(markers.priced_quantity_units, "delete-marker-month");
+    assert_eq!(markers.lookback_days, 0);
+    assert_eq!(
+        markers.exclusions,
+        "only expired markers proven by S3's current-marker and no-remaining-object-versions condition with lifecycle action enabled qualify"
+    );
+    assert_eq!(
+        markers.remediation,
+        "remove expired delete markers; currently withheld without an authoritative catalog quote"
     );
     assert_eq!(
         policy_for(CheckId::ExpiredDeleteMarkers).aws_source,

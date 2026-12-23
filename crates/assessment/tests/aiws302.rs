@@ -701,7 +701,7 @@ proptest! {
 }
 
 #[test]
-fn stale_age_qualified_examples_retain_expected_threshold() {
+fn stale_age_qualified_examples_retain_expected_threshold() -> Result<(), Box<dyn Error>> {
     for age in 92..=96 {
         let evidence = BucketEvidence {
             age_qualified_noncurrent_gib: Some(1),
@@ -715,6 +715,7 @@ fn stale_age_qualified_examples_retain_expected_threshold() {
             ))
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -761,6 +762,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     for age in [92, 96] {
         let evidence = BucketEvidence {
+            age_qualified_noncurrent_gib: Some(1),
             oldest_noncurrent_age_days: Some(age),
             ..stale_evidence()
         };
@@ -774,12 +776,13 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
         )?;
     }
     result_assert_eq!(result.remediation, None);
+    let missing_age_evidence = BucketEvidence {
+        oldest_noncurrent_age_days: None,
+        ..complete_stale_evidence
+    };
     let missing_age = assess_observation(PolicyObservationInput {
         check: CheckId::StaleNoncurrentVersions,
-        evidence: BucketEvidence {
-            oldest_noncurrent_age_days: None,
-            ..complete_stale_evidence
-        },
+        evidence: missing_age_evidence,
         rates: S3Rates::unresolved(),
         rule_version: RULE_VERSION,
         subject_key: b"versioned-archive",
@@ -804,10 +807,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     result_assert_eq!(missing_age.finding().period(), 16);
     let (missing_age_report, _, _, _, _, _, _, _, projected_missing_age) = publish_unpriced(
         CheckId::StaleNoncurrentVersions,
-        BucketEvidence {
-            oldest_noncurrent_age_days: None,
-            ..complete_stale_evidence
-        },
+        missing_age_evidence,
         &resource_key()?,
         16,
     )?;
@@ -883,7 +883,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
         ))
     );
     result_assert_eq!(policy_result.assessment().id, result.id);
-    result_assert_eq!(policy_result.assessment().evidence, stale_evidence());
+    result_assert_eq!(policy_result.assessment().evidence, complete_stale_evidence);
     result_assert_eq!(finding_rule_id, result.id.as_bytes());
     result_assert_eq!(policy_result.finding().rule_id(), result.id.as_bytes());
     result_assert_eq!(policy_result.finding().subject_key(), b"versioned-archive");
@@ -901,7 +901,7 @@ fn stale_noncurrent_deployed_example_is_unpriced_without_s3_catalog_rate()
     );
     result_assert_eq!(
         policy_result.finding().envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     result_assert_eq!(evidence_reference, EvidenceReference::from_bytes([17; 32]));
     result_assert_eq!(recommendation_id, finding_id);
@@ -2020,7 +2020,7 @@ fn consumer_requires_current_markers_with_no_remaining_versions() -> Result<(), 
 fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() -> Result<(), Box<dyn Error>>
 {
     let unknown_lifecycle = BucketEvidence {
-        expired_marker_cleanup_action_enabled: None,
+        expired_marker_lifecycle_enabled: None,
         ..marker_evidence()
     };
     result_assert_eq!(
