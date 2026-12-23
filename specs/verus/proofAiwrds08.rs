@@ -40,7 +40,7 @@ fn valid_evidence(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 87_400,
+                observed_through: 172_800,
                 complete: true,
                 dependent_count: 0,
             },
@@ -81,7 +81,7 @@ fn valid_evidence(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 87_400,
+                observed_through: 172_800,
                 complete: true,
                 dependent_count: 0,
             },

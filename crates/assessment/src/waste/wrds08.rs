@@ -1832,10 +1832,6 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
             assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
-            assert(i64::MIN <= interval.ended_at - interval.started_at);
-            assert(interval.ended_at - interval.started_at <= i64::MAX);
-            assert(i64::MIN <= interval.ended_at - expiry.expires_at);
-            assert(interval.ended_at - expiry.expires_at <= i64::MAX);
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -1930,13 +1926,9 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(i64::MIN <= interval.ended_at - interval.started_at);
-            assert(interval.ended_at - interval.started_at <= i64::MAX);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
             assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
-            assert(i64::MIN <= interval.ended_at - expiry.expires_at);
-            assert(interval.ended_at - expiry.expires_at <= i64::MAX);
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);

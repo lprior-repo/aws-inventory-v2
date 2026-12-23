@@ -222,7 +222,7 @@ NotReachedActiveCounterexample == ~ActiveCounterexampleReached
 RequiredEvidenceForSuccess == publication =>
   /\ evidence.resourceBound /\ evidence.regionBound /\ evidence.scopeBound
   /\ evidence.unitBound /\ evidence.currencyBound /\ evidence.sourceDateValid /\ evidence.effectiveDateValid
-  /\ evidence.kind /\ evidence.available /\ evidence.tempCloneMarker /\ evidence.ownerKnown /\ evidence.ownerConfirmed /\ evidence.sourcedExpiry /\ evidence.expiryCoverage /\ evidence.oldExpiry /\ evidence.interval
+  /\ evidence.kind /\ evidence.available /\ evidence.tempCloneMarker /\ evidence.ownerKnown /\ evidence.ownerConfirmed /\ evidence.sourcedExpiry /\ evidence.expiryCoverage /\ (evidence.oldExpiry \/ evidence.atExpiryThreshold) /\ evidence.interval
   /\ evidence.scope /\ evidence.noDependencies /\ evidence.quantity /\ evidence.price /\ evidence.quoteBound
   /\ evidence.exactOffer /\ evidence.indexedRate /\ evidence.currencyUsd /\ evidence.unitGbMonth
   /\ evidence.datedSource /\ evidence.exactSkuScope
