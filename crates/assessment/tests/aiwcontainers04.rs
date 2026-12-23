@@ -92,6 +92,38 @@ fn fixture_price_index() -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     fixture_price_index_missing(false)
 }
 
+fn fixture_price_index_for_region(
+    region: &str,
+    location: &str,
+    usage_type: &str,
+) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+    let (_, bytes) = fixture_price_index()?;
+    let mut document: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let product = document
+        .get_mut("products")
+        .and_then(|products| products.get_mut(CLUSTER_SKU))
+        .ok_or("fixture EKS product missing")?;
+    let attributes = product
+        .get_mut("attributes")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("fixture EKS product attributes missing")?;
+    attributes.insert(
+        "location".to_owned(),
+        serde_json::Value::String(location.to_owned()),
+    );
+    attributes.insert(
+        "regionCode".to_owned(),
+        serde_json::Value::String(region.to_owned()),
+    );
+    attributes.insert(
+        "usagetype".to_owned(),
+        serde_json::Value::String(usage_type.to_owned()),
+    );
+    let bytes = serde_json::to_vec(&document)?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(region)?, &bytes)?;
+    Ok((index, bytes))
+}
+
 fn fixture_price_index_override(
     check: CheckId,
     unit: Option<&str>,
@@ -229,29 +261,43 @@ fn candidate() -> RateCandidate<'static> {
     }
 }
 
-struct QueryFixture {
+struct QueryFixture<'a> {
     region: Region,
     cluster_candidate: [RateCandidate<'static>; 1],
-    cluster_dimensions: [(&'static str, &'static str); 8],
+    cluster_dimensions: [(&'static str, &'a str); 8],
 }
 
-impl QueryFixture {
+impl QueryFixture<'static> {
     fn new() -> Result<Self, Box<dyn Error>> {
+        Self::for_region(
+            REGION,
+            "US East (N. Virginia)",
+            "USE1-AmazonEKS-Hours:extendedSupport",
+        )
+    }
+}
+
+impl<'a> QueryFixture<'a> {
+    fn for_region(
+        region: &'a str,
+        location: &'a str,
+        usage_type: &'a str,
+    ) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
-            region: Region::parse(REGION)?,
+            region: Region::parse(region)?,
             cluster_candidate: [candidate()],
             cluster_dimensions: [
-                ("location", "US East (N. Virginia)"),
+                ("location", location),
                 ("locationType", "AWS Region"),
                 ("operation", "ExtendedSupport"),
-                ("regionCode", REGION),
+                ("regionCode", region),
                 ("servicecode", "AmazonEKS"),
                 (
                     "servicename",
                     "Amazon Elastic Container Service for Kubernetes",
                 ),
                 ("tiertype", "HAExtended"),
-                ("usagetype", "USE1-AmazonEKS-Hours:extendedSupport"),
+                ("usagetype", usage_type),
             ],
         })
     }
@@ -273,8 +319,23 @@ impl QueryFixture {
     }
 }
 
-fn indexed_rates(index: &PriceIndex, at: PriceInstant) -> Result<ContainerRates, Box<dyn Error>> {
-    let fixture = QueryFixture::new()?;
+fn query_fixture_for_region(region: &str) -> Result<QueryFixture<'_>, Box<dyn Error>> {
+    match region {
+        "us-east-1" => QueryFixture::new(),
+        "us-west-2" => QueryFixture::for_region(
+            region,
+            "US West (Oregon)",
+            "USW2-AmazonEKS-Hours:extendedSupport",
+        ),
+        _ => Err(format!("no EKS pricing fixture for region {region}").into()),
+    }
+}
+
+fn indexed_rates_for_region(
+    index: &PriceIndex,
+    fixture: &QueryFixture<'_>,
+    at: PriceInstant,
+) -> ContainerRates {
     let cluster_query = ItemRateQuery {
         partition: Partition::Aws,
         region: &fixture.region,
@@ -288,7 +349,12 @@ fn indexed_rates(index: &PriceIndex, at: PriceInstant) -> Result<ContainerRates,
         at,
         tier: 0,
     };
-    Ok(ContainerRates::from_price_index(index, cluster_query))
+    ContainerRates::from_price_index(index, cluster_query)
+}
+
+fn indexed_rates(index: &PriceIndex, at: PriceInstant) -> Result<ContainerRates, Box<dyn Error>> {
+    let fixture = query_fixture_for_region(index.region().as_str())?;
+    Ok(indexed_rates_for_region(index, &fixture, at))
 }
 
 fn actual_usd_amount(
@@ -322,38 +388,11 @@ fn actual_usd_amount_for_scaled(
     }
     .as_option()
     .ok_or("priced assessment item has no source quantity")?;
-    let region = Region::parse(REGION)?;
     if item.check != CheckId::ExtendedSupportPremium {
         return Err("idle-profile hygiene has no price quote".into());
     }
-    let candidate = [candidate()];
-    let service_code = "AmazonEKS";
-    let dimensions = [
-        ("location", "US East (N. Virginia)"),
-        ("locationType", "AWS Region"),
-        ("operation", "ExtendedSupport"),
-        ("regionCode", REGION),
-        ("servicecode", service_code),
-        (
-            "servicename",
-            "Amazon Elastic Container Service for Kubernetes",
-        ),
-        ("tiertype", "HAExtended"),
-        ("usagetype", "USE1-AmazonEKS-Hours:extendedSupport"),
-    ];
-    let query = ItemRateQuery {
-        partition: Partition::Aws,
-        region: &region,
-        service_code,
-        dimensions: &dimensions,
-        candidates: &candidate,
-        term_attributes: &TERM_ATTRIBUTES,
-        applicable_to: &APPLICABLE_TO,
-        term_type: "OnDemand",
-        currency: Currency::USD,
-        at,
-        tier: 0,
-    };
+    let fixture = query_fixture_for_region(&item.identity.region)?;
+    let query = fixture.extended_support_query(at);
     let selected = resolve_item_rate(index, query)?;
     let rate = selected.rate();
     if rate.amount().currency() != Currency::USD || rate.amount().scaled_units() < 0 {
@@ -1603,6 +1642,117 @@ fn fractional_hourly_price_is_preserved_through_report_and_csv() -> Result<(), B
     ensure_eq!(
         current_csv(item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,100.00,USD,monthly,known\r\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn non_east_region_quote_prices_and_projects_only_for_its_matching_region()
+-> Result<(), Box<dyn Error>> {
+    let region = "us-west-2";
+    let (index, _) = fixture_price_index_for_region(
+        region,
+        "US West (Oregon)",
+        "USW2-AmazonEKS-Hours:extendedSupport",
+    )?;
+    let fixture = QueryFixture::for_region(
+        region,
+        "US West (Oregon)",
+        "USW2-AmazonEKS-Hours:extendedSupport",
+    )?;
+    let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
+    let mut observation = cluster_observation(Some(200), *b"123456789012");
+    observation.identity.region = region.to_owned();
+    let rates = indexed_rates_for_region(&index, &fixture, at);
+    ensure_eq!(
+        rates.extended_support_premium_usd_scaled_per_hour,
+        Some(5_000_000_000)
+    );
+    observation.rates = rates;
+
+    let wrong_region_query = QueryFixture::new()?;
+    ensure_eq!(index.region().as_str(), region);
+    ensure!(matches!(
+        assess_with_price_index(
+            std::slice::from_ref(&observation),
+            &index,
+            wrong_region_query.extended_support_query(at),
+        ),
+        Err(NotAssessedReason::MissingRate)
+    ));
+
+    let report = assess_with_price_index(
+        std::slice::from_ref(&observation),
+        &index,
+        fixture.extended_support_query(at),
+    )
+    .map_err(|reason| format!("west-region assessment failed: {reason:?}"))?;
+    ensure_eq!(report.items.len(), 1);
+    ensure_eq!(report.total_savings, 1_000_000_000_000);
+    let item = report
+        .items
+        .first()
+        .ok_or("west-region priced item missing")?;
+    ensure_eq!(item.identity.region.as_str(), region);
+    ensure_eq!(
+        item.classification,
+        Classification::Priced {
+            monthly_savings_usd_scaled: 1_000_000_000_000
+        }
+    );
+
+    let (finding, amount) = current_finding(item, &index)?;
+    ensure_eq!(amount.as_deref(), Some("100.00"));
+    let key = resource_key(item)?;
+    ensure_eq!(key.region.as_str(), region);
+    let view = current_view(&finding, &key)?;
+    let bound = BoundObservation {
+        observation: observation.clone(),
+        finding: view
+            .findings()
+            .next()
+            .ok_or("west-region finding missing")?,
+    };
+    let projection = assess_to_report(
+        &view,
+        std::slice::from_ref(&bound),
+        &index,
+        fixture.extended_support_query(at),
+    )?;
+    ensure_eq!(
+        projection
+            .savings_inputs(BillingPeriod::Monthly)?
+            .first()
+            .and_then(|input| input.amount())
+            .map(|value| value.as_str()),
+        Some("100.00")
+    );
+    let safe = safe_report(&view, true)?;
+    ensure_eq!(
+        encode_savings_csv(
+            &view,
+            &safe,
+            &projection.savings_inputs(BillingPeriod::Monthly)?
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,100.00,USD,monthly,known\r\n")
+    );
+
+    let mut wrong_region_observation = observation;
+    wrong_region_observation.identity.region = REGION.to_owned();
+    let mismatch = assess_with_price_index(
+        std::slice::from_ref(&wrong_region_observation),
+        &index,
+        fixture.extended_support_query(at),
+    )
+    .map_err(|reason| format!("wrong-resource-region assessment failed: {reason:?}"))?;
+    ensure_eq!(mismatch.total_savings, 0);
+    ensure_eq!(
+        mismatch
+            .items
+            .first()
+            .ok_or("wrong-region item missing")?
+            .classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }

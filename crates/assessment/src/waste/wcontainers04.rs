@@ -1123,16 +1123,11 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     if check != CheckId::ExtendedSupportPremium {
         return false;
     }
-    let expected_region = "AmazonEKS";
     if query.partition != Partition::Aws
         || query.currency != Currency::USD
         || query.region.as_str() == "global"
-        || query.service_code != expected_region
-        || !query
-            .dimensions
-            .iter()
-            .any(|(name, value)| *name == "regionCode" && *value == query.region.as_str())
-        || query.region.as_str() != "us-east-1"
+        || query.service_code != "AmazonEKS"
+        || !has_exact_query_dimension(query, "regionCode", query.region.as_str())
         || query.term_type != "OnDemand"
         || query.tier != 0
         || !query.term_attributes.is_empty()
@@ -1145,28 +1140,57 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
     let Some(candidate) = query.candidates.first() else {
         return false;
     };
-    const DIMENSIONS: [(&str, &str); 8] = [
-        ("location", "US East (N. Virginia)"),
+    const FIXED_DIMENSIONS: [(&str, &str); 5] = [
         ("locationType", "AWS Region"),
         ("operation", "ExtendedSupport"),
-        ("regionCode", "us-east-1"),
         ("servicecode", "AmazonEKS"),
         (
             "servicename",
             "Amazon Elastic Container Service for Kubernetes",
         ),
         ("tiertype", "HAExtended"),
-        ("usagetype", "USE1-AmazonEKS-Hours:extendedSupport"),
     ];
-    DIMENSIONS.iter().all(|expected| {
-        query
+    query.dimensions.len() == 8
+        && FIXED_DIMENSIONS
+            .iter()
+            .all(|&(name, value)| has_exact_query_dimension(query, name, value))
+        && has_one_query_dimension(query, "location")
+        && has_exact_query_dimension(query, "regionCode", query.region.as_str())
+        && query
             .dimensions
             .iter()
-            .filter(|dimension| *dimension == expected)
-            .count()
-            == 1
-    }) && candidate.sku == "M7977BSVFGDUJZ67"
-        && candidate.dimension_code == "M7977BSVFGDUJZ67.JRTCKXETXF.6YS6EN2CT7"
+            .find(|(name, _)| *name == "location")
+            .is_some_and(|(_, value)| !value.is_empty())
+        && query
+            .dimensions
+            .iter()
+            .find(|(name, _)| *name == "usagetype")
+            .is_some_and(|(_, value)| {
+                has_one_query_dimension(query, "usagetype")
+                    && value.ends_with("-AmazonEKS-Hours:extendedSupport")
+                    && value.len() > "-AmazonEKS-Hours:extendedSupport".len()
+            })
+        && !candidate.sku.is_empty()
+        && !candidate.dimension_code.is_empty()
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+fn has_exact_query_dimension(query: ItemRateQuery<'_>, name: &str, value: &str) -> bool {
+    has_one_query_dimension(query, name)
+        && query
+            .dimensions
+            .iter()
+            .any(|(dimension, actual)| *dimension == name && *actual == value)
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+fn has_one_query_dimension(query: ItemRateQuery<'_>, name: &str) -> bool {
+    query
+        .dimensions
+        .iter()
+        .filter(|(dimension, _)| *dimension == name)
+        .count()
+        == 1
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
