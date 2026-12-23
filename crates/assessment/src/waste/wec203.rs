@@ -277,8 +277,8 @@ pub fn spec_for(check: CheckId) -> &'static CheckSpec {
 
 fn rule_id_for(check: CheckId) -> &'static [u8] {
     match check {
-        CheckId::LegacyGenerationPriceGap => b"aws.ec2.legacy_generation_price_gap",
-        CheckId::BurstableCreditPremium => b"aws.ec2.burstable_credit_premium",
+        CheckId::LegacyGenerationPriceGap => b"ec2.legacy_generation_price_gap",
+        CheckId::BurstableCreditPremium => b"ec2.burstable_credit_premium",
     }
 }
 

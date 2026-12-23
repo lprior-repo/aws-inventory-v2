@@ -213,19 +213,14 @@ fn finding_for_check(
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
     let rule_id = match check {
-        CheckId::LegacyGenerationPriceGap => b"aws.ec2.legacy_generation_price_gap".as_slice(),
-        CheckId::BurstableCreditPremium => b"aws.ec2.burstable_credit_premium".as_slice(),
+        CheckId::LegacyGenerationPriceGap => b"ec2.legacy_generation_price_gap".as_slice(),
+        CheckId::BurstableCreditPremium => b"ec2.burstable_credit_premium".as_slice(),
     };
     finding_with_rule(rule_id, source, subject, period)
 }
 
 fn finding(source: &[u8], subject: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
-    finding_with_rule(
-        b"aws.ec2.legacy_generation_price_gap",
-        source,
-        subject,
-        period,
-    )
+    finding_with_rule(b"ec2.legacy_generation_price_gap", source, subject, period)
 }
 
 fn finding_with_rule(
@@ -1068,10 +1063,7 @@ fn check_table_and_registration_are_stable() -> Result<(), Box<dyn Error>> {
     ensure_eq!(legacy.check_id.as_str(), "legacy-generation-price-gap");
     let legacy_finding =
         finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)?;
-    ensure_eq!(
-        legacy_finding.rule_id(),
-        b"aws.ec2.legacy_generation_price_gap",
-    );
+    ensure_eq!(legacy_finding.rule_id(), b"ec2.legacy_generation_price_gap",);
     ensure_eq!(legacy.source, "inventory+price-index");
     ensure_eq!(legacy.unit, "hourly-cost");
     ensure_eq!(
@@ -1086,10 +1078,7 @@ fn check_table_and_registration_are_stable() -> Result<(), Box<dyn Error>> {
     ensure_eq!(burstable.check_id.as_str(), "burstable-credit-premium");
     let burstable_finding =
         finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)?;
-    ensure_eq!(
-        burstable_finding.rule_id(),
-        b"aws.ec2.burstable_credit_premium",
-    );
+    ensure_eq!(burstable_finding.rule_id(), b"ec2.burstable_credit_premium",);
     ensure_eq!(burstable.source, "billing-ledger");
     ensure_eq!(burstable.unit, "credit-charge");
     ensure_eq!(
@@ -2191,13 +2180,17 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         "USD",
         Wec203BillingPeriod::Monthly,
     )?;
+    ensure_eq!(
+        legacy_projection.finding.finding().rule_id(),
+        b"ec2.legacy_generation_price_gap",
+    );
     ensure_eq!(legacy_projection.amount.as_deref(), Some("18.5000000000"));
 
     let burstable = full_burstable(&case, &key)?;
     let burstable_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burstable);
     let burstable_source = b"aws.ec2.instance-description+aws.cur.line-item";
     let burstable_finding = finding_with_rule(
-        b"aws.ec2.burstable_credit_premium",
+        b"ec2.burstable_credit_premium",
         burstable_source,
         b"i-0abc1234",
         17,
@@ -2210,6 +2203,10 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         "USD",
         Wec203BillingPeriod::Annual,
     )?;
+    ensure_eq!(
+        burstable_projection.finding.finding().rule_id(),
+        b"ec2.burstable_credit_premium",
+    );
     ensure_eq!(burstable_projection.amount, None);
 
     let safe = safe_report_of(&view)?;
@@ -2339,7 +2336,7 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
     );
     let unbound = finding_with_rule_and_scope(
-        b"aws.ec2.legacy_generation_price_gap",
+        b"ec2.legacy_generation_price_gap",
         source,
         b"i-0abc1234",
         17,
@@ -2416,7 +2413,7 @@ fn assessment_batch_rejects_mixed_account_or_region_scopes() -> Result<(), Box<d
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
     let first_finding = finding(source, key.id.as_str().as_bytes(), 17)?;
     let second_finding = finding_with_rule_and_scope(
-        b"aws.ec2.legacy_generation_price_gap",
+        b"ec2.legacy_generation_price_gap",
         source,
         other_account.id.as_str().as_bytes(),
         17,
