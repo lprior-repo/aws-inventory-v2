@@ -296,11 +296,16 @@ impl LambdaTelemetryObservation {
         if self.provenance.source_id != expected_source_id
             || !matches!(self.provenance.scope, ResourceScope::Known { ref id } if id == &expected_scope)
             || self.provenance.eligibility != ResourceEligibility::Eligible
-            || match (check, self.provenance.origin) {
-                (CheckId::HighRetrySpend, SampleOrigin::Observed | SampleOrigin::Derived) => false,
-                (CheckId::RecursiveInvocationCost, SampleOrigin::CloudWatchMetric { .. }) => false,
-                _ => true,
-            }
+            || !matches!(
+                (check, self.provenance.origin),
+                (
+                    CheckId::HighRetrySpend,
+                    SampleOrigin::Observed | SampleOrigin::Derived
+                ) | (
+                    CheckId::RecursiveInvocationCost,
+                    SampleOrigin::CloudWatchMetric { .. }
+                )
+            )
         {
             return Err(LambdaTelemetryError::MissingProvenance);
         }
@@ -533,11 +538,15 @@ pub fn assess_lambda(
     let mut conflicts: Vec<bool> = Vec::new();
     for input in inputs {
         let classification = classify(input.check, input.evidence, policy, rates);
-        if let Some(index) = items.iter().position(|existing| {
+        let position = items.iter().position(|existing| {
             existing.input.check == input.check && existing.input.resource == input.resource
-        }) {
-            let existing_classification = items[index].classification;
-            if conflicts[index] {
+        });
+        if let Some(existing) =
+            position.and_then(|index| items.get_mut(index).zip(conflicts.get_mut(index)))
+        {
+            let (duplicate, conflict) = existing;
+            let existing_classification = duplicate.classification;
+            if *conflict {
                 continue;
             }
             if let (Some(existing_savings), Some(incoming_savings)) = (
@@ -546,11 +555,11 @@ pub fn assess_lambda(
             ) {
                 if existing_savings != incoming_savings {
                     if incoming_savings < existing_savings {
-                        items[index].input = input.clone();
+                        duplicate.input = input.clone();
                     }
-                    items[index].classification =
+                    duplicate.classification =
                         Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
-                    conflicts[index] = true;
+                    *conflict = true;
                     continue;
                 }
                 continue;
@@ -560,7 +569,7 @@ pub fn assess_lambda(
             {
                 continue;
             }
-            items[index] = LambdaResult {
+            *duplicate = LambdaResult {
                 input: input.clone(),
                 classification,
             };
@@ -671,19 +680,28 @@ pub fn assess_lambda_bound(
         };
         let valid = lambda_finding_for_result(view, &provisional)
             .is_some_and(|finding| lambda_binding_matches(&provisional, finding));
-        if let Some(index) = accepted.iter().position(|existing| {
+        let position = accepted.iter().position(|existing| {
             existing.check == input.check && existing.resource == input.resource
-        }) {
-            if conflicts[index] {
+        });
+        if let Some(index) = position {
+            let Some(existing_input) = accepted.get_mut(index) else {
+                continue;
+            };
+            let Some(is_conflict) = conflicts.get_mut(index) else {
+                continue;
+            };
+            let Some(is_valid) = validity.get_mut(index) else {
+                continue;
+            };
+            let Some(validity_reason) = validity_reasons.get_mut(index) else {
+                continue;
+            };
+            if *is_conflict {
                 continue;
             }
-            let existing_classification = classify(
-                accepted[index].check,
-                accepted[index].evidence,
-                policy,
-                rates,
-            );
-            if valid && validity[index] {
+            let existing_classification =
+                classify(existing_input.check, existing_input.evidence, policy, rates);
+            if valid && *is_valid {
                 if let (Some(existing_savings), Some(incoming_savings)) = (
                     priced_savings(existing_classification),
                     priced_savings(provisional.classification),
@@ -691,16 +709,16 @@ pub fn assess_lambda_bound(
                     // Keep the identity selected for a conflicting result deterministic.
                     if existing_savings != incoming_savings {
                         if incoming_savings < existing_savings {
-                            accepted[index] = input.clone();
+                            *existing_input = input.clone();
                         }
-                        validity[index] = false;
-                        validity_reasons[index] = Some(NotAssessedReason::ConflictingDuplicate);
-                        conflicts[index] = true;
+                        *is_valid = false;
+                        *validity_reason = Some(NotAssessedReason::ConflictingDuplicate);
+                        *is_conflict = true;
                         continue;
                     }
                 }
             }
-            if validity[index]
+            if *is_valid
                 && matches!(existing_classification, Classification::Priced { .. })
                 && matches!(
                     provisional.classification,
@@ -709,9 +727,9 @@ pub fn assess_lambda_bound(
             {
                 continue;
             }
-            accepted[index] = input.clone();
-            validity[index] = valid;
-            validity_reasons[index] =
+            *existing_input = input.clone();
+            *is_valid = valid;
+            *validity_reason =
                 (!valid).then_some(match lambda_candidate_for_result(view, &provisional) {
                     None => NotAssessedReason::InvalidBinding,
                     Some(finding)

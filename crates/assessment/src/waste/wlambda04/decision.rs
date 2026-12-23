@@ -672,7 +672,7 @@ fn classify_recursion(
                     Some(dropped) if dropped < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     }
-                    Some(dropped) if dropped == 0 => Classification::NotEligible,
+                    Some(0) => Classification::NotEligible,
                     Some(_) => {
                         Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
                     }
