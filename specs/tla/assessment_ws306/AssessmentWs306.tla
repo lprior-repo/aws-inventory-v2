@@ -8,7 +8,16 @@ ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiws306"
 Checks == {"s3.duplicate_replica_tier_premium", "s3.temporary_export_expiry"}
 Classifications == {"finding", "no-finding", "not-assessed", "not-eligible"}
-Unknown == "unknown"
+UnknownBool == [present |-> FALSE, value |-> FALSE]
+TrueValue == [present |-> TRUE, value |-> TRUE]
+FalseValue == [present |-> TRUE, value |-> FALSE]
+UnknownText == [present |-> FALSE, value |-> ""]
+NoConsumers == [present |-> TRUE, value |-> "none"]
+ConsumersPresent == [present |-> TRUE, value |-> "present"]
+RetentionInactive == [present |-> TRUE, value |-> "inactive"]
+RetentionActive == [present |-> TRUE, value |-> "active"]
+UnknownQuantity == -1
+UnknownAge == -1
 
 Replica(complete, identity, domain, owner, requiredDR, quantity, subject) ==
     [check |-> "s3.duplicate_replica_tier_premium",
@@ -20,27 +29,27 @@ Export(complete, prefix, owner, age, consumers, retention, subject) ==
      complete |-> complete, prefix |-> prefix, owner |-> owner, age |-> age,
      consumers |-> consumers, retention |-> retention, subject |-> subject]
 
-ReplicaPositive == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 1, "replica-a")
-ReplicaNearMiss == Replica(TRUE, TRUE, FALSE, TRUE, FALSE, 1, "replica-b")
-ReplicaRequiredDR == Replica(TRUE, TRUE, TRUE, TRUE, TRUE, 1, "replica-c")
-ReplicaZeroQuantity == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 0, "replica-d")
-ReplicaMissingIdentity == Replica(TRUE, Unknown, TRUE, TRUE, FALSE, 1, "replica-e")
-ReplicaMissingOwner == Replica(TRUE, TRUE, TRUE, Unknown, FALSE, 1, "replica-f")
-ReplicaOwnerRejected == Replica(TRUE, TRUE, TRUE, FALSE, FALSE, 1, "replica-h")
-ReplicaMissingDomain == Replica(TRUE, TRUE, Unknown, TRUE, FALSE, 1, "replica-i")
-ReplicaMissingQuantity == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, Unknown, "replica-j")
-ReplicaIncomplete == Replica(FALSE, TRUE, TRUE, TRUE, FALSE, 1, "replica-g")
-ReplicaRecovery == Replica(TRUE, TRUE, TRUE, TRUE, FALSE, 1, "replica-g")
-ExportExpired == Export(TRUE, TRUE, TRUE, 31, "none", "inactive", "export-a")
-ExportFuture == Export(TRUE, TRUE, TRUE, 0, "none", "inactive", "export-b")
-ExportOwnerRejected == Export(TRUE, TRUE, FALSE, 31, "none", "inactive", "export-i")
-ExportMissingExpiry == Export(TRUE, TRUE, TRUE, Unknown, "none", "inactive", "export-j")
-ExportConsumer == Export(TRUE, TRUE, TRUE, 31, "present", "inactive", "export-c")
-ExportIncompleteClosure == Export(TRUE, TRUE, TRUE, 31, "unknown", "inactive", "export-d")
-ExportActiveRetention == Export(TRUE, TRUE, TRUE, 31, "none", "active", "export-e")
-ExportMissingOwner == Export(TRUE, TRUE, Unknown, 31, "none", "inactive", "export-f")
-ExportIncomplete == Export(FALSE, TRUE, TRUE, 31, "none", "inactive", "export-g")
-ExportMissingPrefix == Export(TRUE, Unknown, TRUE, 31, "none", "inactive", "export-h")
+ReplicaPositive == Replica(TRUE, TrueValue, TrueValue, TrueValue, FalseValue, 1, "replica-a")
+ReplicaNearMiss == Replica(TRUE, TrueValue, FalseValue, TrueValue, FalseValue, 1, "replica-b")
+ReplicaRequiredDR == Replica(TRUE, TrueValue, TrueValue, TrueValue, TrueValue, 1, "replica-c")
+ReplicaZeroQuantity == Replica(TRUE, TrueValue, TrueValue, TrueValue, FalseValue, 0, "replica-d")
+ReplicaMissingIdentity == Replica(TRUE, UnknownBool, TrueValue, TrueValue, FalseValue, 1, "replica-e")
+ReplicaMissingOwner == Replica(TRUE, TrueValue, TrueValue, UnknownBool, FalseValue, 1, "replica-f")
+ReplicaOwnerRejected == Replica(TRUE, TrueValue, TrueValue, FalseValue, FalseValue, 1, "replica-h")
+ReplicaMissingDomain == Replica(TRUE, TrueValue, UnknownBool, TrueValue, FalseValue, 1, "replica-i")
+ReplicaMissingQuantity == Replica(TRUE, TrueValue, TrueValue, TrueValue, FalseValue, UnknownQuantity, "replica-j")
+ReplicaIncomplete == Replica(FALSE, TrueValue, TrueValue, TrueValue, FalseValue, 1, "replica-g")
+ReplicaRecovery == Replica(TRUE, TrueValue, TrueValue, TrueValue, FalseValue, 1, "replica-g")
+ExportExpired == Export(TRUE, TrueValue, TrueValue, 31, NoConsumers, RetentionInactive, "export-a")
+ExportFuture == Export(TRUE, TrueValue, TrueValue, 0, NoConsumers, RetentionInactive, "export-b")
+ExportOwnerRejected == Export(TRUE, TrueValue, FalseValue, 31, NoConsumers, RetentionInactive, "export-i")
+ExportMissingExpiry == Export(TRUE, TrueValue, TrueValue, UnknownAge, NoConsumers, RetentionInactive, "export-j")
+ExportConsumer == Export(TRUE, TrueValue, TrueValue, 31, ConsumersPresent, RetentionInactive, "export-c")
+ExportIncompleteClosure == Export(TRUE, TrueValue, TrueValue, 31, UnknownText, RetentionInactive, "export-d")
+ExportActiveRetention == Export(TRUE, TrueValue, TrueValue, 31, NoConsumers, RetentionActive, "export-e")
+ExportMissingOwner == Export(TRUE, TrueValue, UnknownBool, 31, NoConsumers, RetentionInactive, "export-f")
+ExportIncomplete == Export(FALSE, TrueValue, TrueValue, 31, NoConsumers, RetentionInactive, "export-g")
+ExportMissingPrefix == Export(TRUE, UnknownBool, TrueValue, 31, NoConsumers, RetentionInactive, "export-h")
 
 Inputs == {ReplicaPositive, ReplicaNearMiss, ReplicaRequiredDR, ReplicaZeroQuantity,
            ReplicaMissingIdentity, ReplicaMissingOwner, ReplicaOwnerRejected, ReplicaMissingDomain,
@@ -50,18 +59,18 @@ Inputs == {ReplicaPositive, ReplicaNearMiss, ReplicaRequiredDR, ReplicaZeroQuant
 
 Classify(input) ==
     IF input.check = "s3.duplicate_replica_tier_premium"
-    THEN IF ~input.complete \/ input.identity = Unknown \/ input.domain = Unknown \/
-            input.owner = Unknown \/ input.requiredDR = Unknown \/ input.quantity = Unknown
+        THEN IF ~input.complete \/ ~input.identity.present \/ ~input.domain.present \/
+            ~input.owner.present \/ ~input.requiredDR.present \/ input.quantity = UnknownQuantity
          THEN "not-assessed"
-         ELSE IF input.owner = FALSE \/ input.identity = FALSE \/ input.domain = FALSE \/
-                 input.requiredDR = TRUE \/ input.quantity = 0
+         ELSE IF ~input.owner.value \/ ~input.identity.value \/ ~input.domain.value \/
+                 input.requiredDR.value \/ input.quantity = 0
               THEN "no-finding"
               ELSE "finding"
-    ELSE IF ~input.complete \/ input.prefix = Unknown \/ input.owner = Unknown \/
-            input.age = Unknown \/ input.consumers = "unknown" \/ input.retention = "unknown"
+    ELSE IF ~input.complete \/ ~input.prefix.present \/ ~input.owner.present \/
+            input.age = UnknownAge \/ ~input.consumers.present \/ ~input.retention.present
          THEN "not-assessed"
-         ELSE IF input.owner = FALSE \/ input.prefix = FALSE \/ input.consumers = "present" \/
-                 input.retention = "active" \/ input.age < 31
+         ELSE IF ~input.owner.value \/ ~input.prefix.value \/ input.consumers.value = "present" \/
+                 input.retention.value = "active" \/ input.age < 31
               THEN "no-finding"
               ELSE "finding"
 
@@ -113,8 +122,8 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
-    /\ public_result \in {NoResult} \/ {Result(i) : i \in Inputs}
-    /\ consumer_result \in {NoResult} \/ {Result(i) : i \in Inputs}
+    /\ public_result \in ({NoResult} \cup {Result(i) : i \in Inputs})
+    /\ consumer_result \in ({NoResult} \cup {Result(i) : i \in Inputs})
     /\ history \in Seq({Result(i) : i \in Inputs})
     /\ Len(history) <= CallLimit
     /\ findings \in Seq({[check |-> check, subject |-> subject] :
