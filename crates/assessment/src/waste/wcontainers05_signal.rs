@@ -111,8 +111,7 @@ pub fn classify_underutilized_service_signal_code(
     if window > CPU_LOOKBACK_SECONDS {
         return 2;
     }
-    if reservation == 0
-        || p95 > CPU_UTILIZATION_THRESHOLD_TENTHS_PERCENT
+    if reservation == 0 || p95 > CPU_UTILIZATION_THRESHOLD_TENTHS_PERCENT
     {
         return 3;
     }
