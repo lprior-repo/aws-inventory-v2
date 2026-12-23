@@ -7,7 +7,7 @@ use super::pricing::{PricingAdapterError, ScopedPrice, proven_price};
 use super::producer::{
     DeployedBalancerEvidence, ProducerError, observation_from_deployed_evidence,
 };
-use super::report::{SavingsReportError, encode_scoped_savings};
+use super::report::{SavingsReportError, amount_and_currency, encode_scoped_savings};
 use crate::evidence::fact::{FindingLog, ObservationKey};
 use crate::evidence::view::AssessmentView;
 use crate::ops::networking_cost::NetworkingEvidence;
@@ -210,6 +210,8 @@ pub fn encode_batch_scoped_savings<'data>(
             .ok_or(BatchSavingsError::MissingScopedPrice)?;
         if super::core::classify(*evidence, Some(*price))
             != super::core::Classification::Match(*assessment)
+            || evidence.subject != *subject
+            || evidence.id != *id
         {
             return Err(BatchSavingsError::InvalidBatchAssessment);
         }
@@ -218,36 +220,10 @@ pub fn encode_batch_scoped_savings<'data>(
         }
         let current = current_finding(view, log, *subject)?;
         require_original(&current, scoped.original(), scoped.resource(), *id)?;
-        if evidence.subject != *subject || evidence.id != *id {
-            return Err(IdentityError::SubjectMismatch.into());
-        }
-        let amount_minor = scoped.price().rate_minor_per_scaled_hour;
-        if amount_minor < 0 {
-            return Err(BatchSavingsError::Report(
-                SavingsReportError::NegativeAmount,
-            ));
-        }
-        let whole = amount_minor / super::core::MONEY_SCALE;
-        let fraction = amount_minor % super::core::MONEY_SCALE;
-        let mut amount = if fraction == 0 {
-            whole.to_string()
-        } else {
-            format!("{whole}.{fraction:010}")
-        };
-        if fraction != 0 {
-            while amount.ends_with('0') {
-                amount.pop();
-            }
-            if amount.ends_with('.') {
-                amount.pop();
-            }
-        }
-        let currency_bytes = scoped.currency().code();
-        let currency = std::str::from_utf8(&currency_bytes)
-            .map_err(|_| SavingsReportError::InvalidCurrency)?
-            .to_owned();
+        let finding = current.into_finding();
+        let (amount, currency) = amount_and_currency(finding.finding(), scoped)?;
         prepared.push(PreparedRecommendation {
-            finding: current.into_finding(),
+            finding,
             amount,
             currency,
         });

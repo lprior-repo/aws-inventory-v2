@@ -1,6 +1,5 @@
 use super::core::{
-    AwsSource, CheckId, EvidenceScope, Interval, Kind, Observation, Provenance, Signal,
-    SignalUnit,
+    AwsSource, CheckId, EvidenceScope, Interval, Kind, Observation, Provenance, Signal, SignalUnit,
 };
 use crate::evidence::fact::{Finding, ObservationKey};
 use inventory_core::inventory::ResourceKey;

@@ -39,7 +39,7 @@ const GROUP_ARN: &str =
 const LISTENER_ARN: &str =
     "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/active";
 const EXPECTED_CSV: &str =
-    "account,amount,currency,period,coverage\r\n123456789012,2,USD,hourly,known\r\n";
+    "account,amount,currency,period,coverage\r\n123456789012,6,USD,hourly,known\r\n";
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}}}}}}"#;
 
 const EC2_DIMENSIONS: &[(&str, &str)] =
@@ -232,7 +232,7 @@ fn safe_report<'data>(
 fn interval() -> Interval {
     Interval {
         start_ms: 100,
-        end_ms: 100 + LOOKBACK_MS,
+        end_ms: 101 + LOOKBACK_MS,
         complete: true,
     }
 }
@@ -698,16 +698,18 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
             };
             let batch = assess_deployed_batch(&[input], &[])?;
             assert_eq!(batch.items.len(), 1);
-            assert!(matches!(
-                batch.items.first(),
-                Some(
-                    Item::Assessed(Assessment {
-                    decision,
-                    pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
-                    ..
-                }) if *decision == expected,
-                )
-            ));
+            assert_eq!(
+                batch.items.first().and_then(|item| match item {
+                    Item::Assessed(assessment)
+                        if assessment.pricing
+                            == Pricing::Unpriced(UnpricedReason::MissingPrice) =>
+                    {
+                        Some(assessment.decision)
+                    }
+                    _ => None,
+                }),
+                Some(expected)
+            );
             assert_eq!(
                 encode_deployed_scoped_savings(
                     input,

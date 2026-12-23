@@ -32,8 +32,8 @@ const OTHER_SUBJECT: u64 = 42;
 const SOURCE: &[u8] = b"inventory://finding";
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}}}}}}"#;
 const REQUEST_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer requests","unit":"Requests","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}}}}}}"#;
-const CUTOVER_OFFER_ONE: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-22T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}},"LB-SKU.T2":{"sku":"LB-SKU","offerTermCode":"T2","effectiveDate":"2026-12-20T12:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"3"}}}}}}}}}"#;
-const CUTOVER_OFFER_TWO: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-23T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"4"}}}},"LB-SKU.T2":{"sku":"LB-SKU","offerTermCode":"T2","effectiveDate":"2026-12-21T12:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"5"}}}}}}}}}"#;
+const CUTOVER_OFFER_ONE: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-22T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}},"LB-SKU.T2":{"sku":"LB-SKU","offerTermCode":"T2","effectiveDate":"2026-12-20T12:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T2.SharedRate":{"rateCode":"LB-SKU.T2.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"3"}}}}}}}}"#;
+const CUTOVER_OFFER_TWO: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-23T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"4"}}}},"LB-SKU.T2":{"sku":"LB-SKU","offerTermCode":"T2","effectiveDate":"2026-12-21T12:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T2.SharedRate":{"rateCode":"LB-SKU.T2.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"5"}}}}}}}}"#;
 const EC2_DIMENSIONS: &[(&str, &str)] =
     &[("regionCode", "us-east-1"), ("servicecode", "AmazonEC2")];
 const NAT_DIMENSIONS: &[(&str, &str)] =
@@ -443,6 +443,120 @@ fn table_driven_policies_have_distinct_stable_contracts() {
 }
 
 #[test]
+fn exact_deployed_record_limits_are_complete_for_both_policies()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PricingFixture::new()?;
+    let load_balancer_arn =
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let group_arns: Vec<String> = (0..MAX_DEPLOYED_RECORDS)
+        .map(|index| {
+            format!(
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/group-{index}/12345678"
+            )
+        })
+        .collect();
+    let groups: Vec<TargetGroupEvidence<'_>> = group_arns
+        .iter()
+        .map(|arn| TargetGroupEvidence {
+            arn,
+            load_balancer_arn,
+            registered_targets: Some(0),
+        })
+        .collect();
+    let listener_arns: Vec<String> = (0..MAX_DEPLOYED_RECORDS)
+        .map(|index| {
+            format!(
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/{index:016x}"
+            )
+        })
+        .collect();
+    let listeners: Vec<ListenerEvidence<'_>> = listener_arns
+        .iter()
+        .map(|arn| ListenerEvidence {
+            arn,
+            load_balancer_arn,
+        })
+        .collect();
+    let deployed = DeployedBalancerEvidence {
+        load_balancer_arn,
+        load_balancer_observed: true,
+        target_groups: Some(&groups),
+        target_health_complete: true,
+        listeners: Some(&listeners),
+        listeners_complete: true,
+        target_groups_interval: Some(interval()),
+        target_health_interval: Some(interval()),
+        load_balancer_interval: Some(interval()),
+        listeners_interval: Some(interval()),
+        target_groups_provenance: Some(provenance(7)),
+        target_health_provenance: Some(provenance(7)),
+        load_balancer_provenance: Some(provenance(7)),
+        listeners_provenance: Some(provenance(7)),
+        role_evidence: RoleEvidence::Applicable,
+    };
+    for id in CheckId::ALL {
+        let finding = report_finding(id, &fixture.resource)?;
+        let evidence = match id {
+            CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                target_groups: Some(&groups),
+                ..deployed
+            },
+            CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                listeners: Some(&listeners),
+                ..deployed
+            },
+        };
+        let observation =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &evidence)?;
+        assert_eq!(observation.scope, EvidenceScope::Complete);
+        assert_eq!(
+            observation.signal,
+            Some(Signal {
+                unit: id.policy().core.unit,
+                count: if id == CheckId::LoadBalancerEmptyListeners {
+                    MAX_DEPLOYED_RECORDS as i128
+                } else {
+                    0
+                },
+            }),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_load_balancer_arns_are_rejected_even_when_resource_id_matches()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = PricingFixture::new()?;
+    for arn in [
+        "arn::elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/bogus/net-prod/123",
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app//123",
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/",
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123:extra",
+    ] {
+        let resource = ResourceKey {
+            id: ResourceId::parse(arn)?,
+            ..fixture.resource.clone()
+        };
+        let finding = report_finding(CheckId::LoadBalancerNoTargets, &resource)?;
+        let deployed = DeployedBalancerEvidence {
+            load_balancer_arn: arn,
+            ..report_deployed_evidence()
+        };
+        assert_eq!(
+            observation_from_deployed_evidence(
+                CheckId::LoadBalancerNoTargets,
+                &finding,
+                &resource,
+                &deployed
+            ),
+            Err(ProducerError::ResourceMismatch),
+        );
+    }
+    Ok(())
+}
+#[test]
 fn oversized_deployed_record_scopes_are_unknown_for_both_policies()
 -> Result<(), Box<dyn std::error::Error>> {
     let fixture = PricingFixture::new()?;
@@ -523,7 +637,7 @@ fn oversized_deployed_record_scopes_are_unknown_for_both_policies()
         assert!(matches!(
             batch.items.first(),
             Some(Item::Unknown {
-                reason: NotAssessedReason::IncompleteScope,
+                reason: NotAssessedReason::MissingDependencySource,
                 ..
             })
         ));
@@ -697,7 +811,7 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window()
             Some(Item::Unknown {
                 id: unknown_id,
                 subject,
-                reason: NotAssessedReason::IncompleteScope,
+                reason: NotAssessedReason::MissingDependencySource,
             }) if *unknown_id == id && *subject == finding.observation_key()
         ));
         assert_ne!(unknown.scope, EvidenceScope::Complete);
@@ -1549,12 +1663,12 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result()
         let forward = assess_batch_by(
             &[first, second],
             &[first_price, second_price],
-            |left, right| left.cmp(right),
+            compare_observation_keys,
         )?;
         let reverse = assess_batch_by(
             &[second, first],
             &[second_price, first_price],
-            |left, right| left.cmp(right),
+            compare_observation_keys,
         )?;
         assert_eq!(forward, reverse);
         assert_eq!(forward.items.len(), 2);
@@ -1562,9 +1676,9 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result()
         let mut removed = first;
         removed.interval = None;
         let after_removal =
-            assess_batch_by(&[removed], &[first_price], |left, right| left.cmp(right))?;
+            assess_batch_by(&[removed], &[first_price], compare_observation_keys)?;
         assert_eq!(item_at(&after_removal.items, 0)?.amount_minor(), None);
-        let recovered = assess_batch_by(&[first], &[first_price], |left, right| left.cmp(right))?;
+        let recovered = assess_batch_by(&[first], &[first_price], compare_observation_keys)?;
         assert_eq!(
             item_at(&recovered.items, 0)?.amount_minor(),
             item_at(&forward.items, 0)?.amount_minor()
@@ -1588,7 +1702,7 @@ fn two_ids_for_one_subject_do_not_share_price_or_double_count()
             targets_price,
             listeners_price,
         ],
-        |left, right| left.cmp(right),
+        compare_observation_keys,
     )?;
     assert_eq!(batch.items.len(), 2);
     assert_eq!(
@@ -1702,6 +1816,10 @@ fn compare_observation_keys(left: &ObservationKey, right: &ObservationKey) -> st
         .then_with(|| left.period().cmp(&right.period()))
 }
 
+fn reversed_comparison(left: &ObservationKey, right: &ObservationKey) -> std::cmp::Ordering {
+    compare_observation_keys(right, left)
+}
+
 fn report_finding_observed_at(
     id: CheckId,
     resource: &ResourceKey,
@@ -1719,6 +1837,16 @@ fn report_finding_observed_at(
             usd_micros: 6_000_000,
         },
     )?;
+    report_finding_with_envelope(id, resource, period, evidence, envelope)
+}
+
+fn report_finding_with_envelope(
+    id: CheckId,
+    resource: &ResourceKey,
+    period: u64,
+    evidence: u8,
+    envelope: Envelope,
+) -> Result<Finding, Box<dyn std::error::Error>> {
     Ok(Finding::new(
         id.as_str().as_bytes(),
         b"1",
@@ -1751,24 +1879,56 @@ fn add_report_section<'a>(
     finding: &'a Finding,
     resource: &'a ResourceKey,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let envelope = finding.envelope();
+    let eligibility = envelope.context().eligibility();
+    let (eligible_resources, default_resources) = match eligibility {
+        Eligibility::Eligible => (
+            ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+        ),
+        Eligibility::DefaultResource => (
+            ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+        ),
+        Eligibility::Unknown => (ResourceDenominator::Unknown, ResourceDenominator::Unknown),
+    };
     let coverage = [ResourceCoverageEvidence::new(
         resource,
-        Eligibility::Eligible,
+        eligibility,
         true,
         SOURCE,
     )];
+    let complete_evidence = envelope.coverage_class() == CoverageClass::Fresh
+        && envelope.reason_code() == ReasonCode::None
+        && matches!(
+            envelope.amount_basis(),
+            AmountBasis::KnownZero | AmountBasis::Gross { .. }
+        )
+        && envelope.context().eligibility() == Eligibility::Eligible
+        && matches!(envelope.context().scope(), ResourceScope::Known(_));
+    let status = if complete_evidence {
+        SectionStatus::Complete
+    } else {
+        SectionStatus::Partial
+    };
     builder.add_section(SectionInput {
         id,
-        status: SectionStatus::Complete,
+        status,
         findings: &[finding],
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
+        eligible_resources,
+        default_resources,
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -1780,13 +1940,14 @@ fn add_report_section<'a>(
 }
 
 fn duplicate_report_view<'a>(
-    finding: &'a Finding,
+    first_finding: &'a Finding,
+    second_finding: &'a Finding,
     first_resource: &'a ResourceKey,
     second_resource: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
     let mut builder = ViewBuilder::new();
-    add_report_section(&mut builder, "a", finding, first_resource)?;
-    add_report_section(&mut builder, "b", finding, second_resource)?;
+    add_report_section(&mut builder, "a", first_finding, first_resource)?;
+    add_report_section(&mut builder, "b", second_finding, second_resource)?;
     Ok(builder.finish())
 }
 
@@ -1842,7 +2003,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         BillingPeriod::Hourly,
     )?
     .ok_or_else(|| std::io::Error::other("valid deployed evidence produced no savings row"))?;
-    assert!(production_csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
+    assert!(production_csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
     let mut missing_signal = observed;
     missing_signal.signal = None;
     assert_eq!(
@@ -1921,7 +2082,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         BillingPeriod::Hourly,
     )?
     .ok_or_else(|| std::io::Error::other("valid batch produced no savings row"))?;
-    assert!(batch_csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
+    assert!(batch_csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
     let adverse_deployed = match id {
         CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
             target_health_interval: None,
@@ -1955,6 +2116,12 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         item_at(&valid_batch.items, 0)?.amount_minor(),
         Some(6 * core::MONEY_SCALE)
     );
+    let report_finding =
+        super::identity::current_finding(&view, &log, finding.observation_key())?.into_finding();
+    assert_eq!(
+        super::report::validated_amount_minor(report_finding.finding(), &scoped.price())?,
+        6 * core::MONEY_SCALE,
+    );
     let csv = encode_scoped_savings(
         &view,
         &log,
@@ -1964,7 +2131,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         BillingPeriod::Hourly,
     )?
     .ok_or_else(|| std::io::Error::other("valid assessment produced no savings row"))?;
-    assert!(csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
+    assert!(csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
     for role in match id {
         CheckId::LoadBalancerNoTargets => [RoleEvidence::Failover, RoleEvidence::WarmTarget],
         CheckId::LoadBalancerEmptyListeners => [
@@ -2142,11 +2309,8 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     signal.count = 1;
     let active_classification = classify(active, Some(scoped.price()));
     assert_eq!(active_classification, Classification::NoMatch);
-    assert!(
-        assess_batch_by(&[active], &[scoped.price()], |left, right| left.cmp(right))?
-            .items
-            .is_empty()
-    );
+    let active_batch = assess_batch_by(&[active], &[scoped.price()], compare_observation_keys)?;
+    assert!(active_batch.items.is_empty());
     assert_eq!(
         encode_scoped_savings(
             &view,
@@ -2247,7 +2411,7 @@ proptest! {
             .map_err(|error| TestCaseError::fail(format!("savings encoding failed: {error:?}")))?;
 
             let expected = if scenario == 5 {
-                Some("account,amount,currency,period,coverage\r\n123456789012,2,USD,hourly,known\r\n")
+                Some("account,amount,currency,period,coverage\r\n123456789012,6,USD,hourly,known\r\n")
             } else {
                 None
             };
@@ -2350,7 +2514,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
     )?
     .ok_or_else(|| std::io::Error::other("valid batch produced no savings report"))?;
     assert_eq!(csv.lines().count(), 3);
-    assert_eq!(csv.matches(",2,USD,hourly,known").count(), 2);
+    assert_eq!(csv.matches(",6,USD,hourly,known").count(), 2);
     for (id, expected_other) in [
         (
             CheckId::LoadBalancerNoTargets,
@@ -2397,7 +2561,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
                 && matches!(
                     item,
                     &Item::Unknown {
-                        reason: NotAssessedReason::IncompleteScope,
+                        reason: NotAssessedReason::MissingDependencySource,
                         ..
                     }
                 )
@@ -2422,7 +2586,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
         )?
         .ok_or_else(|| std::io::Error::other("other policy's valid item was not reportable"))?;
         assert_eq!(adverse_report.lines().count(), 2);
-        assert_eq!(adverse_report.matches(",2,USD,hourly,known").count(), 1);
+        assert_eq!(adverse_report.matches(",6,USD,hourly,known").count(), 1);
     }
     assert_eq!(
         encode_batch_scoped_savings(
@@ -2468,10 +2632,10 @@ fn real_cross_resource_and_cross_period_prices_are_rejected_for_each_id()
             account: AccountId::parse("210987654321")?,
             region: Region::parse("us-west-2")?,
             kind: InventoryKind::parse("AWS::ElasticLoadBalancingV2::LoadBalancer")?,
-            id: ResourceId::parse("net-prod")?,
+            id: ResourceId::parse("net-other")?,
         };
         let crossed_finding = report_finding(id, &crossed_resource)?;
-        assert_eq!(crossed_finding.stable_id(), finding.stable_id());
+        assert_ne!(crossed_finding.stable_id(), finding.stable_id());
         let crossed_view = report_view(&crossed_finding, &crossed_resource)?;
         let crossed_log = finding_log(&crossed_finding)?;
         assert!(matches!(
@@ -2662,19 +2826,20 @@ fn duplicate_resource_orderings_are_ambiguous_at_price_and_report_gates()
         let observed = observation(id, finding.observation_key());
         let scoped = fixture.price(&observed, &finding, &view, &log)?;
         let valid = classify(observed, Some(scoped.price()));
-        let other_resource = ResourceKey {
-            account: AccountId::parse("210987654321")?,
-            region: Region::parse("us-west-2")?,
-            kind: InventoryKind::parse("AWS::ElasticLoadBalancingV2::LoadBalancer")?,
-            id: ResourceId::parse("net-prod")?,
-        };
         let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
 
-        for (first, second) in [
-            (&fixture.resource, &other_resource),
-            (&other_resource, &fixture.resource),
-        ] {
-            let duplicate_view = duplicate_report_view(&finding, first, second)?;
+        let first = &fixture.resource;
+        let second_resource = ResourceKey {
+            account: AccountId::parse("210987654321")?,
+            region: Region::parse("us-west-2")?,
+            ..fixture.resource.clone()
+        };
+        let second = &second_resource;
+        for _ in 0..2 {
+            let first_finding = report_finding(id, first)?;
+            let second_finding = report_finding(id, second)?;
+            let duplicate_view =
+                duplicate_report_view(&first_finding, &second_finding, first, second)?;
             let duplicate_safe = share_view(&duplicate_view, &policy)?;
             assert!(matches!(
                 fixture.price(&observed, &finding, &duplicate_view, &log),
@@ -2701,6 +2866,226 @@ fn duplicate_resource_orderings_are_ambiguous_at_price_and_report_gates()
 }
 
 #[test]
+fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let id = CheckId::LoadBalancerNoTargets;
+    let fixture = PricingFixture::new()?;
+    let finding = report_finding(id, &fixture.resource)?;
+    let view = report_view(&finding, &fixture.resource)?;
+    let log = finding_log(&finding)?;
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe_report = share_view(&view, &policy)?;
+    let deployed = report_deployed_evidence();
+    let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)?;
+    let scoped = fixture.price(&observed, &finding, &view, &log)?;
+    let Classification::Match(assessment) = classify(observed, Some(scoped.price())) else {
+        return Err(std::io::Error::other("valid evidence was not assessable").into());
+    };
+    let mut protected = assessment;
+    protected.evidence.role_evidence = RoleEvidence::WarmTarget;
+    for forged in [
+        protected,
+        Assessment {
+            id: CheckId::LoadBalancerEmptyListeners,
+            ..assessment
+        },
+        Assessment {
+            subject: report_finding_at_period(id, &fixture.resource, 18)?.observation_key(),
+            ..assessment
+        },
+    ] {
+        assert_eq!(
+            encode_scoped_savings(
+                &view,
+                &log,
+                &safe_report,
+                &Classification::Match(forged),
+                &scoped,
+                BillingPeriod::Hourly,
+            )?,
+            None,
+        );
+    }
+
+    let observed_at = finding.envelope().observed_at_ms();
+    let known = EvidenceContext::known(Eligibility::Eligible, b"scope")?;
+    let unknown_eligibility = EvidenceContext::known(Eligibility::Unknown, b"scope")?;
+    let unknown_scope = EvidenceContext::unknown_scope(Eligibility::Eligible);
+    for (context, coverage, reason, basis) in [
+        (
+            known,
+            CoverageClass::Stale,
+            ReasonCode::StaleWindow,
+            AmountBasis::Gross {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            known,
+            CoverageClass::Fresh,
+            ReasonCode::RuleVersionMismatch,
+            AmountBasis::Gross {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            unknown_eligibility,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Gross {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            unknown_scope,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Gross {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            known,
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+        (
+            known,
+            CoverageClass::Partial,
+            ReasonCode::PartialCoverage,
+            AmountBasis::Incremental {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            known,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+        ),
+        (
+            known,
+            CoverageClass::Unreadable,
+            ReasonCode::SourceUnreadable,
+            AmountBasis::Uncertain {
+                usd_micros: 6_000_000,
+            },
+        ),
+        (
+            known,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Gross {
+                usd_micros: 5_000_000,
+            },
+        ),
+    ] {
+        let envelope = Envelope::new(context, coverage, reason, observed_at, 900, basis)?;
+        let invalid = report_finding_with_envelope(id, &fixture.resource, 17, 1, envelope)?;
+        let invalid_view = report_view(&invalid, &fixture.resource)?;
+        let invalid_log = finding_log(&invalid)?;
+        let invalid_safe = share_view(&invalid_view, &policy)?;
+        let invalid_observed =
+            observation_from_deployed_evidence(id, &invalid, &fixture.resource, &deployed)?;
+        let invalid_scoped =
+            fixture.price(&invalid_observed, &invalid, &invalid_view, &invalid_log)?;
+        let invalid_classification = classify(invalid_observed, Some(invalid_scoped.price()));
+        let invalid_batch = Batch {
+            items: vec![Item::Assessed(match invalid_classification {
+                Classification::Match(assessment) => assessment,
+                _ => {
+                    return Err(std::io::Error::other("invalid evidence was not assessed").into());
+                }
+            })],
+        };
+        assert!(matches!(
+            encode_batch_scoped_savings(
+                &invalid_batch,
+                &[invalid_scoped],
+                &invalid_view,
+                &invalid_log,
+                &invalid_safe,
+                BillingPeriod::Hourly,
+            ),
+            Err(BatchSavingsError::Report(
+                SavingsReportError::InvalidFindingEnvelope | SavingsReportError::AmountMismatch
+            )),
+        ));
+        assert!(matches!(
+            encode_scoped_savings(
+                &invalid_view,
+                &invalid_log,
+                &invalid_safe,
+                &invalid_classification,
+                &invalid_scoped,
+                BillingPeriod::Hourly,
+            ),
+            Err(SavingsReportError::InvalidFindingEnvelope | SavingsReportError::AmountMismatch),
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_consumer_rejects_oversized_and_forged_public_batches()
+-> Result<(), Box<dyn std::error::Error>> {
+    let id = CheckId::LoadBalancerNoTargets;
+    let fixture = PricingFixture::new()?;
+    let finding = report_finding(id, &fixture.resource)?;
+    let view = report_view(&finding, &fixture.resource)?;
+    let log = finding_log(&finding)?;
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe_report = share_view(&view, &policy)?;
+    let deployed = report_deployed_evidence();
+    let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)?;
+    let scoped = fixture.price(&observed, &finding, &view, &log)?;
+    let over = Batch {
+        items: vec![
+            Item::Unknown {
+                id,
+                subject: finding.observation_key(),
+                reason: NotAssessedReason::MissingSignal,
+            };
+            MAX_OBSERVATIONS + 1
+        ],
+    };
+    assert_eq!(
+        encode_batch_scoped_savings(
+            &over,
+            &[scoped],
+            &view,
+            &log,
+            &safe_report,
+            BillingPeriod::Hourly,
+        ),
+        Err(BatchSavingsError::TooManyObservations),
+    );
+    let Classification::Match(mut assessment) = classify(observed, Some(scoped.price())) else {
+        return Err(std::io::Error::other("valid evidence was not assessable").into());
+    };
+    assessment.evidence.signal = Some(Signal {
+        unit: SignalUnit::RegisteredTargets,
+        count: 2,
+    });
+    let forged = Batch {
+        items: vec![Item::Assessed(assessment)],
+    };
+    assert_eq!(
+        encode_batch_scoped_savings(
+            &forged,
+            &[scoped],
+            &view,
+            &log,
+            &safe_report,
+            BillingPeriod::Hourly,
+        ),
+        Err(BatchSavingsError::InvalidBatchAssessment),
+    );
+    Ok(())
+}
+
+#[test]
 fn consumer_input_bounds_are_enforced() {
     let observed = observation(CheckId::LoadBalancerNoTargets, SUBJECT);
     let observations = vec![observed; core::MAX_OBSERVATIONS + 1];
@@ -2711,4 +3096,9 @@ fn consumer_input_bounds_are_enforced() {
     let priced = price(&observed);
     let prices = vec![priced; core::MAX_PRICES + 1];
     assert_eq!(assess_batch(&[], &prices), Err(BatchError::TooManyPrices));
+    let exact_limits = assess_batch(
+        &observations[..core::MAX_OBSERVATIONS],
+        &prices[..core::MAX_PRICES],
+    );
+    assert!(exact_limits.is_ok());
 }

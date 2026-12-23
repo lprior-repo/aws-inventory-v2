@@ -1,5 +1,5 @@
 use super::threshold::count_at_threshold;
-use crate::evidence::fact::{ObservationKey, observation_keys_match};
+use crate::evidence::fact::ObservationKey;
 #[cfg(not(inventory_verus))]
 use std::vec::Vec;
 #[cfg(inventory_verus)]
@@ -12,6 +12,7 @@ pub const MONEY_SCALE: i128 = 10_000_000_000;
 pub const MAX_OBSERVATIONS: usize = 1024;
 pub const MAX_PRICES: usize = 1024;
 
+#[cfg(inventory_verus)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum SubjectIdentityModel {
@@ -54,14 +55,21 @@ verus! {
         fn same_identity(left: &Self, right: &Self) -> (result: bool)
             ensures result == (left.identity_model() == right.identity_model()) {
             proof! {
-                reveal(ObservationKey::identity_model);
-                reveal(crate::evidence::fact::observation_key_fields);
-                reveal(observation_keys_match);
-                assert((crate::evidence::fact::observation_key_fields(*left)
-                    == crate::evidence::fact::observation_key_fields(*right))
+                reveal(<ObservationKey as SubjectIdentity>::identity_model);
+                assert(left.identity_model() == SubjectIdentityModel::Observation {
+                    stable_id: left.stable_id,
+                    period: left.period,
+                }) by (compute);
+                assert(right.identity_model() == SubjectIdentityModel::Observation {
+                    stable_id: right.stable_id,
+                    period: right.period,
+                }) by (compute);
+                assert((left == right)
+                    == (left.stable_id == right.stable_id && left.period == right.period)) by (compute);
+                assert(left.stable_id == right.stable_id && left.period == right.period
                     == (left.identity_model() == right.identity_model())) by (compute);
             }
-            observation_keys_match(*left, *right)
+            *left == *right
         }
     }
 }
@@ -520,7 +528,8 @@ fn eligible<S: Copy>(observation: &Observation<S>) -> bool {
         )
         && match observation.signal {
             Some(signal) => {
-                same_signal_unit(signal.unit, policy.unit) && signal.count == policy.threshold
+                same_signal_unit(signal.unit, policy.unit)
+                    && count_at_threshold(signal.count, policy.threshold)
             }
             None => false,
         };
@@ -617,24 +626,6 @@ fn same_interval(left: Interval, right: Interval) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
-fn same_provenance(left: Provenance, right: Provenance) -> bool {
-    left.evidence_id == right.evidence_id
-        && left.scope_digest == right.scope_digest
-        && left.observation_digest == right.observation_digest
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
-pub fn same_optional_provenance(left: &Option<Provenance>, right: &Option<Provenance>) -> bool {
-    match (*left, *right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => same_provenance(left, right),
-        _ => false,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (left.identity_model() == right.identity_model())))]
 fn same_subject<S: SubjectIdentity>(left: &S, right: &S) -> bool {
     S::same_identity(left, right)
@@ -668,6 +659,18 @@ fn price_fault<S: Copy + SubjectIdentity>(
         } else if let Some(product) =
             checked_price_product(price.quantity_scaled, price.rate_minor_per_scaled_hour)
         {
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(checked_price_product_spec);
+                assert(checked_price_product_spec(
+                    price.quantity_scaled,
+                    price.rate_minor_per_scaled_hour,
+                ).is_some());
+                assert(checked_price_product_spec(
+                    price.quantity_scaled,
+                    price.rate_minor_per_scaled_hour,
+                ).unwrap() == product);
+            }
             if product % MONEY_SCALE != 0 {
                 Some(UnpricedReason::InexactAmount)
             } else if product / MONEY_SCALE != price.amount_minor {
@@ -684,9 +687,6 @@ fn price_fault<S: Copy + SubjectIdentity>(
     #[cfg(inventory_verus)]
     proof! {
         reveal(price_fault_spec);
-        reveal(checked_price_product_spec);
-        assert(checked_price_product(*price.quantity_scaled, *price.rate_minor_per_scaled_hour)
-            == checked_price_product_spec(price.quantity_scaled, price.rate_minor_per_scaled_hour));
         assert(result == price_fault_spec(*observation, *price));
     }
     result
