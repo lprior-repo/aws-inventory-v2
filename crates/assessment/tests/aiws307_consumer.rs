@@ -25,7 +25,10 @@ fn destination() -> InventoryDestinationEvidence<'static> {
     InventoryDestinationEvidence {
         subject: Some(b"bucket-1"),
         object_count: Some(0),
-        active_inventory_config: Some(false),
+        configuration_history_complete: true,
+        configuration_history_days: 90,
+        active_inventory_config_in_window: Some(false),
+        active_report_destination: Some(false),
         listing_complete: true,
         lookback_days: 90,
         retention: RetentionStatus::Inactive,
@@ -37,6 +40,9 @@ fn exports() -> AnalyticsExportEvidence<'static> {
         subject: Some(b"bucket-1"),
         exports_generated: Some(2),
         consumer_reads: Some(0),
+        registered_consumer_scope_complete: true,
+        registered_consumer_scope_days: 90,
+        registered_consumers: Some(0),
         access_logs_complete: true,
         lookback_days: 90,
         retention: RetentionStatus::Inactive,
@@ -117,7 +123,7 @@ fn exact_ids_and_unpriced_findings_survive_the_consumer_boundary() -> Result<(),
 fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Result<(), FactError> {
     let resource = resource("AWS::S3::Bucket");
     let active = InventoryDestinationEvidence {
-        active_inventory_config: Some(true),
+        active_inventory_config_in_window: Some(true),
         ..destination()
     };
     let (_, result) = assess_one(
@@ -158,6 +164,89 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
     );
 
+    let history_missing = InventoryDestinationEvidence {
+        configuration_history_complete: false,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(history_missing),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteConfigurationHistory)
+    );
+
+    let short_config_history = InventoryDestinationEvidence {
+        configuration_history_days: 89,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(short_config_history),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteConfigurationHistory)
+    );
+
+    let missing_config_history = InventoryDestinationEvidence {
+        active_inventory_config_in_window: None,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(missing_config_history),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingInventoryConfig)
+    );
+
+    let missing_report_status = InventoryDestinationEvidence {
+        active_report_destination: None,
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(missing_report_status),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingReportDestinationStatus)
+    );
+    let active_in_history = InventoryDestinationEvidence {
+        active_inventory_config_in_window: Some(true),
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(active_in_history),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+
+    let active_report_destination = InventoryDestinationEvidence {
+        active_report_destination: Some(true),
+        ..destination()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::EmptyInventoryDestination,
+        Evidence::InventoryDestination(active_report_destination),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+
     let read = AnalyticsExportEvidence {
         consumer_reads: Some(1),
         ..exports()
@@ -185,13 +274,69 @@ fn active_counterexamples_and_incomplete_evidence_do_not_become_savings() -> Res
         result.classification,
         Classification::NotAssessed(NotAssessedReason::MissingAccessLogs)
     );
+
+    let registered_consumer = AnalyticsExportEvidence {
+        registered_consumers: Some(1),
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(registered_consumer),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+
+    let short_consumer_scope = AnalyticsExportEvidence {
+        registered_consumer_scope_days: 89,
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(short_consumer_scope),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteRegisteredConsumerScope)
+    );
+
+    let missing_consumer_scope = AnalyticsExportEvidence {
+        registered_consumer_scope_complete: false,
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(missing_consumer_scope),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::IncompleteRegisteredConsumerScope)
+    );
+
+    let missing_consumer_count = AnalyticsExportEvidence {
+        registered_consumers: None,
+        ..exports()
+    };
+    let (_, result) = assess_one(
+        &resource,
+        CheckId::UnconsumedAnalyticsExports,
+        Evidence::AnalyticsExport(missing_consumer_count),
+    )?;
+    assert_eq!(
+        result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRegisteredConsumerCount)
+    );
     Ok(())
 }
 
 #[test]
 fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<(), FactError> {
     let resource = resource("AWS::S3::Bucket");
-    for days in [89, 91] {
+    for days in [89, 90, 91] {
         let inventory = InventoryDestinationEvidence {
             lookback_days: days,
             ..destination()
@@ -201,10 +346,14 @@ fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<
             CheckId::EmptyInventoryDestination,
             Evidence::InventoryDestination(inventory),
         )?;
-        assert_eq!(
-            result.classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-        );
+        if days == 90 {
+            assert_eq!(result.classification, Classification::Finding);
+        } else {
+            assert_eq!(
+                result.classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+            );
+        }
 
         let analytics = AnalyticsExportEvidence {
             lookback_days: days,
@@ -215,10 +364,52 @@ fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<
             CheckId::UnconsumedAnalyticsExports,
             Evidence::AnalyticsExport(analytics),
         )?;
-        assert_eq!(
-            result.classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-        );
+        if days == 90 {
+            assert_eq!(result.classification, Classification::Finding);
+        } else {
+            assert_eq!(
+                result.classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+            );
+        }
+    }
+
+    for days in [89, 90, 91] {
+        let inventory = InventoryDestinationEvidence {
+            configuration_history_days: days,
+            ..destination()
+        };
+        let (_, result) = assess_one(
+            &resource,
+            CheckId::EmptyInventoryDestination,
+            Evidence::InventoryDestination(inventory),
+        )?;
+        if days == 90 {
+            assert_eq!(result.classification, Classification::Finding);
+        } else {
+            assert_eq!(
+                result.classification,
+                Classification::NotAssessed(NotAssessedReason::IncompleteConfigurationHistory)
+            );
+        }
+
+        let analytics = AnalyticsExportEvidence {
+            registered_consumer_scope_days: days,
+            ..exports()
+        };
+        let (_, result) = assess_one(
+            &resource,
+            CheckId::UnconsumedAnalyticsExports,
+            Evidence::AnalyticsExport(analytics),
+        )?;
+        if days == 90 {
+            assert_eq!(result.classification, Classification::Finding);
+        } else {
+            assert_eq!(
+                result.classification,
+                Classification::NotAssessed(NotAssessedReason::IncompleteRegisteredConsumerScope)
+            );
+        }
     }
 
     let nonempty_inventory = InventoryDestinationEvidence {
@@ -232,7 +423,7 @@ fn both_checks_require_exact_90_day_coverage_and_inactive_retention() -> Result<
     )?;
     assert_eq!(
         result.classification,
-        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+        Classification::NoFinding(NoFindingReason::PredicateFalse)
     );
 
     let inventory = InventoryDestinationEvidence {

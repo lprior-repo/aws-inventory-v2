@@ -14,7 +14,14 @@ pub enum RetentionStatus {
 pub struct InventoryDestinationEvidence<'a> {
     pub subject: Option<&'a [u8]>,
     pub object_count: Option<u64>,
-    pub active_inventory_config: Option<bool>,
+    /// Completeness of the full 90-day inventory-configuration history.
+    pub configuration_history_complete: bool,
+    /// Number of days covered by the configuration-history evidence.
+    pub configuration_history_days: i128,
+    /// Whether any inventory configuration was active during that history.
+    pub active_inventory_config_in_window: Option<bool>,
+    /// Whether an active producer/report destination exists for this prefix.
+    pub active_report_destination: Option<bool>,
     pub listing_complete: bool,
     pub lookback_days: i128,
     pub retention: RetentionStatus,
@@ -25,6 +32,11 @@ pub struct AnalyticsExportEvidence<'a> {
     pub subject: Option<&'a [u8]>,
     pub exports_generated: Option<u64>,
     pub consumer_reads: Option<u64>,
+    /// Completeness of registered-consumer inventory for the export scope.
+    pub registered_consumer_scope_complete: bool,
+    /// Number of days covered by registered-consumer evidence.
+    pub registered_consumer_scope_days: i128,
+    pub registered_consumers: Option<u64>,
     pub access_logs_complete: bool,
     pub lookback_days: i128,
     pub retention: RetentionStatus,
@@ -84,13 +96,16 @@ fn assess_inventory_destination(evidence: InventoryDestinationEvidence<'_>) -> C
         evidence.listing_complete,
         evidence.lookback_days,
         evidence.object_count,
-        evidence.active_inventory_config,
+        evidence.configuration_history_complete
+            && complete_90d(evidence.configuration_history_days),
+        evidence.active_inventory_config_in_window,
+        evidence.active_report_destination,
         retention,
     ) {
         Some(true) => Classification::Finding,
         Some(false) => {
-            if evidence.active_inventory_config == Some(true)
-                || evidence.object_count != Some(0)
+            if evidence.active_inventory_config_in_window == Some(true)
+                || evidence.active_report_destination == Some(true)
                 || evidence.retention == RetentionStatus::Active
             {
                 Classification::NoFinding(NoFindingReason::ActiveCounterexample)
@@ -109,8 +124,13 @@ fn inventory_not_assessed_reason(evidence: &InventoryDestinationEvidence<'_>) ->
         NotAssessedReason::InvalidLookback
     } else if evidence.object_count.is_none() {
         NotAssessedReason::MissingObjectCount
-    } else if evidence.active_inventory_config.is_none() {
+    } else if !evidence.configuration_history_complete || evidence.configuration_history_days != 90
+    {
+        NotAssessedReason::IncompleteConfigurationHistory
+    } else if evidence.active_inventory_config_in_window.is_none() {
         NotAssessedReason::MissingInventoryConfig
+    } else if evidence.active_report_destination.is_none() {
+        NotAssessedReason::MissingReportDestinationStatus
     } else {
         NotAssessedReason::MissingRetentionStatus
     }
@@ -127,11 +147,17 @@ fn assess_analytics_exports(evidence: AnalyticsExportEvidence<'_>) -> Classifica
         evidence.lookback_days,
         evidence.exports_generated,
         evidence.consumer_reads,
+        evidence.registered_consumer_scope_complete
+            && complete_90d(evidence.registered_consumer_scope_days),
+        evidence.registered_consumers,
         retention,
     ) {
         Some(true) => Classification::Finding,
         Some(false) => {
-            if evidence.consumer_reads != Some(0) || evidence.retention == RetentionStatus::Active {
+            if evidence.consumer_reads != Some(0)
+                || evidence.registered_consumers != Some(0)
+                || evidence.retention == RetentionStatus::Active
+            {
                 Classification::NoFinding(NoFindingReason::ActiveCounterexample)
             } else {
                 Classification::NoFinding(NoFindingReason::PredicateFalse)
@@ -150,6 +176,12 @@ fn analytics_not_assessed_reason(evidence: &AnalyticsExportEvidence<'_>) -> NotA
         NotAssessedReason::MissingExportCount
     } else if evidence.consumer_reads.is_none() {
         NotAssessedReason::MissingConsumerReads
+    } else if !evidence.registered_consumer_scope_complete
+        || evidence.registered_consumer_scope_days != 90
+    {
+        NotAssessedReason::IncompleteRegisteredConsumerScope
+    } else if evidence.registered_consumers.is_none() {
+        NotAssessedReason::MissingRegisteredConsumerCount
     } else {
         NotAssessedReason::MissingRetentionStatus
     }
