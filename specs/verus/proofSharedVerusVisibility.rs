@@ -16,7 +16,10 @@ fn main() {
         observed_at_ms: 20,
         confidence_permille: 1000,
         amount_basis: fact_decision::AmountBasis::Gross { usd_micros: 1 },
-        context: fact_decision::EvidenceContext::unknown_scope(fact_decision::Eligibility::Eligible),
+        context: fact_decision::EvidenceContext {
+            eligibility: fact_decision::Eligibility::Eligible,
+            scope: fact_decision::ResourceScope::Unknown,
+        },
     };
     let stale = fact_decision::Evidence {
         coverage_class: fact_decision::CoverageClass::Stale,
@@ -24,7 +27,10 @@ fn main() {
         observed_at_ms: 10,
         confidence_permille: 1000,
         amount_basis: fact_decision::AmountBasis::Gross { usd_micros: 1 },
-        context: fact_decision::EvidenceContext::unknown_scope(fact_decision::Eligibility::Eligible),
+        context: fact_decision::EvidenceContext {
+            eligibility: fact_decision::Eligibility::Eligible,
+            scope: fact_decision::ResourceScope::Unknown,
+        },
     };
     let stale_near_miss = fact_decision::Evidence {
         coverage_class: fact_decision::CoverageClass::Stale,
@@ -32,7 +38,10 @@ fn main() {
         observed_at_ms: 10,
         confidence_permille: 1000,
         amount_basis: fact_decision::AmountBasis::Gross { usd_micros: 1 },
-        context: fact_decision::EvidenceContext::unknown_scope(fact_decision::Eligibility::Eligible),
+        context: fact_decision::EvidenceContext {
+            eligibility: fact_decision::Eligibility::Eligible,
+            scope: fact_decision::ResourceScope::Unknown,
+        },
     };
 
     proof {

@@ -817,7 +817,7 @@ verus! {
             && observed.0.reason_code != ReasonCode::SuppressionExpired
     }
 
-    pub proof fn ordinary_fresh_model_witness<C>(evidence: Evidence<C>)
+    pub(crate) proof fn ordinary_fresh_model_witness<C>(evidence: Evidence<C>)
         requires
             evidence.coverage_class is Fresh,
             evidence.reason_code is None,
@@ -826,7 +826,7 @@ verus! {
     {
     }
 
-    pub proof fn ordinary_stale_model_witness<C>(evidence: Evidence<C>)
+    pub(crate) proof fn ordinary_stale_model_witness<C>(evidence: Evidence<C>)
         requires
             evidence.coverage_class is Stale,
             evidence.reason_code is StaleWindow,
@@ -835,7 +835,7 @@ verus! {
     {
     }
 
-    pub proof fn ordinary_stale_model_near_miss<C>(evidence: Evidence<C>)
+    pub(crate) proof fn ordinary_stale_model_near_miss<C>(evidence: Evidence<C>)
         requires
             evidence.coverage_class is Stale,
             evidence.reason_code != ReasonCode::StaleWindow,
@@ -844,7 +844,7 @@ verus! {
     {
     }
 
-    pub proof fn competing_recovery_model_witness<C>(prior: Evidence<C>, new: Evidence<C>)
+    pub(crate) proof fn competing_recovery_model_witness<C>(prior: Evidence<C>, new: Evidence<C>)
         requires
             prior.observed_at_ms != new.observed_at_ms,
             prior.amount_basis == new.amount_basis,
@@ -854,7 +854,7 @@ verus! {
     {
     }
 
-    pub proof fn recovery_supersedes_witness(observed: SnapshotEnvelope, at: u64)
+    pub(crate) proof fn recovery_supersedes_witness(observed: SnapshotEnvelope, at: u64)
         requires
             observed.0.observed_at_ms < at,
             observed.0.reason_code != ReasonCode::RuleVersionMismatch,
