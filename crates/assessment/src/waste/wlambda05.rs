@@ -323,6 +323,7 @@ fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Cl
     proof! {
         assert(q_valid == quantities_valid(ev));
         assert(result == classify_arch_spec_without_rates(ev, policy)) by {
+            reveal(classification_case_spec);
             reveal(classify_arch_spec_without_rates);
             reveal(quantities_valid);
             reveal(opt_nonneg);
