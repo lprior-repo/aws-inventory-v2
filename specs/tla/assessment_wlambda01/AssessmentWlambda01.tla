@@ -102,7 +102,7 @@ Eligible(x) == x.kind = LambdaKind /\ x.id \in IDs
 Required(x) == x.provisioned >= 0 /\ x.hours = MonthlyHours
              /\ x.deployed # MissingDeployment /\ x.deployed = x.resourceDigest
              /\ x.memory > 0 /\ x.metered >= 0 /\ x.rate # Missing
-             /\ x.hasRequiredFloor
+             /\ x.rate >= 0 /\ x.hasRequiredFloor
              /\ PriceAuthorityBound(x)
              /\ IF x.id = "lambda.idle_provisioned_concurrency"
                 THEN x.invocations >= 0 ELSE x.peak >= 0
