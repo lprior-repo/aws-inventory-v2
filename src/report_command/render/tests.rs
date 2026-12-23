@@ -275,6 +275,25 @@ fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
         Some(&json!("not_swept"))
     );
     assert_eq!(client.pointer("/source/kind"), Some(&json!("snapshot")));
+    assert_eq!(
+        client.pointer("/source/sha256"),
+        Some(&json!("07".repeat(32)))
+    );
+    assert_eq!(
+        client.pointer("/source/finished_at_ms"),
+        Some(&json!(1_735_689_600_000_i64))
+    );
+    assert_eq!(
+        client.pointer("/source/catalog_digest"),
+        Some(&json!("09".repeat(32)))
+    );
+    assert_eq!(
+        decoded
+            .sections()
+            .first()
+            .and_then(|section| section.get("observed_at_ms")),
+        Some(&json!(1_735_689_600_000_i64))
+    );
     // Deterministic: the same inputs give the same bytes.
     let again = render_json(&build_view(&report, link)?, &report)?
         .map_err(|refusal| refusal.to_string())?;
@@ -359,7 +378,11 @@ fn query_columns_land_in_their_csv_fields() {
 fn pdf_has_its_appendix_and_refuses_where_json_still_fits() -> TestResult {
     let keys = keys(4_096)?;
     let few = selected(&keys[..3], &[Disposition::Deployed]);
-    let scopes = scopes(&[ScopeOutcome::Complete])?;
+    let scopes = scopes(&[
+        ScopeOutcome::Complete,
+        ScopeOutcome::Unobserved,
+        ScopeOutcome::Complete,
+    ])?;
     let cost = cost_report();
     let entries = entries()?;
     let small = report(&few, &scopes, Some(&cost), Some(&entries))?;
@@ -371,7 +394,15 @@ fn pdf_has_its_appendix_and_refuses_where_json_still_fits() -> TestResult {
     for needle in [
         "Estate",
         "Deployed: 3",
+        "Scopes",
+        "2 of 3 root scopes complete.",
+        r"unobserved \(1\): no complete stored root outcome",
         "Cost",
+        "Scope: all accounts. Period 2026-11, 1 parts, 2 lines.",
+        r"USD: total 3.5 over 2 lines \(1 rounded\)",
+        r"account 111111111111: 3.5 \(2 lines\)",
+        r"category usage: 3.5 \(2 lines\)",
+        "1 matched, 1 unmatched.",
         "Queries",
         "withheld: not_swept",
     ] {
@@ -413,7 +444,30 @@ fn json_over_its_cap_is_refused_not_cut() -> TestResult {
 }
 
 #[test]
+fn caps_are_the_documented_sizes() {
+    assert_eq!(MAX_CSV_BYTES, 67_108_864);
+}
+
+#[test]
+fn status_counts_every_complete_scope() -> TestResult {
+    let keys = keys(1)?;
+    let selected = selected(&keys, &[Disposition::Deployed]);
+    let two = scopes(&[ScopeOutcome::Complete, ScopeOutcome::Complete])?;
+    let report = report(&selected, &two, None, None)?;
+    assert_eq!(complete_scopes(&two), 2);
+    assert_eq!(status(report.counts, &two), SectionStatus::Complete);
+    let mixed = scopes(&[ScopeOutcome::Complete, ScopeOutcome::Failed])?;
+    assert_eq!(complete_scopes(&mixed), 1);
+    assert_eq!(status(report.counts, &mixed), SectionStatus::Partial);
+    Ok(())
+}
+
+#[test]
 fn prepare_refuses_any_file_or_bundle_over_its_cap() -> TestResult {
+    assert!(
+        prepare(&[b"abcde"], 5, "CSV")?.is_ok(),
+        "a file exactly at the cap"
+    );
     assert!(prepare(&[b"abc", b"de"], 5, "CSV")?.is_ok());
     assert_eq!(
         refused_reason(prepare(&[b"abcdef"], 5, "CSV")),

@@ -5,6 +5,11 @@
 //! output; an existing output is never replaced
 //! (specs/tla/client_report).
 
+#![allow(
+    clippy::indexing_slicing,
+    reason = "JSON fixture lookups in a test that fails on any mismatch"
+)]
+
 #[allow(dead_code, reason = "the cost tests use the rest of the fixture")]
 #[path = "cost_cli/fixture.rs"]
 mod cost_fixture;
@@ -254,11 +259,11 @@ fn json_report(path: &Path) -> TestResult<Value> {
     let text = fs::read_to_string(path)?;
     let decoded = decode(&text).map_err(|error| anyhow::anyhow!("{error}"))?;
     check_eq!(decoded.sections().len(), 1);
-    Ok(decoded
+    decoded
         .extensions()
         .get("client_report")
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("no client_report"))?)
+        .ok_or_else(|| anyhow::anyhow!("no client_report"))
 }
 
 fn cost_command(fixture: &Fixture, format: &str) -> TestResult<String> {
@@ -532,6 +537,20 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         ENV,
     ])?;
     check_eq!(refusal(&wrong)?, "catalog");
+    // A query subject the catalog cannot register refuses before any read.
+    let unregistered = fixture.report(&[
+        "--format",
+        "json",
+        "--output",
+        none_text,
+        "--catalog",
+        other,
+        "--database-env",
+        ENV,
+        "--query",
+        "Q11",
+    ])?;
+    check_eq!(refusal(&unregistered)?, "invalid_query");
     let unreachable = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args([
             "report",

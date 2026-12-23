@@ -58,6 +58,15 @@ fn every_refusal_reason_has_the_models_name() {
 }
 
 #[test]
+fn bounds_are_the_documented_sizes() {
+    assert_eq!(MAX_SOURCE_BYTES, 67_108_864);
+    assert_eq!(MAX_SOURCE_RECORDS, 16_384);
+    assert_eq!(MAX_SCOPES, 4_096);
+    assert_eq!(MAX_SECTION_RESOURCES, 4_096);
+    assert_eq!(MAX_QUERIES, 16);
+}
+
+#[test]
 fn source_read_refuses_one_past_each_bound() {
     assert_eq!(read_step(0, 0, 10), Ok((1, 10)));
     assert_eq!(

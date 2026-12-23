@@ -233,6 +233,31 @@ fn production_catalog_plans_every_root_kind_once() -> TestResult {
             .keys()
             .all(|kind| !plans.fallback.contains_key(kind))
     );
+    // A kind with no root plan falls back to its smallest enumeration operation.
+    let mut smallest: BTreeMap<Kind, Operation> = BTreeMap::new();
+    for plan in catalog.plans() {
+        if matches!(plan.purpose(), PlanPurpose::Enumeration)
+            && !plans.roots.contains_key(plan.kind())
+        {
+            let candidate = op(plan.service_name(), plan.operation_name())?;
+            let slot = smallest
+                .entry(plan.kind().clone())
+                .or_insert_with(|| candidate.clone());
+            if candidate < *slot {
+                *slot = candidate;
+            }
+        }
+    }
+    assert_eq!(plans.fallback, smallest);
+    assert!(
+        catalog.plans().iter().any(|plan| {
+            matches!(plan.purpose(), PlanPurpose::Enumeration)
+                && smallest
+                    .get(plan.kind())
+                    .is_some_and(|operation| operation.1.as_str() != plan.operation_name())
+        }),
+        "some fallback kind has more than one enumeration operation"
+    );
     let instance = kind("AWS::EC2::Instance")?;
     let describe = op("ec2", "DescribeInstances")?;
     assert!(
