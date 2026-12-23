@@ -422,7 +422,9 @@ fn table_driven_policies_have_distinct_stable_contracts() {
         }
         let expected_exclusions = match id {
             CheckId::LoadBalancerNoTargets => [Exclusion::Failover, Exclusion::WarmTarget],
-            CheckId::LoadBalancerEmptyListeners => [Exclusion::HealthCheckListener, Exclusion::SharedListener],
+            CheckId::LoadBalancerEmptyListeners => {
+                [Exclusion::HealthCheckListener, Exclusion::SharedListener]
+            }
         };
         assert_eq!(policy.exclusions, expected_exclusions);
     }
@@ -1444,7 +1446,10 @@ fn unknown_and_policy_mismatched_role_evidence_is_not_assessed() {
         (CheckId::LoadBalancerNoTargets, RoleEvidence::Unknown),
         (CheckId::LoadBalancerEmptyListeners, RoleEvidence::Unknown),
         (CheckId::LoadBalancerNoTargets, RoleEvidence::SharedListener),
-        (CheckId::LoadBalancerEmptyListeners, RoleEvidence::WarmTarget),
+        (
+            CheckId::LoadBalancerEmptyListeners,
+            RoleEvidence::WarmTarget,
+        ),
     ] {
         let mut observed = observation(id, SUBJECT);
         observed.role_evidence = role;
@@ -1453,15 +1458,27 @@ fn unknown_and_policy_mismatched_role_evidence_is_not_assessed() {
         } else {
             NotAssessedReason::InvalidExclusion
         };
-        assert_eq!(classify(observed, Some(price(&observed))), Classification::Unknown(expected));
+        assert_eq!(
+            classify(observed, Some(price(&observed))),
+            Classification::Unknown(expected)
+        );
     }
 }
 
 #[test]
 fn policy_roles_are_excluded_from_cleanup_recommendation() {
     for (id, roles) in [
-        (CheckId::LoadBalancerNoTargets, [RoleEvidence::Failover, RoleEvidence::WarmTarget]),
-        (CheckId::LoadBalancerEmptyListeners, [RoleEvidence::HealthCheckListener, RoleEvidence::SharedListener]),
+        (
+            CheckId::LoadBalancerNoTargets,
+            [RoleEvidence::Failover, RoleEvidence::WarmTarget],
+        ),
+        (
+            CheckId::LoadBalancerEmptyListeners,
+            [
+                RoleEvidence::HealthCheckListener,
+                RoleEvidence::SharedListener,
+            ],
+        ),
     ] {
         for role in roles {
             let mut observed = observation(id, SUBJECT);
@@ -1470,11 +1487,19 @@ fn policy_roles_are_excluded_from_cleanup_recommendation() {
             let expected = match role {
                 RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
                 RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
-                RoleEvidence::HealthCheckListener => Decision::Excluded(Exclusion::HealthCheckListener),
+                RoleEvidence::HealthCheckListener => {
+                    Decision::Excluded(Exclusion::HealthCheckListener)
+                }
                 RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
                 RoleEvidence::Applicable | RoleEvidence::Unknown => unreachable!(),
             };
             assert_eq!(result.decision, expected);
+            let unpriced = expected_assessment!(observed, None);
+            assert_eq!(unpriced.decision, expected);
+            assert_eq!(
+                unpriced.pricing,
+                Pricing::Unpriced(UnpricedReason::MissingPrice)
+            );
         }
     }
 }
@@ -1957,7 +1982,9 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
             RoleEvidence::Applicable | RoleEvidence::Unknown => Decision::NotAssessed,
         };
-        assert!(matches!(result, Classification::Match(assessment) if assessment.decision == expected_decision));
+        assert!(
+            matches!(result, Classification::Match(assessment) if assessment.decision == expected_decision)
+        );
         let excluded_batch = assess_deployed_batch(
             &[DeployedPolicyInput {
                 evidence: &match id {
@@ -1975,11 +2002,46 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &[scoped.price()],
         )?;
         assert_eq!(excluded_batch.items.len(), 1);
-        assert_eq!(item_at(&excluded_batch.items, 0)?.amount_minor(), Some(6 * core::MONEY_SCALE));
+        assert_eq!(
+            item_at(&excluded_batch.items, 0)?.amount_minor(),
+            Some(6 * core::MONEY_SCALE)
+        );
         assert_eq!(
             encode_batch_scoped_savings(
                 &excluded_batch,
                 &[scoped],
+                &view,
+                &log,
+                &safe_report,
+                BillingPeriod::Hourly,
+            )?,
+            None
+        );
+        let unpriced_excluded_batch = assess_deployed_batch(
+            &[DeployedPolicyInput {
+                evidence: &match id {
+                    CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+                        role_evidence: role,
+                        ..deployed
+                    },
+                    CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+                        role_evidence: role,
+                        ..deployed
+                    },
+                },
+                ..input
+            }],
+            &[],
+        )?;
+        assert_eq!(unpriced_excluded_batch.items.len(), 1);
+        assert_eq!(
+            item_at(&unpriced_excluded_batch.items, 0)?.amount_minor(),
+            None
+        );
+        assert_eq!(
+            encode_batch_scoped_savings(
+                &unpriced_excluded_batch,
+                &[],
                 &view,
                 &log,
                 &safe_report,

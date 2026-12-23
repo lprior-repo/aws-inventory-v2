@@ -20,8 +20,8 @@ use inventory_assessment::waste::wbalancing01::{
     Assessment, CheckId, Classification, Decision, DeployedBalancerEvidence, DeployedPolicyInput,
     EvidenceScope, Exclusion, Interval, Item, LOOKBACK_MS, ListenerEvidence, MONEY_SCALE,
     NotAssessedReason, PriceSource, Pricing, Provenance, RoleEvidence, ScopedPrice,
-    TargetGroupEvidence, UnpricedReason,
-    assess_deployed_batch, classify, encode_batch_scoped_savings, encode_deployed_scoped_savings,
+    TargetGroupEvidence, UnpricedReason, assess_deployed_batch, classify,
+    encode_batch_scoped_savings, encode_deployed_scoped_savings,
     observation_from_deployed_evidence, proven_price,
 };
 use inventory_core::inventory::{
@@ -655,6 +655,84 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
         assert_valid(
             &fixture, id, &finding, &view, &log, &safe, &deployed, &scoped,
         )?;
+
+        let excluded_roles = match id {
+            CheckId::LoadBalancerNoTargets => [RoleEvidence::Failover, RoleEvidence::WarmTarget],
+            CheckId::LoadBalancerEmptyListeners => [
+                RoleEvidence::HealthCheckListener,
+                RoleEvidence::SharedListener,
+            ],
+        };
+        for role in excluded_roles {
+            let excluded = DeployedBalancerEvidence {
+                role_evidence: role,
+                ..deployed
+            };
+            let excluded_scoped = scoped_price(&fixture, id, &finding, &view, &log, &excluded)?;
+            let observation =
+                observation_from_deployed_evidence(id, &finding, &fixture.resource, &excluded)?;
+            let expected = match role {
+                RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
+                RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
+                RoleEvidence::HealthCheckListener => {
+                    Decision::Excluded(Exclusion::HealthCheckListener)
+                }
+                RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
+                RoleEvidence::Applicable | RoleEvidence::Unknown => {
+                    return Err(std::io::Error::other("invalid test exclusion role").into());
+                }
+            };
+            assert!(matches!(
+                classify(observation, None),
+                Classification::Match(Assessment {
+                    decision,
+                    pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                    ..
+                }) if decision == expected
+            ));
+            let input = DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &excluded,
+            };
+            let batch = assess_deployed_batch(&[input], &[])?;
+            assert_eq!(batch.items.len(), 1);
+            assert!(matches!(
+                batch.items.first(),
+                Some(
+                    Item::Assessed(Assessment {
+                    decision,
+                    pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                    ..
+                }) if *decision == expected,
+                )
+            ));
+            assert_eq!(
+                encode_deployed_scoped_savings(
+                    input,
+                    &view,
+                    &log,
+                    &fixture.index,
+                    fixture.evidence()?,
+                    &safe,
+                    BillingPeriod::Hourly,
+                )?,
+                None
+            );
+            assert_eq!(
+                encode_batch_scoped_savings(
+                    &batch,
+                    &[],
+                    &view,
+                    &log,
+                    &safe,
+                    BillingPeriod::Hourly,
+                )?,
+                None
+            );
+            assert_eq!(excluded_scoped.price().subject, finding.observation_key());
+        }
 
         if id == CheckId::LoadBalancerNoTargets {
             let missing_target_count = DeployedBalancerEvidence {

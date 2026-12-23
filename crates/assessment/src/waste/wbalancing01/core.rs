@@ -446,8 +446,14 @@ fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssesse
     let valid_role = matches!(
         (observation.id, observation.role_evidence),
         (_, RoleEvidence::Applicable | RoleEvidence::Unknown)
-            | (CheckId::LoadBalancerNoTargets, RoleEvidence::Failover | RoleEvidence::WarmTarget)
-            | (CheckId::LoadBalancerEmptyListeners, RoleEvidence::HealthCheckListener | RoleEvidence::SharedListener)
+            | (
+                CheckId::LoadBalancerNoTargets,
+                RoleEvidence::Failover | RoleEvidence::WarmTarget
+            )
+            | (
+                CheckId::LoadBalancerEmptyListeners,
+                RoleEvidence::HealthCheckListener | RoleEvidence::SharedListener
+            )
     );
     if !valid_role {
         return Some(NotAssessedReason::InvalidExclusion);
@@ -720,7 +726,7 @@ fn matched<S: Copy + SubjectIdentity>(
             None => Pricing::Priced(price),
         },
     };
-    let decision = if matches!(
+    let outcome = if matches!(
         observation.role_evidence,
         RoleEvidence::Failover
             | RoleEvidence::WarmTarget
@@ -739,7 +745,7 @@ fn matched<S: Copy + SubjectIdentity>(
         subject: observation.subject,
         evidence: observation,
         pricing,
-        decision,
+        decision: outcome,
     });
     #[cfg(inventory_verus)]
     proof! {

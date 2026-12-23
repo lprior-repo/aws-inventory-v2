@@ -13,11 +13,23 @@ InitialClassification == [
     decision |-> "not_assessed", unpricedReason |-> "none"
 ]
 Scenarios == {
-    "no_targets", "empty_listeners", "empty_listeners_unpriced", "short_interval",
+    "no_targets", "empty_listeners", "empty_listeners_unpriced",
+    "excluded_failover", "excluded_warm_target", "excluded_health_check_listener",
+    "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion", "short_interval",
     "dependency_recovery", "source_swap", "bad_source_pair",
     "no_targets_missing_signal", "empty_listeners_missing_signal", "no_targets_missing_count"
 }
 AdverseScenarios == {"no_targets", "empty_listeners"}
+NoTargetsScenarios == {"no_targets", "bad_source_pair", "no_targets_missing_signal", "no_targets_missing_count", "excluded_failover", "excluded_warm_target", "excluded_no_targets_unpriced", "invalid_exclusion"}
+
+ScenarioRole ==
+    IF Scenario = "excluded_failover" THEN "failover"
+    ELSE IF Scenario = "excluded_warm_target" THEN "warm_target"
+    ELSE IF Scenario = "excluded_health_check_listener" THEN "health_check_listener"
+    ELSE IF Scenario = "excluded_shared_listener" THEN "shared_listener"
+    ELSE IF Scenario = "excluded_no_targets_unpriced" THEN "failover"
+    ELSE IF Scenario = "invalid_exclusion" THEN "shared_listener"
+    ELSE "applicable"
 NoPublication == [
     kind |-> "none", id |-> "", amount |-> NoAmount,
     decision |-> "not_assessed", unpricedReason |-> "none"
@@ -138,10 +150,10 @@ ScopedPublication(e, p) ==
 
 Init ==
     /\ Scenario \in Scenarios
-    /\ evidence = BaseEvidence(
-        IF Scenario \in {"no_targets", "bad_source_pair", "no_targets_missing_signal", "no_targets_missing_count"}
-        THEN NoTargets         ELSE EmptyListeners)
-    /\ price = [present |-> Scenario # "empty_listeners_unpriced", bound |-> TRUE,
+    /\ evidence = [BaseEvidence(
+        IF Scenario \in NoTargetsScenarios THEN NoTargets ELSE EmptyListeners)
+        EXCEPT !.roleEvidence = ScenarioRole]
+    /\ price = [present |-> Scenario \notin {"empty_listeners_unpriced", "excluded_no_targets_unpriced"}, bound |-> TRUE,
         subject |-> 41, resource |-> "lb-a", period |-> 17, evidenceRef |-> 17,
         provenanceRef |-> 17, quantity |-> 3, hourlyRate |-> 200, amount |-> 600]
     /\ classification = InitialClassification
@@ -314,7 +326,7 @@ ActivateCounterexample ==
     /\ UNCHANGED price
 
 Terminal ==
-    /\ step = IF Scenario = "empty_listeners_unpriced" THEN 1
+    /\ step = IF Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion"} THEN 1
         ELSE IF Scenario = "short_interval" THEN 2
         ELSE IF Scenario = "no_targets_missing_count" THEN 2
         ELSE IF Scenario \in {"dependency_recovery", "source_swap", "no_targets_missing_signal", "empty_listeners_missing_signal"} THEN 3
@@ -323,7 +335,7 @@ Terminal ==
     /\ UNCHANGED vars
 
 Next ==
-    (CASE Scenario = "empty_listeners_unpriced" -> PublishAt(0)
+    (CASE Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion"} -> PublishAt(0)
        [] Scenario = "dependency_recovery" ->
              PublishAt(0) \/ RemoveDependencySource \/ RestoreDependencySource
        [] Scenario = "source_swap" -> PublishAt(0) \/ SwapPolicySources \/ RestorePolicySources
@@ -340,6 +352,38 @@ Next ==
     \/ Terminal
 
 Spec == Init /\ [][Next]_vars
+
+ExpectedExclusion ==
+    IF Scenario = "excluded_failover" THEN "excluded_failover"
+    ELSE IF Scenario = "excluded_warm_target" THEN "excluded_warm_target"
+    ELSE IF Scenario = "excluded_health_check_listener" THEN "excluded_health_check_listener"
+    ELSE "excluded_shared_listener"
+
+RoleExclusionSafety ==
+    (Scenario \in {"excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener"} /\ step = 1) =>
+        /\ classification.kind = "match"
+        /\ classification.decision = ExpectedExclusion
+        /\ classification.unpricedReason = "none"
+        /\ classification.amount = 200
+        /\ publication = classification
+
+ExcludedWithoutPriceSafety ==
+    (Scenario = "excluded_no_targets_unpriced" /\ step = 1) =>
+        /\ evidence.roleEvidence = "failover"
+        /\ classification.kind = "match"
+        /\ classification.amount = NoAmount
+        /\ classification.decision = "excluded_failover"
+        /\ classification.unpricedReason = "missing_price"
+        /\ publication = classification
+
+InvalidExclusionSafety ==
+    (Scenario = "invalid_exclusion" /\ step = 1) =>
+        /\ evidence.roleEvidence = "shared_listener"
+        /\ classification.kind = "unknown"
+        /\ classification.amount = NoAmount
+        /\ classification.decision = "not_assessed"
+        /\ classification.unpricedReason = "invalid_exclusion"
+        /\ publication = classification
 
 TypeOK ==
     /\ evidence.id \in IDs
