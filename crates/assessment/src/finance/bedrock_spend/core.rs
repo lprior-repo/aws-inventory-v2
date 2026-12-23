@@ -310,6 +310,11 @@ verus! {
             Err(SpendFoldError::Overflow { row_number }) =>
                 fold_overflow_error(lines@, row_number),
         },
+    result.is_ok() ==> forall |index: int| 1 <= index < lines@.len()
+        ==> fold_currencies_agree(lines@[index].currency, lines@[0].currency),
+    result.is_ok() ==> forall |index: int| 1 <= index <= lines@.len()
+        ==> !fold_sum_out_of_range(fold_usage_sum(lines@, index))
+            && !fold_sum_out_of_range(fold_spend_sum(lines@, index)),
 ))]
 pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal, SpendFoldError> {
     let Some(first) = lines.first().copied() else {
@@ -336,6 +341,8 @@ pub(super) fn fold_spend_group(lines: &[SpendFoldLine]) -> Result<SpendFoldTotal
             total.model_known == lines@[0].model_known,
             fold_currencies_agree(first.currency, lines@[0].currency),
             fold_currencies_agree(total.currency, lines@[0].currency),
+            forall |candidate: int| 1 <= candidate < index
+                ==> fold_currencies_agree(lines@[candidate].currency, lines@[0].currency),
             total.source_count == index,
             total.usage_units as int == fold_usage_sum(lines@, index as int),
             total.spend_units as int == fold_spend_sum(lines@, index as int),
@@ -628,6 +635,10 @@ verus! {
         proof! {
             reveal(known_signed_lines);
             assert(lines@ == known_signed_lines());
+            reveal(fold_models_agree);
+            reveal(fold_credit_usage_zero);
+            assert(fold_models_agree(lines@));
+            assert(fold_credit_usage_zero(lines@));
             reveal(fold_total_reconciles);
             reveal_with_fuel(fold_usage_prefix, 4);
             reveal_with_fuel(fold_spend_prefix, 4);
@@ -677,6 +688,10 @@ verus! {
         proof! {
             reveal(credit_zero_lines);
             assert(lines@ == credit_zero_lines());
+            reveal(fold_models_agree);
+            reveal(fold_credit_usage_zero);
+            assert(fold_models_agree(lines@));
+            assert(fold_credit_usage_zero(lines@));
             reveal(fold_total_reconciles);
             reveal_with_fuel(fold_usage_prefix, 4);
             reveal_with_fuel(fold_spend_prefix, 4);
@@ -724,6 +739,10 @@ verus! {
         proof! {
             reveal(mixed_currency_lines);
             assert(lines@ == mixed_currency_lines());
+            reveal(fold_models_agree);
+            reveal(fold_credit_usage_zero);
+            assert(fold_models_agree(lines@));
+            assert(fold_credit_usage_zero(lines@));
             assert(result.is_err());
         }
         result
@@ -760,6 +779,10 @@ verus! {
         proof! {
             reveal(overflow_lines);
             assert(lines@ == overflow_lines());
+            reveal(fold_models_agree);
+            reveal(fold_credit_usage_zero);
+            assert(fold_models_agree(lines@));
+            assert(fold_credit_usage_zero(lines@));
             assert(result.is_err());
         }
         result
