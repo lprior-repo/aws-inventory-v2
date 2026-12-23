@@ -269,11 +269,6 @@ fn attribute_one<'data, 'scope>(
             return Ok(Attribution::Unresolved(UnresolvedReason::Identity(reason)));
         }
     };
-    if graph.coverage() != SnapshotCoverage::Complete {
-        return Ok(Attribution::Unresolved(
-            UnresolvedReason::IncompleteNeighborhood,
-        ));
-    }
     let attribution = resolve_unique_node(&key, service_kinds, graph, index)?;
     let Attribution::Unresolved(UnresolvedReason::NoResourceMatch) = attribution else {
         return Ok(attribution);

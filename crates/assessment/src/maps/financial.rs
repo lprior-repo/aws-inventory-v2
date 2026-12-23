@@ -116,12 +116,7 @@ impl<'data> GraphBinding<'data> {
     }
 
     fn edges_match(&self, edges: &[&'data ReferenceOutcome<'data>]) -> bool {
-        self.edges.len() == edges.len()
-            && self
-                .edges
-                .iter()
-                .zip(edges)
-                .all(|(bound, current)| *bound == *current && bound.proof_metadata_eq(current))
+        reference_edges_match(&self.edges, edges)
     }
 }
 
@@ -394,10 +389,25 @@ fn validate_ownership_binding<'rows>(
     graph: &CanonicalGraph<'_>,
     ownership: &OwnershipView<'_>,
 ) -> Result<(), FinancialProjectionError<'rows>> {
-    if ownership.coverage() != graph.coverage() || ownership.nodes() != graph.nodes() {
+    if ownership.coverage() != graph.coverage()
+        || ownership.nodes() != graph.nodes()
+        || !reference_edges_match(ownership.edges(), graph.edges())
+        || ownership.evidence() != graph.evidence()
+    {
         return Err(FinancialProjectionError::OwnershipGraphMismatch);
     }
     Ok(())
+}
+
+fn reference_edges_match(
+    bound_edges: &[&ReferenceOutcome<'_>],
+    current_edges: &[&ReferenceOutcome<'_>],
+) -> bool {
+    bound_edges.len() == current_edges.len()
+        && bound_edges
+            .iter()
+            .zip(current_edges)
+            .all(|(bound, current)| *bound == *current && bound.proof_metadata_eq(current))
 }
 
 const fn source_is_authenticated(
