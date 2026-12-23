@@ -1110,8 +1110,9 @@ fn read_state<'a>(
         } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
             let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
-            // An absent `FifoTopic` with complete detail is a standard topic;
-            // queue classification needs the attribute (as `queue_fifo`).
+            // A topic without `FifoTopic` and with complete detail is an
+            // observed absent value; a queue always needs the attribute (as
+            // `queue_fifo`).
             let observed = mapped.is_some()
                 || (value.is_none() && complete && field.subject == Subject::Topics);
             (mapped, observed)

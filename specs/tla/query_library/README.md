@@ -301,11 +301,18 @@ pairs; a Rust test at 16,385 captured scopes covers it.
   gate, result over budget refused, deterministic JSON, proptest that every
   question equals a direct evaluation and lists exactly its scopes),
   `subject_fields/tests.rs` (every subject's path equals the id the
-  `tests/ailibNN.rs` pack pins).
+  `tests/ailibNN.rs` pack pins, except Queues: the sweep stores the SQS
+  `Attributes` string map's entries under name keys, so the registry reads
+  `FifoQueue` by name from `Attributes`, as Topics reads `FifoTopic`; the
+  pack tests' stand-in field `Attributes.Name` matches no stored record and
+  made every Queues `by_state` answer empty).
 - Read: `crates/inventory-read/src/pg/scope_outcomes/tests.rs` (decoder
   unit and proptests, 2,100 keys paged at limits 1, 7, 999 and 1,000 with a
   differential against `latest_scope_observation`, filters, a commit
-  between pages, malformed keys under a filter); fuzz target
+  between pages, malformed keys and a bad parent flag under a filter, and
+  a plan-size check: each key offset is its own `OFFSET 0` subquery, since
+  inlined they formed one ~290 KB filter that took 9.9 s to scan 200,000
+  observations); fuzz target
   `fuzz/fuzz_targets/scope_head.rs`.
 - Integration, real binary, CLI and MCP: `tests/integration/query_library_cli.rs`
   (schema from the embedded catalog; two subjects with and without
