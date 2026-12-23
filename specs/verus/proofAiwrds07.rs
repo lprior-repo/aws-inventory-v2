@@ -98,6 +98,7 @@ fn exec_witness_unmatched_rds_scope() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
@@ -120,6 +121,7 @@ fn exec_witness_unmatched_interval_boundaries() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
@@ -160,6 +162,7 @@ fn exec_witness_stopped_rds_retention() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
@@ -232,6 +235,7 @@ fn exec_witness_missing_evidence_and_active() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
