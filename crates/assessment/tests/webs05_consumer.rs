@@ -669,6 +669,28 @@ fn bound_relation_rejects_cross_volume_region_and_stale_reference() -> Result<()
             ),
             Err(inventory_assessment::waste::webs05::BoundSignalError::AttachmentScopeMismatch)
         );
+        let wrong_account_instance = ResourceKey {
+            account: AccountId::parse("999999999999")?,
+            region: case.resource.region.clone(),
+            kind: Kind::parse("AWS::EC2::Instance")?,
+            id: ResourceId::parse("i-0123456789abcdef0")?,
+        };
+        ensure_eq!(
+            BoundSignal::attachment(
+                &case.resource,
+                case.resource.id.as_str(),
+                &wrong_account_instance,
+                EvidenceReference::from_bytes([5; 32]),
+                AttachmentObservation {
+                    state: Some(InstanceState::Stopped),
+                    observation_window_days: Some(90),
+                    observed_days: Some(31),
+                    dependency_scope_complete: Some(true),
+                    observed_at_ms: OBSERVED_AT_MS,
+                },
+            ),
+            Err(inventory_assessment::waste::webs05::BoundSignalError::AttachmentScopeMismatch)
+        );
     } else {
         let mismatched_handle = BoundSignal::claim(
             &case.resource,
