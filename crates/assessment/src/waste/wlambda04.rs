@@ -545,11 +545,19 @@ pub fn assess_lambda(
                 priced_savings(classification),
             ) {
                 if existing_savings != incoming_savings {
+                    if incoming_savings < existing_savings {
+                        items[index].input = input.clone();
+                    }
                     items[index].classification =
                         Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
                     conflicts[index] = true;
                     continue;
                 }
+                continue;
+            }
+            if matches!(existing_classification, Classification::Priced { .. })
+                && matches!(classification, Classification::BelowThreshold { .. })
+            {
                 continue;
             }
             items[index] = LambdaResult {
@@ -680,7 +688,11 @@ pub fn assess_lambda_bound(
                     priced_savings(existing_classification),
                     priced_savings(provisional.classification),
                 ) {
+                    // Keep the identity selected for a conflicting result deterministic.
                     if existing_savings != incoming_savings {
+                        if incoming_savings < existing_savings {
+                            accepted[index] = input.clone();
+                        }
                         validity[index] = false;
                         validity_reasons[index] = Some(NotAssessedReason::ConflictingDuplicate);
                         conflicts[index] = true;
@@ -688,16 +700,28 @@ pub fn assess_lambda_bound(
                     }
                 }
             }
+            if validity[index]
+                && matches!(existing_classification, Classification::Priced { .. })
+                && matches!(
+                    provisional.classification,
+                    Classification::BelowThreshold { .. }
+                )
+            {
+                continue;
+            }
             accepted[index] = input.clone();
             validity[index] = valid;
-            validity_reasons[index] = (!valid).then_some(
-                match lambda_candidate_for_result(view, &provisional) {
+            validity_reasons[index] =
+                (!valid).then_some(match lambda_candidate_for_result(view, &provisional) {
                     None => NotAssessedReason::InvalidBinding,
                     Some(finding)
                         if finding.finding().period() != input.binding.period
                             || input.evidence.lookback_days.is_some_and(|days| {
                                 days != i128::from(finding.finding().period())
-                            }) => NotAssessedReason::InvalidPeriod,
+                            }) =>
+                    {
+                        NotAssessedReason::InvalidPeriod
+                    }
                     Some(finding)
                         if input.evidence.deployed_identity
                             != Some(*finding.resource().digest().as_bytes())
@@ -706,8 +730,7 @@ pub fn assess_lambda_bound(
                         NotAssessedReason::InvalidIdentity
                     }
                     Some(_) => NotAssessedReason::InvalidBinding,
-                },
-            );
+                });
             continue;
         }
         accepted.push(input.clone());
@@ -1036,6 +1059,28 @@ mod boundary_tests {
     }
 
     #[test]
+    fn same_bare_id_in_another_account_is_a_distinct_subject() {
+        let policy = LambdaPolicy::default_policy();
+        let rates = LambdaRates::resolved(1_000);
+        let input = |resource| LambdaInput {
+            check: CheckId::HighRetrySpend,
+            resource,
+            evidence: evidence(),
+            binding: binding(),
+        };
+        let assessment = assess_lambda(
+            &[
+                input(key("retry-fn")),
+                input(key_in_other_account("retry-fn")),
+            ],
+            policy,
+            rates,
+        );
+        assert_eq!(assessment.items().len(), 2);
+        assert_eq!(assessment.publication().len(), 2);
+        assert_eq!(assessment.priced_total_monthly_savings(), 20_000_000);
+    }
+    #[test]
     fn unbound_mixed_classification_duplicates_revoke_and_recover() {
         let policy = LambdaPolicy::default_policy();
         let rates = LambdaRates::resolved(1_000);
@@ -1062,11 +1107,7 @@ mod boundary_tests {
             recovered_from_prior_adverse.priced_total_monthly_savings(),
             10_000_000
         );
-        let recovered = assess_lambda(
-            &[priced.clone(), adverse, priced],
-            policy,
-            rates,
-        );
+        let recovered = assess_lambda(&[priced.clone(), adverse, priced], policy, rates);
         assert_eq!(recovered.publication().len(), 1);
         assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
     }
@@ -1087,13 +1128,12 @@ mod boundary_tests {
             evidence: not_eligible_evidence,
             ..priced.clone()
         };
-        let assessment = assess_lambda(
-            &[priced.clone(), not_eligible.clone()],
-            policy,
-            rates,
-        );
+        let assessment = assess_lambda(&[priced.clone(), not_eligible.clone()], policy, rates);
         assert!(assessment.publication().is_empty());
-        assert_eq!(assessment.items()[0].classification, Classification::NotEligible);
+        assert_eq!(
+            assessment.items()[0].classification,
+            Classification::NotEligible
+        );
         let recovered = assess_lambda(&[not_eligible, priced], policy, rates);
         assert_eq!(recovered.publication().len(), 1);
         assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);

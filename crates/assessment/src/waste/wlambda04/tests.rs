@@ -804,12 +804,26 @@ fn unresolved_rate_is_not_resolved() {
 }
 
 #[test]
+fn negative_rate_is_not_resolved() {
+    let rates = LambdaRates {
+        usd_micros_per_gb_second: Some(-1),
+    };
+    assert_eq!(
+        classify(CheckId::HighRetrySpend, retry_priced(), policy(), rates),
+        na(NotAssessedReason::MissingRate)
+    );
+}
+
+#[test]
 fn negative_retention_policy_is_not_assessed() {
     let broken = LambdaPolicy {
         retention_days: -1,
         ..policy()
     };
-    let e = retry_priced();
-    let result = classify(CheckId::HighRetrySpend, e, broken, resolved());
-    assert_eq!(result, na(NotAssessedReason::InvalidPolicy));
+    for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
+        assert_eq!(
+            classify(check, retry_priced(), broken, resolved()),
+            na(NotAssessedReason::InvalidPolicy)
+        );
+    }
 }

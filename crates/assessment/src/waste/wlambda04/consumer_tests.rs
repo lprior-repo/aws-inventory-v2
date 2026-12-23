@@ -666,11 +666,16 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         let recovered_after_invalid = assess_lambda_savings_csv(
             &view,
             &report,
-            &[valid.clone(), {
-                let mut invalid_binding = valid.clone();
-                invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
-                invalid_binding
-            }, valid.clone()],
+            &[
+                valid.clone(),
+                {
+                    let mut invalid_binding = valid.clone();
+                    invalid_binding.binding.period =
+                        invalid_binding.binding.period.saturating_add(1);
+                    invalid_binding
+                },
+                valid.clone(),
+            ],
             policy,
             rates,
         )
