@@ -40,7 +40,7 @@ verus! {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0i128 } else { 1i128 })})
+    flux::sig(fn(x86: i128, arm: i128) -> bool{eligible: eligible == (x86 > 0 && arm >= 0 && arm <= x86 && x86 - arm >= x86 / 10 + if x86 % 10 == 0 { 0 } else { 1 })})
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
