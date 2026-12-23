@@ -100,5 +100,9 @@ path = "tests/aiws307_consumer.rs"
 name = "wcontainers02"
 path = "tests/wcontainers02.rs"
 
+[[test]]
+name = "wcontainers05"
+path = "tests/wcontainers05.rs"
+
 [lints]
 workspace = true
