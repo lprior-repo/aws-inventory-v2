@@ -1,5 +1,3 @@
-//! Pure Other-check kernels shared by production and the Flux proof root.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -42,20 +40,10 @@ pub enum Protection {
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    #[cfg_attr(flux, flux::variant(NotAssessedReason[0]))]
-    InvalidQuantity,
-    #[cfg_attr(flux, flux::variant(NotAssessedReason[1]))]
-    InvalidRate,
-    #[cfg_attr(flux, flux::variant(NotAssessedReason[2]))]
-    InvalidPolicy,
     #[cfg_attr(flux, flux::variant(NotAssessedReason[3]))]
     MissingObservation,
     #[cfg_attr(flux, flux::variant(NotAssessedReason[4]))]
     MissingDependencyScope,
-    #[cfg_attr(flux, flux::variant(NotAssessedReason[5]))]
-    MissingRate,
-    #[cfg_attr(flux, flux::variant(NotAssessedReason[6]))]
-    ArithmeticOverflow,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -134,7 +122,6 @@ pub const fn scope_nonzero(scope: i128) -> bool {
     scope != 0
 }
 
-/// Whether the evidence required to determine the check-specific scope exists.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if check == CheckId::UnusedDmsInstance { dms_present } else { pipeline_present }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback], dms_present: bool, pipeline_present: bool) -> bool{v: v == if kind == 0 { dms_present } else { pipeline_present }}))]
@@ -145,7 +132,6 @@ pub const fn scope_present(check: CheckId, dms_present: bool, pipeline_present: 
     }
 }
 
-/// Select the check-specific evidence count used to establish unused status.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if check == CheckId::UnusedDmsInstance { dms_dependents } else { pipeline_executions }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback], dms_dependents: i128, pipeline_executions: i128) -> i128[if kind == 0 { dms_dependents } else { pipeline_executions }]))]
@@ -156,7 +142,6 @@ pub const fn scope_count(check: CheckId, dms_dependents: i128, pipeline_executio
     }
 }
 
-/// Activity is stale only when an observed, nonnegative age exceeds lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (activity_present && days >= 0 && days > lookback)))]
 #[cfg_attr(flux, flux::sig(fn(activity_present: bool, days: i128, lookback: i128) -> bool{v: v == (activity_present && days >= 0 && days > lookback)}))]

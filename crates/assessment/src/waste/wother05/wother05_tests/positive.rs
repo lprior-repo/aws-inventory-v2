@@ -5,11 +5,6 @@ use super::{
     one, pipeline_evidence, pipeline_input, rate_for, scope_reason, scope_value,
 };
 
-// ---- 1..=80: positive controls -------------------------------------------
-// Each control classifies one input through evaluate() and asserts the exact
-// outcome, so kind gating, protection, scope, lookback, quantity, rate and
-// threshold all stay in the exercised path.
-
 #[test]
 fn p001_dms_priced_above_threshold() -> TestResult {
     assert_class(
@@ -133,8 +128,6 @@ fn p011a_pipeline_unit_rate_is_unavailable() -> TestResult {
 
 #[test]
 fn p011b_pipeline_unpriced_reason_is_explicit() -> TestResult {
-    // No resolved rate: staleness is proven but the priced join stays
-    // explicit, never fabricated.
     assert_class(
         AssessmentInput {
             rate: missing_rate(CheckId::StaleCodepipeline),
@@ -668,7 +661,6 @@ fn p056_dms_negative_rate_invalid() -> TestResult {
 
 #[test]
 fn p057_either_side_holds_concrete_priced() -> TestResult {
-    // Priced implies savings == cost, cost > 0 and cost >= threshold.
     let outcome = one(dms_input("dms-pos-57", dms_evidence(0, 50, 24)))?;
     match outcome {
         Classification::Priced { monthly_savings } => {

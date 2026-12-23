@@ -4,8 +4,6 @@ use super::{
     evaluate, missing_rate, one, pipeline_evidence, pipeline_input, scope_value,
 };
 
-// ---- 121..=160: insufficient-evidence controls ---------------------------
-
 #[test]
 fn i001_dms_dependents_missing_is_unknown_not_zero() -> TestResult {
     assert_class(
@@ -318,7 +316,6 @@ fn i021_missing_rate_after_all_evidence_present() -> TestResult {
 
 #[test]
 fn i022_pipeline_missing_rate_not_zero_rate() -> TestResult {
-    // None is not Some(0): a zero rate would silently price 0.
     assert_class(
         AssessmentInput {
             subject: "cp-i-22",
@@ -332,7 +329,6 @@ fn i022_pipeline_missing_rate_not_zero_rate() -> TestResult {
 
 #[test]
 fn i023_dms_missing_scope_with_missing_rate_reports_scope() -> TestResult {
-    // The scope gate fires before the rate gate.
     assert_class(
         AssessmentInput {
             subject: "dms-i-23",
@@ -378,7 +374,6 @@ fn i025_dms_zero_quantity_with_missing_rate_not_priced() -> TestResult {
 
 #[test]
 fn i026_pipeline_never_fabricates_pipeline_month_rate() -> TestResult {
-    // The pipeline check joins only its own resolved rate; DMS's is never reused.
     assert_class(
         AssessmentInput {
             subject: "cp-i-26",

@@ -4,8 +4,6 @@ use super::{
     dms_evidence, dms_input, evaluate, one, pipeline_evidence, pipeline_input, priced, rate_for,
 };
 
-// ---- 81..=120: near-miss controls ----------------------------------------
-
 #[test]
 fn n001_dms_one_dependent_is_not_eligible() -> TestResult {
     let report = evaluate(&[dms_input("dms-n-01", dms_evidence(1, 90, 24))])?;

@@ -1,21 +1,3 @@
-//! wother05 — Other waste checks: unused DMS replication instance and stale
-//! CodePipeline pipeline.
-//!
-//! Pure, deterministic, table-driven; no I/O. Policy is a static table keyed by
-//! a stable check ID: eligible kind, AWS source and units, evidenced signal,
-//! threshold, lookback, exclusions and remediation. Pricing is joined only on
-//! proven quantities. Production rates resolve from indexed AWS offers, binding
-//! the service, region, unit, currency and source/effective dates; unsupported
-//! checks have no price claim. Missing required evidence yields
-//! [`Classification::NotAssessed`], never a zero, a negative, or a savings
-//! claim. A hygiene flag alone never produces a billing claim, and protection
-//! or retention suppresses cleanup guidance entirely.
-//!
-//! Each check ID is isolated: a subject only ever matches the check whose kind
-//! it is, and only that ID's evidence, priced component or explicit unpriced
-//! reason is emitted. Quote-backed pricing also requires the query's region to
-//! match the resource ARN, in addition to the indexed offer's exact scope.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[path = "wother05/flux_core.rs"]
@@ -39,24 +21,18 @@ use crate::report::redaction::ShareSafeReport;
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
 
-/// Stable check IDs — one per Other waste signal; never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(inventory_verus), derive(Hash))]
 pub enum CheckId {
-    /// DMS replication instance with no dependent replication tasks and no task
-    /// activity inside the lookback.
     UnusedDmsInstance,
-    /// CodePipeline pipeline with no execution inside the lookback.
     StaleCodepipeline,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Both IDs, in stable registration order.
     pub const ALL: [Self; 2] = [Self::UnusedDmsInstance, Self::StaleCodepipeline];
 
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::UnusedDmsInstance => "other.unused_dms_instance",
@@ -65,7 +41,6 @@ impl CheckId {
     }
 }
 
-/// AWS resource kinds this slice distinguishes.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -75,7 +50,6 @@ pub enum ResourceKind {
 
 #[cfg(not(inventory_verus))]
 impl ResourceKind {
-    /// AWS CloudFormation-style kind string used as the evidence source.
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::DmsReplicationInstance => "AWS::DMS::ReplicationInstance",
@@ -84,59 +58,37 @@ impl ResourceKind {
     }
 }
 
-/// Why cleanup guidance is withheld even when the signal matches.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protection {
     None,
-    /// Backup retention or a snapshot policy pins the resource.
     RetentionHold,
-    /// Legal or compliance hold pins the resource.
     LegalHold,
-    /// Owner-applied do-not-delete tag.
     TaggedKeep,
 }
 
 impl Protection {
-    /// True when the protection blocks remediation guidance.
     pub const fn blocks(self) -> bool {
         !matches!(self, Self::None)
     }
 }
 
-/// Proven per-subject evidence. Absent means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OtherEvidence {
     pub resource_kind: ResourceKind,
-    /// DMS: proven replication tasks depending on the instance. `None` when the
-    /// dependency scope was not observed.
     pub dependents: Option<i128>,
-    /// CodePipeline: proven pipeline executions started inside the lookback.
-    /// `None` when the execution history interval was not observed.
     pub executions_in_lookback: Option<i128>,
-    /// Whole days since the last proven activity; `None` when the observation
-    /// interval is unavailable.
     pub last_activity_days_ago: Option<i128>,
-    /// Proven billed quantity in the check's units, scaled 1:1: monthly
-    /// instance-hours for DMS, pipeline-months for CodePipeline. Production
-    /// CodePipeline pricing remains unavailable without a matching indexed unit.
     pub billed_quantity: i128,
-    /// Protection/retention state that withholds cleanup guidance.
     pub protection: Protection,
 }
 
-/// A quote-backed per-unit USD-micro rate. Production values are constructed
-/// only from a unique, effective indexed AWS offer with matching region,
-/// currency and unit. Arbitrary rates exist only in isolated unit tests and
-/// Verus' abstract classifier model.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, derive(Copy))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitRate {
-    /// The check this rate was resolved for; another check's rate never joins.
     check: CheckId,
-    /// Cost in USD micros per billed unit; `None` when no quote can justify it.
     per_unit: Option<i128>,
     #[cfg(inventory_verus)]
     quote_valid: bool,
@@ -144,28 +96,19 @@ pub struct UnitRate {
     authority: Option<PriceAuthority>,
 }
 
-/// Proven identity and scope of the indexed offer behind a production rate.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PriceAuthority {
     pub check: CheckId,
-    /// SHA-256 of the exact indexed SKU; bounded and stable without borrowing
-    /// an index-owned string past its lifetime.
     pub sku_sha256: [u8; 32],
-    /// SHA-256 of the exact indexed price dimension code.
     pub dimension_sha256: [u8; 32],
     pub region: Region,
     pub currency: Currency,
     pub unit: Unit,
-    /// Service code authenticated by the exact indexed product lookup.
     pub service: &'static str,
-    /// Pricing term accepted for this leaf's recurring hourly rate.
     pub term_type: &'static str,
-    /// Tier index selected by the query.
     pub tier: u64,
-    /// Valuation date supplied by the production query.
     pub query_date: PriceDate,
-    /// Effective start date of the selected rate in the indexed offer.
     pub rate_date: PriceDate,
     pub source_date: PriceDate,
     pub source_sha256: [u8; 32],
@@ -187,7 +130,6 @@ impl UnitRate {
 
 #[cfg(inventory_verus)]
 impl UnitRate {
-    /// Abstract quote witness available only to the Verus proof crate.
     pub const fn verus_witness(check: CheckId, per_unit: i128) -> Self {
         Self {
             check,
@@ -199,7 +141,6 @@ impl UnitRate {
 
 #[cfg(not(inventory_verus))]
 impl UnitRate {
-    /// No published price evidence is available for this check.
     pub const fn unresolved(check: CheckId) -> Self {
         Self {
             check,
@@ -211,12 +152,10 @@ impl UnitRate {
         }
     }
 
-    /// The exact indexed offer evidence authorizing this resolved rate.
     pub fn authority(&self) -> Option<&PriceAuthority> {
         self.authority.as_ref()
     }
 
-    /// Cost in USD micros per billed unit, if a supported exact quote exists.
     pub fn per_unit(&self) -> Option<i128> {
         self.per_unit
     }
@@ -242,8 +181,12 @@ pub enum PriceQuoteError {
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn usd_micros_from_scaled_spec(amount: i128) -> Option<i128> {
-        if amount >= 0 && amount % 10_000 == 0 {
-            Some(amount / 10_000i128)
+        let scaled = amount as int;
+        let micros = scaled / 10_000;
+        if scaled >= 0 && scaled % 10_000 == 0
+            && 0 <= micros && micros <= i128::MAX as int
+        {
+            Some(micros as i128)
         } else {
             None
         }
@@ -260,9 +203,6 @@ pub(crate) fn usd_micros_from_scaled(amount: i128) -> Option<i128> {
     flux_core::unit_rate_micros(amount)
 }
 
-/// Resolve a DMS hourly USD rate only from a unique indexed AWS offer.
-/// Pipeline-month pricing is not represented by the supported indexed units,
-/// so this resolver deliberately refuses it instead of inventing a charge.
 #[cfg(not(inventory_verus))]
 pub fn resolve_unit_rate(
     check: CheckId,
@@ -327,8 +267,6 @@ pub fn resolve_unit_rate(
     })
 }
 
-/// One assessment request with an exact indexed-price query. The caller supplies
-/// no rate amount: production derives the rate from the shared AWS price index.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug)]
 pub struct QuotedAssessmentInput<'a> {
@@ -338,9 +276,6 @@ pub struct QuotedAssessmentInput<'a> {
     pub query: RateQuery<'a>,
 }
 
-/// Assess using only rates resolved from the indexed AWS offers. A missing,
-/// ambiguous, out-of-scope or unsupported offer becomes `MissingRate`; invalid
-/// assessment identities and bounded-resource failures remain errors.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_quoted<'a>(
     inputs: &[QuotedAssessmentInput<'a>],
@@ -372,31 +307,20 @@ pub fn evaluate_quoted<'a>(
     evaluate(&resolved)
 }
 
-/// One row of the table-driven Other policy slice.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckDefinition {
-    /// Stable check ID.
     pub id: CheckId,
-    /// Eligible resource kind.
     pub kind: ResourceKind,
-    /// AWS source the evidence comes from.
     pub source: &'static str,
-    /// Billing unit used by the priced component.
     pub unit: &'static str,
-    /// Evidenced signal that makes the subject eligible.
     pub signal: &'static str,
-    /// Monthly savings in USD micros at or above which the finding is priced.
     pub threshold: i128,
-    /// Lookback window, in whole days, for the activity signal.
     pub lookback_days: i128,
-    /// Exclusions: evidence states that do not flag.
     pub exclusions: &'static str,
-    /// Remediation guidance for a flagged subject.
     pub remediation: &'static str,
 }
 
-/// The Other policy table. Order matches [`CheckId::ALL`].
 #[cfg(not(inventory_verus))]
 pub const CHECKS: [CheckDefinition; 2] = [DMS_CHECK, PIPELINE_CHECK];
 
@@ -426,7 +350,6 @@ const PIPELINE_CHECK: CheckDefinition = CheckDefinition {
     remediation: "delete the pipeline after confirming its source and deploy stages are unused",
 };
 
-/// The policy row for one check ID.
 #[cfg(not(inventory_verus))]
 pub const fn definition(check: CheckId) -> &'static CheckDefinition {
     match check {
@@ -435,51 +358,34 @@ pub const fn definition(check: CheckId) -> &'static CheckDefinition {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// A proven count, day interval or billed quantity is negative.
     InvalidQuantity,
-    /// The resolved per-unit rate is negative.
     InvalidRate,
-    /// The policy row's threshold or lookback is not positive.
     InvalidPolicy,
-    /// The activity observation interval, or a required execution history, is
-    /// unavailable.
     MissingObservation,
-    /// The dependency scope (DMS replication tasks) was not observed.
     MissingDependencyScope,
-    /// The per-unit rate was not resolved for this check ID.
     MissingRate,
-    /// A required multiply or total would overflow i128.
     ArithmeticOverflow,
 }
 
-/// The outcome for one (check, subject) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly recovery in USD micros from the check's remediation.
     Priced { monthly_savings: i128 },
-    /// Monthly cost in USD micros computed but strictly below the threshold.
     BelowThreshold { monthly_cost: i128 },
-    /// The signal matched but protection/retention withholds cleanup guidance.
     Blocked(Protection),
-    /// Evidence insufficient — no savings claim is made.
     NotAssessed(NotAssessedReason),
-    /// The subject is not this check's kind or does not exhibit its signal.
     NotEligible,
 }
 
 #[cfg(not(inventory_verus))]
 impl Classification {
-    /// True only for a priced monthly savings claim.
     pub const fn is_priced(&self) -> bool {
         matches!(self, Self::Priced { .. })
     }
 
-    /// The priced monthly savings in USD micros, or zero when not priced.
     pub const fn monthly_savings(&self) -> i128 {
         match self {
             Self::Priced { monthly_savings } => *monthly_savings,
@@ -487,7 +393,6 @@ impl Classification {
         }
     }
 
-    /// True when cleanup guidance is withheld by protection or retention.
     pub const fn is_blocked(&self) -> bool {
         matches!(self, Self::Blocked(_))
     }
@@ -664,17 +569,12 @@ macro_rules! classify_core {
     }};
 }
 
-/// Classify one subject against one check. Returns `NotEligible` when the kind
-/// or the check's signal does not match, `Blocked` when protection withholds
-/// guidance, `NotAssessed` when required evidence is missing, otherwise the
-/// threshold comparison decides `Priced` vs `BelowThreshold`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, rate),))]
 pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classification {
     classify_core!(check, ev, rate)
 }
 
-/// The eligible resource kind for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == resource_kind_of(check),))]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
@@ -684,22 +584,18 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
     }
 }
 
-/// Monthly savings threshold in USD micros for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_of(check),))]
 pub const fn threshold_value(check: CheckId) -> i128 {
     flux_core::threshold_value(core_check(check))
 }
 
-/// Activity lookback for each stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == lookback_of(check),))]
 pub const fn lookback_value(check: CheckId) -> i128 {
     flux_core::lookback_value(core_check(check))
 }
 
-/// The dependency-scope field for this check. `None` means the scope was not
-/// observed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_value_spec(check, ev),))]
 pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
@@ -740,26 +636,17 @@ const fn core_check(check: CheckId) -> flux_core::CheckId {
     }
 }
 
-/// Absent dependency scope is reported against the field that check requires.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_reason_spec(check),))]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
     match flux_core::scope_reason(core_check(check)) {
-        flux_core::NotAssessedReason::InvalidQuantity => NotAssessedReason::InvalidQuantity,
-        flux_core::NotAssessedReason::InvalidRate => NotAssessedReason::InvalidRate,
-        flux_core::NotAssessedReason::InvalidPolicy => NotAssessedReason::InvalidPolicy,
         flux_core::NotAssessedReason::MissingObservation => NotAssessedReason::MissingObservation,
         flux_core::NotAssessedReason::MissingDependencyScope => {
             NotAssessedReason::MissingDependencyScope
         }
-        flux_core::NotAssessedReason::MissingRate => NotAssessedReason::MissingRate,
-        flux_core::NotAssessedReason::ArithmeticOverflow => NotAssessedReason::ArithmeticOverflow,
     }
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero cost into a claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(monthly_cost, threshold),))]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
@@ -805,8 +692,6 @@ pub struct AssessmentInput<'a> {
     pub rate: UnitRate,
 }
 
-/// One published assessment item: only this ID, its evidence, and its priced
-/// component or explicit unpriced reason.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssessmentItem<'a> {
@@ -847,9 +732,6 @@ impl<'a> AssessmentItem<'a> {
     }
 }
 
-/// A priced USD amount derived from an [`OtherReport`], ready for the existing
-/// savings recommendation consumer. Unpriced classifications return `None`
-/// from [`OtherReport::savings_amount`] instead of manufacturing a zero amount.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OtherSavingsAmount {
@@ -875,19 +757,15 @@ impl OtherSavingsAmount {
         Ok(Self { usd_micros, text })
     }
 
-    /// The exact priced amount in USD micros.
     pub const fn usd_micros(&self) -> i128 {
         self.usd_micros
     }
 
-    /// Decimal USD text with exactly six fractional digits.
     pub fn as_str(&self) -> &str {
         &self.text
     }
 }
 
-/// The consumer-facing report: at most one item per (subject, check ID), with
-/// totals computed only from priced items. Monetary totals are USD micros.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OtherReport<'a> {
@@ -900,16 +778,12 @@ impl<'a> OtherReport<'a> {
         &self.items
     }
 
-    /// The item for one (subject, check ID) pair, if the report has it.
     pub fn item_for(&self, check: CheckId, subject: &str) -> Option<&AssessmentItem<'a>> {
         self.items
             .iter()
             .find(|item| item.check == check && item.subject == subject)
     }
 
-    /// Price one report item for the existing savings consumer. Only a
-    /// `Priced` classification produces an amount; every other outcome is
-    /// explicitly unpriced and returns `None`.
     pub fn savings_amount(
         &self,
         check: CheckId,
@@ -926,7 +800,6 @@ impl<'a> OtherReport<'a> {
         }
     }
 
-    /// Sum of priced monthly savings in USD micros. Non-priced items contribute nothing.
     pub fn savings_total(&self) -> Result<i128, OtherError> {
         self.items.iter().try_fold(0_i128, |total, item| {
             total
@@ -935,7 +808,6 @@ impl<'a> OtherReport<'a> {
         })
     }
 
-    /// Number of items that were not priced; never folded into a zero claim.
     pub fn unpriced_count(&self) -> usize {
         self.items
             .iter()
@@ -944,7 +816,6 @@ impl<'a> OtherReport<'a> {
     }
 }
 
-/// Failure to project an Other report through the existing savings consumer.
 #[cfg(not(inventory_verus))]
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum OtherProjectionError {
@@ -1023,9 +894,6 @@ fn finding_matches(
     Ok(true)
 }
 
-/// Project one Other report item through the real savings CSV consumer. The
-/// amount comes only from this report; the view supplies the bound subject,
-/// source, evidence reference and period. No partial CSV is returned on error.
 #[cfg(not(inventory_verus))]
 pub fn encode_other_savings_csv<'data>(
     report: &OtherReport<'_>,
@@ -1059,9 +927,6 @@ pub fn encode_other_savings_csv<'data>(
     encode_savings_csv(view, safe_report, &[recommendation]).map_err(OtherProjectionError::from)
 }
 
-/// Require the quoted region to match the resource identity as well as the
-/// indexed offer. A valid regional tariff for a different region cannot price
-/// this subject; malformed or non-ARN subjects have no quote authority.
 #[cfg(not(inventory_verus))]
 fn quote_region_matches_subject(check: CheckId, subject: &str, region: &Region) -> bool {
     let mut fields = subject.splitn(6, ':');
@@ -1092,9 +957,6 @@ fn quote_region_matches_subject(check: CheckId, subject: &str, region: &Region) 
             .is_some_and(|last_index| index.is_some_and(|position| position < last_index))
 }
 
-/// Evaluate the Other boundary: validate identities, classify each input, and
-/// collapse exact duplicate evidence to one item per (subject, check ID).
-/// Conflicting duplicates are rejected rather than silently merged.
 #[cfg(not(inventory_verus))]
 pub fn evaluate<'a>(inputs: &[AssessmentInput<'a>]) -> Result<OtherReport<'a>, OtherError> {
     if inputs.len() > MAX_ITEMS {

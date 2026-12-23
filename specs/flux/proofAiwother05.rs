@@ -13,7 +13,6 @@ fn dms_rate_unit_is_supported() -> bool {
     other_flux_core::supports_unit_rate(CheckId::UnusedDmsInstance)
 }
 
-// No pipeline-month unit exists in the indexed resolver; do not invent a price.
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn pipeline_rate_unit_is_not_supported() -> bool {
     other_flux_core::supports_unit_rate(CheckId::StaleCodepipeline)

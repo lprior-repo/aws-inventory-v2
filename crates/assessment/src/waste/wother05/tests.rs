@@ -1,5 +1,3 @@
-//! Tests for the wother05 waste classification and its report consumer.
-
 use super::{
     AssessmentInput, CheckId, Classification, MAX_ITEMS, MAX_SUBJECT_BYTES, NotAssessedReason,
     OtherError, OtherEvidence, Protection, ResourceKind, UnitRate, classify, definition, evaluate,
@@ -64,7 +62,6 @@ pub(super) fn pipeline_input(subject: &str, evidence: OtherEvidence) -> Assessme
     }
 }
 
-/// Keep input-validation errors observable instead of silently substituting a classification.
 pub(super) fn one(input: AssessmentInput<'_>) -> TestResult<Classification> {
     let (check, subject) = (input.check, input.subject);
     let report = evaluate(&[input])?;
@@ -134,10 +131,6 @@ fn expected_pipeline_property_class(evidence: OtherEvidence) -> Classification {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     }
 }
-/// The stale/unpriced outcome is reachable only through the P signal: zero
-/// executions across the whole lookback and inactivity strictly past 90 days.
-/// Both boundary directions are pinned here, and the unpriced result never
-/// carries a savings claim.
 #[test]
 fn stale_pipeline_boundary_reaches_unpriced_assessment() -> TestResult {
     let stale_subject = "stale-past-lookback";
@@ -152,14 +145,10 @@ fn stale_pipeline_boundary_reaches_unpriced_assessment() -> TestResult {
     );
     assert_eq!(stale.monthly_savings(), 0);
 
-    // Boundary direction one: inactivity exactly at the lookback edge is still
-    // active, so the signal does not qualify.
     assert_class(
         pipeline_input("active-at-lookback", pipeline_evidence(0, 90)),
         Classification::NotEligible,
     )?;
-    // Boundary direction two: any execution inside the lookback excludes the
-    // subject regardless of inactivity.
     assert_class(
         pipeline_input("active-one-execution", pipeline_evidence(1, 91)),
         Classification::NotEligible,

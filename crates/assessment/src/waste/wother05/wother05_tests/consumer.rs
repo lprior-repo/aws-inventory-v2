@@ -1,6 +1,3 @@
-//! Savings-projection consumer boundary tests: valid -> rejected -> recovered,
-//! exercised through the existing public API only.
-
 use super::*;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -24,8 +21,6 @@ use crate::waste::wother05::{
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 
-// =====================================================================
-
 fn report_item<'report, 'subject>(
     report: &'report OtherReport<'subject>,
     check: CheckId,
@@ -35,12 +30,6 @@ fn report_item<'report, 'subject>(
         .item_for(check, subject)
         .ok_or_else(|| "expected report item missing".into())
 }
-
-// =====================================================================
-// Savings-projection consumer boundary: the only join that may produce a
-// billing claim is a priced classification joined to a proven currency,
-// subject proof and period through the existing public API.
-// =====================================================================
 
 fn arn_account_region(subject: &str) -> Result<(&str, &str), Box<dyn std::error::Error>> {
     let mut fields = subject.splitn(6, ':');
@@ -188,9 +177,6 @@ const PIPELINE_DIMENSIONS: [(&str, &str); 2] = [
     ("servicecode", "AWSCodePipeline"),
 ];
 
-// Synthetic AWS Pricing API shape used only to exercise index ingestion and the
-// production quote resolver. Its fixture price is not a claim about a live AWS
-// tariff; production policy embeds no DMS amount.
 const DMS_OFFER: &str = r#"{
   "formatVersion":"v1.0","publicationDate":"2026-12-01T00:00:00Z",
   "products":{"DMS-SKU":{"sku":"DMS-SKU","productFamily":"Database Migration Service","attributes":{"servicecode":"AWSDatabaseMigrationService","regionCode":"us-east-1"}}},
@@ -259,7 +245,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     let key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
     let source = DMS_SOURCE.as_bytes();
 
-    // Valid: the indexed DMS offer prices the proven monthly instance-hours.
     let price_index = dms_price_index()?;
     let query = dms_quote_query(price_index.region())?;
     let valid_report = evaluate_quoted(
@@ -328,7 +313,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     );
     assert_eq!(active_report.savings_total()?, 0);
 
-    // Scope mismatch and absent quote evidence fail closed in the production boundary.
     let wrong_region = Region::parse("us-west-2")?;
     let unpriced_report = evaluate_quoted(
         &[QuotedAssessmentInput {
@@ -366,8 +350,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
         unknown_row(),
     );
 
-    // Currency and billed-unit mismatches must reject a rate even when the
-    // exact SKU is otherwise available in the regional index.
     let wrong_currency = RateQuery {
         currency: Currency::parse("EUR")?,
         ..query
@@ -451,7 +433,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
         assert_eq!(report.savings_total()?, 0);
     }
 
-    // Recovery: query the matching region through the same production boundary.
     let recovered = evaluate_quoted(
         &[QuotedAssessmentInput {
             subject: DMS_SUBJECT,
@@ -476,8 +457,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
             monthly_savings: 2_400
         }
     );
-    // Deliberately disagree with the report: only report pricing may reach CSV,
-    // including report absence for the rejected case below.
     let valid_finding = wother_finding(CheckId::UnusedDmsInstance, DMS_SUBJECT, [1; 32], Some(1))?;
     let valid_view = savings_view(&valid_finding, &key, source, SectionStatus::Complete)?;
     let valid_safe = safe_report(&valid_view)?;
@@ -490,7 +469,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     )?;
     assert_eq!(valid_csv, known_row(STALE_USD));
 
-    // Rejected: absent dependency scope remains unknown despite valid price evidence.
     let rejected_report = evaluate_quoted(
         &[QuotedAssessmentInput {
             subject: DMS_SUBJECT,
@@ -527,7 +505,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
     assert_eq!(rejected_csv, unknown_row());
     assert!(!rejected_csv.contains(",0,"));
 
-    // Recovered: exact quote evidence and proven quantities restore the report row.
     let recovered_report = evaluate_quoted(
         &[QuotedAssessmentInput {
             subject: DMS_SUBJECT,
@@ -554,8 +531,6 @@ fn consumer_boundary_valid_rejected_recovered_tracks_priced_claim() -> TestResul
 
 #[test]
 fn consumer_boundary_without_amount_or_consent_reports_unknown() -> TestResult {
-    // Cost consent still withholds a report-derived amount rather than
-    // fabricating a zero claim.
     let key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
     let report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
     let finding = wother_finding(
@@ -590,8 +565,6 @@ fn consumer_boundary_without_amount_or_consent_reports_unknown() -> TestResult {
 
 #[test]
 fn consumer_boundary_foreign_view_is_unbound() -> TestResult {
-    // A share bound to a different evidence reference is rejected by the
-    // production Other projection boundary.
     let key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
     let report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
     let view_finding = wother_finding(
@@ -669,8 +642,6 @@ fn consumer_boundary_cross_service_arn_is_rejected() -> TestResult {
 fn consumer_boundary_foreign_resource_identity_is_rejected() -> TestResult {
     let report = evaluate(&[dms_input(DMS_SUBJECT, dms_evidence(0, 31, 24))])?;
     for (account, region) in [("210987654321", "us-east-1"), ("123456789012", "us-west-2")] {
-        // The subject stays unchanged. Each view is independently valid for
-        // its foreign key, including an envelope scoped to that key's account.
         let mut key = resource_key(DMS_SOURCE, DMS_SUBJECT)?;
         key.account = AccountId::parse(account)?;
         key.region = Region::parse(region)?;
@@ -722,7 +693,6 @@ fn consumer_boundary_quote_region_must_match_subject_arn() -> TestResult {
         tier: 0,
     };
 
-    // The west-region indexed tariff is valid, but this resource ARN is east.
     let rate = resolve_unit_rate(CheckId::UnusedDmsInstance, &west_index, query)?;
     assert_eq!(rate.per_unit(), Some(100));
     assert_eq!(
@@ -747,7 +717,6 @@ fn consumer_boundary_quote_region_must_match_subject_arn() -> TestResult {
     assert_eq!(item.rate().authority(), None);
     assert_eq!(report.savings_total()?, 0);
 
-    // A subject without an ARN has no region to bind to the price query.
     let east_index = dms_price_index()?;
     let east_query = dms_quote_query(east_index.region())?;
     let unscoped_report = evaluate_quoted(
