@@ -135,11 +135,6 @@ Outcome(in) ==
     ELSE IF in.qty > 0 /\ in.qty * in.rateUnit >= Threshold THEN "priced"
     ELSE "below-threshold"
 
-ZeroCostMakesNoClaim ==
-    \A in \in Inputs :
-        (in.qty = 0 \/ in.rateUnit = 0) =>
-            Outcome(in) # "priced" /\ Savings(in) = 0
-
 Init ==
     /\ phase = "load"
     /\ cursor = 1
@@ -159,6 +154,10 @@ Init ==
     /\ sawEffectiveDateRejected = FALSE
 
 Savings(in) == IF Outcome(in) = "priced" THEN in.qty * in.rateUnit ELSE 0
+ZeroCostMakesNoClaim ==
+    \A input \in Inputs :
+        (input.qty = 0 \/ input.rateUnit = 0) =>
+            Outcome(input) # "priced" /\ Savings(input) = 0
 DmsPricedWitness ==
     LET input == Inputs[1]
     IN DmsQuoteFields(input) /\ input.quoteValid /\ RateJoined(input) /\

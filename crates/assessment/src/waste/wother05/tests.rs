@@ -140,12 +140,12 @@ fn expected_pipeline_property_class(evidence: OtherEvidence) -> Classification {
 /// carries a savings claim.
 #[test]
 fn stale_pipeline_boundary_reaches_unpriced_assessment() -> TestResult {
-    let stale = pipeline_input("stale-past-lookback", pipeline_evidence(0, 91));
+    let stale_subject = "stale-past-lookback";
     assert_class(
-        stale,
+        pipeline_input(stale_subject, pipeline_evidence(0, 91)),
         Classification::NotAssessed(NotAssessedReason::MissingRate),
     )?;
-    let stale = one(stale)?;
+    let stale = one(pipeline_input(stale_subject, pipeline_evidence(0, 91)))?;
     assert!(
         !stale.is_priced(),
         "unpriced stale pipeline claimed savings"
