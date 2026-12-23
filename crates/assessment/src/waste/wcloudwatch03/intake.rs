@@ -42,11 +42,11 @@ use crate::evidence::view::{
     FindingResourceBinding, FindingView, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
-use sha2::{Digest, Sha256};
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
 use crate::waste::wcloudwatch03::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, NotAssessedReason, classify,
 };
+use sha2::{Digest, Sha256};
 
 /// Byte length of the fixed-width CloudWatch ledger subject key.
 pub const CLOUDWATCH_SUBJECT_KEY_BYTES: usize = 32;
@@ -1255,12 +1255,7 @@ mod tests {
             ..observation(&key, 1, 3)
         };
         assert_eq!(
-            turn(
-                &mut log,
-                &mut builder,
-                &mut snapshot,
-                unpriced,
-            ),
+            turn(&mut log, &mut builder, &mut snapshot, unpriced,),
             Ok(CloudWatchIntakeOutcome::NotAssessed(
                 NotAssessedReason::MissingRate
             ))
@@ -1320,12 +1315,7 @@ mod tests {
             ..observation(&key, 2, 3)
         };
         assert_eq!(
-            turn(
-                &mut log,
-                &mut builder,
-                &mut protected_snapshot,
-                protected,
-            ),
+            turn(&mut log, &mut builder, &mut protected_snapshot, protected,),
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);

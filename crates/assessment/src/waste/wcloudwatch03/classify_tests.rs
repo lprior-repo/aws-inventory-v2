@@ -439,7 +439,11 @@ fn metric_requires_independent_read_and_dashboard_observations() {
     let mut missing_dashboard_scope = metric(40, Some(0), Some(0));
     missing_dashboard_scope.dashboard_references = None;
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, missing_dashboard_scope, policy()),
+        classify(
+            CheckId::UnusedCustomMetrics,
+            missing_dashboard_scope,
+            policy()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
 
@@ -453,7 +457,11 @@ fn metric_requires_independent_read_and_dashboard_observations() {
     let mut negative_dashboard_count = metric(40, Some(0), Some(0));
     negative_dashboard_count.dashboard_references = Some(-1);
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, negative_dashboard_count, policy()),
+        classify(
+            CheckId::UnusedCustomMetrics,
+            negative_dashboard_count,
+            policy()
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
