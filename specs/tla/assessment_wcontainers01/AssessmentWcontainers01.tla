@@ -6,39 +6,41 @@ Scenarios == {"happy", "failure", "edge", "recovery"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"idle-eks-node-group", "low-requested-cpu"}
-Kinds == {"eks-node-group", "ecs-service"}
+Kinds == {"eks-node-group", "kubernetes-pod"}
 Classifications == {"hygiene-finding", "no-waste", "protected", "not-assessed", "not-eligible"}
 Missing == -1
 Lookback == 720
 RequiredDays == 30
 CpuLimit == 20
 
-Input(check, kind, subject, nodes, pods, systemPods, requested, cpu, complete, hours, days, protected) ==
+Input(check, kind, subject, nodes, pods, systemPods, requested, cpu, complete, hours, days, protected, cpuHeadroomExcluded) ==
     [check |-> check, kind |-> kind, subject |-> subject, nodes |-> nodes,
      pods |-> pods, systemPods |-> systemPods, requested |-> requested,
-     cpu |-> cpu, complete |-> complete, hours |-> hours, days |-> days, protected |-> protected]
+     cpu |-> cpu, complete |-> complete, hours |-> hours, days |-> days,
+     protected |-> protected,
+     cpuHeadroomExcluded |-> cpuHeadroomExcluded]
 
-IdleFinding == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, FALSE)
-IdleSystemOnly == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, FALSE)
-IdlePodNearMiss == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 1, 4, Missing, Missing, TRUE, 720, 30, FALSE)
+IdleFinding == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, FALSE, FALSE)
+IdleSystemOnly == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, FALSE, FALSE)
+IdlePodNearMiss == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 1, 4, Missing, Missing, TRUE, 720, 30, FALSE, FALSE)
 IdleNearMiss == IdlePodNearMiss
-IdleMissing == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, FALSE, 720, 30, FALSE)
-IdleShortWindow == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 719, 30, FALSE)
-CpuFinding == Input("low-requested-cpu", "ecs-service", "service-1", Missing, Missing, Missing, 4000, 800, TRUE, 720, 30, FALSE)
-CpuNearMiss == Input("low-requested-cpu", "ecs-service", "service-1", Missing, Missing, Missing, 4000, 804, TRUE, 720, 30, FALSE)
-CpuMissing == Input("low-requested-cpu", "ecs-service", "service-1", Missing, Missing, Missing, 4000, 800, FALSE, 720, 30, FALSE)
-ProtectedIdle == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, TRUE)
-WrongKind == Input("idle-eks-node-group", "ecs-service", "service-1", Missing, Missing, Missing, 4000, 800, TRUE, 720, 30, FALSE)
-Inputs == {IdleFinding, IdleSystemOnly, IdlePodNearMiss, IdleNearMiss, IdleMissing, IdleShortWindow, CpuFinding, CpuNearMiss, CpuMissing, ProtectedIdle, WrongKind}
+IdleMissing == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, FALSE, 720, 30, FALSE, FALSE)
+IdleShortWindow == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 719, 30, FALSE, FALSE)
+CpuFinding == Input("low-requested-cpu", "kubernetes-pod", "pod-1", Missing, Missing, Missing, 4000, 800, TRUE, 720, 30, FALSE, FALSE)
+CpuHeadroomExcluded == Input("low-requested-cpu", "kubernetes-pod", "pod-2", Missing, Missing, Missing, 4000, 800, TRUE, 720, 30, FALSE, TRUE)
+CpuNearMiss == Input("low-requested-cpu", "kubernetes-pod", "pod-1", Missing, Missing, Missing, 4000, 804, TRUE, 720, 30, FALSE, FALSE)
+CpuMissing == Input("low-requested-cpu", "kubernetes-pod", "pod-1", Missing, Missing, Missing, 4000, 800, FALSE, 720, 30, FALSE, FALSE)
+ProtectedIdle == Input("idle-eks-node-group", "eks-node-group", "ng-1", 3, 0, 4, Missing, Missing, TRUE, 720, 30, TRUE, FALSE)
+WrongKind == Input("idle-eks-node-group", "kubernetes-pod", "pod-1", Missing, Missing, Missing, 4000, 800, TRUE, 720, 30, FALSE, FALSE)
+Inputs == {IdleFinding, IdleSystemOnly, IdlePodNearMiss, IdleNearMiss, IdleMissing, IdleShortWindow, CpuFinding, CpuHeadroomExcluded, CpuNearMiss, CpuMissing, ProtectedIdle, WrongKind}
 
 Eligible(input) ==
     (input.check = "idle-eks-node-group" /\ input.kind = "eks-node-group") \/
-    (input.check = "low-requested-cpu" /\ input.kind = "ecs-service")
+    (input.check = "low-requested-cpu" /\ input.kind = "kubernetes-pod")
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
-    ELSE IF input.hours # Lookback \/ ~input.complete THEN "not-assessed"
-    ELSE IF input.days # RequiredDays THEN "not-assessed"
+    ELSE IF input.hours # Lookback \/ ~input.complete \/ input.days # RequiredDays THEN "not-assessed"
     ELSE IF input.check = "idle-eks-node-group"
          THEN IF input.nodes = Missing \/ input.nodes <= 0 \/ input.pods = Missing \/ input.pods < 0
               THEN "not-assessed"
@@ -46,7 +48,8 @@ Classify(input) ==
                    ELSE IF input.protected THEN "protected" ELSE "hygiene-finding"
          ELSE IF input.requested = Missing \/ input.requested <= 0 \/ input.cpu = Missing \/ input.cpu < 0
               THEN "not-assessed"
-              ELSE IF input.cpu * 5 > input.requested THEN "no-waste"
+               ELSE IF input.cpu * 5 > input.requested THEN "no-waste"
+                   ELSE IF input.cpuHeadroomExcluded THEN "not-eligible"
                    ELSE IF input.protected THEN "protected" ELSE "hygiene-finding"
 
 Result(input) ==
@@ -105,12 +108,14 @@ EvidenceTypes ==
         /\ input.cpu \in {Missing} \cup 0..10000
         /\ input.hours \in {720, 719}
         /\ input.days \in {RequiredDays, RequiredDays - 1}
+        /\ input.cpuHeadroomExcluded \in BOOLEAN
 
 EligibilityIsolatesCheck ==
     /\ Classify(WrongKind) = "not-eligible"
     /\ Classify(IdleFinding) = "hygiene-finding"
     /\ Classify(IdleSystemOnly) = "hygiene-finding"
     /\ Classify(CpuFinding) = "hygiene-finding"
+    /\ Classify(CpuHeadroomExcluded) = "not-eligible"
     /\ Classify(ProtectedIdle) = "protected"
     /\ Classify(IdleNearMiss) = "no-waste"
     /\ Classify(CpuNearMiss) = "no-waste"
@@ -137,5 +142,51 @@ NoFindingForUnknown ==
 FindingIdentityIsolated ==
     /\ Result(IdleFinding).check # Result(CpuFinding).check
     /\ Result(IdleFinding).subject # Result(CpuFinding).subject
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Result(IdleFinding)
+    /\ history[2] = Result(CpuFinding)
+    /\ history[3] = Result(IdleNearMiss)
+    /\ history[4] = Result(CpuNearMiss)
+    /\ current = history[4]
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(IdleFinding)
+    /\ history[2] = Result(IdleMissing)
+    /\ history[3] = Result(CpuMissing)
+    /\ current = history[3]
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(IdleNearMiss)
+    /\ history[2] = Result(CpuNearMiss)
+    /\ history[3] = Result(WrongKind)
+    /\ current = history[3]
+
+RecoveryWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(CpuMissing)
+    /\ history[2] = Result(CpuFinding)
+    /\ history[3] = Result(IdleFinding)
+    /\ current = history[3]
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+NotReachedRecovery == ~RecoveryWitness
 
 =============================================================================

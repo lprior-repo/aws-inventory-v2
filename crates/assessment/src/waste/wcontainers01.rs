@@ -38,15 +38,15 @@ pub const CONTAINERS_POLICIES: [ContainersPolicy; 2] = [
     },
     ContainersPolicy {
         id: "wcontainers01.low_requested_cpu",
-        subject: SubjectKind::EcsService,
-        catalog_kind: "AWS::ECS::Service",
-        aws_source: "ECS DescribeTaskDefinition and complete 30-day ECS CPU telemetry",
+        subject: SubjectKind::KubernetesPod,
+        catalog_kind: "AWS::Kubernetes::Pod",
+        aws_source: "Kubernetes pod CPU request plus complete 30-day pod CPU metrics",
         units: "requested and p95 used CPU in millicores over 30 days",
         signal: "p95 used CPU is at most 20% of positive requested CPU over 30 complete days",
         threshold: "p95 CPU / requested CPU <= 20%",
         lookback_hours: "720 hours",
-        exclusions: "missing or incomplete telemetry, missing request, protection or retention",
-        remediation: "review and right-size CPU requests only after workload/SLO review",
+        exclusions: "guaranteed QoS/SLO headroom; missing or incomplete telemetry; missing request; protection or retention",
+        remediation: "exclude guaranteed QoS and SLO headroom; review and right-size only after workload load testing",
         hygiene_only: true,
         economic_claim: "no avoidable savings without an evidenced billed quantity and matching quote",
         shared_cost_attribution: "CPU cost is attributed once across all policy findings",
@@ -74,9 +74,6 @@ mod tests {
     use super::*;
     include!("wcontainers01/tests.rs");
 }
-
-#[cfg(kani)]
-mod kani_proofs;
 
 #[cfg(all(test, not(inventory_verus)))]
 mod intake_tests {

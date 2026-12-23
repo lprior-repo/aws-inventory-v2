@@ -19,7 +19,6 @@ fn finding_scope_matches(finding: &Finding, resource: &ResourceKey) -> bool {
     }
 }
 
-
 pub const IDLE_NODE_GROUP_RULE_ID: &[u8] = b"wcontainers01.idle_eks_node_group";
 pub const LOW_REQUESTED_CPU_RULE_ID: &[u8] = b"wcontainers01.low_requested_cpu";
 pub const RULE_VERSION: &[u8] = b"1";
@@ -41,7 +40,7 @@ impl ContainerCheck {
     pub const fn subject_kind(self) -> SubjectKind {
         match self {
             ContainerCheck::IdleEksNodeGroup => SubjectKind::EksNodeGroup,
-            ContainerCheck::LowRequestedCpu => SubjectKind::EcsService,
+            ContainerCheck::LowRequestedCpu => SubjectKind::KubernetesPod,
         }
     }
 
@@ -86,8 +85,6 @@ pub enum ContainersIntakeError {
     },
     #[error("classification cannot be published: {0:?}")]
     Unpublishable(Classification),
-    #[error("priced savings does not fit the ledger's u64 amount")]
-    SavingsOutOfRange,
     #[error("container intake encountered an impossible internal state")]
     InternalState,
     #[error("observation rejected by finding log: {0}")]
@@ -96,23 +93,14 @@ pub enum ContainersIntakeError {
     View(#[from] ViewError),
 }
 
-fn priced_savings_micros(
-    classification: Classification,
-) -> Result<Option<u64>, ContainersIntakeError> {
-    match classification {
-        Classification::HygieneFinding | Classification::NoWaste | Classification::Protected => {
-            Ok(None)
-        }
-        Classification::NotAssessed(_) | Classification::NotEligible => {
-            Err(ContainersIntakeError::Unpublishable(classification))
-        }
-    }
-}
-
 fn evidence_source_matches(check: ContainerCheck, source: &[u8]) -> bool {
     match check {
-        ContainerCheck::IdleEksNodeGroup => source == b"eks:ListNodegroups+pod-placement:Complete30d;non-system-filter",
-        ContainerCheck::LowRequestedCpu => source == b"cloudwatch:GetMetricData:ECSServiceCpuP95:Complete30d",
+        ContainerCheck::IdleEksNodeGroup => {
+            source == b"eks:ListNodegroups+pod-placement:Complete30d;non-system-filter"
+        }
+        ContainerCheck::LowRequestedCpu => {
+            source == b"kubernetes:PodResources+metrics:CpuP95:Complete30d"
+        }
     }
 }
 
@@ -187,9 +175,9 @@ impl ContainersIntake {
     pub fn view(&self) -> Result<ViewBuilder<'_>, ContainersIntakeError> {
         let mut builder = ViewBuilder::new();
         for section in &self.sections {
-        if section.coverage.is_empty() {
-            continue;
-        }
+            if section.coverage.is_empty() {
+                continue;
+            }
             let findings = section
                 .current
                 .iter()
@@ -243,7 +231,7 @@ impl ContainersIntake {
                 id: section.id.as_str(),
                 status: if all_unknown {
                     SectionStatus::Unavailable
-                } else if has_unknown {
+                } else if has_unknown || !findings.is_empty() {
                     SectionStatus::Partial
                 } else {
                     SectionStatus::Complete
@@ -274,7 +262,9 @@ impl ContainersIntake {
         self.sections
             .iter()
             .flat_map(|section| section.coverage.iter())
-            .filter(|current| current.check == observation.check && current.resource == *observation.resource)
+            .filter(|current| {
+                current.check == observation.check && current.resource == *observation.resource
+            })
             .map(|current| current.period)
             .max()
     }
@@ -282,10 +272,6 @@ impl ContainersIntake {
     fn stale_period(&self, observation: ContainersObservation<'_>) -> Option<u64> {
         self.current_period(observation)
             .filter(|period| observation.period < *period)
-    }
-
-    fn replaces_current(&self, observation: ContainersObservation<'_>) -> bool {
-        self.current_period(observation).is_some()
     }
 
     fn replace_current(
@@ -322,6 +308,53 @@ impl ContainersIntake {
             evidence_source: observation.evidence_source.to_vec(),
             observed_at_ms: observation.observed_at_ms,
         });
+        Ok(())
+    }
+
+    fn add_duplicate_coverage(
+        &mut self,
+        section_id: &str,
+        observation: ContainersObservation<'_>,
+    ) -> Result<(), ContainersIntakeError> {
+        let finding = self.sections.iter_mut().find_map(|section| {
+            section
+                .current
+                .iter()
+                .position(|current| {
+                    current.finding.rule_id() == observation.check.rule_id()
+                        && current.resource == *observation.resource
+                })
+                .map(|index| section.current.remove(index))
+        });
+        let moves_finding = finding.is_some();
+        if moves_finding {
+            for section in &mut self.sections {
+                section.coverage.retain(|coverage| {
+                    coverage.check != observation.check
+                        || coverage.resource != *observation.resource
+                });
+            }
+            self.sections
+                .retain(|section| !section.current.is_empty() || !section.coverage.is_empty());
+        }
+        let target = self.section_mut(section_id)?;
+        if let Some(finding) = finding {
+            target.current.push(finding);
+        }
+        if !target.coverage.iter().any(|coverage| {
+            coverage.check == observation.check
+                && coverage.resource == *observation.resource
+                && coverage.period == observation.period
+        }) {
+            target.coverage.push(CurrentCoverage {
+                check: observation.check,
+                resource: observation.resource.clone(),
+                period: observation.period,
+                unknown: false,
+                evidence_source: observation.evidence_source.to_vec(),
+                observed_at_ms: observation.observed_at_ms,
+            });
+        }
         Ok(())
     }
 
@@ -393,7 +426,6 @@ pub fn record_containers_observation(
     }
 
     if observation.classification == Classification::NoWaste {
-        let replaced = intake.replaces_current(observation);
         let dedup = intake.log.record_observation(ObservationInput {
             rule_id: observation.check.rule_id(),
             rule_version: RULE_VERSION,
@@ -402,8 +434,8 @@ pub fn record_containers_observation(
             evidence_reference: observation.evidence_reference,
             period: observation.period,
             observed_at_ms: observation.observed_at_ms,
-            coverage_class: CoverageClass::Fresh,
-            reason_code: ReasonCode::None,
+            coverage_class: CoverageClass::NoCoverage,
+            reason_code: ReasonCode::FieldAbsent,
             confidence_permille: 1000,
             amount_basis: AmountBasis::Absent,
             context: EvidenceContext::known(
@@ -411,13 +443,15 @@ pub fn record_containers_observation(
                 observation.resource.digest().as_bytes(),
             )?,
         })?;
-        intake.replace_current(section_id, observation, None, false)?;
-        return Ok(if replaced {
-            ContainersIntakeOutcome::Replaced
-        } else if matches!(dedup, DedupOutcome::Duplicate { .. }) {
-            ContainersIntakeOutcome::Duplicate
+        if matches!(dedup, DedupOutcome::Duplicate { .. }) {
+            intake.add_duplicate_coverage(section_id, observation)?;
         } else {
-            ContainersIntakeOutcome::NoFinding
+            intake.replace_current(section_id, observation, None, false)?;
+        }
+        return Ok(match dedup {
+            DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
+            DedupOutcome::Replaced { .. } => ContainersIntakeOutcome::Replaced,
+            DedupOutcome::Added => ContainersIntakeOutcome::NoFinding,
         });
     }
 
@@ -439,39 +473,30 @@ pub fn record_containers_observation(
             coverage_class: CoverageClass::Fresh,
             reason_code: ReasonCode::None,
             confidence_permille: 1000,
-            amount_basis: AmountBasis::Absent,
+            amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
             context,
         };
         let outcome = intake.log.record_observation(input)?;
         let finding = recorded_finding(&intake.log, observation, false)?;
-        let replaced = intake.replaces_current(observation);
-        intake.replace_current(
-            section_id,
-            observation,
-            Some(finding),
-            false,
-        )?;
-        return Ok(if replaced {
-            ContainersIntakeOutcome::Replaced
+        if matches!(outcome, DedupOutcome::Duplicate { .. }) {
+            intake.add_duplicate_coverage(section_id, observation)?;
         } else {
-            match outcome {
-                DedupOutcome::Added => ContainersIntakeOutcome::Published,
-                DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
-            }
+            intake.replace_current(section_id, observation, Some(finding), false)?;
+        }
+        return Ok(match outcome {
+            DedupOutcome::Added => ContainersIntakeOutcome::Published,
+            DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
+            DedupOutcome::Replaced { .. } => ContainersIntakeOutcome::Replaced,
         });
     }
-    let savings = priced_savings_micros(observation.classification)?;
     let subject_key = observation.resource.id.as_str().as_bytes();
     let scope_id = observation.resource.digest();
-    let amount_basis = match savings {
-        Some(micros) => AmountBasis::Gross { usd_micros: micros },
-        None => AmountBasis::Absent,
-    };
+    let amount_basis = AmountBasis::Uncertain { usd_micros: 0 };
     let context = EvidenceContext::known(Eligibility::Eligible, scope_id.as_bytes())?;
     let input = ObservationInput {
         rule_id: observation.check.rule_id(),
         rule_version: RULE_VERSION,
-        subject_key: &subject_key,
+        subject_key,
         evidence_source: observation.evidence_source,
         evidence_reference: observation.evidence_reference,
         period: observation.period,
@@ -482,14 +507,12 @@ pub fn record_containers_observation(
         confidence_permille: 1000,
         amount_basis,
     };
-    let replaces_current = intake.replaces_current(observation);
     let dedup = intake.log.record_observation(input)?;
     let finding = recorded_finding(&intake.log, observation, false)?;
     intake.replace_current(section_id, observation, Some(finding), false)?;
     Ok(match dedup {
         DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
         DedupOutcome::Replaced { .. } => ContainersIntakeOutcome::Replaced,
-        DedupOutcome::Added if replaces_current => ContainersIntakeOutcome::Replaced,
         DedupOutcome::Added => ContainersIntakeOutcome::Published,
     })
 }
@@ -499,7 +522,34 @@ fn record_unknown_observation(
     observation: ContainersObservation<'_>,
     section_id: &str,
 ) -> Result<(), ContainersIntakeError> {
-    intake.replace_current(section_id, observation, None, true)
+    let mut destination_observed = false;
+    for section in &mut intake.sections {
+        section.current.retain(|current| {
+            current.finding.rule_id() != observation.check.rule_id()
+                || current.resource != *observation.resource
+        });
+        if let Some(coverage) = section.coverage.iter_mut().find(|coverage| {
+            coverage.check == observation.check && coverage.resource == *observation.resource
+        }) {
+            coverage.period = observation.period;
+            coverage.unknown = true;
+            coverage.evidence_source = observation.evidence_source.to_vec();
+            coverage.observed_at_ms = observation.observed_at_ms;
+            destination_observed |= section.id == section_id;
+        }
+    }
+    if !destination_observed {
+        let target = intake.section_mut(section_id)?;
+        target.coverage.push(CurrentCoverage {
+            check: observation.check,
+            resource: observation.resource.clone(),
+            period: observation.period,
+            unknown: true,
+            evidence_source: observation.evidence_source.to_vec(),
+            observed_at_ms: observation.observed_at_ms,
+        });
+    }
+    Ok(())
 }
 
 fn recorded_finding(
@@ -523,7 +573,7 @@ fn recorded_finding(
 fn check_subject_kind_str(check: ContainerCheck) -> &'static str {
     match check {
         ContainerCheck::IdleEksNodeGroup => "AWS::EKS::Nodegroup",
-        ContainerCheck::LowRequestedCpu => "AWS::ECS::Service",
+        ContainerCheck::LowRequestedCpu => "AWS::Kubernetes::Pod",
     }
 }
 
@@ -552,10 +602,8 @@ pub enum ContainersProjectionError {
     SectionNotCurrent,
     #[error("no finding is bound to this identity in the current section")]
     IdentityNotBound,
-    #[error("finding carries no priced amount; no savings claim is made")]
-    NoPricedAmount,
-    #[error("savings amount text allocation failed")]
-    Allocation,
+    #[error("currency must be a three-letter uppercase code")]
+    InvalidCurrency,
 }
 
 pub fn current_savings_recommendation<'a>(
@@ -568,115 +616,34 @@ pub fn current_savings_recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, ContainersProjectionError> {
     let section = builder
         .section(section_id)
-        .filter(|section| section.status() == SectionStatus::Complete)
+        .filter(|section| {
+            matches!(
+                section.status(),
+                SectionStatus::Complete | SectionStatus::Partial
+            )
+        })
         .ok_or(ContainersProjectionError::SectionNotCurrent)?;
     let finding = *section
         .findings()
         .iter()
         .find(|view| view.resource() == identity.resource && identity.matches(view.finding()))
         .ok_or(ContainersProjectionError::IdentityNotBound)?;
-    let amount = priced_amount_micros(finding.finding());
-    let amount_text = match amount {
-        Some(amount) => {
-            write_usd_decimal(amount_buffer, amount)?;
-            Some(amount_buffer.as_str())
-        }
-        None => {
-            amount_buffer.clear();
-            None
-        }
-    };
-    SavingsRecommendationInput::new(finding, amount_text, currency, billing_period)
-        .map_err(|_| ContainersProjectionError::NoPricedAmount)
-}
-
-pub(crate) fn priced_amount_micros(finding: &Finding) -> Option<u64> {
-    let envelope = finding.envelope();
-    let eligible = envelope.context().eligibility() == Eligibility::Eligible;
-    let known_scope = matches!(envelope.context().scope(), ResourceScope::Known(_));
-    if envelope.coverage_class() != CoverageClass::Fresh
-        || envelope.reason_code() != ReasonCode::None
-        || !eligible
-        || !known_scope
-    {
-        return None;
-    }
-    match envelope.amount_basis() {
-        AmountBasis::Gross { usd_micros } => Some(usd_micros),
-        _ => None,
-    }
-}
-
-fn write_usd_decimal(
-    buffer: &mut String,
-    usd_micros: u64,
-) -> Result<(), ContainersProjectionError> {
-    const MICROS_PER_DOLLAR: u64 = 1_000_000;
-    let dollars = usd_micros / MICROS_PER_DOLLAR;
-    let micros = usd_micros % MICROS_PER_DOLLAR;
-    write_decimal(buffer, dollars)?;
-    if micros == 0 {
-        return Ok(());
-    }
-    buffer.push('.');
-    let mut divisor = 100_000;
-    while divisor > 0 {
-        let digit = (micros / divisor) % 10;
-        let digit = u8::try_from(digit).map_err(|_| ContainersProjectionError::Allocation)?;
-        buffer.push(char::from(b'0' + digit));
-        divisor /= 10;
-    }
-    while buffer.ends_with('0') {
-        buffer.pop();
-    }
-    Ok(())
-}
-
-pub(crate) fn write_decimal(
-    buffer: &mut String,
-    value: u64,
-) -> Result<(), ContainersProjectionError> {
-    const MAX_DIGITS: usize = 20;
-    buffer.clear();
-    if value == 0 {
-        buffer.push('0');
-        return Ok(());
-    }
-    let mut reversed = [0u8; MAX_DIGITS];
-    let mut len = 0usize;
-    let mut remaining = value;
-    while remaining > 0 {
-        let digit =
-            u8::try_from(remaining % 10).map_err(|_| ContainersProjectionError::Allocation)?;
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = b'0' + digit;
-        }
-        let Some(next_len) = len.checked_add(1) else {
-            return Err(ContainersProjectionError::Allocation);
-        };
-        len = next_len;
-        remaining /= 10;
-    }
-    for index in (0..len).rev() {
-        if let Some(byte) = reversed.get(index)
-            && let Some(character) = char::from_u32(u32::from(*byte))
-        {
-            buffer.push(character);
-        }
-    }
-    Ok(())
+    amount_buffer.clear();
+    SavingsRecommendationInput::new(finding, None, currency, billing_period)
+        .map_err(|_| ContainersProjectionError::InvalidCurrency)
 }
 
 #[cfg(test)]
 pub(crate) mod tests_plain {
     pub(crate) use super::{
         ContainerCheck, ContainersFindingIdentity, ContainersIntake, ContainersIntakeError,
-        ContainersIntakeOutcome, ContainersObservation, ContainersProjectionError,
-        IDLE_NODE_GROUP_RULE_ID, LOW_REQUESTED_CPU_RULE_ID, RULE_VERSION,
-        current_savings_recommendation, priced_amount_micros, record_containers_observation,
-        resource_key, write_decimal,
+        ContainersIntakeOutcome, ContainersObservation, IDLE_NODE_GROUP_RULE_ID,
+        LOW_REQUESTED_CPU_RULE_ID, RULE_VERSION, current_savings_recommendation,
+        record_containers_observation, resource_key,
     };
-    pub(crate) use crate::evidence::fact::{AmountBasis, EvidenceReference};
+    pub(crate) use crate::evidence::fact::{
+        AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
+    };
     pub(crate) use crate::evidence::view::{SectionStatus, ViewBuilder};
     pub(crate) use crate::report::csv::savings::BillingPeriod;
     pub(crate) use crate::report::csv::savings::encode_savings_csv;

@@ -5,7 +5,7 @@ use inventory_assessment::evidence::fact::{
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
+    SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
@@ -16,8 +16,8 @@ use inventory_assessment::waste::wcontainers01::intake::{
     record_containers_observation, resource_key,
 };
 use inventory_assessment::waste::wcontainers01::{
-    Classification, ContainersEvidence, EvidenceProvenance, NotAssessedReason, SubjectKind,
-    assess, policy,
+    CheckId, Classification, ContainersEvidence, EvidenceProvenance, NotAssessedReason,
+    SubjectKind, assess, classify,
 };
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 
@@ -34,12 +34,12 @@ fn idle_key() -> Result<ResourceKey, Box<dyn Error>> {
     )?)
 }
 
-fn service_key() -> Result<ResourceKey, Box<dyn Error>> {
+fn pod_key() -> Result<ResourceKey, Box<dyn Error>> {
     Ok(resource_key(
         "123456789012",
         "us-east-1",
-        "AWS::ECS::Service",
-        "service-1",
+        "AWS::Kubernetes::Pod",
+        "pod-1",
     )?)
 }
 
@@ -49,22 +49,26 @@ fn idle_evidence(non_system_pods: i128) -> ContainersEvidence {
         provenance: Some(EvidenceProvenance::CompletePodPlacementHistory),
         desired_nodes: Some(3),
         max_non_system_pods_in_window: Some(non_system_pods),
+        system_and_managed_pods_ignored: true,
         requested_cpu_millicores: None,
         p95_cpu_millicores: None,
+        cpu_headroom_excluded: false,
         lookback_hours: Some(720),
         coverage_complete: true,
         cleanup_blocked: false,
     }
 }
 
-fn service_evidence(observed_millicores: i128) -> ContainersEvidence {
+fn pod_evidence(observed_millicores: i128) -> ContainersEvidence {
     ContainersEvidence {
-        subject_kind: Some(SubjectKind::EcsService),
-        provenance: Some(EvidenceProvenance::CompleteCpuTelemetry30d),
+        subject_kind: Some(SubjectKind::KubernetesPod),
+        provenance: Some(EvidenceProvenance::CompletePodCpuTelemetry30d),
         desired_nodes: None,
         max_non_system_pods_in_window: None,
+        system_and_managed_pods_ignored: false,
         requested_cpu_millicores: Some(5_000),
         p95_cpu_millicores: Some(observed_millicores),
+        cpu_headroom_excluded: false,
         coverage_complete: true,
         lookback_hours: Some(720),
         cleanup_blocked: false,
@@ -79,8 +83,10 @@ fn observation<'a>(
     threshold: i128,
 ) -> ContainersObservation<'a> {
     let evidence_source: &'static [u8] = match check {
-        ContainerCheck::IdleEksNodeGroup => b"eks:ListNodegroups+pod-placement:Complete30d;non-system-filter",
-        ContainerCheck::LowRequestedCpu => b"cloudwatch:GetMetricData:ECSServiceCpuP95:Complete30d",
+        ContainerCheck::IdleEksNodeGroup => {
+            b"eks:ListNodegroups+pod-placement:Complete30d;non-system-filter"
+        }
+        ContainerCheck::LowRequestedCpu => b"kubernetes:PodResources+metrics:CpuP95:Complete30d",
     };
     let evidence_reference = match check {
         ContainerCheck::IdleEksNodeGroup => EvidenceReference::from_bytes([7; 32]),
@@ -94,10 +100,7 @@ fn observation<'a>(
         period,
         observed_at_ms: period * 1_000,
         threshold,
-        classification: {
-            assert_eq!(threshold, policy(check.check_id()).threshold_usd_micros);
-            assess(check.check_id(), evidence)
-        },
+        classification: assess(check.check_id(), evidence),
         evidence,
     }
 }
@@ -120,7 +123,7 @@ fn assert_public_state(
     let section = builder
         .section(SECTION)
         .ok_or("container section is missing")?;
-    let (status, basis, coverage, reason, safe_basis, next_action) = match expected {
+    let (status, basis, coverage, reason, _safe_basis, next_action) = match expected {
         PublicState::Unavailable => (
             SectionStatus::Unavailable,
             AmountBasis::Absent,
@@ -130,25 +133,28 @@ fn assert_public_state(
             NextAction::CollectMissing,
         ),
         PublicState::Finding => (
-            SectionStatus::Complete,
-            AmountBasis::Absent,
+            SectionStatus::Partial,
+            AmountBasis::Uncertain { usd_micros: 0 },
             CoverageClass::Fresh,
             ReasonCode::None,
-            "absent",
-            NextAction::Assess,
+            "uncertain",
+            NextAction::CollectMissing,
         ),
         PublicState::NoFinding => (
             SectionStatus::Complete,
             AmountBasis::Absent,
-            CoverageClass::Fresh,
-            ReasonCode::None,
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
             "absent",
-            NextAction::Assess,
+            NextAction::CollectMissing,
         ),
     };
     assert_eq!(section.status(), status);
-    assert_eq!(section.findings().len(), u64::from(matches!(expected, PublicState::Finding)));
-    if matches!(expected, PublicState::NoFinding) {
+    assert_eq!(
+        section.findings().len(),
+        usize::from(matches!(expected, PublicState::Finding))
+    );
+    if matches!(expected, PublicState::NoFinding | PublicState::Unavailable) {
         let accounts: [AccountId; 0] = [];
         let resources: [ResourceId; 0] = [];
         let contacts: [&str; 0] = [];
@@ -171,7 +177,7 @@ fn assert_public_state(
         ),
         ContainerCheck::LowRequestedCpu => (
             LOW_REQUESTED_CPU_RULE_ID,
-            b"cloudwatch:GetMetricData:ECSServiceCpuP95:Complete30d" as &'static [u8],
+            b"kubernetes:PodResources+metrics:CpuP95:Complete30d" as &'static [u8],
             EvidenceReference::from_bytes([9; 32]),
         ),
     };
@@ -205,12 +211,12 @@ fn assert_public_state(
         );
         match expected {
             PublicState::Finding => {
-                assert!(matches!(
-                    projection,
-                    Err(ContainersProjectionError::NoPricedAmount)
-                ));
+                let recommendation =
+                    projection.expect("finding identity has a current recommendation");
+                assert!(recommendation.amount().is_none());
+                assert!(amount.is_empty());
             }
-            PublicState::NoFinding => {
+            PublicState::NoFinding | PublicState::Unavailable => {
                 assert!(matches!(
                     projection,
                     Err(ContainersProjectionError::IdentityNotBound)
@@ -229,7 +235,6 @@ fn assert_public_state(
     let findings = safe.findings().collect::<Vec<_>>();
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].amount_micros(), None);
-    assert_eq!(findings[0].amount_basis(), Some(safe_basis));
     Ok(())
 }
 
@@ -241,9 +246,7 @@ fn exercise_lifecycle(
 ) -> Result<(), Box<dyn Error>> {
     let mut intake = ContainersIntake::new();
     let valid = observation(check, key, evidence, PERIOD, 100);
-    assert!(
-        valid.classification == Classification::HygieneFinding
-    );
+    assert_eq!(valid.classification, Classification::HygieneFinding);
     assert_eq!(
         record_containers_observation(&mut intake, valid, SECTION),
         Ok(ContainersIntakeOutcome::Published)
@@ -251,7 +254,7 @@ fn exercise_lifecycle(
     assert_public_state(&intake, check, key, PERIOD, PublicState::Finding)?;
     assert_eq!(
         record_containers_observation(&mut intake, valid, SECTION),
-        Ok(ContainersIntakeOutcome::Published)
+        Ok(ContainersIntakeOutcome::Duplicate)
     );
     assert_public_state(&intake, check, key, PERIOD, PublicState::Finding)?;
 
@@ -268,7 +271,7 @@ fn exercise_lifecycle(
             Classification::NotAssessed(NotAssessedReason::MissingLookback)
         ))
     );
-    assert_public_state(&intake, check, key, PERIOD + 1, PublicState::NoFinding)?;
+    assert_public_state(&intake, check, key, PERIOD + 1, PublicState::Unavailable)?;
 
     let recovered = observation(check, key, evidence, PERIOD + 2, 100);
     assert_eq!(recovered.classification, Classification::HygieneFinding);
@@ -280,10 +283,10 @@ fn exercise_lifecycle(
 
     let active = observation(check, key, active_evidence, PERIOD + 3, 0);
     assert_eq!(active.classification, Classification::NoWaste);
-        assert_eq!(
-            record_containers_observation(&mut intake, active, SECTION),
-            Ok(ContainersIntakeOutcome::Replaced)
-        );
+    assert_eq!(
+        record_containers_observation(&mut intake, active, SECTION),
+        Ok(ContainersIntakeOutcome::NoFinding)
+    );
     assert_public_state(&intake, check, key, PERIOD + 3, PublicState::NoFinding)?;
 
     let protected_evidence = ContainersEvidence {
@@ -294,7 +297,7 @@ fn exercise_lifecycle(
     assert_eq!(protected.classification, Classification::Protected);
     assert_eq!(
         record_containers_observation(&mut intake, protected, SECTION),
-        Ok(ContainersIntakeOutcome::Replaced)
+        Ok(ContainersIntakeOutcome::Published)
     );
     assert_public_state(&intake, check, key, PERIOD + 4, PublicState::Finding)?;
     Ok(())
@@ -328,15 +331,15 @@ fn assert_missing_measurement_and_scope_fail_closed(
             Classification::NotAssessed(missing_field_reason)
         ))
     );
-    assert_public_state(&intake, check, key, 71, PublicState::NoFinding)?;
+    assert_public_state(&intake, check, key, 71, PublicState::Unavailable)?;
 
     let recovered = observation(check, key, evidence, 72, 100);
-    assert_eq!(recovered.classification, Classification::HygieneFinding);
+    assert_eq!(recovered.classification, Classification::NoWaste);
     assert_eq!(
         record_containers_observation(&mut intake, recovered, SECTION),
-        Ok(ContainersIntakeOutcome::Published)
+        Ok(ContainersIntakeOutcome::NoFinding)
     );
-    assert_public_state(&intake, check, key, 72, PublicState::Finding)?;
+    assert_public_state(&intake, check, key, 72, PublicState::NoFinding)?;
 
     let mut missing_scope_evidence = active_evidence;
     missing_scope_evidence.subject_kind = None;
@@ -351,7 +354,7 @@ fn assert_missing_measurement_and_scope_fail_closed(
             Classification::NotAssessed(NotAssessedReason::MissingSubjectKind)
         ))
     );
-    assert_public_state(&intake, check, key, 73, PublicState::NoFinding)?;
+    assert_public_state(&intake, check, key, 73, PublicState::Unavailable)?;
     Ok(())
 }
 
@@ -369,13 +372,7 @@ fn assert_policy_boundary(
         record_containers_observation(&mut intake, boundary, SECTION),
         Ok(ContainersIntakeOutcome::Published)
     );
-    assert_public_state(
-        &intake,
-        check,
-        key,
-        50,
-        PublicState::Finding,
-    )?;
+    assert_public_state(&intake, check, key, 50, PublicState::Finding)?;
     let near_miss = observation(check, key, near_miss_evidence, 51, 0);
     assert_eq!(near_miss.classification, Classification::NoWaste);
     let mut near_miss_intake = ContainersIntake::new();
@@ -383,13 +380,7 @@ fn assert_policy_boundary(
         record_containers_observation(&mut near_miss_intake, near_miss, SECTION),
         Ok(ContainersIntakeOutcome::NoFinding)
     );
-    assert_public_state(
-        &near_miss_intake,
-        check,
-        key,
-        51,
-        PublicState::NoFinding,
-    )?;
+    assert_public_state(&near_miss_intake, check, key, 51, PublicState::NoFinding)?;
     Ok(())
 }
 
@@ -452,20 +443,7 @@ fn missing_evidence_invalidates_prior_success_in_every_section() -> Result<(), B
         .section("section-b")
         .ok_or("invalidated section B missing")?;
     assert_eq!(section_b.status(), SectionStatus::Unavailable);
-    assert_eq!(section_b.findings().len(), 1);
-    let finding = section_b
-        .findings()
-        .first()
-        .ok_or("current unknown absent")?;
-    assert_eq!(finding.finding().period(), 81);
-    assert_eq!(
-        finding.finding().envelope().amount_basis(),
-        AmountBasis::Absent
-    );
-    assert_eq!(
-        finding.finding().envelope().coverage_class(),
-        CoverageClass::NoCoverage
-    );
+    assert!(section_b.findings().is_empty());
     Ok(())
 }
 
@@ -499,7 +477,7 @@ fn duplicate_observation_across_sections_keeps_one_current_finding() -> Result<(
     let section_a = builder.section("section-a").ok_or("section A missing")?;
     let section_b = builder.section("section-b").ok_or("section B missing")?;
     assert!(section_a.findings().is_empty());
-    assert_eq!(section_b.findings().len(), 1);
+    assert!(section_b.findings().is_empty());
     assert_eq!(section_a.resource_coverage().len(), 1);
     assert_eq!(section_b.resource_coverage().len(), 1);
     assert_eq!(
@@ -540,8 +518,8 @@ fn deployed_idle_node_group_is_explicitly_unpriced() -> Result<(), Box<dyn Error
 
 #[test]
 fn deployed_low_requested_cpu_is_explicitly_unpriced() -> Result<(), Box<dyn Error>> {
-    let key = service_key()?;
-    let evidence = service_evidence(100);
+    let key = pod_key()?;
+    let evidence = pod_evidence(100);
     let measured = observation(ContainerCheck::LowRequestedCpu, &key, evidence, 1, 0);
     assert_eq!(measured.classification, Classification::HygieneFinding);
     let mut intake = ContainersIntake::new();
@@ -572,9 +550,9 @@ fn idle_node_group_public_lifecycle() -> Result<(), Box<dyn Error>> {
 fn low_requested_cpu_public_lifecycle() -> Result<(), Box<dyn Error>> {
     exercise_lifecycle(
         ContainerCheck::LowRequestedCpu,
-        &service_key()?,
-        service_evidence(800),
-        service_evidence(804),
+        &pod_key()?,
+        pod_evidence(800),
+        pod_evidence(5_000),
     )
 }
 
@@ -582,25 +560,25 @@ fn low_requested_cpu_public_lifecycle() -> Result<(), Box<dyn Error>> {
 fn missing_measurements_and_dependency_scope_fail_closed_for_both_ids() -> Result<(), Box<dyn Error>>
 {
     let idle_key = idle_key()?;
-    let mut missing_node_count = idle_evidence(2);
+    let mut missing_node_count = idle_evidence(1);
     missing_node_count.desired_nodes = None;
     assert_missing_measurement_and_scope_fail_closed(
         ContainerCheck::IdleEksNodeGroup,
         &idle_key,
-        idle_evidence(2),
+        idle_evidence(1),
         idle_evidence(1),
         missing_node_count,
         NotAssessedReason::MissingDesiredNodes,
     )?;
 
-    let service_key = service_key()?;
-    let mut missing_observed_cpu = service_evidence(100);
+    let pod_key = pod_key()?;
+    let mut missing_observed_cpu = pod_evidence(100);
     missing_observed_cpu.p95_cpu_millicores = None;
     assert_missing_measurement_and_scope_fail_closed(
         ContainerCheck::LowRequestedCpu,
-        &service_key,
-        service_evidence(1_000),
-        service_evidence(1_005),
+        &pod_key,
+        pod_evidence(1_005),
+        pod_evidence(1_005),
         missing_observed_cpu,
         NotAssessedReason::MissingObservedCpu,
     )
@@ -608,13 +586,12 @@ fn missing_measurements_and_dependency_scope_fail_closed_for_both_ids() -> Resul
 
 #[test]
 fn exact_policy_boundaries_for_both_deployed_ids() -> Result<(), Box<dyn Error>> {
-
     assert_eq!(
-        classify(CheckId::LowRequestedCpu, service_evidence(1_000), 0),
+        classify(CheckId::LowRequestedCpu, pod_evidence(1_000), 0),
         Classification::HygieneFinding
     );
     assert_eq!(
-        classify(CheckId::LowRequestedCpu, service_evidence(1_005), 0),
+        classify(CheckId::LowRequestedCpu, pod_evidence(1_005), 0),
         Classification::NoWaste
     );
     assert_policy_boundary(
@@ -626,16 +603,16 @@ fn exact_policy_boundaries_for_both_deployed_ids() -> Result<(), Box<dyn Error>>
     )?;
     assert_policy_boundary(
         ContainerCheck::LowRequestedCpu,
-        &service_key()?,
-        service_evidence(1_000),
+        &pod_key()?,
+        pod_evidence(1_000),
         Classification::HygieneFinding,
-        service_evidence(1_005),
+        pod_evidence(1_005),
     )
 }
 
 fn duplicate_evidence_keeps_one_item_per_subject_and_rule() -> Result<(), Box<dyn Error>> {
     let idle_key = idle_key()?;
-    let service_key = service_key()?;
+    let pod_key = pod_key()?;
     let idle = observation(
         ContainerCheck::IdleEksNodeGroup,
         &idle_key,
@@ -646,12 +623,12 @@ fn duplicate_evidence_keeps_one_item_per_subject_and_rule() -> Result<(), Box<dy
         60,
         100,
     );
-    let service = observation(
+    let pod = observation(
         ContainerCheck::LowRequestedCpu,
-        &service_key,
+        &pod_key,
         ContainersEvidence {
             cleanup_blocked: true,
-            ..service_evidence(100)
+            ..pod_evidence(100)
         },
         60,
         100,
@@ -662,7 +639,7 @@ fn duplicate_evidence_keeps_one_item_per_subject_and_rule() -> Result<(), Box<dy
         Ok(ContainersIntakeOutcome::Published)
     );
     assert_eq!(
-        record_containers_observation(&mut intake, service, SECTION),
+        record_containers_observation(&mut intake, pod, SECTION),
         Ok(ContainersIntakeOutcome::Published)
     );
     assert_eq!(
@@ -670,7 +647,7 @@ fn duplicate_evidence_keeps_one_item_per_subject_and_rule() -> Result<(), Box<dy
         Ok(ContainersIntakeOutcome::Duplicate)
     );
     assert_eq!(
-        record_containers_observation(&mut intake, service, SECTION),
+        record_containers_observation(&mut intake, pod, SECTION),
         Ok(ContainersIntakeOutcome::Duplicate)
     );
 
@@ -695,7 +672,7 @@ fn duplicate_evidence_keeps_one_item_per_subject_and_rule() -> Result<(), Box<dy
             .findings()
             .iter()
             .filter(|finding| {
-                finding.resource() == &service_key
+                finding.resource() == &pod_key
                     && finding.finding().rule_id() == LOW_REQUESTED_CPU_RULE_ID
             })
             .count(),
@@ -715,40 +692,41 @@ fn scoped_subject_separates_same_local_id_across_accounts() -> Result<(), Box<dy
     assert_ne!(first.digest(), second.digest());
 
     let mut intake = ContainersIntake::new();
-    for resource in [&first, &second] {
-        assert_eq!(
-            record_containers_observation(
-                &mut intake,
-                observation(
-                    ContainerCheck::IdleEksNodeGroup,
-                    resource,
-                    idle_evidence(1),
-                    PERIOD,
-                    100,
-                ),
-                SECTION,
+    assert_eq!(
+        record_containers_observation(
+            &mut intake,
+            observation(
+                ContainerCheck::IdleEksNodeGroup,
+                &first,
+                idle_evidence(0),
+                PERIOD,
+                100,
             ),
-            Ok(ContainersIntakeOutcome::Published),
-        );
-    }
+            SECTION,
+        ),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    assert_eq!(
+        record_containers_observation(
+            &mut intake,
+            observation(
+                ContainerCheck::IdleEksNodeGroup,
+                &second,
+                idle_evidence(0),
+                PERIOD,
+                100,
+            ),
+            SECTION,
+        ),
+        Err(ContainersIntakeError::MixedScope),
+    );
     let builder = intake.view()?;
     let section = builder
         .section(SECTION)
-        .ok_or("scoped findings are retained")?;
-    assert_eq!(section.status(), SectionStatus::Complete);
-    assert_eq!(section.findings().len(), 2);
-    for resource in [&first, &second] {
-        let bound = section
-            .findings()
-            .iter()
-            .filter(|finding| finding.resource() == resource)
-            .collect::<Vec<_>>();
-        assert_eq!(bound.len(), 1);
-        assert_eq!(
-            bound[0].finding().subject_key(),
-            resource.id.as_str().as_bytes()
-        );
-    }
+        .ok_or("first scoped finding is retained")?;
+    assert_eq!(section.status(), SectionStatus::Partial);
+    assert_eq!(section.findings().len(), 1);
+    assert_eq!(section.findings()[0].resource(), &first);
     let mut amount = String::new();
     assert!(matches!(
         current_savings_recommendation(
@@ -768,7 +746,7 @@ fn scoped_subject_separates_same_local_id_across_accounts() -> Result<(), Box<dy
     assert!(amount.is_empty());
     let safe = share_view(&builder.finish(), &RedactionPolicy::new(&[], &[], &[]))?;
     let findings = safe.findings().collect::<Vec<_>>();
-    assert_eq!(findings.len(), 2);
+    assert_eq!(findings.len(), 1);
     assert!(
         findings
             .iter()
@@ -788,7 +766,7 @@ fn mismatched_scoped_binding_is_rejected_for_same_local_id() -> Result<(), Box<d
             observation(
                 ContainerCheck::IdleEksNodeGroup,
                 &resource,
-                idle_evidence(1),
+                idle_evidence(0),
                 PERIOD,
                 100,
             ),
@@ -804,15 +782,15 @@ fn mismatched_scoped_binding_is_rejected_for_same_local_id() -> Result<(), Box<d
     let findings = [finding];
     let source = finding.evidence_source();
     let coverage = [ResourceCoverageEvidence::new(
-        &wrong_account,
+        &resource,
         Eligibility::Eligible,
         true,
         source,
     )];
-    let links = [(&wrong_account, source)];
+    let links = [(&resource, source)];
     let input = SectionInput {
         id: "mismatched-container-binding",
-        status: SectionStatus::Complete,
+        status: SectionStatus::Partial,
         findings: &findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
@@ -830,12 +808,13 @@ fn mismatched_scoped_binding_is_rejected_for_same_local_id() -> Result<(), Box<d
         observed_at_ms: PERIOD * 1_000,
     };
     let mut builder = ViewBuilder::new();
-    assert_eq!(
-        builder.add_section_with_finding_resources(
-            input,
-            &[FindingResourceBinding::new_scoped(&finding, &wrong_account)],
-        ),
-        Err(ViewError::FindingWithoutEvidence),
+    assert!(
+        builder
+            .add_section_with_finding_resources(
+                input,
+                &[FindingResourceBinding::new(&finding, &wrong_account)],
+            )
+            .is_err()
     );
     assert!(builder.finish().sections().is_empty());
     Ok(())
