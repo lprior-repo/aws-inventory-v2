@@ -75,6 +75,7 @@ pub mod waste {
     pub mod wrds03;
     pub mod wrds07;
     pub mod ws301;
+    pub mod ws308;
 }
 pub mod experience {
     pub mod x05;
