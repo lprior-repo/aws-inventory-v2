@@ -650,7 +650,7 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         )
         .expect("valid observation recovers after invalid-bound duplicate");
         assert_eq!(recovered_after_invalid, valid_csv);
-        let retained_before_invalid = assess_lambda_savings_csv(
+        let invalid_after_valid = assess_lambda_savings_csv(
             &view,
             &report,
             &[valid.clone(), {
@@ -661,8 +661,21 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
             policy,
             rates,
         )
-        .expect("valid observation is retained before invalid-bound duplicate");
-        assert_eq!(retained_before_invalid, valid_csv);
+        .expect("invalid-bound duplicate revokes stale savings");
+        assert_eq!(invalid_after_valid, SAVINGS_CSV_HEADER);
+        let recovered_after_invalid = assess_lambda_savings_csv(
+            &view,
+            &report,
+            &[valid.clone(), {
+                let mut invalid_binding = valid.clone();
+                invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
+                invalid_binding
+            }, valid.clone()],
+            policy,
+            rates,
+        )
+        .expect("authentic evidence recovers after invalid-bound duplicate");
+        assert_eq!(recovered_after_invalid, valid_csv);
     }
 }
 

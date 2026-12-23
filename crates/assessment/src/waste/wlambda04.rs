@@ -535,21 +535,8 @@ pub fn assess_lambda(
         if let Some(index) = items.iter().position(|existing| {
             existing.input.check == input.check && existing.input.resource == input.resource
         }) {
-            let existing_classification = classify(
-                items[index].input.check,
-                items[index].input.evidence,
-                policy,
-                rates,
-            );
+            let existing_classification = items[index].classification;
             if conflicts[index] {
-                if let (Some(existing_savings), Some(incoming_savings)) = (
-                    priced_savings(existing_classification),
-                    priced_savings(classification),
-                ) {
-                    if incoming_savings < existing_savings {
-                        items[index].input = input.clone();
-                    }
-                }
                 continue;
             }
             if let (Some(existing_savings), Some(incoming_savings)) = (
@@ -557,14 +544,17 @@ pub fn assess_lambda(
                 priced_savings(classification),
             ) {
                 if existing_savings != incoming_savings {
-                    if incoming_savings < existing_savings {
-                        items[index].input = input.clone();
-                    }
                     items[index].classification =
                         Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
                     conflicts[index] = true;
+                    continue;
                 }
+                continue;
             }
+            items[index] = LambdaResult {
+                input: input.clone(),
+                classification,
+            };
             continue;
         }
         items.push(LambdaResult {
@@ -676,22 +666,6 @@ pub fn assess_lambda_bound(
             existing.check == input.check && existing.resource == input.resource
         }) {
             if conflicts[index] {
-                if valid && validity[index] {
-                    let existing_classification = classify(
-                        accepted[index].check,
-                        accepted[index].evidence,
-                        policy,
-                        rates,
-                    );
-                    if let (Some(existing_savings), Some(incoming_savings)) = (
-                        priced_savings(existing_classification),
-                        priced_savings(provisional.classification),
-                    ) {
-                        if incoming_savings < existing_savings {
-                            accepted[index] = input.clone();
-                        }
-                    }
-                }
                 continue;
             }
             let existing_classification = classify(
@@ -706,30 +680,33 @@ pub fn assess_lambda_bound(
                     priced_savings(provisional.classification),
                 ) {
                     if existing_savings != incoming_savings {
-                        if incoming_savings < existing_savings {
-                            accepted[index] = input.clone();
-                        }
-                        validity[index] = true;
-                        validity_reasons[index] = None;
+                        validity[index] = false;
+                        validity_reasons[index] = Some(NotAssessedReason::ConflictingDuplicate);
                         conflicts[index] = true;
                         continue;
                     }
                 }
             }
-            let replaces_with_priced =
-                !matches!(existing_classification, Classification::Priced { .. })
-                    && matches!(provisional.classification, Classification::Priced { .. });
-            let revokes_stale_price =
-                matches!(existing_classification, Classification::Priced { .. })
-                    && matches!(
-                        provisional.classification,
-                        Classification::NotAssessed(_) | Classification::NotEligible
-                    );
-            if valid && (!validity[index] || replaces_with_priced || revokes_stale_price) {
-                accepted[index] = input.clone();
-                validity[index] = true;
-                validity_reasons[index] = None;
-            }
+            accepted[index] = input.clone();
+            validity[index] = valid;
+            validity_reasons[index] = (!valid).then_some(
+                match lambda_candidate_for_result(view, &provisional) {
+                    None => NotAssessedReason::InvalidBinding,
+                    Some(finding)
+                        if finding.finding().period() != input.binding.period
+                            || input.evidence.lookback_days.is_some_and(|days| {
+                                days != i128::from(finding.finding().period())
+                            }) => NotAssessedReason::InvalidPeriod,
+                    Some(finding)
+                        if input.evidence.deployed_identity
+                            != Some(*finding.resource().digest().as_bytes())
+                            || finding.stable_id().as_bytes() != &input.binding.stable_id =>
+                    {
+                        NotAssessedReason::InvalidIdentity
+                    }
+                    Some(_) => NotAssessedReason::InvalidBinding,
+                },
+            );
             continue;
         }
         accepted.push(input.clone());
@@ -1055,6 +1032,70 @@ mod boundary_tests {
             10_000 * 1_000,
             "duplicate evidence must not double count"
         );
+    }
+
+    #[test]
+    fn unbound_mixed_classification_duplicates_revoke_and_recover() {
+        let policy = LambdaPolicy::default_policy();
+        let rates = LambdaRates::resolved(1_000);
+        let mut not_assessed = evidence();
+        not_assessed.retries_observed = None;
+        let priced = LambdaInput {
+            check: CheckId::HighRetrySpend,
+            resource: key("retry-fn"),
+            evidence: evidence(),
+            binding: binding(),
+        };
+        let adverse = LambdaInput {
+            evidence: not_assessed,
+            ..priced.clone()
+        };
+        let revoked = assess_lambda(&[priced.clone(), adverse.clone()], policy, rates);
+        assert_eq!(revoked.items().len(), 1);
+        assert!(revoked.publication().is_empty());
+        assert_eq!(revoked.priced_total_monthly_savings(), 0);
+        let recovered_from_prior_adverse =
+            assess_lambda(&[adverse.clone(), priced.clone()], policy, rates);
+        assert_eq!(recovered_from_prior_adverse.publication().len(), 1);
+        assert_eq!(
+            recovered_from_prior_adverse.priced_total_monthly_savings(),
+            10_000_000
+        );
+        let recovered = assess_lambda(
+            &[priced.clone(), adverse, priced],
+            policy,
+            rates,
+        );
+        assert_eq!(recovered.publication().len(), 1);
+        assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
+    }
+
+    #[test]
+    fn unbound_not_eligible_duplicate_cannot_preserve_priced_result() {
+        let policy = LambdaPolicy::default_policy();
+        let rates = LambdaRates::resolved(1_000);
+        let priced = LambdaInput {
+            check: CheckId::HighRetrySpend,
+            resource: key("retry-fn"),
+            evidence: evidence(),
+            binding: binding(),
+        };
+        let mut not_eligible_evidence = evidence();
+        not_eligible_evidence.retries_observed = Some(false);
+        let not_eligible = LambdaInput {
+            evidence: not_eligible_evidence,
+            ..priced.clone()
+        };
+        let assessment = assess_lambda(
+            &[priced.clone(), not_eligible.clone()],
+            policy,
+            rates,
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.items()[0].classification, Classification::NotEligible);
+        let recovered = assess_lambda(&[not_eligible, priced], policy, rates);
+        assert_eq!(recovered.publication().len(), 1);
+        assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
     }
 
     #[test]
