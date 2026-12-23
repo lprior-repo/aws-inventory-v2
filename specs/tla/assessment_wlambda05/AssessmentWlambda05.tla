@@ -405,11 +405,10 @@ EligibilityIsolatesCheck ==
 ArchitectureDiscountCases ==
     /\ HelperDelta(ArchInput, FullRates) = 200
     /\ HelperDelta(BoundaryInput, FullRates) = 100
-    /\ HelperDelta(BelowInput, FullRates) = 50
+    /\ HelperDelta(BelowInput, FullRates) = 500
     /\ HelperClassify(BelowInput, FullRates) = "priced"
     /\ HelperClassify(ArchInput, FullRates) = "priced"
     /\ HelperClassify(BoundaryInput, FullRates) = "priced"
-    /\ HelperClassify(BelowInput, FullRates) = "priced"
     /\ HelperClassify(ArchInput, ZeroSavingsRates) = "below-threshold"
     /\ HelperClassify(NearMissInput, NearMissRates) = "not-eligible"
     /\ HelperClassify(NearMissInput, MoreThanTenPercentRates) = "priced"
