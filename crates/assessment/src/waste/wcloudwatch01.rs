@@ -299,14 +299,14 @@ fn evidence_summary(evidence: &LogGroupEvidence) -> EvidenceSummary {
                     Observed::Known(day) => Some(day),
                     Observed::Missing | Observed::Partial => None,
                 }
-            && evidence
-                .daily_incoming_bytes
-                .first()
-                .and_then(|day| day.day_utc.checked_add((STALE_LOOKBACK_DAYS - 1) as i64))
-                == match evidence.observation_window_end_day_utc {
-                    Observed::Known(day) => Some(day),
-                    Observed::Missing | Observed::Partial => None,
-                },
+            && evidence.daily_incoming_bytes.first().and_then(|day| {
+                i64::try_from(STALE_LOOKBACK_DAYS - 1)
+                    .ok()
+                    .and_then(|span| day.day_utc.checked_add(span))
+            }) == match evidence.observation_window_end_day_utc {
+                Observed::Known(day) => Some(day),
+                Observed::Missing | Observed::Partial => None,
+            },
         billed_gib_month_micros: evidence.billed_gib_month_micros,
     }
 }
@@ -570,15 +570,16 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
     };
     if evidence.daily_incoming_bytes.len() != STALE_LOOKBACK_DAYS
         || evidence.daily_incoming_bytes.last().map(|day| day.day_utc) != Some(window_end)
-        || !evidence
-            .daily_incoming_bytes
-            .windows(2)
-            .all(|pair| pair[0].day_utc.checked_add(1) == Some(pair[1].day_utc))
-        || evidence
-            .daily_incoming_bytes
-            .first()
-            .and_then(|day| day.day_utc.checked_add((STALE_LOOKBACK_DAYS - 1) as i64))
-            != Some(window_end)
+        || !evidence.daily_incoming_bytes.windows(2).all(|pair| {
+            pair.first()
+                .zip(pair.last())
+                .is_some_and(|(first, last)| first.day_utc.checked_add(1) == Some(last.day_utc))
+        })
+        || evidence.daily_incoming_bytes.first().and_then(|day| {
+            i64::try_from(STALE_LOOKBACK_DAYS - 1)
+                .ok()
+                .and_then(|span| day.day_utc.checked_add(span))
+        }) != Some(window_end)
     {
         return not_assessed(
             id,
@@ -749,7 +750,11 @@ pub fn evaluate_pack(evidence: &[LogGroupEvidence]) -> Result<Vec<CheckResult>, 
             }
         }
     }
-    let mut results = Vec::with_capacity(by_resource.len() * CheckId::all().len());
+    let result_capacity = by_resource
+        .len()
+        .checked_mul(CheckId::all().len())
+        .ok_or(PackError::TooManyRows)?;
+    let mut results = Vec::with_capacity(result_capacity);
     for (resource_id, row) in &by_resource {
         if conflicts.contains_key(resource_id) {
             for id in CheckId::all() {
