@@ -70,7 +70,7 @@ UsageKinds == {"Usage", "DiscountedUsage", "SavingsPlanCoveredUsage"}
 CreditKinds == {"Credit"}
 RefundKinds == {"Refund"}
 TaxKinds == {"Tax"}
-FeeKinds == {"Fee", "FlatRateSubscription"}
+FeeKinds == {"Fee", "FlatRateSubscription", "FlateRateSubscription"}
 DiscountKinds == {"Discount", "EdpDiscount", "PrivateRateDiscount",
                  "BundledDiscount", "SavingsPlanNegation"}
 CommitmentKinds == {"RIFee", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee",
