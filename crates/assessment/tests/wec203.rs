@@ -2111,7 +2111,6 @@ fn savings_input_error_maps_invalid_known_zero_evidence() -> Result<(), Box<dyn 
         wec203::ProjectionError::from(error),
         wec203::ProjectionError::TamperedProjection
     );
-    let _ = view;
     Ok(())
 }
 
