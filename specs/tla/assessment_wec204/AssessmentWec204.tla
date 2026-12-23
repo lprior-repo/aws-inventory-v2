@@ -21,21 +21,23 @@ Checks == {ReservedID, HostID}
 ResourceKinds == {"reserved-capacity", "dedicated-host", "instance"}
 Exclusions == {"none", "protection", "retention"}
 Missing == -1
+MissingBool == "missing-bool"
 NoSavings == -2
 NoResult == [classification |-> "empty", savings |-> NoSavings,
              subject |-> "", period |-> 0, check |-> ""]
 Horizon == 30
-RequiredMinDays == 14
+RequiredMinDays == 30
 
 RiInput ==
     [subject |-> "ri-1", period |-> 70, check |-> ReservedID, reference |-> 70,
-     kind |-> "reserved-capacity", end_days |-> 10, count |-> 2,
+     kind |-> "reserved-capacity", end_days |-> 10, count |-> 1,
      reserved |-> 50000, on_demand |-> 60000, host_cost |-> Missing,
      price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
      effective_date |-> Missing, authoritative_savings |-> Missing,
      hours |-> Missing, utilization |-> Missing, utilization_lookback |-> Missing,
      lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
-     exclusion |-> "none"]
+     exclusion |-> "none", forecast |-> 0, renewal |-> FALSE,
+     term |-> 365, coverage |-> TRUE]
 
 BoundaryInput ==
     [subject |-> "edge-at", period |-> 72, check |-> ReservedID, reference |-> 72,
@@ -45,7 +47,7 @@ BoundaryInput ==
      host_cost |-> Missing, price_source |-> Missing, currency |-> Missing,
      price_unit |-> Missing, effective_date |-> Missing, authoritative_savings |-> Missing,
      lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
-     exclusion |-> "none"]
+     exclusion |-> "none", forecast |-> 0, renewal |-> FALSE, term |-> 365, coverage |-> TRUE]
 
 ActiveReservationInput ==
     [BoundaryInput EXCEPT !.subject = "edge-above-horizon", !.period = 73,
@@ -66,14 +68,23 @@ HostInput ==
      kind |-> "dedicated-host", end_days |-> Missing, count |-> 1,
      reserved |-> Missing, on_demand |-> Missing, hours |-> 0,
      utilization |-> 0, utilization_lookback |-> 30,
-     host_cost |-> 30000,
+     host_cost |-> 30000, compliance_exception |-> FALSE, dr_exception |-> FALSE,
       price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
       effective_date |-> Missing, authoritative_savings |-> Missing,
      lookback |-> 30, scope |-> 1, account |-> "123456789012", region |-> "us-east-1",
-     exclusion |-> "none"]
+     exclusion |-> "none", forecast |-> 0, renewal |-> FALSE, term |-> 365, coverage |-> TRUE]
 
 MissingEndInput ==
     [RiInput EXCEPT !.end_days = Missing]
+
+MissingForecastInput == [RiInput EXCEPT !.forecast = Missing]
+MissingRenewalInput == [RiInput EXCEPT !.renewal = MissingBool]
+MissingComplianceInput == [HostInput EXCEPT !.compliance_exception = MissingBool]
+MissingDrInput == [HostInput EXCEPT !.dr_exception = MissingBool]
+ActiveForecastInput == [BoundaryInput EXCEPT !.forecast = 1]
+ActiveRenewalInput == [BoundaryInput EXCEPT !.renewal = TRUE]
+ActiveComplianceInput == [HostInput EXCEPT !.compliance_exception = TRUE]
+ActiveDrInput == [HostInput EXCEPT !.dr_exception = TRUE]
 
 MissingScopeInput ==
     [RiInput EXCEPT !.scope = Missing]
@@ -120,7 +131,9 @@ AllInputs == {RiInput, BoundaryInput, ActiveReservationInput, BoundaryBelowInput
               MissingHostWindowInput, MissingSubjectInput, InvalidCountInput, HostInput,
               ExcludedInput, ShortLookbackInput, ActiveSameHostInput, MismatchedHostWindowInput,
               RiAsHost, HostAsRi, SecondAccountHostInput, HostAdverseInput,
-              UnboundHostInput}
+              UnboundHostInput, MissingForecastInput, MissingRenewalInput,
+              MissingComplianceInput, MissingDrInput, ActiveForecastInput,
+              ActiveRenewalInput, ActiveComplianceInput, ActiveDrInput}
 
 Eligible(input) ==
     CASE input.check = ReservedID ->
@@ -130,8 +143,11 @@ Eligible(input) ==
 
 SignalPresent(input) ==
     IF input.check = ReservedID THEN input.end_days # Missing
+         /\ input.forecast # Missing /\ input.renewal # MissingBool
+         /\ input.term # Missing /\ input.coverage # MissingBool
     ELSE input.hours # Missing /\ input.utilization # Missing
          /\ input.utilization_lookback # Missing
+         /\ input.compliance_exception # MissingBool /\ input.dr_exception # MissingBool
 
 SignalValid(input) ==
     IF input.check = ReservedID THEN input.end_days >= 0
@@ -143,8 +159,11 @@ SignalWindowMatches(input) ==
     ELSE input.utilization_lookback = input.lookback
 
 SignalGate(input) ==
-    IF input.check = ReservedID THEN input.end_days <= Horizon
+    IF input.check = ReservedID THEN input.end_days <= Horizon /\ input.count = 1
+         /\ input.forecast = 0 /\ input.renewal = FALSE
+         /\ input.term > 0 /\ input.coverage = TRUE
     ELSE input.hours = 0 /\ input.utilization <= 5 /\ SignalWindowMatches(input)
+         /\ input.compliance_exception = FALSE /\ input.dr_exception = FALSE
 
 Classify(input) ==
     IF input.subject = "" THEN "not-assessed"
@@ -173,7 +192,7 @@ ConsumerReason(input) ==
     ELSE IF ~SignalValid(input) THEN "invalid-quantity"
     ELSE IF ~SignalWindowMatches(input) THEN "mismatched-observation-window"
     ELSE IF ~SignalGate(input) THEN "not-eligible"
-    ELSE "unpriced-cost"
+    ELSE "finding"
 
 PriceAuthority(input) ==
     input.price_source # Missing /\ input.currency # Missing
@@ -507,6 +526,16 @@ EvidenceTypes ==
          /\ input.scope \in {Missing, 1}
          /\ input.account \in {"123456789012", "210987654321"}
          /\ input.region = "us-east-1"
+         /\ input.forecast \in {Missing, -2, 0, 1}
+         /\ input.renewal \in {MissingBool, FALSE, TRUE}
+         /\ input.term \in {Missing, -2, 365}
+         /\ input.coverage \in {MissingBool, FALSE, TRUE}
+         /\ input.compliance_exception \in {MissingBool, FALSE, TRUE}
+         /\ input.dr_exception \in {MissingBool, FALSE, TRUE}
+         /\ input.forecast \in {Missing, -2, 0, 1}
+         /\ input.renewal \in {MissingBool, FALSE, TRUE}
+         /\ input.term \in {Missing, -2, 365}
+         /\ input.coverage \in {MissingBool, FALSE, TRUE}
 
 Bound(result) ==
     /\ result.subject = result.input.subject
@@ -542,7 +571,7 @@ EligibilityIsolatesCheck ==
 
 MatchingSignalsRemainUnpriced ==
     /\ Classify(BoundaryInput) = "not-assessed"
-    /\ ConsumerReason(BoundaryInput) = "unpriced-cost"
+    /\ ConsumerReason(BoundaryInput) = "finding"
     /\ PricedSavings(BoundaryInput) = NoSavings
     /\ Classify(ActiveReservationInput) = "not-eligible"
     /\ PricedSavings(ActiveReservationInput) = NoSavings

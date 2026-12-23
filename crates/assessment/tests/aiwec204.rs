@@ -26,15 +26,13 @@ const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 fn config() -> Wec204Config {
     Wec204Config {
         expiry_horizon_days: 30,
-        savings_threshold_cents: 250,
-        required_lookback_days: 14,
-        idle_utilization_threshold_percent: 5,
+        required_lookback_days: 30,
     }
 }
 
 fn observation() -> ObservationEvidence {
     ObservationEvidence {
-        lookback_days: Some(14),
+        lookback_days: Some(30),
         dependency_scope: Some(DependencyScope::AccountRegion),
     }
 }
@@ -42,8 +40,17 @@ fn observation() -> ObservationEvidence {
 fn reserved_at(end_days_away: i128) -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::ReservedCapacityReservation,
+        reservation_term_days: Some(365),
+        reservation_coverage_complete: Some(true),
+        eligible_workload_forecast: Some(0),
+        renewal_planned: Some(false),
         end_days_away: Some(end_days_away),
-        instance_count: 2,
+        instance_count: 1,
+        host_allocated: None,
+        host_compliance_exception: None,
+        host_disaster_recovery_exception: None,
+        running_instances: None,
+        host_assignment_history_days: None,
         reserved_monthly_cents: Some(100),
         on_demand_monthly_cents: Some(300),
         hours_used_over_lookback: None,
@@ -58,7 +65,16 @@ fn reserved_at(end_days_away: i128) -> Wec204Evidence {
 fn host_at(utilization_percent: i128) -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::DedicatedHost,
+        host_allocated: Some(true),
+        host_compliance_exception: Some(false),
+        host_disaster_recovery_exception: Some(false),
+        running_instances: Some(0),
+        host_assignment_history_days: Some(30),
         end_days_away: None,
+        reservation_term_days: None,
+        reservation_coverage_complete: None,
+        eligible_workload_forecast: None,
+        renewal_planned: None,
         instance_count: 1,
         reserved_monthly_cents: None,
         on_demand_monthly_cents: None,

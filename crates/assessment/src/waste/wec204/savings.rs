@@ -300,7 +300,12 @@ pub fn consume_publications<'a>(
         }) {
             return Err(ConsumerError::Intake(IntakeError::ConflictingPublication));
         }
-        if row.reason() == super::UnpricedReason::NotEligible {
+        if matches!(
+            row.reason(),
+            super::UnpricedReason::NotEligible
+                | super::UnpricedReason::NoFinding(_)
+                | super::UnpricedReason::Excluded(_)
+        ) {
             continue;
         }
         let Some(finding) = current_finding(view, safe, &publication) else {

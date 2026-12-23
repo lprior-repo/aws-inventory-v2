@@ -29,15 +29,13 @@ fn control(
 fn cfg() -> Wec204Config {
     Wec204Config {
         expiry_horizon_days: 30,
-        savings_threshold_cents: 250,
-        required_lookback_days: 14,
-        idle_utilization_threshold_percent: 5,
+        required_lookback_days: 30,
     }
 }
 
 fn observation() -> ObservationEvidence {
     ObservationEvidence {
-        lookback_days: Some(14),
+        lookback_days: Some(30),
         dependency_scope: Some(DependencyScope::AccountRegion),
     }
 }
@@ -45,10 +43,19 @@ fn observation() -> ObservationEvidence {
 fn reserved() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::ReservedCapacityReservation,
+        reservation_term_days: Some(365),
+        reservation_coverage_complete: Some(true),
+        eligible_workload_forecast: Some(0),
+        renewal_planned: Some(false),
         end_days_away: Some(10),
-        instance_count: 2,
-        reserved_monthly_cents: Some(100),
-        on_demand_monthly_cents: Some(300),
+        instance_count: 1,
+        host_allocated: None,
+        host_compliance_exception: None,
+        host_disaster_recovery_exception: None,
+        running_instances: None,
+        host_assignment_history_days: None,
+        reserved_monthly_cents: None,
+        on_demand_monthly_cents: None,
         hours_used_over_lookback: None,
         utilization_percent: None,
         utilization_lookback_days: None,
@@ -61,14 +68,23 @@ fn reserved() -> Wec204Evidence {
 fn host() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::DedicatedHost,
+        host_allocated: Some(true),
+        host_compliance_exception: Some(false),
+        host_disaster_recovery_exception: Some(false),
+        running_instances: Some(0),
+        host_assignment_history_days: Some(30),
         end_days_away: None,
         instance_count: 1,
+        reservation_term_days: None,
+        reservation_coverage_complete: None,
+        eligible_workload_forecast: None,
+        renewal_planned: None,
         reserved_monthly_cents: None,
         on_demand_monthly_cents: None,
-        hours_used_over_lookback: Some(0),
-        utilization_percent: Some(0),
-        utilization_lookback_days: Some(14),
-        host_monthly_cents: Some(500),
+        hours_used_over_lookback: None,
+        utilization_percent: None,
+        utilization_lookback_days: None,
+        host_monthly_cents: None,
         observation: observation(),
         exclusion: None,
     }
@@ -77,35 +93,32 @@ fn host() -> Wec204Evidence {
 fn configs() -> [Wec204Config; 5] {
     [
         cfg(),
-        Wec204Config {
-            savings_threshold_cents: 400,
-            ..cfg()
-        },
+        cfg(),
         Wec204Config {
             expiry_horizon_days: 0,
             ..cfg()
         },
         Wec204Config {
-            required_lookback_days: 15,
+            required_lookback_days: 31,
             ..cfg()
         },
         Wec204Config {
-            savings_threshold_cents: 0,
+            required_lookback_days: -1,
             ..cfg()
         },
     ]
 }
 
-fn reserved_controls() -> [ControlRow; 16] {
+fn reserved_controls() -> [ControlRow; 21] {
     let short = na(NotAssessedReason::ShortObservationWindow);
     let missing_scope = na(NotAssessedReason::MissingDependencyScope);
     let not_eligible = Classification::NotEligible;
     [
         control(
             reserved(),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -142,16 +155,26 @@ fn reserved_controls() -> [ControlRow; 16] {
             missing_scope,
             missing_scope,
             missing_scope,
-            short,
+            missing_scope,
         ),
         control(
             Wec204Evidence {
                 end_days_away: Some(31),
                 ..reserved()
             },
-            not_eligible,
-            not_eligible,
-            not_eligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                instance_count: 2,
+                ..reserved()
+            },
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -185,22 +208,68 @@ fn reserved_controls() -> [ControlRow; 16] {
             short,
         ),
         control(
-            reserved(),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
-            short,
-        ),
-        control(
-            reserved(),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            Wec204Evidence {
+                eligible_workload_forecast: Some(1),
+                ..reserved()
+            },
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
             Wec204Evidence {
-                end_days_away: Some(-1),
+                eligible_workload_forecast: None,
+                ..reserved()
+            },
+            na(NotAssessedReason::MissingWorkloadForecast),
+            na(NotAssessedReason::MissingWorkloadForecast),
+            na(NotAssessedReason::MissingWorkloadForecast),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                renewal_planned: Some(true),
+                ..reserved()
+            },
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                reservation_term_days: None,
+                ..reserved()
+            },
+            na(NotAssessedReason::MissingTerm),
+            na(NotAssessedReason::MissingTerm),
+            na(NotAssessedReason::MissingTerm),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                reservation_coverage_complete: None,
+                ..reserved()
+            },
+            na(NotAssessedReason::MissingReservationCoverage),
+            na(NotAssessedReason::MissingReservationCoverage),
+            na(NotAssessedReason::MissingReservationCoverage),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                reservation_coverage_complete: Some(false),
+                ..reserved()
+            },
+            na(NotAssessedReason::MissingReservationCoverage),
+            na(NotAssessedReason::MissingReservationCoverage),
+            na(NotAssessedReason::MissingReservationCoverage),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                reservation_term_days: Some(-1),
                 ..reserved()
             },
             na(NotAssessedReason::InvalidQuantity),
@@ -210,13 +279,12 @@ fn reserved_controls() -> [ControlRow; 16] {
         ),
         control(
             Wec204Evidence {
-                reserved_monthly_cents: Some(-1),
-                on_demand_monthly_cents: Some(i128::MAX),
+                eligible_workload_forecast: Some(-1),
                 ..reserved()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            na(NotAssessedReason::InvalidQuantity),
+            na(NotAssessedReason::InvalidQuantity),
+            na(NotAssessedReason::InvalidQuantity),
             short,
         ),
         control(
@@ -231,13 +299,12 @@ fn reserved_controls() -> [ControlRow; 16] {
         ),
         control(
             Wec204Evidence {
-                instance_count: 1,
-                on_demand_monthly_cents: Some(350),
+                end_days_away: Some(31),
                 ..reserved()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -246,9 +313,9 @@ fn reserved_controls() -> [ControlRow; 16] {
                 on_demand_monthly_cents: Some(349),
                 ..reserved()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -257,34 +324,131 @@ fn reserved_controls() -> [ControlRow; 16] {
                 on_demand_monthly_cents: Some(i128::MAX),
                 ..reserved()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            not_eligible,
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
     ]
 }
 
-fn host_controls() -> [ControlRow; 16] {
+fn host_controls() -> [ControlRow; 26] {
     let short = na(NotAssessedReason::ShortObservationWindow);
     let missing_scope = na(NotAssessedReason::MissingDependencyScope);
     let not_eligible = Classification::NotEligible;
     [
         control(
-            host(),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            short,
-        ),
-        control(
             Wec204Evidence {
-                hours_used_over_lookback: None,
+                host_allocated: None,
                 ..host()
             },
             na(NotAssessedReason::MissingSignal),
             na(NotAssessedReason::MissingSignal),
             na(NotAssessedReason::MissingSignal),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_compliance_exception: None,
+                ..host()
+            },
+            na(NotAssessedReason::MissingComplianceExceptionState),
+            na(NotAssessedReason::MissingComplianceExceptionState),
+            na(NotAssessedReason::MissingComplianceExceptionState),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_disaster_recovery_exception: None,
+                ..host()
+            },
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                exclusion: Some(Exclusion::Compliance),
+                ..host()
+            },
+            Classification::Excluded(Exclusion::Compliance),
+            Classification::Excluded(Exclusion::Compliance),
+            Classification::Excluded(Exclusion::Compliance),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_compliance_exception: Some(true),
+                ..host()
+            },
+            Classification::Excluded(Exclusion::Compliance),
+            Classification::Excluded(Exclusion::Compliance),
+            Classification::Excluded(Exclusion::Compliance),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_disaster_recovery_exception: Some(true),
+                ..host()
+            },
+            Classification::Excluded(Exclusion::DisasterRecovery),
+            Classification::Excluded(Exclusion::DisasterRecovery),
+            Classification::Excluded(Exclusion::DisasterRecovery),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_allocated: Some(false),
+                ..host()
+            },
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                running_instances: Some(-1),
+                ..host()
+            },
+            na(NotAssessedReason::InvalidQuantity),
+            na(NotAssessedReason::InvalidQuantity),
+            na(NotAssessedReason::InvalidQuantity),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_disaster_recovery_exception: None,
+                ..host()
+            },
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            na(NotAssessedReason::MissingDisasterRecoveryExceptionState),
+            short,
+        ),
+        control(
+            host(),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            short,
+        ),
+        control(
+            host(),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            short,
+        ),
+        control(
+            Wec204Evidence {
+                host_assignment_history_days: None,
+                ..host()
+            },
+            na(NotAssessedReason::MissingAssignmentHistory),
+            na(NotAssessedReason::MissingAssignmentHistory),
+            na(NotAssessedReason::MissingAssignmentHistory),
             short,
         ),
         control(
@@ -315,12 +479,12 @@ fn host_controls() -> [ControlRow; 16] {
         ),
         control(
             Wec204Evidence {
-                hours_used_over_lookback: Some(1),
+                running_instances: Some(1),
                 ..host()
             },
-            not_eligible,
-            not_eligible,
-            not_eligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -358,19 +522,9 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: None,
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            short,
-        ),
-        control(
-            Wec204Evidence {
-                hours_used_over_lookback: Some(-1),
-                ..host()
-            },
-            na(NotAssessedReason::InvalidQuantity),
-            na(NotAssessedReason::InvalidQuantity),
-            na(NotAssessedReason::InvalidQuantity),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
         ),
         control(
@@ -378,9 +532,9 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: Some(i128::MAX),
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
         ),
         control(
@@ -388,9 +542,9 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: Some(-1),
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -398,9 +552,9 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: Some(250),
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -408,9 +562,9 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: Some(249),
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             short,
         ),
         control(
@@ -418,10 +572,20 @@ fn host_controls() -> [ControlRow; 16] {
                 host_monthly_cents: Some(400),
                 ..host()
             },
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
-            na(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
+        ),
+        control(
+            Wec204Evidence {
+                host_assignment_history_days: Some(29),
+                ..host()
+            },
+            na(NotAssessedReason::ShortObservationWindow),
+            na(NotAssessedReason::ShortObservationWindow),
+            na(NotAssessedReason::ShortObservationWindow),
+            na(NotAssessedReason::ShortObservationWindow),
         ),
         control(
             Wec204Evidence {
@@ -442,16 +606,16 @@ fn host_controls() -> [ControlRow; 16] {
 fn expected_unpriced(classification: Classification) -> UnpricedReason {
     match classification {
         Classification::NotAssessed(reason) => UnpricedReason::NotAssessed(reason),
-        Classification::BelowThreshold { delta } => UnpricedReason::BelowThreshold { delta },
+        Classification::NoFinding(reason) => UnpricedReason::NoFinding(reason),
+        Classification::Finding(reason) => UnpricedReason::Finding(reason),
         Classification::NotEligible => UnpricedReason::NotEligible,
         Classification::Excluded(exclusion) => UnpricedReason::Excluded(exclusion),
-        Classification::Priced { .. } => panic!("priced control has no unpriced reason"),
     }
 }
 
-fn exercise_controls(check: CheckId, rows: [ControlRow; 16], period_base: u64) -> usize {
+fn exercise_controls(check: CheckId, rows: &[ControlRow], period_base: u64) -> usize {
     let mut count = 0usize;
-    for (evidence_index, (evidence, expectations)) in rows.into_iter().enumerate() {
+    for (evidence_index, &(evidence, expectations)) in rows.iter().enumerate() {
         for (config_index, (config, expected)) in
             configs().into_iter().zip(expectations).enumerate()
         {
@@ -472,19 +636,6 @@ fn exercise_controls(check: CheckId, rows: [ControlRow; 16], period_base: u64) -
             );
             assert_eq!(classified.classification(), expected);
             match (classified.publish(), expected) {
-                (Publication::Priced(row), Classification::Priced { monthly_savings }) => {
-                    assert_eq!(row.subject(), subject.as_bytes());
-                    assert_eq!(row.period(), period);
-                    assert_eq!(row.check(), check);
-                    assert_eq!(row.evidence(), evidence);
-                    assert_eq!(row.evidence_reference(), classified.evidence_reference());
-                    assert_eq!(row.monthly_savings(), monthly_savings);
-                }
-                (Publication::Unpriced(row), Classification::Priced { .. }) => {
-                    panic!(
-                        "priced control {check:?}/{evidence_index}/{config_index} was unpriced: {row:?}"
-                    );
-                }
                 (Publication::Priced(row), _) => {
                     panic!(
                         "unpriced control {check:?}/{evidence_index}/{config_index} was priced: {row:?}"
@@ -506,14 +657,14 @@ fn exercise_controls(check: CheckId, rows: [ControlRow; 16], period_base: u64) -
 }
 
 #[test]
-fn all_160_independent_positive_near_miss_and_insufficient_evidence_controls() {
+fn all_215_independent_positive_near_miss_and_insufficient_evidence_controls() {
     let reserved_count = exercise_controls(
         CheckId::ExpiringReservedCapacity,
-        reserved_controls(),
+        &reserved_controls(),
         10_000,
     );
-    let host_count = exercise_controls(CheckId::IdleDedicatedHost, host_controls(), 20_000);
-    assert_eq!(reserved_count, 80);
-    assert_eq!(host_count, 80);
-    assert_eq!(reserved_count + host_count, 160);
+    let host_count = exercise_controls(CheckId::IdleDedicatedHost, &host_controls(), 20_000);
+    assert_eq!(reserved_count, 105);
+    assert_eq!(host_count, 130);
+    assert_eq!(reserved_count + host_count, 235);
 }

@@ -4,15 +4,13 @@ use crate::evidence::fact::EvidenceReference;
 fn cfg() -> Wec204Config {
     Wec204Config {
         expiry_horizon_days: 30,
-        savings_threshold_cents: 250,
-        required_lookback_days: 14,
-        idle_utilization_threshold_percent: 5,
+        required_lookback_days: 30,
     }
 }
 
 fn observation() -> ObservationEvidence {
     ObservationEvidence {
-        lookback_days: Some(14),
+        lookback_days: Some(30),
         dependency_scope: Some(DependencyScope::AccountRegion),
     }
 }
@@ -20,10 +18,19 @@ fn observation() -> ObservationEvidence {
 fn reserved() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::ReservedCapacityReservation,
+        reservation_term_days: Some(365),
+        reservation_coverage_complete: Some(true),
+        eligible_workload_forecast: Some(0),
+        renewal_planned: Some(false),
         end_days_away: Some(10),
-        instance_count: 2,
-        reserved_monthly_cents: Some(100),
-        on_demand_monthly_cents: Some(300),
+        instance_count: 1,
+        host_allocated: None,
+        host_compliance_exception: None,
+        host_disaster_recovery_exception: None,
+        running_instances: None,
+        host_assignment_history_days: None,
+        reserved_monthly_cents: None,
+        on_demand_monthly_cents: None,
         hours_used_over_lookback: None,
         utilization_percent: None,
         utilization_lookback_days: None,
@@ -36,14 +43,23 @@ fn reserved() -> Wec204Evidence {
 fn host() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::DedicatedHost,
+        host_allocated: Some(true),
+        host_compliance_exception: Some(false),
+        host_disaster_recovery_exception: Some(false),
+        running_instances: Some(0),
+        host_assignment_history_days: Some(30),
         end_days_away: None,
         instance_count: 1,
+        reservation_term_days: None,
+        reservation_coverage_complete: None,
+        eligible_workload_forecast: None,
+        renewal_planned: None,
         reserved_monthly_cents: None,
         on_demand_monthly_cents: None,
-        hours_used_over_lookback: Some(0),
-        utilization_percent: Some(0),
-        utilization_lookback_days: Some(14),
-        host_monthly_cents: Some(500),
+        hours_used_over_lookback: None,
+        utilization_percent: None,
+        utilization_lookback_days: None,
+        host_monthly_cents: None,
         observation: observation(),
         exclusion: None,
     }
@@ -81,11 +97,16 @@ fn policy_table_has_separate_complete_stable_ids() {
         assert!(!policy.signal_units.is_empty());
         assert!(!policy.amount_units.is_empty());
         assert!(!policy.remediation.is_empty());
-        assert!(policy.threshold_cents > 0);
         assert!(policy.lookback_days > 0);
         assert_eq!(
             policy.exclusions,
-            [Exclusion::Protection, Exclusion::Retention]
+            [
+                Exclusion::Protection,
+                Exclusion::Retention,
+                Exclusion::Compliance,
+                Exclusion::DisasterRecovery,
+                Exclusion::ReservedHost,
+            ]
         );
         assert_eq!(policy.check.policy().check, policy.check);
     }
@@ -100,6 +121,124 @@ fn policy_table_has_separate_complete_stable_ids() {
 }
 
 #[test]
+fn reservation_contract_predicates_produce_findings_only_for_zero_forecast_no_renewal_count_one() {
+    let positive = reserved();
+    assert_eq!(positive.instance_count, 1);
+    assert_eq!(positive.eligible_workload_forecast, Some(0));
+    assert_eq!(positive.renewal_planned, Some(false));
+    assert_eq!(
+        classify(CheckId::ExpiringReservedCapacity, positive, cfg()),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
+    );
+
+    for near_miss in [
+        Wec204Evidence {
+            end_days_away: Some(31),
+            ..positive
+        },
+        Wec204Evidence {
+            instance_count: 2,
+            ..positive
+        },
+        Wec204Evidence {
+            eligible_workload_forecast: Some(1),
+            ..positive
+        },
+        Wec204Evidence {
+            renewal_planned: Some(true),
+            ..positive
+        },
+    ] {
+        assert_eq!(
+            classify(CheckId::ExpiringReservedCapacity, near_miss, cfg()),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+        );
+    }
+
+    for (missing, reason) in [
+        (
+            Wec204Evidence {
+                eligible_workload_forecast: None,
+                ..positive
+            },
+            NotAssessedReason::MissingWorkloadForecast,
+        ),
+        (
+            Wec204Evidence {
+                renewal_planned: None,
+                ..positive
+            },
+            NotAssessedReason::MissingRenewalState,
+        ),
+        (
+            Wec204Evidence {
+                reservation_coverage_complete: None,
+                ..positive
+            },
+            NotAssessedReason::MissingReservationCoverage,
+        ),
+    ] {
+        assert_eq!(
+            classify(CheckId::ExpiringReservedCapacity, missing, cfg()),
+            Classification::NotAssessed(reason),
+        );
+    }
+}
+
+#[test]
+fn dedicated_host_requires_explicit_compliance_and_dr_absence() {
+    let positive = host();
+    assert_eq!(positive.host_compliance_exception, Some(false));
+    assert_eq!(positive.host_disaster_recovery_exception, Some(false));
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, positive, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+    for (missing, reason) in [
+        (
+            Wec204Evidence {
+                host_compliance_exception: None,
+                ..positive
+            },
+            NotAssessedReason::MissingComplianceExceptionState,
+        ),
+        (
+            Wec204Evidence {
+                host_disaster_recovery_exception: None,
+                ..positive
+            },
+            NotAssessedReason::MissingDisasterRecoveryExceptionState,
+        ),
+    ] {
+        assert_eq!(
+            classify(CheckId::IdleDedicatedHost, missing, cfg()),
+            Classification::NotAssessed(reason),
+        );
+    }
+    for (exception, expected) in [
+        (
+            Wec204Evidence {
+                host_compliance_exception: Some(true),
+                ..positive
+            },
+            Classification::Excluded(Exclusion::Compliance),
+        ),
+        (
+            Wec204Evidence {
+                host_disaster_recovery_exception: Some(true),
+                ..positive
+            },
+            Classification::Excluded(Exclusion::DisasterRecovery),
+        ),
+    ] {
+        assert_eq!(
+            classify(CheckId::IdleDedicatedHost, exception, cfg()),
+            expected
+        );
+    }
+}
+
+#[test]
 fn deployed_signals_preserve_identity_but_do_not_claim_unbound_savings() {
     let reserved_classified = ClassifiedResource::new(
         b"reservation-1",
@@ -111,11 +250,11 @@ fn deployed_signals_preserve_identity_but_do_not_claim_unbound_savings() {
     );
     assert_eq!(
         reserved_classified.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
     );
     assert_unpriced(
         &reserved_classified,
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     );
     assert_eq!(
         classify(CheckId::IdleDedicatedHost, reserved(), cfg()),
@@ -132,11 +271,11 @@ fn deployed_signals_preserve_identity_but_do_not_claim_unbound_savings() {
     );
     assert_eq!(
         host_classified.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
     );
     assert_unpriced(
         &host_classified,
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     );
     assert_eq!(
         classify(CheckId::ExpiringReservedCapacity, host(), cfg()),
@@ -162,7 +301,7 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             CheckId::ExpiringReservedCapacity,
             Wec204Evidence {
                 observation: ObservationEvidence {
-                    lookback_days: Some(14),
+                    lookback_days: Some(30),
                     dependency_scope: None,
                 },
                 ..reserved()
@@ -192,7 +331,7 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
                 observation: ObservationEvidence {
-                    lookback_days: Some(14),
+                    lookback_days: Some(30),
                     dependency_scope: None,
                 },
                 ..host()
@@ -202,7 +341,7 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
-                hours_used_over_lookback: None,
+                host_allocated: None,
                 ..host()
             },
             NotAssessedReason::MissingSignal,
@@ -210,34 +349,66 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
-                utilization_percent: None,
+                host_compliance_exception: None,
                 ..host()
             },
-            NotAssessedReason::MissingSignal,
+            NotAssessedReason::MissingComplianceExceptionState,
         ),
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
-                utilization_lookback_days: None,
+                host_disaster_recovery_exception: None,
                 ..host()
             },
-            NotAssessedReason::MissingSignal,
+            NotAssessedReason::MissingDisasterRecoveryExceptionState,
+        ),
+        (
+            CheckId::ExpiringReservedCapacity,
+            Wec204Evidence {
+                reservation_term_days: None,
+                ..reserved()
+            },
+            NotAssessedReason::MissingTerm,
+        ),
+        (
+            CheckId::ExpiringReservedCapacity,
+            Wec204Evidence {
+                reservation_coverage_complete: None,
+                ..reserved()
+            },
+            NotAssessedReason::MissingReservationCoverage,
+        ),
+        (
+            CheckId::ExpiringReservedCapacity,
+            Wec204Evidence {
+                eligible_workload_forecast: None,
+                ..reserved()
+            },
+            NotAssessedReason::MissingWorkloadForecast,
+        ),
+        (
+            CheckId::ExpiringReservedCapacity,
+            Wec204Evidence {
+                renewal_planned: None,
+                ..reserved()
+            },
+            NotAssessedReason::MissingRenewalState,
         ),
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
-                utilization_lookback_days: Some(13),
+                running_instances: None,
                 ..host()
             },
-            NotAssessedReason::MismatchedObservationWindow,
+            NotAssessedReason::MissingAssignmentHistory,
         ),
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
-                host_monthly_cents: None,
+                host_assignment_history_days: None,
                 ..host()
             },
-            NotAssessedReason::UnpricedCost,
+            NotAssessedReason::MissingAssignmentHistory,
         ),
     ];
     for (index, (check, evidence, reason)) in cases.into_iter().enumerate() {
@@ -291,22 +462,6 @@ fn partial_or_invalid_observations_never_become_negative_or_zero() {
             expiry_horizon_days: -1,
             ..cfg()
         },
-        Wec204Config {
-            savings_threshold_cents: 0,
-            ..cfg()
-        },
-        Wec204Config {
-            savings_threshold_cents: -1,
-            ..cfg()
-        },
-        Wec204Config {
-            idle_utilization_threshold_percent: -1,
-            ..cfg()
-        },
-        Wec204Config {
-            idle_utilization_threshold_percent: 101,
-            ..cfg()
-        },
     ] {
         assert_eq!(
             classify(CheckId::ExpiringReservedCapacity, reserved(), invalid),
@@ -317,19 +472,93 @@ fn partial_or_invalid_observations_never_become_negative_or_zero() {
 
 #[test]
 fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
-    for hours in [1, 2, 14, i128::MAX] {
+    let positive = reserved();
+    assert_eq!(positive.instance_count, 1);
+    assert_eq!(positive.eligible_workload_forecast, Some(0));
+    assert_eq!(positive.renewal_planned, Some(false));
+    assert_eq!(
+        classify(CheckId::ExpiringReservedCapacity, positive, cfg()),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
+    );
+    for near_miss in [
+        Wec204Evidence {
+            instance_count: 2,
+            ..positive
+        },
+        Wec204Evidence {
+            eligible_workload_forecast: Some(1),
+            ..positive
+        },
+        Wec204Evidence {
+            renewal_planned: Some(true),
+            ..positive
+        },
+    ] {
+        assert_eq!(
+            classify(CheckId::ExpiringReservedCapacity, near_miss, cfg()),
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
+        );
+    }
+    for (missing, reason) in [
+        (
+            Wec204Evidence {
+                eligible_workload_forecast: None,
+                ..positive
+            },
+            NotAssessedReason::MissingWorkloadForecast,
+        ),
+        (
+            Wec204Evidence {
+                renewal_planned: None,
+                ..positive
+            },
+            NotAssessedReason::MissingRenewalState,
+        ),
+    ] {
+        assert_eq!(
+            classify(CheckId::ExpiringReservedCapacity, missing, cfg()),
+            Classification::NotAssessed(reason),
+        );
+    }
+    let positive_host = host();
+    for (missing, reason) in [
+        (
+            Wec204Evidence {
+                host_compliance_exception: None,
+                ..positive_host
+            },
+            NotAssessedReason::MissingComplianceExceptionState,
+        ),
+        (
+            Wec204Evidence {
+                host_disaster_recovery_exception: None,
+                ..positive_host
+            },
+            NotAssessedReason::MissingDisasterRecoveryExceptionState,
+        ),
+    ] {
+        assert_eq!(
+            classify(CheckId::IdleDedicatedHost, missing, cfg()),
+            Classification::NotAssessed(reason),
+        );
+    }
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, positive_host, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+    for running in [1, 2, 14, i128::MAX] {
         let active = Wec204Evidence {
-            hours_used_over_lookback: Some(hours),
+            running_instances: Some(running),
             ..host()
         };
         assert_eq!(
             classify(CheckId::IdleDedicatedHost, active, cfg()),
-            Classification::NotEligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
         );
     }
-    for hours in [-1, i128::MIN] {
+    for running in [-1, i128::MIN] {
         let invalid = Wec204Evidence {
-            hours_used_over_lookback: Some(hours),
+            running_instances: Some(running),
             ..host()
         };
         assert_eq!(
@@ -337,18 +566,47 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
     }
-    for utilization in [6, 100, i128::MAX] {
-        let active = Wec204Evidence {
-            utilization_percent: Some(utilization),
+    for days in [-1, i128::MIN] {
+        let invalid = Wec204Evidence {
+            host_assignment_history_days: Some(days),
             ..host()
         };
         assert_eq!(
-            classify(CheckId::IdleDedicatedHost, active, cfg()),
-            if utilization <= 100 {
-                Classification::NotEligible
-            } else {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            },
+            classify(CheckId::IdleDedicatedHost, invalid, cfg()),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        );
+    }
+    // Utilization observations do not substitute for assignment history or the
+    // explicit running-instance count used by this policy.
+    let utilization_only = Wec204Evidence {
+        utilization_percent: Some(i128::MAX),
+        ..host()
+    };
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, utilization_only, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+    for (history_days, expected) in [
+        (
+            29,
+            Classification::NotAssessed(NotAssessedReason::ShortObservationWindow),
+        ),
+        (
+            30,
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+        ),
+        (
+            i128::MAX,
+            Classification::Finding(FindingReason::IdleDedicatedHost),
+        ),
+    ] {
+        let evidence = Wec204Evidence {
+            host_assignment_history_days: Some(history_days),
+            ..host()
+        };
+        assert_eq!(
+            classify(CheckId::IdleDedicatedHost, evidence, cfg()),
+            expected
         );
     }
     let threshold = Wec204Evidence {
@@ -357,16 +615,24 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
     };
     assert_eq!(
         classify(CheckId::IdleDedicatedHost, threshold, cfg()),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
     );
-    for utilization in [-1, i128::MIN] {
-        let invalid = Wec204Evidence {
-            utilization_percent: Some(utilization),
-            ..host()
+    let invalid_utilization_only = Wec204Evidence {
+        utilization_percent: Some(i128::MIN),
+        ..host()
+    };
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, invalid_utilization_only, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+    for days in [0, 30] {
+        let evidence = Wec204Evidence {
+            end_days_away: Some(days),
+            ..reserved()
         };
         assert_eq!(
-            classify(CheckId::IdleDedicatedHost, invalid, cfg()),
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+            classify(CheckId::ExpiringReservedCapacity, evidence, cfg()),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
         );
     }
     let horizon = Wec204Evidence {
@@ -383,15 +649,15 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
     );
     assert_eq!(
         horizon_classified.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
     );
     assert_unpriced(
         &horizon_classified,
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     );
     assert_eq!(
         classify(CheckId::ExpiringReservedCapacity, horizon, cfg()),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
     );
     for days in [31, 32, i128::MAX] {
         let active = Wec204Evidence {
@@ -400,7 +666,7 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
         };
         assert_eq!(
             classify(CheckId::ExpiringReservedCapacity, active, cfg()),
-            Classification::NotEligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
         );
     }
     for days in [-1, i128::MIN] {
@@ -458,7 +724,7 @@ fn every_matching_signal_stays_unpriced_regardless_of_unbound_cost_values() {
         };
         assert_eq!(
             classify(CheckId::ExpiringReservedCapacity, evidence, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
         );
     }
     for host_rate in [0, 249, 250, 251, i128::MAX] {
@@ -468,7 +734,7 @@ fn every_matching_signal_stays_unpriced_regardless_of_unbound_cost_values() {
         };
         assert_eq!(
             classify(CheckId::IdleDedicatedHost, evidence, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
         );
     }
     let missing_reservation_price = Wec204Evidence {
@@ -499,13 +765,16 @@ fn every_matching_signal_stays_unpriced_regardless_of_unbound_cost_values() {
             },
         ),
     ] {
-        assert_eq!(
-            classify(check, unpriced, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
+        let expected = match check {
+            CheckId::ExpiringReservedCapacity => {
+                Classification::Finding(FindingReason::ExpiringReservedCapacity)
+            }
+            CheckId::IdleDedicatedHost => Classification::Finding(FindingReason::IdleDedicatedHost),
+        };
+        assert_eq!(classify(check, unpriced, cfg()), expected);
         assert_eq!(
             classify(check, recovered, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            expected,
             "restoring an unbound legacy scalar does not establish price authority",
         );
     }
@@ -562,11 +831,11 @@ fn adverse_and_forged_price_values_never_publish_savings() {
         };
         assert_eq!(
             classify(CheckId::ExpiringReservedCapacity, reservation, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::ExpiringReservedCapacity),
         );
         assert_eq!(
             classify(CheckId::IdleDedicatedHost, host_evidence, cfg()),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
         );
     }
 }
@@ -640,7 +909,7 @@ fn duplicate_evidence_is_one_item_and_conflicts_publish_nothing() {
         assert_eq!(row.check(), CheckId::ExpiringReservedCapacity);
         assert_eq!(
             row.reason(),
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+            UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity)
         );
     }
 

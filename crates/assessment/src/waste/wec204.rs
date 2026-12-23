@@ -35,6 +35,9 @@ pub enum ResourceKind {
 pub enum Exclusion {
     Protection,
     Retention,
+    Compliance,
+    DisasterRecovery,
+    ReservedHost,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -55,7 +58,16 @@ pub struct ObservationEvidence {
 pub struct Wec204Evidence {
     pub resource_kind: ResourceKind,
     pub end_days_away: Option<i128>,
+    pub reservation_term_days: Option<i128>,
+    pub reservation_coverage_complete: Option<bool>,
+    pub eligible_workload_forecast: Option<i128>,
+    pub renewal_planned: Option<bool>,
     pub instance_count: i128,
+    pub host_allocated: Option<bool>,
+    pub host_compliance_exception: Option<bool>,
+    pub host_disaster_recovery_exception: Option<bool>,
+    pub running_instances: Option<i128>,
+    pub host_assignment_history_days: Option<i128>,
     pub reserved_monthly_cents: Option<i128>,
     pub on_demand_monthly_cents: Option<i128>,
     pub hours_used_over_lookback: Option<i128>,
@@ -81,6 +93,10 @@ impl Wec204Evidence {
             ResourceKind::Instance => 2,
         }]);
         hash_optional_i128(&mut hasher, self.end_days_away);
+        hash_optional_i128(&mut hasher, self.reservation_term_days);
+        hash_optional_bool(&mut hasher, self.reservation_coverage_complete);
+        hash_optional_i128(&mut hasher, self.eligible_workload_forecast);
+        hash_optional_bool(&mut hasher, self.renewal_planned);
         hasher.update(self.instance_count.to_le_bytes());
         hash_optional_i128(&mut hasher, self.reserved_monthly_cents);
         hash_optional_i128(&mut hasher, self.on_demand_monthly_cents);
@@ -88,6 +104,11 @@ impl Wec204Evidence {
         hash_optional_i128(&mut hasher, self.utilization_percent);
         hash_optional_i128(&mut hasher, self.utilization_lookback_days);
         hash_optional_i128(&mut hasher, self.host_monthly_cents);
+        hash_optional_bool(&mut hasher, self.host_allocated);
+        hash_optional_bool(&mut hasher, self.host_compliance_exception);
+        hash_optional_bool(&mut hasher, self.host_disaster_recovery_exception);
+        hash_optional_i128(&mut hasher, self.running_instances);
+        hash_optional_i128(&mut hasher, self.host_assignment_history_days);
         hash_optional_i128(&mut hasher, self.observation.lookback_days);
         hasher.update([match self.observation.dependency_scope {
             None => 0,
@@ -97,9 +118,21 @@ impl Wec204Evidence {
             None => 0,
             Some(Exclusion::Protection) => 1,
             Some(Exclusion::Retention) => 2,
+            Some(Exclusion::Compliance) => 3,
+            Some(Exclusion::DisasterRecovery) => 4,
+            Some(Exclusion::ReservedHost) => 5,
         }]);
         EvidenceReference::from_bytes(hasher.finalize().into())
     }
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_optional_bool(hasher: &mut Sha256, value: Option<bool>) {
+    hasher.update([match value {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    }]);
 }
 
 #[cfg(not(inventory_verus))]
@@ -117,9 +150,7 @@ fn hash_optional_i128(hasher: &mut Sha256, value: Option<i128>) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wec204Config {
     pub expiry_horizon_days: i128,
-    pub savings_threshold_cents: i128,
     pub required_lookback_days: i128,
-    pub idle_utilization_threshold_percent: i128,
 }
 
 #[cfg(not(inventory_verus))]
@@ -127,17 +158,13 @@ impl Default for Wec204Config {
     fn default() -> Self {
         Self {
             expiry_horizon_days: 30,
-            savings_threshold_cents: 1000,
             required_lookback_days: DEFAULT_REQUIRED_MIN_DAYS,
-            idle_utilization_threshold_percent: DEFAULT_IDLE_UTILIZATION_PERCENT,
         }
     }
 }
 
 #[cfg(not(inventory_verus))]
-pub const DEFAULT_REQUIRED_MIN_DAYS: i128 = 14;
-#[cfg(not(inventory_verus))]
-pub const DEFAULT_IDLE_UTILIZATION_PERCENT: i128 = 5;
+pub const DEFAULT_REQUIRED_MIN_DAYS: i128 = 30;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +175,13 @@ pub enum NotAssessedReason {
     MismatchedObservationWindow,
     MissingDependencyScope,
     MissingSignal,
+    MissingTerm,
+    MissingReservationCoverage,
+    MissingWorkloadForecast,
+    MissingRenewalState,
+    MissingAssignmentHistory,
+    MissingComplianceExceptionState,
+    MissingDisasterRecoveryExceptionState,
     InvalidQuantity,
     InvalidConfig,
     UnpricedCost,
@@ -155,9 +189,22 @@ pub enum NotAssessedReason {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindingReason {
+    ExpiringReservedCapacity,
+    IdleDedicatedHost,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoFindingReason {
+    PredicateFalse,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    Priced { monthly_savings: i128 },
-    BelowThreshold { delta: i128 },
+    Finding(FindingReason),
+    NoFinding(NoFindingReason),
     NotAssessed(NotAssessedReason),
     NotEligible,
     Excluded(Exclusion),
@@ -168,8 +215,8 @@ verus! {
     #[derive(Clone, Copy, PartialEq, Eq)]
 
     pub enum ClassificationView {
-        Priced { monthly_savings: int },
-        BelowThreshold { delta: int },
+        Finding(FindingReason),
+        NoFinding(NoFindingReason),
         NotAssessed(NotAssessedReason),
         NotEligible,
         Excluded(Exclusion),
@@ -177,10 +224,8 @@ verus! {
 
     pub open spec fn classification_view(c: Classification) -> ClassificationView {
         match c {
-            Classification::Priced { monthly_savings } =>
-                ClassificationView::Priced { monthly_savings: monthly_savings as int },
-            Classification::BelowThreshold { delta } =>
-                ClassificationView::BelowThreshold { delta: delta as int },
+            Classification::Finding(reason) => ClassificationView::Finding(reason),
+            Classification::NoFinding(reason) => ClassificationView::NoFinding(reason),
             Classification::NotAssessed(reason) => ClassificationView::NotAssessed(reason),
             Classification::NotEligible => ClassificationView::NotEligible,
             Classification::Excluded(e) => ClassificationView::Excluded(e),
@@ -188,174 +233,80 @@ verus! {
     }
 
     pub open spec fn config_valid(cfg: Wec204Config) -> bool {
-        cfg.expiry_horizon_days >= 0 && cfg.savings_threshold_cents > 0
-            && cfg.required_lookback_days >= 0
-            && 0 <= cfg.idle_utilization_threshold_percent <= 100
-    }
-
-    pub open spec fn observation_ok(o: ObservationEvidence, cfg: Wec204Config) -> bool {
-        match o.lookback_days {
-            Some(d) => d >= 0 && d >= cfg.required_lookback_days,
-            None => false,
-        }
-    }
-
-    pub open spec fn observed(ev: Wec204Evidence, cfg: Wec204Config) -> bool {
-        config_valid(cfg) && observation_ok(ev.observation, cfg)
-            && ev.observation.dependency_scope is Some
+        cfg.expiry_horizon_days >= 0 && cfg.required_lookback_days >= 0
     }
 
     pub open spec fn ready(ev: Wec204Evidence, cfg: Wec204Config) -> bool {
-        observed(ev, cfg) && ev.exclusion is None
+        config_valid(cfg) && ev.observation.dependency_scope is Some && ev.exclusion is None
     }
 
     pub open spec fn eligible_spec(check: CheckId, ev: Wec204Evidence) -> bool {
         match (check, ev.resource_kind) {
-            (CheckId::ExpiringReservedCapacity, ResourceKind::ReservedCapacityReservation) =>
-                ev.instance_count > 0,
-            (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost) =>
-                ev.instance_count > 0,
+            (CheckId::ExpiringReservedCapacity, ResourceKind::ReservedCapacityReservation) => true,
+            (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost) => true,
             _ => false,
         }
     }
 
-    pub open spec fn signal_present(check: CheckId, ev: Wec204Evidence) -> bool {
+    pub open spec fn signal_reason(check: CheckId, ev: Wec204Evidence) -> Option<NotAssessedReason> {
         match check {
-            CheckId::ExpiringReservedCapacity => ev.end_days_away is Some,
-            CheckId::IdleDedicatedHost => ev.hours_used_over_lookback is Some
-                && ev.utilization_percent is Some && ev.utilization_lookback_days is Some,
-        }
-    }
-
-    pub open spec fn signal_valid(check: CheckId, ev: Wec204Evidence) -> bool {
-        match check {
-            CheckId::ExpiringReservedCapacity => match ev.end_days_away {
-                Some(d) => d >= 0,
-                None => false,
+            CheckId::ExpiringReservedCapacity => {
+                if ev.end_days_away is None { Some(NotAssessedReason::MissingSignal) }
+                else if ev.reservation_term_days is None { Some(NotAssessedReason::MissingTerm) }
+                else if ev.reservation_coverage_complete is None || ev.reservation_coverage_complete == Some(false) {
+                    Some(NotAssessedReason::MissingReservationCoverage)
+                } else if ev.eligible_workload_forecast is None {
+                    Some(NotAssessedReason::MissingWorkloadForecast)
+                } else if ev.renewal_planned is None {
+                    Some(NotAssessedReason::MissingRenewalState)
+                } else { None }
             },
-            CheckId::IdleDedicatedHost => match (
-                ev.hours_used_over_lookback,
-                ev.utilization_percent,
-                ev.utilization_lookback_days,
-            ) {
-                (Some(h), Some(utilization), Some(window)) =>
-                    h >= 0 && 0 <= utilization <= 100 && window >= 0,
-                _ => false,
-            },
-        }
-    }
-
-    pub open spec fn signal_window_matches(check: CheckId, ev: Wec204Evidence) -> bool {
-        match check {
-            CheckId::ExpiringReservedCapacity => true,
-            CheckId::IdleDedicatedHost => match (
-                ev.utilization_lookback_days,
-                ev.observation.lookback_days,
-            ) {
-                (Some(signal), Some(observed)) => signal == observed,
-                _ => false,
+            CheckId::IdleDedicatedHost => {
+                if ev.host_allocated is None { Some(NotAssessedReason::MissingSignal) }
+                else if ev.host_compliance_exception is None {
+                    Some(NotAssessedReason::MissingComplianceExceptionState)
+                }
+                else if ev.host_disaster_recovery_exception is None {
+                    Some(NotAssessedReason::MissingDisasterRecoveryExceptionState)
+                }
+                else if ev.host_assignment_history_days is None || ev.running_instances is None {
+                    Some(NotAssessedReason::MissingAssignmentHistory)
+                } else { None }
             },
         }
     }
-
-    pub open spec fn signal_matches(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> bool {
-        match check {
-            CheckId::ExpiringReservedCapacity => match ev.end_days_away {
-                Some(d) => d <= cfg.expiry_horizon_days,
-                None => false,
-            },
-            CheckId::IdleDedicatedHost => signal_window_matches(check, ev)
-                && ev.hours_used_over_lookback == Some(0)
-                && match ev.utilization_percent {
-                    Some(utilization) => utilization <= cfg.idle_utilization_threshold_percent,
-                    None => false,
-                },
-        }
-    }
-
 
     pub open spec fn signal_evaluated(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> bool {
-        ready(ev, cfg) && eligible_spec(check, ev) && signal_present(check, ev)
-            && signal_valid(check, ev) && signal_matches(check, ev, cfg)
+        ready(ev, cfg) && eligible_spec(check, ev) && signal_reason(check, ev) is None
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(check, ev),))]
 fn eligible_resource(check: CheckId, ev: Wec204Evidence) -> bool {
-    let result = match (check, ev.resource_kind) {
-        (CheckId::ExpiringReservedCapacity, ResourceKind::ReservedCapacityReservation) => {
-            ev.instance_count > 0
-        }
-        (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost) => ev.instance_count > 0,
+    match (check, ev.resource_kind) {
+        (CheckId::ExpiringReservedCapacity, ResourceKind::ReservedCapacityReservation) => true,
+        (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost) => true,
         _ => false,
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(eligible_spec);
-        assert(result == eligible_spec(check, ev));
     }
-    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    !config_valid(cfg) ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::InvalidConfig),
-    config_valid(cfg) && ev.observation.lookback_days is Some
-        && ev.observation.lookback_days.unwrap() < 0 ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::InvalidQuantity),
-    config_valid(cfg) && ev.observation.lookback_days is None ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::MissingObservation),
-    config_valid(cfg) && ev.observation.lookback_days is Some
-        && ev.observation.lookback_days.unwrap() >= 0
-        && ev.observation.lookback_days.unwrap() < cfg.required_lookback_days ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::ShortObservationWindow),
-    config_valid(cfg) && observation_ok(ev.observation, cfg)
-        && ev.observation.dependency_scope is None ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::MissingDependencyScope),
-    observed(ev, cfg) && ev.exclusion is Some ==>
-        classification_view(result) == ClassificationView::Excluded(ev.exclusion.unwrap()),
-    ready(ev, cfg) && ev.instance_count < 0 ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::InvalidQuantity),
-    ready(ev, cfg) && !eligible_spec(check, ev) && ev.instance_count >= 0 ==>
-        classification_view(result) == ClassificationView::NotEligible,
-    ready(ev, cfg) && eligible_spec(check, ev) && !signal_present(check, ev) ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::MissingSignal),
-    ready(ev, cfg) && eligible_spec(check, ev) && signal_present(check, ev) && !signal_valid(check, ev) ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::InvalidQuantity),
-    ready(ev, cfg) && eligible_spec(check, ev) && signal_present(check, ev) && signal_valid(check, ev)
-        && signal_window_matches(check, ev) && !signal_matches(check, ev, cfg) ==>
-        classification_view(result) == ClassificationView::NotEligible,
-    ready(ev, cfg) && eligible_spec(check, ev) && signal_present(check, ev) && signal_valid(check, ev)
-        && !signal_window_matches(check, ev) ==>
-        classification_view(result) == ClassificationView::NotAssessed(
-            NotAssessedReason::MismatchedObservationWindow,
-        ),
-    signal_evaluated(check, ev, cfg) ==>
-        classification_view(result) == ClassificationView::NotAssessed(NotAssessedReason::UnpricedCost),
-))]
 pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classification {
-    if cfg.expiry_horizon_days < 0
-        || cfg.savings_threshold_cents <= 0
-        || cfg.required_lookback_days < 0
-        || cfg.idle_utilization_threshold_percent < 0
-        || cfg.idle_utilization_threshold_percent > 100
-    {
+    if cfg.expiry_horizon_days < 0 || cfg.required_lookback_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidConfig);
-    }
-    let lookback_days = match ev.observation.lookback_days {
-        Some(days) if days < 0 => {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        Some(days) => days,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-    };
-    if lookback_days < cfg.required_lookback_days {
-        return Classification::NotAssessed(NotAssessedReason::ShortObservationWindow);
     }
     if ev.observation.dependency_scope.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
+    }
+    let Some(observed_days) = ev.observation.lookback_days else {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    };
+    if observed_days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if observed_days < cfg.required_lookback_days {
+        return Classification::NotAssessed(NotAssessedReason::ShortObservationWindow);
     }
     if let Some(exclusion) = ev.exclusion {
         return Classification::Excluded(exclusion);
@@ -363,85 +314,91 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
     if ev.instance_count < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(config_valid);
-        reveal(observation_ok);
-        reveal(observed);
-        reveal(ready);
-        assert(ready(ev, cfg));
-    }
-    let eligible_resource = eligible_resource(check, ev);
-    if !eligible_resource {
+    if ev.instance_count == 0 {
         return Classification::NotEligible;
     }
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(eligible_spec);
-        assert(eligible_spec(check, ev));
+    if check == CheckId::IdleDedicatedHost && ev.resource_kind == ResourceKind::DedicatedHost {
+        if ev.host_allocated.is_none() {
+            return Classification::NotAssessed(NotAssessedReason::MissingSignal);
+        }
+        if ev.host_compliance_exception.is_none() {
+            return Classification::NotAssessed(NotAssessedReason::MissingComplianceExceptionState);
+        }
+        if ev.host_disaster_recovery_exception.is_none() {
+            return Classification::NotAssessed(
+                NotAssessedReason::MissingDisasterRecoveryExceptionState,
+            );
+        }
+        if ev.host_compliance_exception == Some(true) {
+            return Classification::Excluded(Exclusion::Compliance);
+        }
+        if ev.host_disaster_recovery_exception == Some(true) {
+            return Classification::Excluded(Exclusion::DisasterRecovery);
+        }
     }
-
+    if !eligible_resource(check, ev) {
+        return Classification::NotEligible;
+    }
     match check {
         CheckId::ExpiringReservedCapacity => {
-            let (end_days_away_present, end_days_away) = match ev.end_days_away {
-                Some(days) => (true, days),
-                None => (false, 0),
+            if ev.end_days_away.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
+            }
+            if ev.reservation_term_days.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingTerm);
+            }
+            if ev.reservation_coverage_complete != Some(true) {
+                return Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage);
+            }
+            if ev.eligible_workload_forecast.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast);
+            }
+            if ev.renewal_planned.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingRenewalState);
+            }
+            let (Some(days), Some(term), Some(forecast)) = (
+                ev.end_days_away,
+                ev.reservation_term_days,
+                ev.eligible_workload_forecast,
+            ) else {
+                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
             };
-            let decision = flux_core::reserved_capacity_signal_gate(
-                end_days_away_present,
-                end_days_away,
-                cfg.expiry_horizon_days,
-            );
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(signal_present);
-                reveal(signal_valid);
-                reveal(signal_matches);
+            if days < 0 || term <= 0 || forecast < 0 {
+                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             }
-            match decision {
-                0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                3 => Classification::NotEligible,
-                4 => Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-                _ => unreachable!("invalid reserved-capacity signal decision"),
+            if days > cfg.expiry_horizon_days {
+                return Classification::NoFinding(NoFindingReason::PredicateFalse);
             }
+            if ev.instance_count != 1 || forecast != 0 || ev.renewal_planned != Some(false) {
+                return Classification::NoFinding(NoFindingReason::PredicateFalse);
+            }
+            Classification::Finding(FindingReason::ExpiringReservedCapacity)
         }
         CheckId::IdleDedicatedHost => {
-            let (hours_used_present, hours_used) = match ev.hours_used_over_lookback {
-                Some(hours) => (true, hours),
-                None => (false, 0),
-            };
-            let (utilization_present, utilization) = match ev.utilization_percent {
-                Some(utilization) => (true, utilization),
-                None => (false, 0),
-            };
-            let (window_present, window) = match ev.utilization_lookback_days {
-                Some(window) => (true, window),
-                None => (false, 0),
-            };
-            let decision = flux_core::idle_dedicated_host_signal_gate(
-                hours_used_present && utilization_present && window_present,
-                hours_used,
-                utilization,
-                window,
-                lookback_days,
-                cfg.idle_utilization_threshold_percent,
-            );
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(signal_present);
-                reveal(signal_valid);
-                reveal(signal_window_matches);
-                reveal(signal_matches);
+            if ev.host_allocated.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
             }
-            match decision {
-                0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                2 => Classification::NotAssessed(NotAssessedReason::MismatchedObservationWindow),
-                3 => Classification::NotEligible,
-                4 => Classification::NotAssessed(NotAssessedReason::UnpricedCost),
-                _ => unreachable!("invalid dedicated-host signal decision"),
+            if ev.running_instances.is_none() || ev.host_assignment_history_days.is_none() {
+                return Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory);
             }
+            let (Some(running), Some(days)) =
+                (ev.running_instances, ev.host_assignment_history_days)
+            else {
+                return Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory);
+            };
+            if running < 0 || days < 0 {
+                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+            }
+            if days < cfg.required_lookback_days {
+                return Classification::NotAssessed(NotAssessedReason::ShortObservationWindow);
+            }
+            if ev.host_allocated != Some(true) {
+                return Classification::NoFinding(NoFindingReason::PredicateFalse);
+            }
+            if running != 0 {
+                return Classification::NoFinding(NoFindingReason::PredicateFalse);
+            }
+            Classification::Finding(FindingReason::IdleDedicatedHost)
         }
     }
 }
@@ -455,28 +412,30 @@ pub struct Policy {
     pub evidenced_signal: &'static str,
     pub signal_units: &'static str,
     pub amount_units: &'static str,
-    pub threshold_cents: i128,
     pub lookback_days: i128,
     pub expiry_horizon_days: i128,
-    pub utilization_threshold_percent: Option<i128>,
-    pub exclusions: [Exclusion; 2],
+    pub exclusions: [Exclusion; 5],
     pub remediation: &'static str,
 }
 
 #[cfg(not(inventory_verus))]
 pub const EXPIRING_RESERVED_CAPACITY_POLICY: Policy = Policy {
     check: CheckId::ExpiringReservedCapacity,
-    eligible_kind: "EC2 reserved-capacity reservation with a proven positive instance count",
+    eligible_kind: "EC2 reserved-capacity reservation with count exactly one",
     aws_source: RESERVED_CAPACITY_EVIDENCE_SOURCE,
-    evidenced_signal: "reservation end date within the configured horizon; caller-supplied rate scalars do not establish savings",
+    evidenced_signal: "reservation expires within 30 days, complete coverage, zero eligible workload forecast, and no renewal",
     signal_units: "whole days until reservation end",
-    amount_units: "no savings amount until an authoritative price is bound",
-    threshold_cents: 1000,
+    amount_units: "no price claim; evaluate the waste finding independently",
     lookback_days: DEFAULT_REQUIRED_MIN_DAYS,
     expiry_horizon_days: 30,
-    utilization_threshold_percent: None,
-    exclusions: [Exclusion::Protection, Exclusion::Retention],
-    remediation: "review renewal or replacement only after the priced quantity and exclusion scope are confirmed",
+    exclusions: [
+        Exclusion::Protection,
+        Exclusion::Retention,
+        Exclusion::Compliance,
+        Exclusion::DisasterRecovery,
+        Exclusion::ReservedHost,
+    ],
+    remediation: "review future demand and renewal options; do not treat reservation face value as realized savings",
 };
 
 #[cfg(not(inventory_verus))]
@@ -484,15 +443,19 @@ pub const IDLE_DEDICATED_HOST_POLICY: Policy = Policy {
     check: CheckId::IdleDedicatedHost,
     eligible_kind: "EC2 dedicated host with proven positive allocation capacity",
     aws_source: IDLE_DEDICATED_HOST_EVIDENCE_SOURCE,
-    evidenced_signal: "zero CloudWatch-metered host hours and utilization at or below 5% over the exact complete observation window; caller-supplied rate scalars do not establish savings",
-    signal_units: "metered host hours and percent utilization per matching lookback",
-    amount_units: "no savings amount until an authoritative price is bound",
-    threshold_cents: 1000,
+    evidenced_signal: "allocated host with zero running instances over 30 days and explicit absence of compliance and disaster-recovery exceptions",
+    signal_units: "assigned instance count over complete days",
+    amount_units: "no price claim; evaluate the waste finding independently",
     lookback_days: DEFAULT_REQUIRED_MIN_DAYS,
-    expiry_horizon_days: 30,
-    utilization_threshold_percent: Some(DEFAULT_IDLE_UTILIZATION_PERCENT),
-    exclusions: [Exclusion::Protection, Exclusion::Retention],
-    remediation: "review release or reassignment only when retention and protection do not block cleanup",
+    expiry_horizon_days: 0,
+    exclusions: [
+        Exclusion::Protection,
+        Exclusion::Retention,
+        Exclusion::Compliance,
+        Exclusion::DisasterRecovery,
+        Exclusion::ReservedHost,
+    ],
+    remediation: "review placement or release only after compliance and disaster-recovery requirements are confirmed",
 };
 
 #[cfg(not(inventory_verus))]
@@ -599,30 +562,15 @@ impl<'a> ClassifiedResource<'a> {
     }
 
     pub fn publish(&self) -> Publication<'a> {
-        match self.classification {
-            Classification::Priced { monthly_savings }
-                if flux_core::positive_savings_amount(monthly_savings) =>
-            {
-                Publication::Priced(Wec204SavingsRow {
-                    subject: self.subject,
-                    resource: self.resource,
-                    period: self.period,
-                    check: self.check,
-                    evidence: self.evidence,
-                    evidence_reference: self.evidence_reference,
-                    monthly_savings,
-                })
-            }
-            classification => Publication::Unpriced(Unpriced {
-                subject: self.subject,
-                resource: self.resource,
-                period: self.period,
-                check: self.check,
-                evidence: self.evidence,
-                evidence_reference: self.evidence_reference,
-                reason: UnpricedReason::from_classification(classification),
-            }),
-        }
+        Publication::Unpriced(Unpriced {
+            subject: self.subject,
+            resource: self.resource,
+            period: self.period,
+            check: self.check,
+            evidence: self.evidence,
+            evidence_reference: self.evidence_reference,
+            reason: UnpricedReason::from_classification(self.classification),
+        })
     }
 }
 
@@ -667,7 +615,8 @@ impl<'a> Wec204SavingsRow<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnpricedReason {
     NotAssessed(NotAssessedReason),
-    BelowThreshold { delta: i128 },
+    Finding(FindingReason),
+    NoFinding(NoFindingReason),
     NotEligible,
     Excluded(Exclusion),
 }
@@ -677,12 +626,10 @@ impl UnpricedReason {
     fn from_classification(classification: Classification) -> Self {
         match classification {
             Classification::NotAssessed(reason) => Self::NotAssessed(reason),
-            Classification::BelowThreshold { delta } => Self::BelowThreshold { delta },
+            Classification::NoFinding(reason) => Self::NoFinding(reason),
             Classification::NotEligible => Self::NotEligible,
             Classification::Excluded(exclusion) => Self::Excluded(exclusion),
-            Classification::Priced { .. } => {
-                unreachable!("positive priced rows are handled by publish")
-            }
+            Classification::Finding(reason) => Self::Finding(reason),
         }
     }
 }

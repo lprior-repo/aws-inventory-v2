@@ -21,15 +21,13 @@ use super::*;
 fn cfg() -> Wec204Config {
     Wec204Config {
         expiry_horizon_days: 30,
-        savings_threshold_cents: 250,
-        required_lookback_days: 14,
-        idle_utilization_threshold_percent: 5,
+        required_lookback_days: 30,
     }
 }
 
 fn observation() -> ObservationEvidence {
     ObservationEvidence {
-        lookback_days: Some(14),
+        lookback_days: Some(30),
         dependency_scope: Some(DependencyScope::AccountRegion),
     }
 }
@@ -37,10 +35,19 @@ fn observation() -> ObservationEvidence {
 fn reserved() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::ReservedCapacityReservation,
+        reservation_term_days: Some(365),
+        reservation_coverage_complete: Some(true),
+        eligible_workload_forecast: Some(0),
+        renewal_planned: Some(false),
         end_days_away: Some(10),
-        instance_count: 2,
-        reserved_monthly_cents: Some(100),
-        on_demand_monthly_cents: Some(300),
+        instance_count: 1,
+        host_allocated: None,
+        host_compliance_exception: None,
+        host_disaster_recovery_exception: None,
+        running_instances: None,
+        host_assignment_history_days: None,
+        reserved_monthly_cents: None,
+        on_demand_monthly_cents: None,
         hours_used_over_lookback: None,
         utilization_percent: None,
         utilization_lookback_days: None,
@@ -53,14 +60,23 @@ fn reserved() -> Wec204Evidence {
 fn host() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::DedicatedHost,
+        host_allocated: Some(true),
+        host_compliance_exception: Some(false),
+        host_disaster_recovery_exception: Some(false),
+        running_instances: Some(0),
+        host_assignment_history_days: Some(30),
         end_days_away: None,
         instance_count: 1,
+        reservation_term_days: None,
+        reservation_coverage_complete: None,
+        eligible_workload_forecast: None,
+        renewal_planned: None,
         reserved_monthly_cents: None,
         on_demand_monthly_cents: None,
-        hours_used_over_lookback: Some(0),
-        utilization_percent: Some(0),
-        utilization_lookback_days: Some(14),
-        host_monthly_cents: Some(500),
+        hours_used_over_lookback: None,
+        utilization_percent: None,
+        utilization_lookback_days: None,
+        host_monthly_cents: None,
         observation: observation(),
         exclusion: None,
     }
@@ -232,7 +248,10 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
             cfg(),
         );
         if classified.classification()
-            != Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+            != Classification::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            })
         {
             return Err(
                 std::io::Error::other("matching evidence must remain explicitly unpriced").into(),
@@ -246,7 +265,10 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
             period,
             reference,
             evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
     }
     Ok(())
@@ -296,8 +318,16 @@ proptest! {
             );
             let batch = consume_batch(&report, &safe_report, &[classified])
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let expected_reason = match check {
+                CheckId::ExpiringReservedCapacity => {
+                    UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity)
+                }
+                CheckId::IdleDedicatedHost => {
+                    UnpricedReason::Finding(FindingReason::IdleDedicatedHost)
+                }
+            };
             prop_assert!(matches!(batch.publications(), [Publication::Unpriced(row)]
-                if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)));
+                if row.reason() == expected_reason));
             prop_assert_eq!(batch.savings_csv(), SAVINGS_CSV_HEADER);
         }
     }
@@ -317,7 +347,7 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
         end_days_away: Some(10),
         on_demand_monthly_cents: Some(999),
         observation: ObservationEvidence {
-            lookback_days: Some(14),
+            lookback_days: Some(30),
             dependency_scope: Some(DependencyScope::AccountRegion),
         },
         ..reserved()
@@ -330,7 +360,7 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
         reference,
         cfg(),
     );
-    if forged.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost)
+    if forged.classification() != Classification::Finding(FindingReason::ExpiringReservedCapacity)
         || !matches!(
             consume_batch(&report, &safe_report, &[forged]),
             Err(ConsumerError::UnboundFinding),
@@ -427,7 +457,7 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
             78,
             Wec204Evidence {
                 observation: ObservationEvidence {
-                    lookback_days: Some(14),
+                    lookback_days: Some(30),
                     dependency_scope: None,
                 },
                 ..reserved()
@@ -439,10 +469,10 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
             b"h-0123456789abcdef3".as_slice(),
             79,
             Wec204Evidence {
-                utilization_lookback_days: Some(13),
+                host_assignment_history_days: Some(13),
                 ..host()
             },
-            NotAssessedReason::MismatchedObservationWindow,
+            NotAssessedReason::ShortObservationWindow,
         ),
     ];
     for (check, subject, period, evidence, reason) in cases {
@@ -575,7 +605,7 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         period,
         reference,
         reserved(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     )?;
 
     let adverse_evidence = Wec204Evidence {
@@ -629,7 +659,7 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         period,
         reference,
         reserved(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     )?;
     Ok(())
 }
@@ -691,7 +721,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
     let safe_report = safe(&report)?;
     let valid =
         ClassifiedResource::new_for_resource(&resource, period, check, host(), reference, cfg());
-    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
         return Err(std::io::Error::other("host evidence must remain explicitly unpriced").into());
     }
     let accepted = consume_batch(&report, &safe_report, &[valid])?;
@@ -702,7 +732,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         period,
         reference,
         host(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     )?;
     let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
     assert_unpriced_bound(
@@ -712,7 +742,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         period,
         reference,
         host(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     )?;
     let missing_observation = Wec204Evidence {
         observation: ObservationEvidence {
@@ -729,7 +759,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         reference,
         cfg(),
     );
-    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
         return Err(std::io::Error::other(
             "valid result must remain stable before missing observation",
         )
@@ -758,18 +788,19 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         period,
         reference,
         host(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     )?;
     let active_evidence = Wec204Evidence {
-        hours_used_over_lookback: Some(1),
+        running_instances: Some(1),
         ..host()
     };
+    let active_reference = active_evidence.evidence_reference(check);
     let active = ClassifiedResource::new_for_resource(
         &resource,
         period,
         check,
         active_evidence,
-        reference,
+        active_reference,
         cfg(),
     );
     let rejected = consume_batch(&report, &safe_report, &[active])?;
@@ -778,7 +809,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
             std::io::Error::other("active evidence must not publish a result or savings").into(),
         );
     }
-    if valid.classification() != Classification::NotAssessed(NotAssessedReason::UnpricedCost) {
+    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
         return Err(
             std::io::Error::other("later active evidence must not alter classification").into(),
         );
@@ -791,7 +822,7 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         period,
         reference,
         host(),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     )?;
     Ok(())
 }
