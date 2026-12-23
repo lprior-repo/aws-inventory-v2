@@ -196,7 +196,8 @@ pub fn rank_quota_pressure<'a>(
             }
         };
 
-        let ratio_available = ratio.is_some();
+        let ratio_available =
+            decision::ratio_is_available(denominator_undefined, utilization_known);
         let publish_headroom = decision::headroom_is_published(ratio_available);
         let publish_exhaustion = decision::exhaustion_is_published(ratio_available);
         let headroom = if publish_headroom {
