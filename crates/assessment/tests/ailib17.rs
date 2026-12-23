@@ -18,18 +18,18 @@ use support::*;
 async fn all_five_backup_vault_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Backups)?.into_parts();
+    let projection = fixture.project(Subject::Backups)?.into_parts();
     let direct = ailib17::new(&schema)?;
     let registered = ailib17::register(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let consumer = library
         .pack(Subject::Backups)
         .ok_or_else(|| std::io::Error::other("backup-vault pack not registered"))?;
-    assert_state_projection(&tables)?;
+    assert_state_projection(projection.tables())?;
     assert_registration(&direct)?;
     assert_registration(consumer)?;
     assert_eq!(registered.definitions().len(), Question::ALL.len());
-    assert_all_fixture_rows(&direct, &library, &tables, &coverage).await?;
+    assert_all_fixture_rows(&direct, &library, &projection).await?;
     Ok(())
 }
 
@@ -41,25 +41,24 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     let direct = ailib17::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let baseline = fixture.project(Subject::Backups)?.into_parts();
-    assert_all_fixture_rows(&direct, &library, &baseline.0, &baseline.1).await?;
+    assert_all_fixture_rows(&direct, &library, &baseline).await?;
 
     let adverse = fixture
         .without_coverage(ACCOUNT_A)?
         .project(Subject::Backups)?
         .into_parts();
-    assert_rejected(&direct, &library, &adverse.0, &adverse.1, None, None).await?;
+    assert_rejected(&direct, &library, &adverse, None, None).await?;
     for (account, region) in [
         (Some(ACCOUNT_A), None),
         (Some(ACCOUNT_A), Some(EAST)),
         (Some(ACCOUNT_A), Some(WEST)),
     ] {
-        assert_rejected(&direct, &library, &adverse.0, &adverse.1, account, region).await?;
+        assert_rejected(&direct, &library, &adverse, account, region).await?;
     }
     assert_rejected(
         &direct,
         &library,
-        &baseline.0,
-        &baseline.1,
+        &baseline,
         Some(ACCOUNT_A),
         Some(WEST),
     )
@@ -72,8 +71,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     assert_rejected(
         &direct,
         &library,
-        &scoped_adverse.0,
-        &scoped_adverse.1,
+        &scoped_adverse,
         Some(ACCOUNT_A),
         Some(EAST),
     )
@@ -81,8 +79,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     assert_scope_rows(
         &direct,
         &library,
-        &scoped_adverse.0,
-        &scoped_adverse.1,
+        &scoped_adverse,
         ACCOUNT_B,
         WEST,
     )
@@ -90,7 +87,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     assert_degraded_coverage_rejected(&fixture, &direct, &library).await?;
 
     let recovered = fixture.recovered().project(Subject::Backups)?.into_parts();
-    assert_all_fixture_rows(&direct, &library, &recovered.0, &recovered.1).await?;
+    assert_all_fixture_rows(&direct, &library, &recovered).await?;
     Ok(())
 }
 
@@ -101,15 +98,14 @@ async fn account_b_scope_answers_match_expected_scope_rows_without_cross_account
     let fixture = fixture()?;
     let direct = ailib17::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
-    let (tables, coverage) = fixture.project(Subject::Backups)?.into_parts();
+    let projection = fixture.project(Subject::Backups)?.into_parts();
     for question in Question::ALL {
         let rows = expected_scope(question, ACCOUNT_B, WEST);
         assert_rows(
             run_consumer(
                 &library,
                 question,
-                &tables,
-                &coverage,
+                &projection,
                 Some(ACCOUNT_B),
                 Some(WEST),
             )
@@ -121,8 +117,7 @@ async fn account_b_scope_answers_match_expected_scope_rows_without_cross_account
             run_pack(
                 &direct,
                 question,
-                &tables,
-                &coverage,
+                &projection,
                 Some(ACCOUNT_B),
                 Some(WEST),
             )
@@ -168,11 +163,11 @@ async fn conflicting_backup_identity_is_rejected_for_different_record_and_detail
 
 #[tokio::test]
 async fn complete_backup_without_vault_type_is_excluded_from_state_groups() -> TestResult {
-    let (tables, coverage) = unclassified_fixture_parts()?;
+    let projection = unclassified_fixture_parts()?;
     let schema = snapshot_schema()?;
     let direct = ailib17::new(&schema)?;
     assert_rows(
-        run_pack(&direct, Question::ByState, &tables, &coverage, None, None).await?,
+        run_pack(&direct, Question::ByState,             &projection, None, None).await?,
         Question::ByState,
         vec![
             row(vec![
@@ -212,13 +207,13 @@ proptest! {
             let library = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question);
-                let before = run_pack(&direct, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&direct, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&direct, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&direct, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_before = run_consumer(&library, question, &baseline.0, &baseline.1, None, None).await
+                let consumer_before = run_consumer(&library, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_after = run_consumer(&library, question, &permuted.0, &permuted.1, None, None).await
+                let consumer_after = run_consumer(&library, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

@@ -1,86 +1,57 @@
 use super::*;
-use crate::query::library::projection::{CoverageFailure, ScopeCoverage, ScopeStatus};
-use crate::query::q03::{EvalRow, QueryProvenance, Scalar, SnapshotTable, TruncationReason};
-use inventory_core::inventory::{AccountId, Kind, Region};
+use crate::query::q03::{EvalRow, Scalar, TruncationReason};
+use inventory_core::inventory::{AccountId, Kind, ResourceId, ResourceKey, ScalarType};
+use inventory_core::record::{FieldId, KeyRef, RecordBuilder, ValueRef};
+use std::sync::Arc;
 
-fn fixture() -> Result<(SnapshotSchema, SnapshotTables, CoverageReport), Box<dyn std::error::Error>>
-{
-    let schema = inventory_snapshot_schema()?;
-    let tables = SnapshotTables::new(
-        schema.clone(),
-        vec![SnapshotTable::new(
-            INVENTORY_RELATION,
-            vec![
-                resource_row(
-                    "111111111111",
-                    "us-east-1",
-                    "i-a",
-                    "running",
-                    true,
-                    true,
-                    None,
-                ),
-                resource_row(
-                    "222222222222",
-                    "us-west-2",
-                    "i-b",
-                    "stopped",
-                    true,
-                    false,
-                    Some("detail-unavailable"),
-                ),
-            ],
-        )],
-        QueryProvenance::new("revision-1", 1, [7; 32]),
-    )?;
-    Ok((
-        schema,
-        tables,
-        test_coverage(ScopeStatus::Complete, ScopeStatus::Complete)?,
-    ))
-}
+#[path = "../../../test_support/inventory_questions.rs"]
+mod inventory_questions;
 
-fn resource_row(
-    account: &str,
-    region: &str,
-    id: &str,
-    state: &str,
-    state_observed: bool,
-    complete: bool,
-    reason: Option<&str>,
-) -> Vec<Scalar> {
-    vec![
-        Scalar::Text(account.into()),
-        Scalar::Text(region.into()),
-        Scalar::Text(Subject::Instances.catalog_kind().into()),
-        Scalar::Text(id.into()),
-        Scalar::Text(state.into()),
-        Scalar::Boolean(state_observed),
-        Scalar::Boolean(complete),
-        reason.map_or(Scalar::Null, |value| Scalar::Text(value.into())),
-    ]
-}
-
-fn test_coverage(
-    account_a: ScopeStatus,
-    account_b: ScopeStatus,
-) -> Result<CoverageReport, Box<dyn std::error::Error>> {
+fn fixture() -> Result<(SnapshotSchema, inventory_questions::CapturedQuestionFixture), Box<dyn std::error::Error>> {
     let kind = Kind::parse(Subject::Instances.catalog_kind())?;
-    let scopes = vec![
-        ScopeCoverage::new(
-            AccountId::parse("111111111111")?,
-            Region::parse("us-east-1")?,
-            kind.clone(),
-            account_a,
-        ),
-        ScopeCoverage::new(
-            AccountId::parse("222222222222")?,
-            Region::parse("us-west-2")?,
-            kind,
-            account_b,
-        ),
-    ];
-    Ok(CoverageReport::from_scopes(scopes)?)
+    let state_path = [FieldId::new(26_130)?, FieldId::new(17_136)?];
+    let kind_schema = Arc::new(inventory_core::inventory::KindSchema::new(
+        kind.clone(),
+        inventory_core::inventory::SqlName::parse("instance")?,
+        vec![inventory_core::inventory::Column::new(
+            state_path.to_vec(),
+            ScalarType::Text,
+        )?],
+    )?);
+    let rows = [
+        ("111111111111", "us-east-1", "i-a", "running", true),
+        ("222222222222", "us-west-2", "i-b", "stopped", false),
+    ]
+    .into_iter()
+    .map(|(account, region, id, state, complete)| {
+        let key = ResourceKey {
+            account: AccountId::parse(account)?,
+            region: inventory_core::inventory::Region::parse(region)?,
+            kind: kind.clone(),
+            id: ResourceId::parse(id)?,
+        };
+        let mut builder = RecordBuilder::new(1024, 16, 4)?;
+        builder.begin_map(None)?;
+        builder.begin_map(Some(KeyRef::Field(state_path[0])))?;
+        builder.scalar(Some(KeyRef::Field(state_path[1])), ValueRef::Text(state))?;
+        builder.end()?;
+        builder.end()?;
+        let detail = if complete {
+            projection::CapturedDetail::Complete
+        } else {
+            projection::CapturedDetail::Missing(projection::DetailMissingReason::Truncated)
+        };
+        Ok(projection::CapturedResource::new(key, builder.finish()?, detail))
+    })
+    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let fixture = inventory_questions::CapturedQuestionFixture::two_account(
+        Subject::Instances,
+        vec![kind_schema],
+        vec![projection::SubjectFieldPath::new(Subject::Instances, state_path.to_vec())],
+        rows,
+        0xA11B_0001,
+    )?;
+    Ok((inventory_snapshot_schema()?, fixture))
 }
 
 #[test]
@@ -154,7 +125,8 @@ fn registry_definitions_have_stable_ids_names_and_catalog_contracts()
 #[tokio::test]
 async fn named_inventory_questions_run_against_offline_snapshot()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (schema, tables, coverage) = fixture()?;
+    let (schema, fixture) = fixture()?;
+    let projection = fixture.project(Subject::Instances)?.into_parts();
     let pack = InventoryPack::new(Subject::Instances, &schema)?;
     assert_eq!(pack.definitions().len(), 5);
     for question in Question::ALL {
@@ -173,8 +145,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
         .run(
             Subject::Instances,
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             Some("111111111111"),
             Some("us-east-1"),
             QueryBudget::default(),
@@ -207,8 +178,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -237,8 +207,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
         .run(
             Subject::Instances,
             Question::CountByRegion,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -261,8 +230,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
         .run(
             Subject::Instances,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -293,8 +261,7 @@ async fn named_inventory_questions_run_against_offline_snapshot()
         .run(
             Subject::Instances,
             Question::MissingDetails,
-            &tables,
-            &coverage,
+            &projection,
             Some("222222222222"),
             Some("us-west-2"),
             QueryBudget::default(),
@@ -319,20 +286,79 @@ async fn named_inventory_questions_run_against_offline_snapshot()
 }
 
 #[tokio::test]
+async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
+-> Result<(), Box<dyn std::error::Error>> {
+    let schema = inventory_snapshot_schema()?;
+    let library = InventoryLibrary::new(&schema)?;
+    let baseline = captured_fixture()?;
+    let admitted = baseline.project(Subject::Instances)?.into_parts();
+    assert!(admitted.admitted(Subject::Instances, None, None)?);
+    let baseline_revision = admitted.tables().provenance().revision_id.clone();
+    assert!(!baseline_revision.is_empty());
+
+    let adverse = baseline.without_coverage("111111111111")?;
+    let adverse_projection = adverse.project(Subject::Instances)?.into_parts();
+    for (account, region) in [
+        (None, None),
+        (Some("111111111111"), None),
+        (Some("111111111111"), Some("us-east-1")),
+    ] {
+        let rejected = library
+            .run(
+                Subject::Instances,
+                Question::CountByAccount,
+                &adverse_projection,
+                account,
+                region,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            )
+            .await;
+        assert!(matches!(rejected, Err(LibraryRunError::CoverageIncomplete)));
+    }
+
+    let recovered = baseline.recovered().project(Subject::Instances)?.into_parts();
+    assert!(recovered.admitted(Subject::Instances, None, None)?);
+    let outcome = library
+        .run(
+            Subject::Instances,
+            Question::CountByAccount,
+            &recovered,
+            None,
+            None,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
+    assert!(matches!(outcome, QueryOutcome::Complete { rows, .. } if rows == vec![
+        EvalRow(vec![Scalar::Text("111111111111".into()), Scalar::Integer(1)]),
+        EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(1)]),
+    ]));
+    assert_eq!(
+        recovered.tables().provenance().revision_id,
+        baseline_revision
+    );
+    assert_ne!(
+        adverse_projection.tables().provenance().revision_id,
+        baseline_revision
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (schema, tables, coverage) = fixture()?;
+    let (schema, fixture) = fixture()?;
     let pack = InventoryPack::new(Subject::Instances, &schema)?;
-    let incomplete = test_coverage(
-        ScopeStatus::Unknown(CoverageFailure::MissingScope),
-        ScopeStatus::Complete,
-    )?;
+    let incomplete = fixture
+        .without_coverage("111111111111")?
+        .project(Subject::Instances)?
+        .into_parts();
     let library = InventoryLibrary::new(&schema)?;
     let unfiltered = library
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
             &incomplete,
             None,
             None,
@@ -348,7 +374,6 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
             &incomplete,
             Some("111111111111"),
             None,
@@ -360,12 +385,15 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
         unknown_scope,
         Err(LibraryRunError::CoverageIncomplete)
     ));
-    let no_scope = CoverageReport::from_scopes(Vec::new())?;
+    let no_scope = fixture
+        .without_coverage("111111111111")?
+        .without_coverage("222222222222")?
+        .project(Subject::Instances)?
+        .into_parts();
     let no_scope_outcome = library
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
             &no_scope,
             None,
             None,
@@ -373,15 +401,11 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             &CancellationToken::new(),
         )
         .await;
-    assert!(matches!(
-        no_scope_outcome,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
+    assert!(matches!(no_scope_outcome, Err(LibraryRunError::CoverageIncomplete)));
     let covered_account = library
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
             &incomplete,
             Some("222222222222"),
             None,
@@ -392,12 +416,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
     assert!(
         matches!(covered_account, QueryOutcome::Complete { rows, .. } if rows == vec![EvalRow(vec![Scalar::Text("222222222222".into()), Scalar::Integer(1)])])
     );
+    let recovered_projection = fixture.recovered().project(Subject::Instances)?.into_parts();
     let recovered = library
         .run(
             Subject::Instances,
             Question::CountByAccount,
-            &tables,
-            &coverage,
+            &recovered_projection,
             None,
             None,
             QueryBudget::default(),
@@ -416,15 +440,15 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
 #[tokio::test]
 async fn cancellation_and_output_budget_remain_query_runner_outcomes()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (schema, tables, coverage) = fixture()?;
+    let (schema, fixture) = fixture()?;
+    let projection = fixture.project(Subject::Instances)?.into_parts();
     let pack = InventoryPack::new(Subject::Instances, &schema)?;
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     let outcome = pack
         .run(
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -437,8 +461,7 @@ async fn cancellation_and_output_budget_remain_query_runner_outcomes()
     let limited = pack
         .run(
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             budget,
