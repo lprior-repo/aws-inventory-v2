@@ -1121,6 +1121,55 @@ fn same_subject_different_checks_are_distinct_without_double_counting() {
 }
 
 #[test]
+fn larger_excess_claim_is_kept_when_its_proven_amount_is_greater() {
+    let mut idle = idle_input("fn-shared-overlap-excess", 10, 720, 0);
+    let mut excess = excess_input("fn-shared-overlap-excess", 10, 720, Some(8));
+    idle.evidence.metered_gb_seconds = Some(TWO_UNIT_METERED);
+    excess.evidence.metered_gb_seconds = Some(IDLE_METERED);
+    let assessment = assess_authoritative(&request(vec![idle, excess], resolved()));
+
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::FindingWithoutSavings
+    );
+    assert_eq!(
+        assessment.items()[1].classification,
+        Classification::Priced {
+            monthly_savings: IDLE_METERED * RATE,
+        }
+    );
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(
+        assessment.priced_total_monthly_savings(),
+        IDLE_METERED * RATE
+    );
+}
+
+#[test]
+fn overlapping_idle_and_excess_claims_keep_only_larger_saving() {
+    let idle = idle_input("fn-shared-overlap", 10, 720, 0);
+    let excess = excess_input("fn-shared-overlap", 10, 720, Some(8));
+    let assessment = assess_authoritative(&request(vec![idle, excess], resolved()));
+
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: IDLE_METERED * RATE,
+        }
+    );
+    assert_eq!(
+        assessment.items()[1].classification,
+        Classification::FindingWithoutSavings
+    );
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(
+        assessment.priced_total_monthly_savings(),
+        IDLE_METERED * RATE
+    );
+}
+
+#[test]
 fn conflicting_cross_check_current_observations_reject_both_claims() {
     let idle = idle_input("fn-contradiction", 10, 720, 0);
     let excess = excess_input("fn-contradiction", 10, 719, Some(3));

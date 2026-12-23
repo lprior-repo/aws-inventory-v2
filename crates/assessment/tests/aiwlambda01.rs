@@ -110,6 +110,47 @@ fn fixture(
     })
 }
 
+fn view_for_overlapping_findings<'a>(
+    findings: &'a [&'a Finding],
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let source_links = [(key, SOURCE)];
+    let finding_resources: Vec<_> = findings
+        .iter()
+        .map(|finding| FindingResourceBinding::new(finding, key))
+        .collect();
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "lambda-waste",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &finding_resources,
+    )?;
+    Ok(builder.finish())
+}
+
 fn view_for<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
@@ -548,6 +589,54 @@ fn excess_public_consumer_repeats_and_recovers_after_missing_peak() -> Result<()
         valid.check,
         NotAssessedReason::InvalidRate,
     )?;
+    Ok(())
+}
+
+#[test]
+fn same_function_idle_and_excess_findings_publish_one_saving() -> Result<(), Box<dyn Error>> {
+    let idle = fixture(CheckId::IdleProvisionedConcurrency, "fn-overlap", 51, 51)?;
+    let excess = fixture(CheckId::ExcessProvisionedConcurrency, "fn-overlap", 52, 52)?;
+    let findings = [&idle.finding, &excess.finding];
+    let key = idle.input.binding.resource.clone();
+    let view = view_for_overlapping_findings(&findings, &key)?;
+    let (rate, _) = rates()?;
+    let assessment = assess_lambda(
+        &view,
+        &request(
+            vec![idle.input.clone(), excess.input.clone()],
+            LambdaPolicy::default_policy(),
+            rate,
+        ),
+    );
+
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: IDLE_DELTA,
+        }
+    );
+    assert_eq!(
+        assessment.items()[1].classification,
+        Classification::FindingWithoutSavings
+    );
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(assessment.priced_total_monthly_savings(), IDLE_DELTA);
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    let excess_recommendation = recommendations
+        .iter()
+        .find(|recommendation| recommendation.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("excess finding remains reportable");
+    assert_eq!(
+        excess_recommendation.outcome,
+        SavingsOutcome::FindingWithoutSavings
+    );
+    assert_eq!(priced_amount_text(excess_recommendation), None);
+    assert_eq!(
+        project_csv(&view, &assessment, CheckId::ExcessProvisionedConcurrency)?,
+        SAVINGS_CSV_HEADER
+    );
     Ok(())
 }
 

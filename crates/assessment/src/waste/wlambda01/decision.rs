@@ -226,6 +226,7 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Priced { monthly_savings: i128 },
+    FindingWithoutSavings,
     NotAssessed(NotAssessedReason),
     NotEligible,
 }
@@ -575,7 +576,7 @@ pub(super) fn excess_capacity_is_reducible(
     if !has_peak || !has_provisioned || peak < 0 || provisioned < 2 {
         return false;
     }
-    peak <= provisioned - 2
+    provisioned >= peak && provisioned - peak >= 2
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

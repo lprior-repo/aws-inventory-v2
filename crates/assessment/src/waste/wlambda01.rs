@@ -263,6 +263,39 @@ pub fn classify_batch(
         remaining_results = rest_results;
         remaining_validity = rest_validity;
     }
+    let mut remaining_results = results.as_mut_slice();
+    let mut remaining_validity = binding_validity.as_mut_slice();
+    while let (Some((first, rest_results)), Some((first_valid, rest_validity))) = (
+        remaining_results.split_first_mut(),
+        remaining_validity.split_first_mut(),
+    ) {
+        for (other, other_valid) in rest_results.iter_mut().zip(rest_validity.iter_mut()) {
+            if *first_valid
+                && *other_valid
+                && first.binding.resource == other.binding.resource
+                && first.check != other.check
+                && let (
+                    Classification::Priced {
+                        monthly_savings: first_savings,
+                    },
+                    Classification::Priced {
+                        monthly_savings: other_savings,
+                    },
+                ) = (first.classification, other.classification)
+            {
+                let first_keeps_claim = first_savings >= other_savings;
+                if first_keeps_claim {
+                    other.classification = Classification::FindingWithoutSavings;
+                    *other_valid = false;
+                } else {
+                    first.classification = Classification::FindingWithoutSavings;
+                    *first_valid = false;
+                }
+            }
+        }
+        remaining_results = rest_results;
+        remaining_validity = rest_validity;
+    }
     results
 }
 
@@ -297,6 +330,7 @@ pub struct SavingsRecommendation<'view> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SavingsOutcome {
     Priced { monthly_savings_micros: i128 },
+    FindingWithoutSavings,
     NotPriced { reason: NotAssessedReason },
     NotEligible,
 }
@@ -307,6 +341,7 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
         Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
             monthly_savings_micros: monthly_savings,
         },
+        Classification::FindingWithoutSavings => SavingsOutcome::FindingWithoutSavings,
         Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason },
         Classification::NotEligible => SavingsOutcome::NotEligible,
     }
@@ -343,6 +378,7 @@ impl<'view> SavingsRecommendation<'view> {
                 monthly_savings_micros,
             } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
             SavingsOutcome::Priced { .. }
+            | SavingsOutcome::FindingWithoutSavings
             | SavingsOutcome::NotPriced { .. }
             | SavingsOutcome::NotEligible => None,
         }
@@ -461,7 +497,9 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
         SavingsOutcome::Priced {
             monthly_savings_micros,
         } => Ok(Some(format_priced_amount(monthly_savings_micros))),
-        SavingsOutcome::NotPriced { .. } | SavingsOutcome::NotEligible => Ok(None),
+        SavingsOutcome::FindingWithoutSavings
+        | SavingsOutcome::NotPriced { .. }
+        | SavingsOutcome::NotEligible => Ok(None),
     }
 }
 

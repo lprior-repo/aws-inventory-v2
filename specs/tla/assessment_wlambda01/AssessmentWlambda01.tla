@@ -6,6 +6,7 @@ Scenarios == {"happy", "adverse", "boundary", "recovery"}
 ASSUME Scenario \in Scenarios
 
 IDs == {"lambda.idle_provisioned_concurrency", "lambda.excess_provisioned_concurrency"}
+Max(a, b) == IF a >= b THEN a ELSE b
 LambdaKind == "AWS::Lambda::Function"
 Missing == -1
 MissingDeployment == "missing-deployment"
@@ -40,6 +41,8 @@ Idle == Base("lambda.idle_provisioned_concurrency", 10, 720, 0, Missing, 128,
              3240000, HasRequiredFloor, 1)
 Excess == Base("lambda.excess_provisioned_concurrency", 10, 720, Missing, 8, 128,
                648000, HasRequiredFloor, 1)
+LargerExcessBatch == <<[Idle EXCEPT !.metered = 648000],
+                        [Excess EXCEPT !.metered = 3240000]>>
 WrongSubject == [Idle EXCEPT !.deployed = OtherSubject]
 WrongSkuRate == [Idle EXCEPT !.rateSku = "OTHER-SKU"]
 WrongOfferRate == [Idle EXCEPT !.rateOffer = "OTHER-OFFER"]
@@ -185,8 +188,15 @@ BatchClassify(x, batch) ==
     IF \E i \in 1..Len(batch): batch[i].subject = x.subject /\ batch[i].id = x.id
                                  /\ batch[i].evidenceRef # x.evidenceRef
     THEN "not-assessed" ELSE Classify(x)
+BatchClassifyAt(batch, i) ==
+    IF BatchClassify(batch[i], batch) = "priced"
+       /\ \E j \in 1..Len(batch): j # i /\ batch[j].subject = batch[i].subject
+             /\ batch[j].id # batch[i].id /\ BatchClassify(batch[j], batch) = "priced"
+             /\ ((Savings(batch[j]) > Savings(batch[i]))
+                 \/ (Savings(batch[j]) = Savings(batch[i]) /\ j < i))
+    THEN "finding-without-savings" ELSE BatchClassify(batch[i], batch)
 BatchSavingsAt(batch, i) ==
-    IF BatchClassify(batch[i], batch) # "priced" THEN 0
+    IF BatchClassifyAt(batch, i) # "priced" THEN 0
     ELSE IF \E j \in 1..(i - 1): batch[j].subject = batch[i].subject
                                       /\ batch[j].id = batch[i].id
                                       /\ batch[j].evidenceRef = batch[i].evidenceRef
@@ -203,6 +213,19 @@ ConflictingEvidenceRejected ==
 ExactDuplicateRetainedOnce ==
     /\ BatchClassify(Idle, <<Idle, Idle>>) = "priced"
     /\ SumSavings(<<Idle, Idle>>, 2) = Delta(Idle)
+SharedCapacityOverlapCountedOnce ==
+    LET batch == <<Idle, Excess>>
+    IN /\ BatchClassifyAt(batch, 1) = "priced"
+       /\ BatchClassifyAt(batch, 2) = "finding-without-savings"
+       /\ SumSavings(batch, 2) = Delta(Idle)
+       /\ SumSavings(batch, 2) = Max(Delta(Idle), Delta(Excess))
+       /\ BatchClassifyAt(<<Excess, Idle>>, 1) = "finding-without-savings"
+       /\ BatchClassifyAt(<<Excess, Idle>>, 2) = "priced"
+       /\ SumSavings(<<Excess, Idle>>, 2) = Delta(Idle)
+       /\ BatchClassifyAt(LargerExcessBatch, 1) = "finding-without-savings"
+       /\ BatchClassifyAt(LargerExcessBatch, 2) = "priced"
+       /\ SumSavings(LargerExcessBatch, 2)
+            = Max(Delta(LargerExcessBatch[1]), Delta(LargerExcessBatch[2]))
 ExactQuantityPricing == /\ Classify(TinyPositive) = "priced" /\ Delta(TinyPositive) = 1
                        /\ Classify(Below) = "not-eligible" /\ Delta(Below) = 0
                        /\ Classify(NearMiss) = "not-eligible"
@@ -244,6 +267,7 @@ NoUnverifiedPublication == \A r \in ResultDomain: r.classification # "priced" =>
 NoOverlapDoubleCount == /\ CheckIdleAndExcessDoNotOverlap
                         /\ ConflictingEvidenceRejected
                         /\ ExactDuplicateRetainedOnce
+                        /\ SharedCapacityOverlapCountedOnce
 EvidenceConflictSafe == ConflictingEvidenceRejected
 RateAuthorityBound == /\ Classify(WrongUnitRate) = "not-assessed"
                       /\ Classify(WrongGroupRate) = "not-assessed"
