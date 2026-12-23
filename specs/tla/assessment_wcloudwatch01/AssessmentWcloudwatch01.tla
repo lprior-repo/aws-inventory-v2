@@ -74,7 +74,7 @@ Assess ==
     /\ effect' = ExpectedEffect
     /\ remediation' = ExpectedRemediation
     /\ UNCHANGED <<check, evidence, coverage>>
-Next == Assess
+Next == Assess \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars /\ WF_vars(Assess)
 
 TypeOK ==
@@ -123,5 +123,5 @@ NotReachedWindowEndMismatch == Scenario = "window-end-mismatch" => ~Insufficient
 NotReachedInsufficient == Scenario = "insufficient" => ~InsufficientWitness
 NotReachedProtected == Scenario = "protected" => ~ProtectedWitness
 NotReachedRecovery == Scenario = "recovery" => ~RecoveryWitness
-THEOREM TypeOK == Spec => []TypeOK
+THEOREM TypeOKTheorem == Spec => []TypeOK
 ====
