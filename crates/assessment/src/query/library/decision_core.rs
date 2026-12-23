@@ -284,12 +284,7 @@ pub(crate) fn coverage_scope_step_bytes(
     region: Option<&[u8]>,
     scope_complete: bool,
 ) -> (bool, bool) {
-    let scope_matches = coverage_scope_matches_bytes(
-        scope,
-        subject_kind,
-        account,
-        region,
-    );
+    let scope_matches = coverage_scope_matches_bytes(scope, subject_kind, account, region);
     coverage_scope_step(
         has_matching_scope,
         all_matching_complete,

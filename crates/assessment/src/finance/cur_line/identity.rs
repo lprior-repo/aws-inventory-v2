@@ -1,3 +1,5 @@
+#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
+
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 

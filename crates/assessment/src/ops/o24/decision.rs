@@ -123,22 +123,16 @@ pub(crate) fn instant_key(julian_day: i64, second_of_day: i64) -> Option<i64> {
         return None;
     }
 
-    let Some(day_seconds) = julian_day.checked_mul(86_400) else {
-        return None;
-    };
+    let day_seconds = julian_day.checked_mul(86_400)?;
     if second_of_day > 0 {
-        let Some(limit) = i64::MAX.checked_sub(second_of_day) else {
-            return None;
-        };
+        let limit = i64::MAX.checked_sub(second_of_day)?;
         if day_seconds > limit {
             return None;
         }
         return day_seconds.checked_add(second_of_day);
     }
     if second_of_day < 0 {
-        let Some(limit) = i64::MIN.checked_sub(second_of_day) else {
-            return None;
-        };
+        let limit = i64::MIN.checked_sub(second_of_day)?;
         if day_seconds < limit {
             return None;
         }
