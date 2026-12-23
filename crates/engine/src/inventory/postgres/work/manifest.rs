@@ -304,8 +304,7 @@ async fn insert_plan_scopes(
     Ok(())
 }
 
-/// Return authority for a validated, complete full-selection plan only.
-pub(super) async fn record_memory_plan(
+pub(in crate::inventory::postgres) async fn record_memory_plan(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sweep: &SweepId,
     account: &AccountId,
