@@ -298,18 +298,7 @@ impl LambdaTelemetryObservation {
             || self.provenance.eligibility != ResourceEligibility::Eligible
             || match (check, self.provenance.origin) {
                 (CheckId::HighRetrySpend, SampleOrigin::Observed | SampleOrigin::Derived) => false,
-                (
-                    CheckId::RecursiveInvocationCost,
-                    SampleOrigin::CloudWatchMetric {
-                        requested_start_ms,
-                        requested_at_ms,
-                    },
-                ) => {
-                    requested_start_ms < 0
-                        || requested_at_ms < 0
-                        || u64::try_from(requested_start_ms).ok() != Some(self.window_start_ms)
-                        || u64::try_from(requested_at_ms).ok() != Some(self.observed_at_ms)
-                }
+                (CheckId::RecursiveInvocationCost, SampleOrigin::CloudWatchMetric { .. }) => false,
                 _ => true,
             }
         {
@@ -321,6 +310,19 @@ impl LambdaTelemetryObservation {
             || expected_start != Some(self.window_start_ms)
             || record.period() < 7
             || record.period() > 30
+            || matches!(
+                (check, self.provenance.origin),
+                (
+                    CheckId::RecursiveInvocationCost,
+                    SampleOrigin::CloudWatchMetric {
+                        requested_start_ms,
+                        requested_at_ms,
+                    }
+                ) if requested_start_ms < 0
+                    || requested_at_ms < 0
+                    || u64::try_from(requested_start_ms).ok() != Some(self.window_start_ms)
+                    || u64::try_from(requested_at_ms).ok() != Some(self.observed_at_ms)
+            )
         {
             return Err(LambdaTelemetryError::InvalidWindow);
         }
