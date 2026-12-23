@@ -13,15 +13,17 @@ mod mcp_command;
 mod postgres_store_config;
 mod query_command;
 mod read_command;
+mod report_command;
 mod serve_command;
 #[cfg(test)]
 mod serve_tests;
 mod signal_watcher;
+mod snapshot_command;
 mod sql_command;
 mod sweep_command;
 
 use anyhow::Result;
-use aws_inventory::{catalog, deployed_command};
+use aws_inventory::{catalog, cost_command, deployed_command};
 use clap::Parser;
 use cli::Command;
 use std::process::ExitCode;
@@ -41,13 +43,11 @@ fn main() -> ExitCode {
 
 fn dispatch(command: Command) -> Result<CommandOutput> {
     match command {
-        Command::Sql(options) if asof_sql_command::requested(&options) => {
-            execute(async move {
-                asof_sql_command::execute(options)
-                    .await
-                    .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
-            })
-        }
+        Command::Sql(options) if asof_sql_command::requested(&options) => execute(async move {
+            asof_sql_command::execute(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
@@ -70,6 +70,28 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             execute(async move { map_command::run(options).await.map(CommandOutput::Text) })
         }
         Command::Iac { command } => iac_command::run(&command).map(CommandOutput::Text),
+        Command::Cost(options) => execute(async move {
+            let request = cost_command::Request {
+                cur_dir: options.cur_dir,
+                period: options.period,
+                database_env: options.database_env,
+                format: match options.format {
+                    cli::CostFormat::Json => cost_command::Format::Json,
+                    cli::CostFormat::Csv => cost_command::Format::Csv,
+                },
+            };
+            Ok(CommandOutput::Text(cost_command::run(&request).await?))
+        }),
+        Command::Snapshot(options) => execute(async move {
+            snapshot_command::run(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
+        Command::Report(options) => execute(async move {
+            report_command::run(options)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
         #[cfg(feature = "sweep")]
         Command::Catalog {
             cold_costs: true,

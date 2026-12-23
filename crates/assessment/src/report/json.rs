@@ -307,7 +307,10 @@ pub fn encode_with_rds_support(
     )
 }
 
-fn encode_with_extension(
+/// Encodes the view with one extra root key. A key the report format itself
+/// uses (`is_known_root_field`) is refused: the known fields are written after
+/// the extensions and would silently replace it.
+pub fn encode_with_extension(
     view: &AssessmentView<'_>,
     extension: Option<(&str, Value)>,
 ) -> Result<String, JsonError> {
@@ -320,7 +323,7 @@ fn encode_with_extension(
         extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
     }
     if let Some((key, value)) = extension {
-        if extensions.contains_key(key) {
+        if extensions.contains_key(key) || is_known_root_field(key) {
             return Err(JsonError::InvalidField("extensions"));
         }
         extensions.insert(key.to_owned(), value);
