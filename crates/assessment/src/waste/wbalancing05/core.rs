@@ -1421,9 +1421,6 @@ fn price_fault<S: Copy + PartialEq>(
     #[cfg(inventory_verus)]
     proof! {
         reveal(price_fault_spec);
-        reveal(interval_dates_spec);
-        reveal(interval_head_agrees_spec);
-        reveal(date_agrees_spec);
         assert(result == price_fault_spec(*observation, *price)) by { };
     }
     result

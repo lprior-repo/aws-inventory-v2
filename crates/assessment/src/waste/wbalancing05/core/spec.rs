@@ -219,7 +219,6 @@ pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S
     UnpricedReason,
 > {
     let interval_dates = interval_dates_spec(price.interval);
-    let amount_fault = amount_fault_spec(price);
     if price.subject != observation.subject {
         Some(UnpricedReason::SubjectMismatch)
     } else if match (price.id, observation.id) {
