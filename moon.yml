@@ -146,6 +146,11 @@ tasks:
     command: [python3, specs/verus/fleet_lease_live_bridge/run_moon.py]
   formal-control-recovery:
     command: [python3, specs/verus/control_recovery_bridge/check.py]
+  formal-shared-verus-visibility:
+    command: [bash, specs/verus/shared_verus_visibility.sh]
+    inputs: [specs/verus/shared_verus_visibility.sh, specs/verus/proofSharedVerusVisibility.rs, crates/assessment/src/evidence/fact/decision.rs]
+    options:
+      cache: false
   formal-sweep-release:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, check-sweep-release, --, result]
   formal-sweep-release-fold:
@@ -228,5 +233,32 @@ tasks:
       cache: false
   formal-managed-db-proration-flux:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, managed_db_proration_flux]
+    options:
+      cache: false
+  formal-aio25-deadline-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-verus]
+    options:
+      cache: false
+  formal-aio25-deadline-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-flux]
+    options:
+      cache: false
+  formal-aio25-deadline-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-tla]
+    options:
+      cache: false
+
+  formal-aiwec206-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-flux]
+    options:
+      cache: false
+
+  formal-aiwec206-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-verus]
+    options:
+      cache: false
+
+  formal-aiwec206-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-tla]
     options:
       cache: false

@@ -48,33 +48,25 @@ fn container_subject_binding_matches_production_catalog() {
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
     let kind = Kind::parse(KIND)?;
-    let schema = Arc::new(inventory_core::inventory::KindSchema::new(
-        kind.clone(),
-        inventory_core::inventory::SqlName::parse("cluster")?,
-        vec![inventory_core::inventory::Column::new(
-            vec![FieldId::new(26_218)?],
-            ScalarType::Text,
-        )?],
-    )?);
-    if schema.kind().as_str() != Subject::Containers.catalog_kind() {
+    if kind.as_str() != Subject::Containers.catalog_kind() {
         return Err(std::io::Error::other(
             "catalog ECS cluster kind differs from production subject kind",
         )
         .into());
     }
-    let state_path = schema
-        .columns()
-        .iter()
-        .find_map(|column| {
-            let [field] = column.path() else {
-                return None;
-            };
-            let is_status = catalog.catalog().field_name(*field).ok() == Some("Status");
-            (is_status && column.scalar() == ScalarType::Text).then_some(vec![*field])
-        })
-        .ok_or_else(|| {
-            std::io::Error::other("catalog has no direct text ECS cluster status field")
-        })?;
+    let status = catalog
+        .catalog()
+        .field_id(ailib15::STATE_FIELD_NAME)?
+        .ok_or_else(|| std::io::Error::other("catalog has no native ECS cluster status field"))?;
+    let schema = Arc::new(inventory_core::inventory::KindSchema::new(
+        kind,
+        inventory_core::inventory::SqlName::parse("cluster")?,
+        vec![inventory_core::inventory::Column::new(
+            vec![status],
+            ScalarType::Text,
+        )?],
+    )?);
+    let state_path = vec![status];
     Ok((schema, state_path))
 }
 
@@ -414,12 +406,12 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert!(
         example
             .description
-            .contains("complete detail with absent Status forms a NULL group")
+            .contains("complete detail with absent `status` forms a NULL group")
     );
     assert!(
         example
             .description
-            .contains("absent Status with incomplete detail is unobserved and excluded")
+            .contains("absent `status` with incomplete detail is unobserved and excluded")
     );
     Ok(())
 }
@@ -498,12 +490,12 @@ async fn assert_all_answers(
             assert!(
                 documentation
                     .eligibility
-                    .contains("complete detail with absent Status forms a NULL group")
+                    .contains("complete detail with absent `status` forms a NULL group")
             );
             assert!(
                 documentation
                     .eligibility
-                    .contains("absent Status with incomplete detail is unobserved and excluded")
+                    .contains("absent `status` with incomplete detail is unobserved and excluded")
             );
         }
         let rows = expected(question);
