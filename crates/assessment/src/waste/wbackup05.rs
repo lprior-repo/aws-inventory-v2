@@ -226,9 +226,12 @@ pub enum EvidenceUnavailable {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnpricedReason {
+    #[cfg_attr(flux, flux::variant(UnpricedReason[0]))]
     MissingMeasuredCharge,
+    #[cfg_attr(flux, flux::variant(UnpricedReason[1]))]
     MissingBindingQuote,
 }
 
@@ -390,11 +393,13 @@ verus! {
 
     pub open spec fn vault_state_unknown_spec(evidence: BackupEvidence<'_>) -> bool {
         evidence.vault_lock_status == VaultLockStatus::Unknown
-            || evidence.vault_lock_mode_ref.is_none_or(|reference| {
-                required_text_missing_spec(Some(reference))
+            || (match evidence.vault_lock_mode_ref {
+                Some(reference) => required_text_missing_spec(Some(reference)),
+                None => true,
             })
-            || evidence.retention_expires_at_ref.is_none_or(|reference| {
-                required_text_missing_spec(Some(reference))
+            || (match evidence.retention_expires_at_ref {
+                Some(reference) => required_text_missing_spec(Some(reference)),
+                None => true,
             })
             || (match evidence.vault_lock_mode {
                 Some(mode) => {
@@ -475,21 +480,28 @@ verus! {
                                     || evidence.retention_status != RetentionStatus::None
                                 {
                                     Classification::Excluded
-                                } else if evidence
-                                    .measured_monthly_charge_minor
-                                    .is_some_and(|amount: i128| amount < 0)
+                                } else if (match evidence.measured_monthly_charge_minor {
+                                    Some(amount) => amount < 0,
+                                    None => false,
+                                })
                                 {
                                     Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence)
                                 } else if evidence.measured_monthly_charge_minor.is_none()
-                                    || evidence.measured_monthly_charge_ref.is_none_or(|reference| {
-                                        required_text_missing_spec(Some(reference))
+                                    || (match evidence.measured_monthly_charge_ref {
+                                        Some(reference) => {
+                                            required_text_missing_spec(Some(reference))
+                                        }
+                                        None => true,
                                     })
                                 {
                                     Classification::UnpricedWaste(
                                         UnpricedReason::MissingMeasuredCharge,
                                     )
-                                } else if evidence.binding_quote_ref.is_none_or(|reference| {
-                                    required_text_missing_spec(Some(reference))
+                                } else if (match evidence.binding_quote_ref {
+                                    Some(reference) => {
+                                        required_text_missing_spec(Some(reference))
+                                    }
+                                    None => true,
                                 }) {
                                     Classification::UnpricedWaste(
                                         UnpricedReason::MissingBindingQuote,
@@ -867,19 +879,25 @@ pub fn classify(
     match check {
         CheckId::VaultLockExcludedCleanup => {
             if evidence.vault_lock_status == VaultLockStatus::Unknown
-                || evidence
-                    .vault_lock_mode_ref
-                    .is_none_or(|reference| required_text_missing(Some(reference)))
-                || evidence
-                    .retention_expires_at_ref
-                    .is_none_or(|reference| required_text_missing(Some(reference)))
-                || evidence.vault_lock_mode.is_none_or(|mode| {
-                    required_text_missing(Some(mode))
-                        || (mode != "compliance" && mode != "governance")
+                || (match evidence.vault_lock_mode_ref {
+                    Some(reference) => required_text_missing(Some(reference)),
+                    None => true,
                 })
-                || evidence
-                    .retention_expires_at_ms
-                    .is_none_or(|timestamp| timestamp < 0)
+                || (match evidence.retention_expires_at_ref {
+                    Some(reference) => required_text_missing(Some(reference)),
+                    None => true,
+                })
+                || (match evidence.vault_lock_mode {
+                    Some(mode) => {
+                        required_text_missing(Some(mode))
+                            || (mode != "compliance" && mode != "governance")
+                    }
+                    None => true,
+                })
+                || (match evidence.retention_expires_at_ms {
+                    Some(timestamp) => timestamp < 0,
+                    None => true,
+                })
                 || evidence.protection_status == ProtectionStatus::Unknown
                 || evidence.retention_status == RetentionStatus::Unknown
             {
@@ -890,9 +908,10 @@ pub fn classify(
                 VaultLockStatus::NotConfigured | VaultLockStatus::Disabled => {
                     if evidence.protection_status == ProtectionStatus::Enforced
                         || evidence.retention_status == RetentionStatus::Locked
-                        || evidence
-                            .retention_expires_at_ms
-                            .is_some_and(|expires| expires > interval.observed_at_ms)
+                        || (match evidence.retention_expires_at_ms {
+                            Some(expires) => expires > interval.observed_at_ms,
+                            None => false,
+                        })
                     {
                         Classification::Excluded
                     } else {
@@ -935,23 +954,24 @@ pub fn classify(
                 2 => return Classification::Excluded,
                 _ => {}
             }
-            if evidence
-                .measured_monthly_charge_minor
-                .is_some_and(|amount| amount < 0)
-            {
+            if (match evidence.measured_monthly_charge_minor {
+                Some(amount) => amount < 0,
+                None => false,
+            }) {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
             if evidence.measured_monthly_charge_minor.is_none()
-                || evidence
-                    .measured_monthly_charge_ref
-                    .is_none_or(|reference| required_text_missing(Some(reference)))
+                || (match evidence.measured_monthly_charge_ref {
+                    Some(reference) => required_text_missing(Some(reference)),
+                    None => true,
+                })
             {
                 return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
             }
-            if evidence
-                .binding_quote_ref
-                .is_none_or(|reference| required_text_missing(Some(reference)))
-            {
+            if (match evidence.binding_quote_ref {
+                Some(reference) => required_text_missing(Some(reference)),
+                None => true,
+            }) {
                 return Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote);
             }
             let Some(measured_charge) = evidence.measured_monthly_charge_minor else {
