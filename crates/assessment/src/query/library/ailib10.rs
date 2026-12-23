@@ -16,7 +16,7 @@ pub use super::{InventoryPack as ClustersPack, Question as ClustersQuestion};
 pub const SUBJECT: Subject = Subject::Clusters;
 
 /// Native EKS cluster status field projected for state grouping.
-pub const STATE_FIELD_NAME: &str = "Status";
+pub const STATE_FIELD_NAME: &str = "status";
 
 /// The five named questions registered for native EKS clusters.
 pub const QUESTIONS: [Question; 5] = Question::ALL;
