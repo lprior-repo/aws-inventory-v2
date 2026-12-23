@@ -49,8 +49,18 @@ pub open spec fn spec_reader_evidence(connections: i128, digest: ResourceDigest)
     RdsEvidence {
         kind: ResourceKind::ReaderInstance,
         connections_in_window: Some(connections),
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: None,
         is_reader: Some(true),
-        lookback_hours: Some(744),
+        no_failover_duty: Some(true),
+        no_read_capacity_duty: Some(true),
+        lookback_hours: Some(720),
+        target_references_complete: None,
+        consumer_scope_complete: None,
+        has_registered_consumer: None,
+        has_latent_consumer: None,
+        has_dr_consumer: None,
+        owner_confirmed_no_consumer: None,
         protection: None,
         deployed_resource_digest: Some(digest),
         price_identity_digest: Some(price_identity_spec()),
@@ -256,8 +266,18 @@ spec fn spec_proxy_evidence(connections: i128, digest: ResourceDigest) -> RdsEvi
     RdsEvidence {
         kind: ResourceKind::Proxy,
         connections_in_window: Some(connections),
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: Some(0),
         is_reader: None,
-        lookback_hours: Some(744),
+        no_failover_duty: None,
+        no_read_capacity_duty: None,
+        lookback_hours: Some(720),
+        target_references_complete: Some(true),
+        consumer_scope_complete: Some(true),
+        has_registered_consumer: Some(false),
+        has_latent_consumer: Some(false),
+        has_dr_consumer: Some(false),
+        owner_confirmed_no_consumer: Some(true),
         protection: None,
         deployed_resource_digest: Some(digest),
         price_identity_digest: None,
@@ -269,7 +289,6 @@ spec fn spec_supplied_monthly_rate(usd_micros: i128) -> MonthlyRate {
     MonthlyRate { usd_micros_per_month: Some(usd_micros) }
 }
 
-const CEILING: i128 = 5;
 
 const THRESHOLD: i128 = 100;
 
@@ -290,20 +309,41 @@ proof fn threshold_boundary_exact(savings: i128, threshold: i128)
     assert(decision::either_side_spec(savings, threshold));
 }
 
+proof fn witness_nonzero_reader_not_priced()
+    ensures
+        decision::classify_spec(
+            CheckId::IdleReader,
+            spec_reader_evidence(1i128, reader_digest_spec()),
+            spec_supplied_monthly_rate(RATE),
+            THRESHOLD,
+        ) == (Classification::BelowThreshold { delta: 0 }),
+{
+    reveal(decision::classify_spec);
+    reveal(decision::eligible_kind_spec);
+    reveal(decision::reader_role_valid_spec);
+    reveal(decision::quantities_valid_spec);
+    reveal(decision::opt_nonneg_spec);
+    reveal(decision::idle_spec);
+    assert(decision::classify_spec(
+        CheckId::IdleReader,
+        spec_reader_evidence(1i128, reader_digest_spec()),
+        spec_supplied_monthly_rate(RATE),
+        THRESHOLD,
+    ) == Classification::BelowThreshold { delta: 0 });
+}
+
 proof fn witness_idle_reader_priced()
     ensures
         decision::classify_spec(
             CheckId::IdleReader,
-            spec_reader_evidence(2i128, reader_digest_spec()),
+            spec_reader_evidence(0i128, reader_digest_spec()),
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == (Classification::Priced { monthly_savings: RATE }),
         decision::classify_spec(
             CheckId::UnusedProxy,
-            spec_reader_evidence(2i128, reader_digest_spec()),
+            spec_reader_evidence(0i128, reader_digest_spec()),
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotEligible,
 {
@@ -312,9 +352,8 @@ proof fn witness_idle_reader_priced()
     reveal(decision::eligible_kind_spec);
     assert(decision::classify_spec(
         CheckId::IdleReader,
-        spec_reader_evidence(2i128, reader_digest_spec()),
+        spec_reader_evidence(0i128, reader_digest_spec()),
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == (Classification::Priced { monthly_savings: RATE }));
     assert(!decision::eligible_kind_spec(CheckId::UnusedProxy, ResourceKind::ReaderInstance));
@@ -326,14 +365,12 @@ proof fn witness_unused_proxy_not_priced()
             CheckId::UnusedProxy,
             spec_proxy_evidence(0i128, proxy_digest_spec()),
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         decision::classify_spec(
             CheckId::IdleReader,
             spec_proxy_evidence(0i128, proxy_digest_spec()),
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotEligible,
 {
@@ -344,7 +381,6 @@ proof fn witness_unused_proxy_not_priced()
         CheckId::UnusedProxy,
         spec_proxy_evidence(0i128, proxy_digest_spec()),
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable));
     assert(!decision::eligible_kind_spec(CheckId::IdleReader, ResourceKind::Proxy));
@@ -356,16 +392,15 @@ proof fn witness_missing_lookback_not_assessed()
             CheckId::IdleReader,
             RdsEvidence {
                 lookback_hours: None,
-                ..spec_reader_evidence(2i128, reader_digest_spec())
+                ..spec_reader_evidence(0i128, reader_digest_spec())
             },
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
 {
     let e = RdsEvidence {
         lookback_hours: None,
-        ..spec_reader_evidence(2i128, reader_digest_spec())
+        ..spec_reader_evidence(0i128, reader_digest_spec())
     };
     reveal(decision::classify_spec);
     reveal(decision::eligible_kind_spec);
@@ -377,7 +412,6 @@ proof fn witness_missing_lookback_not_assessed()
         CheckId::IdleReader,
         e,
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
 }
@@ -388,10 +422,9 @@ proof fn witness_zero_lookback_invalid_for_both_ids()
             CheckId::IdleReader,
             RdsEvidence {
                 lookback_hours: Option::Some(0),
-                ..spec_reader_evidence(2i128, reader_digest_spec())
+                ..spec_reader_evidence(0i128, reader_digest_spec())
             },
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         decision::classify_spec(
@@ -401,13 +434,12 @@ proof fn witness_zero_lookback_invalid_for_both_ids()
                 ..spec_proxy_evidence(0i128, proxy_digest_spec())
             },
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
 {
     let reader_zero = RdsEvidence {
         lookback_hours: Option::Some(0),
-        ..spec_reader_evidence(2i128, reader_digest_spec())
+        ..spec_reader_evidence(0i128, reader_digest_spec())
     };
     let proxy_zero = RdsEvidence {
         lookback_hours: Option::Some(0),
@@ -425,14 +457,12 @@ proof fn witness_zero_lookback_invalid_for_both_ids()
         CheckId::IdleReader,
         reader_zero,
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     assert(decision::classify_spec(
         CheckId::UnusedProxy,
         proxy_zero,
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
@@ -441,9 +471,8 @@ proof fn witness_missing_rate_not_assessed()
     ensures
         decision::classify_spec(
             CheckId::IdleReader,
-            spec_reader_evidence(2i128, reader_digest_spec()),
+            spec_reader_evidence(0i128, reader_digest_spec()),
             MonthlyRate { usd_micros_per_month: None },
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),
 {
@@ -456,11 +485,10 @@ proof fn witness_missing_rate_not_assessed()
     reveal(decision::opt_nonneg_spec);
     reveal(decision::idle_spec);
     assert(decision::classify_spec(
-        CheckId::IdleReader,
-        spec_reader_evidence(2i128, reader_digest_spec()),
-        unpriced,
-        CEILING,
-        THRESHOLD,
+            CheckId::IdleReader,
+            spec_reader_evidence(0i128, reader_digest_spec()),
+            unpriced,
+            THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate));
 }
 
@@ -468,14 +496,13 @@ proof fn witness_active_reader_no_match()
     ensures
         decision::classify_spec(
             CheckId::IdleReader,
-            spec_reader_evidence(6i128, reader_digest_spec()),
+            spec_reader_evidence(1i128, reader_digest_spec()),
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == (Classification::BelowThreshold { delta: 0 }),
 {
-    let e = spec_reader_evidence(6i128, reader_digest_spec());
-    assert(!decision::idle_spec(e, CEILING));
+    let e = spec_reader_evidence(1i128, reader_digest_spec());
+    assert(!decision::idle_spec(e));
     reveal(decision::classify_spec);
     reveal(decision::eligible_kind_spec);
     reveal(decision::reader_role_valid_spec);
@@ -487,7 +514,6 @@ proof fn witness_active_reader_no_match()
         CheckId::IdleReader,
         e,
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == (Classification::BelowThreshold { delta: 0 }));
 }
@@ -498,16 +524,15 @@ proof fn witness_protection_blocks_guidance()
             CheckId::IdleReader,
             RdsEvidence {
                 protection: Some(Protection::DeletionProtection),
-                ..spec_reader_evidence(1i128, reader_digest_spec())
+                ..spec_reader_evidence(0i128, reader_digest_spec())
             },
             spec_supplied_monthly_rate(RATE),
-            CEILING,
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::RetentionProtected),
 {
     let e = RdsEvidence {
         protection: Some(Protection::DeletionProtection),
-        ..spec_reader_evidence(1i128, reader_digest_spec())
+        ..spec_reader_evidence(0i128, reader_digest_spec())
     };
     reveal(decision::classify_spec);
     reveal(decision::eligible_kind_spec);
@@ -519,7 +544,6 @@ proof fn witness_protection_blocks_guidance()
         CheckId::IdleReader,
         e,
         spec_supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::RetentionProtected));
 }
@@ -528,36 +552,36 @@ proof fn priced_implies_proven_conditions(
     check: CheckId,
     e: RdsEvidence,
     rate: MonthlyRate,
-    ceiling: i128,
     threshold: i128,
 )
     requires
-        ceiling == 5,
         threshold <= 250,
         rate == spec_supplied_monthly_rate(RATE),
-        e == spec_reader_evidence(2i128, reader_digest_spec()),
-        decision::classify_spec(check, e, rate, ceiling, threshold) == (Classification::Priced {
+        e == spec_reader_evidence(0i128, reader_digest_spec()),
+        decision::classify_spec(check, e, rate, threshold) == (Classification::Priced {
             monthly_savings: 250,
         }),
     ensures
         check == CheckId::IdleReader && decision::eligible_kind_spec(check, e.kind)
             && e.deployed_resource_digest == Option::Some(reader_digest_spec())
-            && decision::quantities_valid_spec(e) && e.connections_in_window == Option::Some(2)
-            && e.lookback_hours == Option::Some(744) && decision::idle_spec(e, ceiling)
+            && decision::quantities_valid_spec(e) && e.connections_in_window == Option::Some(0)
+            && e.lookback_hours == Option::Some(720) && decision::idle_spec(e)
+            && decision::reader_duties_clear_spec(e)
             && e.protection.is_none() && decision::resolved_rate_spec(rate) == Option::Some(250),
 {
-    let class = decision::classify_spec(check, e, rate, ceiling, threshold);
-    assert(class == decision::classify_spec(check, e, rate, ceiling, threshold));
-    match decision::classify_spec(check, e, rate, ceiling, threshold) {
+    let class = decision::classify_spec(check, e, rate, threshold);
+    assert(class == decision::classify_spec(check, e, rate, threshold));
+    match decision::classify_spec(check, e, rate, threshold) {
         Classification::Priced { monthly_savings } => {
             assert(check == CheckId::IdleReader);
             assert(e.kind == ResourceKind::ReaderInstance);
             assert(decision::eligible_kind_spec(check, e.kind));
             assert(e.deployed_resource_digest == Option::Some(reader_digest_spec()));
-            assert(e.connections_in_window == Option::Some(2));
-            assert(e.lookback_hours == Option::Some(744));
+            assert(e.connections_in_window == Option::Some(0));
+            assert(e.lookback_hours == Option::Some(720));
             assert(decision::quantities_valid_spec(e));
-            assert(decision::idle_spec(e, ceiling));
+            assert(decision::idle_spec(e));
+            assert(decision::reader_duties_clear_spec(e));
             assert(e.protection.is_none());
             let savings = decision::resolved_rate_spec(rate).unwrap();
             assert(savings == 250);
@@ -579,8 +603,18 @@ fn reader_evidence(connections: i128, digest: ResourceDigest) -> (result: RdsEvi
     RdsEvidence {
         kind: ResourceKind::ReaderInstance,
         connections_in_window: Some(connections),
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: None,
         is_reader: Some(true),
-        lookback_hours: Some(744),
+        no_failover_duty: Some(true),
+        no_read_capacity_duty: Some(true),
+        lookback_hours: Some(720),
+        target_references_complete: None,
+        consumer_scope_complete: None,
+        has_registered_consumer: None,
+        has_latent_consumer: None,
+        has_dr_consumer: None,
+        owner_confirmed_no_consumer: None,
         protection: None,
         deployed_resource_digest: Some(digest),
         price_identity_digest: Some(price_identity()),
@@ -595,8 +629,18 @@ fn proxy_evidence(connections: i128, digest: ResourceDigest) -> (result: RdsEvid
     RdsEvidence {
         kind: ResourceKind::Proxy,
         connections_in_window: Some(connections),
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: Some(0),
         is_reader: None,
-        lookback_hours: Some(744),
+        no_failover_duty: None,
+        no_read_capacity_duty: None,
+        lookback_hours: Some(720),
+        target_references_complete: Some(true),
+        consumer_scope_complete: Some(true),
+        has_registered_consumer: Some(false),
+        has_latent_consumer: Some(false),
+        has_dr_consumer: Some(false),
+        owner_confirmed_no_consumer: Some(true),
         protection: None,
         deployed_resource_digest: Some(digest),
         price_identity_digest: None,
@@ -617,7 +661,7 @@ fn exec_witness_quote_request_gate_accepts_usd_reader() -> (result: Result<(), P
 {
     let digest = reader_digest();
     let identity = price_identity();
-    let evidence = reader_evidence(2, digest);
+    let evidence = reader_evidence(0, digest);
     let result = decision::pricing_request_gate(
         evidence,
         digest,
@@ -637,7 +681,7 @@ fn exec_witness_quote_request_gate_rejects_eur() -> (result: Result<(), PricingG
 {
     let digest = reader_digest();
     let identity = price_identity();
-    let evidence = reader_evidence(2, digest);
+    let evidence = reader_evidence(0, digest);
     let result = decision::pricing_request_gate(
         evidence,
         digest,
@@ -656,7 +700,7 @@ fn exec_witness_finding_binding_exact_reader() -> (result: bool)
         result,
 {
     let digest = reader_digest();
-    let evidence = reader_evidence(2, digest);
+    let evidence = reader_evidence(0, digest);
     let result = decision::finding_binding_matches(
         CheckId::IdleReader,
         evidence,
@@ -672,7 +716,7 @@ fn exec_witness_finding_binding_rejects_wrong_kind() -> (result: bool)
         !result,
 {
     let digest = reader_digest();
-    let evidence = reader_evidence(2, digest);
+    let evidence = reader_evidence(0, digest);
     let result = decision::finding_binding_matches(
         CheckId::IdleReader,
         evidence,
@@ -688,12 +732,11 @@ fn exec_witness_idle_reader_priced() -> (result: Classification)
         result == (Classification::Priced { monthly_savings: RATE }),
 {
     let digest = reader_digest();
-    let evidence = reader_evidence(2, digest);
+    let evidence = reader_evidence(0, digest);
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == (Classification::Priced { monthly_savings: RATE }));
@@ -719,7 +762,6 @@ fn exec_witness_unused_proxy_not_priced() -> (result: Classification)
         CheckId::UnusedProxy,
         proxy_evidence(0, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable));
@@ -733,9 +775,8 @@ fn exec_witness_reader_foreign_id_not_eligible() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::UnusedProxy,
-        reader_evidence(2, digest),
+        reader_evidence(0, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotEligible);
@@ -751,7 +792,6 @@ fn exec_witness_proxy_foreign_id_not_eligible() -> (result: Classification)
         CheckId::IdleReader,
         proxy_evidence(0, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotEligible);
@@ -765,9 +805,8 @@ fn exec_witness_boundary_priced() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(CEILING, digest),
+        reader_evidence(0, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == (Classification::Priced { monthly_savings: RATE }));
@@ -781,9 +820,8 @@ fn exec_witness_above_ceiling_below_threshold() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(CEILING + 1i128, digest),
+        reader_evidence(1i128, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == (Classification::BelowThreshold { delta: 0 }));
@@ -826,12 +864,11 @@ fn exec_witness_missing_connections_not_assessed() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingConnections),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { connections_in_window: None, ..reader_evidence(2, digest) };
+    let evidence = RdsEvidence { connections_in_window: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingConnections));
@@ -843,12 +880,11 @@ fn exec_witness_missing_lookback_not_assessed() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { lookback_hours: None, ..reader_evidence(2, digest) };
+    let evidence = RdsEvidence { lookback_hours: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
@@ -860,12 +896,11 @@ fn exec_witness_zero_lookback_reader_invalid() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { lookback_hours: Some(0), ..reader_evidence(2, digest) };
+    let evidence = RdsEvidence { lookback_hours: Some(0), ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -882,7 +917,6 @@ fn exec_witness_zero_lookback_proxy_invalid() -> (result: Classification)
         CheckId::UnusedProxy,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -894,12 +928,11 @@ fn exec_witness_missing_reader_role_not_assessed() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { is_reader: Some(false), ..reader_evidence(2i128, digest) };
+    let evidence = RdsEvidence { is_reader: Some(false), ..reader_evidence(0i128, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole));
@@ -911,12 +944,11 @@ fn exec_witness_unknown_reader_role_not_assessed() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { is_reader: None, ..reader_evidence(2i128, digest) };
+    let evidence = RdsEvidence { is_reader: None, ..reader_evidence(0i128, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole));
@@ -930,9 +962,8 @@ fn exec_witness_missing_rate_not_assessed() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(2, digest),
+        reader_evidence(0, digest),
         MonthlyRate::unbound(None),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate));
@@ -946,9 +977,8 @@ fn exec_witness_negative_rate_invalid() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(2, digest),
+        reader_evidence(0, digest),
         MonthlyRate::unbound(Some(-1)),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
@@ -960,12 +990,11 @@ fn exec_witness_missing_deployed_identity_not_assessed() -> (result: Classificat
         result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
 {
     let digest = reader_digest();
-    let evidence = RdsEvidence { deployed_resource_digest: None, ..reader_evidence(2, digest) };
+    let evidence = RdsEvidence { deployed_resource_digest: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
@@ -981,7 +1010,6 @@ fn exec_witness_negative_connections_not_assessed() -> (result: Classification)
         CheckId::IdleReader,
         reader_evidence(-1, digest),
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -995,13 +1023,12 @@ fn exec_witness_protection_not_assessed() -> (result: Classification)
     let digest = reader_digest();
     let evidence = RdsEvidence {
         protection: Option::Some(Protection::DeletionProtection),
-        ..reader_evidence(1, digest)
+        ..reader_evidence(0, digest)
     };
     let result = decision::classify(
         CheckId::IdleReader,
         evidence,
         supplied_monthly_rate(RATE),
-        CEILING,
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::RetentionProtected));

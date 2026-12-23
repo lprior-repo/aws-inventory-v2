@@ -13,19 +13,37 @@ Checks == {"idle-reader", "unused-proxy"}
 ResourceKinds == {"reader", "proxy", "other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Missing == -1
-Ceiling == 5
+MissingBool == "missing"
+BoolTrue == "true"
+BoolFalse == "false"
 Threshold == 100
 Rate == 730000
 
 CheckKind(check) == IF check = "idle-reader" THEN "reader" ELSE "proxy"
 
-ReaderRes(connections, lookback, digest, readerRole) ==
+ReaderRes(connections, lookback, digest, readerRole, noFailover, noCapacity) ==
     [kind |-> "reader", connections |-> connections, lookback |-> lookback,
-     isReader |-> readerRole, protection |-> "none", digest |-> digest]
-ProxyRes(connections, lookback, digest) ==
+     metricsComplete |-> BoolTrue,
+     isReader |-> readerRole, noFailover |-> noFailover, noCapacity |-> noCapacity,
+     backendConnections |-> Missing, targetsComplete |-> MissingBool,
+     consumersComplete |-> MissingBool, registeredConsumer |-> MissingBool,
+     latentConsumer |-> MissingBool, drConsumer |-> MissingBool, ownerClear |-> MissingBool,
+     protection |-> "none", digest |-> digest]
+ProxyRes(connections, lookback, digest, backend, targetsComplete,
+         consumersComplete, registered, latent, dr, ownerClear) ==
     [kind |-> "proxy", connections |-> connections, lookback |-> lookback,
-     isReader |-> "unknown", protection |-> "none", digest |-> digest]
+     metricsComplete |-> BoolTrue,
+     isReader |-> "unknown", noFailover |-> MissingBool, noCapacity |-> MissingBool,
+     backendConnections |-> backend, targetsComplete |-> targetsComplete,
+     consumersComplete |-> consumersComplete, registeredConsumer |-> registered,
+     latentConsumer |-> latent, drConsumer |-> dr, ownerClear |-> ownerClear,
+     protection |-> "none", digest |-> digest]
 
+
+Reader(connections, lookback, digest, role) ==
+    ReaderRes(connections, lookback, digest, role, BoolTrue, BoolTrue)
+Proxy(connections, lookback, digest) ==
+    ProxyRes(connections, lookback, digest, 0, BoolTrue, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue)
 
 Input(check, res, rate) ==
     [check |-> check, res |-> res, rate |-> rate, term |-> "OnDemand",
@@ -33,50 +51,68 @@ Input(check, res, rate) ==
      currency |-> "USD", effective |-> TRUE,
      source |-> "aws", region |-> "us-east-1", sku |-> "RDS-SKU",
      dimension |-> "RDS-SKU.T1.Hourly", unit |-> "Hrs",
-     ceiling |-> Ceiling, threshold |-> Threshold]
+     threshold |-> Threshold]
 
-ReaderInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
-ReaderRoleFalseInput == Input("idle-reader", ReaderRes(2, 744, 7, "not-reader"), Rate)
-ReaderRoleMissingInput == Input("idle-reader", ReaderRes(2, 744, 7, "unknown"), Rate)
-ProxyInput == Input("unused-proxy", ProxyRes(0, 744, 11), Rate)
-ProxySharedDigestInput == Input("unused-proxy", ProxyRes(0, 744, 7), Rate)
-ProxyOtherCheckInput == Input("unused-proxy", ReaderRes(2, 744, 7, "reader"), Rate)
-BoundaryInput == Input("idle-reader", ReaderRes(5, 744, 7, "reader"), Rate)
-RateBelowThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Threshold - 1)
-RateAtThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Threshold)
-RateAboveThresholdInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Threshold + 1)
-ActiveInput == Input("idle-reader", ReaderRes(6, 744, 7, "reader"), Rate)
-ZeroReaderInput == Input("idle-reader", ReaderRes(2, 0, 7, "reader"), Rate)
-ThresholdLookbackReaderInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
-ZeroConnectionReaderInput == Input("idle-reader", ReaderRes(0, 744, 7, "reader"), Rate)
-ShortReaderInput == Input("idle-reader", ReaderRes(2, 743, 7, "reader"), Rate)
-ShortProxyInput == Input("unused-proxy", ProxyRes(0, 743, 11), Rate)
-ZeroProxyInput == Input("unused-proxy", ProxyRes(0, 0, 11), Rate)
-NoIntervalInput == Input("idle-reader", ReaderRes(2, Missing, 7, "reader"), Rate)
-NegativeLookbackInput == Input("idle-reader", ReaderRes(2, -2, 7, "reader"), Rate)
-NegativeConnectionsInput == Input("idle-reader", ReaderRes(-2, 744, 7, "reader"), Rate)
-NoRateInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Missing)
-NegativeRateInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), -2)
-ZeroRateInput == Input("idle-reader", ReaderRes(2, 744, 7, "reader"), 0)
-UnboundRateInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+ReaderInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
+ReaderOneConnectionInput == Input("idle-reader", Reader(1, 720, 7, "reader"), Rate)
+ReaderRoleFalseInput == Input("idle-reader", Reader(0, 720, 7, "not-reader"), Rate)
+ReaderRoleMissingInput == Input("idle-reader", Reader(0, 720, 7, "unknown"), Rate)
+ReaderDutyInput == Input("idle-reader", ReaderRes(0, 720, 7, "reader", BoolFalse, BoolTrue), Rate)
+ReaderDutyMissingInput == Input("idle-reader", ReaderRes(0, 720, 7, "reader", MissingBool, BoolTrue), Rate)
+ProxyInput == Input("unused-proxy", Proxy(0, 720, 11), Rate)
+MissingConnectionMetricsReaderInput == [ReaderInput EXCEPT !.res.metricsComplete = MissingBool]
+MissingConnectionMetricsProxyInput == [ProxyInput EXCEPT !.res.metricsComplete = MissingBool]
+ProxySharedDigestInput == Input("unused-proxy", Proxy(0, 720, 7), Rate)
+ProxyOtherCheckInput == Input("unused-proxy", Reader(0, 720, 7, "reader"), Rate)
+BoundaryInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
+RateBelowThresholdInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Threshold - 1)
+RateAtThresholdInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Threshold)
+RateAboveThresholdInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Threshold + 1)
+ActiveInput == Input("idle-reader", Reader(1, 720, 7, "reader"), Rate)
+ZeroReaderInput == Input("idle-reader", Reader(0, 0, 7, "reader"), Rate)
+ThresholdLookbackReaderInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
+ZeroConnectionReaderInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
+ShortReaderInput == Input("idle-reader", Reader(0, 719, 7, "reader"), Rate)
+ShortProxyInput == Input("unused-proxy", Proxy(0, 719, 11), Rate)
+ZeroProxyInput == Input("unused-proxy", Proxy(0, 0, 11), Rate)
+NoIntervalInput == Input("idle-reader", Reader(0, Missing, 7, "reader"), Rate)
+NegativeLookbackInput == Input("idle-reader", Reader(0, -2, 7, "reader"), Rate)
+NegativeConnectionsInput == Input("idle-reader", Reader(-2, 720, 7, "reader"), Rate)
+NoRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Missing)
+NegativeRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), -2)
+ZeroRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), 0)
+UnboundRateInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.rate = 999999]
-MismatchedCurrencyInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+ProxyOneConnectionInput == Input("unused-proxy", Proxy(1, 720, 12), Rate)
+ProxyMissingTargetInput == Input("unused-proxy",
+    ProxyRes(0, 720, 12, 0, MissingBool, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
+ProxyLatentConsumerInput == Input("unused-proxy",
+    ProxyRes(0, 720, 12, 0, BoolTrue, BoolTrue, BoolFalse, BoolTrue, BoolFalse, BoolTrue), Rate)
+ProxyMissingConsumerInput == Input("unused-proxy",
+    ProxyRes(0, 720, 12, 0, BoolTrue, MissingBool, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
+ProxyIncompleteTargetInput == Input("unused-proxy",
+    ProxyRes(0, 720, 12, 0, BoolFalse, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
+MismatchedCurrencyInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.currency = "EUR"]
-MismatchedDateInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+MismatchedDateInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.effective = FALSE]
-MismatchedResourceInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+MismatchedResourceInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.quoteDigest = 8]
-MismatchedScopeInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+MismatchedScopeInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.source = "gcp"]
-MismatchedUnitInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+MismatchedUnitInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.unit = "GB-Mo"]
-MissingTermInput == [Input("idle-reader", ReaderRes(2, 744, 7, "reader"), Rate)
+MissingTermInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
     EXCEPT !.term = "Reserved"]
-NoDigestInput == Input("idle-reader", ReaderRes(2, 744, 0, "reader"), Rate)
+NoDigestInput == Input("idle-reader", Reader(0, 720, 0, "reader"), Rate)
 ProtectedInput == Input("idle-reader",
-    [ReaderRes(2, 744, 7, "reader") EXCEPT !.protection = "deletion"], Rate)
-ForeignInput == Input("idle-reader", ProxyRes(0, 744, 11), Rate)
-AllInputs == {ReaderInput, ProxyInput, ProxySharedDigestInput, BoundaryInput, ActiveInput,
+    [Reader(0, 720, 7, "reader") EXCEPT !.protection = "deletion"], Rate)
+ForeignInput == Input("idle-reader", ProxyRes(0, 744, 11, 0, BoolTrue, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
+AllInputs == {ReaderInput, ReaderOneConnectionInput, ProxyInput, ProxySharedDigestInput,
+              ProxyOneConnectionInput, ProxyMissingTargetInput, ProxyLatentConsumerInput,
+              MissingConnectionMetricsReaderInput, MissingConnectionMetricsProxyInput,
+              ProxyMissingConsumerInput, ProxyIncompleteTargetInput, ReaderDutyInput,
+              ReaderDutyMissingInput, BoundaryInput, ActiveInput,
               ZeroReaderInput, ThresholdLookbackReaderInput, ZeroConnectionReaderInput,
               ShortReaderInput, ShortProxyInput, ZeroProxyInput, ReaderRoleFalseInput,
               ReaderRoleMissingInput, NoIntervalInput,
@@ -95,9 +131,22 @@ ReaderRoleValid(input) ==
     ELSE input.res.isReader = "unknown"
 EvidencePresent(input) ==
     /\ input.res.connections >= 0
-    /\ input.res.lookback >= 744
+    /\ input.res.metricsComplete = BoolTrue
+    /\ input.res.lookback >= 720
+    /\ input.res.digest >= 1
+    /\ input.res.protection = "none"
+    /\ input.res.kind = CheckKind(input.check)
     /\ (IF input.check = "idle-reader" THEN input.res.isReader = "reader"
         ELSE input.res.isReader = "unknown")
+    /\ (IF input.check = "idle-reader"
+        THEN input.res.noFailover = BoolTrue /\ input.res.noCapacity = BoolTrue
+        ELSE input.res.backendConnections = 0
+             /\ input.res.targetsComplete = BoolTrue
+             /\ input.res.consumersComplete = BoolTrue
+             /\ input.res.registeredConsumer = BoolFalse
+             /\ input.res.latentConsumer = BoolFalse
+             /\ input.res.drConsumer = BoolFalse
+             /\ input.res.ownerClear = BoolTrue)
     /\ input.rate >= 0
     /\ input.res.digest >= 1
     /\ input.res.kind \in ResourceKinds
@@ -114,24 +163,56 @@ EvidencePresent(input) ==
 
 Delta(input) == input.rate
 
-DecisionClass(row) ==
+DecisionClassChecked(row) ==
     IF row.check # "idle-reader" /\ row.check # "unused-proxy" THEN "not-eligible"
     ELSE IF (row.check = "idle-reader" /\ row.res.kind # "reader")
          \/ (row.check = "unused-proxy" /\ row.res.kind # "proxy")
-    THEN "not-eligible"
+         THEN "not-eligible"
     ELSE IF row.res.digest = 0 THEN "not-assessed"
-    ELSE IF ~ReaderRoleValid(row) THEN "not-assessed"
-    ELSE IF row.res.connections < 0 \/ (row.res.lookback # Missing /\ row.res.lookback < 744)
+    ELSE IF row.check = "idle-reader" /\ row.res.isReader # "reader" THEN "not-assessed"
+    ELSE IF row.check = "idle-reader"
+         /\ (row.res.noFailover = MissingBool \/ row.res.noCapacity = MissingBool)
+         THEN "not-assessed"
+    ELSE IF row.check = "unused-proxy"
+         /\ (row.res.backendConnections = Missing
+             \/ row.res.targetsComplete = MissingBool
+             \/ row.res.consumersComplete = MissingBool
+             \/ row.res.registeredConsumer = MissingBool
+             \/ row.res.latentConsumer = MissingBool
+             \/ row.res.drConsumer = MissingBool
+             \/ row.res.ownerClear = MissingBool)
+         THEN "not-assessed"
+    ELSE IF row.check = "unused-proxy"
+         /\ (row.res.targetsComplete # BoolTrue \/ row.res.consumersComplete # BoolTrue)
+         THEN "not-assessed"
+    ELSE IF row.res.metricsComplete # BoolTrue THEN "not-assessed"
+    ELSE IF row.res.connections < 0
+         \/ (row.check = "unused-proxy" /\ row.res.backendConnections < 0)
+         \/ (row.res.lookback # Missing /\ row.res.lookback < 720)
          THEN "not-assessed"
     ELSE IF row.res.connections = Missing THEN "not-assessed"
     ELSE IF row.res.lookback = Missing THEN "not-assessed"
-    ELSE IF row.res.connections > row.ceiling THEN "below-threshold"
+    ELSE IF row.res.connections # 0 THEN "below-threshold"
+    ELSE IF row.check = "idle-reader"
+         /\ (row.res.noFailover # BoolTrue \/ row.res.noCapacity # BoolTrue)
+         THEN "below-threshold"
+     ELSE IF row.check = "unused-proxy"
+          /\ (row.res.backendConnections # 0
+              \/ row.res.targetsComplete # BoolTrue
+              \/ row.res.consumersComplete # BoolTrue
+              \/ row.res.registeredConsumer # BoolFalse
+              \/ row.res.latentConsumer # BoolFalse
+              \/ row.res.drConsumer # BoolFalse
+              \/ row.res.ownerClear # BoolTrue)
+         THEN "below-threshold"
     ELSE IF row.res.protection # "none" THEN "not-assessed"
     ELSE IF row.check = "unused-proxy" THEN "not-assessed"
     ELSE IF row.rate = Missing THEN "not-assessed"
     ELSE IF row.rate < 0 THEN "not-assessed"
     ELSE IF row.rate > 0 /\ row.rate >= row.threshold THEN "priced"
     ELSE "below-threshold"
+
+DecisionClass(row) == DecisionClassChecked(row)
 
 QuoteValid(input) ==
     /\ input.quoteDigest = input.res.digest
@@ -257,22 +338,41 @@ TypeOK ==
     /\ Len(history) <= CallLimit
     /\ publication \in PublicationDomain
 
-EvidenceTypes ==
+EvidenceKinds ==
+    \A input \in AllInputs :
+        input.check \in Checks /\ input.res.kind \in ResourceKinds
+EvidenceConnections ==
+    \A input \in AllInputs :
+        input.res.connections \in {-2, Missing, 0, 1, 2, 5, 6}
+EvidenceWindowsAndProtection ==
+    /\ \A input \in AllInputs : input.res.metricsComplete \in {MissingBool, BoolTrue}
     /\ \A input \in AllInputs :
-         /\ input.check \in Checks
-         /\ input.res.kind \in ResourceKinds
-         /\ input.res.connections \in {-2, Missing, 0, 2, 5, 6}
-         /\ input.res.lookback \in {-2, Missing, 0, 1, 743, 744}
-         /\ input.res.protection \in {"none", "deletion"}
-         /\ input.res.isReader \in {"reader", "not-reader", "unknown"}
-         /\ input.res.digest \in {0, 7, 11}
-         /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 999999}
-         /\ input.ceiling = Ceiling
-         /\ input.threshold = Threshold
+        input.res.lookback \in {-2, Missing, 0, 1, 719, 720, 743, 744}
+        /\ input.res.protection \in {"none", "deletion"}
+        /\ input.res.isReader \in {"reader", "not-reader", "unknown"}
+EvidenceDutyAndReferences ==
+    \A input \in AllInputs :
+        input.res.noFailover \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.noCapacity \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.backendConnections \in {Missing, 0, 1}
+        /\ input.res.targetsComplete \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.consumersComplete \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.registeredConsumer \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.latentConsumer \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.drConsumer \in {MissingBool, BoolFalse, BoolTrue}
+        /\ input.res.ownerClear \in {MissingBool, BoolFalse, BoolTrue}
+EvidencePriceAndConstants ==
+    /\ \A input \in AllInputs :
+        /\ input.res.digest \in {0, 7, 11, 12}
+        /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 999999}
+        /\ input.threshold = Threshold
+EvidenceTypes == EvidenceKinds /\ EvidenceConnections
+    /\ EvidenceWindowsAndProtection /\ EvidenceDutyAndReferences /\ EvidencePriceAndConstants
     /\ ZeroReaderInput.res.lookback = 0
     /\ ZeroProxyInput.res.lookback = 0
     /\ ZeroConnectionReaderInput.res.connections = 0
-    /\ ZeroConnectionReaderInput.res.lookback = 744
+    /\ ZeroConnectionReaderInput.res.lookback = 720
+    /\ NoIntervalInput.res.connections = 0
     /\ NoIntervalInput.res.lookback = Missing
     /\ NoRateInput.rate = Missing
     /\ NegativeRateInput.rate < 0
@@ -291,6 +391,14 @@ EligibilityIsolatesCheck ==
          (Eligible(input) <=> Classify(input) # "not-eligible")
     /\ Classify(ForeignInput) = "not-eligible"
     /\ Classify(ReaderInput) = "priced"
+    /\ Classify(ReaderDutyInput) = "below-threshold"
+    /\ Classify(ReaderDutyMissingInput) = "not-assessed"
+    /\ Classify(ReaderOneConnectionInput) = "below-threshold"
+    /\ Classify(ProxyOneConnectionInput) = "below-threshold"
+    /\ Classify(ProxyMissingTargetInput) = "not-assessed"
+    /\ Classify(ProxyMissingConsumerInput) = "not-assessed"
+    /\ Classify(ProxyIncompleteTargetInput) = "not-assessed"
+    /\ Classify(ProxyLatentConsumerInput) = "below-threshold"
     /\ Classify(ReaderRoleFalseInput) = "not-assessed"
     /\ Classify(ReaderRoleMissingInput) = "not-assessed"
     /\ Classify(ProxyOtherCheckInput) = "not-eligible"
@@ -303,7 +411,7 @@ ThresholdEitherSide ==
          (Eligible(input) /\ input.check = "idle-reader"
           /\ EvidencePresent(input) /\ input.res.protection = "none"
           /\ QuoteValid(input)
-          /\ input.res.connections <= input.ceiling
+          /\ input.res.connections = 0
           /\ input.rate = input.quoteAmount =>
             (Classify(input) = "priced" <=>
                 (Delta(input) > 0 /\ Delta(input) >= input.threshold))
@@ -329,6 +437,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(ZeroProxyInput) = "not-assessed"
     /\ Classify(ReaderRoleFalseInput) = "not-assessed"
     /\ Classify(ReaderRoleMissingInput) = "not-assessed"
+    /\ Classify(ReaderDutyMissingInput) = "not-assessed"
+    /\ Classify(ProxyMissingTargetInput) = "not-assessed"
     /\ Classify(NoIntervalInput) = "not-assessed"
     /\ Classify(ThresholdLookbackReaderInput) = "priced"
     /\ Classify(ZeroConnectionReaderInput) = "priced"
@@ -394,6 +504,21 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced" =>
          publication = <<PricedSavings(public_result.input)>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+PositiveReaderRequiresExactEvidence ==
+    /\ Classify(ReaderInput) = "priced"
+    /\ Classify(ReaderOneConnectionInput) = "below-threshold"
+    /\ ReaderInput.res.connections = 0
+    /\ ReaderInput.res.noFailover = BoolTrue
+    /\ ReaderInput.res.noCapacity = BoolTrue
+ProxyCounterexamplesAreClosed ==
+    /\ Classify(ProxyOneConnectionInput) = "below-threshold"
+    /\ Classify(MissingConnectionMetricsReaderInput) = "not-assessed"
+    /\ Classify(MissingConnectionMetricsProxyInput) = "not-assessed"
+    /\ Classify(ProxyMissingTargetInput) = "not-assessed"
+    /\ Classify(ProxyMissingConsumerInput) = "not-assessed"
+    /\ Classify(ProxyIncompleteTargetInput) = "not-assessed"
+    /\ Classify(ProxyLatentConsumerInput) = "below-threshold"
 
 HappyWitnessIsReaderThenUnpricedProxy ==
     /\ Scenario = "happy" =>

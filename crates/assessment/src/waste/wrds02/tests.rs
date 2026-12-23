@@ -1,6 +1,6 @@
 use super::consumer::{
     BatchError, BoundaryOutcome, BoundaryRow, RdsPricingRequest, UnpricedReason,
-    project_batch_unbound, project_row_unbound,
+    project_row_unbound,
 };
 use super::consumer::{
     project_batch as project_batch_bound, project_row_public as project_row_bound,
@@ -34,7 +34,6 @@ fn project_batch_unbound_test(
     super::consumer::project_batch_unbound(rows)
 }
 
-const CEILING: i128 = 5;
 const THRESHOLD: i128 = 100;
 const RATE: i128 = 730_000;
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
@@ -68,19 +67,29 @@ fn pricing(resource_digest: [u8; 32]) -> RdsPricingRequest<'static> {
 }
 
 fn deployed_reader() -> RdsEvidence {
-    reader(Some(2), Some(744))
+    reader(Some(0), Some(720))
 }
 
 fn deployed_proxy() -> RdsEvidence {
-    proxy(Some(0), Some(744))
+    proxy(Some(0), Some(720))
 }
 
 fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::ReaderInstance,
         connections_in_window: connections,
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: None,
         is_reader: Some(true),
+        no_failover_duty: Some(true),
+        no_read_capacity_duty: Some(true),
         lookback_hours: lookback,
+        target_references_complete: Some(true),
+        consumer_scope_complete: Some(true),
+        has_registered_consumer: Some(false),
+        has_latent_consumer: Some(false),
+        has_dr_consumer: Some(false),
+        owner_confirmed_no_consumer: Some(true),
         protection: None,
         deployed_resource_digest: Some([7; 32]),
         price_identity_digest: super::consumer::request_price_identity_digest(&[
@@ -93,12 +102,11 @@ fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     }
 }
 
-const READER_DIMENSIONS: &[(&str, &str)] =
-    &[("databaseEngine", "MySQL"), ("instanceType", "db.t3.micro")];
-
 fn proxy(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::Proxy,
+        connection_metrics_complete: Some(true),
+        backend_connections_in_window: Some(0),
         is_reader: None,
         price_identity_digest: None,
         proxy_class_digest: None,
@@ -116,48 +124,53 @@ fn missing() -> MonthlyRate {
 
 #[test]
 fn idle_reader_matches_only_idle_reader_id() {
-    let e = reader(Some(2), Some(744));
+    let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::Priced {
             monthly_savings: RATE
         }
     );
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
         Classification::NotEligible
     );
 }
 
 #[test]
 fn unused_proxy_matches_only_unused_proxy_id() {
-    let e = proxy(Some(0), Some(744));
+    let e = proxy(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
     );
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotEligible
     );
 }
 
 #[test]
-fn boundary_connections_exactly_at_ceiling_are_idle() {
-    let e = reader(Some(CEILING), Some(744));
+fn one_reader_connection_is_a_near_miss() {
+    let evidence = reader(Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
-        Classification::Priced {
-            monthly_savings: RATE
+        classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        project_row_unbound_test(&row(CheckId::IdleReader, evidence, resolved())),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
         }
     );
 }
 
 #[test]
 fn active_reader_is_a_counterexample_with_no_match() {
-    let e = reader(Some(CEILING + 1), Some(744));
+    let e = reader(Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
     let row = row(CheckId::IdleReader, e, resolved());
@@ -172,18 +185,18 @@ fn active_reader_is_a_counterexample_with_no_match() {
 
 #[test]
 fn missing_connections_is_not_assessed() {
-    let e = reader(None, Some(744));
+    let e = reader(None, Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingConnections)
     );
 }
 
 #[test]
 fn missing_lookback_interval_is_not_assessed() {
-    let e = reader(Some(1), None);
+    let e = reader(Some(0), None);
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     assert_eq!(
@@ -198,8 +211,8 @@ fn missing_lookback_interval_is_not_assessed() {
 #[test]
 fn short_lookback_is_invalid_for_both_ids_through_consumer() {
     let cases = [
-        (CheckId::IdleReader, reader(Some(1), Some(743))),
-        (CheckId::UnusedProxy, proxy(Some(0), Some(743))),
+        (CheckId::IdleReader, reader(Some(0), Some(719))),
+        (CheckId::UnusedProxy, proxy(Some(0), Some(719))),
     ];
     for (check, evidence) in cases {
         let outcome = project_row_unbound_test(&row(check, evidence, resolved()));
@@ -215,43 +228,291 @@ fn short_lookback_is_invalid_for_both_ids_through_consumer() {
 }
 
 #[test]
+fn exact_zero_is_the_only_idle_reader_connection_count() {
+    for connections in [Some(1), Some(2), Some(5)] {
+        let evidence = reader(connections, Some(720));
+        assert_eq!(
+            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            Classification::BelowThreshold { delta: 0 }
+        );
+        let outcome = project_row_unbound_test(&row(CheckId::IdleReader, evidence, resolved()));
+        assert_eq!(
+            outcome,
+            BoundaryOutcome::NotPriced {
+                check: CheckId::IdleReader,
+                reason: UnpricedReason::BelowThreshold,
+            }
+        );
+        assert_eq!(outcome.monthly_savings(), None);
+    }
+}
+
+#[test]
+fn reader_duty_must_be_proven_and_clear() {
+    for evidence in [
+        RdsEvidence {
+            no_failover_duty: None,
+            ..reader(Some(0), Some(720))
+        },
+        RdsEvidence {
+            no_read_capacity_duty: None,
+            ..reader(Some(0), Some(720))
+        },
+        RdsEvidence {
+            no_failover_duty: Some(false),
+            ..reader(Some(0), Some(720))
+        },
+        RdsEvidence {
+            no_read_capacity_duty: Some(false),
+            ..reader(Some(0), Some(720))
+        },
+    ] {
+        let expected =
+            if evidence.no_failover_duty.is_none() || evidence.no_read_capacity_duty.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingReaderDutyEvidence)
+            } else {
+                Classification::BelowThreshold { delta: 0 }
+            };
+        assert_eq!(
+            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            expected
+        );
+        assert!(
+            project_row_unbound_test(&row(CheckId::IdleReader, evidence, resolved()))
+                .monthly_savings()
+                .is_none()
+        );
+    }
+    for evidence in [
+        RdsEvidence {
+            no_failover_duty: Some(false),
+            ..reader(Some(0), Some(720))
+        },
+        RdsEvidence {
+            no_read_capacity_duty: Some(false),
+            ..reader(Some(0), Some(720))
+        },
+    ] {
+        assert_eq!(
+            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            Classification::BelowThreshold { delta: 0 }
+        );
+    }
+}
+
+#[test]
+fn proxy_missing_reference_and_consumer_evidence_is_not_assessed() {
+    let cases = [
+        (
+            RdsEvidence {
+                connection_metrics_complete: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingConnectionMetrics,
+        ),
+        (
+            RdsEvidence {
+                connection_metrics_complete: Some(false),
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingConnectionMetrics,
+        ),
+        (
+            RdsEvidence {
+                backend_connections_in_window: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyMetrics,
+        ),
+        (
+            RdsEvidence {
+                target_references_complete: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyReferences,
+        ),
+        (
+            RdsEvidence {
+                consumer_scope_complete: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyReferences,
+        ),
+        (
+            RdsEvidence {
+                has_registered_consumer: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyConsumerEvidence,
+        ),
+        (
+            RdsEvidence {
+                has_latent_consumer: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyConsumerEvidence,
+        ),
+        (
+            RdsEvidence {
+                has_dr_consumer: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyConsumerEvidence,
+        ),
+        (
+            RdsEvidence {
+                owner_confirmed_no_consumer: None,
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyConsumerEvidence,
+        ),
+        (
+            RdsEvidence {
+                target_references_complete: Some(false),
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyReferences,
+        ),
+        (
+            RdsEvidence {
+                consumer_scope_complete: Some(false),
+                ..proxy(Some(0), Some(720))
+            },
+            NotAssessedReason::MissingProxyReferences,
+        ),
+    ];
+    for (evidence, reason) in cases {
+        assert_eq!(
+            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            Classification::NotAssessed(reason)
+        );
+        assert!(
+            project_row_unbound_test(&row(CheckId::UnusedProxy, evidence, resolved()))
+                .monthly_savings()
+                .is_none()
+        );
+    }
+    for evidence in [
+        RdsEvidence {
+            has_registered_consumer: Some(true),
+            ..proxy(Some(0), Some(720))
+        },
+        RdsEvidence {
+            has_latent_consumer: Some(true),
+            ..proxy(Some(0), Some(720))
+        },
+        RdsEvidence {
+            has_dr_consumer: Some(true),
+            ..proxy(Some(0), Some(720))
+        },
+    ] {
+        assert_eq!(
+            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            Classification::BelowThreshold { delta: 0 }
+        );
+        assert!(
+            project_row_unbound_test(&row(CheckId::UnusedProxy, evidence, resolved()))
+                .monthly_savings()
+                .is_none()
+        );
+    }
+    for evidence in [
+        RdsEvidence {
+            target_references_complete: Some(false),
+            ..proxy(Some(0), Some(720))
+        },
+        RdsEvidence {
+            consumer_scope_complete: Some(false),
+            ..proxy(Some(0), Some(720))
+        },
+    ] {
+        assert_eq!(
+            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingProxyReferences)
+        );
+        assert!(
+            project_row_unbound_test(&row(CheckId::UnusedProxy, evidence, resolved()))
+                .monthly_savings()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn proxy_missing_target_or_consumer_scope_is_not_assessed() {
+    for evidence in [
+        RdsEvidence {
+            target_references_complete: None,
+            ..proxy(Some(0), Some(720))
+        },
+        RdsEvidence {
+            consumer_scope_complete: None,
+            ..proxy(Some(0), Some(720))
+        },
+        RdsEvidence {
+            owner_confirmed_no_consumer: None,
+            ..proxy(Some(0), Some(720))
+        },
+    ] {
+        let result = project_row_unbound_test(&row(CheckId::UnusedProxy, evidence, resolved()));
+        assert!(matches!(
+            result,
+            BoundaryOutcome::NotPriced {
+                reason: UnpricedReason::NotAssessed(_),
+                ..
+            }
+        ));
+        assert_eq!(result.monthly_savings(), None);
+    }
+}
+
+#[test]
+fn proxy_one_client_connection_is_a_near_miss() {
+    let evidence = proxy(Some(1), Some(720));
+    assert_eq!(
+        classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+}
+
+#[test]
 fn missing_deployed_identity_is_not_assessed() {
     let e = RdsEvidence {
         deployed_resource_digest: None,
-        ..reader(Some(1), Some(744))
+        ..reader(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
 }
 
 #[test]
 fn missing_monthly_rate_is_not_assessed_no_savings_claimed() {
-    let e = reader(Some(1), Some(744));
+    let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, missing(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, missing(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate)
     );
 }
 
 #[test]
 fn negative_quantities_are_invalid() {
-    let e = reader(Some(-1), Some(744));
+    let e = reader(Some(-1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
-    let e = reader(Some(1), Some(-744));
+    let e = reader(Some(0), Some(-720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
 
 #[test]
 fn a_supplied_scalar_cannot_override_the_catalog_quote() {
-    let e = reader(Some(1), Some(744));
+    let e = reader(Some(0), Some(720));
     assert_eq!(
         project_row_unbound_test(&row(
             CheckId::IdleReader,
@@ -268,20 +529,14 @@ fn a_supplied_scalar_cannot_override_the_catalog_quote() {
 
 #[test]
 fn reader_role_must_be_proven_for_idle_reader_pricing() {
-    let mut false_role = reader(Some(1), Some(744));
+    let mut false_role = reader(Some(0), Some(720));
     false_role.is_reader = Some(false);
-    let mut unknown_role = reader(Some(1), Some(744));
+    let mut unknown_role = reader(Some(0), Some(720));
     unknown_role.is_reader = None;
 
     for evidence in [false_role, unknown_role] {
         assert_eq!(
-            classify(
-                CheckId::IdleReader,
-                evidence,
-                resolved(),
-                CEILING,
-                THRESHOLD
-            ),
+            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::MissingReaderRole)
         );
         assert!(
@@ -294,10 +549,10 @@ fn reader_role_must_be_proven_for_idle_reader_pricing() {
 
 #[test]
 fn negative_rate_is_not_a_resolved_rate() {
-    let e = reader(Some(1), Some(744));
+    let e = reader(Some(0), Some(720));
     let rate = MonthlyRate::unbound(Some(-1));
     assert_eq!(
-        classify(CheckId::IdleReader, e, rate, CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, rate, THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     assert_eq!(
@@ -312,8 +567,8 @@ fn negative_rate_is_not_a_resolved_rate() {
 
 #[test]
 fn rejected_case_after_valid_case_has_no_stale_result() {
-    let good = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
-    let bad = row(CheckId::IdleReader, reader(None, Some(744)), resolved());
+    let good = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
+    let bad = row(CheckId::IdleReader, reader(None, Some(720)), resolved());
     let first = project_row_unbound_test(&good);
     assert!(first.monthly_savings().is_some());
     let second = project_row_unbound_test(&bad);
@@ -333,12 +588,12 @@ fn rejection_then_recovery_recomputes_for_both_ids() {
     let cases = [
         (
             CheckId::IdleReader,
-            reader(Some(2), Some(744)),
-            reader(Some(2), Some(0)),
+            reader(Some(0), Some(720)),
+            reader(Some(0), Some(719)),
         ),
         (
             CheckId::UnusedProxy,
-            proxy(Some(0), Some(744)),
+            proxy(Some(0), Some(720)),
             proxy(Some(0), Some(0)),
         ),
     ];
@@ -366,26 +621,26 @@ fn rejection_then_recovery_recomputes_for_both_ids() {
 fn protection_blocks_cleanup_guidance() {
     let e = RdsEvidence {
         protection: Some(Protection::DeletionProtection),
-        ..reader(Some(1), Some(744))
+        ..reader(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
     let e = RdsEvidence {
         protection: Some(Protection::BackupRetention),
-        ..proxy(Some(0), Some(744))
+        ..proxy(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
     let active = RdsEvidence {
         protection: Some(Protection::DeletionProtection),
-        ..reader(Some(CEILING + 1), Some(744))
+        ..reader(Some(1), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, active, resolved(), CEILING, THRESHOLD),
+        classify(CheckId::IdleReader, active, resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
 }
@@ -416,13 +671,13 @@ fn threshold_decision_is_exclusive() {
 
 #[test]
 fn savings_below_threshold_do_not_flag() {
-    let e = reader(Some(1), Some(744));
+    let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, RATE + 1),
+        classify(CheckId::IdleReader, e, resolved(), RATE + 1),
         Classification::BelowThreshold { delta: RATE }
     );
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), CEILING, RATE),
+        classify(CheckId::IdleReader, e, resolved(), RATE),
         Classification::Priced {
             monthly_savings: RATE
         }
@@ -435,7 +690,6 @@ fn row(check: CheckId, evidence: RdsEvidence, _rate: MonthlyRate) -> BoundaryRow
         check,
         evidence,
         pricing: pricing(resource_digest),
-        idle_connection_ceiling: CEILING,
         savings_threshold: THRESHOLD,
     }
 }
@@ -489,10 +743,10 @@ fn public_projection_binds_each_policy_result_to_current_report_findings() {
     let findings = [&reader_finding, &proxy_finding];
     let resources = [reader_resource.clone(), proxy_resource.clone()];
     let view = report_view(&findings, &resources);
-    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
     reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
-    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
     proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
 
@@ -561,8 +815,15 @@ fn public_boundary_oracle(
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
         };
     }
+    if evidence.connection_metrics_complete != Some(true) {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnectionMetrics),
+        };
+    }
     if matches!(evidence.connections_in_window, Some(value) if value < 0)
-        || matches!(evidence.lookback_hours, Some(value) if value < 744)
+        || matches!(evidence.backend_connections_in_window, Some(value) if value < 0)
+        || matches!(evidence.lookback_hours, Some(value) if value < 720)
     {
         return BoundaryOutcome::NotPriced {
             check,
@@ -581,7 +842,7 @@ fn public_boundary_oracle(
             reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
         };
     }
-    if connections > CEILING {
+    if connections != 0 {
         return BoundaryOutcome::NotPriced {
             check,
             reason: UnpricedReason::BelowThreshold,
@@ -643,7 +904,7 @@ proptest! {
         let findings = [&reader_finding];
         let resources = [reader_resource.clone()];
         let view = report_view(&findings, &resources);
-        let mut evidence = reader(Some(0), Some(744));
+        let mut evidence = reader(Some(0), Some(720));
         evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
         let mut policy_row = row(CheckId::IdleReader, evidence, resolved());
         policy_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
@@ -757,7 +1018,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
     let findings = [&reader_finding, &proxy_finding];
     let resources = [reader_resource, proxy_resource];
     let view = report_view(&findings, &resources);
-    let mut valid_reader = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let mut valid_reader = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     valid_reader.evidence.deployed_resource_digest = Some(reader_digest);
     valid_reader.pricing.resource_digest = reader_digest;
 
@@ -775,7 +1036,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
         CheckId::IdleReader,
         RdsEvidence {
             lookback_hours: None,
-            ..reader(Some(2), Some(744))
+            ..reader(Some(0), Some(720))
         },
         resolved(),
     );
@@ -792,11 +1053,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
     );
     assert_eq!(rejected.monthly_savings(), None);
 
-    let mut active_reader = row(
-        CheckId::IdleReader,
-        reader(Some(CEILING + 1), Some(744)),
-        resolved(),
-    );
+    let mut active_reader = row(CheckId::IdleReader, reader(Some(1), Some(720)), resolved());
     active_reader.evidence.deployed_resource_digest = Some(reader_digest);
     active_reader.pricing.resource_digest = reader_digest;
     assert_eq!(
@@ -816,7 +1073,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
         accepted.outcome()
     );
 
-    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     proxy_row.evidence.deployed_resource_digest = Some(proxy_digest);
     proxy_row.pricing.resource_digest = proxy_digest;
     let proxy_accepted = project_row_bound(&view, &proxy_row).expect("current proxy binding");
@@ -831,7 +1088,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
         CheckId::UnusedProxy,
         RdsEvidence {
             lookback_hours: None,
-            ..proxy(Some(0), Some(744))
+            ..proxy(Some(0), Some(720))
         },
         resolved(),
     );
@@ -863,11 +1120,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
             .outcome(),
         proxy_accepted.outcome()
     );
-    let mut active_proxy = row(
-        CheckId::UnusedProxy,
-        proxy(Some(CEILING + 1), Some(744)),
-        resolved(),
-    );
+    let mut active_proxy = row(CheckId::UnusedProxy, proxy(Some(1), Some(720)), resolved());
     active_proxy.evidence.deployed_resource_digest = Some(proxy_digest);
     active_proxy.pricing.resource_digest = proxy_digest;
     assert_eq!(
@@ -883,7 +1136,7 @@ fn public_bound_projection_rejects_stale_evidence_and_duplicate_proxy_then_recov
         CheckId::UnusedProxy,
         RdsEvidence {
             lookback_hours: None,
-            ..proxy(Some(0), Some(744))
+            ..proxy(Some(0), Some(720))
         },
         resolved(),
     );
@@ -927,7 +1180,7 @@ fn public_row_rejects_quote_for_wrong_observed_price_identity() {
     let resources = [reader_resource.clone()];
     let view = report_view(&findings, &resources);
     let digest = *reader_resource.digest().as_bytes();
-    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(digest);
     reader_row.pricing.resource_digest = digest;
     let accepted = project_row_bound(&view, &reader_row).expect("matching current finding");
@@ -978,7 +1231,7 @@ fn public_row_rejects_non_usd_quote_even_with_matching_resource_and_recovers() {
     let resources = [reader_resource.clone()];
     let view = report_view(&findings, &resources);
     let digest = *reader_resource.digest().as_bytes();
-    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(digest);
     reader_row.pricing.resource_digest = digest;
 
@@ -1029,17 +1282,17 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
     let findings = [&reader_finding, &proxy_finding];
     let resources = [reader_resource.clone(), proxy_resource.clone()];
     let view = report_view(&findings, &resources);
-    let mut reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let mut reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     reader_row.evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
     reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
-    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let mut proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     proxy_row.evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
     proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
     let mut outside_view_row = row(
         CheckId::IdleReader,
         RdsEvidence {
             deployed_resource_digest: Some([99; 32]),
-            ..reader(Some(2), Some(744))
+            ..reader(Some(0), Some(720))
         },
         resolved(),
     );
@@ -1053,7 +1306,7 @@ fn public_batch_rejects_unbound_rows_atomically_and_recovers() {
         CheckId::IdleReader,
         RdsEvidence {
             lookback_hours: None,
-            ..reader(Some(2), Some(744))
+            ..reader(Some(0), Some(720))
         },
         resolved(),
     );
@@ -1169,18 +1422,17 @@ fn unpriced_price_row(check: CheckId, evidence: RdsEvidence) -> BoundaryRow<'sta
         check,
         evidence,
         pricing: request,
-        idle_connection_ceiling: CEILING,
         savings_threshold: THRESHOLD,
     }
 }
 
 #[test]
 fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
-    let evidence = reader(Some(2), Some(744));
+    let evidence = reader(Some(0), Some(720));
     assert_eq!(
         project_row_unbound_test(&row(
             CheckId::UnusedProxy,
-            proxy(Some(0), Some(744)),
+            proxy(Some(0), Some(720)),
             resolved(),
         )),
         BoundaryOutcome::NotPriced {
@@ -1238,7 +1490,7 @@ fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
         evidence,
         MonthlyRate::unbound(Some(i128::MAX)),
     );
-    let proxy_no_savings = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let proxy_no_savings = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     assert_eq!(
         project_row_unbound_test(&proxy_no_savings),
         BoundaryOutcome::NotPriced {
@@ -1279,7 +1531,7 @@ fn boundary_projects_each_id_with_its_own_evidence() {
 
 #[test]
 fn boundary_emits_explicit_unpriced_reasons() {
-    let unpriced = unpriced_price_row(CheckId::IdleReader, reader(Some(2), Some(744)));
+    let unpriced = unpriced_price_row(CheckId::IdleReader, reader(Some(0), Some(720)));
     assert_eq!(
         project_row_unbound_test(&unpriced),
         BoundaryOutcome::NotPriced {
@@ -1287,7 +1539,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
             reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
         }
     );
-    let foreign = row(CheckId::IdleReader, proxy(Some(0), Some(744)), resolved());
+    let foreign = row(CheckId::IdleReader, proxy(Some(0), Some(720)), resolved());
     assert_eq!(
         project_row_unbound_test(&foreign),
         BoundaryOutcome::NotPriced {
@@ -1295,7 +1547,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
             reason: UnpricedReason::NotEligible,
         }
     );
-    let inverse_foreign = row(CheckId::UnusedProxy, reader(Some(2), Some(744)), resolved());
+    let inverse_foreign = row(CheckId::UnusedProxy, reader(Some(0), Some(720)), resolved());
     assert_eq!(
         project_row_unbound_test(&inverse_foreign),
         BoundaryOutcome::NotPriced {
@@ -1303,7 +1555,7 @@ fn boundary_emits_explicit_unpriced_reasons() {
             reason: UnpricedReason::NotEligible,
         }
     );
-    let duplicate_identity = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let duplicate_identity = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     let empty_findings: [&Finding; 0] = [];
     let empty_resources: [ResourceKey; 0] = [];
     let empty_view = report_view(&empty_findings, &empty_resources);
@@ -1325,8 +1577,8 @@ fn boundary_emits_explicit_unpriced_reasons() {
 #[test]
 fn raw_quantities_without_an_authoritative_quote_are_unpriced_for_each_id() {
     let cases = [
-        (CheckId::IdleReader, reader(Some(2), Some(744))),
-        (CheckId::UnusedProxy, proxy(Some(0), Some(744))),
+        (CheckId::IdleReader, reader(Some(0), Some(720))),
+        (CheckId::UnusedProxy, proxy(Some(0), Some(720))),
     ];
     for (check, evidence) in cases {
         let unpriced = unpriced_price_row(check, evidence);
@@ -1343,12 +1595,12 @@ fn raw_quantities_without_an_authoritative_quote_are_unpriced_for_each_id() {
 }
 #[test]
 fn duplicate_binding_fails_closed_but_distinct_checks_project() {
-    let reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let reader_row = row(CheckId::IdleReader, reader(Some(0), Some(720)), resolved());
     assert_eq!(
         project_batch_unbound_test(&[reader_row, reader_row]),
         Err(BatchError::DuplicateBinding)
     );
-    let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(720)), resolved());
     let outcomes =
         project_batch_unbound_test(&[reader_row, proxy_row]).expect("distinct checks project");
     assert_eq!(
@@ -1372,12 +1624,12 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
     let cases = [
         (
             CheckId::IdleReader,
-            reader(Some(2), Some(744)),
-            reader(Some(2), Some(0)),
+            reader(Some(0), Some(720)),
+            reader(Some(0), Some(719)),
         ),
         (
             CheckId::UnusedProxy,
-            proxy(Some(0), Some(744)),
+            proxy(Some(0), Some(720)),
             proxy(Some(0), Some(0)),
         ),
     ];
@@ -1416,6 +1668,37 @@ fn repeated_binding_across_batch_calls_recovers_independently() {
 
 #[test]
 fn check_ids_are_stable() {
-    assert_eq!(CheckId::IdleReader.as_str(), "wrds02.idle_reader");
-    assert_eq!(CheckId::UnusedProxy.as_str(), "wrds02.unused_proxy");
+    assert_eq!(CheckId::IdleReader.as_str(), "rds.idle_reader");
+    assert_eq!(CheckId::IdleReader.finding_rule_id(), b"rds.idle_reader");
+    assert_eq!(CheckId::UnusedProxy.as_str(), "rds.unused_proxy");
+    assert_eq!(CheckId::UnusedProxy.finding_rule_id(), b"rds.unused_proxy");
+    let reader = reader(Some(0), Some(720));
+    let proxy = proxy(Some(0), Some(720));
+    assert_eq!(
+        project_row_unbound_test(&row(CheckId::IdleReader, reader, resolved())),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: [7; 32],
+            monthly_savings: RATE
+        },
+    );
+    assert_eq!(
+        project_row_unbound_test(&row(CheckId::UnusedProxy, proxy, resolved())),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
+        },
+    );
+}
+
+#[test]
+fn check_ids_match_the_public_finding_boundary() {
+    let check_ids = [CheckId::IdleReader, CheckId::UnusedProxy];
+    assert_eq!(
+        check_ids.map(|check| (check.as_str(), check.finding_rule_id())),
+        [
+            ("rds.idle_reader", b"rds.idle_reader".as_slice()),
+            ("rds.unused_proxy", b"rds.unused_proxy".as_slice()),
+        ]
+    );
 }

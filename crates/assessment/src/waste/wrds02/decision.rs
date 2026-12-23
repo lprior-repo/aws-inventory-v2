@@ -12,21 +12,21 @@ impl CheckId {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result@ == match self {
-            CheckId::IdleReader => "wrds02.idle_reader"@,
-            CheckId::UnusedProxy => "wrds02.unused_proxy"@,
+            CheckId::IdleReader => "rds.idle_reader"@,
+            CheckId::UnusedProxy => "rds.unused_proxy"@,
         },
     ))]
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::IdleReader => "wrds02.idle_reader",
-            CheckId::UnusedProxy => "wrds02.unused_proxy",
+            CheckId::IdleReader => "rds.idle_reader",
+            CheckId::UnusedProxy => "rds.unused_proxy",
         }
     }
 
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
-            CheckId::IdleReader => b"wrds02.idle_reader",
-            CheckId::UnusedProxy => b"wrds02.unused_proxy",
+            CheckId::IdleReader => b"rds.idle_reader",
+            CheckId::UnusedProxy => b"rds.unused_proxy",
         }
     }
 }
@@ -50,9 +50,22 @@ pub enum Protection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RdsEvidence {
     pub kind: ResourceKind,
+    /// Aurora reader connections or proxy client connections observed in the 720-hour window.
     pub connections_in_window: Option<i128>,
+    /// True only when the full 720-hour connection metric window is present.
+    pub connection_metrics_complete: Option<bool>,
+    /// Proxy backend connections observed in the same 720-hour window.
+    pub backend_connections_in_window: Option<i128>,
     pub is_reader: Option<bool>,
+    pub no_failover_duty: Option<bool>,
+    pub no_read_capacity_duty: Option<bool>,
     pub lookback_hours: Option<i128>,
+    pub target_references_complete: Option<bool>,
+    pub consumer_scope_complete: Option<bool>,
+    pub has_registered_consumer: Option<bool>,
+    pub has_latent_consumer: Option<bool>,
+    pub has_dr_consumer: Option<bool>,
+    pub owner_confirmed_no_consumer: Option<bool>,
     pub protection: Option<Protection>,
     pub deployed_resource_digest: Option<[u8; 32]>,
     pub price_identity_digest: Option<[u8; 32]>,
@@ -81,6 +94,7 @@ impl MonthlyRate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     MissingConnections,
+    MissingConnectionMetrics,
     MissingLookbackHours,
     InvalidQuantity,
     MissingMonthlyRate,
@@ -90,6 +104,10 @@ pub enum NotAssessedReason {
     RetentionProtected,
     MissingDeployedIdentity,
     MissingReaderRole,
+    MissingReaderDutyEvidence,
+    MissingProxyMetrics,
+    MissingProxyReferences,
+    MissingProxyConsumerEvidence,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -589,8 +607,9 @@ pub(crate) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 
 pub(crate) open spec fn quantities_valid_spec(e: RdsEvidence) -> bool {
     opt_nonneg_spec(e.connections_in_window)
+        && opt_nonneg_spec(e.backend_connections_in_window)
         && match e.lookback_hours {
-            Some(hours) => hours >= 744,
+            Some(hours) => hours >= 720,
             None => true,
         }
 }
@@ -632,18 +651,33 @@ pub(crate) open spec fn reader_role_valid_spec(check: CheckId, e: RdsEvidence) -
     check != CheckId::IdleReader || e.is_reader == Some(true)
 }
 
-pub(crate) open spec fn idle_spec(e: RdsEvidence, ceiling: i128) -> bool {
+pub(crate) open spec fn idle_spec(e: RdsEvidence) -> bool {
     match e.connections_in_window {
-        Some(connections) => connections <= ceiling,
+        Some(connections) => connections == 0,
         None => false,
     }
 }
+
+pub(crate) open spec fn reader_duties_clear_spec(e: RdsEvidence) -> bool {
+    e.no_failover_duty == Some(true) && e.no_read_capacity_duty == Some(true)
+}
+
+pub(crate) open spec fn proxy_references_complete_spec(e: RdsEvidence) -> bool {
+    e.target_references_complete == Some(true) && e.consumer_scope_complete == Some(true)
+}
+
+pub(crate) open spec fn proxy_consumer_evidence_present_spec(e: RdsEvidence) -> bool {
+    e.has_registered_consumer.is_some()
+        && e.has_latent_consumer.is_some()
+        && e.has_dr_consumer.is_some()
+        && e.owner_confirmed_no_consumer.is_some()
+}
+
 
 pub(crate) open spec fn classify_spec(
     check: CheckId,
     e: RdsEvidence,
     rate: MonthlyRate,
-    idle_connection_ceiling: i128,
     savings_threshold: i128,
 ) -> Classification {
     if !eligible_kind_spec(check, e.kind) {
@@ -652,14 +686,41 @@ pub(crate) open spec fn classify_spec(
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     } else if !reader_role_valid_spec(check, e) {
         Classification::NotAssessed(NotAssessedReason::MissingReaderRole)
+    } else if check == CheckId::IdleReader
+        && (e.no_failover_duty.is_none() || e.no_read_capacity_duty.is_none()) {
+        Classification::NotAssessed(NotAssessedReason::MissingReaderDutyEvidence)
+    } else if check == CheckId::UnusedProxy
+        && (e.target_references_complete != Some(true)
+            || e.consumer_scope_complete != Some(true))
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyReferences)
+    } else if check == CheckId::UnusedProxy && e.backend_connections_in_window.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyMetrics)
+    } else if check == CheckId::UnusedProxy && !proxy_consumer_evidence_present_spec(e) {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
+    } else if e.connection_metrics_complete != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::MissingConnectionMetrics)
     } else if !quantities_valid_spec(e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if e.connections_in_window.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingConnections)
     } else if e.lookback_hours.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-    } else if !idle_spec(e, idle_connection_ceiling) {
+    } else if !idle_spec(e) {
         Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::IdleReader && !reader_duties_clear_spec(e) {
+        Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::UnusedProxy && e.backend_connections_in_window.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyMetrics)
+    } else if check == CheckId::UnusedProxy
+        && (e.backend_connections_in_window != Some(0)
+            || e.has_registered_consumer != Some(false)
+            || e.has_latent_consumer != Some(false)
+            || e.has_dr_consumer != Some(false))
+    {
+        Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::UnusedProxy && e.owner_confirmed_no_consumer != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
     } else if e.protection.is_some() {
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     } else if check == CheckId::UnusedProxy {
@@ -681,7 +742,8 @@ pub(crate) open spec fn classify_spec(
 ))]
 fn quantities_are_invalid(e: RdsEvidence) -> bool {
     matches!(e.connections_in_window, Some(connections) if connections < 0)
-        || matches!(e.lookback_hours, Some(hours) if hours < 744)
+        || matches!(e.backend_connections_in_window, Some(connections) if connections < 0)
+        || matches!(e.lookback_hours, Some(hours) if hours < 720)
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -723,13 +785,12 @@ pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i12
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, e, rate, idle_connection_ceiling, savings_threshold),
+    result == classify_spec(check, e, rate, savings_threshold),
 ))]
 pub(crate) fn classify(
     check: CheckId,
     e: RdsEvidence,
     rate: MonthlyRate,
-    idle_connection_ceiling: i128,
     savings_threshold: i128,
 ) -> Classification {
     let eligible = eligible_kind(check, e.kind);
@@ -740,6 +801,25 @@ pub(crate) fn classify(
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     } else if matches!(check, CheckId::IdleReader) && !matches!(e.is_reader, Some(true)) {
         Classification::NotAssessed(NotAssessedReason::MissingReaderRole)
+    } else if matches!(check, CheckId::IdleReader)
+        && (e.no_failover_duty.is_none() || e.no_read_capacity_duty.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingReaderDutyEvidence)
+    } else if matches!(check, CheckId::UnusedProxy)
+        && (e.target_references_complete != Some(true) || e.consumer_scope_complete != Some(true))
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyReferences)
+    } else if matches!(check, CheckId::UnusedProxy) && e.backend_connections_in_window.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyMetrics)
+    } else if matches!(check, CheckId::UnusedProxy)
+        && (e.has_registered_consumer.is_none()
+            || e.has_latent_consumer.is_none()
+            || e.has_dr_consumer.is_none()
+            || e.owner_confirmed_no_consumer.is_none())
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
+    } else if e.connection_metrics_complete != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::MissingConnectionMetrics)
     } else if quantities_invalid {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
@@ -748,8 +828,28 @@ pub(crate) fn classify(
             Some(_) if e.lookback_hours.is_none() => {
                 Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
             }
-            Some(connections) if connections > idle_connection_ceiling => {
+            Some(connections) if connections != 0 => Classification::BelowThreshold { delta: 0 },
+            Some(_)
+                if matches!(check, CheckId::IdleReader)
+                    && (e.no_failover_duty != Some(true)
+                        || e.no_read_capacity_duty != Some(true)) =>
+            {
                 Classification::BelowThreshold { delta: 0 }
+            }
+            Some(_)
+                if matches!(check, CheckId::UnusedProxy)
+                    && (e.backend_connections_in_window != Some(0)
+                        || e.has_registered_consumer != Some(false)
+                        || e.has_latent_consumer != Some(false)
+                        || e.has_dr_consumer != Some(false)) =>
+            {
+                Classification::BelowThreshold { delta: 0 }
+            }
+            Some(_)
+                if matches!(check, CheckId::UnusedProxy)
+                    && e.owner_confirmed_no_consumer != Some(true) =>
+            {
+                Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
             }
             Some(_) if e.protection.is_some() => {
                 Classification::NotAssessed(NotAssessedReason::RetentionProtected)
@@ -768,7 +868,7 @@ pub(crate) fn classify(
     proof! {
         assert(eligible == eligible_kind_spec(check, e.kind));
         assert(quantities_invalid == !quantities_valid_spec(e));
-        assert(result == classify_spec(check, e, rate, idle_connection_ceiling, savings_threshold)) by {
+        assert(result == classify_spec(check, e, rate, savings_threshold)) by {
             reveal(classify_spec);
             reveal(eligible_kind_spec);
             reveal(reader_role_valid_spec);

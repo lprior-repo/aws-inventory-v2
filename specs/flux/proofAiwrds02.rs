@@ -33,16 +33,14 @@ mod contracts {
         check: decision::CheckId,
         evidence: &decision::RdsEvidence,
         rate: &decision::MonthlyRate,
-        ceiling: i128,
         threshold: i128,
     ) -> decision::Classification))]
     fn classify_contract(
         check: decision::CheckId,
         evidence: &decision::RdsEvidence,
         rate: &decision::MonthlyRate,
-        ceiling: i128,
         threshold: i128,
     ) -> decision::Classification {
-        decision::classify(check, *evidence, *rate, ceiling, threshold)
+        decision::classify(check, *evidence, *rate, threshold)
     }
 }

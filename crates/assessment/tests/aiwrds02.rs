@@ -20,7 +20,6 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 
 const SOURCE: &[u8] = b"wrds02-integration";
-const CEILING: i128 = 5;
 const RATE: i128 = 730_000;
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
 
@@ -226,9 +225,19 @@ fn pricing<'a>(
 fn reader_evidence(resource: &ResourceKey) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::ReaderInstance,
-        connections_in_window: Some(2),
+        connections_in_window: Some(0),
+        backend_connections_in_window: None,
+        connection_metrics_complete: Some(true),
         is_reader: Some(true),
-        lookback_hours: Some(744),
+        no_failover_duty: Some(true),
+        no_read_capacity_duty: Some(true),
+        lookback_hours: Some(720),
+        target_references_complete: None,
+        consumer_scope_complete: None,
+        has_registered_consumer: None,
+        has_latent_consumer: None,
+        has_dr_consumer: None,
+        owner_confirmed_no_consumer: None,
         protection: None,
         deployed_resource_digest: Some(*resource.digest().as_bytes()),
         price_identity_digest: Some(reader_price_identity()),
@@ -240,8 +249,18 @@ fn proxy_evidence(resource: &ResourceKey) -> RdsEvidence {
     RdsEvidence {
         kind: ResourceKind::Proxy,
         connections_in_window: Some(0),
+        backend_connections_in_window: Some(0),
+        connection_metrics_complete: Some(true),
         is_reader: None,
-        lookback_hours: Some(744),
+        no_failover_duty: None,
+        no_read_capacity_duty: None,
+        lookback_hours: Some(720),
+        target_references_complete: Some(true),
+        consumer_scope_complete: Some(true),
+        has_registered_consumer: Some(false),
+        has_latent_consumer: Some(false),
+        has_dr_consumer: Some(false),
+        owner_confirmed_no_consumer: Some(true),
         protection: None,
         deployed_resource_digest: Some(*resource.digest().as_bytes()),
         price_identity_digest: None,
@@ -259,7 +278,6 @@ fn row<'a>(
         check,
         evidence,
         pricing,
-        idle_connection_ceiling: CEILING,
         savings_threshold,
     }
 }
@@ -402,6 +420,105 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
         region: &global,
         ..request
     };
+    let one_connection = RdsEvidence {
+        connections_in_window: Some(1),
+        ..evidence
+    };
+    let one_connection = row(CheckId::IdleReader, one_connection, request, RATE);
+    let one_connection = project_row_public(&view, &one_connection)?;
+    assert_binding(&one_connection, &finding, &deployed)?;
+    ensure_eq!(
+        one_connection.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(one_connection.monthly_savings(), None);
+    assert_recommendation(&one_connection, &finding, None)?;
+
+    let missing_reader_role = RdsEvidence {
+        is_reader: None,
+        ..evidence
+    };
+    let missing_reader_role = row(CheckId::IdleReader, missing_reader_role, request, RATE);
+    let missing_reader_role = project_row_public(&view, &missing_reader_role)?;
+    assert_binding(&missing_reader_role, &finding, &deployed)?;
+    ensure_eq!(
+        missing_reader_role.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderRole),
+        }
+    );
+    ensure_eq!(missing_reader_role.monthly_savings(), None);
+    assert_recommendation(&missing_reader_role, &finding, None)?;
+
+    let no_failover = RdsEvidence {
+        no_failover_duty: Some(false),
+        ..evidence
+    };
+    let no_failover = row(CheckId::IdleReader, no_failover, request, RATE);
+    let no_failover = project_row_public(&view, &no_failover)?;
+    ensure_eq!(
+        no_failover.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(no_failover.monthly_savings(), None);
+    assert_recommendation(&no_failover, &finding, None)?;
+
+    let no_read_capacity = RdsEvidence {
+        no_read_capacity_duty: Some(false),
+        ..evidence
+    };
+    let missing_failover = RdsEvidence {
+        no_failover_duty: None,
+        ..evidence
+    };
+    let missing_failover = row(CheckId::IdleReader, missing_failover, request, RATE);
+    let missing_failover = project_row_public(&view, &missing_failover)?;
+    assert_binding(&missing_failover, &finding, &deployed)?;
+    ensure_eq!(
+        missing_failover.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderDutyEvidence),
+        }
+    );
+    ensure_eq!(missing_failover.monthly_savings(), None);
+    assert_recommendation(&missing_failover, &finding, None)?;
+
+    let missing_read_capacity = RdsEvidence {
+        no_read_capacity_duty: None,
+        ..evidence
+    };
+    let missing_read_capacity = row(CheckId::IdleReader, missing_read_capacity, request, RATE);
+    let missing_read_capacity = project_row_public(&view, &missing_read_capacity)?;
+    assert_binding(&missing_read_capacity, &finding, &deployed)?;
+    ensure_eq!(
+        missing_read_capacity.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderDutyEvidence),
+        }
+    );
+    ensure_eq!(missing_read_capacity.monthly_savings(), None);
+    assert_recommendation(&missing_read_capacity, &finding, None)?;
+    let no_read_capacity = row(CheckId::IdleReader, no_read_capacity, request, RATE);
+    let no_read_capacity = project_row_public(&view, &no_read_capacity)?;
+    ensure_eq!(
+        no_read_capacity.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(no_read_capacity.monthly_savings(), None);
+    assert_recommendation(&no_read_capacity, &finding, None)?;
+
     let wrong_scope = row(CheckId::IdleReader, evidence, wrong_scope_request, RATE);
     let wrong_scope = project_row_public(&view, &wrong_scope)?;
     ensure_eq!(
@@ -414,7 +531,7 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     ensure_eq!(wrong_scope.monthly_savings(), None);
 
     let active_evidence = RdsEvidence {
-        connections_in_window: Some(CEILING + 1),
+        connections_in_window: Some(1),
         ..evidence
     };
     let active = row(CheckId::IdleReader, active_evidence, request, RATE);
@@ -738,8 +855,114 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     ensure_eq!(missing_connections.monthly_savings(), None);
     assert_recommendation(&missing_connections, &finding, None)?;
 
+    let one_connection_evidence = RdsEvidence {
+        connections_in_window: Some(1),
+        ..evidence
+    };
+    let one_connection = row(CheckId::UnusedProxy, one_connection_evidence, request, RATE);
+    let one_connection = project_row_public(&view, &one_connection)?;
+    assert_binding(&one_connection, &finding, &deployed)?;
+    ensure_eq!(
+        one_connection.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(one_connection.monthly_savings(), None);
+    assert_recommendation(&one_connection, &finding, None)?;
+
+    let one_connection_evidence = RdsEvidence {
+        connections_in_window: Some(1),
+        ..evidence
+    };
+    let one_connection = row(CheckId::UnusedProxy, one_connection_evidence, request, RATE);
+    let one_connection = project_row_public(&view, &one_connection)?;
+    assert_binding(&one_connection, &finding, &deployed)?;
+    ensure_eq!(
+        one_connection.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(one_connection.monthly_savings(), None);
+    assert_recommendation(&one_connection, &finding, None)?;
+    let missing_target_refs = RdsEvidence {
+        target_references_complete: None,
+        ..evidence
+    };
+    let missing_target_refs = row(CheckId::UnusedProxy, missing_target_refs, request, RATE);
+    let missing_target_refs = project_row_public(&view, &missing_target_refs)?;
+    assert_binding(&missing_target_refs, &finding, &deployed)?;
+    ensure_eq!(
+        missing_target_refs.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingProxyReferences),
+        }
+    );
+    ensure_eq!(missing_target_refs.monthly_savings(), None);
+    assert_recommendation(&missing_target_refs, &finding, None)?;
+
+    let incomplete_target_refs = RdsEvidence {
+        target_references_complete: Some(false),
+        ..evidence
+    };
+    let incomplete_target_refs = row(CheckId::UnusedProxy, incomplete_target_refs, request, RATE);
+    let incomplete_target_refs = project_row_public(&view, &incomplete_target_refs)?;
+    assert_binding(&incomplete_target_refs, &finding, &deployed)?;
+    ensure_eq!(
+        incomplete_target_refs.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingProxyReferences),
+        }
+    );
+    ensure_eq!(incomplete_target_refs.monthly_savings(), None);
+    assert_recommendation(&incomplete_target_refs, &finding, None)?;
+
+    let missing_consumer_scope = RdsEvidence {
+        consumer_scope_complete: None,
+        ..evidence
+    };
+    let missing_consumer_scope = row(CheckId::UnusedProxy, missing_consumer_scope, request, RATE);
+    let missing_consumer_scope = project_row_public(&view, &missing_consumer_scope)?;
+    assert_binding(&missing_consumer_scope, &finding, &deployed)?;
+    ensure_eq!(
+        missing_consumer_scope.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingProxyReferences),
+        }
+    );
+    ensure_eq!(missing_consumer_scope.monthly_savings(), None);
+    assert_recommendation(&missing_consumer_scope, &finding, None)?;
+
+    let incomplete_consumer_scope = RdsEvidence {
+        consumer_scope_complete: Some(false),
+        ..evidence
+    };
+    let incomplete_consumer_scope = row(
+        CheckId::UnusedProxy,
+        incomplete_consumer_scope,
+        request,
+        RATE,
+    );
+    let incomplete_consumer_scope = project_row_public(&view, &incomplete_consumer_scope)?;
+    assert_binding(&incomplete_consumer_scope, &finding, &deployed)?;
+    ensure_eq!(
+        incomplete_consumer_scope.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingProxyReferences),
+        }
+    );
+    ensure_eq!(incomplete_consumer_scope.monthly_savings(), None);
+    assert_recommendation(&incomplete_consumer_scope, &finding, None)?;
+
     let active_evidence = RdsEvidence {
-        connections_in_window: Some(CEILING + 1),
+        connections_in_window: Some(1),
         ..evidence
     };
     let active = row(CheckId::UnusedProxy, active_evidence, request, RATE);
@@ -751,6 +974,118 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
             reason: UnpricedReason::BelowThreshold,
         }
     );
+
+    for evidence in [
+        RdsEvidence {
+            target_references_complete: None,
+            ..evidence
+        },
+        RdsEvidence {
+            consumer_scope_complete: None,
+            ..evidence
+        },
+        RdsEvidence {
+            owner_confirmed_no_consumer: None,
+            ..evidence
+        },
+    ] {
+        let result = row(CheckId::UnusedProxy, evidence, request, RATE);
+        let result = project_row_public(&view, &result)?;
+        assert_binding(&result, &finding, &deployed)?;
+        assert!(matches!(
+            result.outcome(),
+            BoundaryOutcome::NotPriced {
+                reason: UnpricedReason::NotAssessed(_),
+                ..
+            }
+        ));
+        ensure_eq!(result.monthly_savings(), None);
+        assert_recommendation(&result, &finding, None)?;
+    }
+
+    let no_owner_confirmation = RdsEvidence {
+        owner_confirmed_no_consumer: None,
+        ..evidence
+    };
+    let no_owner_confirmation = row(CheckId::UnusedProxy, no_owner_confirmation, request, RATE);
+    let no_owner_confirmation = project_row_public(&view, &no_owner_confirmation)?;
+    assert_binding(&no_owner_confirmation, &finding, &deployed)?;
+    ensure_eq!(
+        no_owner_confirmation.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence),
+        }
+    );
+    ensure_eq!(no_owner_confirmation.monthly_savings(), None);
+    assert_recommendation(&no_owner_confirmation, &finding, None)?;
+    let missing_metrics = RdsEvidence {
+        connection_metrics_complete: None,
+        ..evidence
+    };
+    let missing_metrics = row(CheckId::UnusedProxy, missing_metrics, request, RATE);
+    let missing_metrics = project_row_public(&view, &missing_metrics)?;
+    assert_binding(&missing_metrics, &finding, &deployed)?;
+    ensure_eq!(
+        missing_metrics.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnectionMetrics),
+        }
+    );
+    ensure_eq!(missing_metrics.monthly_savings(), None);
+    assert_recommendation(&missing_metrics, &finding, None)?;
+
+    let registered_consumer = RdsEvidence {
+        has_registered_consumer: Some(true),
+        ..evidence
+    };
+    let registered_consumer = row(CheckId::UnusedProxy, registered_consumer, request, RATE);
+    let registered_consumer = project_row_public(&view, &registered_consumer)?;
+    assert_binding(&registered_consumer, &finding, &deployed)?;
+    ensure_eq!(
+        registered_consumer.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(registered_consumer.monthly_savings(), None);
+    assert_recommendation(&registered_consumer, &finding, None)?;
+
+    let latent_consumer = RdsEvidence {
+        has_latent_consumer: Some(true),
+        ..evidence
+    };
+    let latent_consumer = row(CheckId::UnusedProxy, latent_consumer, request, RATE);
+    let latent_consumer = project_row_public(&view, &latent_consumer)?;
+    assert_binding(&latent_consumer, &finding, &deployed)?;
+    ensure_eq!(
+        latent_consumer.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(latent_consumer.monthly_savings(), None);
+    assert_recommendation(&latent_consumer, &finding, None)?;
+
+    let dr_consumer = RdsEvidence {
+        has_dr_consumer: Some(true),
+        ..evidence
+    };
+    let dr_consumer = row(CheckId::UnusedProxy, dr_consumer, request, RATE);
+    let dr_consumer = project_row_public(&view, &dr_consumer)?;
+    assert_binding(&dr_consumer, &finding, &deployed)?;
+    ensure_eq!(
+        dr_consumer.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+    ensure_eq!(dr_consumer.monthly_savings(), None);
+    assert_recommendation(&dr_consumer, &finding, None)?;
 
     let protected_evidence = RdsEvidence {
         protection: Some(Protection::BackupRetention),

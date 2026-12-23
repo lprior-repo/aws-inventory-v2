@@ -45,7 +45,6 @@ pub struct BoundaryRow<'a> {
     pub check: CheckId,
     pub evidence: RdsEvidence,
     pub pricing: RdsPricingRequest<'a>,
-    pub idle_connection_ceiling: i128,
     pub savings_threshold: i128,
 }
 
@@ -387,20 +386,13 @@ fn project_row(row: &BoundaryRow<'_>) -> BoundaryOutcome {
         row.check,
         row.evidence,
         MonthlyRate::unbound(None),
-        row.idle_connection_ceiling,
         row.savings_threshold,
     );
     if unresolved != Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate) {
         return project_resolved_classification(row.check, row.evidence, unresolved);
     }
     let classification = match resolve_monthly_rate(row.evidence, row.pricing) {
-        Ok(rate) => classify(
-            row.check,
-            row.evidence,
-            rate,
-            row.idle_connection_ceiling,
-            row.savings_threshold,
-        ),
+        Ok(rate) => classify(row.check, row.evidence, rate, row.savings_threshold),
         Err(reason) => Classification::NotAssessed(reason),
     };
     project_resolved_classification(row.check, row.evidence, classification)
