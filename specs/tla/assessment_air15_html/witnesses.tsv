@@ -1,0 +1,6 @@
+AssessmentAir15Html.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir15Html.failure.expect-violation.cfg	12	Invariant NotReachedRejectedHostile is violated.
+AssessmentAir15Html.edge.expect-violation.cfg	12	Invariant NotReachedEmptyShared is violated.
+AssessmentAir15Html.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAir15Html.controls.expect-violation.cfg	12	Invariant NotReachedNearMissRejection is violated.
+AssessmentAir15Html.terminal.expect-violation.cfg	12	Invariant NotReachedTerminalFailure is violated.
