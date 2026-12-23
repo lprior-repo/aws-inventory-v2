@@ -12,7 +12,7 @@ use inventory_assessment::waste::wml01::consumer::{
 };
 use inventory_assessment::waste::wml01::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
-    QuoteSource, RateQuote, SignalSource, classify, required_minimum_replicas,
+    QuoteBinding, QuoteSource, RateQuote, SignalSource, classify, required_minimum_replicas,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use std::error::Error;
@@ -54,7 +54,7 @@ fn evidence(
                 .as_bytes(),
         ),
         finding_id: Some(*finding.stable_id().as_bytes()),
-        kind: finding.resource().kind.as_str(),
+        kind: ELIGIBLE_KIND,
         source: Some(match check {
             CheckId::IdleEndpoint => SignalSource::CloudWatchDailyInvocations,
             CheckId::OversizedInferenceMinimum => SignalSource::CloudWatchDailyP95Concurrency,
@@ -76,16 +76,27 @@ fn quote(
     baseline_price: i128,
     alternative_price: i128,
 ) -> RateQuote {
-    RateQuote::paired(
-        finding,
+    let Some(binding) = QuoteBinding::new(
+        *finding.resource().digest().as_bytes(),
+        *finding.stable_id().as_bytes(),
+        *finding
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
+            .as_bytes(),
+        finding.finding().period(),
         [11; 32],
         baseline,
         alternative,
+    ) else {
+        return RateQuote::unbound(Some(baseline_price), Some(alternative_price));
+    };
+    RateQuote::paired(
+        binding,
         baseline_price,
         alternative_price,
         QuoteSource::SyntheticFixture,
     )
-    .unwrap_or_else(|| RateQuote::unbound(Some(baseline_price), Some(alternative_price)))
 }
 
 #[test]

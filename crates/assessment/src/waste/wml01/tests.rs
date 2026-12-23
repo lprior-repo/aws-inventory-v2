@@ -35,22 +35,22 @@ fn quote(
     baseline_price: i128,
     alternative_price: i128,
 ) -> RateQuote {
-    RateQuote {
-        baseline_usd_micros: Some(baseline_price),
-        alternative_usd_micros: Some(alternative_price),
-        source: Some(QuoteSource::SyntheticFixture),
-        period_days: Some(OBSERVATION_DAYS as u8),
-        binding: Some(super::QuoteBinding {
-            resource_digest: [7; 32],
-            finding_id: [10; 32],
-            evidence_reference: [8; 32],
-            period: 30,
-            instance_type_digest: [9; 32],
-            baseline_replicas: baseline,
-            alternative_replicas: alternative,
-            replica_hours: i128::from(baseline - alternative) * 720,
-        }),
-    }
+    let binding = super::decision::QuoteBinding::new(
+        [7; 32],
+        [10; 32],
+        [8; 32],
+        30,
+        [9; 32],
+        baseline,
+        alternative,
+    )
+    .unwrap_or_else(|| panic!("test fixture quantities must produce a binding"));
+    RateQuote::paired(
+        binding,
+        baseline_price,
+        alternative_price,
+        QuoteSource::SyntheticFixture,
+    )
 }
 
 #[test]
@@ -141,11 +141,11 @@ fn oversized_required_minimum_uses_exact_ceil_of_five_fourths() {
     assert_eq!(required_minimum_replicas(-1), None);
     assert_eq!(required_minimum_replicas(i128::MAX), None);
     let samples = [Some(0); OBSERVATION_DAYS];
-    assert_eq!(super::complete_daily_p95(&samples), Some(0));
+    assert_eq!(super::decision::complete_daily_p95(&samples), Some(0));
     let mut near_rank = [Some(0); OBSERVATION_DAYS];
     near_rank[28] = Some(2);
     near_rank[29] = Some(100);
-    assert_eq!(super::complete_daily_p95(&near_rank), Some(2));
+    assert_eq!(super::decision::complete_daily_p95(&near_rank), Some(2));
     let p95_at_required = evidence(
         CheckId::OversizedInferenceMinimum,
         3,

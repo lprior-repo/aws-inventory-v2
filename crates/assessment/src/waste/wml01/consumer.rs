@@ -1,7 +1,7 @@
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsRecommendationInput, encode_savings_csv,
+    SavingsInputError, SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
 
@@ -33,6 +33,8 @@ pub enum ProjectionError {
     AmountNotRepresentable,
     #[error("batch exceeds the savings CSV output limit")]
     OutputTooLarge,
+    #[error(transparent)]
+    SavingsInput(#[from] SavingsInputError),
     #[error(transparent)]
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
@@ -126,8 +128,11 @@ fn project_one(
                 .ok_or(ProjectionError::QuoteBindingMismatch)?
         }
     };
-    let expected = super::decision::QuoteBinding::for_finding(
-        finding,
+    let expected = super::decision::QuoteBinding::new(
+        *finding.resource().digest().as_bytes(),
+        *finding.stable_id().as_bytes(),
+        evidence_reference,
+        finding.finding().period(),
         evidence
             .instance_type_digest
             .ok_or(ProjectionError::QuoteBindingMismatch)?,
@@ -198,12 +203,11 @@ pub fn project_savings_batch(
         let body = document
             .strip_prefix(SAVINGS_CSV_HEADER)
             .ok_or(ProjectionError::NotCurrentFinding)?;
-        let next = csv
-            .len()
+        csv.len()
             .checked_add(body.len())
             .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
             .ok_or(ProjectionError::OutputTooLarge)?;
-        csv.try_reserve(next - csv.len())
+        csv.try_reserve(body.len())
             .map_err(|_| ProjectionError::AmountNotRepresentable)?;
         csv.push_str(body);
         seen.try_reserve(1)

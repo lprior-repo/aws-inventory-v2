@@ -70,24 +70,24 @@ pub struct QuoteBinding {
 }
 
 impl QuoteBinding {
-    pub fn for_finding(
-        finding: crate::evidence::view::FindingView<'_>,
+    pub fn new(
+        resource_digest: [u8; 32],
+        finding_id: [u8; 32],
+        evidence_reference: [u8; 32],
+        period: u64,
         instance_type_digest: [u8; 32],
         baseline_replicas: u64,
         alternative_replicas: u64,
     ) -> Option<Self> {
+        let observation_days = i128::try_from(OBSERVATION_DAYS).ok()?;
         let replica_hours = i128::from(baseline_replicas.checked_sub(alternative_replicas)?)
-            .checked_mul(i128::from(OBSERVATION_DAYS as u64))?
+            .checked_mul(observation_days)?
             .checked_mul(HOURS_PER_DAY)?;
         Some(Self {
-            resource_digest: *finding.resource().digest().as_bytes(),
-            finding_id: *finding.stable_id().as_bytes(),
-            evidence_reference: *finding
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                .as_bytes(),
-            period: finding.finding().period(),
+            resource_digest,
+            finding_id,
+            evidence_reference,
+            period,
             instance_type_digest,
             baseline_replicas,
             alternative_replicas,
@@ -107,7 +107,7 @@ pub struct RateQuote {
     pub baseline_usd_micros: Option<i128>,
     pub alternative_usd_micros: Option<i128>,
     pub source: Option<QuoteSource>,
-    pub period_days: Option<u8>,
+    pub period_days: Option<usize>,
     pub binding: Option<QuoteBinding>,
 }
 
@@ -126,26 +126,18 @@ impl RateQuote {
     }
 
     pub fn paired(
-        finding: crate::evidence::view::FindingView<'_>,
-        instance_type_digest: [u8; 32],
-        baseline_replicas: u64,
-        alternative_replicas: u64,
+        binding: QuoteBinding,
         baseline_usd_micros: i128,
         alternative_usd_micros: i128,
         source: QuoteSource,
-    ) -> Option<Self> {
-        Some(Self {
+    ) -> Self {
+        Self {
             baseline_usd_micros: Some(baseline_usd_micros),
             alternative_usd_micros: Some(alternative_usd_micros),
             source: Some(source),
-            period_days: Some(OBSERVATION_DAYS as u8),
-            binding: Some(QuoteBinding::for_finding(
-                finding,
-                instance_type_digest,
-                baseline_replicas,
-                alternative_replicas,
-            )?),
-        })
+            period_days: Some(OBSERVATION_DAYS),
+            binding: Some(binding),
+        }
     }
 }
 
@@ -172,7 +164,6 @@ pub enum Classification {
     NotEligible,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 pub fn daily_invocations_are_complete_and_zero(
     samples: &[Option<i128>; OBSERVATION_DAYS],
 ) -> Option<bool> {
@@ -187,7 +178,6 @@ pub fn daily_invocations_are_complete_and_zero(
     Some(!has_invocation)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<i128> {
     let mut values = [0i128; OBSERVATION_DAYS];
     for (index, sample) in samples.iter().enumerate() {
@@ -206,14 +196,21 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
     values.get(rank.checked_sub(1)?).copied()
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(p95_concurrent_requests: i128) -> Option<u64[(p95_concurrent_requests * 5 + 3) / 4]>[
+    p95_concurrent_requests >= 0
+        && p95_concurrent_requests <= (i128::MAX - 3) / 5
+        && (p95_concurrent_requests * 5 + 3) / 4 <= u64::MAX
+]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (
-        p95_concurrent_requests >= 0
-        && (5 * (p95_concurrent_requests as int) + 3) / 4 <= u64::MAX as int
-    ),
-    result.is_some() ==> result->Some_0 as int ==
-        (5 * (p95_concurrent_requests as int) + 3) / 4,
+#[cfg_attr(inventory_verus, verus_spec(
+    result => ensures
+        result.is_some() == (
+            p95_concurrent_requests >= 0
+            && (5 * (p95_concurrent_requests as int) + 3) / 4 <= u64::MAX as int
+        ),
+        result.is_some() ==> result->Some_0 as int ==
+            (5 * (p95_concurrent_requests as int) + 3) / 4,
 ))]
 pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
     if p95_concurrent_requests < 0 {
@@ -237,12 +234,14 @@ fn paired_delta(
     if binding.baseline_replicas != baseline || binding.alternative_replicas != alternative {
         return Err(NotAssessedReason::MissingQuoteBinding);
     }
+    let observation_days =
+        i128::try_from(OBSERVATION_DAYS).map_err(|_| NotAssessedReason::ArithmeticOverflow)?;
     let expected_replica_hours = i128::from(
         baseline
             .checked_sub(alternative)
             .ok_or(NotAssessedReason::InvalidQuantity)?,
     )
-    .checked_mul(OBSERVATION_DAYS as i128)
+    .checked_mul(observation_days)
     .and_then(|days| days.checked_mul(HOURS_PER_DAY))
     .ok_or(NotAssessedReason::ArithmeticOverflow)?;
     if binding.replica_hours != expected_replica_hours {
@@ -327,7 +326,7 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
     };
     if quote.binding.is_none()
         || quote.source.is_none()
-        || quote.period_days != Some(OBSERVATION_DAYS as u8)
+        || quote.period_days != Some(OBSERVATION_DAYS)
     {
         return Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding);
     }

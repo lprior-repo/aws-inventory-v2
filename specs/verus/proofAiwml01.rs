@@ -3,6 +3,9 @@
 #[path = "../../crates/assessment/src/waste/wml01/decision.rs"]
 mod decision;
 
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 use decision::required_minimum_replicas;
 
 #[cfg_attr(inventory_verus, verus_verify)]

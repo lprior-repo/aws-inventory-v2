@@ -49,7 +49,7 @@ Inputs == {IdleOK, IdleActive, IdleMissingDay, IdleStandby, MinimumP95Two,
 CompleteDaily(samples) == DOMAIN samples = ZeroDays
 DailyInvocations(samples) ==
     IF ~CompleteDaily(samples) THEN "not-assessed"
-    ELSE IF RANGE samples = {0} THEN "eligible" ELSE "not-eligible"
+    ELSE IF {samples[day] : day \in DOMAIN samples} = {0} THEN "eligible" ELSE "not-eligible"
 
 P95Value(samples) ==
     IF Cardinality({day \in DOMAIN samples : samples[day] >= 3}) >= 2 THEN 3
@@ -110,8 +110,8 @@ TypeOK ==
         /\ input.configured \in 0..4
         /\ DOMAIN input.invocation_days \subseteq ZeroDays
         /\ DOMAIN input.p95_days \subseteq ZeroDays
-        /\ RANGE input.invocation_days \subseteq {0, 1}
-        /\ RANGE input.p95_days \subseteq {0, 2, 3}
+        /\ {input.invocation_days[day] : day \in DOMAIN input.invocation_days} \subseteq {0, 1}
+        /\ {input.p95_days[day] : day \in DOMAIN input.p95_days} \subseteq {0, 2, 3}
         /\ input.source \in QuoteSources \cup {"none"}
         /\ input.baseline \in 0..4000
         /\ input.alternative \in 0..4000
