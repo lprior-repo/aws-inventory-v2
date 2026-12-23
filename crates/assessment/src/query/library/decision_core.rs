@@ -24,6 +24,15 @@ impl Question {
         Self::MissingDetails,
     ];
 
+    #[cfg_attr(inventory_verus, verus_spec(ordinal => ensures
+        ordinal == match self {
+            Question::Identifiers => 1u32,
+            Question::CountByAccount => 2u32,
+            Question::CountByRegion => 3u32,
+            Question::ByState => 4u32,
+            Question::MissingDetails => 5u32,
+        },
+    ))]
     pub const fn ordinal(self) -> u32 {
         match self {
             Self::Identifiers => 1,

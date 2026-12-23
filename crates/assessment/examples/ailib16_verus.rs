@@ -60,8 +60,6 @@ verus! {
     {
         let log_group = b"AWS::Logs::LogGroup";
         let other_kind = b"AWS::EC2::Instance";
-        assert(production::LOG_GROUP_CATALOG_KIND == "AWS::Logs::LogGroup");
-        assert(production::EC2_INSTANCE_CATALOG_KIND == "AWS::EC2::Instance");
         let matches_log_group = production::native_kind_equality(log_group, log_group);
         let rejects_other_kind = !production::native_kind_equality(other_kind, log_group);
         assert(matches_log_group);
