@@ -34,8 +34,9 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         .get("queries")
         .and_then(Value::as_array)
         .ok_or("queries missing")?;
-    if queries.len() != 2 {
-        return Err(format!("expected two local queries, got {}", queries.len()).into());
+    // The two bundled samples first, then the 100 library questions.
+    if queries.len() != 102 {
+        return Err(format!("expected 2 + 100 queries, got {}", queries.len()).into());
     }
     let first = queries.first().ok_or("first local query missing")?;
     let second = queries.get(1).ok_or("second local query missing")?;

@@ -27,6 +27,7 @@ pub mod ailib20;
 pub mod decision;
 mod decision_core;
 pub mod projection;
+pub mod subject_fields;
 
 use crate::query::{
     q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
