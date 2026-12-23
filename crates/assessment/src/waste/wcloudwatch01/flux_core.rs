@@ -16,6 +16,24 @@ pub struct DailyIncomingObservation {
 
 pub const STALE_LOOKBACK_DAYS: usize = 90;
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn daily_window_matches_policy_spec(
+        day_count: usize,
+        dates_contiguous: bool,
+        last_day_matches: bool,
+    ) -> bool {
+        day_count == 90 && dates_contiguous && last_day_matches
+    }
+
+    pub open spec fn stale_storage_qualifies_spec(
+        stored_bytes: u64,
+        daily_window_is_zero: bool,
+    ) -> bool {
+        stored_bytes > 0 && daily_window_is_zero
+    }
+}
+
 #[cfg_attr(flux, flux::sig(fn(billed_bytes: u64) -> bool{result: result == (billed_bytes > 0)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (billed_bytes > 0),))]
@@ -33,7 +51,9 @@ pub fn is_excluded(exemption: bool, security_or_audit: bool) -> bool {
 
 #[cfg_attr(flux, flux::sig(fn(day_count: usize, expected_days: usize, dates_contiguous: bool, last_day_matches: bool) -> bool{result: result == (day_count == expected_days && dates_contiguous && last_day_matches)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (day_count == expected_days && dates_contiguous && last_day_matches),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == daily_window_matches_policy_spec(day_count, dates_contiguous, last_day_matches),
+))]
 pub fn daily_window_matches_policy(
     day_count: usize,
     expected_days: usize,
@@ -45,25 +65,7 @@ pub fn daily_window_matches_policy(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (day_count == STALE_LOOKBACK_DAYS && dates_contiguous && last_day_matches && observations_are_zero),
-))]
-pub fn stale_window_matches_policy(
-    day_count: usize,
-    dates_contiguous: bool,
-    last_day_matches: bool,
-    observations_are_zero: bool,
-) -> bool {
-    daily_window_matches_policy(
-        day_count,
-        STALE_LOOKBACK_DAYS,
-        dates_contiguous,
-        last_day_matches,
-    ) && observations_are_zero
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (stored_bytes > 0 && daily_window_is_zero),
+    result == stale_storage_qualifies_spec(stored_bytes, daily_window_is_zero),
 ))]
 pub fn stale_storage_qualifies(stored_bytes: u64, daily_window_is_zero: bool) -> bool {
     stored_bytes > 0 && daily_window_is_zero
@@ -73,25 +75,19 @@ pub fn daily_observations_are_zero(
     observations: &[DailyIncomingObservation],
     window_end: i64,
 ) -> bool {
-    if observations.len() != STALE_LOOKBACK_DAYS {
+    let dates_contiguous = observations.windows(2).all(|pair| {
+        pair.first()
+            .zip(pair.last())
+            .is_some_and(|(first, second)| first.day_utc.checked_add(1) == Some(second.day_utc))
+    });
+    let last_day_matches = observations.last().map(|day| day.day_utc) == Some(window_end);
+    if !daily_window_matches_policy(
+        observations.len(),
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ) {
         return false;
-    }
-    let Some(last) = observations.last() else {
-        return false;
-    };
-    if last.day_utc != window_end {
-        return false;
-    }
-    for pair in observations.windows(2) {
-        let Some(first) = pair.first() else {
-            return false;
-        };
-        let Some(second) = pair.last() else {
-            return false;
-        };
-        if first.day_utc.checked_add(1) != Some(second.day_utc) {
-            return false;
-        }
     }
     for observation in observations {
         if observation.incoming_bytes != Observed::Known(0) {

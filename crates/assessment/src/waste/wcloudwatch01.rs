@@ -568,18 +568,23 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
             );
         }
     };
-    if evidence.daily_incoming_bytes.len() != STALE_LOOKBACK_DAYS
-        || evidence.daily_incoming_bytes.last().map(|day| day.day_utc) != Some(window_end)
-        || !evidence.daily_incoming_bytes.windows(2).all(|pair| {
-            pair.first()
-                .zip(pair.last())
-                .is_some_and(|(first, last)| first.day_utc.checked_add(1) == Some(last.day_utc))
-        })
-        || evidence.daily_incoming_bytes.first().and_then(|day| {
-            i64::try_from(STALE_LOOKBACK_DAYS - 1)
-                .ok()
-                .and_then(|span| day.day_utc.checked_add(span))
-        }) != Some(window_end)
+    let dates_contiguous = evidence.daily_incoming_bytes.windows(2).all(|pair| {
+        pair.first()
+            .zip(pair.last())
+            .is_some_and(|(first, last)| first.day_utc.checked_add(1) == Some(last.day_utc))
+    });
+    let last_day_matches =
+        evidence.daily_incoming_bytes.last().map(|day| day.day_utc) == Some(window_end);
+    if !flux_core::daily_window_matches_policy(
+        evidence.daily_incoming_bytes.len(),
+        STALE_LOOKBACK_DAYS,
+        dates_contiguous,
+        last_day_matches,
+    ) || evidence.daily_incoming_bytes.first().and_then(|day| {
+        i64::try_from(STALE_LOOKBACK_DAYS - 1)
+            .ok()
+            .and_then(|span| day.day_utc.checked_add(span))
+    }) != Some(window_end)
     {
         return not_assessed(
             id,
@@ -622,26 +627,6 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
     }
     let daily_window_is_zero =
         flux_core::daily_observations_are_zero(&evidence.daily_incoming_bytes, window_end);
-    let dates_contiguous = evidence.daily_incoming_bytes.windows(2).all(|pair| {
-        pair.first()
-            .zip(pair.last())
-            .is_some_and(|(first, last)| first.day_utc.checked_add(1) == Some(last.day_utc))
-    });
-    if !flux_core::stale_window_matches_policy(
-        evidence.daily_incoming_bytes.len(),
-        dates_contiguous,
-        evidence.daily_incoming_bytes.last().map(|day| day.day_utc) == Some(window_end),
-        daily_window_is_zero,
-    ) {
-        return not_assessed(
-            id,
-            evidence,
-            NotAssessedReason::IncompleteCoverage {
-                source: DAILY_METRIC_SOURCE,
-                window_days: STALE_LOOKBACK_DAYS,
-            },
-        );
-    }
     let stored_bytes = match evidence.stored_bytes {
         Observed::Known(value) => value,
         Observed::Missing | Observed::Partial => {
