@@ -49,33 +49,33 @@ verus! {
 fn provider_requires_both_zero_counts_and_thirty_days() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), Some(0), Some(30), Some(false), Some(false), Some(true)),
+        provider(Some(0i128), Some(0i128), Some(30i128), Some(false), Some(false), Some(true)),
     ) == wcontainers07::Classification::Finding);
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), Some(1), Some(30), Some(false), Some(false), Some(true)),
+        provider(Some(0i128), Some(1i128), Some(30i128), Some(false), Some(false), Some(true)),
     ) == wcontainers07::Classification::NotEligible);
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), Some(0), Some(29), Some(false), Some(false), Some(true)),
+        provider(Some(0i128), Some(0i128), Some(29i128), Some(false), Some(false), Some(true)),
     ) == wcontainers07::Classification::NotEligible);
 }
 
 fn scheduled_or_standby_providers_are_excluded() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), Some(0), Some(30), Some(true), Some(false), Some(true)),
+        provider(Some(0i128), Some(0i128), Some(30i128), Some(true), Some(false), Some(true)),
     ) == wcontainers07::Classification::NotEligible);
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), Some(0), Some(30), Some(false), Some(true), Some(true)),
+        provider(Some(0i128), Some(0i128), Some(30i128), Some(false), Some(true), Some(true)),
     ) == wcontainers07::Classification::NotEligible);
 }
 
 fn missing_provider_evidence_is_not_assessed() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::EmptyEcsCapacityProvider,
-        provider(Some(0), None, Some(30), Some(false), Some(false), Some(true)),
+        provider(Some(0i128), None, Some(30i128), Some(false), Some(false), Some(true)),
     ) == wcontainers07::Classification::NotAssessed(
         wcontainers07::NotAssessedReason::MissingTaskCount,
     ));
@@ -84,15 +84,15 @@ fn missing_provider_evidence_is_not_assessed() {
 fn ecr_requires_complete_positive_unreferenced_layer_evidence() {
     assert(wcontainers07::classify(
         wcontainers07::CheckId::UnreferencedEcrLayerBytes,
-        ecr(Some(1), Some(false), Some(true)),
+        ecr(Some(1i128), Some(false), Some(true)),
     ) == wcontainers07::Classification::Finding);
     assert(wcontainers07::classify(
         wcontainers07::CheckId::UnreferencedEcrLayerBytes,
-        ecr(Some(1), Some(true), Some(true)),
+        ecr(Some(1i128), Some(true), Some(true)),
     ) == wcontainers07::Classification::NotEligible);
     assert(wcontainers07::classify(
         wcontainers07::CheckId::UnreferencedEcrLayerBytes,
-        ecr(Some(1), Some(false), Some(false)),
+        ecr(Some(1i128), Some(false), Some(false)),
     ) == wcontainers07::Classification::NotAssessed(
         wcontainers07::NotAssessedReason::MissingScope,
     ));
