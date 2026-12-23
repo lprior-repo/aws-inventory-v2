@@ -14,13 +14,16 @@ Kinds == {"rds-proxy", "aurora-cluster"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 MissingRate == -1
 CostDomain == {MissingRate, 0, 1, 99, 100, 1000, 5000}
-Threshold == 1
+QuantityDomain == {MissingRate} \cup 0..100
+Threshold == 0
+ThresholdDomain == {Threshold}
 
 CheckSource(check) == IF check = "proxy-overprovisioned" THEN "rds-proxy" ELSE "aurora-cluster"
 
 Proxy(capacity, needed, p95, lookback) ==
     [kind |-> "rds-proxy", capacity |-> capacity, needed |-> needed,
-     p95 |-> p95, connections |-> 0, lookback |-> lookback,
+     p95 |-> p95, connections |-> 0, queries |-> MissingRate,
+     running |-> FALSE, standby |-> FALSE, lookback |-> lookback,
      deletionProtectionPresent |-> TRUE, deletionProtection |-> FALSE, backupRetention |-> 7,
      retentionPresent |-> TRUE]
 Aurora(connections, queries, running, standby, lookback) ==
@@ -32,7 +35,7 @@ Aurora(connections, queries, running, standby, lookback) ==
 ZeroEvidence ==
     [kind |-> "rds-proxy", capacity |-> MissingRate, needed |-> MissingRate,
      p95 |-> MissingRate, connections |-> MissingRate, queries |-> MissingRate,
-     running |-> MissingRate, standby |-> MissingRate, lookback |-> MissingRate,
+     running |-> FALSE, standby |-> FALSE, lookback |-> MissingRate,
      deletionProtectionPresent |-> TRUE, deletionProtection |-> FALSE, backupRetention |-> 7,
      retentionPresent |-> TRUE]
 
@@ -115,6 +118,17 @@ QuoteSku(input) ==
     ELSE input.costs.cluster.skuDigest
 
 Eligible(input) == input.res.kind = CheckSource(input.check)
+EvidenceQuantitiesValid(input) ==
+    /\ (input.res.capacity = MissingRate \/ input.res.capacity >= 0)
+    /\ (input.res.needed = MissingRate \/ input.res.needed >= 0)
+    /\ (input.res.p95 = MissingRate \/ input.res.p95 >= 0)
+    /\ (input.res.connections = MissingRate \/ input.res.connections >= 0)
+    /\ (input.res.queries = MissingRate \/ input.res.queries >= 0)
+    /\ (input.res.lookback = MissingRate \/ input.res.lookback >= 0)
+    /\ (input.res.backupRetention = MissingRate \/ input.res.backupRetention >= 0)
+    /\ (input.check # "proxy-overprovisioned" \/ input.res.capacity = MissingRate
+        \/ input.res.needed = MissingRate \/ input.res.needed <= input.res.capacity)
+
 SignalPresent(input) ==
     IF input.check = "proxy-overprovisioned"
     THEN /\ input.res.capacity # MissingRate
@@ -123,7 +137,7 @@ SignalPresent(input) ==
          /\ input.res.lookback >= 720
          /\ input.res.capacity = 100
          /\ input.res.p95 # MissingRate
-    ELSE          /\ input.res.connections # MissingRate
+    ELSE /\ input.res.connections # MissingRate
          /\ input.res.queries # MissingRate
          /\ input.res.running = TRUE
          /\ input.res.standby = FALSE
@@ -143,13 +157,14 @@ PriceCanPublish(input) ==
         /\ input.check = "proxy-overprovisioned"
 
 QuantitiesValid(input) ==
-    input.res.capacity = MissingRate \/ input.res.needed = MissingRate
-        \/ input.res.needed <= input.res.capacity
+    EvidenceQuantitiesValid(input)
 
 Delta(input) ==
     IF input.check = "proxy-overprovisioned"
     THEN (input.res.capacity - input.res.needed) * input.costs.proxyUnit.amount
     ELSE 0
+
+SavingsMeetsThreshold(input) == Delta(input) > 0
 
 Classify(input) ==
     IF ~Eligible(input)
@@ -170,7 +185,7 @@ Classify(input) ==
                         THEN "below-threshold"
                         ELSE IF ~PriceCanPublish(input)
                              THEN "not-assessed"
-                             ELSE IF Delta(input) >= input.threshold
+                             ELSE IF SavingsMeetsThreshold(input)
                                   THEN "priced"
                                   ELSE "below-threshold"
 
@@ -321,13 +336,13 @@ EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
          /\ input.res.kind \in Kinds
-         /\ input.res.capacity \in {MissingRate} \cup 0..100
-         /\ input.res.needed \in {MissingRate} \cup 0..100
-         /\ input.res.p95 \in {MissingRate} \cup 0..100
-         /\ input.res.queries \in {MissingRate} \cup 0..100
-         /\ input.res.running \in {MissingRate, TRUE, FALSE}
-         /\ input.res.standby \in {MissingRate, TRUE, FALSE}
-         /\ input.res.connections \in {MissingRate} \cup 0..100
+         /\ input.res.capacity \in QuantityDomain
+         /\ input.res.needed \in QuantityDomain
+         /\ input.res.p95 \in QuantityDomain
+         /\ input.res.queries \in QuantityDomain
+         /\ input.res.running \in {TRUE, FALSE}
+         /\ input.res.standby \in {TRUE, FALSE}
+         /\ input.res.connections \in QuantityDomain
          /\ input.res.lookback \in {MissingRate} \cup 0..1000
          /\ input.res.deletionProtectionPresent \in BOOLEAN
          /\ input.res.deletionProtection \in BOOLEAN
@@ -345,7 +360,7 @@ EvidenceTypes ==
          /\ input.findingFingerprint \in {input.res, Proxy(100, 94, 25, 720)}
          /\ input.findingBound \in BOOLEAN
          /\ input.partition \in {"aws", "none"}
-         /\ input.threshold = Threshold
+         /\ input.threshold \in ThresholdDomain
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -380,8 +395,8 @@ Decides(input) ==
 ThresholdEitherSide ==
     \A input \in AllInputs :
         (Decides(input) =>
-            (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
-            /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
+            (Classify(input) = "priced" <=> SavingsMeetsThreshold(input))
+            /\ (Classify(input) = "below-threshold" <=> ~SavingsMeetsThreshold(input)))
     /\ Delta(ProxyInput) = 6000
     /\ Delta(UnboundProxyCostInput) = 6000
     /\ Delta(BoundaryInput) = 1
@@ -594,7 +609,9 @@ EdgeWitness ==
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 1
-    /\ Delta(BoundaryInput) = Threshold
+    /\ Delta(BoundaryInput) = Threshold + 1
+    /\ call = CallLimit
+    /\ public_result.classification = "priced"
     /\ public_result = history[1]
     /\ consumer_result = history[1]
     /\ publication = <<1>>

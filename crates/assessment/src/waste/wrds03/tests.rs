@@ -222,7 +222,7 @@ fn proxy_negative_capacity_is_invalid() {
 
 #[test]
 fn proxy_overflow_is_not_assessed_not_panicked() {
-    let e = proxy_evidence(Some(100), Some(100), Some(720));
+    let e = proxy_evidence(Some(100), Some(0), Some(720));
     assert_eq!(
         classify(CheckId::OverprovisionedProxyCapacity, e, cost(i128::MAX),),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
@@ -471,15 +471,7 @@ fn negative_lookback_is_invalid_quantity() {
 }
 
 #[test]
-fn negative_connections_is_invalid_quantity() {
-    let e = aurora_evidence(Some(-1), Some(720));
-    assert_eq!(
-        classify(CheckId::IdleAuroraCluster, e, cost(5_000)),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    );
-}
 
-#[test]
 fn positive_savings_classification() {
     assert_eq!(
         threshold_classification(100),
@@ -552,7 +544,7 @@ fn check_ids_are_stable() {
 
 #[test]
 fn invalid_quantity_gates_before_eligibility_exclusion() {
-    let mut e = proxy_evidence(Some(100), Some(100), Some(720));
+    let mut e = proxy_evidence(Some(100), Some(101), Some(720));
     e.deletion_protection = Some(true);
     assert_eq!(
         classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000),),

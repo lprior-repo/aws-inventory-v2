@@ -84,29 +84,19 @@ pub fn proxy_need_above_capacity_is_inadmissible(capacity: i128, needed: i128) -
     flux_core::proxy_evidence_quantities_valid(capacity, needed)
 }
 
-#[flux::sig(fn() -> bool[false])]
-pub fn proxy_one_below_threshold_is_rejected() -> bool {
-    flux_core::meets_monthly_threshold(99, 100)
+#[flux::sig(fn() -> bool[true])]
+pub fn proxy_one_micro_savings_is_priced() -> bool {
+    flux_core::has_positive_savings(1)
 }
 
 #[flux::sig(fn() -> bool[false])]
-pub fn proxy_nonpositive_savings_is_rejected() -> bool {
-    flux_core::meets_monthly_threshold(0, 0)
+pub fn proxy_zero_savings_is_not_priced() -> bool {
+    flux_core::has_positive_savings(0)
 }
 
-#[flux::sig(fn(delta: i128{delta > 0 && delta < 100}) -> bool[false])]
-pub fn proxy_positive_delta_below_threshold_is_rejected(delta: i128) -> bool {
-    flux_core::meets_monthly_threshold(delta, 100)
-}
-
-#[flux::sig(fn(delta: i128{delta <= 0}) -> bool[false])]
-pub fn proxy_nonpositive_delta_rejected_even_at_zero_threshold(delta: i128) -> bool {
-    flux_core::meets_monthly_threshold(delta, 0)
-}
-
-#[flux::sig(fn(delta: i128{delta > 0 && delta >= 100}) -> bool[true])]
-pub fn proxy_universal_bounded_positive_delta_meets_threshold(delta: i128) -> bool {
-    flux_core::meets_monthly_threshold(delta, 100)
+#[flux::sig(fn(delta: i128{delta > 0}) -> bool[true])]
+pub fn positive_proxy_savings_is_priced(delta: i128) -> bool {
+    flux_core::has_positive_savings(delta)
 }
 
 #[flux::sig(fn(present: bool, hours: i128{hours >= 720}) -> bool[true])]

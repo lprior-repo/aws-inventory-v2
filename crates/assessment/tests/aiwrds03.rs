@@ -13,7 +13,7 @@ use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_f
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate, price_item_quantity};
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wrds03::{
-    CheckId, Classification, ComponentCost, EligibleKind, NotAssessedReason, RdsBinding, RdsEvidence, RdsInput,
+    CheckId, ComponentCost, EligibleKind, NotAssessedReason, RdsBinding, RdsEvidence, RdsInput,
     SavingsOutcome, assess_rds, current_recommendations, priced_amount_text, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -184,8 +184,10 @@ fn proxy_offer_index(monthly_cost: i128) -> Result<PriceIndex, Box<dyn Error>> {
         .checked_div(9)
         .and_then(|amount| amount.checked_mul(125))
         .ok_or_else(|| std::io::Error::other("fixture monthly cost has no exact hourly quote"))?;
+    let hourly_dollars = hourly_units / 10_000_000_000;
+    let hourly_fraction = hourly_units % 10_000_000_000;
     let source = format!(
-        r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"RDS-SKU":{{"sku":"RDS-SKU","productFamily":"Database Proxy","attributes":{{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}}}}},"terms":{{"OnDemand":{{"RDS-SKU":{{"RDS-SKU.TERM":{{"sku":"RDS-SKU","offerTermCode":"TERM","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"RDS-SKU.TERM.hourly":{{"rateCode":"RDS-SKU.TERM.hourly","description":"proxy hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"0.{hourly_units:010}"}}}}}}}}}}}}}}}}"#
+        r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"RDS-SKU":{{"sku":"RDS-SKU","productFamily":"Database Proxy","attributes":{{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}}}}},"terms":{{"OnDemand":{{"RDS-SKU":{{"RDS-SKU.TERM":{{"sku":"RDS-SKU","offerTermCode":"TERM","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"RDS-SKU.TERM.hourly":{{"rateCode":"RDS-SKU.TERM.hourly","description":"proxy hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"{hourly_dollars}.{hourly_fraction:010}"}}}}}}}}}}}}}}}}"#
     );
     Ok(ingest_offer_file(
         Partition::Aws,
@@ -194,7 +196,10 @@ fn proxy_offer_index(monthly_cost: i128) -> Result<PriceIndex, Box<dyn Error>> {
     )?)
 }
 
-fn bind_proxy_price(input: &RdsInput, view: &AssessmentView<'_>) -> Result<RdsInput, Box<dyn Error>> {
+fn bind_proxy_price(
+    input: &RdsInput,
+    view: &AssessmentView<'_>,
+) -> Result<RdsInput, Box<dyn Error>> {
     bind_proxy_price_at_cost(input, view, 18)
 }
 
@@ -660,30 +665,32 @@ fn public_proxy_p95_above_contract_boundary_is_not_priced() -> Result<(), Box<dy
 }
 
 #[test]
-fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Result<(), Box<dyn Error>> {
-    let first = input(
-        CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-a",
-        proxy_evidence(100, 87, 720),
-    )?;
-    let second = input(
-        CheckId::OverprovisionedProxyCapacity,
-        "proxy-overflow-b",
-        proxy_evidence(100, 87, 720),
-    )?;
-    with_view(&[first.clone(), second.clone()], |view| {
-        let overflow_cost = ((i128::MAX / 26) / 9 + 1) * 9;
-        let first = bind_proxy_price_at_cost(&first, view, overflow_cost)?;
-        let second = bind_proxy_price_at_cost(&second, view, overflow_cost)?;
-        let assessment = assess_rds(view, &[first, second]);
-        assert_eq!(assessment.items().len(), 2);
+fn public_proxy_arithmetic_overflow_with_authentic_price_fails_closed() -> Result<(), Box<dyn Error>>
+{
+    let inputs = (0..=100)
+        .map(|index| {
+            input(
+                CheckId::OverprovisionedProxyCapacity,
+                &format!("proxy-overflow-{index}"),
+                proxy_evidence(100, 0, 720),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    with_view(&inputs, |view| {
+        let overflow_cost = (i128::MAX / 10_000 / 9) * 9;
+        let priced = inputs
+            .iter()
+            .map(|input| bind_proxy_price_at_cost(input, view, overflow_cost))
+            .collect::<Result<Vec<_>, _>>()?;
+        let assessment = assess_rds(view, &priced);
+        assert_eq!(assessment.items().len(), inputs.len());
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
         assert!(assessment.items().iter().all(|result| {
             result.unpriced_reason() == Some(NotAssessedReason::ArithmeticOverflow)
         }));
         let recommendations = current_recommendations(view, &assessment);
-        assert_eq!(recommendations.len(), 2);
+        assert_eq!(recommendations.len(), inputs.len());
         assert!(recommendations.iter().all(|recommendation| {
             recommendation.outcome()
                 == SavingsOutcome::NotPriced {

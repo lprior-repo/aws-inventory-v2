@@ -255,13 +255,11 @@ proof fn witness_missing_cost_not_assessed()
             CheckId::OverprovisionedProxyCapacity,
             witness_proxy_evidence(),
             ComponentCost::unbound_spec(None),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)),
         wrds03::classify_spec(
             CheckId::IdleAuroraCluster,
             witness_aurora_evidence(),
             ComponentCost::unbound_spec(None),
-            100,
         ) == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)),
 {
     let p = witness_proxy_evidence();
@@ -272,7 +270,6 @@ proof fn witness_missing_cost_not_assessed()
         CheckId::OverprovisionedProxyCapacity,
         p,
         ComponentCost::unbound_spec(None),
-        100,
     ) == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)));
     let a = witness_aurora_evidence();
     assert(wrds03::quantities_valid_spec(a));
@@ -281,7 +278,6 @@ proof fn witness_missing_cost_not_assessed()
         CheckId::IdleAuroraCluster,
         a,
         ComponentCost::unbound_spec(None),
-        100,
     ) == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)));
 }
 
@@ -503,6 +499,10 @@ proof fn witness_zero_delta_zero_threshold()
 fn exec_witness_proxy_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
+        e.proxy_p95_connections == Some(25),
+        e.query_count_per_day == None,
+        e.cluster_running == None,
+        e.standby_present == None,
         e.proxy_capacity_units == Some(100),
         e.observed_needed_capacity_units == Some(94),
         e.connection_count == None,
@@ -528,6 +528,10 @@ fn exec_witness_proxy_evidence() -> (e: RdsEvidence)
 fn exec_witness_aurora_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::AuroraCluster,
+        e.proxy_p95_connections == None,
+        e.query_count_per_day == Some(0),
+        e.cluster_running == Some(true),
+        e.standby_present == Some(false),
         e.proxy_capacity_units == None,
         e.observed_needed_capacity_units == None,
         e.connection_count == Some(0),
@@ -553,6 +557,10 @@ fn exec_witness_aurora_evidence() -> (e: RdsEvidence)
 fn exec_witness_active_aurora_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::AuroraCluster,
+        e.proxy_p95_connections == None,
+        e.query_count_per_day == Some(0),
+        e.cluster_running == Some(true),
+        e.standby_present == Some(false),
         e.proxy_capacity_units == None,
         e.observed_needed_capacity_units == None,
         e.connection_count == Some(42),
@@ -578,6 +586,10 @@ fn exec_witness_active_aurora_evidence() -> (e: RdsEvidence)
 fn exec_witness_proxy_evidence_without_need() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
+        e.proxy_p95_connections == Some(25),
+        e.query_count_per_day == None,
+        e.cluster_running == None,
+        e.standby_present == None,
         e.proxy_capacity_units == Some(100),
         e.observed_needed_capacity_units == None,
         e.connection_count == None,
@@ -603,6 +615,10 @@ fn exec_witness_proxy_evidence_without_need() -> (e: RdsEvidence)
 fn exec_witness_aurora_evidence_without_lookback() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::AuroraCluster,
+        e.proxy_p95_connections == None,
+        e.query_count_per_day == Some(0),
+        e.cluster_running == Some(true),
+        e.standby_present == Some(false),
         e.proxy_capacity_units == None,
         e.observed_needed_capacity_units == None,
         e.connection_count == Some(0),
@@ -628,6 +644,10 @@ fn exec_witness_aurora_evidence_without_lookback() -> (e: RdsEvidence)
 fn exec_witness_negative_capacity_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
+        e.proxy_p95_connections == Some(25),
+        e.query_count_per_day == None,
+        e.cluster_running == None,
+        e.standby_present == None,
         e.proxy_capacity_units.is_some(),
         e.proxy_capacity_units.unwrap() == -1i128,
         e.observed_needed_capacity_units == Some(0),
@@ -654,6 +674,10 @@ fn exec_witness_negative_capacity_evidence() -> (e: RdsEvidence)
 fn exec_witness_protected_proxy_evidence() -> (e: RdsEvidence)
     ensures
         e.kind == EligibleKind::RdsProxy,
+        e.proxy_p95_connections == Some(25),
+        e.query_count_per_day == None,
+        e.cluster_running == None,
+        e.standby_present == None,
         e.proxy_capacity_units == Some(100),
         e.observed_needed_capacity_units == Some(94),
         e.connection_count == None,
@@ -959,7 +983,6 @@ fn exec_witness_missing_need_not_assessed() -> (result: Classification)
         CheckId::OverprovisionedProxyCapacity,
         exec_witness_proxy_evidence_without_need(),
         ComponentCost::unbound(Some(1_000)),
-        100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed));
     result
