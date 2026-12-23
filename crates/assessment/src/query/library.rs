@@ -27,6 +27,7 @@ pub mod ailib20;
 pub mod decision;
 mod decision_core;
 pub mod projection;
+pub mod subject_fields;
 
 use crate::query::{
     q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
@@ -218,7 +219,7 @@ impl Question {
                 "Groups SNS FIFO classification from Attributes.FifoTopic (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded."
             }
             (Subject::Containers, Self::ByState) => {
-                "Groups observed Amazon ECS cluster status values from the native status (`Status`) field; unavailable status values are excluded, while complete detail with absent Status forms a NULL group, and absent Status with incomplete detail is unobserved and excluded."
+                "Groups observed Amazon ECS cluster status values from the native status (`status`) field; unavailable status values are excluded, while complete detail with absent `status` forms a NULL group, and absent `status` with incomplete detail is unobserved and excluded."
             }
             (Subject::Backups, Self::ByState) => {
                 "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."
@@ -236,7 +237,7 @@ impl Question {
                 "Groups observed Amazon RDS DBInstanceStatus lifecycle values (for example available, modifying, backing-up) from the catalog-backed native status field; unavailable status values are excluded, while a complete capture with an absent status field produces a NULL state group."
             }
             (Subject::Clusters, Self::ByState) => {
-                "Groups observed text values from the catalog-backed native EKS cluster Status field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
+                "Groups observed text values from the catalog-backed native EKS cluster `status` field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
             }
             _ => eligibility,
         };
