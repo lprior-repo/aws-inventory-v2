@@ -277,7 +277,7 @@ impl CheckId {
     #[cfg(not(inventory_verus))]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::ExpiredTemporaryClone => "wrds08.expired_temporary_clone",
+            Self::ExpiredTemporaryClone => "rds.expired_temporary_clone",
         }
     }
 }
@@ -294,6 +294,7 @@ pub enum ResourceKind {
 pub struct CloneMarker {
     pub source: CloneMarkerSource,
     pub is_temporary_clone: bool,
+    pub owner_confirmed_disposable: Option<bool>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -456,6 +457,73 @@ pub struct PriceEvidence {
     usd_micros_per_unit: Option<i128>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PriceAdmissionFacts {
+    pub resource_present: bool,
+    pub region_present: bool,
+    pub region_digest_matches: bool,
+    pub storage_type_present: bool,
+    pub database_engine_present: bool,
+    pub deployment_present: bool,
+    pub usage_type_present: bool,
+    pub scope_present: bool,
+    pub interval_present: bool,
+    pub interval_valid: bool,
+    pub scope_valid: bool,
+    pub publication_resolved: bool,
+    pub publication_not_after_interval: bool,
+    pub rate_resolved: bool,
+    pub effective_window_resolved: bool,
+    pub effective_window_contains: bool,
+    pub identity_matches: bool,
+    pub source_date_within_interval: bool,
+    pub rate_date_within_interval: bool,
+    pub scaled_usd_exact: bool,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn price_admission_admitted_spec(facts: PriceAdmissionFacts) -> bool {
+        facts.resource_present && facts.region_present && facts.region_digest_matches
+            && facts.storage_type_present && facts.database_engine_present
+            && facts.deployment_present && facts.usage_type_present && facts.scope_present
+            && facts.interval_present && facts.interval_valid && facts.scope_valid
+            && facts.publication_resolved && facts.publication_not_after_interval
+            && facts.rate_resolved && facts.effective_window_resolved
+            && facts.effective_window_contains && facts.identity_matches
+            && facts.source_date_within_interval && facts.rate_date_within_interval
+            && facts.scaled_usd_exact
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+    admitted == price_admission_admitted_spec(facts),
+))]
+pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
+    facts.resource_present
+        && facts.region_present
+        && facts.region_digest_matches
+        && facts.storage_type_present
+        && facts.database_engine_present
+        && facts.deployment_present
+        && facts.usage_type_present
+        && facts.scope_present
+        && facts.interval_present
+        && facts.interval_valid
+        && facts.scope_valid
+        && facts.publication_resolved
+        && facts.publication_not_after_interval
+        && facts.rate_resolved
+        && facts.effective_window_resolved
+        && facts.effective_window_contains
+        && facts.identity_matches
+        && facts.source_date_within_interval
+        && facts.rate_date_within_interval
+        && facts.scaled_usd_exact
+}
+
 impl PriceEvidence {
     #[cfg(not(inventory_verus))]
     pub fn from_resolved_rate(
@@ -463,48 +531,62 @@ impl PriceEvidence {
         region: &Region,
         resolved: ResolvedRate<'_>,
     ) -> Option<Self> {
-        let resource_digest = evidence.resource_digest?;
-        let region_digest = evidence.region_digest?;
+        let resource_digest = evidence.resource_digest;
+        let region_digest = evidence.region_digest;
         let expected_region: [u8; 32] = Sha256::digest(region.as_str().as_bytes()).into();
-        if region_digest != expected_region {
-            return None;
-        }
-        let storage_type = evidence.storage_type?;
-        let database_engine = evidence.database_engine?;
-        let deployment = evidence.deployment?;
-        let usage_type = storage_type_usage(storage_type, deployment)?;
-        let scope = evidence.dependency_scope?;
-        let interval = evidence.observation?;
-        if !interval.complete
-            || interval.started_at > interval.ended_at
-            || scope.observed_through < interval.ended_at
-            || digest_is_zero(scope.scope_digest)
-        {
-            return None;
-        }
-        if !scope.complete || scope.resource_digest != resource_digest || scope.dependent_count != 0
-        {
-            return None;
-        }
-        let scope_digest = scope.scope_digest;
+        let region_digest_matches = region_digest.is_some_and(|digest| digest == expected_region);
+        let storage_type = evidence.storage_type;
+        let database_engine = evidence.database_engine;
+        let deployment = evidence.deployment;
+        let usage_type = storage_type
+            .zip(deployment)
+            .and_then(|(storage, deploy)| storage_type_usage(storage, deploy));
+        let scope = evidence.dependency_scope;
+        let interval = evidence.observation;
+        let interval_valid = interval.is_some_and(|interval| {
+            flux_core::observation_interval_valid(
+                interval.started_at,
+                interval.ended_at,
+                interval.complete,
+            ) && scope.is_some_and(|scope| {
+                scope.observed_through >= interval.ended_at && !digest_is_zero(scope.scope_digest)
+            })
+        });
+        let resource_matches = resource_digest.zip(scope).is_some_and(|(resource, scope)| {
+            scope.complete && scope.resource_digest == resource && scope.dependent_count == 0
+        });
+        let scope_valid = interval_valid && resource_matches;
         let index = resolved.source();
         let offer = resolved.offer();
-        let publication_at = PriceInstant::parse(index.publication_timestamp()).ok()?;
-        if price_instant_unix_timestamp(publication_at)? > interval.ended_at {
-            return None;
-        }
+        let publication_at = PriceInstant::parse(index.publication_timestamp()).ok();
+        let publication_timestamp = publication_at.and_then(price_instant_unix_timestamp);
+        let publication_resolved = publication_timestamp.is_some();
+        let interval_end = interval.map(|interval| interval.ended_at);
+        let publication_not_after_interval = publication_timestamp
+            .zip(interval_end)
+            .is_some_and(|(publication, ended_at)| publication <= ended_at);
         let resolved_rate = resolved.rate();
-        let rate = resolved_rate.as_rate()?;
-        let effective_interval = resolved_rate.effective_interval();
-        let effective_at = price_instant_unix_timestamp(effective_interval.starts_at())?;
-        let effective_until = match effective_interval.ends_at() {
-            Some(instant) => Some(price_instant_unix_timestamp(instant)?),
-            None => None,
+        let rate = resolved_rate.as_rate();
+        let rate_resolved = rate.is_some();
+        let (effective_at, effective_until, effective_window_resolved) = match rate {
+            Some(_) => {
+                let effective_interval = resolved_rate.effective_interval();
+                let starts_at = price_instant_unix_timestamp(effective_interval.starts_at());
+                let ends_at = match effective_interval.ends_at() {
+                    Some(instant) => price_instant_unix_timestamp(instant).map(Some),
+                    None => Some(None),
+                };
+                let resolved_window = starts_at.is_some() && ends_at.is_some();
+                (starts_at, ends_at.flatten(), resolved_window)
+            }
+            None => (None, None, false),
         };
-        if !effective_window_contains_observation(effective_at, effective_until, interval.ended_at)
-        {
-            return None;
-        }
+        let effective_window_contains =
+            effective_at
+                .zip(interval_end)
+                .is_some_and(|(start, ended_at)| {
+                    effective_window_contains_observation(start, effective_until, ended_at)
+                });
         let dimensions = offer.dimensions();
         let dimension = |name: &str| {
             dimensions
@@ -512,47 +594,81 @@ impl PriceEvidence {
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.as_str())
         };
-        if !resolved_identity_matches(
+        let identity_matches = resolved_identity_matches(
             index.region() == region,
             index.partition().accepts_region(region.as_str()),
             offer.product_family() == Some("Database Storage"),
             dimensions.len() == 4
-                && dimension("regionCode")? == region.as_str()
-                && dimension("usagetype")? == usage_type
-                && dimension("databaseEngine")? == database_engine.indexed()
-                && dimension("deploymentOption")? == deployment.indexed(),
-            resolved_rate.term_type() == "OnDemand"
-                && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
-                && effective_date_not_after_source(
-                    (
-                        rate.rate_date().year(),
-                        rate.rate_date().month(),
-                        rate.rate_date().day(),
-                    ),
-                    (
-                        index.source_date().year(),
-                        index.source_date().month(),
-                        index.source_date().day(),
-                    ),
-                ),
-            rate.unit() == Unit::GBMonth,
-            rate.amount().currency() == Currency::USD,
-        ) {
+                && usage_type.is_some()
+                && database_engine.is_some()
+                && deployment.is_some()
+                && dimension("regionCode") == Some(region.as_str())
+                && dimension("usagetype") == usage_type
+                && dimension("databaseEngine") == database_engine.map(DatabaseEngine::indexed)
+                && dimension("deploymentOption") == deployment.map(Deployment::indexed),
+            rate.is_some_and(|rate| {
+                resolved_rate.term_type() == "OnDemand"
+                    && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
+                    && effective_date_not_after_source(
+                        (
+                            rate.rate_date().year(),
+                            rate.rate_date().month(),
+                            rate.rate_date().day(),
+                        ),
+                        (
+                            index.source_date().year(),
+                            index.source_date().month(),
+                            index.source_date().day(),
+                        ),
+                    )
+            }),
+            rate.is_some_and(|rate| rate.unit() == Unit::GBMonth),
+            rate.is_some_and(|rate| rate.amount().currency() == Currency::USD),
+        );
+        let source_date_within_interval = interval_end
+            .is_some_and(|ended_at| date_is_at_or_before_interval(index.source_date(), ended_at));
+        let rate_date_within_interval = rate.zip(interval_end).is_some_and(|(rate, ended_at)| {
+            date_is_at_or_before_interval(rate.rate_date(), ended_at)
+        });
+        let scaled_usd = rate.map(|rate| rate.amount().scaled_units());
+        let scaled_usd_exact = scaled_usd.is_some_and(flux_core::scaled_usd_is_exact);
+        let admission = PriceAdmissionFacts {
+            resource_present: resource_digest.is_some(),
+            region_present: region_digest.is_some(),
+            region_digest_matches,
+            storage_type_present: storage_type.is_some(),
+            database_engine_present: database_engine.is_some(),
+            deployment_present: deployment.is_some(),
+            usage_type_present: usage_type.is_some(),
+            scope_present: scope.is_some(),
+            interval_present: interval.is_some(),
+            interval_valid,
+            scope_valid,
+            publication_resolved,
+            publication_not_after_interval,
+            rate_resolved,
+            effective_window_resolved,
+            effective_window_contains,
+            identity_matches,
+            source_date_within_interval,
+            rate_date_within_interval,
+            scaled_usd_exact,
+        };
+        if !price_admission_admitted(admission) {
             return None;
         }
-        if !date_is_at_or_before_interval(index.source_date(), interval.ended_at)
-            || !date_is_at_or_before_interval(rate.rate_date(), interval.ended_at)
-        {
-            return None;
-        }
-        let scaled_usd = rate.amount().scaled_units();
-        if !flux_core::scaled_usd_is_exact(scaled_usd) {
-            return None;
-        }
+        let resource_digest = resource_digest?;
+        let storage_type = storage_type?;
+        let database_engine = database_engine?;
+        let deployment = deployment?;
+        let scope = scope?;
+        let rate = rate?;
+        let effective_at = effective_at?;
+        let scaled_usd = scaled_usd?;
         let usd_micros_per_unit = scaled_usd / 10_000;
         Some(Self {
             resource_digest,
-            region_digest,
+            region_digest: expected_region,
             source_digest: *index.source_sha256(),
             source_date: (
                 index.source_date().year(),
@@ -571,7 +687,7 @@ impl PriceEvidence {
             storage_type,
             database_engine,
             deployment,
-            scope_digest,
+            scope_digest: scope.scope_digest,
             unit: PriceUnit::GbMonth,
             usd_micros_per_unit: Some(usd_micros_per_unit),
         })
@@ -691,6 +807,7 @@ impl PriceEvidence {
         }
         result
     }
+
     #[cfg(not(inventory_verus))]
     pub const fn resource_digest(self) -> [u8; 32] {
         self.resource_digest
@@ -980,17 +1097,15 @@ pub enum PriceUnit {
 }
 
 #[cfg(not(inventory_verus))]
-pub const EXPIRY_THRESHOLD_SECONDS: i64 = 30 * 24 * 60 * 60;
-#[cfg(not(inventory_verus))]
-pub const LOOKBACK_SECONDS: i64 = 30 * 24 * 60 * 60;
-#[cfg(not(inventory_verus))]
-pub const MONTHLY_THRESHOLD_MICROS: i128 = 10_000_000;
+pub const EXPIRY_THRESHOLD_SECONDS: i64 = 24 * 60 * 60;
 
 #[cfg(inventory_verus)]
 verus! {
-    pub const EXPIRY_THRESHOLD_SECONDS: i64 = 2_592_000;
-    pub const LOOKBACK_SECONDS: i64 = 2_592_000;
-    pub const MONTHLY_THRESHOLD_MICROS: i128 = 10_000_000;
+    pub const EXPIRY_THRESHOLD_SECONDS: i64 = 86_400;
+
+    pub open spec fn clone_expiry_eligible_spec(expires_at: i64, now: i64) -> bool {
+        expires_at as int <= now as int - EXPIRY_THRESHOLD_SECONDS as int
+    }
 
     pub open spec fn effective_interval_covers_observation_spec(end: Option<i64>, observation: i64) -> bool {
         match end {
@@ -1154,8 +1269,12 @@ verus! {
                         None => Classification::NotAssessed(NotAssessedReason::MissingCloneMarker),
                         Some(marker) => if marker.source != CloneMarkerSource::TemporaryCloneTag {
                             Classification::NotAssessed(NotAssessedReason::MissingCloneMarker)
-                        } else if !marker.is_temporary_clone { Classification::NotEligible }
-                        else { match evidence.expiry {
+                        } else if !marker.is_temporary_clone {
+                            Classification::NotEligible
+                        } else { match marker.owner_confirmed_disposable {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation),
+                            Some(false) => Classification::NotEligible,
+                            Some(true) => match evidence.expiry {
                             None => Classification::NotAssessed(NotAssessedReason::MissingExpiry),
                             Some(expiry) => if expiry.source != ExpirySource::TemporaryCloneExpiresAtTag {
                                 Classification::NotAssessed(NotAssessedReason::MissingExpiry)
@@ -1163,19 +1282,12 @@ verus! {
                                 None => Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
                                 Some(interval) => if !interval.complete || interval.started_at > interval.ended_at {
                                     Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval)
-                                } else { match interval.ended_at as int - interval.started_at as int {
-                                    span if span < i64::MIN as int || span > i64::MAX as int =>
-                                        Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-                                    span => if span < LOOKBACK_SECONDS as int
-                                        || expiry.observed_at > interval.started_at
-                                        || expiry.observed_through < interval.ended_at {
-                                        Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-                                    } else if expiry.expires_at > interval.ended_at { Classification::NotEligible }
-                                    else { match interval.ended_at as int - expiry.expires_at as int {
-                                        age if age < i64::MIN as int || age > i64::MAX as int =>
-                                            Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval),
-                                        age => if age < EXPIRY_THRESHOLD_SECONDS as int { Classification::NotEligible }
-                                        else { match evidence.dependency_scope {
+                                } else if expiry.observed_at > interval.started_at
+                                    || expiry.observed_through < interval.ended_at {
+                                    Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage)
+                                } else if !clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at) {
+                                    Classification::NotEligible
+                                } else { match evidence.dependency_scope {
                                             None => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
                                             Some(scope) => if !scope.complete || scope.resource_digest != resource_digest
                                                 || scope.observed_through < interval.ended_at
@@ -1210,10 +1322,8 @@ verus! {
                                                                     else { match quantity as int * rate as int {
                                                                         product if product < i128::MIN as int || product > i128::MAX as int =>
                                                                             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                                        product if product < MONTHLY_THRESHOLD_MICROS as int =>
-                                                                            Classification::BelowThreshold { monthly_cost_micros: product as i128 },
                                                                         product => Classification::Priced {
-                                                                            monthly_savings_micros: product as i128,
+                                                                            monthly_cost_micros: product as i128,
                                                                             guidance: if protected { Guidance::BlockedByProtection }
                                                                                 else if retention_until > interval.ended_at { Guidance::BlockedByRetention }
                                                                                 else { Guidance::ReviewAndCleanupEligible },
@@ -1227,15 +1337,12 @@ verus! {
                                             } }
                                         } }
                                     } }
-                                } }
                             }
-                        } }
+                        } } }
                     }
                 }
             }
         } }
-    }
-    }
     }
 }
 
@@ -1262,11 +1369,8 @@ pub struct PolicySpec {
     pub aws_source: &'static str,
     pub quantity_unit: &'static str,
     pub evidenced_signal: &'static str,
-    pub expiry_threshold_seconds: i64,
-    pub lookback_seconds: i64,
     pub exclusions: &'static str,
     pub remediation: &'static str,
-    pub monthly_threshold_micros: i128,
 }
 
 #[cfg(not(inventory_verus))]
@@ -1281,14 +1385,11 @@ pub const CLONE_MARKER_TAG_NAME: &str = "temporary-clone";
 pub const POLICY: PolicySpec = PolicySpec {
     id: CheckId::ExpiredTemporaryClone,
     eligible_kind: ResourceKind::TemporaryRdsClone,
-    aws_source: "rds:DescribeDBInstances + rds:ListTagsForResource + complete dependency scope",
-    quantity_unit: "GB-month",
-    evidenced_signal: "temporary-clone-expires-at tag is at least 30 days old",
-    expiry_threshold_seconds: EXPIRY_THRESHOLD_SECONDS,
-    lookback_seconds: LOOKBACK_SECONDS,
-    exclusions: "active/not-yet-expired clone, dependent resources, protected DB, active retention",
-    remediation: "review the clone and dependencies, then remove only if unprotected and retention has ended",
-    monthly_threshold_micros: MONTHLY_THRESHOLD_MICROS,
+    aws_source: "rds:DescribeDBClusters/DescribeDBInstances + owner expiry tag + complete child/replica scope",
+    quantity_unit: "expiry days, instance-hours, GiB-month",
+    evidenced_signal: "owner-confirmed disposable clone with expires_at <= observation time minus one day",
+    exclusions: "live child or replica references and owner retention",
+    remediation: "owner reviews exact remaining billed instance/storage quote; never auto-delete",
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1298,10 +1399,11 @@ pub enum NotAssessedReason {
     MissingRegion,
     MissingLifecycle,
     MissingCloneMarker,
+    MissingOwnerConfirmation,
     MissingExpiry,
     MissingObservationInterval,
     InvalidObservationInterval,
-    InsufficientLookback,
+    IncompleteObservationCoverage,
     MissingDependencyScope,
     InvalidDependencyScope,
     MissingStorageQuantity,
@@ -1328,11 +1430,8 @@ pub enum Guidance {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Priced {
-        monthly_savings_micros: i128,
-        guidance: Guidance,
-    },
-    BelowThreshold {
         monthly_cost_micros: i128,
+        guidance: Guidance,
     },
     NotAssessed(NotAssessedReason),
     NotEligible,
@@ -1448,10 +1547,48 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         CloneMarker {
             source: CloneMarkerSource::TemporaryCloneTag,
             is_temporary_clone: true,
+            owner_confirmed_disposable: Some(true),
         } => {}
         CloneMarker {
             source: CloneMarkerSource::TemporaryCloneTag,
+            is_temporary_clone: true,
+            owner_confirmed_disposable: None,
+        } => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(evidence.clone_marker == Some(marker));
+                assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
+                assert(marker.is_temporary_clone);
+                assert(marker.owner_confirmed_disposable == None);
+                reveal(classify_trusted_price_evidence_spec);
+                assert(classify_trusted_price_evidence_spec(evidence, price)
+                    == Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation));
+            }
+            return Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation);
+        }
+        CloneMarker {
+            source: CloneMarkerSource::TemporaryCloneTag,
+            is_temporary_clone: true,
+            owner_confirmed_disposable: Some(false),
+        } => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(evidence.resource_digest == Some(resource.0));
+                assert(evidence.region_digest == Some(resource.1));
+                assert(evidence.state == Some(state));
+                assert(evidence.clone_marker == Some(marker));
+                assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
+                assert(marker.is_temporary_clone);
+                assert(marker.owner_confirmed_disposable == Some(false));
+                reveal(classify_trusted_price_evidence_spec);
+                assert(classify_trusted_price_evidence_spec(evidence, price) == Classification::NotEligible);
+            }
+            return Classification::NotEligible;
+        }
+        CloneMarker {
+            source: CloneMarkerSource::TemporaryCloneTag,
             is_temporary_clone: false,
+            owner_confirmed_disposable: _,
         } => {
             #[cfg(inventory_verus)]
             proof! {
@@ -1469,6 +1606,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         CloneMarker {
             source: CloneMarkerSource::Other,
             is_temporary_clone: _,
+            owner_confirmed_disposable: _,
         } => {
             #[cfg(inventory_verus)]
             proof! {
@@ -1501,6 +1639,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         assert(evidence.clone_marker == Some(marker));
         assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
         assert(marker.is_temporary_clone);
+        assert(marker.owner_confirmed_disposable == Some(true));
     }
     let Some(expiry) = evidence.expiry else {
         #[cfg(inventory_verus)]
@@ -1523,6 +1662,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             }
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             match evidence.expiry {
                 None => {},
                 Some(_) => assert(false),
@@ -1562,6 +1702,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
                 }
                 assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
                 assert(marker.is_temporary_clone);
+                assert(marker.owner_confirmed_disposable == Some(true));
                 match evidence.expiry {
                     Some(observed_expiry) => assert(observed_expiry == expiry),
                     None => assert(false),
@@ -1602,66 +1743,16 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
     }
-    let Some(observed_span) = interval.ended_at.checked_sub(interval.started_at) else {
+    if expiry.observed_at > interval.started_at || expiry.observed_through < interval.ended_at {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
             assert(classify_trusted_price_evidence_spec(evidence, price)
-                == Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval));
+                == Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage));
         }
-        return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
-    };
-    if !flux_core::threshold_met(i128::from(observed_span), i128::from(LOOKBACK_SECONDS))
-        || expiry.observed_at > interval.started_at
-        || expiry.observed_through < interval.ended_at
-    {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_trusted_price_evidence_spec);
-            assert(classify_trusted_price_evidence_spec(evidence, price)
-                == Classification::NotAssessed(NotAssessedReason::InsufficientLookback));
-        }
-        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+        return Classification::NotAssessed(NotAssessedReason::IncompleteObservationCoverage);
     }
-    if expiry.expires_at > interval.ended_at {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(evidence.kind == ResourceKind::TemporaryRdsClone);
-            assert(evidence.resource_digest == Some(resource.0));
-            assert(evidence.region_digest == Some(resource.1));
-            assert(evidence.state == Some(state));
-            assert(evidence.clone_marker == Some(marker));
-            assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
-            assert(marker.is_temporary_clone);
-            assert(evidence.expiry == Some(expiry));
-            assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
-            assert(evidence.observation == Some(interval));
-            assert(interval.complete);
-            assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
-            assert(i64::MIN <= interval.ended_at - interval.started_at);
-            assert(interval.ended_at - interval.started_at <= i64::MAX);
-            assert(expiry.observed_at <= interval.started_at);
-            assert(expiry.observed_through >= interval.ended_at);
-            assert(interval.ended_at <= expiry.expires_at);
-            reveal(classify_trusted_price_evidence_spec);
-            assert(classify_trusted_price_evidence_spec(evidence, price) == Classification::NotEligible);
-        }
-        return Classification::NotEligible;
-    }
-    let Some(expired_age) = interval.ended_at.checked_sub(expiry.expires_at) else {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_trusted_price_evidence_spec);
-            assert(classify_trusted_price_evidence_spec(evidence, price)
-                == Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval));
-        }
-        return Classification::NotAssessed(NotAssessedReason::InvalidObservationInterval);
-    };
-    if !flux_core::threshold_met(
-        i128::from(expired_age),
-        i128::from(EXPIRY_THRESHOLD_SECONDS),
-    ) {
+    if expiry.expires_at as i128 > interval.ended_at as i128 - EXPIRY_THRESHOLD_SECONDS as i128 {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
@@ -1702,16 +1793,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -1733,16 +1823,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(i64::MIN <= interval.ended_at - interval.started_at);
             assert(interval.ended_at - interval.started_at <= i64::MAX);
             assert(i64::MIN <= interval.ended_at - expiry.expires_at);
@@ -1769,16 +1858,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -1803,16 +1891,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -1837,18 +1924,17 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(i64::MIN <= interval.ended_at - interval.started_at);
             assert(interval.ended_at - interval.started_at <= i64::MAX);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(i64::MIN <= interval.ended_at - expiry.expires_at);
             assert(interval.ended_at - expiry.expires_at <= i64::MAX);
             assert(evidence.dependency_scope == Some(scope));
@@ -1877,16 +1963,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -1914,16 +1999,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -2020,16 +2104,15 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
             assert(evidence.clone_marker == Some(marker));
             assert(marker.source == CloneMarkerSource::TemporaryCloneTag);
             assert(marker.is_temporary_clone);
+            assert(marker.owner_confirmed_disposable == Some(true));
             assert(evidence.expiry == Some(expiry));
             assert(expiry.source == ExpirySource::TemporaryCloneExpiresAtTag);
             assert(evidence.observation == Some(interval));
             assert(interval.complete);
             assert(interval.started_at <= interval.ended_at);
-            assert(interval.ended_at - interval.started_at >= LOOKBACK_SECONDS);
             assert(expiry.observed_at <= interval.started_at);
             assert(expiry.observed_through >= interval.ended_at);
-            assert(expiry.expires_at <= interval.ended_at);
-            assert(interval.ended_at - expiry.expires_at >= EXPIRY_THRESHOLD_SECONDS);
+            assert(clone_expiry_eligible_spec(expiry.expires_at, interval.ended_at));
             assert(evidence.dependency_scope == Some(scope));
             assert(scope.complete);
             assert(scope.resource_digest == resource.0);
@@ -2103,13 +2186,6 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)); }
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    if !flux_core::threshold_met(monthly_cost, MONTHLY_THRESHOLD_MICROS) {
-        #[cfg(inventory_verus)]
-        proof! { reveal(classify_trusted_price_evidence_spec); assert(classify_trusted_price_evidence_spec(evidence, Some(price)) == Classification::BelowThreshold { monthly_cost_micros: monthly_cost }); }
-        return Classification::BelowThreshold {
-            monthly_cost_micros: monthly_cost,
-        };
-    }
     let guidance = if protected {
         Guidance::BlockedByProtection
     } else if retention_until > interval.ended_at {
@@ -2118,7 +2194,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         Guidance::ReviewAndCleanupEligible
     };
     let result = Classification::Priced {
-        monthly_savings_micros: monthly_cost,
+        monthly_cost_micros: monthly_cost,
         guidance,
     };
     #[cfg(inventory_verus)]

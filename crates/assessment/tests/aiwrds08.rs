@@ -22,7 +22,7 @@ const RATE_DIMENSIONS: [(&str, &str); 4] = [
 ];
 
 fn observation_end() -> i64 {
-    STARTED_AT + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds
+    STARTED_AT + POLICY.expiry_threshold_seconds
 }
 
 fn evidence(subject: [u8; 32]) -> RdsEvidence {
@@ -35,6 +35,7 @@ fn evidence(subject: [u8; 32]) -> RdsEvidence {
         clone_marker: Some(CloneMarker {
             source: CloneMarkerSource::TemporaryCloneTag,
             is_temporary_clone: true,
+            owner_confirmed_disposable: Some(true),
         }),
         expiry: Some(ExpiryEvidence {
             expires_at: STARTED_AT,
@@ -185,7 +186,7 @@ fn public_resolved_boundary_is_subject_local_and_recovers_after_rejections() {
         let accepted_evidence = evidence(subject);
         let accepted = assess(accepted_evidence, &region, rate);
         let expected = Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::ReviewAndCleanupEligible,
         };
         assert_published(&accepted, accepted_evidence, expected);
@@ -261,70 +262,43 @@ fn stopped_temporary_clone_remains_eligible_for_storage_cost_assessment() {
         &assess(stopped, &region, rate),
         stopped,
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::ReviewAndCleanupEligible,
         },
     );
 }
 
 #[test]
-fn public_boundary_observation_lookback_is_exact() {
+fn complete_short_observation_is_sufficient_without_a_lookback_floor() {
     let region = Region::parse("us-east-1").expect("valid fixture region");
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
     let subject = [9; 32];
-    let mut exact = evidence(subject);
-    let exact_end = STARTED_AT + POLICY.lookback_seconds;
-    exact.observation = Some(ObservationInterval {
-        started_at: STARTED_AT,
-        ended_at: exact_end,
+    let mut short = evidence(subject);
+    let end = STARTED_AT + POLICY.expiry_threshold_seconds;
+    short.observation = Some(ObservationInterval {
+        started_at: end - 1,
+        ended_at: end,
         complete: true,
     });
-    exact
+    short.expiry.as_mut().expect("expiry observed").observed_at = end - 1;
+    short
         .expiry
         .as_mut()
         .expect("expiry observed")
-        .observed_through = exact_end;
-    exact
+        .observed_through = end;
+    short
         .dependency_scope
         .as_mut()
         .expect("scope observed")
-        .observed_through = exact_end;
+        .observed_through = end;
     assert_published(
-        &assess(exact, &region, rate),
-        exact,
+        &assess(short, &region, rate),
+        short,
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::ReviewAndCleanupEligible,
         },
-    );
-
-    let mut too_short = exact;
-    too_short
-        .expiry
-        .as_mut()
-        .expect("expiry observed")
-        .expires_at -= 1;
-    let too_short_end = STARTED_AT + POLICY.lookback_seconds - 1;
-    too_short.observation = Some(ObservationInterval {
-        started_at: STARTED_AT,
-        ended_at: too_short_end,
-        complete: true,
-    });
-    too_short
-        .expiry
-        .as_mut()
-        .expect("expiry observed")
-        .observed_through = too_short_end;
-    too_short
-        .dependency_scope
-        .as_mut()
-        .expect("scope observed")
-        .observed_through = too_short_end;
-    assert_unpublished(
-        &assess(too_short, &region, rate),
-        too_short,
-        Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
     );
 }
 
@@ -334,7 +308,7 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
     let priced = |guidance| Classification::Priced {
-        monthly_savings_micros: POLICY.monthly_threshold_micros,
+        monthly_cost_micros: 10_000_000,
         guidance,
     };
 
@@ -348,6 +322,30 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
         assert_unpublished(
             &assess(below_expiry, &region, rate),
             below_expiry,
+            Classification::NotEligible,
+        );
+
+        let mut owner_unknown = evidence(subject);
+        owner_unknown
+            .clone_marker
+            .as_mut()
+            .expect("clone marker observed")
+            .owner_confirmed_disposable = None;
+        assert_unpublished(
+            &assess(owner_unknown, &region, rate),
+            owner_unknown,
+            Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation),
+        );
+
+        let mut not_owner_confirmed = evidence(subject);
+        not_owner_confirmed
+            .clone_marker
+            .as_mut()
+            .expect("clone marker observed")
+            .owner_confirmed_disposable = Some(false);
+        assert_unpublished(
+            &assess(not_owner_confirmed, &region, rate),
+            not_owner_confirmed,
             Classification::NotEligible,
         );
 

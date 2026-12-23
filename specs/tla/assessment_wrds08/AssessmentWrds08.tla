@@ -2,12 +2,13 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "adverse", "boundary", "recovery", "dependency", "active"}
+Scenarios == {"happy", "adverse", "recovery", "dependency", "active", "protected", "retained", "interval-adverse", "owner-adverse", "tomorrow", "owner-unknown", "boundary", "boundary-below"}
 Phases == {"idle", "assessed"}
-Outcomes == {"unknown", "not-eligible", "priced", "below"}
+Outcomes == {"unknown", "not-eligible", "priced"}
+Guidances == {"unknown", "blocked-protection", "blocked-retention", "review-cleanup"}
 
-VARIABLES phase, publication, outcome, evidence, prior
-vars == <<phase, publication, outcome, evidence, prior>>
+VARIABLES phase, publication, outcome, evidence, prior, protection, retained, guidance
+vars == <<phase, publication, outcome, evidence, prior, protection, retained, guidance>>
 
 Init ==
   /\ Scenario \in Scenarios
@@ -15,14 +16,19 @@ Init ==
   /\ publication = FALSE
   /\ outcome = "unknown"
   /\ prior = "unknown"
+  /\ protection = (Scenario = "protected")
+  /\ retained = (Scenario = "retained")
+  /\ guidance = "unknown"
   /\ evidence = [
       kind |-> TRUE,
-      deployed |-> TRUE,
       available |-> TRUE,
       tempCloneMarker |-> TRUE,
+      ownerKnown |-> (Scenario # "owner-unknown"),
+      ownerConfirmed |-> TRUE,
       sourcedExpiry |-> TRUE,
       expiryCoverage |-> TRUE,
-      oldExpiry |-> TRUE,
+      atExpiryThreshold |-> (Scenario = "boundary"),
+      oldExpiry |-> (Scenario # "tomorrow" /\ Scenario # "boundary-below" /\ Scenario # "boundary"),
       interval |-> TRUE,
       scope |-> TRUE,
       resourceBound |-> TRUE,
@@ -42,18 +48,7 @@ Init ==
       unitGbMonth |-> TRUE,
       datedSource |-> TRUE,
       exactSkuScope |-> TRUE,
-      active |-> FALSE,
-      atThreshold |-> (Scenario # "boundary")]
-
-Begin ==
-  /\ phase = "assessed"
-  /\ Scenario = "boundary"
-  /\ outcome = "below"
-  /\ phase' = "idle"
-  /\ outcome' = "unknown"
-  /\ publication' = FALSE
-  /\ evidence' = [evidence EXCEPT !.atThreshold = TRUE]
-  /\ UNCHANGED prior
+      active |-> FALSE]
 
 RecoveryRejectInvalidQuote ==
   /\ phase = "assessed"
@@ -66,6 +61,8 @@ RecoveryRejectInvalidQuote ==
       !.unitGbMonth = FALSE, !.datedSource = FALSE, !.exactSkuScope = FALSE]
   /\ outcome' = "unknown"
   /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<protection, retained>>
 
 RestoreValidQuote ==
   /\ phase = "assessed"
@@ -79,7 +76,8 @@ RestoreValidQuote ==
       !.unitGbMonth = TRUE, !.datedSource = TRUE, !.exactSkuScope = TRUE]
   /\ outcome' = "unknown"
   /\ publication' = FALSE
-  /\ UNCHANGED prior
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<prior, protection, retained>>
 
 RevokeDependencyScope ==
   /\ phase = "assessed"
@@ -90,6 +88,8 @@ RevokeDependencyScope ==
   /\ evidence' = [evidence EXCEPT !.scope = FALSE]
   /\ outcome' = "unknown"
   /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<protection, retained>>
 
 RestoreDependencyScope ==
   /\ phase = "assessed"
@@ -101,14 +101,67 @@ RestoreDependencyScope ==
   /\ evidence' = [evidence EXCEPT !.scope = TRUE]
   /\ outcome' = "unknown"
   /\ publication' = FALSE
-  /\ UNCHANGED prior
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<prior, protection, retained>>
+
+RevokeObservationInterval ==
+  /\ phase = "assessed"
+  /\ Scenario = "interval-adverse"
+  /\ outcome = "priced"
+  /\ phase' = "idle"
+  /\ prior' = outcome
+  /\ evidence' = [evidence EXCEPT !.interval = FALSE]
+  /\ outcome' = "unknown"
+  /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<protection, retained>>
+
+RestoreObservationInterval ==
+  /\ phase = "assessed"
+  /\ Scenario = "interval-adverse"
+  /\ prior = "priced"
+  /\ outcome = "unknown"
+  /\ ~evidence.interval
+  /\ phase' = "idle"
+  /\ evidence' = [evidence EXCEPT !.interval = TRUE]
+  /\ outcome' = "unknown"
+  /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<prior, protection, retained>>
+
+RevokeOwnerConfirmation ==
+  /\ phase = "assessed"
+  /\ Scenario = "owner-adverse"
+  /\ outcome = "priced"
+  /\ phase' = "idle"
+  /\ prior' = outcome
+  /\ evidence' = [evidence EXCEPT !.ownerKnown = TRUE,
+      !.ownerConfirmed = FALSE]
+  /\ outcome' = "unknown"
+  /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<protection, retained>>
+
+RestoreOwnerConfirmation ==
+  /\ phase = "assessed"
+  /\ Scenario = "owner-adverse"
+  /\ prior = "priced"
+  /\ outcome = "unknown"
+  /\ ~evidence.ownerConfirmed
+  /\ phase' = "idle"
+  /\ evidence' = [evidence EXCEPT !.ownerKnown = TRUE,
+      !.ownerConfirmed = TRUE]
+  /\ outcome' = "unknown"
+  /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<prior, protection, retained>>
 
 ActivateExpiredCloneCounterexample ==
   /\ phase = "idle"
   /\ Scenario = "active"
   /\ ~evidence.active
   /\ evidence' = [evidence EXCEPT !.active = TRUE]
-  /\ UNCHANGED <<phase, publication, outcome, prior>>
+  /\ UNCHANGED <<phase, publication, outcome, prior, protection, retained, guidance>>
 
 Assess ==
   /\ phase = "idle"
@@ -117,21 +170,27 @@ Assess ==
      IN /\ evidence' = e
         /\ outcome' =
             IF ~e.kind THEN "not-eligible"
-            ELSE IF ~e.deployed \/ ~e.available \/ ~e.tempCloneMarker \/ ~e.sourcedExpiry \/ ~e.expiryCoverage \/ ~e.interval
+            ELSE IF ~e.available \/ ~e.tempCloneMarker \/ ~e.ownerKnown \/ ~e.sourcedExpiry \/ ~e.expiryCoverage \/ ~e.interval
                      \/ ~e.scope \/ ~e.resourceBound \/ ~e.regionBound \/ ~e.scopeBound
                      \/ ~e.unitBound \/ ~e.currencyBound \/ ~e.sourceDateValid \/ ~e.effectiveDateValid
                      \/ ~e.exactOffer \/ ~e.indexedRate \/ ~e.currencyUsd \/ ~e.unitGbMonth
                      \/ ~e.datedSource \/ ~e.exactSkuScope
                      \/ ~e.quantity \/ ~e.price \/ ~e.quoteBound
               THEN "unknown"
-            ELSE IF e.active \/ ~e.noDependencies \/ ~e.oldExpiry
+            ELSE IF ~e.ownerConfirmed THEN "not-eligible"
+            ELSE IF e.active \/ ~e.noDependencies \/ ~(e.oldExpiry \/ e.atExpiryThreshold)
               THEN "not-eligible"
-            ELSE IF e.atThreshold THEN "priced" ELSE "below"
+            ELSE "priced"
         /\ publication' = (outcome' = "priced")
+        /\ guidance' =
+            IF outcome' # "priced" THEN "unknown"
+            ELSE IF protection THEN "blocked-protection"
+            ELSE IF retained THEN "blocked-retention"
+            ELSE "review-cleanup"
   /\ phase' = "assessed"
-  /\ UNCHANGED prior
+  /\ UNCHANGED <<prior, protection, retained>>
 
-Next == Assess \/ Begin \/ RevokeDependencyScope \/ RestoreDependencyScope \/ RecoveryRejectInvalidQuote \/ RestoreValidQuote \/ ActivateExpiredCloneCounterexample \/ (phase = "assessed" /\ UNCHANGED vars)
+Next == Assess \/ RevokeDependencyScope \/ RestoreDependencyScope \/ RecoveryRejectInvalidQuote \/ RestoreValidQuote \/ ActivateExpiredCloneCounterexample \/ RevokeObservationInterval \/ RestoreObservationInterval \/ RevokeOwnerConfirmation \/ RestoreOwnerConfirmation \/ (phase = "assessed" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -139,32 +198,36 @@ TypeOK ==
   /\ publication \in BOOLEAN
   /\ outcome \in Outcomes
   /\ prior \in Outcomes
-  /\ evidence \in [kind: BOOLEAN, deployed: BOOLEAN, available: BOOLEAN,
-      tempCloneMarker: BOOLEAN, sourcedExpiry: BOOLEAN, expiryCoverage: BOOLEAN, oldExpiry: BOOLEAN, interval: BOOLEAN,
+  /\ protection \in BOOLEAN
+  /\ retained \in BOOLEAN
+  /\ guidance \in Guidances
+  /\ evidence \in [kind: BOOLEAN, available: BOOLEAN, tempCloneMarker: BOOLEAN,
+      ownerKnown: BOOLEAN, ownerConfirmed: BOOLEAN, sourcedExpiry: BOOLEAN, expiryCoverage: BOOLEAN, atExpiryThreshold: BOOLEAN, oldExpiry: BOOLEAN, interval: BOOLEAN,
       scope: BOOLEAN, resourceBound: BOOLEAN, regionBound: BOOLEAN, scopeBound: BOOLEAN,
       unitBound: BOOLEAN, currencyBound: BOOLEAN, sourceDateValid: BOOLEAN,
       effectiveDateValid: BOOLEAN, noDependencies: BOOLEAN, quantity: BOOLEAN,
       price: BOOLEAN, quoteBound: BOOLEAN, exactOffer: BOOLEAN, indexedRate: BOOLEAN,
       currencyUsd: BOOLEAN, unitGbMonth: BOOLEAN, datedSource: BOOLEAN, exactSkuScope: BOOLEAN,
-      active: BOOLEAN, atThreshold: BOOLEAN]
+      active: BOOLEAN]
 
 NoUnknownPublication == outcome = "priced" <=> publication
+GuidanceUnknownWhenUnpublished == ~publication => guidance = "unknown"
 DependencyBlocksPublication == Scenario = "dependency" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
 ActiveCloneBlocksPublication == Scenario = "active" /\ evidence.active /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
+OwnerConfirmationBlocksPublication == Scenario = "owner-adverse" /\ phase = "assessed" /\ ~evidence.ownerConfirmed => outcome = "not-eligible" /\ ~publication
+OwnerConfirmationUnknown == Scenario = "owner-unknown" /\ phase = "assessed" /\ ~evidence.ownerKnown => outcome = "unknown" /\ ~publication
+NotReachedOwnerUnknown == ~(Scenario = "owner-unknown" /\ phase = "assessed" /\ ~evidence.ownerKnown /\ outcome = "unknown" /\ ~publication)
 ActiveCounterexampleReached == Scenario = "active" /\ phase = "assessed" /\ evidence.active /\ outcome = "not-eligible" /\ ~publication
 NotReachedActiveCounterexample == ~ActiveCounterexampleReached
 RequiredEvidenceForSuccess == publication =>
   /\ evidence.resourceBound /\ evidence.regionBound /\ evidence.scopeBound
   /\ evidence.unitBound /\ evidence.currencyBound /\ evidence.sourceDateValid /\ evidence.effectiveDateValid
-  /\ evidence.kind /\ evidence.deployed     /\ evidence.available /\ evidence.tempCloneMarker /\ evidence.sourcedExpiry /\ evidence.expiryCoverage /\ evidence.oldExpiry /\ evidence.interval
-  /\ evidence.scope   /\ evidence.noDependencies /\ evidence.quantity /\ evidence.price /\ evidence.quoteBound
+  /\ evidence.kind /\ evidence.available /\ evidence.tempCloneMarker /\ evidence.ownerKnown /\ evidence.ownerConfirmed /\ evidence.sourcedExpiry /\ evidence.expiryCoverage /\ evidence.oldExpiry /\ evidence.interval
+  /\ evidence.scope /\ evidence.noDependencies /\ evidence.quantity /\ evidence.price /\ evidence.quoteBound
   /\ evidence.exactOffer /\ evidence.indexedRate /\ evidence.currencyUsd /\ evidence.unitGbMonth
   /\ evidence.datedSource /\ evidence.exactSkuScope
-  /\ ~evidence.active /\ evidence.atThreshold
+  /\ ~evidence.active
 RecoveryClearsPriorSuccess == phase = "assessed" /\ outcome = "unknown" => ~publication
-BoundaryBelowUnpriced == Scenario = "boundary" /\ outcome = "below" => ~publication
-BoundaryBelowThreshold == Scenario = "boundary" /\ phase = "assessed" /\ outcome = "below" /\ ~publication
-BoundaryAtThreshold == Scenario = "boundary" /\ phase = "assessed" /\ outcome = "priced" /\ evidence.atThreshold /\ publication
 HappyReached == phase = "assessed" /\ outcome = "priced" /\ publication
 AdverseAfterPriorSuccess == Scenario = "adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "unknown" /\ ~publication
 AdverseRecovered == Scenario = "adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "priced" /\ publication
@@ -175,10 +238,27 @@ IndexedOfferContractRequired == publication =>
   /\ evidence.currencyUsd /\ evidence.unitGbMonth /\ evidence.exactSkuScope
 NotReachedQuoteRecovery == ~QuoteRecovery
 NotReachedQuoteRejectedAfterPriorSuccess == ~QuoteRejectedAfterPriorSuccess
-BoundaryReached == phase = "assessed" /\ outcome = "priced" /\ publication
 NotReachedHappy == ~HappyReached
+TomorrowExpiryRejected == Scenario = "tomorrow" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
+BoundaryAccepted == Scenario = "boundary" /\ phase = "assessed" => outcome = "priced" /\ publication
+BoundaryBelowRejected == Scenario = "boundary-below" /\ phase = "assessed" => outcome = "not-eligible" /\ ~publication
+NotReachedBoundaryAccepted == ~(Scenario = "boundary" /\ phase = "assessed" /\ outcome = "priced" /\ publication)
+NotReachedBoundaryBelow == ~(Scenario = "boundary-below" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication)
+NotReachedTomorrowExpiryRejected == ~(Scenario = "tomorrow" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication)
 NotReachedAdverseAfterSuccess == ~AdverseAfterPriorSuccess
 NotReachedAdverseRecovery == ~AdverseRecovered
-NotReachedBoundary == ~BoundaryReached
-NotReachedBoundaryBelow == ~BoundaryBelowThreshold
+NotReachedProtectedGuidance == ~(Scenario = "protected" /\ phase = "assessed" /\ outcome = "priced" /\ guidance = "blocked-protection" /\ publication)
+NotReachedRetainedGuidance == ~(Scenario = "retained" /\ phase = "assessed" /\ outcome = "priced" /\ guidance = "blocked-retention" /\ publication)
+NotReachedIntervalAdverseAfterSuccess == ~(Scenario = "interval-adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "unknown" /\ ~publication)
+NotReachedIntervalRecovered == ~(Scenario = "interval-adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "priced" /\ publication)
+NotReachedOwnerAdverseAfterSuccess == ~(Scenario = "owner-adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "not-eligible" /\ ~publication)
+OwnerConfirmationRecovered == Scenario = "owner-adverse" /\ phase = "assessed" /\ prior = "priced" /\ outcome = "priced" /\ evidence.ownerKnown /\ evidence.ownerConfirmed /\ publication
+NotReachedOwnerRecovered == ~OwnerConfirmationRecovered
+GuidanceMatchesFacts == phase = "assessed" /\ outcome = "priced" =>
+  /\ (guidance = "blocked-protection" <=> protection)
+  /\ (guidance = "blocked-retention" <=> (~protection /\ retained))
+  /\ (guidance = "review-cleanup" <=> (~protection /\ ~retained))
+GuidanceNeverCleanupWhenBlocked == (protection \/ retained) => guidance # "review-cleanup"
+BoundaryAtThresholdReached == Scenario = "boundary" /\ phase = "assessed" /\ outcome = "priced" /\ publication
+BoundaryBelowThresholdReached == Scenario = "boundary-below" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication
 ====

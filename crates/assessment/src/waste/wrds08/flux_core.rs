@@ -5,13 +5,6 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value >= minimum)))]
-#[cfg_attr(flux, flux::sig(fn(value: i128, minimum: i128) -> bool[value >= minimum]))]
-pub(crate) fn threshold_met(value: i128, minimum: i128) -> bool {
-    value >= minimum
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (started_at <= ended_at && complete)))]
 #[cfg_attr(flux, flux::sig(fn(started_at: i64, ended_at: i64, complete: bool) -> bool[started_at <= ended_at && complete]))]
 pub(crate) fn observation_interval_valid(started_at: i64, ended_at: i64, complete: bool) -> bool {

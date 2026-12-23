@@ -23,31 +23,31 @@ fn valid_evidence(
         result.region_digest == Some(region_digest),
         result.state == Some(DbState::Available),
         result.clone_marker == Some(
-            CloneMarker { source: CloneMarkerSource::TemporaryCloneTag, is_temporary_clone: true },
+            CloneMarker { source: CloneMarkerSource::TemporaryCloneTag, is_temporary_clone: true, owner_confirmed_disposable: Some(true) },
         ),
         result.expiry == Some(
             ExpiryEvidence {
-                expires_at: 1000,
-                observed_at: 1000,
-                observed_through: 5_185_000,
+                expires_at: 400,
+                observed_at: 86_400,
+                observed_through: 172_800,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),
         result.observation == Some(
-            ObservationInterval { started_at: 1000, ended_at: 5_185_000, complete: true },
+            ObservationInterval { started_at: 86_400, ended_at: 87_400, complete: true },
         ),
         result.dependency_scope == Some(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 5_185_000,
+                observed_through: 87_400,
                 complete: true,
                 dependent_count: 0,
             },
         ),
         match result.dependency_scope {
             Some(scope) => scope.complete && scope.resource_digest == resource_digest
-                && scope.observed_through >= 5_185_000 && scope.scope_digest[0] != 0
+                && scope.observed_through >= 172_800 && scope.scope_digest[0] != 0
                 && scope.dependent_count == 0,
             None => false,
         },
@@ -64,24 +64,24 @@ fn valid_evidence(
         region_digest: Some(region_digest),
         state: Some(DbState::Available),
         clone_marker: Some(
-            CloneMarker { source: CloneMarkerSource::TemporaryCloneTag, is_temporary_clone: true },
+            CloneMarker { source: CloneMarkerSource::TemporaryCloneTag, is_temporary_clone: true, owner_confirmed_disposable: Some(true) },
         ),
         expiry: Some(
             ExpiryEvidence {
-                expires_at: 1000,
-                observed_at: 1000,
-                observed_through: 5_185_000,
+                expires_at: 400,
+                observed_at: 86_400,
+                observed_through: 172_800,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),
         observation: Some(
-            ObservationInterval { started_at: 1000, ended_at: 5_185_000, complete: true },
+            ObservationInterval { started_at: 86_400, ended_at: 87_400, complete: true },
         ),
         dependency_scope: Some(
             DependencyScope {
                 resource_digest,
                 scope_digest,
-                observed_through: 5_185_000,
+                observed_through: 87_400,
                 complete: true,
                 dependent_count: 0,
             },
@@ -110,7 +110,7 @@ fn dependent_resource_counterexample_is_not_eligible() {
             DependencyScope {
                 resource_digest,
                 scope_digest: [10u8;32],
-                observed_through: 5_185_000,
+                observed_through: 172_800,
                 complete: true,
                 dependent_count: 1,
             },
@@ -146,9 +146,9 @@ fn active_counterexample_is_not_eligible() {
     let evidence = RdsEvidence {
         expiry: Some(
             ExpiryEvidence {
-                expires_at: 5_185_001,
-                observed_at: 1000,
-                observed_through: 5_185_000,
+                expires_at: 172_801,
+                observed_at: 86_400,
+                observed_through: 172_800,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             },
         ),

@@ -107,26 +107,23 @@ fn evidence_only() -> AssessmentInput {
             clone_marker: Some(CloneMarker {
                 source: CloneMarkerSource::TemporaryCloneTag,
                 is_temporary_clone: true,
+                owner_confirmed_disposable: Some(true),
             }),
             expiry: Some(ExpiryEvidence {
                 expires_at: BASE_TIME,
                 observed_at: BASE_TIME,
-                observed_through: BASE_TIME
-                    + POLICY.lookback_seconds
-                    + POLICY.expiry_threshold_seconds,
+                observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
                 source: ExpirySource::TemporaryCloneExpiresAtTag,
             }),
             observation: Some(ObservationInterval {
                 started_at: BASE_TIME,
-                ended_at: BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds,
+                ended_at: BASE_TIME + POLICY.expiry_threshold_seconds,
                 complete: true,
             }),
             dependency_scope: Some(DependencyScope {
                 resource_digest: SUBJECT,
                 scope_digest: [10; 32],
-                observed_through: BASE_TIME
-                    + POLICY.lookback_seconds
-                    + POLICY.expiry_threshold_seconds,
+                observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
                 complete: true,
                 dependent_count: 0,
             }),
@@ -159,7 +156,7 @@ fn priced_valid() -> AssessmentInput {
 
 fn priced() -> Classification {
     Classification::Priced {
-        monthly_savings_micros: POLICY.monthly_threshold_micros,
+        monthly_cost_micros: 10_000_000,
         guidance: Guidance::ReviewAndCleanupEligible,
     }
 }
@@ -201,7 +198,7 @@ fn public_boundary_prices_only_the_expired_clone_and_repeats_stably() {
     );
     assert_eq!(
         CheckId::ExpiredTemporaryClone.as_str(),
-        "wrds08.expired_temporary_clone"
+        "rds.expired_temporary_clone"
     );
     assert_eq!(POLICIES.len(), 1);
     let policy = &POLICIES.checked_first();
@@ -209,22 +206,23 @@ fn public_boundary_prices_only_the_expired_clone_and_repeats_stably() {
     assert_eq!(policy.eligible_kind, ResourceKind::TemporaryRdsClone);
     assert_eq!(
         policy.aws_source,
-        "rds:DescribeDBInstances + rds:ListTagsForResource + complete dependency scope"
+        "rds:DescribeDBClusters/DescribeDBInstances + owner expiry tag + complete child/replica scope"
     );
-    assert_eq!(policy.quantity_unit, "GB-month");
+    assert_eq!(
+        policy.quantity_unit,
+        "expiry days, instance-hours, GiB-month"
+    );
     assert_eq!(
         policy.evidenced_signal,
-        "temporary-clone-expires-at tag is at least 30 days old"
+        "owner-confirmed disposable clone with expires_at <= observation time minus one day"
     );
-    assert_eq!(policy.expiry_threshold_seconds, EXPIRY_THRESHOLD_SECONDS);
-    assert_eq!(policy.lookback_seconds, LOOKBACK_SECONDS);
     assert_eq!(
         policy.exclusions,
-        "active/not-yet-expired clone, dependent resources, protected DB, active retention"
+        "live child or replica references and owner retention"
     );
     assert_eq!(
         policy.remediation,
-        "review the clone and dependencies, then remove only if unprotected and retention has ended"
+        "owner reviews exact remaining billed instance/storage quote; never auto-delete"
     );
     assert_eq!(EXPIRY_TAG_NAME, "temporary-clone-expires-at");
 }
@@ -369,9 +367,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active = accepted.evidence;
     active.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds,
+        expires_at: BASE_TIME + POLICY.expiry_threshold_seconds,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds,
+        observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     assert_eq!(
@@ -380,9 +378,9 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
     );
     let mut active_input = accepted;
     active_input.evidence.expiry = Some(ExpiryEvidence {
-        expires_at: BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds,
+        expires_at: BASE_TIME + POLICY.expiry_threshold_seconds,
         observed_at: BASE_TIME,
-        observed_through: BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds,
+        observed_through: BASE_TIME + POLICY.expiry_threshold_seconds,
         source: ExpirySource::TemporaryCloneExpiresAtTag,
     });
     let active_consumer = project_consumer(&[active_input]);
@@ -404,13 +402,14 @@ fn missing_required_facts_are_unknown_and_active_examples_do_not_match() {
         active_consumer.items().checked_first().classification,
         Classification::NotEligible
     );
-    let mut non_temporary = accepted.evidence;
-    non_temporary.clone_marker = Some(CloneMarker {
+    let mut not_temporary = accepted.evidence;
+    not_temporary.clone_marker = Some(CloneMarker {
         source: CloneMarkerSource::TemporaryCloneTag,
         is_temporary_clone: false,
+        owner_confirmed_disposable: Some(true),
     });
     assert_eq!(
-        classify(non_temporary, accepted.price),
+        classify(not_temporary, accepted.price),
         Classification::NotEligible
     );
     let mut active_state = accepted.evidence;
@@ -632,7 +631,19 @@ fn price_that_cuts_over_before_observation_is_not_published() {
 }
 
 #[test]
-fn boundary_duplicate_and_protection_keep_claims_isolated() {
+fn expiry_owner_and_protection_keep_claims_isolated() {
+    let mut tomorrow = priced_valid();
+    let ended = test_some(tomorrow.evidence.observation).ended_at;
+    if let Some(expiry) = tomorrow.evidence.expiry.as_mut() {
+        expiry.expires_at = ended + POLICY.expiry_threshold_seconds;
+    }
+    let tomorrow_consumer = project_consumer(&[tomorrow]);
+    assert_eq!(tomorrow_consumer.items().len(), 1);
+    assert!(tomorrow_consumer.publication().is_empty());
+    assert_eq!(
+        tomorrow_consumer.items().checked_first().classification,
+        Classification::NotEligible
+    );
     let mut below_expiry_boundary = priced_valid();
     if let Some(expiry) = below_expiry_boundary.evidence.expiry.as_mut() {
         expiry.expires_at += 1;
@@ -661,7 +672,7 @@ fn boundary_duplicate_and_protection_keep_claims_isolated() {
         Classification::NotEligible
     );
     let mut at_expiry_boundary = priced_valid();
-    let ended = BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds;
+    let ended = BASE_TIME + POLICY.expiry_threshold_seconds;
     if let Some(expiry) = at_expiry_boundary.evidence.expiry.as_mut() {
         expiry.expires_at = ended - POLICY.expiry_threshold_seconds;
         expiry.observed_through = ended;
@@ -728,118 +739,43 @@ fn boundary_duplicate_and_protection_keep_claims_isolated() {
             .classification,
         priced()
     );
-    let mut at_threshold = priced_valid();
+    let mut owner_unconfirmed = priced_valid();
+    if let Some(marker) = owner_unconfirmed.evidence.clone_marker.as_mut() {
+        marker.owner_confirmed_disposable = None;
+    }
     assert_eq!(
-        classify(at_threshold.evidence, at_threshold.price),
-        priced()
+        classify(owner_unconfirmed.evidence, owner_unconfirmed.price),
+        Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation)
     );
-    let at_threshold_consumer = project_consumer(&[at_threshold]);
-    assert_eq!(at_threshold_consumer.items().len(), 1);
-    assert_eq!(at_threshold_consumer.publication().len(), 1);
+    let owner_unconfirmed_consumer = project_consumer(&[owner_unconfirmed]);
+    assert!(owner_unconfirmed_consumer.publication().is_empty());
     assert_eq!(
-        at_threshold_consumer.publication().checked_first().check,
-        CheckId::ExpiredTemporaryClone
-    );
-    assert_eq!(
-        at_threshold_consumer
-            .publication()
-            .checked_first()
-            .subject_digest,
-        Some(SUBJECT)
-    );
-    assert_eq!(
-        at_threshold_consumer.publication().checked_first().evidence,
-        Some(at_threshold.evidence)
-    );
-    assert_eq!(
-        at_threshold_consumer
-            .publication()
-            .checked_first()
-            .classification,
-        priced()
-    );
-
-    at_threshold.evidence.allocated_storage_gib = Some(9);
-    assert_eq!(
-        classify(at_threshold.evidence, at_threshold.price),
-        Classification::BelowThreshold {
-            monthly_cost_micros: 9_000_000
-        }
-    );
-    let below_threshold_consumer = project_consumer(&[at_threshold]);
-    assert_eq!(below_threshold_consumer.items().len(), 1);
-    assert_eq!(
-        below_threshold_consumer.items().checked_first().check,
-        CheckId::ExpiredTemporaryClone
-    );
-    assert_eq!(
-        below_threshold_consumer
-            .items()
-            .checked_first()
-            .subject_digest,
-        Some(SUBJECT)
-    );
-    assert_eq!(
-        below_threshold_consumer.items().checked_first().evidence,
-        Some(at_threshold.evidence)
-    );
-    assert!(below_threshold_consumer.publication().is_empty());
-    assert_eq!(
-        below_threshold_consumer
+        owner_unconfirmed_consumer
             .items()
             .checked_first()
             .classification,
-        Classification::BelowThreshold {
-            monthly_cost_micros: 9_000_000
-        }
+        Classification::NotAssessed(NotAssessedReason::MissingOwnerConfirmation)
     );
-
-    at_threshold.evidence.allocated_storage_gib = Some(11);
+    let mut owner_not_confirmed = priced_valid();
+    if let Some(marker) = owner_not_confirmed.evidence.clone_marker.as_mut() {
+        marker.owner_confirmed_disposable = Some(false);
+    }
+    let owner_not_confirmed_consumer = project_consumer(&[owner_not_confirmed]);
+    assert_eq!(owner_not_confirmed_consumer.items().len(), 1);
+    assert!(owner_not_confirmed_consumer.publication().is_empty());
     assert_eq!(
-        classify(at_threshold.evidence, at_threshold.price),
-        Classification::Priced {
-            monthly_savings_micros: 11_000_000,
-            guidance: Guidance::ReviewAndCleanupEligible,
-        }
-    );
-    let above_threshold_consumer = project_consumer(&[at_threshold]);
-    assert_eq!(above_threshold_consumer.items().len(), 1);
-    assert_eq!(above_threshold_consumer.publication().len(), 1);
-    assert_eq!(
-        above_threshold_consumer.publication().checked_first().check,
-        CheckId::ExpiredTemporaryClone
-    );
-    assert_eq!(
-        above_threshold_consumer
-            .publication()
-            .checked_first()
-            .subject_digest,
-        Some(SUBJECT)
-    );
-    assert_eq!(
-        above_threshold_consumer
-            .publication()
-            .checked_first()
-            .evidence,
-        Some(at_threshold.evidence)
-    );
-    assert_eq!(
-        above_threshold_consumer
-            .publication()
+        owner_not_confirmed_consumer
+            .items()
             .checked_first()
             .classification,
-        Classification::Priced {
-            monthly_savings_micros: 11_000_000,
-            guidance: Guidance::ReviewAndCleanupEligible,
-        }
+        Classification::NotEligible
     );
-
     let mut protected = priced_valid();
     protected.evidence.deletion_protection = Some(true);
     assert_eq!(
         classify(protected.evidence, protected.price),
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::BlockedByProtection,
         }
     );
@@ -867,17 +803,16 @@ fn boundary_duplicate_and_protection_keep_claims_isolated() {
             .checked_first()
             .classification,
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::BlockedByProtection,
         }
     );
     let mut retained = priced_valid();
-    retained.evidence.retention_until =
-        Some(BASE_TIME + POLICY.lookback_seconds + POLICY.expiry_threshold_seconds + 1);
+    retained.evidence.retention_until = Some(BASE_TIME + POLICY.expiry_threshold_seconds + 1);
     assert_eq!(
         classify(retained.evidence, retained.price),
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::BlockedByRetention,
         }
     );
@@ -905,7 +840,7 @@ fn boundary_duplicate_and_protection_keep_claims_isolated() {
             .checked_first()
             .classification,
         Classification::Priced {
-            monthly_savings_micros: POLICY.monthly_threshold_micros,
+            monthly_cost_micros: 10_000_000,
             guidance: Guidance::BlockedByRetention,
         }
     );
@@ -1033,7 +968,7 @@ fn consumer_projection_has_no_stale_publication_and_recovers_after_rejection() {
 
     let mut active = accepted;
     if let Some(expiry) = active.evidence.expiry.as_mut() {
-        expiry.expires_at += POLICY.lookback_seconds + POLICY.expiry_threshold_seconds + 1;
+        expiry.expires_at += POLICY.expiry_threshold_seconds + 1;
     }
     let counterexample = project_consumer(&[active]);
     assert!(counterexample.publication().is_empty());
@@ -1145,7 +1080,6 @@ proptest! {
     #[test]
     fn bounded_cost_and_conflicting_duplicate_order_are_stable(
         quantity in 1i128..=20,
-        delta in 1i64..=1_000,
     ) {
         let mut accepted = priced_valid();
         accepted.evidence.allocated_storage_gib = Some(quantity);
@@ -1155,21 +1089,14 @@ proptest! {
         prop_assert_eq!(single.items().checked_first().check, CheckId::ExpiredTemporaryClone, "the policy id must be stable");
         prop_assert_eq!(single.items().checked_first().subject_digest, Some(SUBJECT), "the subject binding must survive projection");
         prop_assert_eq!(single.items().checked_first().evidence, Some(accepted.evidence), "accepted evidence must be retained");
-        if quantity >= 10 {
-            prop_assert_eq!(single.publication().len(), 1, "only priced components publish");
-            prop_assert_eq!(single.publication().checked_first().classification, Classification::Priced {
-                monthly_savings_micros: quantity * 1_000_000,
-                guidance: Guidance::ReviewAndCleanupEligible,
-            }, "priced component and cleanup guidance must remain exact");
-        } else {
-            prop_assert!(single.publication().is_empty(), "below-threshold evidence must not publish");
-            prop_assert_eq!(single.items().checked_first().classification, Classification::BelowThreshold {
-                monthly_cost_micros: quantity * 1_000_000,
-            }, "below-threshold component must not publish savings");
-        }
+        prop_assert_eq!(single.publication().len(), 1, "exact remaining storage cost publishes at every positive quantity");
+        prop_assert_eq!(single.publication().checked_first().classification, Classification::Priced {
+            monthly_cost_micros: quantity * 1_000_000,
+            guidance: Guidance::ReviewAndCleanupEligible,
+        }, "quoted remaining cost and review guidance must remain exact");
 
         let mut conflicting = accepted;
-        test_some(conflicting.evidence.expiry.as_mut()).expires_at += delta;
+        test_some(conflicting.evidence.expiry.as_mut()).expires_at += 1;
 
         let forward = project_consumer(&[accepted, conflicting]);
         let reverse = project_consumer(&[conflicting, accepted]);
