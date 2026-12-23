@@ -13,7 +13,7 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_fleet_core::Partition;
 use inventory_read::{
     model::{MAX_PAGE_LIMIT, PageRequest, ResourceFilter},
-    pg::{Database, RecordRef, RecordVisitError, Snapshot},
+    pg::{Database, RecordRef, RecordVisitError, ScopeOutcomeFilter, Snapshot},
 };
 use plan::{Key, Read, Refusal, StoredRecord, StoredRow, StoredScope, StoredTag};
 use std::{cell::Cell, convert::Infallible, path::Path, process::ExitCode, time::Duration};
@@ -206,25 +206,41 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
             _ => break,
         }
     }
-    let freshness = snapshot.scope_freshness(0, MAX_PAGE_LIMIT).await?;
-    let scopes = freshness
-        .scopes
-        .into_iter()
-        .map(|scope| StoredScope {
-            account: scope.account,
-            region: scope.region,
-            service: scope.service,
-            operation: scope.operation,
-            outcome: scope.outcome,
-        })
-        .collect();
+    // Every page of the scope read, folded as it arrives: memory is one
+    // page plus the folded map, which refuses past `MAX_SWEEP_COVERAGE`.
+    let mut folded = std::collections::BTreeMap::new();
+    let mut after: Option<Box<[u8]>> = None;
+    loop {
+        let page = snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter::default(),
+                after.as_deref(),
+                MAX_PAGE_LIMIT,
+            )
+            .await?;
+        for scope in page.rows {
+            let stored = StoredScope {
+                account: scope.account.as_str().to_owned(),
+                region: scope.region.as_str().to_owned(),
+                service: scope.service.as_str().to_owned(),
+                operation: scope.operation.as_str().to_owned(),
+                outcome: scope.outcome,
+            };
+            if let Err(refusal) = plan::fold_scope(&mut folded, stored) {
+                return Ok(Err(refusal));
+            }
+        }
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
     Ok(Ok(Read {
         catalog,
         records,
         rows,
         rows_truncated,
-        scopes,
-        scopes_total: freshness.total_scopes,
+        scopes: plan::folded_scopes(folded),
     }))
 }
 

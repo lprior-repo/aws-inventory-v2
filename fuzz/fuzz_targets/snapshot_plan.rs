@@ -160,8 +160,6 @@ fn read(input: &mut Input<'_>) -> Read {
         });
     }
     read.rows_truncated = input.byte() % 32 == 0;
-    let listed = u64::try_from(read.scopes.len()).unwrap_or(u64::MAX);
-    read.scopes_total = listed.saturating_add(u64::from(input.byte() % 32 == 0));
     read
 }
 
