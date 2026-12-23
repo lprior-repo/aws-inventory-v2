@@ -56,11 +56,11 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
 impl Question {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
-        value == u32::from(subject.pack_number()) * 10 + self.ordinal(),
+        value == subject.query_id_base().saturating_add(self.ordinal()),
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
     pub const fn id_value(self, subject: Subject) -> u32 {
-        (subject.pack_number() as u32) * 10 + self.ordinal()
+        subject.query_id_base().saturating_add(self.ordinal())
     }
 
     const fn slug(self) -> &'static str {
@@ -230,6 +230,9 @@ impl Question {
             (Subject::Endpoints, Self::ByState) => {
                 "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
             }
+            (Subject::NatGateways, Self::ByState) => {
+                "Groups observed native EC2 NAT gateway State values projected from the catalog-validated State field (for example available, pending, failed); unavailable state evidence is excluded, while an observed absent field may produce a NULL state group."
+            }
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }
@@ -333,6 +336,7 @@ impl<'schema> InventoryPack<'schema> {
 
     /// Executes one named offline question after the single, proof-bridged
     /// coverage admission decision. Empty account/region binds mean unfiltered.
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         question: Question,
@@ -395,9 +399,11 @@ impl<'schema> InventoryLibrary<'schema> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         subject: Subject,
+
         question: Question,
         tables: &SnapshotTables,
         coverage: &CoverageReport,

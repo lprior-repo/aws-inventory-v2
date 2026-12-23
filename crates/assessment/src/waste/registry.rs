@@ -102,6 +102,24 @@ pub const CHECKS: &[Check] = &[
     check!("backup.legal_hold_cleanup_excluded", ["AWS::Backup::RecoveryPoint"], "recovery point identity"; "legal-hold membership and cleanup eligibility for the recovery point"),
     check!("balancing.zero_requests_window", ["AWS::ElasticLoadBalancingV2::LoadBalancer", "AWS::ElasticLoadBalancing::LoadBalancer"], "load balancer identity and type"; "complete 30-day load balancer request metrics"),
     check!("balancing.zero_connections_window", ["AWS::ElasticLoadBalancingV2::LoadBalancer", "AWS::ElasticLoadBalancing::LoadBalancer"], "load balancer identity and type"; "complete 30-day load balancer new and active connection metrics"),
+    check!("balancing.orphaned_classic_lb", ["AWS::ElasticLoadBalancing::LoadBalancer"], "classic load balancer identity and target configuration"; "complete target health and DNS/service reference closure over 30 days"),
+    check!("balancing.nonprod_off_hours_lb", ["AWS::ElasticLoadBalancingV2::LoadBalancer", "AWS::ElasticLoadBalancing::LoadBalancer"], "load balancer identity and tags"; "owner-approved nonproduction schedule and complete 30-day runtime/billing evidence"),
+    check!("cloudwatch.old_debug_retention", ["AWS::Logs::LogGroup"], "log group identity, debug environment tag, retained bytes and last-event window"; "debug environment classification, retention controls, and complete log-group activity window"),
+    check!("cloudwatch.duplicate_ingestion", ["AWS::Logs::LogGroup"], "log group identity and destination linkage"; "primary destination, source linkage, and intentional replication evidence"),
+    check!("containers.idle_eks_node_group", ["AWS::EKS::Nodegroup"], "node group identity, desired capacity and complete pod-placement evidence"; "complete 30-day non-system pod placement on desired nodes"),
+    check!("containers.low_requested_cpu", ["AWS::Kubernetes::Pod"], "pod identity, positive CPU request and complete 30-day CPU telemetry"; "complete 30-day p95 CPU use and request evidence"),
+    check!("containers.extended_support_premium", ["AWS::EKS::Cluster"], "cluster version, billed extended-support hours and exact regional quote"; "exact billed support hours and matching premium quote for the billing period"),
+    check!("containers.idle_fargate_profile", ["AWS::EKS::FargateProfile"], "Fargate profile identity, complete workload/dependency scope and protection"; "matched workload age and complete dependency scope"),
+    check!("containers.expired_preview_environment", ["AWS::CloudFormation::Stack"], "stack identity, expiry, ownership and reference closure"; "complete stack state, owner inventory, and reference closure"),
+    check!("ec2.stale_launch_template_resources", ["AWS::EC2::LaunchTemplate"], "launch template identity, versions, deployment references and protection"; "complete ASG/instance reference closure and version age"),
+    check!("ec2.underused_instance_storage", ["AWS::EC2::Instance"], "instance identity, complete guest telemetry windows and protection"; "complete contiguous 30-day guest storage telemetry"),
+    check!("lambda.idle_provisioned_concurrency", ["AWS::Lambda::Function"], "function identity, provisioned concurrency, invocation window and matching quote"; "complete invocation window, required concurrency floor, and exact quote"),
+    check!("lambda.excess_provisioned_concurrency", ["AWS::Lambda::Function"], "function identity, provisioned concurrency, peak demand and matching quote"; "complete peak concurrency, deployed identity, and exact quote"),
+    check!("lambda.low_measured_memory", ["AWS::Lambda::Function"], "function identity, configured memory and complete 30-day p99 memory usage"; "complete 30-day Lambda memory samples"),
+    check!("lambda.overallocated_ephemeral_storage", ["AWS::Lambda::Function"], "function identity, configured ephemeral storage and complete 30-day p99 usage"; "complete 30-day Lambda ephemeral-storage samples"),
+    check!("s3.empty_inventory_destination", ["AWS::S3::Bucket"], "bucket inventory configuration, complete object listing and retention state"; "complete configuration history and 90-day destination inventory"),
+    check!("s3.unconsumed_analytics_exports", ["AWS::S3::Bucket"], "export manifests, complete access logs, consumer inventory and retention"; "complete 90-day export, access and registered-consumer history"),
+    check!("s3.early_deletion_fees", ["AWS::S3::Bucket"], "object lifecycle dates, storage class and exact CUR charge"; "complete lifecycle and billed-charge evidence within lookback"),
     check!("cloudwatch.dormant_dashboards", ["AWS::CloudWatch::Dashboard"], "dashboard identity"; "complete 90-day dashboard-view audit and owner exemption state"),
     check!("cloudwatch.unused_metric_streams", ["AWS::CloudWatch::MetricStream"], "metric stream state"; "metric stream delivery and complete destination consumer evidence"),
     check!("containers.unattached_persistent_volume", ["AWS::EC2::Volume"], "EC2 volume identity and attachments"; "Kubernetes ownership and duration of the unattached state, plus exact billed storage and quote"),
@@ -135,6 +153,10 @@ pub const CHECKS: &[Check] = &[
     check!("other.unused_route53_health_check", ["AWS::Route53::HealthCheck"], "health check and DNS configuration"; "complete DNS record, alarm and endpoint reference history, exclusion state and bound monthly cost"),
     check!("rds.unmatched_reserved_db", ["AWS::RDS::DBInstance", "AWS::RDS::DBCluster"], "DB and reservation attributes"; "complete 30-day eligible DB instance-hour matching, not just CUR charges"),
     check!("rds.stopped_retained_capacity", ["AWS::RDS::DBInstance", "AWS::RDS::DBCluster"], "DB lifecycle state and allocated storage"; "continuous stopped-state history and retention protection"),
+    check!("rds.overprovisioned_proxy_capacity", ["AWS::RDS::DBProxy"], "RDS proxy configuration and target identity"; "complete 30-day proxy connection-demand samples and failover headroom policy"),
+    check!("rds.idle_aurora_cluster", ["AWS::RDS::DBCluster"], "Aurora cluster and member identities"; "complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication"),
+    check!("rds.extended_support_premium", ["AWS::RDS::DBInstance"], "RDS instance engine/version and observed support interval"; "support schedule, exact regional hourly offers and observed running hours"),
+    check!("rds.previous_generation_price_delta", ["AWS::RDS::DBInstance"], "RDS instance class and observed generation"; "compatible equal-performance benchmark and exact previous/current regional offers"),
     check!("s3.abandoned_multipart_bytes", ["AWS::S3::Bucket"], "bucket identity"; "complete multipart uploads, part bytes, age and active ownership"),
     check!("s3.incomplete_multipart_policy_gap", ["AWS::S3::Bucket"], "bucket lifecycle rules"; "complete multipart upload listings and initiation times"),
 ];
@@ -160,5 +182,39 @@ mod tests {
                 ..*first
             }
         ]));
+    }
+
+    fn check(id: &str) -> &'static Check {
+        CHECKS
+            .iter()
+            .find(|check| check.id == id)
+            .expect("registered check")
+    }
+
+    #[test]
+    fn registered_resource_kinds_match_policy_eligibility() {
+        assert_eq!(
+            check("balancing.nonprod_off_hours_lb").kinds,
+            &[
+                "AWS::ElasticLoadBalancingV2::LoadBalancer",
+                "AWS::ElasticLoadBalancing::LoadBalancer"
+            ]
+        );
+        assert_eq!(
+            check("balancing.orphaned_classic_lb").kinds,
+            &["AWS::ElasticLoadBalancing::LoadBalancer"]
+        );
+        for id in [
+            "rds.extended_support_premium",
+            "rds.previous_generation_price_delta",
+        ] {
+            assert_eq!(check(id).kinds, &["AWS::RDS::DBInstance"]);
+        }
+        for id in [
+            "lambda.low_measured_memory",
+            "lambda.overallocated_ephemeral_storage",
+        ] {
+            assert_eq!(check(id).kinds, &["AWS::Lambda::Function"]);
+        }
     }
 }

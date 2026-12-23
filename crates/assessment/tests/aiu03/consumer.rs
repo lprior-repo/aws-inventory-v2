@@ -792,8 +792,8 @@ fn failed_tag_read_replaces_valid_owner_with_unknown_not_negative() -> Result<()
 }
 
 #[test]
-fn failed_override_is_retained_internally_but_public_unknown_before_suppression(
-) -> Result<(), Box<dyn Error>> {
+fn failed_override_is_retained_internally_but_public_unknown_before_suppression()
+-> Result<(), Box<dyn Error>> {
     let service = resource("aws::ecs::service", "operational-failed-override")?;
     let nodes = [service.clone()];
     let canonical = consumer_graph(&nodes)?;

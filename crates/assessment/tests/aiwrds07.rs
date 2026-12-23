@@ -160,7 +160,7 @@ fn deployed(
         subject: *key.digest().as_bytes(),
         scope: Some(scope()),
         lifecycle,
-        status_age_hours: Some(threshold(CheckId::StoppedRetainedCapacity)?),
+        status_age_hours: Some(threshold(CheckId::StoppedRetainedCapacity)? + 1),
         continuously_stopped: Some(lifecycle == Lifecycle::Stopped),
         retained_storage_gib: Some(100),
         deletion_protected: Some(false),
@@ -600,7 +600,10 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
     ensure_eq!(accepted_unmatched.items.len(), 1);
     ensure_eq!(accepted_stopped.items.len(), 1);
     let unmatched_evidence = at(&accepted_unmatched.items, 0)?.evidence;
-    let stopped_evidence = at(&accepted_stopped.items, 0)?.evidence;
+    let stopped_evidence = Evidence {
+        status_age_hours: Some(stopped_hours + 1),
+        ..at(&accepted_stopped.items, 0)?.evidence
+    };
 
     let exact_unmatched = assess(&[Input {
         check: CheckId::UnmatchedReservedDb,

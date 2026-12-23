@@ -92,6 +92,31 @@ impl Subject {
         }
     }
 
+    pub(super) const fn query_id_base(self) -> u32 {
+        match self {
+            Self::Instances => 10,
+            Self::Volumes => 20,
+            Self::Snapshots => 30,
+            Self::Vpcs => 40,
+            Self::Subnets => 50,
+            Self::Addresses => 60,
+            Self::NatGateways => 70,
+            Self::LoadBalancers => 80,
+            Self::Databases => 90,
+            Self::Clusters => 100,
+            Self::Buckets => 110,
+            Self::Functions => 120,
+            Self::Queues => 130,
+            Self::Topics => 140,
+            Self::Containers => 150,
+            Self::LogGroups => 160,
+            Self::Backups => 170,
+            Self::Certificates => 180,
+            Self::Endpoints => 190,
+            Self::Stacks => 200,
+        }
+    }
+
     pub const fn native_kind(self) -> &'static str {
         match self {
             Self::Instances => "aws::ec2::instance",
