@@ -246,21 +246,33 @@ fn all_retention_states_block_cleanup_guidance() {
     );
     match protection {
         ProtectionState::Unprotected => {
-            assert!(matches!(result.disposition, super::Disposition::Finding {
-                class: FindingClass::Waste,
-                ..
-            }));
-            assert_eq!(result.remediation, Some(Remediation::OwnerReviewExpiryAndRetention));
-        }
-        ProtectionState::LegalHold | ProtectionState::VaultLock | ProtectionState::RetainedPolicy => {
-            assert!(matches!(result.disposition, super::Disposition::Finding {
-                class: FindingClass::Exclusion,
-                ..
-            }));
-            assert_eq!(result.remediation, None);
-            assert_eq!(result.economic_effect, EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::NoVerifiedOpportunity,
+            assert!(matches!(
+                result.disposition,
+                super::Disposition::Finding {
+                    class: FindingClass::Waste,
+                    ..
+                }
             ));
+            assert_eq!(
+                result.remediation,
+                Some(Remediation::OwnerReviewExpiryAndRetention)
+            );
+        }
+        ProtectionState::LegalHold
+        | ProtectionState::VaultLock
+        | ProtectionState::RetainedPolicy => {
+            assert!(matches!(
+                result.disposition,
+                super::Disposition::Finding {
+                    class: FindingClass::Exclusion,
+                    ..
+                }
+            ));
+            assert_eq!(result.remediation, None);
+            assert_eq!(
+                result.economic_effect,
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity,)
+            );
             kani::cover!(protection == ProtectionState::RetainedPolicy);
             kani::cover!(protection == ProtectionState::VaultLock);
             kani::cover!(protection == ProtectionState::LegalHold);
@@ -295,12 +307,14 @@ fn conflicting_duplicates_are_unknown_in_either_order() {
     ));
     assert_eq!(forward[0].remediation, None);
     assert_eq!(reverse[0].remediation, None);
-    assert_eq!(forward[0].economic_effect, EconomicEffect::NoEconomicClaim(
-        NoEconomicClaimReason::NoVerifiedOpportunity,
-    ));
-    assert_eq!(reverse[0].economic_effect, EconomicEffect::NoEconomicClaim(
-        NoEconomicClaimReason::NoVerifiedOpportunity,
-    ));
+    assert_eq!(
+        forward[0].economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity,)
+    );
+    assert_eq!(
+        reverse[0].economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity,)
+    );
 }
 
 /// Removing the snapshot creation time yields NotAssessed, never a finding
@@ -324,9 +338,10 @@ fn missing_observation_and_dependency_scope_are_not_assessed() {
         )),
     );
     assert_eq!(missing_window.remediation, None);
-    assert_eq!(missing_window.economic_effect, EconomicEffect::NoEconomicClaim(
-        NoEconomicClaimReason::NoVerifiedOpportunity,
-    ));
+    assert_eq!(
+        missing_window.economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity,)
+    );
 
     let missing_scope = classify(
         CheckId::UnreferencedEbsSnapshot,
@@ -345,9 +360,10 @@ fn missing_observation_and_dependency_scope_are_not_assessed() {
         )),
     );
     assert_eq!(missing_scope.remediation, None);
-    assert_eq!(missing_scope.economic_effect, EconomicEffect::NoEconomicClaim(
-        NoEconomicClaimReason::NoVerifiedOpportunity,
-    ));
+    assert_eq!(
+        missing_scope.economic_effect,
+        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity,)
+    );
 }
 
 #[kani::proof]

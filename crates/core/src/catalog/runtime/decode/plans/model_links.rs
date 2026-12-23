@@ -607,3 +607,14 @@ mod tests {
         Ok(())
     }
 }
+
+fn scalar_matches(kind: &str, scalar: ScalarType) -> bool {
+    match scalar {
+        ScalarType::Text => matches!(kind, "string" | "enum"),
+        ScalarType::Bool => kind == "boolean",
+        ScalarType::Integer => matches!(kind, "byte" | "short" | "integer" | "long" | "intEnum"),
+        ScalarType::Real => matches!(kind, "float" | "double" | "bigDecimal"),
+        ScalarType::Blob => kind == "blob",
+        ScalarType::Timestamp => kind == "timestamp",
+    }
+}

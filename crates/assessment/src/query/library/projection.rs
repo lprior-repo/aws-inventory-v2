@@ -92,6 +92,31 @@ impl Subject {
         }
     }
 
+    pub(super) const fn query_id_base(self) -> u32 {
+        match self {
+            Self::Instances => 10,
+            Self::Volumes => 20,
+            Self::Snapshots => 30,
+            Self::Vpcs => 40,
+            Self::Subnets => 50,
+            Self::Addresses => 60,
+            Self::NatGateways => 70,
+            Self::LoadBalancers => 80,
+            Self::Databases => 90,
+            Self::Clusters => 100,
+            Self::Buckets => 110,
+            Self::Functions => 120,
+            Self::Queues => 130,
+            Self::Topics => 140,
+            Self::Containers => 150,
+            Self::LogGroups => 160,
+            Self::Backups => 170,
+            Self::Certificates => 180,
+            Self::Endpoints => 190,
+            Self::Stacks => 200,
+        }
+    }
+
     pub const fn native_kind(self) -> &'static str {
         match self {
             Self::Instances => "aws::ec2::instance",
@@ -913,16 +938,15 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.coverage != scope.coverage {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.coverage != scope.coverage {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }
@@ -940,16 +964,15 @@ fn canonical_coverage_scopes(
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.status != scope.status {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.status != scope.status {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }
