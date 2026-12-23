@@ -744,8 +744,7 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
-            #[cfg_attr(not(inventory_verus), allow(unused_variables))]
-            let small_gib = match ev.small_object_gib {
+            let _small_gib = match ev.small_object_gib {
                 Some(value) => value,
                 None => {
                     #[cfg(inventory_verus)]
@@ -784,7 +783,7 @@ pub fn classify_with_policy(
             let result = transition_overhead_cents(ev, rate);
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.small_object_gib == Some(small_gib));
+                assert(ev.small_object_gib == Some(_small_gib));
             }
             #[cfg(inventory_verus)]
             proof! {
@@ -866,8 +865,7 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
-            #[cfg_attr(not(inventory_verus), allow(unused_variables))]
-            let destination_gib = match ev.destination_gib {
+            let _destination_gib = match ev.destination_gib {
                 Some(value) => value,
                 None => {
                     #[cfg(inventory_verus)]
@@ -880,7 +878,7 @@ pub fn classify_with_policy(
             };
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.destination_gib == Some(destination_gib));
+                assert(ev.destination_gib == Some(_destination_gib));
             }
             let rate = match rates.destination_per_gib_month {
                 Some(rate) => rate,
@@ -910,11 +908,11 @@ pub fn classify_with_policy(
             let result = destination_waste_cents(ev, rate);
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.destination_gib == Some(destination_gib));
+                assert(ev.destination_gib == Some(_destination_gib));
             }
             #[cfg(inventory_verus)]
             proof! {
-                assert(result == match checked_mul_spec(Some(destination_gib), rate, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) });
+                assert(result == match checked_mul_spec(Some(_destination_gib), rate, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) });
             }
             match result {
                 Ok(amount) => threshold_classification(amount, policy.threshold_cents),
