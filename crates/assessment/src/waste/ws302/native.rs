@@ -29,6 +29,28 @@ pub enum BucketProtection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LifecycleRuleObservation {
+    pub enabled: bool,
+    pub expires_expired_delete_markers: bool,
+}
+
+pub fn expired_marker_lifecycle_observation(
+    rules: Option<&[LifecycleRuleObservation]>,
+) -> (Option<bool>, Option<bool>) {
+    let Some(rules) = rules else {
+        return (None, None);
+    };
+    (
+        Some(rules.iter().any(|rule| rule.enabled)),
+        Some(
+            rules
+                .iter()
+                .any(|rule| rule.enabled && rule.expires_expired_delete_markers),
+        ),
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
     pub versioning: VersioningState,
     pub protection: BucketProtection,
@@ -38,6 +60,7 @@ pub struct BucketEvidence {
     pub oldest_noncurrent_age_days: Option<i128>,
     pub expired_delete_marker_count: Option<i128>,
     pub individually_qualified_expired_delete_marker_count: Option<i128>,
+    pub expired_marker_lifecycle_enabled: Option<bool>,
     pub expired_marker_cleanup_action_enabled: Option<bool>,
     pub expired_markers_are_current: Option<bool>,
     pub no_remaining_object_versions: Option<bool>,
@@ -81,6 +104,7 @@ pub enum NotAssessedReason {
     MissingNoncurrentAge,
     MissingMarkerCount,
     MissingMarkerLifecycle,
+    MissingMarkerCleanupAction,
     MissingMarkerCurrentStatus,
     MissingRemainingObjectVersions,
     MissingAgeQualifiedNoncurrentGib,

@@ -1,9 +1,10 @@
-use super::{CheckId, Classification, NotAssessedReason, VersioningState};
 
 #[cfg(not(inventory_verus))]
 use super::flux_core::{
     MarkerEvidenceInput, StaleEvidenceInput, marker_evidence_eligible, stale_evidence_eligible,
 };
+#[cfg(not(inventory_verus))]
+use super::{CheckId, Classification, NotAssessedReason, VersioningState};
 
 #[cfg(not(inventory_verus))]
 macro_rules! stale_evidence_is_eligible {
@@ -38,11 +39,13 @@ macro_rules! stale_evidence_is_eligible {
 
 #[cfg(not(inventory_verus))]
 macro_rules! marker_evidence_is_eligible {
-    ($versioning:expr, $lifecycle:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
+    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
         marker_evidence_eligible(MarkerEvidenceInput {
             version_listing_complete: $versioning == Some(true),
             lifecycle_present: $lifecycle.is_some(),
             lifecycle_enabled: $lifecycle == Some(true),
+            cleanup_present: $cleanup.is_some(),
+            cleanup_enabled: $cleanup == Some(true),
             count_present: $total.is_some(),
             count: $total.unwrap_or_default(),
             qualified_count_present: $qualified.is_some(),
@@ -58,9 +61,10 @@ macro_rules! marker_evidence_is_eligible {
 
 #[cfg(inventory_verus)]
 macro_rules! marker_evidence_is_eligible {
-    ($versioning:expr, $lifecycle:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
+    ($versioning:expr, $lifecycle:expr, $cleanup:expr, $total:expr, $qualified:expr, $current:expr, $remaining:expr, $policy:expr) => {
         $versioning == Some(true)
             && $lifecycle == Some(true)
+            && $cleanup == Some(true)
             && $total.is_some()
             && $qualified.is_some()
             && $qualified.unwrap_or_default() >= $policy.minimum_billable_quantity
@@ -96,14 +100,11 @@ macro_rules! classify_body {
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::MissingNoncurrentGib,
                                 ),
-                                Some(gib) if age < $policy.lookback_days => {
-                                    Classification::NotEligible
-                                }
                                 Some(gib) => match $ev.age_qualified_noncurrent_gib {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingAgeQualifiedNoncurrentGib,
                                     ),
-                                    Some(qualified) if age < $policy.lookback_days => {
+                                    Some(_) if age < $policy.lookback_days => {
                                         Classification::NotEligible
                                     }
                                     Some(qualified)
@@ -154,38 +155,49 @@ macro_rules! classify_body {
                                 NotAssessedReason::MissingMarkerCount,
                             ),
                             (Some(total), Some(qualified)) => {
-                                match $ev.expired_marker_cleanup_action_enabled {
+                                match $ev.expired_marker_lifecycle_enabled {
                                     None => Classification::NotAssessed(
                                         NotAssessedReason::MissingMarkerLifecycle,
                                     ),
                                     Some(false) => Classification::NotEligible,
-                                    Some(true) => match $ev.expired_markers_are_current {
+                                    Some(true) => match $ev.expired_marker_cleanup_action_enabled {
                                         None => Classification::NotAssessed(
-                                            NotAssessedReason::MissingMarkerCurrentStatus,
+                                            NotAssessedReason::MissingMarkerCleanupAction,
                                         ),
                                         Some(false) => Classification::NotEligible,
-                                        Some(true) => match $ev.no_remaining_object_versions {
+                                        Some(true) if total == 0 || qualified < $policy.minimum_billable_quantity => {
+                                            Classification::NotEligible
+                                        }
+                                        Some(true) => match $ev.expired_markers_are_current {
                                             None => Classification::NotAssessed(
-                                                NotAssessedReason::MissingRemainingObjectVersions,
+                                                NotAssessedReason::MissingMarkerCurrentStatus,
                                             ),
                                             Some(false) => Classification::NotEligible,
-                                            Some(true)
-                                                if qualified < $policy.minimum_billable_quantity => {
-                                                Classification::NotEligible
-                                            }
-                                            Some(true)
-                                                if marker_evidence_is_eligible!(
-                                                    $ev.version_listing_complete,
-                                                    $ev.expired_marker_cleanup_action_enabled,
-                                                    Some(total),
-                                                    Some(qualified),
-                                                    $ev.expired_markers_are_current,
-                                                    $ev.no_remaining_object_versions,
-                                                    $policy
-                                                ) => Classification::NotAssessed(
-                                                    NotAssessedReason::MissingMarkerRate,
+                                            Some(true) => match $ev.no_remaining_object_versions {
+                                                None => Classification::NotAssessed(
+                                                    NotAssessedReason::MissingRemainingObjectVersions,
                                                 ),
-                                            Some(true) => Classification::NotEligible,
+                                                Some(false) => Classification::NotEligible,
+                                                Some(true) => {
+                                                    let eligible = marker_evidence_is_eligible!(
+                                                        $ev.version_listing_complete,
+                                                        $ev.expired_marker_lifecycle_enabled,
+                                                        $ev.expired_marker_cleanup_action_enabled,
+                                                        Some(total),
+                                                        Some(qualified),
+                                                        $ev.expired_markers_are_current,
+                                                        $ev.no_remaining_object_versions,
+                                                        $policy
+                                                    );
+                                                    if eligible {
+                                                        Classification::NotAssessed(
+                                                            NotAssessedReason::MissingMarkerRate,
+                                                        )
+                                                    } else {
+                                                        Classification::NotEligible
+                                                    }
+                                                }
+                                            },
                                         },
                                     },
                                 }

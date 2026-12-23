@@ -289,6 +289,7 @@ pub struct BucketEvidence {
     pub oldest_noncurrent_age_days: Option<i128>,
     pub expired_delete_marker_count: Option<i128>,
     pub individually_qualified_expired_delete_marker_count: Option<i128>,
+    pub expired_marker_lifecycle_enabled: Option<bool>,
     pub expired_marker_cleanup_action_enabled: Option<bool>,
     pub expired_markers_are_current: Option<bool>,
     pub no_remaining_object_versions: Option<bool>,
@@ -339,6 +340,7 @@ pub enum NotAssessedReason {
     MissingStaleRate,
     MissingMarkerCount,
     MissingMarkerLifecycle,
+    MissingMarkerCleanupAction,
     MissingMarkerCurrentStatus,
     MissingRemainingObjectVersions,
     MissingMarkerRate,
@@ -599,20 +601,11 @@ pub open spec fn classify_with_policy_spec(
                             None => Classification::NotAssessed(
                                 NotAssessedReason::MissingNoncurrentGib,
                             ),
-                            Some(gib)
-                                if age < 0
-                                    || gib < 0
-                                    || ev.age_qualified_noncurrent_gib.is_some_and(|qualified| qualified < 0) =>
-                            {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            }
-                            Some(gib) if age < policy.lookback_days => {
-                                Classification::NotEligible
-                            }
                             Some(gib) => match ev.age_qualified_noncurrent_gib {
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::MissingAgeQualifiedNoncurrentGib,
                                 ),
+                                Some(_) if age < policy.lookback_days => Classification::NotEligible,
                                 Some(qualified)
                                     if age >= policy.lookback_days
                                         && gib >= 0
@@ -638,39 +631,43 @@ pub open spec fn classify_with_policy_spec(
                         (None, _) | (_, None) => {
                             Classification::NotAssessed(NotAssessedReason::MissingMarkerCount)
                         }
-                            (Some(_), Some(qualified)) => {
-                                match ev.expired_marker_cleanup_action_enabled {
+                        (Some(total), Some(qualified)) => match ev.expired_marker_lifecycle_enabled {
+                            None => Classification::NotAssessed(
+                                NotAssessedReason::MissingMarkerLifecycle,
+                            ),
+                            Some(false) => Classification::NotEligible,
+                            Some(true) => match ev.expired_marker_cleanup_action_enabled {
+                                None => Classification::NotAssessed(
+                                    NotAssessedReason::MissingMarkerCleanupAction,
+                                ),
+                                Some(false) => Classification::NotEligible,
+                                Some(true) => match ev.expired_markers_are_current {
                                     None => Classification::NotAssessed(
-                                        NotAssessedReason::MissingMarkerLifecycle,
+                                        NotAssessedReason::MissingMarkerCurrentStatus,
                                     ),
                                     Some(false) => Classification::NotEligible,
-                                    Some(true) => match ev.expired_markers_are_current {
+                                    Some(true) => match ev.no_remaining_object_versions {
                                         None => Classification::NotAssessed(
-                                            NotAssessedReason::MissingMarkerCurrentStatus,
+                                            NotAssessedReason::MissingRemainingObjectVersions,
                                         ),
                                         Some(false) => Classification::NotEligible,
-                                        Some(true) => match ev.no_remaining_object_versions {
-                                            None => Classification::NotAssessed(
-                                                NotAssessedReason::MissingRemainingObjectVersions,
-                                            ),
-                                            Some(false) => Classification::NotEligible,
-                                            Some(true)
-                                                if qualified < policy.minimum_billable_quantity =>
-                                            {
-                                                Classification::NotEligible
-                                            }
-                                            Some(true)
-                                                if marker_evidence_eligible(ev, policy.minimum_billable_quantity) =>
-                                            {
+                                        Some(true) => {
+                                            let eligible = marker_evidence_eligible(
+                                                ev,
+                                                policy.minimum_billable_quantity,
+                                            );
+                                            if eligible {
                                                 Classification::NotAssessed(
                                                     NotAssessedReason::MissingMarkerRate,
                                                 )
+                                            } else {
+                                                Classification::NotEligible
                                             }
-                                            Some(true) => Classification::NotEligible,
-                                        },
+                                        }
                                     },
-                                }
-                            }
+                                },
+                            },
+                        },
                     }
                 }
             }
@@ -811,7 +808,8 @@ fn stale_quantities_valid_exec(ev: BucketEvidence) -> bool {
 ))]
 pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool {
     let listing_complete = ev.version_listing_complete == Some(true);
-    let lifecycle = ev.expired_marker_cleanup_action_enabled == Some(true);
+    let lifecycle = ev.expired_marker_lifecycle_enabled == Some(true)
+        && ev.expired_marker_cleanup_action_enabled == Some(true);
     let current = ev.expired_markers_are_current == Some(true);
     let no_remaining = ev.no_remaining_object_versions == Some(true);
     let counts_nonnegative = opt_nonneg_exec(ev.expired_delete_marker_count)
@@ -827,7 +825,8 @@ pub fn marker_evidence_eligible_exec(ev: BucketEvidence, minimum: i128) -> bool 
     let result = listing_complete && lifecycle && current && no_remaining && count_qualified;
     proof! {
         assert(listing_complete == (ev.version_listing_complete == Some(true)));
-        assert(lifecycle == (ev.expired_marker_cleanup_action_enabled == Some(true)));
+        assert(lifecycle == (ev.expired_marker_lifecycle_enabled == Some(true)
+            && ev.expired_marker_cleanup_action_enabled == Some(true)));
         assert(current == (ev.expired_markers_are_current == Some(true)));
         assert(no_remaining == (ev.no_remaining_object_versions == Some(true)));
         assert(counts_nonnegative == (opt_nonneg(ev.expired_delete_marker_count)

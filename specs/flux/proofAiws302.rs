@@ -6,7 +6,33 @@ fn stale_threshold_matches_production(input: production::StaleEvidenceInput) -> 
     production::stale_evidence_eligible(input)
 }
 
-#[cfg_attr(flux, flux::sig(fn(input: production::MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && count_present && qualified_count_present && count >= 0 && qualified_count >= 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+#[allow(dead_code)]
+fn stale_ages_above_lookback_are_included() -> bool {
+    stale_threshold_matches_production(production::StaleEvidenceInput {
+        version_listing_complete: true,
+        age_present: true,
+        age_days: 92,
+        gib_present: true,
+        noncurrent_gib: 1,
+        qualified_gib_present: true,
+        age_qualified_gib: 1,
+        lookback_days: 91,
+        minimum_gib: 1,
+    }) && stale_threshold_matches_production(production::StaleEvidenceInput {
+        version_listing_complete: true,
+        age_present: true,
+        age_days: 96,
+        gib_present: true,
+        noncurrent_gib: 1,
+        qualified_gib_present: true,
+        age_qualified_gib: 1,
+        lookback_days: 91,
+        minimum_gib: 1,
+    })
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: production::MarkerEvidenceInput[@listing_complete, @lifecycle_present, @lifecycle_enabled, @cleanup_present, @cleanup_enabled, @count_present, @count, @qualified_count_present, @qualified_count, @minimum, @current_present, @current, @no_remaining_present, @no_remaining]) -> bool{v: v == (listing_complete && lifecycle_present && lifecycle_enabled && cleanup_present && cleanup_enabled && count_present && qualified_count_present && count >= 0 && qualified_count >= 0 && qualified_count <= count && qualified_count >= minimum && current_present && current && no_remaining_present && no_remaining)}))]
 fn marker_threshold_matches_production(input: production::MarkerEvidenceInput) -> bool {
     production::marker_evidence_eligible(input)
 }
@@ -176,6 +202,29 @@ fn marker_exact_count_minimum_with_lifecycle_and_expiry_facts_is_included() -> b
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
+        count_present: true,
+        count: 1,
+        qualified_count_present: true,
+        qualified_count: 1,
+        minimum_count: 1,
+        current_present: true,
+        current: true,
+        no_remaining_present: true,
+        no_remaining: true,
+    })
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+#[allow(dead_code)]
+fn marker_expiry_action_is_required() -> bool {
+    marker_threshold_matches_production(production::MarkerEvidenceInput {
+        version_listing_complete: true,
+        lifecycle_present: true,
+        lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: false,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -195,6 +244,8 @@ fn marker_one_above_minimum_with_lifecycle_is_included() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 2,
         qualified_count_present: true,
@@ -214,6 +265,8 @@ fn incomplete_marker_version_listing_is_rejected() -> bool {
         version_listing_complete: false,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -233,6 +286,8 @@ fn marker_one_below_minimum_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -252,6 +307,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: false,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -265,6 +322,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: false,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -278,6 +337,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: -1,
         qualified_count_present: true,
@@ -291,6 +352,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: false,
         count: 1,
         qualified_count_present: true,
@@ -304,6 +367,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -317,6 +382,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -330,6 +397,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -343,6 +412,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -356,6 +427,8 @@ fn marker_missing_disabled_or_negative_evidence_is_rejected() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 1,
         qualified_count_present: true,
@@ -375,6 +448,8 @@ fn total_markers_do_not_substitute_for_individually_qualified_count() -> bool {
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 2500,
         qualified_count_present: true,
@@ -395,6 +470,8 @@ fn individually_qualified_subset_meets_minimum_when_every_expired_marker_has_sou
         version_listing_complete: true,
         lifecycle_present: true,
         lifecycle_enabled: true,
+        cleanup_present: true,
+        cleanup_enabled: true,
         count_present: true,
         count: 2500,
         qualified_count_present: true,
