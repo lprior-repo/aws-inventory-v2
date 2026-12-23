@@ -15,10 +15,6 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(test)]
-#[path = "../../../../../tests/support/base_catalog.rs"]
-mod base_catalog;
-
 type Sources<'p, 'a> = BTreeMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
 
 impl CallablePlan<'_> {
@@ -390,10 +386,21 @@ fn optional_target(
     Ok(Some(target))
 }
 
+fn scalar_matches(kind: &str, scalar: ScalarType) -> bool {
+    match scalar {
+        ScalarType::Text => matches!(kind, "string" | "enum"),
+        ScalarType::Bool => kind == "boolean",
+        ScalarType::Integer => matches!(kind, "byte" | "short" | "integer" | "long" | "intEnum"),
+        ScalarType::Real => matches!(kind, "float" | "double" | "bigDecimal"),
+        ScalarType::Blob => kind == "blob",
+        ScalarType::Timestamp => kind == "timestamp",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::base_catalog;
     use super::*;
+    use crate::catalog::runtime::test_support as base_catalog;
     use crate::{
         catalog::{
             Target,
