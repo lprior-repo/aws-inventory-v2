@@ -41,7 +41,6 @@ pub enum CoverageAdmissionError {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if coverage_complete { Ok(()) } else { Err(CoverageAdmissionError::CoverageIncomplete) },
 ))]
-#[cfg_attr(flux, flux::sig(fn(coverage_complete: bool) -> Result<(), CoverageAdmissionError>))]
 pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissionError> {
     if coverage_complete {
         Ok(())
@@ -284,12 +283,7 @@ pub(crate) fn coverage_scope_step_bytes(
     region: Option<&[u8]>,
     scope_complete: bool,
 ) -> (bool, bool) {
-    let scope_matches = coverage_scope_matches_bytes(
-        scope,
-        subject_kind,
-        account,
-        region,
-    );
+    let scope_matches = coverage_scope_matches_bytes(scope, subject_kind, account, region);
     coverage_scope_step(
         has_matching_scope,
         all_matching_complete,
