@@ -1,5 +1,12 @@
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
-use inventory_assessment::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
+use inventory_assessment::evidence::view::ViewBuilder;
+use inventory_assessment::finance::attribution_coverage::{
+    AttributionCoverageInput, AttributionCoverageState, assess_attribution_coverage,
+};
+use inventory_assessment::finance::bill::{
+    BillCalculationStatus, BillEvidenceQualification, BillFile, reconcile_bill,
+};
+use inventory_assessment::finance::cur_attribution::attribute_reconciliation;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
 use inventory_assessment::maps::financial::{
     AmountError, FinancialAvailability, FinancialProjectionError, FinancialPublication,
@@ -16,6 +23,7 @@ use inventory_assessment::maps::mermaid::{RenderLimits, render_mermaid};
 use inventory_assessment::maps::ownership::{OwnershipEvidence, OwnershipStatus, OwnershipView};
 use inventory_assessment::maps::scene::prepare_published_financial_scene;
 use inventory_assessment::prices::p01::{Currency, Money};
+use inventory_assessment::report::json::{decode as decode_assessment_json, encode as encode_assessment_json};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
     ResolutionStatus,
@@ -333,6 +341,51 @@ fn financial_projection_rejects_partial_coverage_without_publication() -> Result
 }
 
 #[test]
+fn partial_graph_unique_matches_do_not_certify_complete_financial_attribution()
+-> Result<(), Box<dyn Error>> {
+    with_graph_coverage(SnapshotCoverage::Partial, |graph, index, _nodes, _| {
+        let catalog = catalog()?;
+        let rows = [row(1, Some(ID), "1.0000000000")];
+        let file = BillFile::ingest("financial-partial-unique-match", &rows)?;
+        let bill = reconcile_bill(std::slice::from_ref(&file))?;
+        let report = attribute_reconciliation(&bill, &catalog, graph, index)?;
+
+        assert_eq!(report.matched_count(), 1);
+        assert_eq!(report.unresolved_count(), 0);
+        assert!(!report.is_complete_attribution());
+
+        let coverage = assess_attribution_coverage(AttributionCoverageInput::Reconciled(&report))?;
+        assert_eq!(coverage.state(), AttributionCoverageState::Partial);
+        assert_eq!(coverage.is_complete_attribution(), Some(false));
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution(&coverage)?;
+        let encoded = encode_assessment_json(&builder.finish())?;
+        let decoded = decode_assessment_json(&encoded)?;
+        let published = decoded
+            .finance_attribution()
+            .ok_or("partial financial attribution was not published")?;
+        assert_eq!(published["state"], "partial");
+        assert_eq!(published["graph_coverage"], "partial");
+        assert_eq!(published["complete_attribution"], false);
+
+        let ownership = OwnershipView::from_graph(graph, &[])?;
+        let view = project_financial(
+            "financial-partial-unique-match",
+            &rows,
+            &catalog,
+            graph,
+            index,
+            &ownership,
+        )?;
+        assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
+        assert_eq!(view.matched_count(), 1);
+        assert_eq!(view.unresolved_count(), 0);
+        assert!(!view.attribution_complete());
+        assert!(!view.is_complete());
+        Ok(())
+    })
+}
+
 fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box<dyn Error>> {
     with_complete_graph(|graph, index, nodes, edges| {
         let catalog = catalog()?;
