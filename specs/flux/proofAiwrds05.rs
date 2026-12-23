@@ -3,14 +3,15 @@
 #[path = "../../crates/assessment/src/waste/wrds05/flux_core.rs"]
 mod kernel;
 
-#[flux::sig(fn() -> kernel::Classification[1, 984])]
+#[flux::sig(fn() -> kernel::Classification[1, 1500000000])]
 pub fn deployed_throughput_classification_is_priced() -> kernel::Classification {
     let evidence = kernel::DbEvidence {
         db_kind: kernel::DbKind::ProvisionedThroughput,
         allocated_gib: 1000,
-        provisioned_throughput_mbps: Some(500),
-        observed_peak_throughput_mbps: Some(0),
-        observed_peak_utilization_percent: None,
+        provisioned_throughput_mbps: Some(1000),
+        observed_peak_throughput_mbps: Some(250),
+        observed_peak_used_gib: None,
+        storage_constraints_clear: true,
         dependency_scope_proven: true,
         lookback_hours: Some(720),
     };
@@ -23,107 +24,83 @@ pub fn deployed_throughput_classification_is_priced() -> kernel::Classification 
     assert!(
         adapter_result
             == kernel::Classification::Priced {
-                monthly_savings: 984_000_000
+            monthly_savings: 1_500_000_000
             }
     );
-    kernel::classify_fields(
-        kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        true,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        true,
-        2_000_000,
-        100,
-    )
+    adapter_result
 }
 
-#[flux::sig(fn() -> kernel::Classification[1, 300])]
+#[flux::sig(fn() -> kernel::Classification[1, 780000000])]
 pub fn deployed_storage_classification_is_priced() -> kernel::Classification {
-    kernel::classify_fields(
+    kernel::classify_with_rate(
         kernel::CheckId::UnderusedStorage,
-        kernel::DbKind::GeneralPurpose,
-        400,
-        false,
-        0,
-        false,
-        0,
-        true,
-        5,
-        true,
-        true,
-        720,
-        true,
-        1_000_000,
+        kernel::DbEvidence {
+            db_kind: kernel::DbKind::GeneralPurpose,
+            allocated_gib: 1000,
+            provisioned_throughput_mbps: None,
+            observed_peak_throughput_mbps: None,
+            observed_peak_used_gib: Some(200),
+            storage_constraints_clear: true,
+            dependency_scope_proven: true,
+            lookback_hours: Some(720),
+        },
+        Some(1_000_000),
         100,
     )
 }
 
 #[flux::sig(fn() -> kernel::Classification[13, 0])]
 pub fn missing_throughput_rate_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
+    kernel::classify_with_rate(
         kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        true,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        false,
-        0,
+        kernel::DbEvidence {
+            db_kind: kernel::DbKind::ProvisionedThroughput,
+            allocated_gib: 1000,
+            provisioned_throughput_mbps: Some(1000),
+            observed_peak_throughput_mbps: Some(250),
+            observed_peak_used_gib: None,
+            storage_constraints_clear: true,
+            dependency_scope_proven: true,
+            lookback_hours: Some(720),
+        },
+        None,
         100,
     )
 }
 
 #[flux::sig(fn() -> kernel::Classification[12, 0])]
 pub fn missing_storage_rate_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
+    kernel::classify_with_rate(
         kernel::CheckId::UnderusedStorage,
-        kernel::DbKind::GeneralPurpose,
-        400,
-        false,
-        0,
-        false,
-        0,
-        true,
-        5,
-        true,
-        true,
-        720,
-        false,
-        0,
+        kernel::DbEvidence {
+            db_kind: kernel::DbKind::GeneralPurpose,
+            allocated_gib: 1000,
+            provisioned_throughput_mbps: None,
+            observed_peak_throughput_mbps: None,
+            observed_peak_used_gib: Some(200),
+            storage_constraints_clear: true,
+            dependency_scope_proven: true,
+            lookback_hours: Some(720),
+        },
+        None,
         100,
     )
 }
 #[flux::sig(fn() -> kernel::Classification[18, 0])]
 pub fn missing_throughput_observation_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
+    kernel::classify_with_rate(
         kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        false,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        true,
-        2,
+        kernel::DbEvidence {
+            db_kind: kernel::DbKind::ProvisionedThroughput,
+            allocated_gib: 1000,
+            provisioned_throughput_mbps: Some(1000),
+            observed_peak_throughput_mbps: None,
+            observed_peak_used_gib: None,
+            storage_constraints_clear: true,
+            dependency_scope_proven: true,
+            lookback_hours: Some(720),
+        },
+        Some(2),
         100,
     )
 }

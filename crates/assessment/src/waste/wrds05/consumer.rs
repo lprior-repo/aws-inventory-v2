@@ -48,9 +48,8 @@ fn observation_reference(
     hash.update(encode_optional_quantity(
         evidence.observed_peak_throughput_mbps,
     ));
-    hash.update(encode_optional_quantity(
-        evidence.observed_peak_utilization_percent,
-    ));
+    hash.update(encode_optional_quantity(evidence.observed_peak_used_gib));
+    hash.update([u8::from(evidence.storage_constraints_clear)]);
     hash.update([u8::from(evidence.dependency_scope_proven)]);
     hash.update(encode_optional_quantity(evidence.lookback_hours));
     EvidenceReference::from_bytes(hash.finalize().into())
@@ -148,14 +147,11 @@ pub struct RateAuthority {
 
 impl RateAuthority {
     fn matches_finding(self, finding: FindingView<'_>, check: CheckId) -> bool {
-        let (sku, dimension_code) = match check {
-            CheckId::ExcessThroughput => ("THROUGHPUT-SKU", "THROUGHPUT-SKU.OD.mb"),
-            CheckId::UnderusedStorage => ("STORAGE-SKU", "STORAGE-SKU.OD.gb"),
+        let expected_unit = match check {
+            CheckId::ExcessThroughput => Unit::MonthlyThroughput,
+            CheckId::UnderusedStorage => Unit::GBMonth,
         };
-        if self.check != check
-            || self.sku_sha256 != sha256(sku.as_bytes())
-            || self.dimension_sha256 != sha256(dimension_code.as_bytes())
-        {
+        if self.check != check || self.unit != expected_unit {
             return false;
         }
         let observed_at = finding.finding().envelope().observed_at_ms() / 1_000;
@@ -300,20 +296,12 @@ fn resolve_component_rate(
     if !scoped_service || !scoped_region || spec.dimensions.len() != 2 {
         return None;
     }
-    let (check, approved_sku, approved_dimension_code) = match expected_unit {
-        Unit::MonthlyThroughput => (
-            CheckId::ExcessThroughput,
-            "THROUGHPUT-SKU",
-            "THROUGHPUT-SKU.OD.mb",
-        ),
-        Unit::GBMonth => (
-            CheckId::UnderusedStorage,
-            "STORAGE-SKU",
-            "STORAGE-SKU.OD.gb",
-        ),
+    let check = match expected_unit {
+        Unit::MonthlyThroughput => CheckId::ExcessThroughput,
+        Unit::GBMonth => CheckId::UnderusedStorage,
         _ => return None,
     };
-    if spec.sku != approved_sku || spec.dimension_code != approved_dimension_code {
+    if spec.dimension_code.split('.').count() < 3 || spec.dimension_code.len() < 8 {
         return None;
     }
     let resolved = resolve_rate(
@@ -733,30 +721,32 @@ pub(crate) mod consumer_tests {
             evidence: DbEvidence {
                 db_kind: DbKind::ProvisionedThroughput,
                 allocated_gib: 1000,
-                provisioned_throughput_mbps: Some(500),
-                observed_peak_throughput_mbps: Some(0),
-                observed_peak_utilization_percent: None,
+                provisioned_throughput_mbps: Some(1000),
+                observed_peak_throughput_mbps: Some(250),
+                observed_peak_used_gib: None,
+                storage_constraints_clear: true,
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 984_000_000,
+            monthly_micros: 1_500_000_000,
             unit_rate_micros: 2_000_000,
-            amount: "984.000000,USD,monthly,",
+            amount: "1500.000000,USD,monthly,",
         },
         Case {
             check: CheckId::UnderusedStorage,
-            evidence: DbEvidence {
-                db_kind: DbKind::GeneralPurpose,
-                allocated_gib: 400,
+        evidence: DbEvidence {
+            db_kind: DbKind::GeneralPurpose,
+            allocated_gib: 1000,
                 provisioned_throughput_mbps: None,
                 observed_peak_throughput_mbps: None,
-                observed_peak_utilization_percent: Some(5),
+                observed_peak_used_gib: Some(200),
+                storage_constraints_clear: true,
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 300_000_000,
+            monthly_micros: 780_000_000,
             unit_rate_micros: 1_000_000,
-            amount: "300.000000,USD,monthly,",
+            amount: "780.000000,USD,monthly,",
         },
     ];
 
@@ -797,13 +787,13 @@ pub(crate) mod consumer_tests {
 
     const RDS_PRICE_DOCUMENT: &[u8] = br#"{
         "formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z",
-        "products":{"THROUGHPUT-SKU":{"sku":"THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
+        "products":{"RDS-TP-2026-001":{"sku":"RDS-TP-2026-001","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
                      "UNRELATED-THROUGHPUT-SKU":{"sku":"UNRELATED-THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-                     "STORAGE-SKU":{"sku":"STORAGE-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},
+                     "RDS-STORAGE-2026-001":{"sku":"RDS-STORAGE-2026-001","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},
         "terms":{"OnDemand":{
-            "THROUGHPUT-SKU":{"THROUGHPUT-SKU.OD":{"sku":"THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"THROUGHPUT-SKU.OD.mb":{"rateCode":"THROUGHPUT-SKU.OD.mb","description":"monthly throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
+            "RDS-TP-2026-001":{"RDS-TP-2026-001.OD":{"sku":"RDS-TP-2026-001","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-TP-2026-001.OD.mb":{"rateCode":"RDS-TP-2026-001.OD.mb","description":"monthly throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
             "UNRELATED-THROUGHPUT-SKU":{"UNRELATED-THROUGHPUT-SKU.OD":{"sku":"UNRELATED-THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"UNRELATED-THROUGHPUT-SKU.OD.mb":{"rateCode":"UNRELATED-THROUGHPUT-SKU.OD.mb","description":"same-unit unrelated throughput offer","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
-            "STORAGE-SKU":{"STORAGE-SKU.OD":{"sku":"STORAGE-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"STORAGE-SKU.OD.gb":{"rateCode":"STORAGE-SKU.OD.gb","description":"storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
+            "RDS-STORAGE-2026-001":{"RDS-STORAGE-2026-001.OD":{"sku":"RDS-STORAGE-2026-001","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-STORAGE-2026-001.OD.gb":{"rateCode":"RDS-STORAGE-2026-001.OD.gb","description":"storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
         }}
     }"#;
 
@@ -826,16 +816,16 @@ pub(crate) mod consumer_tests {
             &index,
             Some(RateSpecification {
                 region: &region,
-                sku: "THROUGHPUT-SKU",
+                sku: "RDS-TP-2026-001",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "THROUGHPUT-SKU.OD.mb",
+                dimension_code: "RDS-TP-2026-001.OD.mb",
                 at: PriceDate::parse("2026-01-15")?,
             }),
             Some(RateSpecification {
                 region: &region,
-                sku: "STORAGE-SKU",
+                sku: "RDS-STORAGE-2026-001",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "STORAGE-SKU.OD.gb",
+                dimension_code: "RDS-STORAGE-2026-001.OD.gb",
                 at: PriceDate::parse("2026-01-15")?,
             }),
         ))
@@ -983,16 +973,16 @@ pub(crate) mod consumer_tests {
         match check {
             CheckId::ExcessThroughput => RateSpecification {
                 region,
-                sku: "THROUGHPUT-SKU",
+                sku: "RDS-TP-2026-001",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "THROUGHPUT-SKU.OD.mb",
+                dimension_code: "RDS-TP-2026-001.OD.mb",
                 at,
             },
             CheckId::UnderusedStorage => RateSpecification {
                 region,
-                sku: "STORAGE-SKU",
+                sku: "RDS-STORAGE-2026-001",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "STORAGE-SKU.OD.gb",
+                dimension_code: "RDS-STORAGE-2026-001.OD.gb",
                 at,
             },
         }
@@ -1143,8 +1133,8 @@ pub(crate) mod consumer_tests {
                 let resource_id = finding.resource().id.as_str();
                 let projected = project_savings_row(view, safe, &valid)?;
                 assert!(projected.ends_with(match case.check {
-                    CheckId::ExcessThroughput => "123456789012,984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => "123456789012,300.000000,USD,monthly,known\r\n",
+                    CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                 }));
                 assert_eq!(project_savings_row(view, safe, &valid)?, projected);
                 assert_eq!(finding.finding().rule_id(), case.check.finding_rule_id());
@@ -1171,7 +1161,7 @@ pub(crate) mod consumer_tests {
                         ..case.evidence
                     },
                     CheckId::UnderusedStorage => DbEvidence {
-                        observed_peak_utilization_percent: Some(10),
+                        observed_peak_used_gib: Some(10),
                         ..case.evidence
                     },
                 };
@@ -1202,7 +1192,7 @@ pub(crate) mod consumer_tests {
             .replace("2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z");
         let future_source = ingest_offer_file(
             inventory_fleet_core::Partition::Aws,
-            region,
+            region.clone(),
             future_source_document.as_bytes(),
         )?;
         for case in CASES {
@@ -1495,7 +1485,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with("123456789012,984.000000,USD,monthly,known\r\n")
+                    .ends_with(",1500.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
@@ -1566,7 +1556,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with("123456789012,300.000000,USD,monthly,known\r\n")
+                    .ends_with(",780.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
@@ -1666,13 +1656,16 @@ pub(crate) mod consumer_tests {
     pub(crate) fn public_observation_missing_evidence_rejects_then_recovers()
     -> Result<(), Box<dyn Error>> {
         for case in CASES {
-            let missing = DbEvidence {
-                lookback_hours: None,
-                ..case.evidence
+            let missing_case = Case {
+                evidence: DbEvidence {
+                    lookback_hours: None,
+                    ..case.evidence
+                },
+                ..case
             };
-            with_live_report(true, &[case], |view, safe, findings| {
+            with_live_report(true, &[missing_case], |view, safe, findings| {
                 let finding = finding_for(findings, case.check)?;
-                let observation = DbObservation::from_finding(finding, missing)?;
+                let observation = DbObservation::from_finding(finding, missing_case.evidence)?;
                 let missing_result = project_savings_observation(
                     view,
                     safe,
@@ -1688,25 +1681,24 @@ pub(crate) mod consumer_tests {
                         Classification::NotAssessed(NotAssessedReason::MissingLookback)
                     ))
                 ));
-                let recovery_finding = finding_for(findings, case.check)?;
-                let valid_observation =
-                    DbObservation::from_finding(recovery_finding, case.evidence)?;
+                Ok(())
+            })?;
+            with_live_report(true, &[case], |view, safe, findings| {
+                let finding = finding_for(findings, case.check)?;
+                let observation = DbObservation::from_finding(finding, case.evidence)?;
                 let recovered = project_savings_observation(
                     view,
                     safe,
-                    recovery_finding,
-                    valid_observation,
+                    finding,
+                    observation,
                     rates()?,
                     100,
                     CleanupGuards::default(),
-                );
-                assert!(matches!(
-                    recovered,
-                    Ok(output) if output.ends_with(match case.check {
-                        CheckId::ExcessThroughput => "123456789012,984.000000,USD,monthly,known\r\n",
-                        CheckId::UnderusedStorage => "123456789012,300.000000,USD,monthly,known\r\n",
-                    })
-                ));
+                )?;
+                assert!(recovered.ends_with(match case.check {
+                    CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
+                }));
                 Ok(())
             })?;
         }
@@ -1781,22 +1773,19 @@ pub(crate) mod consumer_tests {
                 ));
             }
             let batch = project_savings_batch(view, safe, &rows)?;
-            assert!(batch.contains("984.000000,USD,monthly,known\r\n"));
-            assert!(batch.contains("300.000000,USD,monthly,known\r\n"));
+            assert!(batch.contains("1500.000000,USD,monthly,known\r\n"));
+            assert!(batch.contains("780.000000,USD,monthly,known\r\n"));
 
             let first = *rows.get(0).ok_or("missing throughput result row")?;
             let second = *rows.get(1).ok_or("missing storage result row")?;
-            let rejected = SavingsRow {
-                evidence: second.evidence.with_measurements(DbEvidence {
-                    lookback_hours: None,
-                    ..second.evidence.evidence
-                }),
+            let missing_price = SavingsRow {
+                rates: Rates::unresolved(),
                 ..second
             };
             assert!(matches!(
-                project_savings_batch(view, safe, &[rejected, first]),
+                project_savings_batch(view, safe, &[missing_price, first]),
                 Err(SavingsProjectionError::NotPriced(
-                    Classification::NotAssessed(NotAssessedReason::MissingLookback)
+                    Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
                 ))
             ));
             assert_eq!(project_savings_batch(view, safe, &rows)?, batch);

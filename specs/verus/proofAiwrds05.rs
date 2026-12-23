@@ -20,7 +20,7 @@ exec fn throughput_db(
         db.allocated_gib == 1000,
         db.provisioned_throughput_mbps == provisioned,
         db.observed_peak_throughput_mbps == observed,
-        db.observed_peak_utilization_percent.is_none(),
+        db.observed_peak_used_gib.is_none(),
         db.lookback_hours == hours,
         db.dependency_scope_proven == scope,
 {
@@ -29,7 +29,7 @@ exec fn throughput_db(
         allocated_gib: 1000,
         provisioned_throughput_mbps: provisioned,
         observed_peak_throughput_mbps: observed,
-        observed_peak_utilization_percent: None,
+        observed_peak_used_gib: None,
         dependency_scope_proven: scope,
         lookback_hours: hours,
     }
@@ -40,7 +40,7 @@ exec fn storage_db(allocated: i128, peak: Option<i128>, hours: Option<i128>, sco
     ensures
         db.db_kind == DbKind::GeneralPurpose,
         db.allocated_gib == allocated,
-        db.observed_peak_utilization_percent == peak,
+        db.observed_peak_used_gib == peak,
         db.provisioned_throughput_mbps.is_none(),
         db.observed_peak_throughput_mbps.is_none(),
         db.lookback_hours == hours,
@@ -51,7 +51,7 @@ exec fn storage_db(allocated: i128, peak: Option<i128>, hours: Option<i128>, sco
         allocated_gib: allocated,
         provisioned_throughput_mbps: None,
         observed_peak_throughput_mbps: None,
-        observed_peak_utilization_percent: peak,
+        observed_peak_used_gib: peak,
         dependency_scope_proven: scope,
         lookback_hours: hours,
     }
@@ -288,7 +288,7 @@ exec fn witness_classifier_excess_throughput_only() {
     let rates = rates_all_exec();
     let throughput_result = classify(CheckId::ExcessThroughput, db, rates, 100);
     let storage_result = classify(CheckId::UnderusedStorage, db, rates, 100);
-    assert(throughput_result == Classification::Priced { monthly_savings: 984_000_000 });
+    assert(throughput_result == Classification::Priced { monthly_savings: 1_500_000_000 });
     assert(storage_result == Classification::NotEligible);
 }
 
@@ -297,7 +297,7 @@ exec fn witness_classifier_underused_storage_only() {
     let rates = rates_all_exec();
     let storage_result = classify(CheckId::UnderusedStorage, db, rates, 100);
     let throughput_result = classify(CheckId::ExcessThroughput, db, rates, 100);
-    assert(storage_result == Classification::Priced { monthly_savings: 300_000_000 });
+    assert(storage_result == Classification::Priced { monthly_savings: 780_000_000 });
     assert(throughput_result == Classification::NotEligible);
 }
 
@@ -397,9 +397,9 @@ exec fn witness_active_counterexample_and_threshold_boundary() {
     );
     let exact_threshold = classify(
         CheckId::ExcessThroughput,
-        throughput_db(Some(500), Some(0), Some(720), true),
+        throughput_db(Some(1000), Some(250), Some(720), true),
         rates,
-        984_000_000,
+        1_500_000_000,
     );
     let over_threshold = classify(
         CheckId::ExcessThroughput,
@@ -410,8 +410,8 @@ exec fn witness_active_counterexample_and_threshold_boundary() {
     assert(active == Classification::NotEligible);
     assert(below_floor == Classification::NotEligible);
     assert(storage_floor == Classification::NotEligible);
-    assert(exact_threshold == Classification::Priced { monthly_savings: 984_000_000 });
-    assert(over_threshold == Classification::BelowThreshold { delta: 984_000_000 });
+    assert(exact_threshold == Classification::Priced { monthly_savings: 1_500_000_000 });
+    assert(over_threshold == Classification::BelowThreshold { delta: 1_500_000_000 });
 }
 
 fn main() {
