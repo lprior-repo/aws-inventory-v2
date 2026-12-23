@@ -7,7 +7,8 @@ use inventory_core::{
 };
 use inventory_engine::inventory::{
     DatabaseUrl, InventoryStore, MemorySweep, MemorySweepLimits, MemoryTrace, PageCommit, PgStore,
-    PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, SweepId, SweepSummary, WorkCommit,
+    PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, SweepId, SweepPartition, SweepPlan,
+    SweepSelection, SweepSelectionMode, SweepSummary, WorkCommit,
     WorkLease, WorkSpec, decode_scope_key,
 };
 use sha2::{Digest, Sha256};
@@ -188,7 +189,10 @@ async fn write_normal_dataset(store: &PgStore, account: &AccountId, sweep: &Swee
     let root = inventory_work(account, sweep, None)?;
     let child = inventory_child_work(account, sweep)?;
     let child_scope = child.scope().clone();
-    store.create_sweep_manifest(sweep, account.as_str()).await?;
+    let plan = inventory_plan(store.registry(), account, std::slice::from_ref(&root))?;
+    store
+        .create_sweep_manifest_with_plan(sweep, account, &plan)
+        .await?;
     store.seed_works(&[root.clone()]).await?;
     let initial = store
         .claim(sweep, 1_000, 5_000)
@@ -264,8 +268,11 @@ async fn inventory_trace(
         seed_bytes: NonZeroUsize::new(QUEUE_BYTES).ok_or("zero seed byte limit")?,
     };
     let memory = MemorySweep::new(account.clone(), registry, limits, CancellationToken::new());
-    memory.create_sweep_manifest(sweep, account).await?;
     let root = inventory_work(account, sweep, None)?;
+    let plan = inventory_plan(memory.registry(), account, std::slice::from_ref(&root))?;
+    memory
+        .create_sweep_manifest_with_plan(sweep, account, &plan)
+        .await?;
     let child = inventory_child_work(account, sweep)?;
     let child_scope = child.scope().clone();
     memory.seed_works(&[root.clone()]).await?;
@@ -324,6 +331,25 @@ async fn inventory_trace(
     let trace = memory.freeze()?;
     assert_inventory_trace(&trace, account, sweep)?;
     Ok(trace)
+}
+
+fn inventory_plan(
+    registry: &SchemaRegistry,
+    account: &AccountId,
+    roots: &[WorkSpec],
+) -> TestResult<SweepPlan> {
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    Ok(SweepPlan::new(
+        selection,
+        *registry.digest(),
+        roots.iter().map(WorkSpec::scope),
+    )?)
 }
 
 fn inventory_child_work(account: &AccountId, sweep: &SweepId) -> TestResult<WorkSpec> {

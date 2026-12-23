@@ -511,8 +511,23 @@ async fn compare_publication(
     .await?;
     let mut fixture = PgConnection::connect(fixture_url).await?;
     let accepted_summary = complete.summary();
+    let complete_sweep = complete.sweep().clone();
     let stats = store.publish_memory_shadow(complete).await?;
     assert_eq!(stats.resources_inserted, 2);
+    let plan_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.sweep_plans WHERE sweep_id=$1",
+    )
+    .bind(complete_sweep.as_str())
+    .fetch_one(&store.pool)
+    .await?;
+    let retained_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.retained_sweeps WHERE sweep_id=$1",
+    )
+    .bind(complete_sweep.as_str())
+    .fetch_one(&store.pool)
+    .await?;
+    assert_eq!(plan_count, 0);
+    assert_eq!(retained_count, 0);
     assert_eq!(
         store.sweep_summary(&accepted_sweep).await?,
         accepted_summary

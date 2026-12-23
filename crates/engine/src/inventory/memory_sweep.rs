@@ -12,7 +12,7 @@ use super::memory_queue::{LeaseFence, Queue, guard_cursor_progress};
 use super::{
     AdmittedPage, BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit,
     PreparedStage, SchemaRegistry, ScopeFinish, StageError, StageLimits, StoreError, SweepId,
-    SweepSummary, WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
+    SweepPlan, SweepSummary, WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
 };
 
 /// Bounds both queue state and the retained, owned publication inputs.
@@ -40,6 +40,7 @@ pub struct MemorySweep {
 struct Active {
     sweep: SweepId,
     started_at_ms: i64,
+    plan: Option<SweepPlan>,
     queue: Queue,
     stage: StagedWork,
     seeds: Vec<MemorySeed>,
@@ -93,6 +94,7 @@ pub struct MemoryTrace {
     pub(in crate::inventory) sweep: SweepId,
     pub(in crate::inventory) started_at_ms: i64,
     pub(in crate::inventory) catalog_digest: [u8; 32],
+    pub(in crate::inventory) plan: Option<SweepPlan>,
     pub(in crate::inventory) seeds: Vec<MemorySeed>,
     pub(in crate::inventory) lease_fences: Vec<LeaseFence>,
     pub(in crate::inventory) work: Vec<WorkCommit>,
@@ -136,6 +138,66 @@ impl MemorySeed {
 }
 
 impl MemorySweep {
+    fn start(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: Option<&SweepPlan>,
+    ) -> Result<(), StoreError> {
+        if account != &self.account {
+            return Err(StoreError::AccountMismatch(
+                account.clone(),
+                Some(self.account.clone()),
+            ));
+        }
+        if let Some(plan) = plan {
+            if plan.selection().selected_accounts().first() != Some(account)
+                || plan.catalog_digest() != self.registry.digest()
+                || plan.encoded_scopes().iter().any(|scope| {
+                    super::decode_scope_key(scope)
+                        .map_or(true, |decoded| !self.registry.allows(&decoded))
+                })
+            {
+                return Err(StoreError::Invalid("sweep plan does not match memory catalog"));
+            }
+        }
+        let started_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?
+            .as_millis();
+        let started_at_ms = i64::try_from(started_at_ms)
+            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
+        let mut state = self.lock()?;
+        if let Some(active) = state.as_ref() {
+            return if &active.sweep == sweep && active.plan.as_ref() == plan {
+                Ok(())
+            } else if &active.sweep == sweep {
+                Err(StoreError::Invalid("memory sweep plan does not match"))
+            } else {
+                Err(StoreError::ActiveSweepConflict)
+            };
+        }
+        let queue = Queue::new(
+            sweep.clone(),
+            self.account.clone(),
+            self.limits.queue_scopes.get(),
+            self.limits.queue_tokens.get(),
+            self.limits.queue_bytes.get(),
+        )?;
+        *state = Some(Active {
+            sweep: sweep.clone(),
+            started_at_ms,
+            plan: plan.cloned(),
+            queue,
+            stage: StagedWork::new(self.account.clone(), sweep.clone(), self.limits.stage),
+            seeds: Vec::new(),
+            lease_fences: Vec::new(),
+            seed_items: 0,
+            seed_bytes: 0,
+        });
+        Ok(())
+    }
+
     pub fn new(
         account: AccountId,
         registry: SchemaRegistry,
@@ -171,6 +233,7 @@ impl MemorySweep {
             sweep: active.sweep,
             started_at_ms: active.started_at_ms,
             catalog_digest: *self.registry.digest(),
+            plan: active.plan,
             seeds: active.seeds,
             lease_fences: active.lease_fences,
             work,
