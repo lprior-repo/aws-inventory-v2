@@ -209,8 +209,8 @@ pub mod report {
     }
     pub mod filter;
     pub mod filter_controls;
-    pub mod json;
     pub mod html;
+    pub mod json;
     pub mod ownership_coverage;
     pub mod parquet;
     pub mod pdf;
