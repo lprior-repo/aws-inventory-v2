@@ -96,6 +96,10 @@ pub(super) fn lookback_is_complete(observation_seconds: i128, lookback_seconds: 
         ==> result == (observation_seconds / period_seconds),
 ))]
 #[cfg_attr(flux, flux::sig(fn(observation_seconds: i128, period_seconds: i128) -> i128[if period_seconds > 0 && observation_seconds >= 0 { observation_seconds / period_seconds } else { 0 }]))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Flux and Verus prove period_seconds > 0 and observation_seconds >= 0 before the division"
+)]
 pub(super) fn required_sample_count(observation_seconds: i128, period_seconds: i128) -> i128 {
     if period_seconds > 0 && observation_seconds >= 0 {
         observation_seconds / period_seconds
