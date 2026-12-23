@@ -20,6 +20,8 @@ const RATE: i128 = 2_500;
 const MEMORY_MIB: i128 = 128;
 const MONTHLY_HOURS: i128 = 720;
 const GB_SECONDS_PER_CONCURRENCY_HOUR: i128 = 450;
+const RATE_CENTS_PER_CONCURRENCY: i128 =
+    MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR * RATE / 10_000;
 const IDLE_METERED: i128 = 10 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
 const EXCESS_METERED: i128 = 7 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
 const TWO_UNIT_METERED: i128 = 2 * MONTHLY_HOURS * GB_SECONDS_PER_CONCURRENCY_HOUR;
@@ -1829,7 +1831,7 @@ proptest! {
                 CheckId::ExcessProvisionedConcurrency => 2,
             };
             let expected_cents = saved_concurrency
-                .checked_mul(82_125)
+                .checked_mul(RATE_CENTS_PER_CONCURRENCY)
                 .ok_or_else(|| TestCaseError::fail("expected amount overflow"))?;
             let expected_amount = format!("{}.{:02}", expected_cents / 100, expected_cents % 100);
             let amount = priced_amount_text(recommendation)
@@ -1884,7 +1886,7 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), Stri
         .ok_or_else(|| "excess recommendation missing".to_string())?;
     let amount = priced_amount_text(&recommendation)
         .ok_or_else(|| "positive priced recommendation missing".to_string())?;
-    assert_eq!(amount, "821.25");
+    assert_eq!(amount, "1620.00");
 
     let projected = savings_input(
         &view,
@@ -1899,7 +1901,7 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), Stri
         .ok_or_else(|| "priced excess omitted from consumer".to_string())?;
     assert_eq!(
         projected.amount().map(SavingsAmount::as_str),
-        Some("821.25")
+        Some("1620.00")
     );
     Ok(())
 }
