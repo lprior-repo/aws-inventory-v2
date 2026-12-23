@@ -471,9 +471,22 @@ verus! {
                                     Classification::NotAssessed(
                                         EvidenceUnavailable::MissingEvidence,
                                     )
+                                } else if evidence.cluster_inventory_status
+                                    != ClusterInventoryStatus::Complete
+                                {
+                                    Classification::NotAssessed(
+                                        EvidenceUnavailable::IncompleteClusterInventory,
+                                    )
                                 } else if evidence.cluster_ownership_status
                                     == ClusterOwnershipStatus::Active
                                 {
+                                    Classification::NotMatched
+                                } else if evidence.snapshot_age_days.is_none() {
+                                    Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+                                } else if (match evidence.snapshot_age_days {
+                                    Some(age) => age < 91,
+                                    None => false,
+                                }) {
                                     Classification::NotMatched
                                 } else if evidence.vault_lock_status != VaultLockStatus::Disabled
                                     || evidence.protection_status != ProtectionStatus::None
@@ -483,16 +496,17 @@ verus! {
                                 } else if (match evidence.measured_monthly_charge_minor {
                                     Some(amount) => amount < 0,
                                     None => false,
-                                })
-                                {
-                                    Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence)
-                                } else if evidence.measured_monthly_charge_minor.is_none()
-                                    || (match evidence.measured_monthly_charge_ref {
-                                        Some(reference) => {
-                                            required_text_missing_spec(Some(reference))
-                                        }
+                                }) {
+                                    Classification::NotAssessed(
+                                        EvidenceUnavailable::InvalidPricingEvidence,
+                                    )
+                                } else if (match evidence.measured_monthly_charge_minor {
+                                    Some(_) => match evidence.measured_monthly_charge_ref {
+                                        Some(reference) => required_text_missing_spec(Some(reference)),
                                         None => true,
-                                    })
+                                    },
+                                    None => true,
+                                })
                                 {
                                     Classification::UnpricedWaste(
                                         UnpricedReason::MissingMeasuredCharge,
@@ -502,18 +516,53 @@ verus! {
                                         required_text_missing_spec(Some(reference))
                                     }
                                     None => true,
-                                }) {
-                                    Classification::UnpricedWaste(
-                                        UnpricedReason::MissingBindingQuote,
-                                    )
+                                })
+                                {
+                                    Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote)
                                 } else {
-                                    match evidence.measured_monthly_charge_minor {
-                                        Some(amount) if threshold > 0 && amount >= threshold => {
-                                            Classification::Priced { monthly_savings: amount }
+                                    match (evidence.stored_gib, evidence.storage_class, evidence.rate) {
+                                        (Some(stored_gib), Some(storage_class), Some(rate)) => {
+                                            if stored_gib < 0
+                                                || (storage_class != BackupStorageClass::Warm
+                                                    && storage_class != BackupStorageClass::Cold)
+                                                || rate.scaled_usd_per_gigabyte_month < 0
+                                            {
+                                                Classification::NotAssessed(
+                                                    EvidenceUnavailable::InvalidPricingEvidence,
+                                                )
+                                            } else if !rate_matches_evidence_spec(rate, evidence) {
+                                                Classification::NotAssessed(
+                                                    EvidenceUnavailable::InvalidPricingEvidence,
+                                                )
+                                            } else {
+                                                let product = stored_gib as int
+                                                    * rate.scaled_usd_per_gigabyte_month as int;
+                                                let denominator = 762_939_453_125int;
+                                                let minor = (product / denominator) * 8192int
+                                                    + ((product % denominator) * 8192int
+                                                        + 381_469_726_563int)
+                                                        / denominator;
+                                                if product > i128::MAX as int
+                                                    || minor > i128::MAX as int
+                                                {
+                                                    Classification::ArithmeticOverflow
+                                                } else if (match evidence.measured_monthly_charge_minor {
+                                                    Some(amount) => amount as int != minor,
+                                                    None => true,
+                                                }) {
+                                                    Classification::NotAssessed(
+                                                        EvidenceUnavailable::InvalidPricingEvidence,
+                                                    )
+                                                } else {
+                                                    threshold_spec(minor as i128, threshold)
+                                                }
+                                            }
                                         }
-                                        Some(_) => Classification::BelowThreshold,
-                                        None => Classification::UnpricedWaste(
-                                            UnpricedReason::MissingMeasuredCharge,
+                                        (None, _, _) | (_, None, _) => Classification::NotAssessed(
+                                            EvidenceUnavailable::MissingEvidence,
+                                        ),
+                                        (Some(_), Some(_), None) => Classification::NotAssessed(
+                                            EvidenceUnavailable::MissingPrice,
                                         ),
                                     }
                                 }
@@ -924,7 +973,8 @@ pub fn classify(
             }
         }
         CheckId::OrphanedClusterSnapshot => {
-            if evidence.protection_status == ProtectionStatus::Unknown
+            if evidence.vault_lock_status == VaultLockStatus::Unknown
+                || evidence.protection_status == ProtectionStatus::Unknown
                 || evidence.retention_status == RetentionStatus::Unknown
             {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
@@ -933,6 +983,9 @@ pub fn classify(
                 return Classification::NotAssessed(
                     EvidenceUnavailable::IncompleteClusterInventory,
                 );
+            }
+            if evidence.cluster_ownership_status == ClusterOwnershipStatus::Active {
+                return Classification::NotMatched;
             }
             let Some(snapshot_age_days) = evidence.snapshot_age_days else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
@@ -954,36 +1007,48 @@ pub fn classify(
                 2 => return Classification::Excluded,
                 _ => {}
             }
-            if (match evidence.measured_monthly_charge_minor {
-                Some(amount) => amount < 0,
-                None => false,
-            }) {
-                return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
-            }
-            if evidence.measured_monthly_charge_minor.is_none()
-                || (match evidence.measured_monthly_charge_ref {
-                    Some(reference) => required_text_missing(Some(reference)),
-                    None => true,
-                })
-            {
-                return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
-            }
-            if (match evidence.binding_quote_ref {
-                Some(reference) => required_text_missing(Some(reference)),
-                None => true,
-            }) {
-                return Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote);
-            }
+            let (Some(stored_gib), Some(storage_class)) =
+                (evidence.stored_gib, evidence.storage_class)
+            else {
+                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
+            };
             let Some(measured_charge) = evidence.measured_monthly_charge_minor else {
                 return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
             };
-            if threshold <= 0 || measured_charge < threshold {
-                Classification::BelowThreshold
-            } else {
-                Classification::Priced {
-                    monthly_savings: measured_charge,
-                }
+            if measured_charge < 0 {
+                return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
+            if required_text_missing(evidence.measured_monthly_charge_ref) {
+                return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
+            }
+            if required_text_missing(evidence.binding_quote_ref) {
+                return Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote);
+            }
+            let Some(rate) = evidence.rate else {
+                return Classification::NotAssessed(EvidenceUnavailable::MissingPrice);
+            };
+            if stored_gib < 0
+                || storage_class != BackupStorageClass::Warm
+                    && storage_class != BackupStorageClass::Cold
+                || rate.scaled_usd_per_gigabyte_month < 0
+                || rate.unit != PriceUnit::GigabyteMonth
+                || rate.currency != "USD"
+                || rate.fractional_digits != 2
+            {
+                return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
+            }
+            if !rate_matches_evidence(rate, evidence) {
+                return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
+            }
+            let Some(monthly_cost) =
+                flux_core::monthly_cost(stored_gib, rate.scaled_usd_per_gigabyte_month)
+            else {
+                return Classification::ArithmeticOverflow;
+            };
+            if measured_charge != monthly_cost {
+                return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
+            }
+            classify_threshold(monthly_cost, threshold)
         }
     }
 }
@@ -1369,6 +1434,7 @@ mod tests {
         let evidence = BackupEvidence {
             measured_monthly_charge_minor: Some(500),
             measured_monthly_charge_ref: Some("cur://line-item/1"),
+            binding_quote_ref: None,
             ..orphan_evidence()
         };
         assert_eq!(
@@ -1380,19 +1446,19 @@ mod tests {
     #[test]
     fn exact_measured_charge_and_quote_enable_threshold_outcome() {
         let evidence = BackupEvidence {
-            measured_monthly_charge_minor: Some(100),
+            measured_monthly_charge_minor: Some(268),
             measured_monthly_charge_ref: Some(
-                "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/measured-monthly-charge",
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/measured-monthly-charge",
             ),
             binding_quote_ref: Some(
-                "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/binding-quote",
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/binding-quote",
             ),
             ..orphan_evidence()
         };
         assert_eq!(
             classify(CheckId::OrphanedClusterSnapshot, evidence, 100, 30),
             Classification::Priced {
-                monthly_savings: 100
+                monthly_savings: 268
             },
         );
     }
@@ -1448,6 +1514,14 @@ mod tests {
     fn orphan_evidence() -> BackupEvidence<'static> {
         BackupEvidence {
             recovery_point_id: Some("cluster-snapshot-1"),
+            measured_monthly_charge_minor: Some(268),
+            measured_monthly_charge_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/measured-monthly-charge",
+            ),
+            binding_quote_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/binding-quote",
+            ),
+            retention_expires_at_ms: Some(0),
             kind: Some(BackupKind::ClusterSnapshot),
             vault_lock_status: VaultLockStatus::Disabled,
             ..vault_evidence()
@@ -1530,13 +1604,12 @@ mod tests {
         );
         assert_eq!(
             orphan.outcome,
-            Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+            Classification::Priced {
+                monthly_savings: 268
+            }
         );
-        assert_eq!(priced_component(orphan), None);
-        assert_eq!(
-            orphan.unpriced_reason,
-            Some("orphan snapshot has no measured charge")
-        );
+        assert_eq!(priced_component(orphan), Some(268));
+        assert_eq!(orphan.unpriced_reason, None);
         assert_eq!(vault.outcome, Classification::NotMatched);
         assert_eq!(priced_component(vault), None);
     }
@@ -1573,7 +1646,9 @@ mod tests {
         assert_eq!(classify_threshold(-5, -10), Classification::BelowThreshold);
         assert_eq!(
             classify(CheckId::OrphanedClusterSnapshot, orphan_evidence(), 268, 30),
-            Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+            Classification::Priced {
+                monthly_savings: 268
+            }
         );
         assert_eq!(
             classify(
@@ -1609,7 +1684,7 @@ mod tests {
         assert_eq!(
             rejected.unpriced_reason,
             Some(
-                "required identity, kind, interval, scope, observation state, quantity, cluster absence proof, ownership, protection, retention, or vault-lock evidence is unavailable",
+                "required identity, kind, interval, scope, observation state, cluster absence proof, ownership, protection, retention, or vault-lock evidence is unavailable",
             )
         );
     }
@@ -1805,7 +1880,7 @@ mod tests {
         );
         assert_eq!(
             unknown_lock.outcome,
-            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+            Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown)
         );
         assert_eq!(priced_component(&unknown_lock), None);
     }
@@ -2172,6 +2247,7 @@ mod tests {
             CheckId::OrphanedClusterSnapshot,
             BackupEvidence {
                 stored_gib: Some(i128::MAX),
+                measured_monthly_charge_minor: Some(268),
                 rate: Some(ScopedMonthlyRate {
                     scaled_usd_per_gigabyte_month: 200_000_000,
                     unit: PriceUnit::GigabyteMonth,
@@ -2195,6 +2271,7 @@ mod tests {
             CheckId::VaultLockExcludedCleanup,
             BackupEvidence {
                 vault_lock_status: VaultLockStatus::Disabled,
+                retention_expires_at_ms: Some(0),
                 ..vault_evidence()
             },
         );
@@ -2255,7 +2332,7 @@ mod tests {
     #[test]
     fn accepted_then_rejected_assessments_do_not_share_results() {
         let accepted = finding(CheckId::OrphanedClusterSnapshot, orphan_evidence());
-        assert_eq!(priced_component(&accepted), Some(13_422));
+        assert_eq!(priced_component(&accepted), Some(268));
         assert_eq!(accepted.unpriced_reason, None);
 
         let rejected = finding(
@@ -2267,7 +2344,7 @@ mod tests {
         );
         assert_eq!(priced_component(&rejected), None);
         assert!(rejected.unpriced_reason.is_some());
-        assert_eq!(priced_component(&accepted), Some(13_422));
+        assert_eq!(priced_component(&accepted), Some(268));
         assert_eq!(
             accepted,
             finding(CheckId::OrphanedClusterSnapshot, orphan_evidence())

@@ -17,16 +17,17 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup05::{
     AbsenceProofStatus, BackupConsumerError, BackupEvidence, BackupKind, BackupStorageClass,
-    CheckId, Classification, ClusterOwnershipStatus, EvidenceUnavailable, ObservationInterval,
-    ObservationStatus, ProtectionStatus, RecommendationError, RetentionStatus, ScopedMonthlyRate,
-    VaultLockStatus, assess, assess_current_batch, priced_recommendation,
+    CheckId, Classification, ClusterInventoryStatus, ClusterOwnershipStatus, EvidenceUnavailable,
+    ObservationInterval, ObservationStatus, ProtectionStatus, RecommendationError, RetentionStatus,
+    ScopedMonthlyRate, UnpricedReason, VaultLockStatus, assess, assess_current_batch,
+    priced_recommendation,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use serde_json::json;
 const BACKUP_SKU: &str = "BACKUP-WARM-STORAGE";
-const BACKUP_DIMENSION: &str = "BACKUP-WARM-STORAGE.MONTH";
+const BACKUP_DIMENSION: &str = "BACKUP-WARM-STORAGE.TERM.MONTH";
 fn vault_evidence_scope(resource: &ResourceKey) -> String {
     format!(
         "aws/{}/{}",
@@ -117,7 +118,7 @@ fn report_finding_for_resource(
         ReasonCode::None,
         1_735_689_600_000,
         1000,
-        AmountBasis::Absent,
+        AmountBasis::Uncertain { usd_micros: 0 },
     )?;
     let subject = resource.id.as_str().as_bytes();
     Ok(Finding::new(
@@ -162,7 +163,7 @@ fn view_for_scoped_findings<'a>(
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "wbackup05",
-            status: SectionStatus::Complete,
+            status: SectionStatus::Partial,
             findings: &finding_refs,
             eligible_resources: ResourceDenominator::Known {
                 eligible: u32::try_from(keys.len())?,
@@ -199,7 +200,7 @@ fn view_for<'a>(
     builder.add_section_with_finding_resources(
         SectionInput {
             id: "wbackup05",
-            status: SectionStatus::Complete,
+            status: SectionStatus::Partial,
             findings: &[finding],
             eligible_resources: ResourceDenominator::Known {
                 eligible: 1,
@@ -309,9 +310,13 @@ fn priced_orphan() -> BackupEvidence<'static> {
         recovery_point_id: Some("22"),
         dependency_scope: Some("aws/123456789012/us-east-1"),
         snapshot_age_days: Some(91),
-        measured_monthly_charge_minor: None,
-        measured_monthly_charge_ref: None,
-        binding_quote_ref: None,
+        measured_monthly_charge_minor: Some(13_422),
+        measured_monthly_charge_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/measured-monthly-charge",
+        ),
+        binding_quote_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/binding-quote",
+        ),
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("governance"),
         vault_lock_mode_ref: Some(
@@ -383,13 +388,19 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
             started_at_ms: 1_767_225_600_000,
             observed_at_ms: 1_772_323_200_000,
         }),
+        measured_monthly_charge_minor: None,
+        measured_monthly_charge_ref: None,
+        binding_quote_ref: None,
         rate: None,
         ..priced_orphan()
     };
     let price_index = backup_price_index("0.25")?;
     let lookup = monthly_price_lookup();
     let progressive_index =
-        backup_price_index_with_tiers("0.05", Some(("BACKUP-WARM-STORAGE.TIER2", "100", "0.03")))?;
+        backup_price_index_with_tiers(
+            "0.05",
+            Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "100", "0.03")),
+        )?;
     let progressive_rows = [(
         CheckId::OrphanedClusterSnapshot,
         finding_view,
@@ -415,6 +426,10 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
     )];
     let accepted = assess_current_batch(&view, &safe, &accepted_rows)?;
     assert_eq!(accepted.assessments.len(), 1);
+    assert_eq!(
+        accepted.assessments[0].findings[1].outcome,
+        Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+    );
     let accepted_findings = &accepted
         .assessments
         .first()
@@ -645,11 +660,17 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
     let first_evidence = BackupEvidence {
         recovery_point_id: Some(keys[0].id.as_str()),
         dependency_scope: Some(first_scope.as_str()),
+        measured_monthly_charge_minor: None,
+        measured_monthly_charge_ref: None,
+        binding_quote_ref: None,
         ..priced_orphan()
     };
     let second_evidence = BackupEvidence {
         recovery_point_id: Some(keys[1].id.as_str()),
         dependency_scope: Some(second_scope.as_str()),
+        measured_monthly_charge_minor: None,
+        measured_monthly_charge_ref: None,
+        binding_quote_ref: None,
         ..priced_orphan()
     };
     let evidence = first_evidence;
@@ -919,7 +940,7 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
     let unlocked = BackupEvidence {
         vault_lock_status: VaultLockStatus::Disabled,
         retention_expires_at_ms: Some(0),
-        ..vault_evidence
+        ..vault_evidence_first
     };
     let conflicting_vault_row = (
         CheckId::VaultLockExcludedCleanup,
@@ -1008,12 +1029,13 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         rejected_vault.assessments[0].findings[0].outcome,
         Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown)
     );
+    let mismatched_key = key()?;
     let mismatched_vault = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
         b"aws/123456789012/us-east-1;vault-lock-mode=backup-source://wrong/resource/vault-lock-mode;retention-expires-at=backup-source://wrong/resource/retention-expires-at",
-        &key,
+        &mismatched_key,
     )?;
-    let mismatched_view = view_for(&mismatched_vault, &key)?;
+    let mismatched_view = view_for(&mismatched_vault, &mismatched_key)?;
     let mismatched_finding = mismatched_view
         .findings()
         .next()
@@ -1024,7 +1046,7 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         &[(
             CheckId::VaultLockExcludedCleanup,
             mismatched_finding,
-            vault_evidence,
+            vault_evidence_first,
             None,
             THRESHOLD,
             LOOKBACK,
@@ -1065,12 +1087,12 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         BackupEvidence {
             vault_lock_status: VaultLockStatus::Disabled,
             protection_status: ProtectionStatus::Enforced,
-            ..vault_evidence
+            ..vault_evidence_first
         },
         BackupEvidence {
             vault_lock_status: VaultLockStatus::Disabled,
             retention_status: RetentionStatus::Locked,
-            ..vault_evidence
+            ..vault_evidence_first
         },
     ] {
         let blocked_row = (
@@ -1140,6 +1162,11 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
         stored_gib: Some(500),
         storage_class: Some(BackupStorageClass::Warm),
         rate: None,
+        snapshot_age_days: Some(91),
+        measured_monthly_charge_minor: None,
+        measured_monthly_charge_ref: None,
+        binding_quote_ref: None,
+        cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("compliance"),
         vault_lock_mode_ref: Some(
             "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
@@ -1206,6 +1233,11 @@ fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
         stored_gib: Some(500),
         storage_class: Some(BackupStorageClass::Warm),
         rate: None,
+        snapshot_age_days: Some(91),
+        measured_monthly_charge_minor: None,
+        measured_monthly_charge_ref: None,
+        binding_quote_ref: None,
+        cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("governance"),
         vault_lock_mode_ref: Some(
             "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
@@ -1251,7 +1283,7 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
     assert_eq!(recommendation.evidence_period(), PERIOD);
     assert!(matches!(
         encode_savings_csv(&view, &safe_report(&view, true)?, &[recommendation, recommendation]),
-        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::DuplicateRecommendation)
+        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::UnboundEvidence)
     ));
     let safe = safe_report(&view, true)?;
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
@@ -1267,7 +1299,7 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
     assert_eq!(duplicate_csv, csv);
     assert!(matches!(
         encode_savings_csv(&view, &safe, &[recommendation, duplicate]),
-        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::DuplicateRecommendation)
+        Err(inventory_assessment::report::csv::savings::SavingsProjectionError::UnboundEvidence)
     ));
     Ok(())
 }
@@ -1465,7 +1497,7 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
     assert_eq!(orphan.outcome, Classification::NotMatched);
 
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(b"backup://rp/22", b"backup.vault_lock_cleanup_excluded")?;
+    let finding = report_finding(b"backup://rp/vault-7", b"backup.vault_lock_cleanup_excluded")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let mut amount_out = String::from("stale");
@@ -1490,7 +1522,7 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
 fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicates()
 -> Result<(), Box<dyn Error>> {
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(b"backup://rp/22", b"backup.vault_lock_cleanup_excluded")?;
+    let finding = report_finding(b"backup://rp/vault-7", b"backup.vault_lock_cleanup_excluded")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view, true)?;
@@ -1609,12 +1641,26 @@ proptest! {
         } else if lock == 1 {
             Classification::Excluded
         } else {
-            Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+            Classification::Priced { monthly_savings: 268 }
         };
-        let finding = report_finding(b"backup://rp/22", check.as_str().as_bytes())
+        let finding = if check == CheckId::VaultLockExcludedCleanup {
+            let vault_key = backup_recovery_point_key()
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            report_finding_for_resource(
+                check.as_str().as_bytes(),
+                &vault_evidence_source(&vault_key),
+                &vault_key,
+            )
+        } else {
+            report_finding(b"backup://rp/22", check.as_str().as_bytes())
+        }
             .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let resource_key = key()
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let resource_key = if check == CheckId::VaultLockExcludedCleanup {
+            backup_recovery_point_key()
+        } else {
+            key()
+        }
+        .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let view = view_for(&finding, &resource_key)
             .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let finding_view = view.findings().next().ok_or_else(|| {
@@ -1624,6 +1670,23 @@ proptest! {
             .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let mut evidence = priced_orphan();
         evidence.kind = Some(kind);
+        if check == CheckId::VaultLockExcludedCleanup {
+            evidence.recovery_point_id = Some("vault-7");
+            evidence.dependency_scope = Some("aws/123456789012/us-east-1");
+            evidence.vault_lock_mode_ref = Some(
+                "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
+            );
+            evidence.retention_expires_at_ref = Some(
+                "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at",
+            );
+            evidence.vault_lock_mode = Some("governance");
+            evidence.retention_expires_at_ms = Some(0);
+            evidence.cluster_ownership_status = ClusterOwnershipStatus::Absent;
+        } else {
+            evidence.measured_monthly_charge_minor = None;
+            evidence.measured_monthly_charge_ref = None;
+            evidence.binding_quote_ref = None;
+        }
         evidence.vault_lock_status = match lock {
             0 => VaultLockStatus::Disabled,
             1 => VaultLockStatus::Enabled,
@@ -1638,7 +1701,23 @@ proptest! {
             started_at_ms: started_day * 86_400_000,
             observed_at_ms: observed_day * 86_400_000,
         });
-        evidence.rate = None;
+        evidence.rate = if check == CheckId::OrphanedClusterSnapshot {
+            Some(
+                ScopedMonthlyRate::new(
+                    2_500_000_000,
+                    inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
+                    2,
+                    "USD",
+                    "aws/123456789012/us-east-1",
+                    0,
+                    i64::MAX,
+                    "test-only:synthetic-projection-fixture",
+                )
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?,
+            )
+        } else {
+            None
+        };
         let rows = [(check, finding_view, evidence, None, THRESHOLD, lookback_days)];
         let result = assess_current_batch(&view, &safe, &rows)
             .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
@@ -1656,6 +1735,8 @@ proptest! {
             Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
         ) {
             None
+        } else if check == CheckId::VaultLockExcludedCleanup {
+            Some("vault-7")
         } else {
             Some("22")
         };
@@ -1905,7 +1986,10 @@ fn tiered_price_cannot_promote_hygiene_to_a_billing_claim() -> Result<(), Box<dy
     evidence.stored_gib = Some(1);
     evidence.rate = None;
     let index =
-        backup_price_index_with_tiers("0.01", Some(("BACKUP_TIER", "0.01073741824", "1.00")))?;
+        backup_price_index_with_tiers(
+            "0.01",
+            Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.01073741824", "1.00")),
+        )?;
     let lookup = monthly_price_lookup();
     let rows = [(
         CheckId::OrphanedClusterSnapshot,

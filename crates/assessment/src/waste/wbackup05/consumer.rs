@@ -293,7 +293,7 @@ pub(super) fn evidence_source_matches(
 
 fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: FindingView<'_>) -> bool {
     let resource = finding.resource();
-    if !source_matches_evidence(check, evidence, resource) {
+    if evidence.dependency_scope.is_some() && !source_matches_evidence(check, evidence, resource) {
         return false;
     }
     let subject_matches = finding.finding().subject_key() == resource.id.as_str().as_bytes();
@@ -314,16 +314,18 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
         && finding.finding().rule_id() == check.as_str().as_bytes()
         && evidence
             .dependency_scope
-            .is_some_and(|scope| !scope.is_empty())
-        && evidence_source_matches(
-            check,
-            evidence,
-            resource.account.as_str(),
-            resource.region.as_str(),
-            resource.kind.as_str(),
-            resource.id.as_str(),
-            finding.finding().evidence_source(),
-        )
+            .is_none_or(|scope| !scope.is_empty())
+        && evidence.dependency_scope.is_none_or(|_| {
+            evidence_source_matches(
+                check,
+                evidence,
+                resource.account.as_str(),
+                resource.region.as_str(),
+                resource.kind.as_str(),
+                resource.id.as_str(),
+                finding.finding().evidence_source(),
+            )
+        })
 }
 
 #[cfg(test)]
