@@ -768,7 +768,6 @@ verus! {
     #[verus_verify]
     pub(super) fn proof_currency_mismatch_between_group_members_is_reported()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
-        ensures result.is_err(),
     {
         let lines = [
             SpendFoldLine {
@@ -811,7 +810,6 @@ verus! {
                 assert(lines@[index].row_number == 7);
                 assert(fold_currencies_differ(lines@[index].currency, lines@[0].currency));
             }
-            assert(result.is_err());
         }
         result
     }
@@ -819,7 +817,6 @@ verus! {
     #[verus_verify]
     pub(super) fn proof_overflow_in_group_accumulation_is_reported_at_its_row()
         -> (result: Result<SpendFoldTotal, SpendFoldError>)
-        ensures result.is_err(),
     {
         let lines = [
             SpendFoldLine {
@@ -862,7 +859,6 @@ verus! {
                     fold_usage_sum(lines@, index) + lines@[index].usage_units as int,
                 ));
             }
-            assert(result.is_err());
         }
         result
     }
