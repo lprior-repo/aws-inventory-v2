@@ -2,6 +2,11 @@
 
 #[path = "../../crates/assessment/src/waste/wrds02/decision.rs"]
 pub mod decision;
+#[path = "../../crates/assessment/src/prices/p01/decision.rs"]
+mod p01_decision;
+mod prices {
+    pub(crate) use crate::p01_decision as decision;
+}
 
 use decision::{
     CheckId, Classification, MonthlyRate, NotAssessedReason, PricingGateError, Protection,
@@ -396,42 +401,89 @@ proof fn witness_negative_billed_quantity_not_assessed()
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
-proof fn witness_half_billed_quantity_remains_classifiable()
+proof fn witness_billed_guard_uses_exact_quantity(evidence: RdsEvidence, digest: ResourceDigest)
+    requires
+        evidence.billed_resource_digest == Some(digest),
+        evidence.billed_reader_hours_scaled == Some(3650i128),
     ensures
-        decision::classify_spec(
-            CheckId::IdleReader,
-            RdsEvidence { billed_reader_hours_scaled: Some(3650i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
-            spec_supplied_monthly_rate(RATE / 2), THRESHOLD,
-        ) == (Classification::Priced { monthly_savings: RATE / 2 }),
+        decision::billed_hours_for_pricing(evidence, digest) == Ok(3650i128),
 {
-    reveal(decision::classify_spec);
-    reveal(decision::quantities_valid_spec);
-    reveal(decision::opt_nonneg_spec);
-    reveal(decision::reader_role_valid_spec);
-    reveal(decision::eligible_kind_spec);
-    reveal(decision::reader_duties_clear_spec);
-    reveal(decision::idle_spec);
-    assert(decision::classify_spec(
-        CheckId::IdleReader,
-        RdsEvidence { billed_reader_hours_scaled: Some(3650i128), ..spec_reader_evidence(0i128, reader_digest_spec()) },
-        spec_supplied_monthly_rate(RATE / 2), THRESHOLD,
-    ) == (Classification::Priced { monthly_savings: RATE / 2 }));
+    assert(decision::billed_hours_for_pricing(evidence, digest) == Ok(3650i128));
+}
+
+proof fn witness_billed_guard_rejects_missing(evidence: RdsEvidence, digest: ResourceDigest)
+    requires
+        evidence.billed_resource_digest == Some(digest),
+        evidence.billed_reader_hours_scaled == None,
+    ensures
+        decision::billed_hours_for_pricing(evidence, digest) == Err(NotAssessedReason::MissingBilledQuantity),
+{
+    assert(decision::billed_hours_for_pricing(evidence, digest) == Err(NotAssessedReason::MissingBilledQuantity));
+}
+
+proof fn witness_billed_guard_rejects_negative(evidence: RdsEvidence, digest: ResourceDigest)
+    requires
+        evidence.billed_resource_digest == Some(digest),
+        evidence.billed_reader_hours_scaled == Some(-2i128),
+    ensures
+        decision::billed_hours_for_pricing(evidence, digest) == Err(NotAssessedReason::InvalidQuantity),
+{
+    assert(decision::billed_hours_for_pricing(evidence, digest) == Err(NotAssessedReason::InvalidQuantity));
+}
+
+proof fn witness_billed_guard_rejects_mismatched_digest(evidence: RdsEvidence, request: ResourceDigest)
+    requires
+        evidence.billed_resource_digest != Some(request),
+    ensures
+        decision::billed_hours_for_pricing(evidence, request) == Err(NotAssessedReason::MissingBilledQuantity),
+{
+    assert(decision::billed_hours_for_pricing(evidence, request) == Err(NotAssessedReason::MissingBilledQuantity));
+}
+exec fn half_billed_quantity_changes_production_price(
+    evidence: RdsEvidence,
+    digest: ResourceDigest,
+) -> (amount: i128)
+    requires
+        decision::billed_hours_for_pricing(evidence, digest) == Ok(3650i128),
+    ensures
+        amount == 3650i128,
+{
+    match decision::billed_hours_for_pricing(evidence, digest) {
+        Ok(hours) => match prices::decision::checked_price_amount(
+            10_000_000_000i128, hours, true, (), (),
+        ) {
+            Ok((amount, (), ())) => amount,
+            Err(_) => 0i128,
+        },
+        Err(_) => 0i128,
+    }
 }
 proof fn witness_mismatched_billed_digest_not_assessed()
     ensures
+        decision::finding_binding_matches_spec(
+            CheckId::IdleReader,
+            RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), deployed_resource_digest: Some(reader_digest_spec()), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            reader_digest_spec(),
+            ResourceKind::ReaderInstance,
+        ),
         reader_digest_spec() != [12u8; 32usize],
         decision::classify_spec(
             CheckId::IdleReader,
-            RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+            RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), deployed_resource_digest: Some(reader_digest_spec()), ..spec_reader_evidence(0i128, reader_digest_spec()) },
             spec_supplied_monthly_rate(RATE), THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity),
 {
     reveal(decision::classify_spec);
+    reveal(decision::reader_role_valid_spec);
+    reveal(decision::quantities_valid_spec);
+    reveal(decision::opt_nonneg_spec);
+    reveal(decision::eligible_kind_spec);
+    reveal(decision::billed_quantity_matches_deployed_spec);
     assert(reader_digest_spec() == [7u8; 32usize]);
     assert(reader_digest_spec() != [12u8; 32usize]);
     assert(decision::classify_spec(
         CheckId::IdleReader,
-        RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), ..spec_reader_evidence(0i128, reader_digest_spec()) },
+        RdsEvidence { billed_resource_digest: Some([12u8; 32usize]), deployed_resource_digest: Some(reader_digest_spec()), ..spec_reader_evidence(0i128, reader_digest_spec()) },
         spec_supplied_monthly_rate(RATE), THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity));
 }

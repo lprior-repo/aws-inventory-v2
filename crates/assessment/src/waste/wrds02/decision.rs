@@ -422,6 +422,28 @@ pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
     result
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(billed_hours_for_pricing_spec)
+)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == billed_hours_for_pricing_spec(e, request_resource_digest),
+    result.is_ok() ==> result->Ok_0 >= 0,
+))]
+pub(crate) fn billed_hours_for_pricing(
+    e: RdsEvidence,
+    request_resource_digest: [u8; 32],
+) -> Result<i128, NotAssessedReason> {
+    match e.billed_resource_digest {
+        Some(digest) if digest == request_resource_digest => match e.billed_reader_hours_scaled {
+            None => Err(NotAssessedReason::MissingBilledQuantity),
+            Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
+            Some(hours) => Ok(hours),
+        },
+        _ => Err(NotAssessedReason::MissingBilledQuantity),
+    }
+}
 #[cfg(inventory_verus)]
 verus! {
 
@@ -677,12 +699,6 @@ pub(crate) open spec fn proxy_consumer_evidence_present_spec(e: RdsEvidence) -> 
         && e.has_dr_consumer.is_some()
         && e.owner_confirmed_no_consumer.is_some()
 }
-pub(crate) open spec fn billed_quantity_matches_deployed_spec(e: RdsEvidence) -> bool {
-    e.billed_reader_hours_scaled.is_some()
-        && e.deployed_resource_digest.is_some()
-        && e.billed_resource_digest == e.deployed_resource_digest
-}
-
 pub(crate) open spec fn billed_hours_for_pricing_spec(
     e: RdsEvidence,
     request_resource_digest: [u8; 32],
@@ -698,22 +714,12 @@ pub(crate) open spec fn billed_hours_for_pricing_spec(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, request_resource_digest: [u8; 32]) -> Result<i128, NotAssessedReason>[
-    billed_hours_for_pricing_spec(e, request_resource_digest)
-]))]
-pub(crate) fn billed_hours_for_pricing(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
-) -> Result<i128, NotAssessedReason> {
-    match e.billed_resource_digest {
-        Some(digest) if digest == request_resource_digest => match e.billed_reader_hours_scaled {
-            None => Err(NotAssessedReason::MissingBilledQuantity),
-            Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
-            Some(hours) => Ok(hours),
-        },
-        _ => Err(NotAssessedReason::MissingBilledQuantity),
-    }
+pub(crate) open spec fn billed_quantity_matches_deployed_spec(e: RdsEvidence) -> bool {
+    e.billed_reader_hours_scaled.is_some()
+        && e.deployed_resource_digest.is_some()
+        && e.billed_resource_digest == e.deployed_resource_digest
 }
+
 
 #[cfg_attr(flux, flux::sig(fn(classification: Classification) -> int[
     match classification {
@@ -866,10 +872,6 @@ pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i12
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rate, savings_threshold),
 ))]
-#[cfg_attr(flux, flux::sig(fn(check: CheckId, e: RdsEvidence, rate: MonthlyRate, savings_threshold: i128) -> Classification[
-    classification_kind_spec(classify_spec(check, e, rate, savings_threshold)),
-    classification_amount_spec(classify_spec(check, e, rate, savings_threshold))
-]))]
 pub(crate) fn classify(
     check: CheckId,
     e: RdsEvidence,

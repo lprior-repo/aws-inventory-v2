@@ -17,7 +17,7 @@ MissingBool == "missing"
 BoolTrue == "true"
 BoolFalse == "false"
 Threshold == 100
-Rate == 730000
+Rate == 730
 
 CheckKind(check) == IF check = "idle-reader" THEN "reader" ELSE "proxy"
 
@@ -89,7 +89,7 @@ NoRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), Missing)
 NegativeRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), -2)
 ZeroRateInput == Input("idle-reader", Reader(0, 720, 7, "reader"), 0)
 UnboundRateInput == [Input("idle-reader", Reader(0, 720, 7, "reader"), Rate)
-    EXCEPT !.rate = 999999]
+    EXCEPT !.rate = 9999]
 ProxyOneConnectionInput == Input("unused-proxy", Proxy(1, 720, 12), Rate)
 ProxyMissingTargetInput == Input("unused-proxy",
     ProxyRes(0, 720, 12, 0, MissingBool, BoolTrue, BoolFalse, BoolFalse, BoolFalse, BoolTrue), Rate)
@@ -397,7 +397,7 @@ EvidencePriceAndConstants ==
         /\ input.res.digest \in {0, 7, 11, 12}
         /\ input.res.billedHours \in {Missing, 0, -2, 3650, 7300}
         /\ input.res.billedDigest \in {Missing, 0, 7, 8, 11, 12}
-        /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 999999}
+        /\ input.rate \in {-2, Missing, 0, Threshold - 1, Threshold, Threshold + 1, Rate, 9999}
         /\ input.threshold \in {50, Threshold}
 EvidenceTypes == EvidenceKinds /\ EvidenceConnections
     /\ EvidenceWindowsAndProtection /\ EvidenceDutyAndReferences /\ EvidencePriceAndConstants
@@ -416,7 +416,7 @@ EvidenceTypes == EvidenceKinds /\ EvidenceConnections
     /\ NoRateInput.rate = Missing
     /\ NegativeRateInput.rate < 0
     /\ ZeroRateInput.rate = 0
-    /\ UnboundRateInput.rate = 999999
+    /\ UnboundRateInput.rate = 9999
     /\ UnboundRateInput.quoteAmount # UnboundRateInput.rate
     /\ UnboundRateInput.quoteAmount = Rate
     /\ MismatchedCurrencyInput.currency = "EUR"
@@ -682,13 +682,25 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 1
-    /\ history[1] = Result(BoundaryInput)
+    /\ Len(history) = 5
+    /\ history[1] = Result(ReaderInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Rate
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
-    /\ publication = <<Rate>>
+    /\ history[2] = Result(ReaderMissingBilledQuantityInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(ReaderNegativeBilledQuantityInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ history[4] = Result(ReaderMismatchedBilledDigestInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
+    /\ history[5] = Result(ReaderHalfBilledInput)
+    /\ history[5].classification = "priced"
+    /\ history[5].savings = Rate \div 2
+    /\ public_result = history[5]
+    /\ consumer_result = history[5]
+    /\ publication = <<Rate \div 2>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

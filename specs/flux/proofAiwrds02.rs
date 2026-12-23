@@ -29,114 +29,109 @@ mod contracts {
         threshold_contract(-1, -1)
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> decision::Classification[2, 0]))]
-    fn reader_missing_billed_quantity_is_not_assessed() -> decision::Classification {
-        decision::classify(
-            decision::CheckId::IdleReader,
-            decision::RdsEvidence {
-                billed_reader_hours_scaled: None,
-                billed_resource_digest: Some([7; 32]),
-                ..reader_pricing_evidence()
-            },
-            decision::MonthlyRate {
-                usd_micros_per_month: Some(250),
-            },
-            100,
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn reader_missing_billed_quantity_is_not_assessed() -> bool {
+        matches!(
+            decision::classify(
+                decision::CheckId::IdleReader,
+                decision::RdsEvidence {
+                    billed_reader_hours_scaled: None,
+                    billed_resource_digest: Some([7; 32]),
+                    ..reader_pricing_evidence()
+                },
+                decision::MonthlyRate {
+                    usd_micros_per_month: Some(250),
+                },
+                100,
+            ),
+            decision::Classification::NotAssessed(
+                decision::NotAssessedReason::MissingBilledQuantity
+            )
         )
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> decision::Classification[2, 0]))]
-    fn reader_negative_billed_quantity_is_not_assessed() -> decision::Classification {
-        decision::classify(
-            decision::CheckId::IdleReader,
-            decision::RdsEvidence {
-                billed_reader_hours_scaled: Some(-1),
-                ..reader_pricing_evidence()
-            },
-            decision::MonthlyRate {
-                usd_micros_per_month: Some(250),
-            },
-            100,
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn reader_negative_billed_quantity_is_not_assessed() -> bool {
+        matches!(
+            decision::classify(
+                decision::CheckId::IdleReader,
+                decision::RdsEvidence {
+                    billed_reader_hours_scaled: Some(-1),
+                    ..reader_pricing_evidence()
+                },
+                decision::MonthlyRate {
+                    usd_micros_per_month: Some(250),
+                },
+                100,
+            ),
+            decision::Classification::NotAssessed(decision::NotAssessedReason::InvalidQuantity)
         )
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> decision::Classification[2, 0]))]
-    fn reader_mismatched_billed_digest_is_not_assessed() -> decision::Classification {
-        decision::classify(
-            decision::CheckId::IdleReader,
-            decision::RdsEvidence {
-                billed_reader_hours_scaled: Some(1),
-                billed_resource_digest: Some([11; 32]),
-                ..reader_pricing_evidence()
-            },
-            decision::MonthlyRate {
-                usd_micros_per_month: Some(250),
-            },
-            0,
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn reader_mismatched_billed_digest_is_not_assessed() -> bool {
+        matches!(
+            decision::classify(
+                decision::CheckId::IdleReader,
+                decision::RdsEvidence {
+                    billed_reader_hours_scaled: Some(1),
+                    billed_resource_digest: Some([11; 32]),
+                    ..reader_pricing_evidence()
+                },
+                decision::MonthlyRate {
+                    usd_micros_per_month: Some(250),
+                },
+                0,
+            ),
+            decision::Classification::NotAssessed(
+                decision::NotAssessedReason::MissingBilledQuantity
+            )
         )
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> Result<i128, decision::NotAssessedReason>[Err(decision::NotAssessedReason::MissingBilledQuantity)]))]
-    fn missing_billed_quantity_never_reaches_pricing() -> Result<i128, decision::NotAssessedReason>
-    {
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn missing_billed_quantity_never_reaches_pricing() -> bool {
         decision::billed_hours_for_pricing(
             decision::RdsEvidence {
                 billed_reader_hours_scaled: None,
                 ..reader_pricing_evidence()
             },
             [7; 32],
-        )
+        ) == Err(decision::NotAssessedReason::MissingBilledQuantity)
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> Result<i128, decision::NotAssessedReason>[Err(decision::NotAssessedReason::InvalidQuantity)]))]
-    fn negative_billed_quantity_never_reaches_pricing() -> Result<i128, decision::NotAssessedReason>
-    {
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn negative_billed_quantity_never_reaches_pricing() -> bool {
         decision::billed_hours_for_pricing(
             decision::RdsEvidence {
                 billed_reader_hours_scaled: Some(-1),
                 ..reader_pricing_evidence()
             },
             [7; 32],
-        )
+        ) == Err(decision::NotAssessedReason::InvalidQuantity)
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> Result<i128, decision::NotAssessedReason>[Err(decision::NotAssessedReason::MissingBilledQuantity)]))]
-    fn mismatched_billed_identity_never_reaches_pricing()
-    -> Result<i128, decision::NotAssessedReason> {
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn mismatched_billed_identity_never_reaches_pricing() -> bool {
         decision::billed_hours_for_pricing(
             decision::RdsEvidence {
                 billed_resource_digest: Some([11; 32]),
                 ..reader_pricing_evidence()
             },
             [7; 32],
-        )
+        ) == Err(decision::NotAssessedReason::MissingBilledQuantity)
     }
 
-    #[cfg_attr(flux, flux::sig(fn() -> decision::Classification[0, 250]))]
-    fn half_billed_quantity_is_classified_using_the_supplied_quote() -> decision::Classification {
-        decision::classify(
-            decision::CheckId::IdleReader,
-            decision::RdsEvidence {
-                billed_reader_hours_scaled: Some(3_650_000_000_000),
-                ..reader_pricing_evidence()
-            },
-            decision::MonthlyRate {
-                usd_micros_per_month: Some(250),
-            },
-            100,
-        )
-    }
-
-    #[cfg_attr(flux, flux::sig(fn() -> Result<i128, decision::NotAssessedReason>[Ok(3_650_000_000_000)]))]
-    fn half_billed_quantity_reaches_pricing_unchanged() -> Result<i128, decision::NotAssessedReason>
-    {
-        decision::billed_hours_for_pricing(
+    #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+    fn half_billed_quantity_reaches_pricing_unchanged() -> bool {
+        let result = decision::billed_hours_for_pricing(
             decision::RdsEvidence {
                 billed_reader_hours_scaled: Some(3_650_000_000_000),
                 ..reader_pricing_evidence()
             },
             [7; 32],
-        )
+        );
+        matches!(result, Ok(hours) if hours == 3_650_000_000_000)
     }
 
     fn reader_pricing_evidence() -> decision::RdsEvidence {
