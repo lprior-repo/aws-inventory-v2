@@ -16,6 +16,8 @@ use deadline_decision::{
     classify_bucket,
     classify_deadline,
     classify_deadline_spec,
+    days_remaining,
+    difference_fits,
 };
 
 fn day_twelve_is_in_first_window()
@@ -72,6 +74,33 @@ fn unknown_signal_state_never_becomes_pending()
 {
     let classification = classify_deadline(SignalState::Unknown, Some(12));
     assert(classification == DeadlineClass::Unknown);
+}
+
+fn exact_checked_subtraction_boundaries() {
+    let min = days_remaining(0, i64::MIN);
+    let max = days_remaining(0, i64::MAX);
+    let under = days_remaining(1, i64::MIN);
+    let over = days_remaining(-1, i64::MAX);
+    assert(min == Some(i64::MIN));
+    assert(max == Some(i64::MAX));
+    assert(under == None);
+    assert(over == None);
+}
+
+fn exact_checked_subtraction_near_misses_recover() {
+    let min = days_remaining(1, i64::MIN + 1);
+    let max = days_remaining(-1, i64::MAX - 1);
+    assert(min == Some(i64::MIN));
+    assert(max == Some(i64::MAX));
+}
+
+fn representability_matches_checked_subtraction(as_of: i64, deadline: i64) {
+    let result = days_remaining(as_of, deadline);
+    assert(result.is_some() == difference_fits(as_of, deadline));
+    match result {
+        Some(days) => assert(days as int == deadline as int - as_of as int),
+        None => assert(!difference_fits(as_of, deadline)),
+    }
 }
 
 fn main() {
