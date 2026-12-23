@@ -182,7 +182,7 @@ FindingWithLookback(check, ev, rate, lookback) ==
         outcome |-> outcome,
         currency |-> rate.currency,
         rateDigits |-> rate.digits,
-        component |-> IF outcome = "priced" AND ev.age >= 91
+        component |-> IF outcome = "priced" /\ ev.age >= 91
                        THEN MonthlyCost(ev.gib, rate) ELSE NoSavings]
 
 Classify(check, ev, rate) == ClassifyWithLookback(check, ev, rate, Lookback)

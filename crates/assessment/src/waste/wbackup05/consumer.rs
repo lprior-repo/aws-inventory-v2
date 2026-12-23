@@ -188,6 +188,48 @@ fn resolve_monthly_rate<'a>(
     })
 }
 
+fn source_matches_evidence(
+    check: CheckId,
+    evidence: BackupEvidence<'_>,
+    resource: &inventory_core::inventory::ResourceKey,
+) -> bool {
+    let Some(scope) = evidence.dependency_scope else {
+        return false;
+    };
+    let expected_scope = format!(
+        "aws/{}/{}",
+        resource.account.as_str(),
+        resource.region.as_str()
+    );
+    if scope != expected_scope {
+        return false;
+    }
+    let fields = match check {
+        CheckId::OrphanedClusterSnapshot => [
+            (
+                evidence.measured_monthly_charge_ref,
+                "measured-monthly-charge",
+            ),
+            (evidence.binding_quote_ref, "binding-quote"),
+        ],
+        CheckId::VaultLockExcludedCleanup => [
+            (evidence.vault_lock_mode_ref, "vault-lock-mode"),
+            (evidence.retention_expires_at_ref, "retention-expires-at"),
+        ],
+    };
+    fields.into_iter().all(|(reference, field)| {
+        reference.is_none_or(|reference| {
+            super::resource_evidence_reference_matches(
+                Some(scope),
+                Some(resource.id.as_str()),
+                resource.kind.as_str(),
+                field,
+                Some(reference),
+            )
+        })
+    })
+}
+
 pub(super) fn evidence_source_matches(
     check: CheckId,
     evidence: BackupEvidence<'_>,
