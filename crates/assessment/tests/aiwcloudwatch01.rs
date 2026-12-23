@@ -1,4 +1,14 @@
 use inventory_assessment::evidence::fact::{AmountBasis, CoverageClass, ReasonCode, ResourceScope};
+use inventory_assessment::waste::wcloudwatch01::{
+    evaluate_pack, CheckId, DailyIncomingObservation, Disposition, EconomicEffect, FindingClass,
+    FindingReason, LogGroupEvidence, NoEconomicClaimReason, NoFindingReason, NotAssessedReason,
+    Observed, PriceQuote, PredicateObserved, QuotePartition, QuoteService, QuoteSource, QuoteUnit,
+    Retention, CHECK_TABLE, DAILY_METRIC_SOURCE, LOG_GROUP_SOURCE, MAX_EVIDENCE_ROWS,
+    STALE_LOOKBACK_DAYS, BILLING_SOURCE, LOG_STREAM_SOURCE,
+};
+
+fn evidence() -> LogGroupEvidence {
+    LogGroupEvidence {
         account: "synthetic-account".to_owned(),
         resource_id: "log-group:app".to_owned(),
         evidence_reference: inventory_assessment::evidence::fact::EvidenceReference::from_bytes([1; 32]),
