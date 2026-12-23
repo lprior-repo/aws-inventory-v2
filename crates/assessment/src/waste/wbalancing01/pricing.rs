@@ -130,7 +130,11 @@ pub fn proven_price<'index, 'spec>(
             && rate.term_type() == spec.term_type
             && rate.as_rate().is_some()
     });
-    if matching_rates.next() != Some(component.rate()) || matching_rates.next().is_some() {
+    if !matching_rates
+        .next()
+        .is_some_and(|rate| std::ptr::eq(rate, component.rate()))
+        || matching_rates.next().is_some()
+    {
         return Err(PricingAdapterError::MissingLoadBalancerRate);
     }
     let rate = component.rate();

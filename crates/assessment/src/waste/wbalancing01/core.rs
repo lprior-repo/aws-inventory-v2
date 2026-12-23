@@ -84,7 +84,7 @@ impl SubjectIdentity for u64 {
 #[cfg(not(inventory_verus))]
 impl SubjectIdentity for ObservationKey {
     fn same_identity(left: &Self, right: &Self) -> bool {
-        observation_keys_match(*left, *right)
+        left == right
     }
 }
 
