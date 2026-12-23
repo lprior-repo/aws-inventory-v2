@@ -399,7 +399,6 @@ impl<'schema> InventoryLibrary<'schema> {
     pub async fn run(
         &self,
         subject: Subject,
-
         question: Question,
         projection: &projection::BoundProjection,
         account: Option<&str>,
