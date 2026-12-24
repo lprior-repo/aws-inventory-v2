@@ -31,7 +31,7 @@ fn complete_window_count_is_ninety(
 fn production_daily_zero_reducer_accepts_ninety_known_zero_observations() -> bool {
     let mut observations = Vec::new();
     let mut index = 0usize;
-    while index < STALE_LOOKBACK_DAYS {
+    while index < 90 {
         observations.push(DailyIncomingObservation {
             day_utc: index as i64,
             incoming_bytes: Observed::Known(0),
@@ -45,7 +45,7 @@ fn production_daily_zero_reducer_accepts_ninety_known_zero_observations() -> boo
 fn production_daily_zero_reducer_rejects_nonzero_known() -> bool {
     let mut observations = Vec::new();
     let mut index = 0usize;
-    while index < STALE_LOOKBACK_DAYS {
+    while index < 90 {
         observations.push(DailyIncomingObservation {
             day_utc: index as i64,
             incoming_bytes: if index == 45 {
@@ -63,7 +63,7 @@ fn production_daily_zero_reducer_rejects_nonzero_known() -> bool {
 fn production_daily_zero_reducer_excludes_missing_and_partial() -> bool {
     let mut observations = Vec::new();
     let mut index = 0usize;
-    while index < STALE_LOOKBACK_DAYS {
+    while index < 90 {
         observations.push(DailyIncomingObservation {
             day_utc: index as i64,
             incoming_bytes: if index == 45 {

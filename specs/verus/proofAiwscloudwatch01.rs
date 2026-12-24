@@ -127,7 +127,7 @@ exec fn witness_production_policy_boundaries() {
     assert(maximum_storage);
 }
 
-open spec fn observation_pair(observation: DailyIncomingObservation) -> (i64, i8) {
+pub open spec fn observation_pair(observation: DailyIncomingObservation) -> (i64, i8) {
     (
         observation.day_utc,
         match observation.incoming_bytes {
@@ -139,7 +139,7 @@ open spec fn observation_pair(observation: DailyIncomingObservation) -> (i64, i8
     )
 }
 
-open spec fn abstract_observations_of(
+pub open spec fn abstract_observations_of(
     observations: Seq<DailyIncomingObservation>,
 ) -> Seq<(i64, i8)> {
     observations.map(
