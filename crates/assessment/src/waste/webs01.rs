@@ -231,7 +231,7 @@ impl ResolvedRates {
         result.storage_usd_micros_per_gib_month == storage_usd_micros_per_gib_month,
         result.iops_usd_micros_per_unit_month == iops_usd_micros_per_unit_month,
     ))]
-    #[cfg(not(inventory_verus))]
+    #[cfg(test)]
     pub(crate) fn from_usd_micros(
         storage_usd_micros_per_gib_month: Option<i128>,
         iops_usd_micros_per_unit_month: Option<i128>,
@@ -530,6 +530,7 @@ pub(crate) mod flux_core;
 pub mod intake;
 
 webs01_exec! {
+#[cfg(any(flux, inventory_verus))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == quantities_valid_spec(vol)))]
 #[cfg_attr(flux, flux::sig(fn(vol: VolumeEvidence[@gib, @iops_present, @days_present]) -> bool{v: v == (gib >= 0)}))]

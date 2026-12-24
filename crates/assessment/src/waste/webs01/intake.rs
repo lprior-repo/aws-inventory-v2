@@ -1,4 +1,3 @@
-
 use inventory_core::inventory::{AccountId, InventoryError, Kind, Region, ResourceId, ResourceKey};
 
 use crate::evidence::fact::{
@@ -251,13 +250,13 @@ pub fn publish_volume_sections<'a>(
     builder: &mut ViewBuilder<'a>,
     publications: &[Webs01Publication<'a>],
 ) -> Result<(), Webs01IntakeError> {
-    if let Some(first) = publications.first() {
-        if publications.iter().skip(1).any(|item| {
+    if let Some(first) = publications.first()
+        && publications.iter().skip(1).any(|item| {
             item.observation.resource.account != first.observation.resource.account
                 || item.observation.resource.region != first.observation.resource.region
-        }) {
-            return Err(Webs01IntakeError::MixedResourceScope);
-        }
+        })
+    {
+        return Err(Webs01IntakeError::MixedResourceScope);
     }
     if publications
         .iter()
@@ -609,26 +608,6 @@ fn has_mixed_resource_scope(builder: &ViewBuilder<'_>, resource: &ResourceKey) -
         })
 }
 
-fn invalidate_after_rejection<'a>(
-    builder: &mut ViewBuilder<'a>,
-    observation: Webs01Observation<'a>,
-    section_id: &'a str,
-    cause: Webs01IntakeError,
-) -> Result<Webs01IntakeOutcome, Webs01IntakeError> {
-    match invalidate_subject_section(builder, observation, section_id) {
-        Ok(()) => Err(cause),
-        Err(error) => Err(error),
-    }
-}
-
-fn invalidate_subject_section<'a>(
-    builder: &mut ViewBuilder<'a>,
-    observation: Webs01Observation<'a>,
-    section_id: &'a str,
-) -> Result<(), Webs01IntakeError> {
-    replace_section_preserving_other_subjects(builder, observation, section_id, &[], false)
-}
-
 fn finding_matches_subject(
     finding: &Finding,
     observation: Webs01Observation<'_>,
@@ -649,180 +628,6 @@ fn finding_matches_subject(
             }
             ResourceScope::Unknown => true,
         }
-}
-
-fn replace_section_preserving_other_subjects<'a>(
-    builder: &mut ViewBuilder<'a>,
-    observation: Webs01Observation<'a>,
-    section_id: &'a str,
-    current_findings: &[&'a Finding],
-    publish_current: bool,
-) -> Result<(), Webs01IntakeError> {
-    let subject_key = observation.resource.id.as_str().as_bytes();
-    let mut findings = Vec::new();
-    let mut bindings = Vec::new();
-    let mut resource_coverage = Vec::new();
-    let mut source_links = Vec::new();
-    let published = if publish_current {
-        current_findings.first().copied()
-    } else {
-        None
-    };
-
-    if let Some(section) = builder.section(section_id) {
-        for view in section.findings() {
-            let finding = view.finding();
-            if finding_matches_subject(finding, observation, subject_key) {
-                continue;
-            }
-            findings.push(finding);
-            bindings.push(FindingResourceBinding::new(finding, view.resource()));
-            source_links.push((view.resource(), finding.evidence_source()));
-        }
-        resource_coverage.extend(
-            section
-                .resource_coverage()
-                .iter()
-                .filter(|coverage| coverage.resource() != observation.resource)
-                .copied(),
-        );
-    }
-
-    if publish_current {
-        for finding in current_findings {
-            findings.push(*finding);
-            bindings.push(FindingResourceBinding::new(finding, observation.resource));
-            source_links.push((observation.resource, finding.evidence_source()));
-        }
-        if let Some(finding) = published {
-            let context = finding.selected_context();
-            resource_coverage.push(ResourceCoverageEvidence::new(
-                observation.resource,
-                context.eligibility(),
-                !matches!(context.scope(), ResourceScope::Unknown),
-                finding.evidence_source(),
-            ));
-        }
-    } else {
-        resource_coverage.push(ResourceCoverageEvidence::new(
-            observation.resource,
-            Eligibility::Unknown,
-            false,
-            CANONICAL_VOLUME_EVIDENCE_SOURCE,
-        ));
-    }
-
-    let unknown_coverage = resource_coverage
-        .iter()
-        .any(|coverage| coverage.eligibility() == Eligibility::Unknown);
-    let evidence_complete = !resource_coverage.is_empty()
-        && findings
-            .iter()
-            .all(|finding| finding.envelope().coverage_class() == CoverageClass::Fresh)
-        && resource_coverage
-            .iter()
-            .all(|coverage| coverage.observed() && coverage.eligibility() != Eligibility::Unknown);
-    let status = if resource_coverage.is_empty() {
-        SectionStatus::Unavailable
-    } else if evidence_complete {
-        SectionStatus::Complete
-    } else {
-        SectionStatus::Partial
-    };
-    let (eligible_resources, default_resources, expected_scopes) = if unknown_coverage {
-        (
-            ResourceDenominator::Unknown,
-            ResourceDenominator::Unknown,
-            ScopeDenominator::Unknown,
-        )
-    } else {
-        let eligible = resource_coverage
-            .iter()
-            .filter(|coverage| coverage.eligibility() == Eligibility::Eligible)
-            .count();
-        let observed = resource_coverage
-            .iter()
-            .filter(|coverage| {
-                coverage.eligibility() == Eligibility::Eligible && coverage.observed()
-            })
-            .count();
-        let defaults = resource_coverage
-            .iter()
-            .filter(|coverage| coverage.eligibility() == Eligibility::DefaultResource)
-            .count();
-        let observed_defaults = resource_coverage
-            .iter()
-            .filter(|coverage| {
-                coverage.eligibility() == Eligibility::DefaultResource && coverage.observed()
-            })
-            .count();
-        (
-            ResourceDenominator::Known {
-                eligible: u32::try_from(eligible).map_err(|_| ViewError::InvalidDenominator)?,
-                observed: u32::try_from(observed).map_err(|_| ViewError::InvalidDenominator)?,
-            },
-            ResourceDenominator::Known {
-                eligible: u32::try_from(defaults).map_err(|_| ViewError::InvalidDenominator)?,
-                observed: u32::try_from(observed_defaults)
-                    .map_err(|_| ViewError::InvalidDenominator)?,
-            },
-            ScopeDenominator::Known { expected: 0 },
-        )
-    };
-    let input = SectionInput {
-        id: section_id,
-        status,
-        findings: &findings,
-        eligible_resources,
-        default_resources,
-        resource_coverage: &resource_coverage,
-        expected_scopes,
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: published.map_or(observation.observed_at_ms, |finding| {
-            finding.envelope().observed_at_ms()
-        }),
-    };
-    match builder.replace_section_with_finding_resources(input, &bindings) {
-        Ok(()) => Ok(()),
-        Err(ViewError::SectionNotFound) => {
-            let input = SectionInput {
-                id: section_id,
-                status,
-                findings: &findings,
-                eligible_resources,
-                default_resources,
-                resource_coverage: &resource_coverage,
-                expected_scopes,
-                scope_outcomes: &[],
-                source_links: &source_links,
-                scope_explanations: &[],
-                observed_at_ms: published.map_or(observation.observed_at_ms, |finding| {
-                    finding.envelope().observed_at_ms()
-                }),
-            };
-            builder.add_section_with_finding_resources(input, &bindings)?;
-            Ok(())
-        }
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn publish_section<'a>(
-    log: &'a FindingLog,
-    builder: &mut ViewBuilder<'a>,
-    observation: Webs01Observation<'a>,
-    section_id: &'a str,
-) -> Result<(), Webs01IntakeError> {
-    let subject_key = observation.resource.id.as_str().as_bytes();
-    let latest = log
-        .entries()
-        .iter()
-        .filter(|finding| finding_matches_subject(finding, observation, subject_key))
-        .max_by_key(|finding| (finding.period(), finding.envelope().observed_at_ms()));
-    let findings: Vec<&Finding> = latest.into_iter().collect();
-    replace_section_preserving_other_subjects(builder, observation, section_id, &findings, true)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

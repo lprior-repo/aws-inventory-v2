@@ -1,4 +1,3 @@
-
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceReference, FactError, FindingLog, NextAction,
 };
@@ -198,7 +197,6 @@ fn recommendation<'a>(
         BillingPeriod::Monthly,
     )
 }
-
 
 #[test]
 fn priced_unattached_observation_publishes_and_projects() {
@@ -628,7 +626,8 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
         1,
         "replaying one identity must not duplicate or erase the other subject"
     );
-    recommendation(&builder, CheckId::UnattachedVolume, &first, 1).must("first subject stays current");
+    recommendation(&builder, CheckId::UnattachedVolume, &first, 1)
+        .must("first subject stays current");
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &second, 2),
         Err(Webs01ProjectionError::IdentityNotBound)
@@ -726,7 +725,6 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
     assert_eq!(current.amount().must("priced").as_str(), "800.00");
 }
 
-
 #[test]
 fn missing_iops_observation_records_no_claim() {
     let key = key();
@@ -755,7 +753,6 @@ fn missing_iops_observation_records_no_claim() {
         "missing required IOPS evidence cannot establish a finding"
     );
 }
-
 
 #[test]
 fn gp3_provisioned_iops_at_31_days_never_produces_a_stale_iops_finding_through_intake() {
@@ -877,7 +874,6 @@ fn zero_savings_does_not_create_a_finding_or_savings_claim() {
     );
 }
 
-
 #[test]
 fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
     for (check, expected_amount, expected_micros) in [
@@ -928,7 +924,6 @@ fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
         );
     }
 }
-
 
 #[test]
 fn competing_amount_is_rejected_by_the_ledger() {
@@ -1154,7 +1149,6 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
     }
 }
 
-
 #[test]
 fn failed_replacement_leaves_no_stale_current_price_for_each_id() {
     for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
@@ -1280,8 +1274,8 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
         let accepted_publications = publications.get(..1).must("accepted publication");
         publish_observations(&log, &mut builder, accepted_publications)
             .must("publish prior observation");
-        let prior = recommendation(&builder, check, &key, 1)
-            .must("historical accepted recommendation");
+        let prior =
+            recommendation(&builder, check, &key, 1).must("historical accepted recommendation");
         assert_eq!(
             prior.amount().must("initial amount").as_str(),
             expected_amount
@@ -1775,7 +1769,6 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
     }
 }
 
-
 #[test]
 fn missing_section_yields_no_recommendation() {
     let builder = ViewBuilder::new();
@@ -1785,7 +1778,6 @@ fn missing_section_yields_no_recommendation() {
         Err(Webs01ProjectionError::SectionNotCurrent)
     );
 }
-
 
 #[test]
 fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
@@ -1875,7 +1867,6 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
         BillingPeriod::Monthly
     );
 }
-
 
 #[test]
 fn classified_priced_outcome_maps_to_a_gross_amount() {
@@ -2239,18 +2230,14 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
     assert_eq!(
         findings
             .iter()
-            .filter(|finding| {
-                finding.rule_id() == Some(&serde_json::json!(UNATTACHED_RULE_ID))
-            })
+            .filter(|finding| { finding.rule_id() == Some(&serde_json::json!(UNATTACHED_RULE_ID)) })
             .count(),
         2
     );
     assert_eq!(
         findings
             .iter()
-            .filter(|finding| {
-                finding.rule_id() == Some(&serde_json::json!(STALE_IOPS_RULE_ID))
-            })
+            .filter(|finding| { finding.rule_id() == Some(&serde_json::json!(STALE_IOPS_RULE_ID)) })
             .count(),
         2
     );
