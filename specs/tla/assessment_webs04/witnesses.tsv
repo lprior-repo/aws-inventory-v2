@@ -1,0 +1,5 @@
+AssessmentWebs04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWebs04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWebs04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWebs04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWebs04.conflict-recovery.expect-violation.cfg	12	Invariant NotReachedConflictRecovery is violated.

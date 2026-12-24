@@ -12,6 +12,7 @@ pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
+    admit: impl AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
     resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
     let (work, hosts) = enumeration_work(context, sweep, regions)?;
@@ -40,6 +41,7 @@ pub(in crate::execution) async fn seed_enumerations(
             "scheduled roots exceed planned roots",
         ))?;
     // Persist excluded scopes too. They never grant deletion authority.
+    admit(&work).await?;
     context.store.seed_works(&work).await?;
     Ok(counts)
 }
@@ -744,7 +746,8 @@ pub(in crate::execution) mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = slots;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
+            let counts =
+                seed_enumerations(&context, &sweep, &regions, async |_| Ok(()), drop).await?;
             let roots: Vec<(Vec<u8>, bool)> = sqlx::query_as(
                 "SELECT scope_key,state=0 FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
             )

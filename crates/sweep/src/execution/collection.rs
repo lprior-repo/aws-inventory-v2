@@ -10,6 +10,33 @@ mod standalone;
 pub(super) use fleet::collect_shared;
 pub use standalone::{BootstrapCatalog, PreparedSweep};
 
+pub(in crate::execution) fn plan_for_work(
+    store: &impl InventoryStore,
+    account: &AccountId,
+    home: &RegionId,
+    work: &[WorkSpec],
+    filtered: bool,
+    selected_regions: Vec<Region>,
+) -> Result<Option<SweepPlan>, SweepError> {
+    if work.is_empty() {
+        return Ok(None);
+    }
+    let partition = SweepPartition::from_home_region(home.as_str()).map_err(SweepError::from)?;
+    let (mode, regions) = if filtered {
+        (SweepSelectionMode::Selected, selected_regions)
+    } else {
+        (SweepSelectionMode::Full, Vec::new())
+    };
+    let selection =
+        SweepSelection::from_dimensions(mode, account.clone(), partition, regions, &[])?;
+    let plan = SweepPlan::new(
+        selection,
+        *store.registry().digest(),
+        work.iter().map(WorkSpec::scope),
+    )?;
+    Ok(Some(plan))
+}
+
 pub(super) struct Resources {
     context: Context,
     statistics: StatisticsHandle,
@@ -390,6 +417,7 @@ async fn seed_and_drain(
     metrics: &mut crate::SweepMetrics,
     discover: impl Future<Output = Result<Vec<Region>, SweepError>>,
     region_overflow: &'static str,
+    admit: impl AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
@@ -400,7 +428,7 @@ async fn seed_and_drain(
             Region::Regional(region) => Some(region.as_str().to_owned()),
         })
         .collect::<std::collections::BTreeSet<_>>();
-    let roots = seed_enumerations(context, sweep, &regions, |hosts| {
+    let roots = seed_enumerations(context, sweep, &regions, admit, |hosts| {
         drop(inventory_sdk_runtime::prefetch_dns(hosts));
     })
     .await?;

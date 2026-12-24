@@ -118,6 +118,18 @@ name = "managed_db_proration_flux"
 path = "../flux/check_flux.rs"
 
 [[bin]]
+name = "aio25-deadline-verus"
+path = "../verus/assessment_aio25/check.rs"
+
+[[bin]]
+name = "aio25-deadline-flux"
+path = "../flux/check_aio25.rs"
+
+[[bin]]
+name = "aio25-deadline-tla"
+path = "../tla/assessment_aio25/check.rs"
+
+[[bin]]
 name = "aiv11-ownership-verus"
 path = "../verus/aiv11/check_verus.rs"
 
@@ -133,3 +145,14 @@ path = "../verus/check_air15.rs"
 name = "air15-flux"
 path = "../verus/check_air15_flux.rs"
 
+[[bin]]
+name = "aiwec206-flux"
+path = "src/aiwec206_flux.rs"
+
+[[bin]]
+name = "aiwec206-verus"
+path = "src/aiwec206_verus.rs"
+
+[[bin]]
+name = "aiwec206-tla"
+path = "../tla/assessment_wec206/check.rs"
