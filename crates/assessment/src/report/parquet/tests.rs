@@ -541,6 +541,7 @@ fn complete_empty_section_reports_verified_zero_counts() -> Result<(), Box<dyn E
     Ok(())
 }
 
+#[test]
 fn required_unknown_column_is_rejected_after_valid_schema_and_recovers()
 -> Result<(), Box<dyn Error>> {
     let key = resource_key("i-0abc1234")?;
