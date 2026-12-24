@@ -11,6 +11,26 @@ verus! {
 
 use wlambda02::*;
 
+/// Deployed function digest for spec evidence; Verus cannot elaborate `[x; 32]` in spec mode.
+pub open spec fn function_digest_spec() -> [u8; 32] {
+    [
+        7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8,
+        7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8,
+        7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8,
+        7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8,
+    ]
+}
+
+/// Deployed version digest for spec evidence.
+pub open spec fn version_digest_spec() -> [u8; 32] {
+    [
+        9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8,
+        9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8,
+        9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8,
+        9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8,
+    ]
+}
+
 /// Complete hygiene evidence for a deployed function with the given observations.
 pub open spec fn fn_evidence_spec(invocations: Option<i128>, lookback: Option<i128>) -> LambdaEvidence {
     LambdaEvidence {
@@ -25,7 +45,7 @@ pub open spec fn fn_evidence_spec(invocations: Option<i128>, lookback: Option<i1
         version_size_kib: None,
         storage_rate_per_gib_month: None,
         protected: false,
-        deployed_resource_digest: Some([7u8; 32]),
+        deployed_resource_digest: Some(function_digest_spec()),
     }
 }
 
@@ -43,7 +63,7 @@ pub open spec fn ver_evidence_spec(references: Option<i128>, size_kib: Option<i1
         version_size_kib: size_kib,
         storage_rate_per_gib_month: None,
         protected: false,
-        deployed_resource_digest: Some([9u8; 32]),
+        deployed_resource_digest: Some(version_digest_spec()),
     }
 }
 
@@ -165,14 +185,14 @@ proof fn witness_zero_kib_version_flagged() {
 proof fn witness_negative_kib_version_invalid() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence_spec(Some(0), Some(-1)),
+        ver_evidence_spec(Some(0), Some(-1i128)),
         90,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 /// Negative lookback is an invalid quantity, never a flag.
 proof fn witness_negative_lookback_invalid() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), Some(-1)), 90)
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), Some(-1i128)), 90)
         == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
