@@ -51,7 +51,7 @@ impl WorkCommit {
             Self::PageWithExpectedChildren {
                 item,
                 expected_children,
-            } => item.payload_bytes_with_expected_children(&expected_children),
+            } => item.payload_bytes_with_expected_children(expected_children),
             Self::Finish(item) => item.payload_bytes(),
         }
     }
