@@ -325,25 +325,49 @@ fn byte_array_eq<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == sha256_zero_spec(sha)))]
 fn sha256_all_zero(sha: [u8; 32]) -> bool {
-    sha[0] == 0 && sha[1] == 0 && sha[2] == 0 && sha[3] == 0
-        && sha[4] == 0 && sha[5] == 0 && sha[6] == 0 && sha[7] == 0
-        && sha[8] == 0 && sha[9] == 0 && sha[10] == 0 && sha[11] == 0
-        && sha[12] == 0 && sha[13] == 0 && sha[14] == 0 && sha[15] == 0
-        && sha[16] == 0 && sha[17] == 0 && sha[18] == 0 && sha[19] == 0
-        && sha[20] == 0 && sha[21] == 0 && sha[22] == 0 && sha[23] == 0
-        && sha[24] == 0 && sha[25] == 0 && sha[26] == 0 && sha[27] == 0
-        && sha[28] == 0 && sha[29] == 0 && sha[30] == 0 && sha[31] == 0
+    sha[0] == 0
+        && sha[1] == 0
+        && sha[2] == 0
+        && sha[3] == 0
+        && sha[4] == 0
+        && sha[5] == 0
+        && sha[6] == 0
+        && sha[7] == 0
+        && sha[8] == 0
+        && sha[9] == 0
+        && sha[10] == 0
+        && sha[11] == 0
+        && sha[12] == 0
+        && sha[13] == 0
+        && sha[14] == 0
+        && sha[15] == 0
+        && sha[16] == 0
+        && sha[17] == 0
+        && sha[18] == 0
+        && sha[19] == 0
+        && sha[20] == 0
+        && sha[21] == 0
+        && sha[22] == 0
+        && sha[23] == 0
+        && sha[24] == 0
+        && sha[25] == 0
+        && sha[26] == 0
+        && sha[27] == 0
+        && sha[28] == 0
+        && sha[29] == 0
+        && sha[30] == 0
+        && sha[31] == 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
 fn price_unit_eq(left: PriceUnit, right: PriceUnit) -> bool {
-    match (left, right) {
-        (PriceUnit::ListenerHours, PriceUnit::ListenerHours) => true,
-        (PriceUnit::LoadBalancerHours, PriceUnit::LoadBalancerHours) => true,
-        (PriceUnit::Other, PriceUnit::Other) => true,
-        _ => false,
-    }
+    matches!(
+        (left, right),
+        (PriceUnit::ListenerHours, PriceUnit::ListenerHours)
+            | (PriceUnit::LoadBalancerHours, PriceUnit::LoadBalancerHours)
+            | (PriceUnit::Other, PriceUnit::Other)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -361,13 +385,16 @@ fn region_binding_eq(left: RegionBinding, right: RegionBinding) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
 pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConfiguration) -> bool {
-    let scheme_eq = match (left.scheme, right.scheme) {
-        (LoadBalancerScheme::Internal, LoadBalancerScheme::Internal) => true,
-        (LoadBalancerScheme::InternetFacing, LoadBalancerScheme::InternetFacing) => true,
-        _ => false,
-    };
+    let scheme_eq = matches!(
+        (left.scheme, right.scheme),
+        (LoadBalancerScheme::Internal, LoadBalancerScheme::Internal)
+            | (LoadBalancerScheme::InternetFacing, LoadBalancerScheme::InternetFacing)
+    );
     let result = scheme_eq
-        && byte_array_eq(left.availability_zones_digest, right.availability_zones_digest)
+        && byte_array_eq(
+            left.availability_zones_digest,
+            right.availability_zones_digest,
+        )
         && byte_array_eq(left.listener_rules_digest, right.listener_rules_digest)
         && byte_array_eq(left.target_set_digest, right.target_set_digest);
     #[cfg(inventory_verus)]
@@ -729,7 +756,8 @@ pub fn subject_facts<S: Copy + Ord + PartialEq>(
 ) -> SubjectFacts {
     let pair = observation.signal.and_then(|signal| signal.duplicate_pair);
     SubjectFacts {
-        pair_ids_equal: pair.is_some_and(|pair| pair.first_load_balancer == pair.second_load_balancer),
+        pair_ids_equal: pair
+            .is_some_and(|pair| pair.first_load_balancer == pair.second_load_balancer),
         subject_in_pair: pair.is_some_and(|pair| {
             observation.subject == pair.first_load_balancer
                 || observation.subject == pair.second_load_balancer
@@ -1390,18 +1418,18 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
 ) -> bool {
     let result = match signal {
         Some(signal) => {
-            let unit_matches = match (signal.unit, policy.unit) {
-                (SignalUnit::ListenerReferences, SignalUnit::ListenerReferences) => true,
-                (SignalUnit::OverlappingLoadBalancers, SignalUnit::OverlappingLoadBalancers) => true,
-                _ => false,
-            };
-            let state_matches = match (signal.state, policy.state) {
-                (SignalState::Shared, SignalState::Shared) => true,
-                (SignalState::Unshared, SignalState::Unshared) => true,
-                (SignalState::Overlapping, SignalState::Overlapping) => true,
-                (SignalState::Disjoint, SignalState::Disjoint) => true,
-                _ => false,
-            };
+            let unit_matches = matches!(
+                (signal.unit, policy.unit),
+                (SignalUnit::ListenerReferences, SignalUnit::ListenerReferences)
+                    | (SignalUnit::OverlappingLoadBalancers, SignalUnit::OverlappingLoadBalancers)
+            );
+            let state_matches = matches!(
+                (signal.state, policy.state),
+                (SignalState::Shared, SignalState::Shared)
+                    | (SignalState::Unshared, SignalState::Unshared)
+                    | (SignalState::Overlapping, SignalState::Overlapping)
+                    | (SignalState::Disjoint, SignalState::Disjoint)
+            );
             let evidence_matches = match (
                 policy.unit,
                 signal.listener_references,
@@ -1458,18 +1486,11 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(*observation, facts)))]
-fn eligible<S: Copy + Ord + PartialEq>(
-    observation: &Observation<S>,
-    facts: SubjectFacts,
-) -> bool {
+fn eligible<S: Copy + Ord + PartialEq>(observation: &Observation<S>, facts: SubjectFacts) -> bool {
     let policy = observation.id.core();
     let core_matches = eligible_core_matches(observation, policy);
-    let signal_matches = eligible_signal_matches(
-        observation.signal,
-        policy,
-        observation.interval,
-        facts,
-    );
+    let signal_matches =
+        eligible_signal_matches(observation.signal, policy, observation.interval, facts);
     let result = core_matches && signal_matches;
     #[cfg(inventory_verus)]
     proof! {
@@ -1518,6 +1539,7 @@ fn amount_fault<S: Copy>(price: &Price<S>) -> Option<UnpricedReason> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantity_matches_spec(*observation, *price)))]
 fn quantity_matches<S: Copy>(observation: &Observation<S>, price: &Price<S>) -> Option<bool> {
+    #[cfg(inventory_verus)]
     let result = match observation.signal {
         None => None,
         Some(signal) => match signal.billable_quantity_scaled {
@@ -1525,6 +1547,11 @@ fn quantity_matches<S: Copy>(observation: &Observation<S>, price: &Price<S>) -> 
             Some(quantity_scaled) => Some(quantity_scaled == price.quantity_scaled),
         },
     };
+    #[cfg(not(inventory_verus))]
+    let result = observation
+        .signal
+        .and_then(|signal| signal.billable_quantity_scaled)
+        .map(|quantity_scaled| quantity_scaled == price.quantity_scaled);
     #[cfg(inventory_verus)]
     proof! {
         reveal(quantity_matches_spec);
@@ -1879,10 +1906,7 @@ pub fn classify<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Classification<S> {
-    let price_subject = match price {
-        None => None,
-        Some(price) => Some(price.subject),
-    };
+    let price_subject = price.map(|price| price.subject);
     let facts = subject_facts(&observation, price_subject);
     let selection = match price {
         #[cfg(any(inventory_verus, flux))]
