@@ -409,6 +409,30 @@ pub fn classify(check: CheckId, e: LambdaEvidence, min_lookback_days: i128) -> C
     }
 }
 
+/// True for the function kind; a match keeps the kind test transparent to Verus.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (kind == ResourceKind::Function),
+))]
+fn is_function(kind: ResourceKind) -> bool {
+    match kind {
+        ResourceKind::Function => true,
+        ResourceKind::Version => false,
+    }
+}
+
+/// True for the version kind; a match keeps the kind test transparent to Verus.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (kind == ResourceKind::Version),
+))]
+fn is_version(kind: ResourceKind) -> bool {
+    match kind {
+        ResourceKind::Version => true,
+        ResourceKind::Function => false,
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_hygiene_spec(e, min_lookback_days),
@@ -417,7 +441,7 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
     if e.deployed_resource_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
     }
-    if e.resource_kind != ResourceKind::Function || e.protected {
+    if !is_function(e.resource_kind) || e.protected {
         return Classification::NotEligible;
     }
     let invocations = match e.invocations_over_lookback {
@@ -471,7 +495,7 @@ fn classify_version(e: LambdaEvidence) -> Classification {
     if e.deployed_resource_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
     }
-    if e.resource_kind != ResourceKind::Version || e.protected {
+    if !is_version(e.resource_kind) || e.protected {
         return Classification::NotEligible;
     }
     match e.alias_references {

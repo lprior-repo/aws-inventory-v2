@@ -79,6 +79,7 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         result.alias_references == Some(0),
         result.invocation_targets == Some(0),
         result.version_reference_closure_complete == Some(true),
+        result.version_size_kib == None::<i128>,
         !result.protected,
         result.deployed_resource_digest.is_some(),
 {
