@@ -15,7 +15,8 @@ Missing == -1
 NoValue == "missing"
 NoScope == [account |-> -1, region |-> -1]
 NoSeries == [i \in 1..30 |-> [day |-> i - 1, tunnels_up |-> -1, traffic_bytes |-> -1, present |-> FALSE]]
-Day == 86400000
+\* Time values are in seconds (Rust uses milliseconds) so 30 days fits TLC's 32-bit integers.
+Day == 86400
 VpnThreshold == 0
 Scope == [account |-> 42, region |-> 7]
 OtherScope == [account |-> 42, region |-> 8]
@@ -28,7 +29,7 @@ RateDay == 19
 Usd == "USD"
 Eur == "EUR"
 
-Lookback(id) == IF id = TgwID THEN 7 * Day ELSE 30 * Day
+Lookback(id) == 30 * Day
 Threshold(id) == IF id = TgwID THEN 0 ELSE VpnThreshold
 ExpectedKind(id) == IF id = TgwID THEN "AWS::EC2::TransitGateway" ELSE "AWS::EC2::VPNConnection"
 ExpectedSource(id) == IF id = TgwID THEN "EC2-attachments" ELSE "CloudWatch-VPN"
@@ -70,12 +71,12 @@ SeriesAnyUp(series) ==
 TgwInput ==
     [id |-> TgwID, subject |-> 101, kind |-> "AWS::EC2::TransitGateway",
      source |-> "EC2-attachments", unit |-> "attachments",
-     start_ms |-> 1000, end_ms |-> 604801000,
+     start_ms |-> 1, end_ms |-> 2592001,
      subject_scope |-> Scope, dependency_scope |-> Scope,
      provenance |-> "AWS-EC2-API", attachments |-> 0, series |-> NoSeries,
      protection |-> "unprotected", quantity |-> 10, quantity_scope |-> Scope,
      quantity_policy |-> TgwID, quantity_subject |-> 101,
-     quantity_start_ms |-> 1000, quantity_end_ms |-> 604801000,
+     quantity_start_ms |-> 1, quantity_end_ms |-> 2592001,
      quantity_source |-> BillingSource, quantity_provenance |-> BillingProvenance,
      rate |-> 50, currency |-> Usd, rate_scope |-> Scope, rate_source |-> BillingSource,
      rate_provenance |-> BillingProvenance, rate_unit |-> BillingUnit,
@@ -84,13 +85,13 @@ TgwInput ==
 VpnInput ==
     [id |-> VpnID, subject |-> 202, kind |-> "AWS::EC2::VPNConnection",
      source |-> "CloudWatch-VPN", unit |-> "bytes",
-     start_ms |-> 1000, end_ms |-> 1209601000,
+     start_ms |-> 1, end_ms |-> 2592001,
      subject_scope |-> Scope, dependency_scope |-> Scope,
      provenance |-> "AWS-CloudWatch", attachments |-> Missing,
      series |-> VpnSeries(VpnThreshold), protection |-> "unprotected",
      quantity |-> 5, quantity_scope |-> Scope,
      quantity_policy |-> VpnID, quantity_subject |-> 202,
-     quantity_start_ms |-> 1000, quantity_end_ms |-> 1209601000,
+     quantity_start_ms |-> 1, quantity_end_ms |-> 2592001,
      quantity_source |-> BillingSource, quantity_provenance |-> BillingProvenance,
      rate |-> 50, currency |-> Usd, rate_scope |-> Scope, rate_source |-> BillingSource,
      rate_provenance |-> BillingProvenance, rate_unit |-> BillingUnit,
@@ -105,10 +106,10 @@ TgwRetention == [TgwInput EXCEPT !.protection = "retention-locked"]
 TgwZero == [TgwInput EXCEPT !.rate = 0]
 TgwWrongScope == [TgwInput EXCEPT !.dependency_scope = OtherScope]
 TgwWrongQuantitySubject == [TgwInput EXCEPT !.quantity_subject = 999]
-TgwWrongQuantityPeriod == [TgwInput EXCEPT !.quantity_end_ms = 604800999]
+TgwWrongQuantityPeriod == [TgwInput EXCEPT !.quantity_end_ms = 2592000]
 TgwWrongQuantityPolicy == [TgwInput EXCEPT !.quantity_policy = VpnID]
 VpnNoInterval == [VpnInput EXCEPT !.end_ms = Missing]
-VpnLongInterval == [VpnInput EXCEPT !.end_ms = 1296001000]
+VpnLongInterval == [VpnInput EXCEPT !.end_ms = 2592002]
 VpnAbove == [VpnInput EXCEPT !.series = VpnSeries(VpnThreshold + 1)]
 VpnBelow == [VpnInput EXCEPT !.series = VpnSeries(VpnThreshold - 1)]
 VpnActive == [VpnInput EXCEPT !.series = ActiveSeries]
@@ -331,8 +332,8 @@ EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.id \in IDs
          /\ input.subject \in {Missing, 101, 202}
-         /\ input.start_ms \in {Missing, 1000}
-         /\ input.end_ms \in {Missing, 604801000, 1209601000, 1296001000}
+         /\ input.start_ms \in {Missing, 1}
+         /\ input.end_ms \in {Missing, 2592001, 2592002}
          /\ input.quantity \in {Missing, 1, 5, 10}
          /\ input.rate \in {Missing, 0, 1, 50}
          /\ input.currency \in {Usd, Eur}

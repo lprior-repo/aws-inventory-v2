@@ -344,6 +344,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     evaluation.decision_spec() != Decision::Match || evaluation.evidence_spec().is_some(),
+    evaluation.matches_observation(request.observation, super::rule_for_spec(request.observation.policy)),
     ensures
     result matches PriceInput::Priced(_) ==> evaluation.decision_spec() == Decision::Match,
     result matches PriceInput::Priced(_) ==> evaluation.evidence_spec().is_some(),

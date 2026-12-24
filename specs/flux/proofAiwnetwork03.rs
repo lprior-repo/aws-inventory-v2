@@ -224,6 +224,7 @@ pub fn late_active_vpn_sample_is_no_match() -> bool {
         provenance: Some(production::Provenance::AwsCloudWatch),
         attachments: None,
         routes: None,
+        bytes: None,
         series: Some(series),
         protection: Some(production::Protection::Unprotected),
         quantity: None,

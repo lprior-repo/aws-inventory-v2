@@ -127,22 +127,6 @@ pub open spec fn negative_tunnel_series_spec() -> VpnSeries {
     }
 }
 
-proof fn unfold_series(series: VpnSeries, end: int)
-    requires
-        0 <= end <= 30,
-    decreases end,
-{
-    if end > 0 {
-        unfold_series(series, end - 1);
-        production::series_complete_partial_unfold(series, end);
-        production::series_values_valid_partial_unfold(series, end);
-        reveal(production::series_complete_partial_spec);
-        reveal(production::series_values_valid_partial_spec);
-        reveal(production::series_all_up_partial_spec);
-        reveal(production::series_partial_total_spec);
-    }
-}
-
 proof fn negative_series_facts()
     ensures
         production::series_complete_spec(negative_tunnel_series_spec()),
@@ -150,7 +134,10 @@ proof fn negative_series_facts()
 {
     reveal(negative_tunnel_series_spec);
     reveal(sample_spec);
-    unfold_series(negative_tunnel_series_spec(), 30);
+    reveal_with_fuel(production::series_complete_partial_spec, 31);
+    reveal_with_fuel(production::series_values_valid_partial_spec, 31);
+    reveal_with_fuel(production::series_all_up_partial_spec, 31);
+    reveal_with_fuel(production::series_partial_total_spec, 31);
     reveal(production::series_complete_spec);
     reveal(production::series_complete_partial_spec);
     reveal(production::series_values_valid_spec);
@@ -303,7 +290,7 @@ pub open spec fn transit_spec() -> production::Observation {
             quantity_spec(
                 PolicyId::EmptyTransitGateway,
                 101,
-                Interval { start_ms: 1_000, end_ms: 604_801_000 },
+                Interval { start_ms: 1_000, end_ms: 2_592_001_000 },
             ),
         ),
     }
@@ -332,7 +319,7 @@ fn transit() -> (result: production::Observation)
             quantity(
                 PolicyId::EmptyTransitGateway,
                 101,
-                Interval { start_ms: 1_000, end_ms: 604_801_000 },
+                Interval { start_ms: 1_000, end_ms: 2_592_001_000 },
             ),
         ),
     }
@@ -453,7 +440,7 @@ fn real_assess_derives_transit_price_from_independent_billing_rate() {
         assert(request.observation.quantity.get_Some_0() == quantity_spec(
             PolicyId::EmptyTransitGateway,
             101,
-            Interval { start_ms: 1_000, end_ms: 604_801_000 },
+            Interval { start_ms: 1_000, end_ms: 2_592_001_000 },
         ));
         assert(request.rate == Some(rate_spec(Provenance::AwsBilling)));
         assert(rule == production::RULES[0]);
@@ -596,7 +583,10 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
         reveal(production::series_total_spec);
         reveal(production::series_partial_total_spec);
         reveal(production::classification);
-        unfold_series(idle_series_spec(), 30);
+        reveal_with_fuel(production::series_complete_partial_spec, 31);
+        reveal_with_fuel(production::series_values_valid_partial_spec, 31);
+        reveal_with_fuel(production::series_all_up_partial_spec, 31);
+        reveal_with_fuel(production::series_partial_total_spec, 31);
         reveal(production::series_complete_partial_spec);
         reveal(production::series_values_valid_partial_spec);
         reveal(production::series_all_up_partial_spec);
@@ -613,7 +603,10 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
         reveal(consumer::quantity_proven_spec);
         reveal(consumer::valid_price);
         reveal(consumer::price_admissible);
-        unfold_series(idle_series_spec(), 30);
+        reveal_with_fuel(production::series_complete_partial_spec, 31);
+        reveal_with_fuel(production::series_values_valid_partial_spec, 31);
+        reveal_with_fuel(production::series_all_up_partial_spec, 31);
+        reveal_with_fuel(production::series_partial_total_spec, 31);
         reveal(production::series_complete_partial_spec);
         reveal(production::series_values_valid_partial_spec);
         reveal(production::series_all_up_partial_spec);
@@ -675,7 +668,10 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
         reveal(production::series_total_spec);
         assert(request.observation.series.get_Some_0().samples[0].traffic_bytes == 0);
         assert(request.observation.series.get_Some_0().present[0]);
-        unfold_series(idle_series_spec(), 30);
+        reveal_with_fuel(production::series_complete_partial_spec, 31);
+        reveal_with_fuel(production::series_values_valid_partial_spec, 31);
+        reveal_with_fuel(production::series_all_up_partial_spec, 31);
+        reveal_with_fuel(production::series_partial_total_spec, 31);
         reveal(production::series_complete_partial_spec);
         reveal(production::series_values_valid_partial_spec);
         reveal(production::series_all_up_partial_spec);

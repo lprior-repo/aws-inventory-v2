@@ -24,7 +24,12 @@ pub use report::{ReportConsumer, ReportError, ReportRequest};
 
 pub const DAY_MS: i128 = 86_400_000;
 pub const VPN_IDLE_BYTE_THRESHOLD: i128 = 0;
+#[cfg(not(inventory_verus))]
 pub const VPN_SERIES_DAYS: usize = 30;
+#[cfg(inventory_verus)]
+verus! {
+    pub const VPN_SERIES_DAYS: usize = 30;
+}
 
 pub const PRICE_SCALE: i128 = 10_000_000_000;
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -364,7 +369,6 @@ verus! {
                 && series.samples[end - 1].day_offset as int == end - 1),
     {
         reveal(series_complete_partial_spec);
-        assert forall|i: int| 0 <= i < end - 1 ==> 0 <= i < end by { };
     }
     pub open spec fn series_values_valid_partial_spec(series: VpnSeries, end: int) -> bool
         decreases if end <= 0 { 0 } else { end }
@@ -387,7 +391,6 @@ verus! {
                 && series.samples[end - 1].tunnels_up >= 0),
     {
         reveal(series_values_valid_partial_spec);
-        assert forall|i: int| 0 <= i < end - 1 ==> 0 <= i < end by { };
     }
     pub open spec fn series_all_up_partial_spec(series: VpnSeries, end: int) -> bool
         decreases if end <= 0 { 0 } else { end }
@@ -732,9 +735,15 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
         } else if observation.protection.is_none() {
             Decision::Unknown(UnknownReason::MissingProtection)
         } else if rule.signal == RuleSignal::EmptyAttachments {
-            if observation.attachments.is_none() || observation.routes.is_none() || observation.bytes.is_none() {
+            if observation.attachments.is_none()
+                || observation.routes.is_none()
+                || observation.bytes.is_none()
+            {
                 Decision::Unknown(UnknownReason::MissingSignal)
-            } else if observation.attachments.unwrap() > 0 || observation.routes.unwrap() > 0 || observation.bytes.unwrap() > 0 {
+            } else if observation.attachments.unwrap() > 0
+                || observation.routes.unwrap() > 0
+                || observation.bytes.unwrap() > 0
+            {
                 Decision::NoMatch
             } else {
                 Decision::Match
