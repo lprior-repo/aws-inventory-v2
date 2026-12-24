@@ -99,7 +99,7 @@ ResourceBudgetExit ==
   /\ phase' = IF BudgetDropsHandle THEN "Exhausted" ELSE "Ready"
   /\ inner' = ~BudgetDropsHandle
   /\ frame' = FALSE /\ outcome' = "resource-budget"
-  /\ UNCHANGED <<context,filter,contract,accepted,expired>>
+  /\ UNCHANGED <<context,filter,contract,op,accepted,expired>>
 
 (* finish(self) consumes the public handle even if its wrapper doesn't
    poll native.finish. No commit/rollback outcome is inferred from cancel. *)
