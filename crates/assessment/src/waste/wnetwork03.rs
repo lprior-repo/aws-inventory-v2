@@ -858,7 +858,11 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
         } else if observation.protection.is_none() {
             Decision::Unknown(UnknownReason::MissingProtection)
         } else if matches!(rule.signal, RuleSignal::EmptyAttachments) {
-            match (observation.attachments, observation.routes, observation.bytes) {
+            match (
+                observation.attachments,
+                observation.routes,
+                observation.bytes,
+            ) {
                 (Some(attachments), Some(routes), Some(bytes)) => {
                     if attachments > 0 || routes > 0 || bytes > 0 {
                         Decision::NoMatch

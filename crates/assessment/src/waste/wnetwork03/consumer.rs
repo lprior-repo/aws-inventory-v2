@@ -634,28 +634,26 @@ fn publish(evaluation: Evaluation, price: PriceInput) -> Publication {
             savings = Savings::NoMatch;
             remediation = Remediation::NoMatch;
         }
-        (Decision::Match, Some(evidence)) => {
-            match evidence.protection {
-                Some(Protection::Protected) => {
-                    savings = Savings::Blocked(BlockReason::Protected);
-                    remediation = Remediation::Blocked(BlockReason::Protected);
-                }
-                Some(Protection::RetentionLocked) => {
-                    savings = Savings::Blocked(BlockReason::RetentionLocked);
-                    remediation = Remediation::Blocked(BlockReason::RetentionLocked);
-                }
-                Some(Protection::Unprotected) => {
-                    remediation = Remediation::ReviewCleanup;
-                    savings = match price {
-                        PriceInput::Priced(amount) if amount.minor >= 0 => Savings::Priced(amount),
-                        PriceInput::Priced(_) => Savings::Unpriced(UnpricedReason::NegativeAmount),
-                        PriceInput::Unpriced(reason) => Savings::Unpriced(reason),
-                        PriceInput::None => Savings::Unpriced(UnpricedReason::RateUnavailable),
-                    };
-                }
-                None => {}
+        (Decision::Match, Some(evidence)) => match evidence.protection {
+            Some(Protection::Protected) => {
+                savings = Savings::Blocked(BlockReason::Protected);
+                remediation = Remediation::Blocked(BlockReason::Protected);
             }
-        }
+            Some(Protection::RetentionLocked) => {
+                savings = Savings::Blocked(BlockReason::RetentionLocked);
+                remediation = Remediation::Blocked(BlockReason::RetentionLocked);
+            }
+            Some(Protection::Unprotected) => {
+                remediation = Remediation::ReviewCleanup;
+                savings = match price {
+                    PriceInput::Priced(amount) if amount.minor >= 0 => Savings::Priced(amount),
+                    PriceInput::Priced(_) => Savings::Unpriced(UnpricedReason::NegativeAmount),
+                    PriceInput::Unpriced(reason) => Savings::Unpriced(reason),
+                    PriceInput::None => Savings::Unpriced(UnpricedReason::RateUnavailable),
+                };
+            }
+            None => {}
+        },
         (Decision::Match, None) => {}
     }
     Publication {
