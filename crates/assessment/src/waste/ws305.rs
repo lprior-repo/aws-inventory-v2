@@ -361,7 +361,9 @@ pub fn transition_billing_status(evidence: ObjectBillingEvidence) -> Result<(), 
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == small_object_evidence_status_spec(evidence)))]
-pub fn small_object_evidence_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+pub fn small_object_evidence_status(
+    evidence: ObjectBillingEvidence,
+) -> Result<(), NotAssessedReason> {
     match evidence.small_object_count {
         None => Err(NotAssessedReason::MissingObjectSizeEvidence),
         Some(count) if count < 0 => Err(NotAssessedReason::InvalidObjectSizeEvidence),
@@ -374,6 +376,10 @@ pub fn small_object_evidence_status(evidence: ObjectBillingEvidence) -> Result<(
 }
 
 /// Bytes billed beyond the stored small-object bytes, computed over validated evidence.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok ==> result->Ok_0 as int == billing_penalty_bytes_spec(evidence),
+))]
 pub fn billing_penalty_bytes(evidence: ObjectBillingEvidence) -> Result<i128, NotAssessedReason> {
     match (
         evidence.small_object_count,
@@ -417,9 +423,16 @@ pub fn read_evidence_status(evidence: ObjectBillingEvidence) -> Result<(), NotAs
 }
 
 /// A destination with a consumer reference or any read in the window is not waste.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == replication_has_readers_spec(evidence)))]
 pub fn replication_has_readers(evidence: ObjectBillingEvidence) -> bool {
-    evidence.consumer_count.is_some_and(|count| count > 0)
-        || evidence.reads_90d.is_some_and(|reads| reads > 0)
+    match evidence.consumer_count {
+        Some(count) if count > 0 => true,
+        _ => match evidence.reads_90d {
+            Some(reads) if reads > 0 => true,
+            _ => false,
+        },
+    }
 }
 
 // =====================================================================
@@ -583,9 +596,9 @@ pub struct ObjectBillingEvidence {
 
 /// Proven per-bucket evidence. Absent fields mean unknown, never zero.
 #[cfg_attr(flux, flux::refined_by(
-    small_gib_present: Option<int>,
+    small_gib_present: bool,
     small_gib: int,
-    destination_gib_present: Option<int>,
+    destination_gib_present: bool,
     destination_gib: int,
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]

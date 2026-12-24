@@ -1121,10 +1121,22 @@ fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
             .is_some_and(|age| age < 0)
         && !evidence.destination_gib.is_some_and(|gib| gib < 0)
         && !evidence.days_unused.is_some_and(|days| days < 0)
-        && !evidence.object_billing.small_object_count.is_some_and(|count| count < 0)
-        && !evidence.object_billing.small_object_bytes.is_some_and(|bytes| bytes < 0)
-        && !evidence.object_billing.consumer_count.is_some_and(|count| count < 0)
-        && !evidence.object_billing.reads_90d.is_some_and(|reads| reads < 0)
+        && !evidence
+            .object_billing
+            .small_object_count
+            .is_some_and(|count| count < 0)
+        && !evidence
+            .object_billing
+            .small_object_bytes
+            .is_some_and(|bytes| bytes < 0)
+        && !evidence
+            .object_billing
+            .consumer_count
+            .is_some_and(|count| count < 0)
+        && !evidence
+            .object_billing
+            .reads_90d
+            .is_some_and(|reads| reads < 0)
 }
 
 fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
