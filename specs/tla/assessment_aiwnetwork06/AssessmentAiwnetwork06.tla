@@ -310,6 +310,11 @@ ActiveOverridesMissingScope ==
     /\ Reason(HostedActiveMissingScope) = "active-counterexample"
     /\ Amount(HostedActiveMissingScope) = NoAmount
 
+HostedZoneInUseNeverMatches ==
+    /\ Classify(HostedZoneInUse) = "no-match"
+    /\ Reason(HostedZoneInUse) = "active-counterexample"
+    /\ Amount(HostedZoneInUse) = NoAmount
+
 NoUnverifiedOrDuplicatePublication ==
     /\ Len(publication) <= 1
     /\ publication = <<>>

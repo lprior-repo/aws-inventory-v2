@@ -645,7 +645,7 @@ pub fn evaluate(
     #[cfg(inventory_verus)]
     proof! {
         if evidence.dependency_scope.is_none()
-            && !active
+            && !dependency_observed
             && source_matches
             && kind_matches
         {
@@ -692,7 +692,7 @@ pub fn evaluate(
             assert(retained == network_signal_matches_spec(evidence.signal, policy.retention_signal));
             assert(shared == network_signal_matches_spec(evidence.signal, NetworkSignal::SharedDependency));
             assert(disaster_recovery == network_signal_matches_spec(evidence.signal, NetworkSignal::DisasterRecovery));
-            assert(network_signal_matches_spec(evidence.signal, NetworkSignal::Active) == active);
+            assert(!dependency_observed);
             assert(network_signal_matches_spec(evidence.signal, NetworkSignal::Unknown) == unknown_signal);
             assert(evaluate_spec(id, evidence, price).decision == Decision::Excluded);
         }

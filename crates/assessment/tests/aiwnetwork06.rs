@@ -585,8 +585,6 @@ fn preserves_160_independent_positive_near_miss_and_insufficient_controls() -> T
             });
             match control {
                 0..=11 => {
-                    item.evidence.quantity_scaled =
-                        Some(RESOLVER_QUANTITY_SCALED + i128::from(control) * 1_000_000_000);
                     let interval = match id {
                         PolicyId::UnreferencedResolverEndpoint => 1 + control,
                         PolicyId::UnusedPrivateHostedZone => HOSTED_ZONE_LOOKBACK_MS + control,
@@ -595,20 +593,34 @@ fn preserves_160_independent_positive_near_miss_and_insufficient_controls() -> T
                     if let Some(price) = item.price.as_mut() {
                         price.interval_ms = interval;
                     }
-                    let result = assess(&item);
                     if id == PolicyId::UnusedPrivateHostedZone {
+                        item.evidence.quantity_scaled = Some(0);
+                        let result = assess(&item);
+                        ensure_eq!(result.decision, Decision::Match, "control {id:?} {control}");
                         ensure_eq!(
-                            result.decision,
+                            result.unpriced_reason,
+                            Some(UnpricedReason::MissingPrice),
+                            "control {id:?} {control}"
+                        );
+                        ensure_no_savings(&result)?;
+
+                        item.evidence.quantity_scaled = Some(1 + i128::from(control));
+                        let in_use = assess(&item);
+                        ensure_eq!(
+                            in_use.decision,
                             Decision::NoMatch,
                             "control {id:?} {control}"
                         );
                         ensure_eq!(
-                            result.no_match_reason,
+                            in_use.no_match_reason,
                             Some(NoMatchReason::DependencyObserved),
                             "control {id:?} {control}"
                         );
-                        ensure_no_savings(&result)?;
+                        ensure_no_savings(&in_use)?;
                     } else {
+                        item.evidence.quantity_scaled =
+                            Some(RESOLVER_QUANTITY_SCALED + i128::from(control) * 1_000_000_000);
+                        let result = assess(&item);
                         ensure_eq!(result.decision, Decision::Match, "control {id:?} {control}");
                         ensure!(result.priced.is_some(), "control {id:?} {control}");
                     }
