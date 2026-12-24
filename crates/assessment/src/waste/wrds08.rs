@@ -1316,6 +1316,34 @@ verus! {
     }
 
 
+    pub proof fn admitted_price_bindings_hold(evidence: RdsEvidence, price: PriceEvidence)
+        requires
+            evidence.resource_digest == Some(price.resource_digest_spec()),
+            evidence.region_digest == Some(price.region_digest_spec()),
+            exists|scope: DependencyScope| evidence.dependency_scope == Some(scope)
+                && scope_digest_bound_spec(price, scope),
+            price.identity_verified_spec(),
+            array_eq_spec(price.currency_spec(), *b"USD"),
+            price_unit_is_gb_month_spec(price.unit_spec()),
+            !digest_is_zero_spec(price.source_digest_spec()),
+            price.source_date_spec() != (0u16, 0u8, 0u8),
+            price.effective_date_spec() != (0u16, 0u8, 0u8),
+            effective_date_not_after_source_spec(
+                price.effective_date_spec(), price.source_date_spec(),
+            ),
+        ensures
+            quote_metadata_valid_spec(price),
+            resource_bound_spec(price, evidence),
+            region_bound_spec(price, evidence),
+            scope_bound_spec(price, evidence),
+    {
+        reveal(quote_metadata_valid_spec);
+        reveal(resource_bound_spec);
+        reveal(region_bound_spec);
+        reveal(scope_digest_bound_spec);
+        reveal(scope_bound_spec);
+    }
+
     pub closed spec fn price_rate_spec(price: PriceEvidence) -> Option<i128> {
         price.usd_micros_per_unit
     }
