@@ -421,7 +421,9 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
     if ev.instance_count == 0 {
         return Classification::NotEligible;
     }
-    if check == CheckId::IdleDedicatedHost && ev.resource_kind == ResourceKind::DedicatedHost {
+    if matches!(check, CheckId::IdleDedicatedHost)
+        && matches!(ev.resource_kind, ResourceKind::DedicatedHost)
+    {
         if ev.host_allocated.is_none() {
             return Classification::NotAssessed(NotAssessedReason::MissingSignal);
         }

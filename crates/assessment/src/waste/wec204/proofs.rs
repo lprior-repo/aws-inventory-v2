@@ -39,6 +39,8 @@ pub fn proof_observation() -> ObservationEvidence {
     result.eligible_workload_forecast == Some(0),
     result.renewal_planned == Some(false),
     result.instance_count == 1,
+    result.observation.lookback_days == Some(30),
+    result.observation.dependency_scope == Some(DependencyScope::AccountRegion),
     result.exclusion.is_none(),
 ))]
 pub fn reserved_witness() -> Wec204Evidence {
@@ -75,6 +77,8 @@ pub fn reserved_witness() -> Wec204Evidence {
     result.running_instances == Some(0),
     result.host_assignment_history_days == Some(30),
     result.instance_count == 1,
+    result.observation.lookback_days == Some(30),
+    result.observation.dependency_scope == Some(DependencyScope::AccountRegion),
     result.exclusion.is_none(),
 ))]
 pub fn host_witness() -> Wec204Evidence {
