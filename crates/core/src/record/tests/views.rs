@@ -1,5 +1,5 @@
 use super::{Record, RecordError, TestResult};
-use crate::record::{FieldId, Key, Value, ValueRef};
+use crate::record::{FieldId, Key, ListRef, Value, ValueRef};
 use minicbor::data::Type;
 use std::collections::BTreeMap;
 
@@ -154,6 +154,19 @@ fn allocation_free_skip_keeps_supported_container_headers_and_sibling_positions(
     let record = Record::from_bytes(bytes)?;
 
     assert_target(&record)
+}
+
+#[test]
+fn list_ref_rejects_structurally_malformed_items_that_skip_would_swallow() {
+    // A definite array whose single item is an indefinite map with a key but no
+    // value, closed by a break: the length-only check passes and skip::value
+    // swallows the group, so only the structural check can reject it.
+    assert!(matches!(
+        ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0xFF]),
+        Err(RecordError::Malformed { .. })
+    ));
+    // The well-formed counterpart (key 1, value 2, then break) is accepted.
+    assert!(ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0x02, 0xFF]).is_ok());
 }
 
 #[test]

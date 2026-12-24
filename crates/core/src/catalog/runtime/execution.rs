@@ -115,11 +115,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     }
 
     pub fn downstream_count(&self, stage: StageId) -> usize {
-        let children = self.dependents(stage);
-        children
-            .iter()
-            .map(|child| self.dependents(*child).len())
-            .fold(children.len(), usize::saturating_add)
+        self.graph.descendant_count(stage)
     }
 
     pub fn bootstrap(&self) -> &BootstrapPlans {
