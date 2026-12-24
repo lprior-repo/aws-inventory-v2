@@ -208,7 +208,10 @@ fn quote_of(price: ProductionPrice) -> Quote {
     }
 }
 
-pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
+pub fn consume(
+    request: Request,
+    price: Result<ProductionPrice, UnpricedReason>,
+) -> Assessment {
     evaluate_at(request, price.map(quote_of), current_epoch_ms())
 }
 
@@ -460,7 +463,7 @@ fn publish(
 
 pub fn consume_and_publish(
     request: Request,
-    price: Option<ProductionPrice>,
+    price: Result<ProductionPrice, UnpricedReason>,
     account: &str,
     region: &str,
     resource_id: &str,
@@ -509,7 +512,7 @@ pub struct BatchPublication {
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 pub fn consume_batch_and_publish(
     requests: &[Request],
-    prices: &[Option<ProductionPrice>],
+    prices: &[Result<ProductionPrice, UnpricedReason>],
     contexts: &[PublicationContext<'_>],
 ) -> Result<BatchPublication, BatchPublicationError> {
     if requests.len() != contexts.len() {

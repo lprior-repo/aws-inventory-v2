@@ -103,6 +103,10 @@ fn balancer(units: u16, hours: i128, attached: u64) -> Request {
     )
 }
 
+fn no_rate<T>() -> Result<T, UnpricedReason> {
+    Err(UnpricedReason::MissingRate)
+}
+
 fn quote_for(request: Request, price_provenance: Provenance) -> Option<Quote> {
     let evidence = request.evidence;
     Some(Quote {
@@ -197,7 +201,7 @@ fn with_interval(mut request: Request, interval: Interval) -> Request {
 fn load_balancer_is_priced_from_billed_reserved_hours() -> Result<(), Box<dyn Error>> {
     let request = clean_balancer();
     let price = priced(request, "0.025")?;
-    let assessment = consume(request, Some(price));
+    let assessment = consume(request, Ok(price));
     assert_eq!(assessment.id, CheckId::UnusedCapacityReservation);
     assert_eq!(
         assessment.remediation,
@@ -215,7 +219,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
     let price = priced(request, "0.025")?;
     let publication = consume_and_publish(
         request,
-        Some(price),
+        Ok(price),
         ACCOUNT,
         REGION,
         RESOURCE,
@@ -226,7 +230,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
 
     let wrong_account = consume_and_publish(
         request,
-        Some(price),
+        Ok(price),
         "210987654321",
         REGION,
         RESOURCE,
@@ -238,7 +242,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
     ));
     let wrong_resource = consume_and_publish(
         request,
-        Some(price),
+        Ok(price),
         ACCOUNT,
         REGION,
         "lb-0abc124",
@@ -250,7 +254,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
     ));
     let wrong_region = consume_and_publish(
         request,
-        Some(price),
+        Ok(price),
         ACCOUNT,
         WEST_REGION,
         RESOURCE,
@@ -262,7 +266,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
     ));
     let wrong_evidence = consume_and_publish(
         request,
-        Some(price),
+        Ok(price),
         ACCOUNT,
         REGION,
         RESOURCE,
@@ -278,7 +282,7 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
 #[test]
 fn target_group_is_free_and_never_priced() -> Result<(), Box<dyn Error>> {
     let request = clean_target();
-    let assessment = consume(request, None);
+    let assessment = consume(request, no_rate());
     assert_eq!(
         assessment.decision,
         Decision::Unpriced(UnpricedReason::FreeResource)
@@ -308,7 +312,7 @@ fn any_active_target_group_reference_is_a_counterexample() {
         target(empty_listing(), empty_listing(), active),
     ] {
         assert_eq!(
-            consume(request, None).decision,
+            consume(request, no_rate()).decision,
             Decision::NoMatch(NoMatchReason::ActiveCounterexample)
         );
     }
@@ -317,7 +321,7 @@ fn any_active_target_group_reference_is_a_counterexample() {
 #[test]
 fn attached_load_balancer_targets_are_a_counterexample() {
     assert_eq!(
-        consume(balancer(1, 10 * SCALE, 2), None).decision,
+        consume(balancer(1, 10 * SCALE, 2), no_rate()).decision,
         Decision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
 }
@@ -334,12 +338,12 @@ fn incomplete_or_missing_reference_listings_are_not_proven_unused() {
         target(empty_listing(), empty_listing(), incomplete),
     ] {
         assert_eq!(
-            consume(request, None).decision,
+            consume(request, no_rate()).decision,
             Decision::Unknown(UnknownReason::IncompleteReferenceClosure)
         );
     }
     assert_eq!(
-        consume(target(None, empty_listing(), empty_listing()), None).decision,
+        consume(target(None, empty_listing(), empty_listing()), no_rate()).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
     );
 }
@@ -347,23 +351,23 @@ fn incomplete_or_missing_reference_listings_are_not_proven_unused() {
 #[test]
 fn reserved_quantity_edges_are_exact() {
     assert_eq!(
-        consume(balancer(0, 10 * SCALE, 0), None).decision,
+        consume(balancer(0, 10 * SCALE, 0), no_rate()).decision,
         Decision::Unknown(UnknownReason::InvalidQuantity)
     );
     assert_eq!(
-        consume(balancer(1, -1, 0), None).decision,
+        consume(balancer(1, -1, 0), no_rate()).decision,
         Decision::Unknown(UnknownReason::InvalidQuantity)
     );
     assert_eq!(
-        consume(balancer(1, 720 * SCALE + 1, 0), None).decision,
+        consume(balancer(1, 720 * SCALE + 1, 0), no_rate()).decision,
         Decision::Unknown(UnknownReason::InvalidQuantity)
     );
     assert_eq!(
-        consume(balancer(1, 0, 0), None).decision,
+        consume(balancer(1, 0, 0), no_rate()).decision,
         Decision::Unknown(UnknownReason::ConflictingEvidence)
     );
     assert_eq!(
-        consume(balancer(1, 720 * SCALE, 0), None).decision,
+        consume(balancer(1, 720 * SCALE, 0), no_rate()).decision,
         Decision::Unpriced(UnpricedReason::MissingRate)
     );
 }
@@ -391,7 +395,10 @@ fn missing_evidence_fields_are_unknown_with_their_own_reason() {
     for (clear, reason) in cases {
         let mut request = clean_balancer();
         clear(&mut request);
-        assert_eq!(consume(request, None).decision, Decision::Unknown(reason));
+        assert_eq!(
+            consume(request, no_rate()).decision,
+            Decision::Unknown(reason)
+        );
     }
 }
 
@@ -407,7 +414,7 @@ fn wrong_kind_source_unit_or_signal_is_not_eligible() {
     wrong_signal.evidence.signal = clean_balancer().evidence.signal;
     for request in [wrong_subject, wrong_source, wrong_unit, wrong_signal] {
         assert_eq!(
-            consume(request, None).decision,
+            consume(request, no_rate()).decision,
             Decision::NoMatch(NoMatchReason::NotEligible)
         );
     }
@@ -430,19 +437,19 @@ fn unverified_provenance_and_dependency_scope_are_unknown() {
         complete: true,
     });
     assert_eq!(
-        consume(zero, None).decision,
+        consume(zero, no_rate()).decision,
         Decision::Unknown(UnknownReason::UnverifiedProvenance)
     );
     assert_eq!(
-        consume(estimated, None).decision,
+        consume(estimated, no_rate()).decision,
         Decision::Unknown(UnknownReason::UnverifiedProvenance)
     );
     assert_eq!(
-        consume(incomplete, None).decision,
+        consume(incomplete, no_rate()).decision,
         Decision::Unknown(UnknownReason::IncompleteDependencyScope)
     );
     assert_eq!(
-        consume(mismatched, None).decision,
+        consume(mismatched, no_rate()).decision,
         Decision::Unknown(UnknownReason::DependencyScopeMismatch)
     );
 }
@@ -468,7 +475,9 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         end_ms: fresh.end_ms,
         complete: true,
     };
-    let case = |interval| evaluate_at(with_interval(clean_balancer(), interval), None, Some(now));
+    let case = |interval| {
+        evaluate_at(with_interval(clean_balancer(), interval), no_rate(), Some(now))
+    };
     assert_eq!(
         case(incomplete).decision,
         Decision::Unknown(UnknownReason::IncompleteInterval)
@@ -487,15 +496,15 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
     );
     let fresh_balancer = with_interval(clean_balancer(), fresh);
     assert_eq!(
-        evaluate_at(fresh_balancer, None, None).decision,
+        evaluate_at(fresh_balancer, no_rate(), None).decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(fresh_balancer, None, Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
+        evaluate_at(fresh_balancer, no_rate(), Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(fresh_balancer, None, Some(fresh.end_ms + LOOKBACK_MS)).decision,
+        evaluate_at(fresh_balancer, no_rate(), Some(fresh.end_ms + LOOKBACK_MS)).decision,
         Decision::Unpriced(UnpricedReason::MissingRate)
     );
 }
@@ -503,7 +512,7 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
 #[test]
 fn missing_price_is_unpriced_never_zero() {
     assert_eq!(
-        consume(clean_balancer(), None).decision,
+        consume(clean_balancer(), no_rate()).decision,
         Decision::Unpriced(UnpricedReason::MissingRate)
     );
 }
@@ -513,7 +522,7 @@ fn zero_price_is_a_credible_zero_not_a_saving() -> Result<(), Box<dyn Error>> {
     let request = clean_balancer();
     let price = priced(request, "0")?;
     assert_eq!(
-        consume(request, Some(price)).decision,
+        consume(request, Ok(price)).decision,
         Decision::Unpriced(UnpricedReason::CredibleZeroAmount)
     );
     Ok(())
@@ -526,7 +535,7 @@ fn price_resolved_for_other_evidence_is_rejected() -> Result<(), Box<dyn Error>>
     let mut other = clean_balancer();
     other.evidence.evidence_reference = [7; 32];
     assert_eq!(
-        consume(other, Some(price)).decision,
+        consume(other, Ok(price)).decision,
         Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
     );
     Ok(())
@@ -537,7 +546,7 @@ fn protection_blocks_guidance_before_price_is_considered() -> Result<(), Box<dyn
     let mut balancer = clean_balancer();
     balancer.evidence.protection = Protection::RetentionLock;
     let price = priced(clean_balancer(), "0.025")?;
-    let assessment = consume(balancer, Some(price));
+    let assessment = consume(balancer, Ok(price));
     assert_eq!(
         assessment.decision,
         Decision::Unpriced(UnpricedReason::ProtectionActive)
@@ -550,7 +559,7 @@ fn protection_blocks_guidance_before_price_is_considered() -> Result<(), Box<dyn
     let mut target = clean_target();
     target.evidence.protection = Protection::DeleteProtection;
     assert_eq!(
-        consume(target, None).decision,
+        consume(target, no_rate()).decision,
         Decision::Unpriced(UnpricedReason::ProtectionActive)
     );
     Ok(())
@@ -607,16 +616,57 @@ fn resolve_price_rejects_sku_region_date_currency_unit_and_rate_term() -> Result
 }
 
 #[test]
+fn inexact_rate_times_hours_is_price_rejected_through_consume() -> Result<(), Box<dyn Error>> {
+    let request = balancer(1, 7, 0);
+    let document = lb_document(REGION, "0.0000000003", "Hrs", "USD");
+    let index = index(REGION, &document)?;
+    let rejected = resolve_price(request, &index, LB_SKU, REGION, price_date()?);
+    assert_eq!(rejected, Err(UnpricedReason::PriceRejected));
+    assert_eq!(
+        consume(request, rejected).decision,
+        Decision::Unpriced(UnpricedReason::PriceRejected)
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_on_demand_rates_are_price_rejected_not_missing_rate() -> Result<(), Box<dyn Error>> {
+    let request = clean_balancer();
+    let offer = format!("{LB_SKU}.OnDemand");
+    let mut document = lb_document(REGION, "0.025", "Hrs", "USD");
+    let duplicate = format!("{offer}.hourly2");
+    let mut dimension = document["terms"]["OnDemand"][LB_SKU][offer.as_str()]["priceDimensions"]
+        [format!("{offer}.hourly")]
+        .clone();
+    dimension["rateCode"] = serde_json::Value::from(duplicate.as_str());
+    let terms = &mut document["terms"]["OnDemand"][LB_SKU][offer.as_str()];
+    terms["priceDimensions"][duplicate.as_str()] = dimension;
+    let index = index(REGION, &document)?;
+    let rejected = resolve_price(request, &index, LB_SKU, REGION, price_date()?);
+    assert_eq!(rejected, Err(UnpricedReason::PriceRejected));
+    assert_eq!(
+        consume(request, rejected).decision,
+        Decision::Unpriced(UnpricedReason::PriceRejected)
+    );
+    let batch = consume_batch(&[request], &[rejected])?;
+    assert_eq!(
+        batch[0].decision,
+        Decision::Unpriced(UnpricedReason::PriceRejected)
+    );
+    Ok(())
+}
+
+#[test]
 fn batch_collapses_identical_rows_and_rejects_conflicting_duplicates() -> Result<(), Box<dyn Error>>
 {
     let request = clean_balancer();
-    let rows = consume_batch(&[request, request], &[None, None])?;
+    let rows = consume_batch(&[request, request], &[no_rate(), no_rate()])?;
     assert_eq!(rows.len(), 1);
 
     let mut other = clean_balancer();
     other.evidence.evidence_reference = [7; 32];
     assert!(matches!(
-        consume_batch(&[request, other], &[None, None]),
+        consume_batch(&[request, other], &[no_rate(), no_rate()]),
         Err(BatchError::ConflictingEvidence { .. })
     ));
     assert!(matches!(
@@ -624,7 +674,7 @@ fn batch_collapses_identical_rows_and_rejects_conflicting_duplicates() -> Result
         Err(BatchError::LengthMismatch)
     ));
     let too_many = vec![request; MAX_BATCH_INPUTS + 1];
-    let no_prices = vec![None; MAX_BATCH_INPUTS + 1];
+    let no_prices = vec![no_rate(); MAX_BATCH_INPUTS + 1];
     assert!(matches!(
         consume_batch(&too_many, &no_prices),
         Err(BatchError::TooManyInputs)
@@ -644,13 +694,13 @@ fn batch_publication_publishes_one_priced_load_balancer() -> Result<(), Box<dyn 
     };
     let batch = consume_batch_and_publish(
         &[request, request],
-        &[Some(price), Some(price)],
+        &[Ok(price), Ok(price)],
         &[context, context],
     )?;
     assert_eq!(batch.assessments.len(), 1);
     assert_eq!(batch.publications.len(), 1);
     assert!(matches!(
-        consume_batch_and_publish(&[request, request], &[Some(price), Some(price)], &[context]),
+        consume_batch_and_publish(&[request, request], &[Ok(price), Ok(price)], &[context]),
         Err(BatchPublicationError::ContextCountMismatch)
     ));
     Ok(())
@@ -689,7 +739,7 @@ fn missing_load_balancer_fields_are_unknown_never_priced() -> Result<(), Box<dyn
         let mut request = clean_balancer();
         request.evidence.signal = Some(signal);
         assert_eq!(
-            consume(request, Some(price)).decision,
+            consume(request, Ok(price)).decision,
             Decision::Unknown(UnknownReason::MissingSignal)
         );
     }
@@ -711,19 +761,19 @@ fn availability_reserve_is_excluded_from_unused_capacity() -> Result<(), Box<dyn
         request
     };
     assert_eq!(
-        consume(with_reserve(1, 10 * SCALE, 1), Some(price)).decision,
+        consume(with_reserve(1, 10 * SCALE, 1), Ok(price)).decision,
         Decision::NoMatch(NoMatchReason::NotEligible)
     );
     assert_eq!(
-        consume(with_reserve(1, 10 * SCALE, 2), Some(price)).decision,
+        consume(with_reserve(1, 10 * SCALE, 2), Ok(price)).decision,
         Decision::Unknown(UnknownReason::ConflictingEvidence)
     );
     assert_eq!(
-        consume(with_reserve(2, 20 * SCALE, 1), Some(price)).decision,
+        consume(with_reserve(2, 20 * SCALE, 1), Ok(price)).decision,
         Decision::Unknown(UnknownReason::ConflictingEvidence)
     );
     assert!(matches!(
-        consume(with_reserve(1, 10 * SCALE, 0), Some(price)).decision,
+        consume(with_reserve(1, 10 * SCALE, 0), Ok(price)).decision,
         Decision::Priced(_)
     ));
     Ok(())
@@ -749,7 +799,7 @@ fn freshness_is_exact_at_the_lookback_edge_and_rejects_future_intervals() {
                 end_ms,
                 complete: true,
             };
-            evaluate_at(with_interval(base, interval), None, Some(now)).decision
+            evaluate_at(with_interval(base, interval), no_rate(), Some(now)).decision
         };
         assert_eq!(decide(now - LOOKBACK_MS), fresh_decision);
         assert_eq!(decide(now), fresh_decision);
@@ -768,7 +818,7 @@ fn freshness_is_exact_at_the_lookback_edge_and_rejects_future_intervals() {
 fn batch_accepts_exactly_the_maximum_input_count() -> Result<(), Box<dyn Error>> {
     let request = clean_balancer();
     let requests = vec![request; MAX_BATCH_INPUTS];
-    let prices = vec![None; MAX_BATCH_INPUTS];
+    let prices = vec![no_rate(); MAX_BATCH_INPUTS];
     assert_eq!(consume_batch(&requests, &prices)?.len(), 1);
 
     let price = priced(request, "0.025")?;
@@ -780,7 +830,7 @@ fn batch_accepts_exactly_the_maximum_input_count() -> Result<(), Box<dyn Error>>
     };
     let batch = consume_batch_and_publish(
         &requests,
-        &vec![Some(price); MAX_BATCH_INPUTS],
+        &vec![Ok(price); MAX_BATCH_INPUTS],
         &vec![context; MAX_BATCH_INPUTS],
     )?;
     assert_eq!(batch.publications.len(), 1);
@@ -795,7 +845,7 @@ fn unverified_price_provenance_is_unpriced_even_for_a_valid_quote() -> Result<()
     assert_eq!(
         evaluate_at(
             request,
-            Some(quote(Provenance::AwsPrice(0))?),
+            Ok(quote(Provenance::AwsPrice(0))?),
             Some(interval.end_ms)
         )
         .decision,
@@ -804,7 +854,7 @@ fn unverified_price_provenance_is_unpriced_even_for_a_valid_quote() -> Result<()
     assert_eq!(
         evaluate_at(
             request,
-            Some(quote(Provenance::Estimated(1))?),
+            Ok(quote(Provenance::Estimated(1))?),
             Some(interval.end_ms)
         )
         .decision,
@@ -813,7 +863,7 @@ fn unverified_price_provenance_is_unpriced_even_for_a_valid_quote() -> Result<()
     assert!(matches!(
         evaluate_at(
             request,
-            Some(quote(Provenance::AwsPrice(1))?),
+            Ok(quote(Provenance::AwsPrice(1))?),
             Some(interval.end_ms)
         )
         .decision,

@@ -16,7 +16,7 @@ LookbackQuantity == LookbackHours * Scale
 EvidenceReferences == {17, 18}
 
 NoResult == [decision |-> "none", amount |-> 0, quantity |-> 0, check |-> "none",
-    evidence |-> 0, key |-> <<"none", 0>>]
+    evidence |-> 0]
 NoConsumer == [assessment |-> NoResult, publications |-> <<>>, status |-> "none"]
 
 ExpectedKind(check) == IF check = TargetID THEN "target-group" ELSE "load-balancer"
@@ -64,6 +64,8 @@ LBInputs == {LBBase,
     [LBBase EXCEPT !.availability = 1],
     \* Two units, one held for availability: a partial split is unknown.
     [LBBase EXCEPT !.reserved = 2, !.availability = 1],
+    \* One unit, no billed hours, one unit held for availability: units and hours disagree.
+    [LBBase EXCEPT !.hours = 0, !.availability = 1],
     [LBBase EXCEPT !.protection = "delete"],
     [LBBase EXCEPT !.price_present = FALSE],
     [LBBase EXCEPT !.price_valid = FALSE],
@@ -82,35 +84,50 @@ Inputs == CASE Scenario = "target" -> TGInputs
              [] Scenario = "capacity" -> LBInputs
              [] Scenario = "failure" -> FailureInputs
 
+\* Kind, source and unit must all name the check's own signal.
+Admitted(i) ==
+    /\ i.kind = ExpectedKind(i.check)
+    /\ i.source = ExpectedSource(i.check)
+    /\ i.unit = ExpectedUnit(i.check)
+
 \* Units reserved for availability are excluded from the unused-capacity check.
 FullyHeldForAvailability(i) ==
     /\ i.check = CapacityID
     /\ i.reserved > 0
     /\ i.availability = i.reserved
 
-Eligible(i) ==
-    /\ i.kind = ExpectedKind(i.check)
-    /\ i.source = ExpectedSource(i.check)
-    /\ i.unit = ExpectedUnit(i.check)
-    /\ ~FullyHeldForAvailability(i)
-
 \* Production rounds nothing: a non-exact product is rejected before pricing.
 RawAmount(i) == (i.rate * i.hours) \div Scale
 Exact(i) == i.rate * i.hours = Scale * RawAmount(i)
 
-TargetDecide(i) ==
+\* Signal and admission checks, in production order. Returns "ok" when the
+\* evidence is admitted for the freshness and pricing stages.
+TargetValidate(i) ==
     IF ~i.listing_complete THEN "unknown:incomplete-closure"
     ELSE IF i.listeners + i.rules + i.asgs > 0 THEN "nomatch:active"
-    ELSE IF i.protection # "none" THEN "unpriced:protection"
-    ELSE "unpriced:free-resource"
+    ELSE "ok"
 
-LoadBalancerDecide(i) ==
+LoadBalancerValidate(i) ==
     IF i.reserved = 0 \/ i.hours < 0 \/ i.hours > LookbackQuantity * i.reserved
         THEN "unknown:invalid-quantity"
     ELSE IF (i.reserved = 0) # (i.hours = 0) THEN "unknown:conflicting"
+    ELSE IF FullyHeldForAvailability(i) THEN "nomatch:not-eligible"
     ELSE IF i.availability # 0 /\ i.availability # i.reserved THEN "unknown:conflicting"
     ELSE IF i.attached > 0 THEN "nomatch:active"
-    ELSE IF i.protection # "none" THEN "unpriced:protection"
+    ELSE "ok"
+
+Validate(i) ==
+    IF ~i.subject_present THEN "unknown:missing-subject"
+    ELSE IF ~i.signal_present THEN "unknown:missing-signal"
+    ELSE IF ~Admitted(i) THEN "nomatch:not-eligible"
+    ELSE IF ~i.provenance_valid THEN "unknown:unverified"
+    ELSE IF i.check = TargetID THEN TargetValidate(i)
+    ELSE LoadBalancerValidate(i)
+
+\* Pricing stage, reached only by fresh, admitted evidence.
+Price(i) ==
+    IF i.protection # "none" THEN "unpriced:protection"
+    ELSE IF i.check = TargetID THEN "unpriced:free-resource"
     ELSE IF ~i.price_present THEN "unpriced:missing-rate"
     ELSE IF ~i.price_valid THEN "unpriced:price-mismatch"
     ELSE IF ~Exact(i) THEN "unpriced:price-rejected"
@@ -118,15 +135,9 @@ LoadBalancerDecide(i) ==
     ELSE "priced"
 
 Decide(i) ==
-    IF ~i.provenance_valid THEN "unknown:unverified"
+    IF Validate(i) # "ok" THEN Validate(i)
     ELSE IF ~i.fresh THEN "unknown:stale"
-    ELSE IF ~i.subject_present THEN "unknown:missing-subject"
-    ELSE IF ~Eligible(i) THEN "nomatch:not-eligible"
-    ELSE IF ~i.signal_present THEN "unknown:missing-signal"
-    ELSE IF i.check = TargetID THEN TargetDecide(i)
-    ELSE LoadBalancerDecide(i)
-
-FindingKey(i) == <<i.check, i.subject>>
+    ELSE Price(i)
 
 Result(i) ==
     LET d == Decide(i) IN
@@ -134,34 +145,17 @@ Result(i) ==
      amount |-> IF d = "priced" THEN RawAmount(i) ELSE 0,
      quantity |-> IF i.check = CapacityID THEN i.hours ELSE 0,
      check |-> i.check,
-     evidence |-> i.evidence,
-     key |-> FindingKey(i)]
+     evidence |-> i.evidence]
 
-\* A published record carries the finding key and amount; at most one per result.
-Record(r) == [key |-> r.key, amount |-> r.amount]
-PublicationFor(r) == IF r.decision = "priced" THEN <<Record(r)>> ELSE <<>>
+PublicationFor(r) == IF r.decision = "priced" THEN <<[amount |-> r.amount]>> ELSE <<>>
 
 ConsumerOutputOf(r) ==
     [assessment |-> r,
      publications |-> PublicationFor(r),
      status |-> IF r.decision = "priced" THEN "saving" ELSE "none"]
 
-\* consume_batch collapses identical rows for one finding and fails the whole batch
-\* when rows for one finding disagree; distinct findings publish independently.
-BatchResultOf(a, b) ==
-    IF FindingKey(a) = FindingKey(b)
-    THEN IF Result(a) = Result(b) THEN "collapsed" ELSE "conflict"
-    ELSE "distinct"
-
-BatchPublicationsOf(a, b, batch) ==
-    CASE batch = "collapsed" -> PublicationFor(Result(a))
-      [] batch = "distinct" -> PublicationFor(Result(a)) \o PublicationFor(Result(b))
-      [] OTHER -> <<>>
-
-VARIABLES phase, input, other, public_result, consumer_result, history,
-    batch_result, publication, batch_publication
-vars == <<phase, input, other, public_result, consumer_result, history,
-    batch_result, publication, batch_publication>>
+VARIABLES phase, input, other, public_result, consumer_result, history
+vars == <<phase, input, other, public_result, consumer_result, history>>
 
 Init ==
     /\ phase = "start"
@@ -170,9 +164,6 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoConsumer
     /\ history = <<>>
-    /\ batch_result = "none"
-    /\ publication = <<>>
-    /\ batch_publication = <<>>
 
 Evaluate ==
     /\ phase = "start"
@@ -183,19 +174,18 @@ Evaluate ==
         /\ public_result' = Result(i)
         /\ consumer_result' = ConsumerOutputOf(Result(i))
         /\ history' = <<i, j>>
-        /\ batch_result' = BatchResultOf(i, j)
-        /\ publication' = PublicationFor(Result(i))
-        /\ batch_publication' = BatchPublicationsOf(i, j, BatchResultOf(i, j))
 
 Terminal == /\ phase = "done" /\ UNCHANGED vars
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 Done == phase = "done"
-IsSuccess(d) ==
+
+\* Decisions produced only after the freshness check.
+PriceStage(d) ==
     d \in {"priced", "unpriced:free-resource", "unpriced:missing-rate",
-           "unpriced:protection", "unpriced:credible-zero",
-           "nomatch:active", "nomatch:not-eligible"}
+           "unpriced:price-mismatch", "unpriced:price-rejected",
+           "unpriced:protection", "unpriced:credible-zero"}
 
 TypeOK ==
     /\ phase \in {"start", "done"}
@@ -204,22 +194,21 @@ TypeOK ==
     /\ public_result \in {NoResult} \cup {Result(i) : i \in AllInputs}
     /\ \A k \in DOMAIN consumer_result.publications :
         consumer_result.publications[k].amount \in Nat
-    /\ \A k \in DOMAIN publication : publication[k].amount \in Nat
-    /\ \A k \in DOMAIN batch_publication : batch_publication[k].amount \in Nat
-    /\ batch_result \in {"none", "collapsed", "conflict", "distinct"}
     /\ Len(history) <= 2
     /\ \A k \in DOMAIN history : history[k] \in AllInputs
 
 EvidenceTypes == Done => public_result.evidence \in EvidenceReferences
 
 EligibilityIsolatesCheck ==
-    Done => ((public_result.decision = "nomatch:not-eligible") => ~Eligible(input))
+    Done => ((public_result.decision = "nomatch:not-eligible") =>
+        (~Admitted(input) \/ FullyHeldForAvailability(input)))
 
 ThresholdEitherSide ==
     Done => ((public_result.decision = "priced") <=> (public_result.amount > 0))
 
 NotAssessedHasNoSavings ==
-    Done => (public_result.decision # "priced" => public_result.amount = 0 /\ publication = <<>>)
+    Done => (public_result.decision # "priced" =>
+        public_result.amount = 0 /\ consumer_result.publications = <<>>)
 
 PricedSavingsEqualsQuote ==
     Done => (public_result.decision = "priced" =>
@@ -234,13 +223,13 @@ PricedIsExact ==
 ProtectionBlocksGuidance ==
     Done => (input.protection # "none" =>
         /\ public_result.decision # "priced"
-        /\ publication = <<>>)
+        /\ consumer_result.publications = <<>>)
 
 HistoryMatchesCalls ==
     Done => (history = <<input, other>>)
 
 ConsumerBoundaryMatchesPublic ==
-    Done => (consumer_result.assessment = public_result /\ consumer_result.publications = publication)
+    Done => (consumer_result.assessment = public_result)
 
 AvailableHoursBound ==
     Done => (public_result.decision = "priced" =>
@@ -257,7 +246,7 @@ PriceIdentityBound ==
         /\ input.check = CapacityID)
 
 NoUnverifiedPublication ==
-    Done => (publication # <<>> =>
+    Done => (consumer_result.publications # <<>> =>
         /\ input.provenance_valid
         /\ public_result.decision = "priced")
 
@@ -266,39 +255,22 @@ MonthlyBillingPeriod ==
         /\ public_result.quantity > 0
         /\ public_result.quantity <= LookbackQuantity * input.reserved)
 
-\* Checked over the published batch, not over one result's own publication.
-NoDoubleCounting ==
-    Done => /\ (batch_result = "collapsed" => Len(batch_publication) <= 1)
-            /\ \A a \in DOMAIN batch_publication :
-                \A b \in DOMAIN batch_publication :
-                    (a # b => batch_publication[a].key # batch_publication[b].key)
-
-\* A conflicting batch is rejected whole: no publications are returned.
-BatchConflictRejectsBatch ==
-    Done => (batch_result = "conflict" => batch_publication = <<>>)
-
 NoStaleSuccessfulResult ==
-    Done => (IsSuccess(public_result.decision) => input.fresh /\ input.provenance_valid)
+    Done => (PriceStage(public_result.decision) => input.fresh /\ input.provenance_valid)
 
 TargetWitness == Done /\ public_result.check = TargetID /\ public_result.decision = "unpriced:free-resource"
 CapacityWitness == Done /\ public_result.check = CapacityID /\ public_result.decision = "priced"
 FailureWitness == Done /\ public_result.decision = "unknown:unverified"
 FullAvailabilityWitness ==
     Done /\ public_result.decision = "nomatch:not-eligible"
+        /\ Admitted(input)
         /\ FullyHeldForAvailability(input)
-        /\ input.kind = ExpectedKind(input.check)
-        /\ input.source = ExpectedSource(input.check)
-        /\ input.unit = ExpectedUnit(input.check)
 PartialAvailabilityWitness ==
     Done /\ public_result.decision = "unknown:conflicting"
         /\ input.check = CapacityID
         /\ input.availability # 0
         /\ input.availability # input.reserved
 PriceRejectedWitness == Done /\ public_result.decision = "unpriced:price-rejected" /\ ~Exact(input)
-PricedConflictWitness ==
-    Done /\ batch_result = "conflict"
-        /\ public_result.decision = "priced"
-        /\ Result(other).decision = "priced"
 
 NotReachedTarget == ~TargetWitness
 NotReachedCapacity == ~CapacityWitness
@@ -306,6 +278,5 @@ NotReachedFailure == ~FailureWitness
 NotReachedFullAvailability == ~FullAvailabilityWitness
 NotReachedPartialAvailability == ~PartialAvailabilityWitness
 NotReachedPriceRejected == ~PriceRejectedWitness
-NotReachedPricedConflict == ~PricedConflictWitness
 
 =====

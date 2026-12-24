@@ -540,15 +540,16 @@ fn quote_bindings_match(validated: &Validated, quote: Quote) -> bool {
         && validated.quantity == Some(quote.quantity)
 }
 
-fn decide(validated: Validated, quote: Option<Quote>) -> Assessment {
+fn decide(validated: Validated, quote: Result<Quote, UnpricedReason>) -> Assessment {
     if validated.request.evidence.protection != Protection::None {
         return unpriced(&validated, UnpricedReason::ProtectionActive);
     }
     if validated.request.check == CheckId::UnattachedTargetGroup {
         return unpriced(&validated, UnpricedReason::FreeResource);
     }
-    let Some(quote) = quote else {
-        return unpriced(&validated, UnpricedReason::MissingRate);
+    let quote = match quote {
+        Ok(quote) => quote,
+        Err(reason) => return unpriced(&validated, reason),
     };
     if !price_provenance_valid(quote.price_provenance) {
         return unpriced(&validated, UnpricedReason::MissingPriceProvenance);
@@ -575,8 +576,13 @@ fn decide(validated: Validated, quote: Option<Quote>) -> Assessment {
 }
 
 /// Without a clock, freshness cannot be established, so the interval is
-/// treated as not provably recent.
-fn evaluate_at(request: Request, quote: Option<Quote>, now_ms: Option<u64>) -> Assessment {
+/// treated as not provably recent. A price that failed resolution carries its
+/// reason into the assessment rather than collapsing into a missing rate.
+fn evaluate_at(
+    request: Request,
+    quote: Result<Quote, UnpricedReason>,
+    now_ms: Option<u64>,
+) -> Assessment {
     match validate(request) {
         Ok(validated) => match now_ms {
             Some(now)
@@ -619,7 +625,7 @@ pub enum BatchError {
 )]
 pub fn consume_batch(
     requests: &[Request],
-    prices: &[Option<ProductionPrice>],
+    prices: &[Result<ProductionPrice, UnpricedReason>],
 ) -> Result<Vec<Assessment>, BatchError> {
     if requests.len() != prices.len() {
         return Err(BatchError::LengthMismatch);

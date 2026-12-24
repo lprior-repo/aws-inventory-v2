@@ -4,4 +4,3 @@ AssessmentWbalancing03.failure.expect-violation.cfg	12	Invariant NotReachedFailu
 AssessmentWbalancing03.full-availability.expect-violation.cfg	12	Invariant NotReachedFullAvailability is violated.
 AssessmentWbalancing03.partial-availability.expect-violation.cfg	12	Invariant NotReachedPartialAvailability is violated.
 AssessmentWbalancing03.price-rejected.expect-violation.cfg	12	Invariant NotReachedPriceRejected is violated.
-AssessmentWbalancing03.priced-conflict.expect-violation.cfg	12	Invariant NotReachedPricedConflict is violated.

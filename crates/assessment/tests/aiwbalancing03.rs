@@ -101,14 +101,22 @@ fn request(check: CheckId) -> Request {
 
 #[test]
 fn unpriced_checks_are_never_published() {
-    let target = consume(request(CheckId::UnattachedTargetGroup), None).decision;
+    let target = consume(
+        request(CheckId::UnattachedTargetGroup),
+        Err(UnpricedReason::MissingRate),
+    )
+    .decision;
     assert_eq!(target, Decision::Unpriced(UnpricedReason::FreeResource));
-    let balancer = consume(request(CheckId::UnusedCapacityReservation), None).decision;
+    let balancer = consume(
+        request(CheckId::UnusedCapacityReservation),
+        Err(UnpricedReason::MissingRate),
+    )
+    .decision;
     assert_eq!(balancer, Decision::Unpriced(UnpricedReason::MissingRate));
 
     let refused = consume_and_publish(
         request(CheckId::UnusedCapacityReservation),
-        None,
+        Err(UnpricedReason::MissingRate),
         ACCOUNT,
         REGION,
         RESOURCE,
@@ -125,7 +133,7 @@ fn identical_batch_rows_collapse_without_publishing() -> Result<(), Box<dyn Erro
         request(CheckId::UnattachedTargetGroup),
         request(CheckId::UnusedCapacityReservation),
     ];
-    let prices = [None, None, None, None];
+    let prices = [Err(UnpricedReason::MissingRate); 4];
     let contexts = [context(), context(), context(), context()];
     let batch = consume_batch_and_publish(&requests, &prices, &contexts)?;
     assert_eq!(batch.assessments.len(), 2);
@@ -145,7 +153,7 @@ fn active_target_group_reference_is_a_counterexample_not_a_saving() {
         asgs: clean_listing(),
     });
     assert_eq!(
-        consume(target, None).decision,
+        consume(target, Err(UnpricedReason::MissingRate)).decision,
         Decision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
 }
@@ -157,11 +165,11 @@ fn missing_signals_remain_unknown_for_both_checks() {
     let mut balancer = request(CheckId::UnusedCapacityReservation);
     balancer.evidence.signal = None;
     assert_eq!(
-        consume(target, None).decision,
+        consume(target, Err(UnpricedReason::MissingRate)).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
     );
     assert_eq!(
-        consume(balancer, None).decision,
+        consume(balancer, Err(UnpricedReason::MissingRate)).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
     );
 }
