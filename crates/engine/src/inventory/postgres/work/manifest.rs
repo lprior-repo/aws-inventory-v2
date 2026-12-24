@@ -304,7 +304,40 @@ async fn insert_plan_scopes(
     Ok(())
 }
 
-/// Return authority for a validated, complete full-selection plan only.
+#[cfg(feature = "memory-shadow")]
+pub(in crate::inventory::postgres) async fn record_memory_plan(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    plan: &SweepPlan,
+    registry: &crate::inventory::SchemaRegistry,
+) -> Result<(), StoreError> {
+    if plan.selection().selected_accounts().first() != Some(account)
+        || plan.catalog_digest() != registry.digest()
+        || plan.encoded_scopes().iter().any(|scope| {
+            crate::inventory::decode_scope_key(scope).map_or(true, |scope| !registry.allows(&scope))
+        })
+    {
+        return Err(StoreError::Invalid(
+            "memory shadow sweep plan does not match",
+        ));
+    }
+    let partition: Option<String> = sqlx::query_scalar(
+        "SELECT partition FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2 FOR UPDATE",
+    )
+    .bind(sweep.as_str())
+    .bind(account.as_str())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if partition.as_deref() != Some(plan.selection().partition().as_str()) {
+        return Err(StoreError::Invalid(
+            "memory shadow sweep partition does not match",
+        ));
+    }
+    insert_plan(tx, sweep, plan).await?;
+    crate::inventory::postgres::completion::record_plan_start(tx, sweep, account, plan).await
+}
+
 pub(in crate::inventory::postgres) async fn load_full_sweep_plan_authority(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sweep: &SweepId,
@@ -363,6 +396,51 @@ pub async fn load_work_scope_lineage(
     .await?;
     Ok(root_scope.map(|root| (fingerprint, root)))
 }
+
+pub async fn load_work_scope_lineages(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    work_scopes: &[Vec<u8>],
+) -> Result<Vec<Option<([u8; 32], Vec<u8>)>>, StoreError> {
+    let Some(fingerprint) = load_full_sweep_plan_authority(tx, sweep).await? else {
+        return Ok(vec![None; work_scopes.len()]);
+    };
+    let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(PLAN_LINEAGE_SQL)
+        .bind(sweep.as_str())
+        .bind(work_scopes)
+        .fetch_all(&mut **tx)
+        .await?;
+    let roots: Vec<(Vec<u8>, Vec<u8>)> = rows;
+    Ok(work_scopes
+        .iter()
+        .map(|scope| {
+            roots
+                .iter()
+                .find(|(seen, _)| seen == scope)
+                .map(|(_, root)| (fingerprint, root.clone()))
+        })
+        .collect())
+}
+
+const PLAN_LINEAGE_SQL: &str = "WITH RECURSIVE lineage(origin,scope_key,planned_root_scope_key,admitted_by_scope) AS ( \
+     SELECT work.scope_key,work.scope_key,work.planned_root_scope_key,work.admitted_by_scope \
+     FROM inventory.work_queue work \
+     WHERE work.sweep_id=$1 AND work.scope_key=ANY($2::bytea[]) \
+       AND work.planned_root_scope_key IS NOT NULL \
+     UNION \
+     SELECT child.origin,parent.scope_key,parent.planned_root_scope_key,parent.admitted_by_scope \
+     FROM lineage child \
+     JOIN inventory.work_queue parent \
+       ON parent.sweep_id=$1 AND parent.scope_key=child.admitted_by_scope \
+     WHERE child.admitted_by_scope IS NOT NULL \
+       AND parent.planned_root_scope_key=child.planned_root_scope_key) \
+ SELECT origins.origin,root.scope_key FROM (SELECT DISTINCT origin FROM lineage) origins \
+ JOIN LATERAL (SELECT plan.scope_key FROM lineage \
+     JOIN inventory.sweep_plan_scopes plan \
+       ON plan.sweep_id=$1 AND plan.scope_key=lineage.scope_key \
+     WHERE lineage.origin=origins.origin \
+       AND lineage.scope_key=lineage.planned_root_scope_key \
+       AND lineage.admitted_by_scope IS NULL LIMIT 1) root ON true";
 
 struct PersistedPlan {
     fingerprint: [u8; 32],

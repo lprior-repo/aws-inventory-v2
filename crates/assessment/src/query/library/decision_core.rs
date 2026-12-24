@@ -1,5 +1,11 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) const LOG_GROUP_CATALOG_KIND: &str = "AWS::Logs::LogGroup";
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) const EC2_INSTANCE_CATALOG_KIND: &str = "AWS::EC2::Instance";
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) const LOG_GROUP_PACK_NUMBER: u8 = 16;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -11,6 +17,7 @@ pub enum Question {
     MissingDetails,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 impl Question {
     pub const ALL: [Self; 5] = [
         Self::Identifiers,
@@ -20,6 +27,16 @@ impl Question {
         Self::MissingDetails,
     ];
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(ordinal => ensures
+        ordinal == match self {
+            Question::Identifiers => 1u32,
+            Question::CountByAccount => 2u32,
+            Question::CountByRegion => 3u32,
+            Question::ByState => 4u32,
+            Question::MissingDetails => 5u32,
+        },
+    ))]
     pub const fn ordinal(self) -> u32 {
         match self {
             Self::Identifiers => 1,
@@ -41,7 +58,6 @@ pub enum CoverageAdmissionError {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if coverage_complete { Ok(()) } else { Err(CoverageAdmissionError::CoverageIncomplete) },
 ))]
-#[cfg_attr(flux, flux::sig(fn(coverage_complete: bool) -> Result<(), CoverageAdmissionError>))]
 pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissionError> {
     if coverage_complete {
         Ok(())
@@ -51,7 +67,18 @@ pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissi
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(subject_matches: bool, account_matches: bool, region_matches: bool) -> bool[subject_matches && account_matches && region_matches]))]
+#[cfg_attr(inventory_verus, verus_spec(complete => ensures
+    complete == (has_matching_scope && all_matching_complete),
+))]
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool) -> bool[has_matching_scope && all_matching_complete]))]
+pub(crate) fn coverage_result_is_complete(
+    has_matching_scope: bool,
+    all_matching_complete: bool,
+) -> bool {
+    has_matching_scope && all_matching_complete
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == (subject_matches && account_matches && region_matches),
 ))]
@@ -63,10 +90,6 @@ pub(crate) fn coverage_scope_matches(
     subject_matches && account_matches && region_matches
 }
 
-#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (
-    bool{v: v == (has_matching_scope || scope_matches)},
-    bool{v: v == (all_matching_complete && (!scope_matches || scope_complete))},
-)))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.0 == (has_matching_scope || scope_matches),
@@ -85,16 +108,32 @@ pub(crate) fn coverage_scope_step(
     }
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn coverage_scope_result_spec(
+        has_matching_scope: bool,
+        all_matching_complete: bool,
+    ) -> bool {
+        has_matching_scope && all_matching_complete
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(accepted => ensures
     accepted == (has_matching_scope && all_matching_complete),
 ))]
 #[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool) -> bool[has_matching_scope && all_matching_complete]))]
 pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_complete: bool) -> bool {
-    has_matching_scope && all_matching_complete
+    coverage_result_is_complete(has_matching_scope, all_matching_complete)
 }
 
 #[cfg(inventory_verus)]
+verus! {
+    pub open spec fn native_kind_equality_spec(native_kind: &[u8], expected_kind: &[u8]) -> bool {
+        native_kind@ == expected_kind@
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (native_kind@ == expected_kind@),))]
 pub(crate) fn native_kind_equality(native_kind: &[u8], expected_kind: &[u8]) -> bool {
@@ -118,65 +157,6 @@ pub(crate) fn native_kind_equality(native_kind: &[u8], expected_kind: &[u8]) -> 
     #[cfg(inventory_verus)]
     proof! { assert(native_kind@ =~= expected_kind@); }
     true
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (native_kind@ == expected_kind@),))]
-pub(crate) fn native_kind_equality_text(native_kind: &str, expected_kind: &str) -> bool {
-    native_kind == expected_kind
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == (!enabled || filter@ == actual@),))]
-pub(crate) fn optional_text_match(filter: &str, enabled: bool, actual: &str) -> bool {
-    !enabled || filter == actual
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(matches => ensures
-    matches == (scope_kind@ == subject_kind@
-        && (!account_selected || account@ == scope_account@)
-        && (!region_selected || region@ == scope_region@)),
-))]
-pub(crate) fn coverage_scope_matches_text(
-    scope_kind: &str,
-    scope_account: &str,
-    scope_region: &str,
-    subject_kind: &str,
-    account: &str,
-    account_selected: bool,
-    region: &str,
-    region_selected: bool,
-) -> bool {
-    let subject_matches = native_kind_equality_text(scope_kind, subject_kind);
-    let account_matches = optional_text_match(account, account_selected, scope_account);
-    let region_matches = optional_text_match(region, region_selected, scope_region);
-    subject_matches && account_matches && region_matches
-}
-
-#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (
-    bool{v: v == (has_matching_scope || scope_matches)},
-    bool{v: v == (all_matching_complete && (!scope_matches || scope_complete))},
-)))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.0 == (has_matching_scope || scope_matches),
-    result.1 == (all_matching_complete && (!scope_matches || scope_complete)),
-))]
-pub(crate) fn coverage_scope_step_text(
-    has_matching_scope: bool,
-    all_matching_complete: bool,
-    scope_matches: bool,
-    scope_complete: bool,
-) -> (bool, bool) {
-    if scope_matches {
-        (true, all_matching_complete && scope_complete)
-    } else {
-        (has_matching_scope, all_matching_complete)
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -243,7 +223,6 @@ pub fn require_scope_index(scope_index: Option<usize>) -> Result<usize, ScopeLoo
     scope_index.ok_or(ScopeLookupError::MissingScope)
 }
 
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoverageScope<'a> {
@@ -252,7 +231,6 @@ pub struct CoverageScope<'a> {
     pub region: &'a [u8],
 }
 
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.kind@ == kind@,
@@ -296,7 +274,6 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == optional_bytes_match(filter, actual),
 ))]
-#[cfg(inventory_verus)]
 fn optional_bytes_match_exec(filter: Option<&[u8]>, actual: &[u8]) -> bool {
     match filter {
         Some(expected) => native_kind_equality(expected, actual),
@@ -304,7 +281,6 @@ fn optional_bytes_match_exec(filter: Option<&[u8]>, actual: &[u8]) -> bool {
     }
 }
 
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == coverage_scope_match_spec(scope, subject_kind, account, region),
@@ -318,12 +294,9 @@ pub(crate) fn coverage_scope_matches_bytes(
     let subject_matches = native_kind_equality(scope.kind, subject_kind);
     let account_matches = optional_bytes_match_exec(account, scope.account);
     let region_matches = optional_bytes_match_exec(region, scope.region);
-    subject_matches && account_matches && region_matches
+    coverage_scope_matches(subject_matches, account_matches, region_matches)
 }
 
-/// The production report fold and its executable proof witnesses share this
-/// exact match-and-accumulate step; no proof-only match flags are accepted.
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.0 == (has_matching_scope || coverage_scope_match_spec(

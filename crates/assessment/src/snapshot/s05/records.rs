@@ -216,28 +216,6 @@ fn verify_record_bytes<'a>(
     Ok(grants)
 }
 
-pub(super) fn new_for_complete_snapshot<'a>(
-    entries: &'a [EndpointEvidence<'a>],
-    directory: &SectionDirectory,
-    file: &'a [u8],
-) -> Result<EndpointEvidenceSet<'a>, CodecError> {
-    let records = directory
-        .verify(SectionKind::Records, file)
-        .map_err(|_| CodecError::Resolution)?;
-    if records.frame.version != super::VERSION {
-        return Err(CodecError::Version);
-    }
-    let authority = directory
-        .verify(SectionKind::Authority, file)
-        .map_err(|_| CodecError::Resolution)?;
-    let digests = [records.frame.digest, authority.frame.digest];
-    match records.bytes.first() {
-        Some(0x82) => verify_census(entries, directory, file, None),
-        Some(0x83) => verify_census(entries, directory, file, Some(&digests)),
-        _ => Err(CodecError::Resolution),
-    }
-}
-
 pub(super) fn native_member_index(
     evidence: &EndpointEvidenceSet<'_>,
     endpoint: Endpoint<'_>,
@@ -267,21 +245,6 @@ pub(super) fn resource_presence(
     } else {
         super::super::s18::ResourcePresence::Retired
     }
-}
-
-pub(super) fn live_observations<'entries, 'set>(
-    evidence: &'set EndpointEvidenceSet<'entries>,
-) -> impl Iterator<Item = &'entries Observation> + 'set
-where
-    'entries: 'set,
-{
-    evidence
-        .entries
-        .iter()
-        .enumerate()
-        .filter_map(move |(index, entry)| {
-            evidence.retired.is_live(index).then_some(entry.observation)
-        })
 }
 
 fn verify_coverage(
