@@ -59,12 +59,15 @@ fn evidence_for(
 fn production_vault_lock_cleanup_excludes_locked_point() -> bool {
     let mut evidence = evidence_for(production_wbackup05::CheckId::VaultLockExcludedCleanup);
     evidence.vault_lock_status = production_wbackup05::VaultLockStatus::Enabled;
-    production_wbackup05::classify(
-        production_wbackup05::CheckId::VaultLockExcludedCleanup,
-        evidence,
-        100,
-        30,
-    ) == production_wbackup05::Classification::Excluded
+    matches!(
+        production_wbackup05::classify(
+            production_wbackup05::CheckId::VaultLockExcludedCleanup,
+            evidence,
+            100,
+            30,
+        ),
+        production_wbackup05::Classification::Excluded
+    )
 }
 
 #[allow(dead_code)]
@@ -81,13 +84,16 @@ fn production_orphan_classifier_reports_waste_without_billing_evidence() -> bool
         effective_through_ms: 30 * 86_400_000,
         source: "fixture:dated-price",
     });
-    production_wbackup05::classify(
-        production_wbackup05::CheckId::OrphanedClusterSnapshot,
-        evidence,
-        100,
-        30,
-    ) == production_wbackup05::Classification::UnpricedWaste(
-        production_wbackup05::UnpricedReason::MissingMeasuredCharge,
+    matches!(
+        production_wbackup05::classify(
+            production_wbackup05::CheckId::OrphanedClusterSnapshot,
+            evidence,
+            100,
+            30,
+        ),
+        production_wbackup05::Classification::UnpricedWaste(
+            production_wbackup05::UnpricedReason::MissingMeasuredCharge,
+        )
     )
 }
 
@@ -96,13 +102,16 @@ fn production_orphan_classifier_reports_waste_without_billing_evidence() -> bool
 fn production_orphan_classifier_rejects_missing_absence_proof() -> bool {
     let mut evidence = evidence_for(production_wbackup05::CheckId::OrphanedClusterSnapshot);
     evidence.cluster_absence_proof_status = production_wbackup05::AbsenceProofStatus::Unknown;
-    production_wbackup05::classify(
-        production_wbackup05::CheckId::OrphanedClusterSnapshot,
-        evidence,
-        100,
-        30,
-    ) == production_wbackup05::Classification::NotAssessed(
-        production_wbackup05::EvidenceUnavailable::MissingEvidence,
+    matches!(
+        production_wbackup05::classify(
+            production_wbackup05::CheckId::OrphanedClusterSnapshot,
+            evidence,
+            100,
+            30,
+        ),
+        production_wbackup05::Classification::NotAssessed(
+            production_wbackup05::EvidenceUnavailable::MissingEvidence,
+        )
     )
 }
 
@@ -243,19 +252,19 @@ fn active_retention_excludes_orphan_cleanup() -> bool {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn one_gib_cost_uses_decimal_gigabytes() -> bool {
-    flux_core::monthly_cost(1, 100_000_000) == Some(1)
+    matches!(flux_core::monthly_cost(1, 100_000_000), Some(1))
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn one_gib_at_dollar_rate_uses_decimal_gigabytes() -> bool {
-    flux_core::monthly_cost(1, 10_000_000_000) == Some(107)
+    matches!(flux_core::monthly_cost(1, 10_000_000_000), Some(107))
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn five_hundred_gib_cost_uses_decimal_gigabytes() -> bool {
-    flux_core::monthly_cost(500, 2_500_000_000) == Some(13_422)
+    matches!(flux_core::monthly_cost(500, 2_500_000_000), Some(13_422))
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
@@ -265,7 +274,7 @@ fn subcent_single_charge_rate_is_rejected_as_inexact() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn scaled_usd_cost_rounds_only_after_gib_to_gb_conversion() -> bool {
-    flux_core::monthly_cost(500, 2_500_000_000) == Some(13_422)
+    matches!(flux_core::monthly_cost(500, 2_500_000_000), Some(13_422))
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

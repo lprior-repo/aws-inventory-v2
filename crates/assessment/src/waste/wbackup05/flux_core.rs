@@ -21,12 +21,7 @@ pub(crate) fn observation_interval_covers(
     if lookback_days > 106_751_991_167 {
         return false;
     }
-    match observed_at_ms.checked_sub(started_at_ms) {
-        Some(elapsed) => lookback_days
-            .checked_mul(86_400_000)
-            .is_some_and(|span| elapsed >= span),
-        None => false,
-    }
+    observed_at_ms - started_at_ms >= lookback_days * 86_400_000
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -50,12 +45,7 @@ pub(crate) fn observation_interval_covers_i128(
     if lookback_days > 106_751_991_167 {
         return false;
     }
-    match observed_at_ms.checked_sub(started_at_ms) {
-        Some(elapsed) => lookback_days
-            .checked_mul(86_400_000)
-            .is_some_and(|span| elapsed >= span),
-        None => false,
-    }
+    observed_at_ms - started_at_ms >= lookback_days * 86_400_000
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -92,7 +82,7 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128[(stored_gib * scaled_usd_per_gigabyte_month / 762939453125) * 8192 + ((stored_gib * scaled_usd_per_gigabyte_month % 762939453125) * 8192 + 381469726563) / 762939453125]>[
     stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
-        && (stored_gib == 0 || scaled_usd_per_gigabyte_month <= i128::MAX / stored_gib)
+        && stored_gib * scaled_usd_per_gigabyte_month <= i128::MAX
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
@@ -130,7 +120,6 @@ pub enum CheckId {
     VaultLockExcludedCleanup,
     OrphanedClusterSnapshot,
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(rate_start_ms: i64, rate_end_ms: i64, observation_start_ms: i64, observation_end_ms: i64) -> bool{v:

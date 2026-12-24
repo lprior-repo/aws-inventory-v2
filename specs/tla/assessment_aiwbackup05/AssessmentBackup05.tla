@@ -55,7 +55,7 @@ Evidence(id, scope, kind, start, end, status, gib, locked, protection, retention
      start |-> start, end |-> end, status |-> status, gib |-> gib,
      age |-> 91, coverage |-> "complete",
      locked |-> locked, lockModeRef |-> "present", retentionRef |-> "present",
-     chargeRef |-> "present", quoteRef |-> "present",
+     chargeRef |-> "present", quoteRef |-> "present", measured |-> "matches",
      lockMode |-> IF locked = "enabled" THEN "governance" ELSE "none",
      retentionExpiry |-> end + Day, absence |-> "trusted", ownership |-> "absent",
      protection |-> protection, retention |-> retention]
@@ -110,10 +110,11 @@ ProductFits(gib, rate) ==
     /\ gib * RateAmount(rate) <= OverflowBound
     /\ MonthlyCost(gib, rate) <= OverflowBound
 
+\* measured is the evidence-side result of the measured-charge check: "matches" means the
+\* measured charge equals MonthlyCost at the bound rate; "mismatch", "missing" and "negative"
+\* are the rejected cases, in the order the Rust classifier applies them.
 ThresholdClass(cost, threshold) ==
     IF cost > 0 /\ cost >= threshold THEN "priced" ELSE "below-threshold"
-
-WasteWithoutBilling == "unpriced-waste-missing-measured-charge"
 
 ClassifyWithLookback(check, ev, rate, lookback) ==
     IF check = VaultID /\ (ev.locked = "missing" \/ ev.locked = "unknown"
@@ -127,6 +128,8 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
     THEN "not-assessed-missing"
          ELSE IF ev.status = "missing" \/ ev.protection = "missing" \/ ev.retention = "missing"
              \/ IsMissingInt(ev.start) \/ IsMissingInt(ev.end)
+             \/ (check = OrphanID /\ (ev.locked \in {"missing", "unknown"}
+                 \/ ev.storageClass = NoStorageClass \/ IsMissingInt(ev.gib)))
          THEN "not-assessed-missing"
          ELSE IF ~IntervalCovers(ev, lookback)
               THEN "not-assessed-missing"
@@ -155,23 +158,24 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
                                   ELSE IF ev.locked # "disabled"
                                           \/ ev.protection # "none" \/ ev.retention # "none"
                                        THEN "excluded"
+                                  ELSE IF ev.measured = "missing"
+                                  THEN "unpriced-missing-charge"
+                                  ELSE IF ev.measured = "negative"
+                                  THEN "not-assessed-invalid-price"
                                   ELSE IF ev.chargeRef = NoSourceRef
                                   THEN "unpriced-missing-charge"
                                   ELSE IF ev.quoteRef = NoSourceRef
                                   THEN "unpriced-missing-quote"
-                                  ELSE IF ev.storageClass \notin StorageClasses
-                                  THEN "unpriced-missing-charge"
-                                  ELSE IF IsMissingInt(ev.gib)
-                                  THEN "unpriced-missing-charge"
                                   ELSE IF ~RatePresent(rate)
-                                       THEN "unpriced-missing-quote"
-                                  ELSE IF ev.gib < 0
-                                       THEN "not-assessed-invalid-price"
-                                  ELSE IF ~RateBoundTo(ev, rate)
+                                       THEN "not-assessed-price"
+                                  ELSE IF ev.gib < 0 \/ ev.storageClass \notin StorageClasses
+                                       \/ ~RateBoundTo(ev, rate)
                                        THEN "not-assessed-invalid-price"
                                   ELSE IF ~ProductFits(ev.gib, rate)
                                        THEN "arithmetic-overflow"
-                                  ELSE WasteWithoutBilling
+                                  ELSE IF ev.measured # "matches"
+                                       THEN "not-assessed-invalid-price"
+                                  ELSE ThresholdClass(MonthlyCost(ev.gib, rate), Threshold)
 
 FindingWithLookback(check, ev, rate, lookback) ==
     LET outcome == ClassifyWithLookback(check, ev, rate, lookback)
@@ -436,6 +440,9 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, MissingBindingQuote, ResolvedIndexRate(MissingBindingQuote, RateOrphan)) = "unpriced-missing-quote"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.storageClass = "cold"]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, NegativeQuantity, ResolvedIndexRate(NegativeQuantity, RateOrphan)) = "not-assessed-invalid-price"
+    /\ Classify(OrphanID, [OrphanCluster EXCEPT !.measured = "mismatch"], ResolvedIndexRate(OrphanCluster, RateOrphan)) = "not-assessed-invalid-price"
+    /\ Classify(OrphanID, [OrphanCluster EXCEPT !.measured = "missing"], ResolvedIndexRate(OrphanCluster, RateOrphan)) = "unpriced-missing-charge"
+    /\ Classify(OrphanID, [OrphanCluster EXCEPT !.measured = "negative"], ResolvedIndexRate(OrphanCluster, RateOrphan)) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.amount = -25]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.digits = 0]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.digits = 11]) = "not-assessed-invalid-price"
