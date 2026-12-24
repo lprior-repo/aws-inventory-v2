@@ -371,8 +371,7 @@ fn exercise_public_consumer(
         );
 
         let mut wrong_class = valid;
-        wrong_class.instance_class_digest =
-            Some(*blake3::hash(b"db.m6g.xlarge").as_bytes());
+        wrong_class.instance_class_digest = Some(*blake3::hash(b"db.m6g.xlarge").as_bytes());
         let mismatched_class = assess(vec![input(check, &key, &finding, wrong_class)]);
         check_eq!(mismatched_class.priced_total_monthly_savings(), 0);
         check!(mismatched_class.publication().is_empty());
@@ -460,10 +459,7 @@ fn exercise_public_consumer(
     if check == CheckId::LowCpuMemoryHeadroom {
         let same_class_alt = RdsOfferQuery {
             sku: "SKU-RDS-ALT",
-            dimensions: &[
-                ("instanceType", INSTANCE_TYPE),
-                ("regionCode", "us-east-1"),
-            ],
+            dimensions: &[("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")],
             dimension_code: "SKU-RDS-ALT.term.hourly",
         };
         let larger_alt = RdsOfferQuery {
@@ -488,10 +484,7 @@ fn exercise_public_consumer(
                 &key,
                 RdsOfferQuery {
                     sku: "SKU-RDS",
-                    dimensions: &[
-                        ("instanceType", INSTANCE_TYPE),
-                        ("regionCode", "us-east-1"),
-                    ],
+                    dimensions: &[("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")],
                     dimension_code: "SKU-RDS.term.hourly",
                 },
                 alternative.clone(),

@@ -224,8 +224,10 @@ impl RdsRates {
                 sku: sku.to_owned(),
                 dimensions: selected_dimensions,
                 instance_type_digest: *blake3::hash(current_instance_type.as_bytes()).as_bytes(),
-                alternative_instance_type_digest: *blake3::hash(alternative_instance_type.as_bytes())
-                    .as_bytes(),
+                alternative_instance_type_digest: *blake3::hash(
+                    alternative_instance_type.as_bytes(),
+                )
+                .as_bytes(),
                 currency: Currency::USD.code(),
                 unit: rate.unit(),
                 rate_date: rate.rate_date(),

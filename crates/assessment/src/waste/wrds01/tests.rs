@@ -593,9 +593,8 @@ fn production_rate_rejects_same_class_and_larger_alternative_offers() {
         ],
         dimension_code: "SKU-RDS-ALT.term.hourly",
     };
-    let rates =
-        RdsRates::from_price_index(&index, &resource, current, distinct_smaller, at)
-            .expect("distinct smaller alternative recovers");
+    let rates = RdsRates::from_price_index(&index, &resource, current, distinct_smaller, at)
+        .expect("distinct smaller alternative recovers");
     assert_eq!(rates.rate_per_unit, Some(69_120_000));
     assert_eq!(
         rates
