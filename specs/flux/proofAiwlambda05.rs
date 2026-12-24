@@ -85,4 +85,3 @@ pub fn exact_and_adjacent_alias_boundaries() -> bool {
         && !alias_evidence(true, 0, true, true, false)
         && !alias_evidence(true, 0, true, false, true)
 }
-
