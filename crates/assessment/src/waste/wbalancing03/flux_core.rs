@@ -57,7 +57,7 @@ pub fn reserved_quantity_within(quantity: i128, units: i128) -> bool {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(reserved_units: u16, quantity: i128) -> bool[(reserved_units == 0) == (quantity == 0)])
+    flux::sig(fn(reserved_units: u16, quantity: i128) -> bool[((reserved_units == 0) && (quantity == 0)) || ((reserved_units != 0) && (quantity != 0))])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == ((reserved_units == 0) == (quantity == 0))))]

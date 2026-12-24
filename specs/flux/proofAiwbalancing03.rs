@@ -25,7 +25,7 @@ pub fn reserved_quantity_respects_billed_units(quantity: i128, units: i128) -> b
     decision::reserved_quantity_within(quantity, units)
 }
 
-#[cfg_attr(flux, flux::sig(fn(units: u16, quantity: i128) -> bool{v: v == ((units == 0) == (quantity == 0))}))]
+#[cfg_attr(flux, flux::sig(fn(units: u16, quantity: i128) -> bool{v: v == (((units == 0) && (quantity == 0)) || ((units != 0) && (quantity != 0)))}))]
 pub fn reserved_units_agree_with_hours(units: u16, quantity: i128) -> bool {
     decision::reserved_units_agree(units, quantity)
 }
