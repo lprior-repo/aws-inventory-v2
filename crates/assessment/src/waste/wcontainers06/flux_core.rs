@@ -56,18 +56,14 @@ pub fn observation_interval_covers(
 
 #[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(provisioned: i128, observed: i128) -> Option<i128{v: v == provisioned - observed}>[
-    i128::MIN <= provisioned - observed && provisioned - observed <= i128::MAX
-]))]
+#[cfg_attr(flux, flux::sig(fn(provisioned: i128, observed: i128) -> Option<i128[provisioned - observed]>[i128::MIN <= provisioned - observed && provisioned - observed <= i128::MAX]))]
 pub fn reclaimable_memory_mib(provisioned: i128, observed: i128) -> Option<i128> {
     provisioned.checked_sub(observed)
 }
 
 #[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(desired: i128, observed_peak: i128) -> Option<i128{v: v == desired - observed_peak}>[
-    i128::MIN <= desired - observed_peak && desired - observed_peak <= i128::MAX
-]))]
+#[cfg_attr(flux, flux::sig(fn(desired: i128, observed_peak: i128) -> Option<i128[desired - observed_peak]>[i128::MIN <= desired - observed_peak && desired - observed_peak <= i128::MAX]))]
 pub fn excess_tasks(desired: i128, observed_peak: i128) -> Option<i128> {
     desired.checked_sub(observed_peak)
 }
@@ -92,9 +88,7 @@ pub fn rate_status(present: bool, nonnegative: bool) -> u8 {
 
 #[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(quantity: i128, rate: i128) -> Option<i128[quantity * rate]>[
-    i128::MIN <= quantity * rate && quantity * rate <= i128::MAX
-]))]
+#[cfg_attr(flux, flux::sig(fn(quantity: i128, rate: i128) -> Option<i128[quantity * rate]>[i128::MIN <= quantity * rate && quantity * rate <= i128::MAX]))]
 pub fn monthly_cost(quantity: i128, rate: i128) -> Option<i128> {
     quantity.checked_mul(rate)
 }

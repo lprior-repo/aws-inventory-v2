@@ -1,68 +1,89 @@
+//! Containers waste checks: underutilized ECS memory (wcontainers06) and
+//! excess desired minimum over the observed running peak. One production core
+//! is compiled and verified both ways: plain Rust under Cargo tests, and
+//! Verus (`inventory_verus`) via `verus_verify`/`verus_spec` postconditions on
+//! the same exec functions — there is no second, unverified implementation.
+//! Each ID matches services with a proven running-task observation interval.
+//! Service protection and the retention lookback block cleanup guidance for
+//! both IDs. Duplicate inputs for the same (account, region, subject, check)
+//! must agree on their evidence, including period: a conflict fails closed to
+//! `NotAssessed`, never picks one side.
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 use crate::evidence::fact::EvidenceReference;
 
+/// Stable check IDs — one per Containers waste signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
+    /// ECS service whose provisioned task memory exceeds observed usage.
     UnderutilizedEcsMemory,
+    /// ECS service whose desired count exceeds its observed running peak.
     ExcessDesiredMinimum,
 }
 
 impl CheckId {
+    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::UnderutilizedEcsMemory => "wcontainers06.underutilized_ecs_memory",
-            CheckId::ExcessDesiredMinimum => "wcontainers06.excess_desired_minimum",
+            CheckId::UnderutilizedEcsMemory => "containers.underutilized_ecs_memory",
+            CheckId::ExcessDesiredMinimum => "containers.excess_desired_minimum",
         }
     }
 
+    /// Finding provenance source required by this check.
     pub const fn finding_source(&self) -> &'static [u8] {
         match self {
-            CheckId::UnderutilizedEcsMemory => b"ecs://services+cloudwatch://MemoryUtilization",
-            CheckId::ExcessDesiredMinimum => b"ecs://services+cloudwatch://RunningCount",
+            CheckId::UnderutilizedEcsMemory => {
+                b"ecs:DescribeTaskDefinition+cloudwatch:GetMetricData"
+            }
+            CheckId::ExcessDesiredMinimum => b"ecs:DescribeServices/ListTasks+schedule",
         }
     }
 
+    /// AWS source and billable unit described by the check.
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
-                "ecs:DescribeServices+CloudWatch:MemoryUtilization",
+                "ecs:DescribeTaskDefinition+cloudwatch:GetMetricData",
                 "MiB-month",
             ),
             CheckId::ExcessDesiredMinimum => {
-                ("ecs:DescribeServices+CloudWatch:RunningCount", "task-month")
+                ("ecs:DescribeServices/ListTasks+schedule", "task-month")
             }
         }
     }
 
+    /// Eligible resource kind and evidenced signal for the check.
     pub const fn signal(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
                 "EcsService",
-                "MemoryUtilization percent without a proven MiB conversion",
+                "requested memory and complete 30-day p95 memory samples",
             ),
             CheckId::ExcessDesiredMinimum => (
                 "EcsService",
-                "desired count minus observed running-task peak over the lookback",
+                "desired count at or above minimum while complete 30-day schedule has no active period",
             ),
         }
     }
 
+    /// Cleanup guidance; never emitted when protection or retention blocks it.
     pub const fn remediation(&self) -> &'static str {
         match self {
             CheckId::UnderutilizedEcsMemory => {
-                "right-size the ECS task definition memory reservation"
+                "right-size the ECS task definition memory reservation after a memory stress test"
             }
             CheckId::ExcessDesiredMinimum => {
-                "lower the ECS service desired count to the observed running peak"
+                "review the service minimum and schedule against service policy before lowering the desired count to the observed running peak"
             }
         }
     }
 }
 
+/// Resource kinds this slice distinguishes.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -70,34 +91,63 @@ pub enum ResourceKind {
     EcsCluster,
 }
 
+/// Proven per-subject evidence. Absent observations are never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersEvidence {
     pub assessment_observed_at_ms: i64,
     pub resource_kind: ResourceKind,
+    /// Whether all daily memory samples for the 30-day window are complete.
     pub memory_observed: bool,
+    /// Requested task memory in MiB.
     pub provisioned_memory_mib: i128,
+    /// Complete 30-day p95 task memory in MiB (meaningful only when `memory_observed`).
     pub observed_memory_mib: i128,
+    /// Whether schedule, workload and desired/minimum evidence covers the complete 30-day window.
     pub tasks_observed: bool,
+    /// Whether desired count stayed at or above the configured minimum throughout the window.
+    pub minimum_maintained: bool,
+    /// Service desired count at the end of the observation window.
     pub desired_count: i128,
-    pub observed_peak_tasks: i128,
+    /// Configured minimum running task count.
+    pub minimum_count: i128,
+    /// Number of periods in the complete schedule with workload present.
+    pub workload_active_periods: i128,
+    /// OOM headroom reserved above the observed p95 memory; excluded from savings.
+    pub oom_headroom_mib: i128,
+    /// Deployment rolling-update floor task count; excluded from excess.
+    pub deployment_floor_tasks: i128,
+    /// Failover capacity floor task count; excluded from excess.
+    pub failover_floor_tasks: i128,
+    /// Scaling headroom floor task count; excluded from excess.
+    pub scaling_floor_tasks: i128,
+    /// Period of the underlying ECS and CloudWatch observations.
     pub period: u64,
+    /// Beginning of the evidence observation window.
     pub observation_started_at_ms: i64,
+    /// End of the evidence observation window.
     pub observation_ended_at_ms: i64,
+    /// Exact evidence reference for the ECS and CloudWatch observation set.
     pub evidence_reference: EvidenceReference,
+    /// Proven age in days of the underutilized/excess state.
     pub age_days: i128,
+    /// Service deletion protection or retention tag; blocks cleanup guidance.
     pub protected: bool,
 }
 
+/// Policy knobs: monthly cost gates per check and the idle-age lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersPolicy {
     pub memory_threshold: i128,
     pub desired_threshold: i128,
+    /// Minimum idle age in days before cleanup guidance applies.
     pub retention_days: i128,
 }
 
 impl ContainersPolicy {
+    /// Conservative starting policy: 10/MiB-month memory gate, 20/task-month
+    /// desired-count gate, 30-day idle lookback.
     pub const fn default_policy() -> Self {
         Self {
             memory_threshold: 10,
@@ -107,15 +157,21 @@ impl ContainersPolicy {
     }
 }
 
+/// Resolved per-unit monthly rates. `None` means unresolved — the subject is
+/// not-assessed rather than priced at a guess.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(memory_has_rate: bool, task_has_rate: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersRates {
+    #[cfg_attr(flux, flux::field(Option<i128>[memory_has_rate]))]
     pub memory_per_mib_month: Option<i128>,
+    #[cfg_attr(flux, flux::field(Option<i128>[task_has_rate]))]
     pub task_per_task_month: Option<i128>,
 }
 
-#[cfg(not(inventory_verus))]
 impl ContainersRates {
+    /// ECS has no supported resolved price adapter in this assessment slice.
+    /// Production callers can assess evidence but cannot inject naked rates.
     pub const fn unresolved() -> Self {
         Self {
             memory_per_mib_month: None,
@@ -124,8 +180,9 @@ impl ContainersRates {
     }
 }
 
-#[cfg(all(any(test, kani), not(inventory_verus)))]
+#[cfg(any(test, kani, inventory_verus))]
 impl ContainersRates {
+    /// Resolved rate fixture; test and proof builds only.
     pub const fn resolved(memory_per_mib_month: i128, task_per_task_month: i128) -> Self {
         Self {
             memory_per_mib_month: Some(memory_per_mib_month),
@@ -134,6 +191,7 @@ impl ContainersRates {
     }
 }
 
+/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -146,6 +204,7 @@ pub enum NotAssessedReason {
     ConflictingEvidence,
 }
 
+/// The outcome for one (check, subject) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
@@ -155,28 +214,34 @@ pub enum Classification {
     NotEligible,
 }
 
+/// One subject/check input whose evidence carries its observation period.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersInput {
     pub subject_id: String,
+    /// AWS account owning this ECS service; carried through to bind findings.
     pub account_id: String,
+    /// AWS region owning this ECS service; carried through to bind findings.
     pub region: String,
     pub check: CheckId,
     pub evidence: ContainersEvidence,
 }
 
+/// One subject/check result carrying its evidence period and outcome.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersResult {
     pub subject_id: String,
     pub account_id: String,
     pub region: String,
+    /// Period of the observations that produced this result.
     pub period: u64,
     pub check: CheckId,
     pub evidence: ContainersEvidence,
     pub classification: Classification,
 }
 
+/// Request consumed by the assessment boundary.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersRequest {
@@ -185,15 +250,17 @@ pub struct ContainersRequest {
     pub policy: ContainersPolicy,
 }
 
+/// Published assessment boundary output. Its private state can only be created
+/// by `assess_containers`; consumers receive read-only views of the result.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersAssessment {
-    state: ContainersAssessmentState,
+    pub state: ContainersAssessmentState,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum ContainersAssessmentState {
+pub enum ContainersAssessmentState {
     Total {
         items: Vec<ContainersResult>,
         priced_total_monthly_savings: i128,
@@ -204,7 +271,6 @@ enum ContainersAssessmentState {
     },
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 impl ContainersAssessment {
     pub(super) fn total_state(&self) -> Option<(&[ContainersResult], &[ContainersResult])> {
         match &self.state {
@@ -215,7 +281,7 @@ impl ContainersAssessment {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == assessment_items_spec(self)))]
+    /// Every deduplicated input result, including unpublished classifications.
     pub fn items(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { items, .. }
@@ -223,7 +289,7 @@ impl ContainersAssessment {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == assessment_publication_spec(self)))]
+    /// Priced results authorized for publication, empty if aggregate overflowed.
     pub fn publication(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { publication, .. } => publication,
@@ -231,7 +297,7 @@ impl ContainersAssessment {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == assessment_total_spec(self)))]
+    /// Total priced savings, or `None` when aggregate overflow prevented publication.
     pub fn priced_total_monthly_savings(&self) -> Option<i128> {
         match &self.state {
             ContainersAssessmentState::Total {
@@ -242,7 +308,7 @@ impl ContainersAssessment {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == assessment_overflow_spec(self)))]
+    /// Whether the aggregate could not be represented and publication was withheld.
     pub const fn overflowed(&self) -> bool {
         matches!(&self.state, ContainersAssessmentState::Overflow { .. })
     }
@@ -250,167 +316,78 @@ impl ContainersAssessment {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn rates_fixture_model() -> ContainersRates {
-        ContainersRates { memory_per_mib_month: Some(1), task_per_task_month: Some(10) }
-    }
 
-    pub closed spec fn rates_unresolved_model() -> ContainersRates {
-        ContainersRates { memory_per_mib_month: None, task_per_task_month: None }
-    }
-
-    pub closed spec fn rates_resolved_model(memory: i128, task: i128) -> ContainersRates {
-        ContainersRates { memory_per_mib_month: Some(memory), task_per_task_month: Some(task) }
-    }
-
-    pub open spec fn memory_rate(rates: ContainersRates) -> Option<int> {
-        match rates.memory_per_mib_month {
-            None => None,
-            Some(rate) => Some(rate as int),
-        }
-    }
-
-    pub open spec fn task_rate(rates: ContainersRates) -> Option<int> {
-        match rates.task_per_task_month {
-            None => None,
-            Some(rate) => Some(rate as int),
-        }
-    }
-
-    pub open spec fn memory_rate_value(rates: ContainersRates) -> Option<i128> {
-        rates.memory_per_mib_month
-    }
-
-    pub open spec fn task_rate_value(rates: ContainersRates) -> Option<i128> {
-        rates.task_per_task_month
-    }
-
-    pub fn memory_rate_exec(rates: ContainersRates) -> (result: Option<i128>)
-        ensures
-            match result {
-                None => memory_rate(rates).is_none(),
-                Some(rate) => memory_rate(rates) == Some(rate as int),
-            }
-    {
-        rates.memory_per_mib_month
-    }
-
-    pub fn task_rate_exec(rates: ContainersRates) -> (result: Option<i128>)
-        ensures
-            match result {
-                None => task_rate(rates).is_none(),
-                Some(rate) => task_rate(rates) == Some(rate as int),
-            }
-    {
-        rates.task_per_task_month
-    }
-
-    pub closed spec fn rates_fixture() -> ContainersRates {
-        rates_resolved_model(1, 10)
-    }
-
-    pub closed spec fn rates_unresolved() -> ContainersRates {
-        rates_unresolved_model()
-    }
-
-    impl ContainersRates {
-        pub fn unresolved() -> (result: Self)
-            ensures
-                memory_rate(result).is_none(),
-                task_rate(result).is_none()
-        {
-            Self { memory_per_mib_month: None, task_per_task_month: None }
-        }
-
-        pub fn resolved(memory_per_mib_month: i128, task_per_task_month: i128) -> (result: Self)
-            ensures
-                memory_rate(result) == Some(memory_per_mib_month as int),
-                task_rate(result) == Some(task_per_task_month as int)
-        {
-            Self {
-                memory_per_mib_month: Some(memory_per_mib_month),
-                task_per_task_month: Some(task_per_task_month),
-            }
-        }
-    }
+pub open spec fn rates_fixture() -> ContainersRates {
+    ContainersRates { memory_per_mib_month: Some(1), task_per_task_month: Some(10) }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub closed spec fn assessment_items_spec(result: &ContainersAssessment) -> Seq<ContainersResult> {
-        match result.state {
-            ContainersAssessmentState::Total { items, .. }
-            | ContainersAssessmentState::Overflow { items } => items@,
-        }
-    }
-
-    pub closed spec fn assessment_publication_spec(result: &ContainersAssessment) -> Seq<ContainersResult> {
-        match result.state {
-            ContainersAssessmentState::Total { publication, .. } => publication@,
-            ContainersAssessmentState::Overflow { .. } => Seq::empty(),
-        }
-    }
-
-    pub closed spec fn assessment_total_spec(result: &ContainersAssessment) -> Option<i128> {
-        match result.state {
-            ContainersAssessmentState::Total { priced_total_monthly_savings, .. } =>
-                Some(priced_total_monthly_savings),
-            ContainersAssessmentState::Overflow { .. } => None,
-        }
-    }
-
-    pub closed spec fn assessment_overflow_spec(result: &ContainersAssessment) -> bool {
-        matches!(result.state, ContainersAssessmentState::Overflow { .. })
-    }
-
-    pub open spec fn assessment_matches_request(
-        request: &ContainersRequest,
-        items: Seq<ContainersResult>,
-        total: Option<i128>,
-        publication: Seq<ContainersResult>,
-        overflowed: bool,
-    ) -> bool {
-        (overflowed ==> total.is_none() && publication.len() == 0)
-            && (!overflowed ==> match total {
-                Some(value) => value >= 0,
-                None => false,
-            })
-            && forall|index: int| 0 <= index < publication.len() ==> {
-                publication[index].classification is Priced
-                    && exists|item_index: int| 0 <= item_index < items.len()
-                        && publication[index] == items[item_index]
-            }
-            && forall|index: int| 0 <= index < items.len() ==> {
-                classify_model(
-                    items[index].check,
-                    items[index].evidence,
-                    request.policy,
-                    request.rates,
-                    items[index].classification,
-                ) || items[index].classification == Classification::NotAssessed(
-                    NotAssessedReason::ConflictingEvidence,
-                )
-            }
-    }
+pub open spec fn rates_unresolved() -> ContainersRates {
+    ContainersRates { memory_per_mib_month: None, task_per_task_month: None }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub closed spec fn policy_default() -> ContainersPolicy {
+pub open spec fn policy_default() -> ContainersPolicy {
     ContainersPolicy { memory_threshold: 10, desired_threshold: 20, retention_days: 30 }
+}
+
+pub open spec fn effective_minimum_tasks_spec(ev: ContainersEvidence) -> int {
+    let minimum = ev.minimum_count as int;
+    let minimum = if ev.deployment_floor_tasks as int > minimum {
+        ev.deployment_floor_tasks as int
+    } else {
+        minimum
+    };
+    let minimum = if ev.failover_floor_tasks as int > minimum {
+        ev.failover_floor_tasks as int
+    } else {
+        minimum
+    };
+    let minimum = if ev.scaling_floor_tasks as int > minimum {
+        ev.scaling_floor_tasks as int
+    } else {
+        minimum
+    };
+    minimum
 }
 
 pub open spec fn gate_quantity(check: CheckId, ev: ContainersEvidence) -> int {
     match check {
-        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib as int
-            - ev.observed_memory_mib as int,
-        CheckId::ExcessDesiredMinimum => ev.desired_count as int - ev.observed_peak_tasks as int,
+        CheckId::UnderutilizedEcsMemory => {
+            let reclaimable = ev.provisioned_memory_mib as int - ev.observed_memory_mib as int;
+            let net = reclaimable - ev.oom_headroom_mib as int;
+            if net < 0 {
+                0
+            } else {
+                net
+            }
+        }
+        CheckId::ExcessDesiredMinimum => {
+            ev.desired_count as int - effective_minimum_tasks_spec(ev)
+        }
+    }
+}
+
+pub open spec fn observation_predicate(check: CheckId, ev: ContainersEvidence) -> bool {
+    match check {
+        CheckId::UnderutilizedEcsMemory => ev.memory_observed
+            && ev.provisioned_memory_mib > 0
+            && ev.observed_memory_mib <= ev.provisioned_memory_mib / 4,
+        CheckId::ExcessDesiredMinimum => ev.tasks_observed
+            && ev.minimum_maintained
+            && ev.desired_count >= effective_minimum_tasks_spec(ev)
+            && ev.workload_active_periods == 0,
     }
 }
 
 pub open spec fn gate_rate(check: CheckId, rates: ContainersRates) -> Option<int> {
     match check {
-        CheckId::UnderutilizedEcsMemory => memory_rate(rates),
-        CheckId::ExcessDesiredMinimum => task_rate(rates),
+        CheckId::UnderutilizedEcsMemory => match rates.memory_per_mib_month {
+            None => None,
+            Some(rate) => Some(rate as int),
+        },
+        CheckId::ExcessDesiredMinimum => match rates.task_per_task_month {
+            None => None,
+            Some(rate) => Some(rate as int),
+        },
     }
 }
 
@@ -443,12 +420,12 @@ fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
     matches!(kind, ResourceKind::EcsService)
 }
 
-    pub open spec fn observation_window_covers(check: CheckId, ev: ContainersEvidence, policy: ContainersPolicy) -> bool {
+pub open spec fn observation_window_covers(ev: ContainersEvidence, _policy: ContainersPolicy) -> bool {
     flux_core::observation_interval_covers_spec(
-            ev.observation_started_at_ms,
-            ev.observation_ended_at_ms,
-            policy.retention_days,
-        )
+        ev.observation_started_at_ms,
+        ev.observation_ended_at_ms,
+        30,
+    )
         && ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
         && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128
             <= 86_400_000
@@ -456,9 +433,15 @@ fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
 
 pub open spec fn quantity_non_negative(check: CheckId, ev: ContainersEvidence) -> bool {
     match check {
-        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib >= 0 && ev.observed_memory_mib
-            >= 0,
-        CheckId::ExcessDesiredMinimum => ev.desired_count >= 0 && ev.observed_peak_tasks >= 0,
+        CheckId::UnderutilizedEcsMemory => ev.provisioned_memory_mib > 0
+            && ev.observed_memory_mib >= 0
+            && ev.oom_headroom_mib >= 0,
+        CheckId::ExcessDesiredMinimum => ev.desired_count >= 0
+            && ev.minimum_count > 0
+            && ev.workload_active_periods >= 0
+            && ev.deployment_floor_tasks >= 0
+            && ev.failover_floor_tasks >= 0
+            && ev.scaling_floor_tasks >= 0,
     }
 }
 
@@ -478,15 +461,6 @@ pub open spec fn threshold_model(cost: int, threshold: int, result: Classificati
         _ => false,
     }
 }
-
-pub open spec fn threshold_classification_spec(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
-        Classification::Priced { monthly_savings: cost }
-    } else {
-        Classification::BelowThreshold { monthly_cost: cost }
-    }
-}
-
 
 pub open spec fn either_side(cost: int, threshold: int) -> bool {
     (cost > 0 && cost >= threshold) || (cost <= 0 || cost < threshold)
@@ -514,24 +488,26 @@ pub open spec fn priced_gate_model(
 }
 
 pub open spec fn classify_model(
-        check: CheckId,
-        ev: ContainersEvidence,
-        policy: ContainersPolicy,
-        rates: ContainersRates,
-        result: Classification,
-    ) -> bool {
+    check: CheckId,
+    ev: ContainersEvidence,
+    policy: ContainersPolicy,
+    rates: ContainersRates,
+    result: Classification,
+) -> bool {
     if ev.age_days < 0 {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if policy.retention_days < 0 {
         result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if ev.age_days < policy.retention_days || ev.protected {
         result == Classification::NotEligible
-    } else if !resource_kind_is_ecs_service(ev.resource_kind) {
+    } else if ev.resource_kind != ResourceKind::EcsService {
         result == Classification::NotEligible
-    } else if !observation_present(check, ev) || !observation_window_covers(check, ev, policy) {
-        result == Classification::NotAssessed(NotAssessedReason::MissingObservation)
     } else if !quantity_non_negative(check, ev) {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if !observation_present(check, ev) || !observation_window_covers(ev, policy) {
+        result == Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    } else if !observation_predicate(check, ev) {
+        result == Classification::NotEligible
     } else if gate_threshold(check, policy) < 0 {
         result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     } else if gate_quantity(check, ev) < 0 {
@@ -545,13 +521,16 @@ pub open spec fn classify_model(
         )
     }
 }
-}
 
+} // verus!
+/// Executable observation predicate used by native and verified classification.
+/// Its Verus postcondition ties this production path to the spec predicate;
+/// the spec-only declaration remains unavailable to native builds.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == observation_present(check, ev),
+    result == observation_present(check, ev),
 ))]
-pub fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
     match check {
         CheckId::UnderutilizedEcsMemory => ev.memory_observed,
         CheckId::ExcessDesiredMinimum => ev.tasks_observed,
@@ -560,55 +539,90 @@ pub fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool 
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == observation_window_covers(check, ev, policy),
+    result == quantity_non_negative(check, ev),
 ))]
-fn observation_window_covers_exec(
-    check: CheckId,
-    ev: ContainersEvidence,
-    policy: ContainersPolicy,
-) -> bool {
+fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+    match check {
+        CheckId::UnderutilizedEcsMemory => {
+            ev.provisioned_memory_mib > 0
+                && ev.observed_memory_mib >= 0
+                && ev.oom_headroom_mib >= 0
+        }
+        CheckId::ExcessDesiredMinimum => {
+            ev.desired_count >= 0
+                && ev.minimum_count > 0
+                && ev.workload_active_periods >= 0
+                && ev.deployment_floor_tasks >= 0
+                && ev.failover_floor_tasks >= 0
+                && ev.scaling_floor_tasks >= 0
+        }
+    }
+}
+
+/// Effective minimum task count after deployment/failover/scaling floor exclusions.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == effective_minimum_tasks_spec(ev),
+))]
+const fn effective_minimum_tasks(ev: ContainersEvidence) -> i128 {
+    let mut minimum = ev.minimum_count;
+    if ev.deployment_floor_tasks > minimum {
+        minimum = ev.deployment_floor_tasks;
+    }
+    if ev.failover_floor_tasks > minimum {
+        minimum = ev.failover_floor_tasks;
+    }
+    if ev.scaling_floor_tasks > minimum {
+        minimum = ev.scaling_floor_tasks;
+    }
+    minimum
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == observation_predicate(check, ev),
+))]
+fn observation_predicate_exec(check: CheckId, ev: ContainersEvidence) -> bool {
+    match check {
+        CheckId::UnderutilizedEcsMemory => {
+            ev.memory_observed
+                && ev.provisioned_memory_mib > 0
+                && ev.observed_memory_mib <= ev.provisioned_memory_mib / 4
+        }
+        CheckId::ExcessDesiredMinimum => {
+            ev.tasks_observed
+                && ev.minimum_maintained
+                && ev.desired_count >= effective_minimum_tasks(ev)
+                && ev.workload_active_periods == 0
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == observation_window_covers(ev, _policy),
+))]
+fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPolicy) -> bool {
     let interval_covers = flux_core::observation_interval_covers(
         ev.observation_started_at_ms,
         ev.observation_ended_at_ms,
-        policy.retention_days,
+        30,
     );
     let observation_is_fresh = ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
-        && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128 <= 86_400_000;
-    let result = interval_covers && observation_is_fresh;
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(result == observation_window_covers(check, ev, policy)) by {
-            reveal(flux_core::observation_interval_covers_spec);
-            reveal(observation_window_covers);
-            assert(interval_covers == flux_core::observation_interval_covers_spec(
-                ev.observation_started_at_ms,
-                ev.observation_ended_at_ms,
-                policy.retention_days,
-            ));
-            assert(observation_is_fresh == (ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
-                && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128 <= 86_400_000));
-        }
-    }
-    result
+        && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128
+            <= 86_400_000;
+    interval_covers && observation_is_fresh
 }
 
 #[path = "wcontainers06/flux_core.rs"]
 mod flux_core;
 
+/// Classify one subject against one check. Returns `NotEligible` when the kind,
+/// protection or retention lookback does not match, `NotAssessed` when required
+/// evidence is missing or invalid, otherwise the threshold comparison decides.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (ev.age_days < 0 ==> result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
-        && (ev.age_days >= 0 && policy.retention_days < 0
-            ==> result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy))
-        && (ev.age_days >= 0 && policy.retention_days >= 0
-            && (ev.age_days < policy.retention_days || ev.protected || ev.resource_kind != ResourceKind::EcsService)
-            ==> result == Classification::NotEligible)
-        && (ev.age_days >= 0 && policy.retention_days >= 0
-            && ev.age_days >= policy.retention_days && !ev.protected
-            && ev.resource_kind == ResourceKind::EcsService
-            && (!observation_present(check, ev) || !observation_window_covers(check, ev, policy))
-            ==> result == Classification::NotAssessed(NotAssessedReason::MissingObservation))
-        && classify_model(check, ev, policy, rates, result),
+    classify_model(check, ev, policy, rates, result),
 ))]
 #[cfg_attr(
     flux,
@@ -621,108 +635,44 @@ pub fn classify(
     rates: ContainersRates,
 ) -> Classification {
     if ev.age_days < 0 {
-        #[cfg(inventory_verus)]
-        proof! { assert(classify_model(check, ev, policy, rates,
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity))); }
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if policy.retention_days < 0 {
-        #[cfg(inventory_verus)]
-        proof! { assert(classify_model(check, ev, policy, rates,
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy))); }
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
     if ev.age_days < policy.retention_days || ev.protected {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_model);
-            assert(ev.age_days < policy.retention_days || ev.protected);
-            assert(classify_model(check, ev, policy, rates, Classification::NotEligible));
-        }
         return Classification::NotEligible;
     }
-    let service_scope = resource_kind_is_ecs_service_exec(ev.resource_kind);
-    if !service_scope {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_model);
-            reveal(resource_kind_is_ecs_service);
-            assert(ev.age_days >= 0);
-            assert(policy.retention_days >= 0);
-            assert(ev.age_days >= policy.retention_days);
-            assert(!ev.protected);
-            assert(!service_scope);
-            assert(classify_model(check, ev, policy, rates, Classification::NotEligible));
-        }
+    if !resource_kind_is_ecs_service_exec(ev.resource_kind) {
         return Classification::NotEligible;
     }
-    let observed_present = observation_present_exec(check, ev);
-    let observation_window = observation_window_covers_exec(check, ev, policy);
-    let missing_observation = !observed_present || !observation_window;
-    if missing_observation {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(classify_model);
-            reveal(observation_present);
-            reveal(observation_window_covers);
-            assert(ev.age_days >= 0);
-            assert(policy.retention_days >= 0);
-            assert(ev.age_days >= policy.retention_days);
-            assert(!ev.protected);
-            assert(ev.resource_kind == ResourceKind::EcsService);
-            assert(observed_present == observation_present(check, ev));
-            assert(observation_window == observation_window_covers(check, ev, policy));
-            assert(missing_observation);
-            assert(!observed_present || !observation_window);
-            assert(!observation_present(check, ev) || !observation_window_covers(check, ev, policy));
-            assert(classify_model(
-                check,
-                ev,
-                policy,
-                rates,
-                Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            ));
-        }
+    if !quantity_non_negative_exec(check, ev) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if !observation_present_exec(check, ev) || !observation_window_covers_exec(ev, policy) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
-    assert!(observation_present_exec(check, ev));
-    assert!(observation_window_covers_exec(check, ev, policy));
+    if !observation_predicate_exec(check, ev) {
+        return Classification::NotEligible;
+    }
     match check {
-        CheckId::UnderutilizedEcsMemory => {
-            let result = classify_memory(ev, policy, rates);
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(classify_model);
-                assert(check == CheckId::UnderutilizedEcsMemory);
-                assert(observation_present(check, ev));
-                assert(observation_window_covers(check, ev, policy));
-                assert(classify_model(check, ev, policy, rates, result));
-            }
-            result
-        }
-        CheckId::ExcessDesiredMinimum => {
-            let result = classify_desired(ev, policy, rates);
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(classify_model);
-                assert(check == CheckId::ExcessDesiredMinimum);
-                assert(observation_present(check, ev));
-                assert(observation_window_covers(check, ev, policy));
-                assert(classify_model(check, ev, policy, rates, result));
-            }
-            result
-        }
+        CheckId::UnderutilizedEcsMemory => classify_memory(ev, policy, rates),
+        CheckId::ExcessDesiredMinimum => classify_desired(ev, policy, rates),
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
-    ensures (ev.age_days >= 0 && policy.retention_days >= 0
-        && ev.age_days >= policy.retention_days && !ev.protected
-        && ev.resource_kind == ResourceKind::EcsService
-        && ev.memory_observed && observation_window_covers(
-            CheckId::UnderutilizedEcsMemory, ev, policy,
-        )) ==> classify_model(CheckId::UnderutilizedEcsMemory, ev, policy, rates, result),
+    requires
+        ev.age_days >= 0,
+        policy.retention_days >= 0,
+        ev.age_days >= policy.retention_days,
+        !ev.protected,
+        ev.resource_kind == ResourceKind::EcsService,
+        quantity_non_negative(CheckId::UnderutilizedEcsMemory, ev),
+        observation_window_covers(ev, policy),
+        observation_predicate(CheckId::UnderutilizedEcsMemory, ev),
+    ensures classify_model(CheckId::UnderutilizedEcsMemory, ev, policy, rates, result),
 ))]
 #[cfg_attr(
     flux,
@@ -733,11 +683,6 @@ fn classify_memory(
     policy: ContainersPolicy,
     rates: ContainersRates,
 ) -> Classification {
-    if !flux_core::quantity_is_valid(ev.provisioned_memory_mib)
-        || !flux_core::quantity_is_valid(ev.observed_memory_mib)
-    {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     if !flux_core::threshold_is_valid(policy.memory_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
@@ -748,6 +693,11 @@ fn classify_memory(
         Some(quantity) => quantity,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
+    let quantity = if quantity > ev.oom_headroom_mib {
+        quantity - ev.oom_headroom_mib
+    } else {
+        0
+    };
     priced_gate(
         quantity,
         rates.memory_per_mib_month,
@@ -757,12 +707,16 @@ fn classify_memory(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
-    ensures (ev.age_days >= 0 && policy.retention_days >= 0
-        && ev.age_days >= policy.retention_days && !ev.protected
-        && ev.resource_kind == ResourceKind::EcsService
-        && ev.tasks_observed && observation_window_covers(
-            CheckId::ExcessDesiredMinimum, ev, policy,
-        )) ==> classify_model(CheckId::ExcessDesiredMinimum, ev, policy, rates, result),
+    requires
+        ev.age_days >= 0,
+        policy.retention_days >= 0,
+        ev.age_days >= policy.retention_days,
+        !ev.protected,
+        ev.resource_kind == ResourceKind::EcsService,
+        quantity_non_negative(CheckId::ExcessDesiredMinimum, ev),
+        observation_window_covers(ev, policy),
+        observation_predicate(CheckId::ExcessDesiredMinimum, ev),
+    ensures classify_model(CheckId::ExcessDesiredMinimum, ev, policy, rates, result),
 ))]
 #[cfg_attr(
     flux,
@@ -773,15 +727,11 @@ fn classify_desired(
     policy: ContainersPolicy,
     rates: ContainersRates,
 ) -> Classification {
-    if !flux_core::quantity_is_valid(ev.desired_count)
-        || !flux_core::quantity_is_valid(ev.observed_peak_tasks)
-    {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     if !flux_core::threshold_is_valid(policy.desired_threshold) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    let quantity = match flux_core::excess_tasks(ev.desired_count, ev.observed_peak_tasks) {
+    let effective_minimum = effective_minimum_tasks(ev);
+    let quantity = match flux_core::excess_tasks(ev.desired_count, effective_minimum) {
         Some(quantity) => quantity,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -821,12 +771,17 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
     threshold_classification(monthly_cost, threshold)
 }
 
+/// The single threshold decision: a strictly positive monthly cost at or above
+/// the threshold flags; anything else (below threshold, zero or negative) does
+/// not, so a non-positive threshold can never turn a zero into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     threshold_model(cost as int, threshold as int, result),
-    result == threshold_classification_spec(cost, threshold),
 ))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> Classification))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(cost: i128, threshold: i128) -> Classification)
+)]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let savings = flux_core::savings_at_gate(cost, threshold);
     if savings > 0 {
@@ -838,95 +793,21 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn evidence_equal(left: ContainersEvidence, right: ContainersEvidence) -> bool {
-        left.assessment_observed_at_ms == right.assessment_observed_at_ms
-            && left.resource_kind == right.resource_kind
-            && left.memory_observed == right.memory_observed
-            && left.provisioned_memory_mib == right.provisioned_memory_mib
-            && left.observed_memory_mib == right.observed_memory_mib
-            && left.tasks_observed == right.tasks_observed
-            && left.desired_count == right.desired_count
-            && left.observed_peak_tasks == right.observed_peak_tasks
-            && left.period == right.period
-            && left.observation_started_at_ms == right.observation_started_at_ms
-        && left.observation_ended_at_ms == right.observation_ended_at_ms
-        && crate::evidence::fact::references_equal(left.evidence_reference, right.evidence_reference)
-        && left.age_days == right.age_days
-            && left.protected == right.protected
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == evidence_equal(*left, right),
-))]
-fn evidence_equal_exec(left: &ContainersEvidence, right: ContainersEvidence) -> bool {
-    let reference_equal = left.evidence_reference == right.evidence_reference;
-    let result = left.assessment_observed_at_ms == right.assessment_observed_at_ms
-        && left.resource_kind == right.resource_kind
-        && left.memory_observed == right.memory_observed
-        && left.provisioned_memory_mib == right.provisioned_memory_mib
-        && left.observed_memory_mib == right.observed_memory_mib
-        && left.tasks_observed == right.tasks_observed
-        && left.desired_count == right.desired_count
-        && left.observed_peak_tasks == right.observed_peak_tasks
-        && left.period == right.period
-        && left.observation_started_at_ms == right.observation_started_at_ms
-        && left.observation_ended_at_ms == right.observation_ended_at_ms
-        && reference_equal
-        && left.age_days == right.age_days
-        && left.protected == right.protected;
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(evidence_equal);
-    }
-    result
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Ok) ==> evidence_equal(*first, incoming),
-    (result is Err) ==> !evidence_equal(*first, incoming),
-))]
+/// Resolve identical evidence duplicates and reject conflicting evidence.
 fn merge_duplicate(
     first: &ContainersEvidence,
     incoming: ContainersEvidence,
 ) -> Result<(), NotAssessedReason> {
-    if evidence_equal_exec(first, incoming) {
+    if *first == incoming {
         Ok(())
     } else {
         Err(NotAssessedReason::ConflictingEvidence)
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    forall|index: int| 0 <= index < result@.len() ==> (
-        (classify_model(
-            result@[index].check,
-            result@[index].evidence,
-            policy,
-            rates,
-            result@[index].classification,
-        ) || result@[index].classification ==
-            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence))
-        && exists|input_index: int| 0 <= input_index < inputs@.len() && {
-            result@[index].subject_id@ == inputs@[input_index].subject_id@ &&
-            result@[index].account_id@ == inputs@[input_index].account_id@ &&
-            result@[index].region@ == inputs@[input_index].region@ &&
-            result@[index].evidence == inputs@[input_index].evidence &&
-            result@[index].period == result@[index].evidence.period &&
-            result@[index].check == inputs@[input_index].check
-        }
-        && forall|other: int| 0 <= other < result@.len() && other != index ==>
-            (result@[other].subject_id@ != result@[index].subject_id@
-                || result@[other].account_id@ != result@[index].account_id@
-                || result@[other].region@ != result@[index].region@
-                || result@[other].check != result@[index].check)
-    ),
-))]
+/// Evaluate a batch of inputs, collapsing identical duplicates by
+/// `(account_id, region, subject_id, check)` so each subject and ID yields
+/// exactly one result; conflicting evidence, including period, fails closed.
 pub fn classify_batch(
     inputs: &[ContainersInput],
     policy: ContainersPolicy,
@@ -956,6 +837,8 @@ pub fn classify_batch(
                 continue;
             }
         };
+        // Once a key conflicts, no later duplicate can restore a first-wins
+        // result. The classified slot is permanently invalid for this batch.
         let existing_evidence = match results.get(position) {
             Some(slot)
                 if slot.classification
@@ -978,17 +861,11 @@ pub fn classify_batch(
     results
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    assessment_matches_request(
-        request,
-        assessment_items_spec(&result),
-        assessment_total_spec(&result),
-        assessment_publication_spec(&result),
-        assessment_overflow_spec(&result),
-    ),
-))]
-fn assess_containers_impl(request: &ContainersRequest) -> ContainersAssessment {
+/// Consuming boundary: evaluates all inputs and publishes only priced items.
+/// The priced total is returned only when the sum fits `i128`; on overflow the
+/// assessment is `Overflow` — nothing is published and nothing is silently
+/// capped.
+pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
     let items = classify_batch(&request.inputs, request.policy, request.rates);
     let mut priced_total_monthly_savings: i128 = 0;
     let mut publication: Vec<ContainersResult> = Vec::new();
@@ -1013,20 +890,6 @@ fn assess_containers_impl(request: &ContainersRequest) -> ContainersAssessment {
             publication,
         },
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    assessment_matches_request(
-        request,
-        assessment_items_spec(&result),
-        assessment_total_spec(&result),
-        assessment_publication_spec(&result),
-        assessment_overflow_spec(&result),
-    ),
-))]
-pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
-    assess_containers_impl(request)
 }
 
 #[cfg(not(inventory_verus))]

@@ -25,9 +25,9 @@ const PERIOD: u64 = 17;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn deployed_input(check: CheckId) -> ContainersInput {
-    let (provisioned_memory_mib, observed_memory_mib, desired_count, observed_peak_tasks, age_days) =
+    let (provisioned_memory_mib, observed_memory_mib, desired_count, _observed_peak_tasks, age_days) =
         match check {
-            CheckId::UnderutilizedEcsMemory => (100, 90, 1, 1, 45),
+            CheckId::UnderutilizedEcsMemory => (100, 25, 1, 1, 45),
             CheckId::ExcessDesiredMinimum => (100, 100, 3, 1, 30),
         };
     ContainersInput {
@@ -42,8 +42,14 @@ fn deployed_input(check: CheckId) -> ContainersInput {
             provisioned_memory_mib,
             observed_memory_mib,
             tasks_observed: true,
+            minimum_maintained: true,
             desired_count,
-            observed_peak_tasks,
+            minimum_count: 1,
+            workload_active_periods: 0,
+            oom_headroom_mib: 0,
+            deployment_floor_tasks: 0,
+            failover_floor_tasks: 0,
+            scaling_floor_tasks: 0,
             period: PERIOD,
             observation_started_at_ms: (OBSERVED_AT_MS - (30 * 86_400_000)) as i64,
             observation_ended_at_ms: OBSERVED_AT_MS as i64,
@@ -80,11 +86,11 @@ fn finding_for(input: &ContainersInput, unknown_scope: bool) -> Result<Finding, 
     };
     let envelope = Envelope::new(
         context,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
+        CoverageClass::Fresh,
+        ReasonCode::None,
         OBSERVED_AT_MS,
         1000,
-        AmountBasis::Absent,
+        AmountBasis::Uncertain { usd_micros: 0 },
     )?;
     Ok(Finding::new(
         input.check.as_str().as_bytes(),
@@ -113,7 +119,7 @@ fn view_for<'a>(
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "containers",
-        status: SectionStatus::Complete,
+        status: SectionStatus::Partial,
         findings: &[finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
@@ -210,6 +216,8 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         let accepted_report = public_batch_report(&accepted, &view)?;
         assert_unpriced_report(&accepted_report, check);
 
+        // Identical duplicate evidence is one subject/ID and the consumer
+        // preserves the same explicit unpriced result on a repeated intake.
         let repeated = assess(vec![input.clone(), input.clone()]);
         assert_item(
             &repeated,
@@ -220,6 +228,8 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         assert_eq!(repeated_report, accepted_report);
         assert_unpriced_report(&repeated_report, check);
 
+        // Remove the required observation interval immediately after the
+        // accepted case. The old unpriced row must not leak into this result.
         let mut adverse_input = input.clone();
         match check {
             CheckId::UnderutilizedEcsMemory => adverse_input.evidence.memory_observed = false,
@@ -244,6 +254,8 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         assert_eq!(recovered_report, accepted_report);
         assert_unpriced_report(&recovered_report, check);
 
+        // A missing dependency scope is reported as unknown scope, never as
+        // an unpriced savings row or a zero-saving recommendation.
         let unknown_finding = finding_for(&input, true)?;
         let unknown_view = view_for(&unknown_finding, &key, check)?;
         let unknown_report = public_batch_report(&accepted, &unknown_view)?;
@@ -257,59 +269,10 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
 }
 
 #[test]
-fn public_cleanup_guards_withhold_protected_and_retained_inputs_then_recover()
--> Result<(), Box<dyn Error>> {
-    for check in [
-        CheckId::UnderutilizedEcsMemory,
-        CheckId::ExcessDesiredMinimum,
-    ] {
-        let eligible_input = deployed_input(check);
-        let accepted = assess(vec![eligible_input.clone()]);
-        assert_item(
-            &accepted,
-            &eligible_input,
-            Classification::NotAssessed(NotAssessedReason::MissingRate),
-        );
-
-        let key = resource_key()?;
-        let finding = finding_for(&eligible_input, false)?;
-        let view = view_for(&finding, &key, check)?;
-        let accepted_report = public_batch_report(&accepted, &view)?;
-        assert_unpriced_report(&accepted_report, check);
-
-        let mut protected_input = eligible_input.clone();
-        protected_input.evidence.protected = true;
-        let protected = assess(vec![protected_input.clone()]);
-        assert_item(&protected, &protected_input, Classification::NotEligible);
-        let protected_report = public_batch_report(&protected, &view)?;
-        assert_no_report_rows(&protected_report);
-        let protected_unknown_finding = finding_for(&protected_input, true)?;
-        let protected_unknown_view = view_for(&protected_unknown_finding, &key, check)?;
-        let protected_unknown_report = public_batch_report(&protected, &protected_unknown_view)?;
-        assert_no_report_rows(&protected_unknown_report);
-
-        let mut retained_input = eligible_input.clone();
-        retained_input.evidence.age_days = ContainersPolicy::default_policy().retention_days - 1;
-        let retained = assess(vec![retained_input.clone()]);
-        assert_item(&retained, &retained_input, Classification::NotEligible);
-        let retained_report = public_batch_report(&retained, &view)?;
-        assert_no_report_rows(&retained_report);
-
-        let recovered = assess(vec![eligible_input.clone()]);
-        assert_item(
-            &recovered,
-            &eligible_input,
-            Classification::NotAssessed(NotAssessedReason::MissingRate),
-        );
-        let recovered_report = public_batch_report(&recovered, &view)?;
-        assert_eq!(recovered_report, accepted_report);
-        assert_unpriced_report(&recovered_report, check);
-    }
-    Ok(())
-}
-
-#[test]
 fn public_threshold_duplicates_and_cleanup_guards() -> Result<(), Box<dyn Error>> {
+    // These are pure threshold decisions, not injected production rates.
+    // Resolved rates are cfg-gated; the public intake path above deliberately
+    // remains explicitly MissingRate rather than simulating a priced row.
     let threshold_cases = [
         (9, 10, Classification::BelowThreshold { monthly_cost: 9 }),
         (

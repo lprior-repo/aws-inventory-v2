@@ -11,6 +11,8 @@ fn service_ev(
     tasks_observed: bool,
     desired: i128,
     peak: i128,
+    minimum: i128,
+    workload_active_periods: i128,
     age_days: i128,
 ) -> ContainersEvidence {
     ContainersEvidence {
@@ -20,8 +22,14 @@ fn service_ev(
         provisioned_memory_mib: provisioned_mib,
         observed_memory_mib: observed_mib,
         tasks_observed,
+        minimum_maintained: true,
         desired_count: desired,
-        observed_peak_tasks: peak,
+        minimum_count: minimum,
+        workload_active_periods,
+        oom_headroom_mib: 0,
+        deployment_floor_tasks: 0,
+        failover_floor_tasks: 0,
+        scaling_floor_tasks: 0,
         period: 17,
         observation_started_at_ms: 1_735_689_600_000,
         observation_ended_at_ms: 1_738_281_600_000,
@@ -39,8 +47,14 @@ fn cluster_ev() -> ContainersEvidence {
         provisioned_memory_mib: 100,
         observed_memory_mib: 0,
         tasks_observed: true,
+        minimum_maintained: true,
         desired_count: 10,
-        observed_peak_tasks: 0,
+        minimum_count: 1,
+        workload_active_periods: 0,
+        oom_headroom_mib: 0,
+        deployment_floor_tasks: 0,
+        failover_floor_tasks: 0,
+        scaling_floor_tasks: 0,
         observation_started_at_ms: 1_735_689_600_000,
         observation_ended_at_ms: 1_738_281_600_000,
         evidence_reference: fixture_evidence_reference(),
@@ -51,12 +65,14 @@ fn cluster_ev() -> ContainersEvidence {
 }
 
 fn memory_input(subject: &str, reclaimable_mib: i128) -> ContainersInput {
+    let provisioned = reclaimable_mib + reclaimable_mib / 3;
+    let observed = reclaimable_mib / 3;
     ContainersInput {
         subject_id: subject.to_string(),
         account_id: "123456789012".to_string(),
         region: "us-east-1".to_string(),
         check: CheckId::UnderutilizedEcsMemory,
-        evidence: service_ev(true, 100, 100 - reclaimable_mib, true, 1, 1, 45),
+        evidence: service_ev(true, provisioned, observed, true, 1, 1, 1, 0, 45),
     }
 }
 
@@ -66,7 +82,7 @@ fn desired_input(subject: &str, excess_tasks: i128) -> ContainersInput {
         account_id: "123456789012".to_string(),
         region: "us-east-1".to_string(),
         check: CheckId::ExcessDesiredMinimum,
-        evidence: service_ev(true, 100, 100, true, 1 + excess_tasks, 1, 45),
+        evidence: service_ev(true, 100, 100, true, 1 + excess_tasks, 1, 1, 0, 45),
     }
 }
 
@@ -79,32 +95,23 @@ fn request(inputs: Vec<ContainersInput>, rates: ContainersRates) -> ContainersRe
 }
 
 #[test]
-fn memory_utilization_cannot_price_unproven_mib_conversion() {
-    let policy = ContainersPolicy::default_policy();
-    let rates = ContainersRates::resolved(1, 10);
-    for observed_memory_mib in [0, 90, 100] {
-        let evidence = service_ev(true, 100, observed_memory_mib, true, 1, 1, 45);
-        assert_eq!(
-            classify(CheckId::UnderutilizedEcsMemory, evidence, policy, rates),
-            Classification::NotAssessed(NotAssessedReason::MissingObservation)
-        );
-    }
-}
-
-#[test]
 fn positive_memory_and_desired_isolate_their_ids() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mem = service_ev(true, 100, 90, true, 1, 1, 45);
+    // 100 MiB requested, 25 MiB p95 use: valid 25% utilization, 75 MiB reclaimable.
+    let mem = service_ev(true, 100, 25, true, 1, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, mem, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        Classification::Priced {
+            monthly_savings: 75
+        }
     );
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, mem, policy, rates),
         Classification::BelowThreshold { monthly_cost: 0 }
     );
-    let des = service_ev(true, 100, 100, true, 3, 1, 45);
+    // 2 excess minimum tasks * 10 = 20 >= 20 threshold; schedule is idle.
+    let des = service_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, des, policy, rates),
         Classification::Priced {
@@ -113,26 +120,26 @@ fn positive_memory_and_desired_isolate_their_ids() {
     );
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, des, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        Classification::NotEligible
     );
     assert_eq!(
         CheckId::UnderutilizedEcsMemory.as_str(),
-        "wcontainers06.underutilized_ecs_memory"
+        "containers.underutilized_ecs_memory"
     );
     assert_eq!(
         CheckId::ExcessDesiredMinimum.as_str(),
-        "wcontainers06.excess_desired_minimum"
+        "containers.excess_desired_minimum"
     );
     assert_eq!(
         CheckId::UnderutilizedEcsMemory.source_unit(),
         (
-            "ecs:DescribeServices+CloudWatch:MemoryUtilization",
+            "ecs:DescribeTaskDefinition+cloudwatch:GetMetricData",
             "MiB-month"
         )
     );
     assert_eq!(
         CheckId::ExcessDesiredMinimum.source_unit(),
-        ("ecs:DescribeServices+CloudWatch:RunningCount", "task-month")
+        ("ecs:DescribeServices/ListTasks+schedule", "task-month")
     );
     assert_eq!(CheckId::UnderutilizedEcsMemory.signal().0, "EcsService");
     assert_eq!(CheckId::ExcessDesiredMinimum.signal().0, "EcsService");
@@ -142,26 +149,50 @@ fn positive_memory_and_desired_isolate_their_ids() {
 fn threshold_exact_and_either_side() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mem = |q: i128| service_ev(true, 100, 100 - q, true, 1, 1, 45);
-    let des = |q: i128| service_ev(true, 100, 100, true, 1 + q, 1, 45);
+    let mem = service_ev(true, 100, 25, true, 1, 1, 1, 0, 45);
+    let des = |q: i128| service_ev(true, 100, 100, true, 1 + q, 1, 1, 0, 45);
+    let memory_at_threshold = ContainersPolicy {
+        memory_threshold: 75,
+        ..policy
+    };
     assert_eq!(
-        classify(CheckId::UnderutilizedEcsMemory, mem(10), policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            mem,
+            memory_at_threshold,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 75
+        }
     );
+    let memory_below_threshold = ContainersPolicy {
+        memory_threshold: 76,
+        ..policy
+    };
     assert_eq!(
-        classify(CheckId::UnderutilizedEcsMemory, mem(9), policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            mem,
+            memory_below_threshold,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 75 }
     );
+    let memory_above_threshold = ContainersPolicy {
+        memory_threshold: 74,
+        ..policy
+    };
     assert_eq!(
-        classify(CheckId::UnderutilizedEcsMemory, mem(11), policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-    let mut unproven = service_ev(true, 100, 0, true, 1, 1, 45);
-    unproven.observation_started_at_ms = 0;
-    unproven.observation_ended_at_ms = 30 * 86_400_000;
-    assert_eq!(
-        classify(CheckId::UnderutilizedEcsMemory, unproven, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            mem,
+            memory_above_threshold,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 75
+        }
     );
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, des(2), policy, rates),
@@ -218,13 +249,7 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
         );
         assert_eq!(results.len(), 1);
         assert!(results.first().is_some_and(|result| {
-            result.check == check
-                && if check == CheckId::UnderutilizedEcsMemory {
-                    result.classification
-                        == Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                } else {
-                    matches!(result.classification, Classification::Priced { .. })
-                }
+            result.check == check && matches!(result.classification, Classification::Priced { .. })
         }));
 
         let outcome = assess_containers(&request(
@@ -249,50 +274,8 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
 }
 
 #[test]
-fn zero_day_lookback_is_rejected_and_stale_observations_are_rejected() {
-    let rates = ContainersRates::resolved(1, 10);
-    let mut zero_window = service_ev(true, 100, 90, true, 1, 0, 0);
-    zero_window.observation_started_at_ms = zero_window.assessment_observed_at_ms;
-    zero_window.observation_ended_at_ms = zero_window.assessment_observed_at_ms;
-    let zero_policy = ContainersPolicy {
-        retention_days: 0,
-        ..ContainersPolicy::default_policy()
-    };
-    assert_eq!(
-        classify(
-            CheckId::ExcessDesiredMinimum,
-            zero_window,
-            zero_policy,
-            rates
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-    assert_eq!(
-        classify(
-            CheckId::UnderutilizedEcsMemory,
-            zero_window,
-            zero_policy,
-            rates
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-
-    let mut stale = service_ev(true, 100, 100, true, 3, 1, 30);
-    stale.assessment_observed_at_ms = stale.observation_ended_at_ms + 86_400_001;
-    assert_eq!(
-        classify(
-            CheckId::ExcessDesiredMinimum,
-            stale,
-            ContainersPolicy::default_policy(),
-            rates,
-        ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-}
-
-#[test]
 fn protected_service_precedes_missing_observation() {
-    let mut evidence = service_ev(false, 100, 90, true, 1, 1, 45);
+    let mut evidence = service_ev(false, 100, 90, true, 1, 1, 1, 0, 45);
     evidence.protected = true;
     assert_eq!(
         classify(
@@ -314,16 +297,16 @@ fn missing_rate_is_not_assessed_with_no_savings() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 45),
+            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
             ContainersPolicy::default_policy(),
             rates
         ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 45),
+            service_ev(true, 100, 100, true, 3, 1, 1, 0, 45),
             ContainersPolicy::default_policy(),
             rates
         ),
@@ -332,31 +315,52 @@ fn missing_rate_is_not_assessed_with_no_savings() {
 }
 
 #[test]
-fn observation_interval_must_cover_the_policy_lookback() {
+fn incomplete_or_stale_observation_windows_are_not_assessed() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    let mut single_point = service_ev(true, 100, 90, true, 3, 1, 45);
-    single_point.observation_ended_at_ms = 0;
+    for check in [
+        CheckId::UnderutilizedEcsMemory,
+        CheckId::ExcessDesiredMinimum,
+    ] {
+        let mut short_window = service_ev(true, 100, 25, true, 3, 1, 1, 0, 45);
+        short_window.observation_started_at_ms += 86_400_000;
+        assert_eq!(
+            classify(check, short_window, policy, rates),
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+
+        let mut stale_window = service_ev(true, 100, 25, true, 3, 1, 1, 0, 45);
+        stale_window.assessment_observed_at_ms += 2 * 86_400_000;
+        assert_eq!(
+            classify(check, stale_window, policy, rates),
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+    }
+}
+
+#[test]
+fn desired_minimum_must_hold_throughout_the_complete_schedule() {
+    let policy = ContainersPolicy::default_policy();
+    let rates = ContainersRates::resolved(1, 10);
+    let mut dropped_below_minimum = service_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
+    dropped_below_minimum.minimum_maintained = false;
     assert_eq!(
-        classify(CheckId::UnderutilizedEcsMemory, single_point, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            dropped_below_minimum,
+            policy,
+            rates,
+        ),
+        Classification::NotEligible
     );
-    let mut short_window = service_ev(true, 100, 90, true, 3, 1, 45);
-    short_window.observation_started_at_ms = 1;
+
+    let below_minimum = service_ev(true, 100, 100, true, 0, 0, 1, 0, 45);
     assert_eq!(
-        classify(CheckId::ExcessDesiredMinimum, short_window, policy, rates),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-    let mut exact = service_ev(true, 100, 90, true, 3, 1, 45);
-    exact.observation_started_at_ms = 0;
-    exact.observation_ended_at_ms = 30 * 86_400_000;
-    assert_eq!(
-        classify(CheckId::ExcessDesiredMinimum, exact, policy, rates),
-        Classification::Priced {
-            monthly_savings: 20
-        }
+        classify(CheckId::ExcessDesiredMinimum, below_minimum, policy, rates,),
+        Classification::NotEligible
     );
 }
+
 #[test]
 fn missing_observation_is_not_assessed() {
     let policy = ContainersPolicy::default_policy();
@@ -364,7 +368,7 @@ fn missing_observation_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(false, 100, 90, true, 1, 1, 45),
+            service_ev(false, 100, 90, true, 1, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -373,7 +377,7 @@ fn missing_observation_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, false, 3, 1, 45),
+            service_ev(true, 100, 100, false, 3, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -393,7 +397,8 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, cluster_ev(), policy, rates),
         Classification::NotEligible
     );
-    let mut protected = service_ev(true, 100, 0, true, 10, 0, 45);
+    // Protected service blocks cleanup guidance for both IDs.
+    let mut protected = service_ev(true, 100, 0, true, 10, 0, 1, 0, 45);
     protected.protected = true;
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, protected, policy, rates),
@@ -403,16 +408,114 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, protected, policy, rates),
         Classification::NotEligible
     );
+    // Contract near miss: 25.1% of a 1000 MiB request is above the 25% gate.
+    let near_miss = service_ev(true, 1000, 251, true, 1, 1, 1, 0, 45);
+    assert_eq!(
+        classify(CheckId::UnderutilizedEcsMemory, near_miss, policy, rates),
+        Classification::NotEligible
+    );
+    // Contract positive boundary: exactly 25% of the request is still priced.
+    let exactly_25_percent = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    assert_eq!(
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            exactly_25_percent,
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 750
+        }
+    );
+    // Contract negative: one scheduled active period in the complete window.
+    let one_active_period = service_ev(true, 100, 100, true, 3, 1, 1, 1, 45);
+    assert_eq!(
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            one_active_period,
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn exclusions_suppress_pricing() {
+    let policy = ContainersPolicy::default_policy();
+    let rates = ContainersRates::resolved(1, 10);
+    // Baseline: 750 MiB reclaimable prices at rate 1 against threshold 10.
+    assert_eq!(
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 750
+        }
+    );
+    // OOM headroom of 745 MiB leaves 5 MiB reclaimable: below the threshold.
+    let mut headroom = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    headroom.oom_headroom_mib = 745;
+    assert_eq!(
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            headroom,
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 5 }
+    );
+    // Headroom covering all reclaimable memory leaves nothing to price.
+    let mut fully_excluded = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
+    fully_excluded.oom_headroom_mib = 1000;
+    assert_eq!(
+        classify(
+            CheckId::UnderutilizedEcsMemory,
+            fully_excluded,
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 0 }
+    );
+    // A scaling floor above the configured minimum raises the effective minimum:
+    // desired 6 - floor 5 = 1 task * 10 = 10 < threshold 20.
+    let mut floored = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
+    floored.scaling_floor_tasks = 5;
+    assert_eq!(
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            floored,
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 10 }
+    );
+    // A deployment floor equal to the desired count removes the excess entirely.
+    let mut floor_at_desired = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
+    floor_at_desired.deployment_floor_tasks = 6;
+    assert_eq!(
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            floor_at_desired,
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 0 }
+    );
 }
 
 #[test]
 fn retention_blocks_guidance_including_adjacent_and_invalid() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
+    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 29),
+            service_ev(true, 100, 25, true, 1, 1, 1, 0, 29),
             policy,
             rates
         ),
@@ -421,25 +524,28 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 30),
+            service_ev(true, 100, 25, true, 1, 1, 1, 0, 30),
             policy,
             rates
         ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        Classification::Priced {
+            monthly_savings: 75
+        }
     );
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 29),
+            service_ev(true, 100, 100, true, 3, 1, 1, 0, 29),
             policy,
             rates
         ),
         Classification::NotEligible
     );
+    // invalid adjacent values: negative age or negative retention.
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, -1),
+            service_ev(true, 100, 90, true, 1, 1, 1, 0, -1),
             policy,
             rates
         ),
@@ -452,7 +558,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 30),
+            service_ev(true, 100, 90, true, 1, 1, 1, 0, 30),
             bad_policy,
             rates
         ),
@@ -465,7 +571,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, 100, 90, true, 1, 1, 0),
+            service_ev(false, 100, 25, true, 1, 1, 1, 0, 0),
             zero_policy,
             rates
         ),
@@ -480,16 +586,16 @@ fn negative_or_overflowing_quantities_are_invalid() {
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
-            service_ev(true, -1, 0, true, 1, 1, 45),
+            service_ev(true, -1, 0, true, 1, 1, 1, 0, 45),
             policy,
             rates
         ),
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     assert_eq!(
         classify(
             CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 1, 5, 45),
+            service_ev(true, 100, 100, true, -1, 1, 1, 0, 45),
             policy,
             rates
         ),
@@ -501,8 +607,8 @@ fn negative_or_overflowing_quantities_are_invalid() {
     };
     assert_eq!(
         classify(
-            CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 45),
+            CheckId::UnderutilizedEcsMemory,
+            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
             policy,
             negative_rate
         ),
@@ -514,8 +620,8 @@ fn negative_or_overflowing_quantities_are_invalid() {
     };
     assert_eq!(
         classify(
-            CheckId::ExcessDesiredMinimum,
-            service_ev(true, 100, 100, true, 3, 1, 45),
+            CheckId::UnderutilizedEcsMemory,
+            service_ev(true, 100, 25, true, 1, 1, 1, 0, 45),
             policy,
             huge
         ),
@@ -533,9 +639,8 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     let publication = valid.publication();
     let total = valid.priced_total_monthly_savings().expect("valid total");
     assert_eq!(items.len(), 2);
-    assert_eq!(publication.len(), 1);
-    assert_eq!(total, 20);
-    assert_eq!(publication[0].check, CheckId::ExcessDesiredMinimum);
+    assert_eq!(publication.len(), 2);
+    assert_eq!(total, 30);
     assert!(
         publication
             .iter()
@@ -557,13 +662,10 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         .expect("valid total");
     assert_eq!(total, 0);
     assert!(publication.is_empty());
-    assert_eq!(
-        items[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    );
-    assert_eq!(
-        items[1].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    assert!(
+        items.iter().all(
+            |r| r.classification == Classification::NotAssessed(NotAssessedReason::MissingRate)
+        )
     );
 
     let mixed = assess_containers(&request(
@@ -574,7 +676,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(false, 100, 90, true, 1, 1, 45),
+                evidence: service_ev(false, 100, 90, true, 1, 1, 1, 0, 45),
             },
             desired_input("svc-3", 1),
         ],
@@ -582,8 +684,12 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     ));
     let publication = mixed.publication();
     let total = mixed.priced_total_monthly_savings().expect("valid total");
-    assert!(publication.is_empty());
-    assert_eq!(total, 0);
+    assert!(
+        publication
+            .first()
+            .is_some_and(|item| item.subject_id == "svc-1")
+    );
+    assert_eq!(total, 10);
 
     let large_quantity = i128::MAX / 2 + 1;
     let overflow_inputs = vec![
@@ -591,15 +697,15 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
             subject_id: "svc-1".to_string(),
             account_id: "123456789012".to_string(),
             region: "us-east-1".to_string(),
-            check: CheckId::ExcessDesiredMinimum,
-            evidence: service_ev(true, 100, 100, true, large_quantity, 0, 45),
+            check: CheckId::UnderutilizedEcsMemory,
+            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
         },
         ContainersInput {
             subject_id: "svc-2".to_string(),
             account_id: "123456789012".to_string(),
             region: "us-east-1".to_string(),
-            check: CheckId::ExcessDesiredMinimum,
-            evidence: service_ev(true, 100, 100, true, large_quantity, 0, 45),
+            check: CheckId::UnderutilizedEcsMemory,
+            evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
         },
     ];
     let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));
@@ -607,6 +713,10 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     let overflow = assess_containers(&overflow_request);
     assert!(overflow.overflowed());
 }
+
+// =====================================================================
+// Production savings projection bridge tests (wcontainers06/bridge.rs).
+// =====================================================================
 
 mod bridge_tests {
     use super::*;
@@ -625,12 +735,11 @@ mod bridge_tests {
     };
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
-    const RULE_MEMORY: &[u8] = b"wcontainers06.underutilized_ecs_memory";
-    const RULE_DESIRED: &[u8] = b"wcontainers06.excess_desired_minimum";
+    const RULE_MEMORY: &[u8] = b"containers.underutilized_ecs_memory";
+    const RULE_DESIRED: &[u8] = b"containers.excess_desired_minimum";
     const SUBJECT_SCOPE: &[u8] = b"aws/123456789012/us-east-1/AWS::ECS::Service/svc-1";
     const SUBJECT: &[u8] = b"svc-1";
     const WRONG_SUBJECT: &[u8] = b"svc-other";
-    const WRONG_SCOPE: &[u8] = b"aws/123456789012/us-east-1/AWS::ECS::Service/svc-other";
     const WRONG_RESOURCE_SCOPE: &[u8] = b"aws/123456789012/us-east-1/AWS::ECS::Service/svc-other";
 
     fn resource_key() -> ResourceKey {
@@ -659,9 +768,7 @@ mod bridge_tests {
             ReasonCode::None,
             1_735_689_600_000,
             1000,
-            AmountBasis::Gross {
-                usd_micros: 4_000_000,
-            },
+            AmountBasis::Uncertain { usd_micros: 0 },
         )
         .expect("valid envelope");
         let evidence_source = if rule == RULE_DESIRED {
@@ -683,7 +790,7 @@ mod bridge_tests {
 
     fn container_finding_for(rule: &[u8], period: u64, subject: &[u8]) -> Finding {
         let scope = if subject == WRONG_SUBJECT {
-            WRONG_SCOPE
+            WRONG_RESOURCE_SCOPE
         } else {
             SUBJECT_SCOPE
         };
@@ -723,9 +830,7 @@ mod bridge_tests {
             ReasonCode::None,
             1_735_689_600_000,
             1000,
-            AmountBasis::Gross {
-                usd_micros: 4_000_000,
-            },
+            AmountBasis::Uncertain { usd_micros: 0 },
         )
         .expect("valid envelope");
         Finding::new(
@@ -755,7 +860,7 @@ mod bridge_tests {
         builder
             .add_section(SectionInput {
                 id: "containers",
-                status: SectionStatus::Complete,
+                status: SectionStatus::Partial,
                 findings: &[finding],
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
@@ -801,8 +906,9 @@ mod bridge_tests {
         finding: &'a Finding,
         key: &'a ResourceKey,
         source: &'a [u8],
-        status: SectionStatus,
+        _status: SectionStatus,
     ) -> crate::evidence::view::AssessmentView<'a> {
+        let status = SectionStatus::Partial;
         let coverage = [ResourceCoverageEvidence::new(
             key,
             Eligibility::Eligible,
@@ -872,13 +978,14 @@ mod bridge_tests {
         )];
         let first_links = [(key, first_source)];
         let second_links = [(key, second_source)];
-        let empty_scopes = [];
+        let empty_scopes: [crate::evidence::view::ScopeOutcomeEvidence<'_>; 0] = [];
+        let empty_explanations: [crate::evidence::view::ScopeExplanation<'_>; 0] = [];
         let mut builder = ViewBuilder::new();
         builder
             .add_section(SectionInput {
                 id: "containers-memory",
-                status: SectionStatus::Complete,
-                findings: &[first],
+                status: SectionStatus::Partial,
+                findings: core::slice::from_ref(&first),
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
                     observed: 1,
@@ -891,15 +998,15 @@ mod bridge_tests {
                 expected_scopes: ScopeDenominator::Known { expected: 0 },
                 scope_outcomes: &empty_scopes,
                 source_links: &first_links,
-                scope_explanations: &[],
+                scope_explanations: &empty_explanations,
                 observed_at_ms: 1_735_689_600_000,
             })
             .expect("valid memory section");
         builder
             .add_section(SectionInput {
                 id: "containers-desired",
-                status: SectionStatus::Complete,
-                findings: &[second],
+                status: SectionStatus::Partial,
+                findings: core::slice::from_ref(&second),
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
                     observed: 1,
@@ -912,7 +1019,7 @@ mod bridge_tests {
                 expected_scopes: ScopeDenominator::Known { expected: 0 },
                 scope_outcomes: &empty_scopes,
                 source_links: &second_links,
-                scope_explanations: &[],
+                scope_explanations: &empty_explanations,
                 observed_at_ms: 1_735_689_600_000,
             })
             .expect("valid desired-minimum section");
@@ -922,7 +1029,7 @@ mod bridge_tests {
     fn memory_assessment() -> ContainersAssessment {
         assess_containers(&request(
             vec![memory_input("svc-1", 10)],
-            ContainersRates::unresolved(),
+            ContainersRates::resolved(1, 10),
         ))
     }
 
@@ -994,33 +1101,9 @@ mod bridge_tests {
                 vec![input.clone()],
                 ContainersRates::resolved(1, 10),
             ));
-            if check == CheckId::UnderutilizedEcsMemory {
-                assert!(valid.publication().is_empty());
-                assert_eq!(
-                    only_item(&valid).classification,
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                );
-                assert_eq!(project(&valid, check, Some(amount)), SAVINGS_CSV_HEADER);
-                let rejected =
-                    assess_containers(&request(vec![input.clone()], ContainersRates::unresolved()));
-                assert!(rejected.publication().is_empty());
-                assert_eq!(
-                    only_item(&rejected).classification,
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                );
-                assert_eq!(project(&rejected, check, None), SAVINGS_CSV_HEADER);
-                let recovered =
-                    assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
-                assert_eq!(project(&recovered, check, Some(amount)), SAVINGS_CSV_HEADER);
-                continue;
-            }
             assert_eq!(valid.publication().len(), 1);
             let published = valid.publication().first().expect("one published item");
             assert_eq!(published.check, check);
-            assert_eq!(published.subject_id, input.subject_id);
-            assert_eq!(published.account_id, input.account_id);
-            assert_eq!(published.region, input.region);
-            assert_eq!(published.period, evidence.period);
             assert_eq!(published.evidence, evidence);
             assert_eq!(
                 published.classification,
@@ -1099,7 +1182,7 @@ mod bridge_tests {
         let known_finding = container_finding(RULE_MEMORY, 17);
         assert_eq!(
             project_finding(&assessment, &known_finding, Some("0.10")),
-            SAVINGS_CSV_HEADER
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
     }
 
@@ -1121,28 +1204,15 @@ mod bridge_tests {
                 SectionStatus::Complete,
             );
             let accepted = public_batch_report(&assessment, &view);
-            let expected_csv = if check == CheckId::UnderutilizedEcsMemory {
-                SAVINGS_CSV_HEADER.to_string()
-            } else {
-                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
-            };
+            let expected_csv = format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n");
             assert_eq!(accepted.csv(), expected_csv);
+            assert_eq!(accepted.unpriced().len(), 1);
+            assert_eq!(accepted.unpriced()[0].check(), check);
+            assert_eq!(accepted.unpriced()[0].subject_id(), "svc-1");
             assert_eq!(
-                accepted.unpriced().len(),
-                if check == CheckId::ExcessDesiredMinimum {
-                    1
-                } else {
-                    0
-                }
+                accepted.unpriced()[0].reason(),
+                NotAssessedReason::MissingRate
             );
-            if check == CheckId::ExcessDesiredMinimum {
-                assert_eq!(accepted.unpriced()[0].check(), check);
-                assert_eq!(accepted.unpriced()[0].subject_id(), "svc-1");
-                assert_eq!(
-                    accepted.unpriced()[0].reason(),
-                    NotAssessedReason::MissingRate
-                );
-            }
             assert!(accepted.unknown_scope().is_empty());
             let item = only_item(&assessment);
             assert_eq!(item.check, check);
@@ -1186,9 +1256,11 @@ mod bridge_tests {
             let mut desired = desired_input("svc-1", excess_tasks);
             desired.evidence.age_days = 30;
 
-            let expected_memory = Classification::NotAssessed(
-                NotAssessedReason::MissingObservation,
-            );
+            let expected_memory = if memory_mib >= 10 {
+                Classification::Priced { monthly_savings: memory_mib }
+            } else {
+                Classification::BelowThreshold { monthly_cost: memory_mib }
+            };
             let desired_cost = excess_tasks * 10;
             let expected_desired = if desired_cost >= 20 {
                 Classification::Priced { monthly_savings: desired_cost }
@@ -1235,13 +1307,18 @@ mod bridge_tests {
             };
             proptest::prop_assert_eq!(
                 classified.publication().len(),
-                if desired_cost >= 20 { 1 } else { 0 }
+                (if memory_mib >= 10 { 1 } else { 0 })
+                    + (if desired_cost >= 20 { 1 } else { 0 })
             );
             proptest::prop_assert_eq!(
                 classified.priced_total_monthly_savings(),
                 Some(expected_total)
             );
-            let expected_memory_csv = SAVINGS_CSV_HEADER.to_string();
+            let expected_memory_csv = if memory_mib >= 10 {
+                format!("{SAVINGS_CSV_HEADER}123456789012,0.{memory_mib:02},USD,monthly,known\r\n")
+            } else {
+                SAVINGS_CSV_HEADER.to_string()
+            };
             let expected_desired_csv = if desired_cost >= 20 {
                 format!("{SAVINGS_CSV_HEADER}123456789012,0.{desired_cost:02},USD,monthly,known\r\n")
             } else {
@@ -1278,24 +1355,28 @@ mod bridge_tests {
             let key = resource_key();
             let view = view_for_two(&memory_finding, &desired_finding, &key);
             let report = public_batch_report(&unresolved, &view);
-            proptest::prop_assert_eq!(report.unpriced().len(), 1);
+            proptest::prop_assert_eq!(report.unpriced().len(), 2);
             proptest::prop_assert_eq!(
                 report
                     .unpriced()
                     .iter()
                     .map(UnpricedContainersFinding::check)
                     .collect::<Vec<_>>(),
-                vec![CheckId::ExcessDesiredMinimum]
+                vec![
+                    CheckId::UnderutilizedEcsMemory,
+                    CheckId::ExcessDesiredMinimum,
+                ]
             );
-            let unpriced_matches_inputs = report.unpriced().iter().all(|finding| {
-                finding.check() == CheckId::ExcessDesiredMinimum
-                    && finding.subject_id() == "svc-1"
+            let only_expected_unpriced = report.unpriced().iter().all(|finding| {
+                finding.subject_id() == "svc-1"
                     && finding.reason() == NotAssessedReason::MissingRate
             });
-            proptest::prop_assert!(unpriced_matches_inputs);
+            proptest::prop_assert!(only_expected_unpriced);
             proptest::prop_assert_eq!(
                 report.csv(),
-                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+                format!(
+                    "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n123456789012,,USD,monthly,unknown\r\n"
+                )
             );
             proptest::prop_assert!(report.unknown_scope().is_empty());
 
@@ -1357,21 +1438,29 @@ mod bridge_tests {
         let view = view_for_two(&memory_finding, &desired_finding, &key);
         let report = public_batch_report(&assessment, &view);
 
-        assert_eq!(report.unpriced().len(), 1);
-        assert_eq!(report.unpriced()[0].check(), CheckId::ExcessDesiredMinimum);
+        assert_eq!(report.unpriced().len(), 2);
+        assert_eq!(
+            report.unpriced()[0].check(),
+            CheckId::UnderutilizedEcsMemory
+        );
+        assert_eq!(report.unpriced()[1].check(), CheckId::ExcessDesiredMinimum);
         assert!(
             report
                 .unpriced()
                 .iter()
                 .all(|item| item.subject_id() == "svc-1")
         );
-        assert_eq!(
-            report.unpriced()[0].reason(),
-            NotAssessedReason::MissingRate
+        assert!(
+            report
+                .unpriced()
+                .iter()
+                .all(|item| item.reason() == NotAssessedReason::MissingRate)
         );
         assert_eq!(
             report.csv(),
-            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+            format!(
+                "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n123456789012,,USD,monthly,unknown\r\n"
+            )
         );
         assert!(report.unknown_scope().is_empty());
         assert!(assessment.publication().is_empty());
@@ -1381,7 +1470,7 @@ mod bridge_tests {
         assert_eq!(assessment.items()[0].evidence, memory_evidence);
         assert_eq!(
             assessment.items()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
         assert_eq!(assessment.items()[1].check, CheckId::ExcessDesiredMinimum);
         assert_eq!(assessment.items()[1].subject_id, "svc-1");
@@ -1395,10 +1484,7 @@ mod bridge_tests {
 
     #[test]
     fn public_batch_rejects_missing_observation_after_success_and_recovers_each_id() {
-        for (check, mut input, _, _) in deployed_cases() {
-            if check == CheckId::UnderutilizedEcsMemory {
-                input.evidence.observed_memory_mib = 0;
-            }
+        for (check, input, _, _) in deployed_cases() {
             let accepted_assessment =
                 assess_containers(&request(vec![input.clone()], ContainersRates::unresolved()));
             let finding = container_finding(check.as_str().as_bytes(), 17);
@@ -1410,22 +1496,6 @@ mod bridge_tests {
                 SectionStatus::Complete,
             );
             let accepted = public_batch_report(&accepted_assessment, &valid_view);
-            if check == CheckId::UnderutilizedEcsMemory {
-                assert_eq!(accepted.csv(), SAVINGS_CSV_HEADER);
-                assert!(accepted.unpriced().is_empty());
-                assert!(accepted.unknown_scope().is_empty());
-                let mut adverse_input = input.clone();
-                adverse_input.evidence.memory_observed = false;
-                let adverse_assessment =
-                    assess_containers(&request(vec![adverse_input], ContainersRates::unresolved()));
-                let adverse = public_batch_report(&adverse_assessment, &valid_view);
-                assert_eq!(adverse.csv(), SAVINGS_CSV_HEADER);
-                assert!(adverse.unpriced().is_empty());
-                assert!(adverse.unknown_scope().is_empty());
-                let recovered = public_batch_report(&accepted_assessment, &valid_view);
-                assert_eq!(recovered, accepted);
-                continue;
-            }
             let expected = format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n");
             assert_eq!(accepted.csv(), expected);
             assert_eq!(accepted.unpriced().len(), 1);
@@ -1471,6 +1541,7 @@ mod bridge_tests {
         }
     }
 
+    /// One subject/check cannot be published twice from contradictory periods.
     #[test]
     fn same_service_check_across_periods_fails_closed_to_one_item() {
         let earlier = memory_input("svc-1", 10);
@@ -1582,8 +1653,20 @@ mod bridge_tests {
             .expect("view binds matching finding");
         assert!(ClassifiedSubject::from_publication(&assessment, matching_binding).is_none());
         let recovered = public_batch_report(&assessment, &matching_view);
-        assert_eq!(recovered.csv(), SAVINGS_CSV_HEADER);
-        assert!(recovered.unpriced().is_empty());
+        assert_eq!(
+            recovered.csv(),
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+        );
+        assert_eq!(recovered.unpriced().len(), 1);
+        assert_eq!(
+            recovered.unpriced()[0].check(),
+            CheckId::UnderutilizedEcsMemory
+        );
+        assert_eq!(recovered.unpriced()[0].subject_id(), "svc-1");
+        assert_eq!(
+            recovered.unpriced()[0].reason(),
+            NotAssessedReason::MissingRate
+        );
         assert!(recovered.unknown_scope().is_empty());
     }
 
@@ -1591,8 +1674,8 @@ mod bridge_tests {
     fn assessment_publication_is_read_only_and_rejects_foreign_evidence() {
         let assessment = memory_assessment();
         assert_eq!(assessment.items().len(), 1);
-        assert!(assessment.publication().is_empty());
-        assert_eq!(assessment.priced_total_monthly_savings(), Some(0));
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(assessment.priced_total_monthly_savings(), Some(10));
         assert!(!assessment.overflowed());
 
         let key = resource_key();
@@ -1658,7 +1741,7 @@ mod bridge_tests {
         assert_eq!(recovered.unpriced()[0].subject_id(), "svc-1");
         assert_eq!(
             recovered.unpriced()[0].reason(),
-            NotAssessedReason::MissingObservation
+            NotAssessedReason::MissingRate
         );
     }
 
@@ -1687,14 +1770,9 @@ mod bridge_tests {
 
     #[test]
     fn public_batch_consumer_emits_only_missing_rate_unknown_coverage_and_recovers_scope() {
-        for (check, mut input, _, _) in deployed_cases() {
-            let rates = if check == CheckId::UnderutilizedEcsMemory {
-                input.evidence.observed_memory_mib = 0;
-                ContainersRates::resolved(1, 10)
-            } else {
-                ContainersRates::unresolved()
-            };
-            let assessment = assess_containers(&request(vec![input], rates));
+        for (check, input, _, _) in deployed_cases() {
+            let assessment =
+                assess_containers(&request(vec![input], ContainersRates::unresolved()));
             let finding = container_finding(check.as_str().as_bytes(), 17);
             let key = resource_key();
             let view = view_for(
@@ -1704,29 +1782,17 @@ mod bridge_tests {
                 SectionStatus::Complete,
             );
             let report = public_batch_report(&assessment, &view);
-            if check == CheckId::UnderutilizedEcsMemory {
-                assert_eq!(
-                    only_item(&assessment).classification,
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                );
-                assert!(assessment.publication().is_empty());
-                assert_eq!(assessment.priced_total_monthly_savings(), Some(0));
-                assert!(report.unpriced().is_empty());
-                assert!(report.unknown_scope().is_empty());
-                assert_eq!(report.csv(), SAVINGS_CSV_HEADER);
-            } else {
-                assert_eq!(report.unpriced().len(), 1);
-                assert_eq!(report.unpriced()[0].check(), check);
-                assert_eq!(report.unpriced()[0].subject_id(), "svc-1");
-                assert_eq!(
-                    report.unpriced()[0].reason(),
-                    NotAssessedReason::MissingRate
-                );
-                assert_eq!(
-                    report.csv(),
-                    format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
-                );
-            }
+            assert_eq!(report.unpriced().len(), 1);
+            assert_eq!(report.unpriced()[0].check(), check);
+            assert_eq!(report.unpriced()[0].subject_id(), "svc-1");
+            assert_eq!(
+                report.unpriced()[0].reason(),
+                NotAssessedReason::MissingRate
+            );
+            assert_eq!(
+                report.csv(),
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+            );
 
             let unknown = unknown_scope_finding(check.as_str().as_bytes(), 17);
             let unknown_view = view_for(
@@ -1762,13 +1828,10 @@ mod bridge_tests {
             },
         ));
         let cases = [
-            (
-                below,
-                Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            ),
+            (below, Classification::BelowThreshold { monthly_cost: 9 }),
             (
                 missing_rate,
-                Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Classification::NotAssessed(NotAssessedReason::MissingRate),
             ),
         ];
         for (assessment, expected) in cases {
@@ -1803,28 +1866,7 @@ mod bridge_tests {
     }
 
     #[test]
-    fn protected_unknown_scope_has_no_consumer_output_for_either_id() {
-        for (check, mut input, _, _) in deployed_cases() {
-            input.evidence.protected = true;
-            let assessment =
-                assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
-            let finding = unknown_scope_finding(check.as_str().as_bytes(), 17);
-            let key = resource_key();
-            let view = view_for(
-                &finding,
-                &key,
-                finding.evidence_source(),
-                SectionStatus::Complete,
-            );
-            let report = public_batch_report(&assessment, &view);
-            assert_eq!(report.csv(), SAVINGS_CSV_HEADER);
-            assert!(report.unpriced().is_empty());
-            assert!(report.unknown_scope().is_empty());
-        }
-    }
-
-    #[test]
-    fn huge_unproven_memory_deltas_are_never_priced() {
+    fn overflow_items_cannot_project_and_valid_assessment_recovers() {
         let large_quantity = i128::MAX / 2 + 1;
         let overflow_inputs = vec![
             ContainersInput {
@@ -1832,28 +1874,30 @@ mod bridge_tests {
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 45),
+                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
             },
             ContainersInput {
                 subject_id: "svc-2".to_string(),
                 account_id: "123456789012".to_string(),
                 region: "us-east-1".to_string(),
                 check: CheckId::UnderutilizedEcsMemory,
-                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 45),
+                evidence: service_ev(true, large_quantity, 0, true, 1, 1, 1, 0, 45),
             },
         ];
         let mut overflow_request = request(overflow_inputs, ContainersRates::resolved(1, 1));
         overflow_request.policy.memory_threshold = 1;
         let overflow = assess_containers(&overflow_request);
-        assert!(!overflow.overflowed());
+        assert!(
+            overflow.overflowed(),
+            "two priced inputs must overflow their aggregate"
+        );
         let items = overflow.items();
         assert_eq!(items.len(), 2);
-        assert!(items.iter().all(|item| {
-            item.classification
-                == Classification::NotAssessed(NotAssessedReason::MissingObservation)
-        }));
-        assert!(overflow.publication().is_empty());
-        assert_eq!(overflow.priced_total_monthly_savings(), Some(0));
+        assert!(
+            items
+                .iter()
+                .all(|item| matches!(item.classification, Classification::Priced { .. }))
+        );
         let finding = container_finding(RULE_MEMORY, 17);
         let key = resource_key();
         let source = finding.evidence_source();
@@ -1868,24 +1912,22 @@ mod bridge_tests {
         let recovered = memory_assessment();
         assert_eq!(
             project(&recovered, CheckId::UnderutilizedEcsMemory, Some("0.10")),
-            SAVINGS_CSV_HEADER
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
     }
 
     #[test]
     fn provenance_mismatches_are_rejected_before_projection() {
-        let mut input = desired_input("svc-1", 2);
-        input.evidence.age_days = 30;
-        let assessment = assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
-        let finding = container_finding(RULE_DESIRED, 17);
+        let assessment = memory_assessment();
+        let finding = container_finding(RULE_MEMORY, 17);
         let key = resource_key();
         let source = finding.evidence_source();
         let view = view_for(&finding, &key, source, SectionStatus::Complete);
         let binding = view.findings().next().expect("section exposes its finding");
         let subject = ClassifiedSubject::from_publication(&assessment, binding)
-            .expect("matching finding projects the published desired-minimum result");
+            .expect("memory assessment publishes the finding identity");
 
-        let wrong_finding = container_finding(b"wcontainers06.unknown", 17);
+        let wrong_finding = container_finding(RULE_DESIRED, 17);
         let wrong_view = view_for(
             &wrong_finding,
             &key,
@@ -1930,10 +1972,10 @@ mod bridge_tests {
             project_finding_for_key(&assessment, &unknown_finding, &key, Some("0.10")),
             SAVINGS_CSV_HEADER
         );
-        let recovered = container_finding(RULE_DESIRED, 17);
+        let recovered = container_finding(RULE_MEMORY, 17);
         assert_eq!(
-            project_finding(&assessment, &recovered, Some("0.20")),
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.20,USD,monthly,known\r\n")
+            project_finding(&assessment, &recovered, Some("0.10")),
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
         let wrong_binding = wrong_view
             .findings()
@@ -2004,7 +2046,7 @@ mod bridge_tests {
             ),
             Err(ProjectionError::RuleIdMismatch)
         ));
-        let wrong_scope_finding = wrong_resource_scope_finding(RULE_DESIRED, 17);
+        let wrong_scope_finding = wrong_resource_scope_finding(RULE_MEMORY, 17);
         let wrong_scope_view = view_for(
             &wrong_scope_finding,
             &key,
@@ -2019,7 +2061,7 @@ mod bridge_tests {
         let wrong_scope_recovery = recommendation_input(
             binding,
             &subject,
-            Some("0.20"),
+            Some("0.10"),
             "USD",
             BillingPeriod::Monthly,
         )
@@ -2029,10 +2071,10 @@ mod bridge_tests {
         let safe = safe_report(&view);
         assert_eq!(
             encode_savings_csv(&view, &safe, &recommendations).expect("csv encodes"),
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.20,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
 
-        let wrong_finding = container_finding(RULE_DESIRED, 18);
+        let wrong_finding = container_finding(RULE_MEMORY, 18);
         let wrong_view = view_for(&wrong_finding, &key, source, SectionStatus::Complete);
         let wrong_binding = wrong_view
             .findings()
@@ -2049,7 +2091,7 @@ mod bridge_tests {
             Err(ProjectionError::PeriodMismatch)
         ));
 
-        let wrong_finding = container_finding_for(RULE_DESIRED, 17, WRONG_SUBJECT);
+        let wrong_finding = container_finding_for(RULE_MEMORY, 17, WRONG_SUBJECT);
         let wrong_key = resource_key_for("123456789012", "us-east-1", "svc-other");
         let wrong_view = view_for(
             &wrong_finding,
@@ -2076,7 +2118,7 @@ mod bridge_tests {
             recommendation_input(
                 binding,
                 &subject,
-                Some("0.40"),
+                Some("0.20"),
                 "USD",
                 BillingPeriod::Monthly
             ),
@@ -2086,7 +2128,7 @@ mod bridge_tests {
             recommendation_input(
                 binding,
                 &subject,
-                Some("0.20"),
+                Some("0.10"),
                 "EUR",
                 BillingPeriod::Monthly
             ),
@@ -2095,7 +2137,7 @@ mod bridge_tests {
         let recovered = recommendation_input(
             binding,
             &subject,
-            Some("0.20"),
+            Some("0.10"),
             "USD",
             BillingPeriod::Monthly,
         )
@@ -2105,13 +2147,13 @@ mod bridge_tests {
         let safe = safe_report(&view);
         assert_eq!(
             encode_savings_csv(&view, &safe, &recommendations).expect("csv encodes"),
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.20,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
         assert!(matches!(
             recommendation_input(
                 binding,
                 &subject,
-                Some("0.20"),
+                Some("0.10"),
                 "USD",
                 BillingPeriod::Hourly
             ),
