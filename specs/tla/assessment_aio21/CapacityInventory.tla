@@ -73,6 +73,14 @@ Publish ==
 
 Next == Project \/ Recover \/ Publish
 Spec == Init /\ [][Next]_vars
+RecoveryNext == Project \/ Recover \/ (phase = "published" /\ UNCHANGED vars)
+SpecRecovery == Init /\ [][RecoveryNext]_vars
+  /\ WF_vars(Project) /\ WF_vars(Recover)
+CompleteNext == Project \/ Publish \/ (phase = "published" /\ UNCHANGED vars)
+SpecComplete == Init /\ [][CompleteNext]_vars
+  /\ WF_vars(Project) /\ WF_vars(Publish)
+EventuallyComplete == <> (phase = "published" /\ outcome = "Complete"
+  /\ projected = Members /\ totals = Cardinality(Members) /\ unresolved = {})
 
 NoFalseComplete ==
   outcome = "Complete" =>

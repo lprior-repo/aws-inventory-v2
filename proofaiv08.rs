@@ -33,6 +33,11 @@ proof fn downstream_projection_keeps_function_sources_and_exact_relations() {
 proof fn incoming_reference_admission_requires_typed_targets() {
     assert(production::incoming_reference_admitted_spec(
         "TRIGGERS",
+        "aws::custom::unknown",
+        &[],
+    ));
+    assert(production::incoming_reference_admitted_spec(
+        "TRIGGERS",
         "AWS::Lambda::Version",
         &["AWS::Lambda::Alias"],
     ));
@@ -75,6 +80,11 @@ fn observed_trigger_and_downstream_target_yield_admitted_edges() -> (answer: boo
         "AWS::Lambda::Alias",
         &[],
     );
+    let unknown_kind_trigger_admitted = production::incoming_reference_admitted(
+        "TRIGGERS",
+        "aws::custom::unknown",
+        &[],
+    );
     let downstream_admitted = production::downstream_relationship_admitted(true, "WRITES_TO");
     let observed = production::trigger_state_from_evidence(true, true, false);
     assert(trigger_admitted
@@ -86,6 +96,13 @@ fn observed_trigger_and_downstream_target_yield_admitted_edges() -> (answer: boo
         == production::incoming_reference_admitted_spec(
             "TRIGGERS",
             "AWS::Lambda::Alias",
+            &[],
+        ));
+    assert(unknown_kind_trigger_admitted);
+    assert(unknown_kind_trigger_admitted
+        == production::incoming_reference_admitted_spec(
+            "TRIGGERS",
+            "aws::custom::unknown",
             &[],
         ));
     assert(downstream_admitted

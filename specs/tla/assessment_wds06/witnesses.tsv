@@ -1,0 +1,4 @@
+AssessmentWds06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWds06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWds06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWds06.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

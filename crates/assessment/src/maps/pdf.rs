@@ -402,7 +402,7 @@ mod tests {
             .unwrap();
         assert!(publication.bytes().is_some_and(|bytes| bytes.len() > 1024));
         assert!(matches!(
-            publication.replace(&oversized, PdfLimits::new(1024, 2).unwrap()),
+            publication.replace(&oversized, PdfLimits::new(1024, 48).unwrap()),
             Err(PdfError::OutputLimitExceeded { limit: 1024 })
         ));
         assert!(publication.bytes().is_none());
