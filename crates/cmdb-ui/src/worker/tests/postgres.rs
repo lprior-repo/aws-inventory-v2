@@ -81,7 +81,7 @@ async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::mode
     .await;
     waited
         .map_err(|elapsed| Box::new(elapsed) as Box<dyn std::error::Error>)?
-        .map_err(|msg| Box::new(msg) as Box<dyn std::error::Error>)
+        .map_err(|msg| Box::<std::io::Error>::new(std::io::Error::other(msg)) as Box<dyn std::error::Error>)
 }
 
 #[tokio::test]
