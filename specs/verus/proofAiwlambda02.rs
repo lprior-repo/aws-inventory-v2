@@ -231,6 +231,71 @@ proof fn witness_incomplete_version_closure_not_assessed() {
         == Classification::NotAssessed(NotAssessedReason::IncompleteVersionReferenceClosure));
 }
 
+/// Hygiene lookback completeness: a missing observation fails closed.
+proof fn witness_hygiene_missing_lookback_completeness_not_assessed() {
+    let e = LambdaEvidence { lookback_complete: None, ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::MissingLookbackCompleteness));
+}
+
+/// Hygiene lookback completeness: a known-incomplete lookback is not flagged.
+proof fn witness_hygiene_incomplete_lookback_not_assessed() {
+    let e = LambdaEvidence { lookback_complete: Some(false), ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::IncompleteLookback));
+}
+
+/// Hygiene reference closure: a missing closure observation fails closed.
+proof fn witness_hygiene_missing_reference_closure_not_assessed() {
+    let e = LambdaEvidence { reference_closure_complete: None, ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure));
+}
+
+/// Hygiene reference closure: a known-incomplete closure is not flagged.
+proof fn witness_hygiene_incomplete_reference_closure_not_assessed() {
+    let e = LambdaEvidence { reference_closure_complete: Some(false), ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure));
+}
+
+/// Hygiene invocation targets: a missing target observation fails closed.
+proof fn witness_hygiene_missing_invocation_targets_not_assessed() {
+    let e = LambdaEvidence { invocation_targets: None, ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets));
+}
+
+/// Hygiene invocation targets: a function that is a target is NotEligible.
+proof fn witness_hygiene_invocation_target_not_eligible() {
+    let e = LambdaEvidence { invocation_targets: Some(1), ..fn_evidence_spec(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, e, 90) == Classification::NotEligible);
+}
+
+/// Version reference closure: a missing closure observation fails closed.
+proof fn witness_version_missing_reference_closure_not_assessed() {
+    let e = LambdaEvidence { reference_closure_complete: None, ..ver_evidence_spec(Some(0), Some(262_144)) };
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure));
+}
+
+/// Version reference closure: a known-incomplete closure is not flagged.
+proof fn witness_version_incomplete_reference_closure_not_assessed() {
+    let e = LambdaEvidence { reference_closure_complete: Some(false), ..ver_evidence_spec(Some(0), Some(262_144)) };
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure));
+}
+
+/// Version ARN closure: a missing version-closure observation fails closed.
+proof fn witness_version_missing_version_closure_not_assessed() {
+    let e = LambdaEvidence {
+        version_reference_closure_complete: None,
+        ..ver_evidence_spec(Some(0), Some(262_144))
+    };
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, e, 90)
+        == Classification::NotAssessed(NotAssessedReason::MissingVersionReferenceClosure));
+}
+
 /// Active counterexample: an invoked function is NotEligible — no match,
 /// no savings fabricated for the wrong subject.
 proof fn witness_invoked_function_not_eligible() {

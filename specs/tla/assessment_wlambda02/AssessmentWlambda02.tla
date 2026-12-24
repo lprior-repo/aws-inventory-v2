@@ -10,7 +10,8 @@ CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 \* Completeness of closures and invocation targets is fixed complete in this
-\* model; their gates are pinned by the Rust tests and the Verus/Flux specs.
+\* model; their gates are pinned by the Rust unit tests and the Verus witnesses
+\* in specs/verus/proofAiwlambda02.rs, not by the Flux specs.
 Checks == {"hygiene", "version"}
 Kinds == {"function", "version", "latest"}
 Classifications == {"flagged", "not-assessed", "not-eligible"}

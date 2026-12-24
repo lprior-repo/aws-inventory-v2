@@ -718,6 +718,99 @@ mod tests {
         );
     }
 
+    #[test]
+    fn missing_lookback_completeness_is_not_assessed() {
+        let e = LambdaEvidence {
+            lookback_complete: None,
+            ..unused_function(90)
+        };
+        assert_eq!(
+            assess_hygiene(e),
+            Classification::NotAssessed(NotAssessedReason::MissingLookbackCompleteness)
+        );
+    }
+
+    #[test]
+    fn incomplete_lookback_is_not_assessed() {
+        let e = LambdaEvidence {
+            lookback_complete: Some(false),
+            ..unused_function(90)
+        };
+        assert_eq!(
+            assess_hygiene(e),
+            Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
+        );
+    }
+
+    #[test]
+    fn missing_hygiene_reference_closure_is_not_assessed() {
+        let e = LambdaEvidence {
+            reference_closure_complete: None,
+            ..unused_function(90)
+        };
+        assert_eq!(
+            assess_hygiene(e),
+            Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+        );
+    }
+
+    #[test]
+    fn incomplete_hygiene_reference_closure_is_not_assessed() {
+        let e = LambdaEvidence {
+            reference_closure_complete: Some(false),
+            ..unused_function(90)
+        };
+        assert_eq!(
+            assess_hygiene(e),
+            Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure)
+        );
+    }
+
+    #[test]
+    fn missing_hygiene_invocation_targets_is_not_assessed() {
+        let e = LambdaEvidence {
+            invocation_targets: None,
+            ..unused_function(90)
+        };
+        assert_eq!(
+            assess_hygiene(e),
+            Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
+        );
+    }
+
+    #[test]
+    fn invocation_target_makes_function_not_eligible() {
+        let e = LambdaEvidence {
+            invocation_targets: Some(1),
+            ..unused_function(90)
+        };
+        assert_eq!(assess_hygiene(e), Classification::NotEligible);
+    }
+
+    #[test]
+    fn missing_version_reference_closure_is_not_assessed_for_references() {
+        let e = LambdaEvidence {
+            reference_closure_complete: None,
+            ..unreferenced_version()
+        };
+        assert_eq!(
+            assess_version(e),
+            Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
+        );
+    }
+
+    #[test]
+    fn incomplete_version_reference_closure_for_references_is_not_assessed() {
+        let e = LambdaEvidence {
+            reference_closure_complete: Some(false),
+            ..unreferenced_version()
+        };
+        assert_eq!(
+            assess_version(e),
+            Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure)
+        );
+    }
+
     // ---- adverse: active counterexample ----
 
     #[test]
