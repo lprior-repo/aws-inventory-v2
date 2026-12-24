@@ -698,45 +698,50 @@ pub(crate) struct DerivedSchedulePair {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == derived_outcome_spec(pairs@),
+    result == derived_outcome_spec(old(pairs)@),
 ))]
-#[allow(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    reason = "The loop guard keeps index below pairs.len() before each access and increment"
-)]
 pub(crate) fn derive_active_schedule_pairs(
-    pairs: &[DerivedSchedulePair],
+    pairs: &mut Vec<DerivedSchedulePair>,
 ) -> (Observed<bool>, Observed<i64>) {
     let mut rule_ids: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut frequencies: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut expressions: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
-    let mut index = 0;
+    proof_decl! { let ghost original = pairs@; }
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
-            index <= pairs.len(),
-            rule_ids@ == active_rule_ids(pairs@, index as int),
-            frequencies@ == active_frequencies(pairs@, index as int),
-            expressions@ == active_expressions(pairs@, index as int),
-            forall|item: int| 0 <= item < index ==>
-                pairs@[item].active != Observed::Missing
-                    && pairs@[item].active != Observed::Partial,
-        decreases pairs.len() - index,
+            pairs@.len() <= original.len(),
+            forall|item: int| 0 <= item < pairs@.len() ==> pairs@[item] == original[item],
+            rule_ids@ == active_rule_ids(original, pairs@.len() as int),
+            frequencies@ == active_frequencies(original, pairs@.len() as int),
+            expressions@ == active_expressions(original, pairs@.len() as int),
+            forall|item: int| pairs@.len() <= item < original.len() ==>
+                original[item].active != Observed::Missing
+                    && original[item].active != Observed::Partial,
+        decreases pairs.len(),
     ))]
-    while index < pairs.len() {
-        match pairs[index].active {
+    while !pairs.is_empty() {
+        let pair = match pairs.pop() {
+            Some(pair) => pair,
+            None => break,
+        };
+        match pair.active {
             Observed::Missing | Observed::Partial => {
+                proof {
+                    reveal(derived_outcome_spec);
+                }
                 return (Observed::Missing, Observed::Missing);
             }
             Observed::Known(active) => {
                 if active {
-                    rule_ids.push(pairs[index].rule_id.clone());
-                    frequencies.push(pairs[index].frequency.clone());
-                    expressions.push(pairs[index].expression.clone());
+                    rule_ids.push(pair.rule_id);
+                    frequencies.push(pair.frequency);
+                    expressions.push(pair.expression);
                 }
             }
         }
-        index += 1;
+    }
+    proof {
+        reveal(derived_outcome_spec);
     }
     let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
     if count < 0 {
@@ -798,7 +803,7 @@ mod schedule_pair_identity {
                 expression,
             });
         }
-        derive_active_schedule_pairs(&identities)
+        derive_active_schedule_pairs(&mut identities)
     }
 }
 

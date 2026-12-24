@@ -123,39 +123,39 @@ pub open spec fn duplicate_rule_pair_count_spec(
     }
 }
 
-pub(crate) open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
-    decreases end,
+pub(crate) open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, start: int) -> Seq<Vec<u8>>
+    decreases pairs.len() - start,
 {
-    if end <= 0 {
+    if start >= pairs.len() {
         Seq::empty()
-    } else if pairs[end - 1].active == Observed::Known(true) {
-        active_rule_ids(pairs, end - 1).push(pairs[end - 1].rule_id)
+    } else if pairs[start].active == Observed::Known(true) {
+        active_rule_ids(pairs, start + 1).push(pairs[start].rule_id)
     } else {
-        active_rule_ids(pairs, end - 1)
+        active_rule_ids(pairs, start + 1)
     }
 }
 
-pub(crate) open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
-    decreases end,
+pub(crate) open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, start: int) -> Seq<Vec<u8>>
+    decreases pairs.len() - start,
 {
-    if end <= 0 {
+    if start >= pairs.len() {
         Seq::empty()
-    } else if pairs[end - 1].active == Observed::Known(true) {
-        active_frequencies(pairs, end - 1).push(pairs[end - 1].frequency)
+    } else if pairs[start].active == Observed::Known(true) {
+        active_frequencies(pairs, start + 1).push(pairs[start].frequency)
     } else {
-        active_frequencies(pairs, end - 1)
+        active_frequencies(pairs, start + 1)
     }
 }
 
-pub(crate) open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
-    decreases end,
+pub(crate) open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, start: int) -> Seq<Vec<u8>>
+    decreases pairs.len() - start,
 {
-    if end <= 0 {
+    if start >= pairs.len() {
         Seq::empty()
-    } else if pairs[end - 1].active == Observed::Known(true) {
-        active_expressions(pairs, end - 1).push(pairs[end - 1].expression)
+    } else if pairs[start].active == Observed::Known(true) {
+        active_expressions(pairs, start + 1).push(pairs[start].expression)
     } else {
-        active_expressions(pairs, end - 1)
+        active_expressions(pairs, start + 1)
     }
 }
 
@@ -166,9 +166,9 @@ pub(crate) open spec fn derived_outcome_spec(pairs: Seq<DerivedSchedulePair>) ->
         (Observed::Missing, Observed::Missing)
     } else {
         let counted = duplicate_rule_pair_count_spec(
-            active_rule_ids(pairs, pairs.len() as int),
-            active_frequencies(pairs, pairs.len() as int),
-            active_expressions(pairs, pairs.len() as int),
+            active_rule_ids(pairs, 0),
+            active_frequencies(pairs, 0),
+            active_expressions(pairs, 0),
         );
         if counted.1 < 0 {
             (Observed::Missing, Observed::Missing)
