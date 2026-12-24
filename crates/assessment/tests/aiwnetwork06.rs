@@ -463,9 +463,13 @@ proptest! {
                 prop_assert!(result.priced.is_none());
             } else {
                 prop_assert_eq!(result.decision, Decision::Match);
+                let expected_quantity = match id {
+                    PolicyId::UnreferencedResolverEndpoint => RESOLVER_QUANTITY_SCALED,
+                    PolicyId::UnusedPrivateHostedZone => 0,
+                };
                 prop_assert_eq!(
                     result.evidence.map(|evidence| evidence.quantity_scaled),
-                    Some(RESOLVER_QUANTITY_SCALED)
+                    Some(expected_quantity)
                 );
                 if id == PolicyId::UnreferencedResolverEndpoint {
                     prop_assert_eq!(

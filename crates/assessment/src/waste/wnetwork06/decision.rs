@@ -274,6 +274,7 @@ pub struct CoreAssessment {
     pub remediation: Remediation,
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == verified_savings_admitted_spec(
