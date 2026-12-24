@@ -11,8 +11,8 @@ use inventory_assessment::waste::wbackup02::intake::{
     current_savings_recommendation, resource_key,
 };
 use inventory_assessment::waste::wbackup02::{
-    BackupPolicy, CheckId, Classification, NotAssessedReason, RecoveryPointEvidence,
-    RecoveryPointKind,
+    BackupPolicy, CheckId, Classification, ExclusionReason, NotAssessedReason,
+    RecoveryPointEvidence, RecoveryPointKind,
 };
 
 trait Must<T> {
@@ -386,4 +386,129 @@ fn current_savings_projection_requires_a_published_matching_finding() {
         ),
         Err(BackupProjectionError::SectionNotCurrent)
     );
+}
+
+#[test]
+fn non_finding_classifications_are_not_published_and_retire_the_section() {
+    let key = key();
+    let dr_copy = resource_key(
+        "123456789012",
+        "us-west-2",
+        "AWS::Backup::RecoveryPoint",
+        "rp-1",
+    )
+    .must("dr copy key");
+    let legal_hold = RecoveryPointEvidence {
+        legal_hold: Some(true),
+        ..evidence()
+    };
+    let vault_lock = RecoveryPointEvidence {
+        vault_lock: Some(true),
+        ..evidence()
+    };
+    let dr_role = RecoveryPointEvidence {
+        copy_subject: Some(dr_copy),
+        copy_region_dr_role: Some(true),
+        copy_region_inventory_complete: Some(true),
+        ..evidence()
+    };
+    let below_threshold = RecoveryPointEvidence {
+        days_since_expiry: Some(30),
+        ..evidence()
+    };
+    let manual_snapshot = RecoveryPointEvidence {
+        kind: RecoveryPointKind::ManualSnapshot,
+        ..evidence()
+    };
+    let redundant_policy = BackupPolicy {
+        redundant_copy_policy_enabled: true,
+        ..BackupPolicy::aws_default()
+    };
+    let cases = [
+        (
+            "legal hold",
+            CheckId::ExpiredRecoveryPoint,
+            legal_hold,
+            BackupPolicy::aws_default(),
+            Classification::Excluded(ExclusionReason::LegalHold),
+        ),
+        (
+            "vault lock",
+            CheckId::ExpiredRecoveryPoint,
+            vault_lock,
+            BackupPolicy::aws_default(),
+            Classification::Excluded(ExclusionReason::VaultLock),
+        ),
+        (
+            "dr role",
+            CheckId::RedundantCrossRegionCopy,
+            dr_role,
+            redundant_policy,
+            Classification::Excluded(ExclusionReason::DrRole),
+        ),
+        (
+            "below threshold",
+            CheckId::ExpiredRecoveryPoint,
+            below_threshold,
+            BackupPolicy::aws_default(),
+            Classification::BelowThreshold {
+                days_since_expiry: 30,
+            },
+        ),
+        (
+            "manual snapshot",
+            CheckId::ExpiredRecoveryPoint,
+            manual_snapshot,
+            BackupPolicy::aws_default(),
+            Classification::NotEligible,
+        ),
+    ];
+    for (name, check, rejected_evidence, policy, expected) in cases {
+        let intake = BackupIntake::new();
+        let mut builder = ViewBuilder::new();
+        let published = intake
+            .record_classified(
+                &mut builder,
+                ClassifiedRecord {
+                    check: CheckId::ExpiredRecoveryPoint,
+                    evidence: evidence(),
+                    policy: BackupPolicy::aws_default(),
+                    resource: &key,
+                    evidence_source: b"backup:DescribeRecoveryPoint",
+                    evidence_reference: EvidenceReference::from_bytes([41; 32]),
+                    period: 1,
+                    observed_at_ms: 1_000,
+                    section_id: "wbackup02.current",
+                },
+            )
+            .must("publish valid finding before rejection");
+        assert_eq!(published.intake_outcome(), BackupIntakeOutcome::Published);
+        let findings_before = intake.log().len();
+
+        let rejected = intake
+            .record_classified(
+                &mut builder,
+                ClassifiedRecord {
+                    check,
+                    evidence: rejected_evidence,
+                    policy,
+                    resource: &key,
+                    evidence_source: b"backup:DescribeRecoveryPoint",
+                    evidence_reference: EvidenceReference::from_bytes([42; 32]),
+                    period: 1,
+                    observed_at_ms: 2_000,
+                    section_id: "wbackup02.current",
+                },
+            )
+            .must(name);
+
+        assert_eq!(rejected.classification(), expected, "{name}");
+        assert_eq!(rejected.intake_outcome(), BackupIntakeOutcome::NotPublished, "{name}");
+        assert_eq!(intake.log().len(), findings_before, "{name}");
+        assert_eq!(
+            builder.section("wbackup02.current").must(name).status(),
+            SectionStatus::Unavailable,
+            "{name}"
+        );
+    }
 }
