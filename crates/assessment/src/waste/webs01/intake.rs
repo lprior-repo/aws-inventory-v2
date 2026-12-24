@@ -339,11 +339,9 @@ fn publish_recorded_section<'a>(
         .map_err(|_| ViewError::Allocation)?;
     for update in updates.iter().rev() {
         if update.action != PublicationAction::Skip
-            && !final_updates
-                .iter()
-                .any(|latest: &Webs01Publication<'a>| {
-                    latest.observation.resource == update.observation.resource
-                })
+            && !final_updates.iter().any(|latest: &Webs01Publication<'a>| {
+                latest.observation.resource == update.observation.resource
+            })
         {
             final_updates.push(*update);
         }
