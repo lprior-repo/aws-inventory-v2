@@ -213,7 +213,7 @@ where
             biased;
             () = shutdown.cancelled() => {
                 call_cancel.cancel();
-                let _ = future.await;
+                drop(future.await);
                 return Ok(());
             }
             result = &mut future => {
@@ -227,14 +227,14 @@ where
             }
             () = &mut deadline => {
                 call_cancel.cancel();
-                let _ = future.await;
+                drop(future.await);
                 return write_error(output, id, -32000, "Tool deadline exceeded").await;
             }
             frame = receiver.recv() => match frame {
                 Some(InputFrame::Json(incoming)) => {
                     if cancellation_matches(&incoming, &id) {
                         call_cancel.cancel();
-                        let _ = future.await;
+                        drop(future.await);
                         return write_error(output, id, -32800, "Request cancelled").await;
                     }
                     process_busy_frame(&incoming, output).await?;
@@ -242,7 +242,7 @@ where
                 Some(InputFrame::Error(message)) => write_error(output, Value::Null, -32700, message).await?,
                 Some(InputFrame::Eof) | None => {
                     call_cancel.cancel();
-                    let _ = future.await;
+                    drop(future.await);
                     return write_error(output, id, -32800, "Input closed during request").await;
                 }
             }
@@ -347,7 +347,14 @@ fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) ->
             "deadline_ms",
         ],
         ToolMethod::History => &["search", "as_of_ms", "limit", "max_bytes", "deadline_ms"],
-        ToolMethod::NamedQuery => &["query_id", "limit", "max_bytes", "deadline_ms"],
+        ToolMethod::NamedQuery => &[
+            "query_id",
+            "account_id",
+            "region",
+            "limit",
+            "max_bytes",
+            "deadline_ms",
+        ],
     };
     args.keys().all(|key| allowed.contains(&key.as_str()))
         && args.iter().all(|(key, value)| {
@@ -429,7 +436,7 @@ fn tool_catalog() -> Value {
         {"name":"inventory_search","description":"Search the configured local inventory using typed filters. Historical as_of_ms is unavailable in the current inventory snapshot.","inputSchema":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"text":{"type":"string"},"tag_key":{"type":"string"},"tag_value":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
         {"name":"inventory_path","description":"Find a bounded local relationship path between two exact resource keys. Historical as_of_ms is unavailable; results use the current read snapshot.","inputSchema":{"type":"object","properties":{"from":{"$ref":"#/$defs/resourceKey"},"to":{"$ref":"#/$defs/resourceKey"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":256},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"required":["from","to"],"additionalProperties":false,"$defs":{"resourceKey":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"id":{"type":"string"}},"required":["account","region","kind","id"],"additionalProperties":false}}}},
         {"name":"inventory_history","description":"Read bounded current inventory scope history; a historical as_of_ms is unavailable because history is from the current read snapshot.","inputSchema":{"type":"object","properties":{"search":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
-        {"name":"named_query","description":"Run a bundled read-only named query against the local offline sample snapshot.","inputSchema":{"type":"object","properties":{"query_id":{"type":"string","pattern":"^Q[1-9][0-9]*$"},"limit":{"type":"integer","minimum":1,"maximum":10000},"max_bytes":{"type":"integer","minimum":1024,"maximum":8388608},"deadline_ms":{"type":"integer","minimum":1,"maximum":60000}},"required":["query_id"],"additionalProperties":false}}
+        {"name":"named_query","description":"Run a read-only named query: a bundled sample (Q1, Q2) against the local offline sample snapshot, or an inventory library question (Q11..Q205) against the configured stored inventory, optionally for one account_id and region. A library answer is complete over the scopes it lists or refused, never truncated.","inputSchema":{"type":"object","properties":{"query_id":{"type":"string","pattern":"^Q[1-9][0-9]*$"},"account_id":{"type":"string"},"region":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":10000},"max_bytes":{"type":"integer","minimum":1024,"maximum":8388608},"deadline_ms":{"type":"integer","minimum":1,"maximum":60000}},"required":["query_id"],"additionalProperties":false}}
     ]})
 }
 
@@ -611,7 +618,8 @@ async fn read_frame(
                 return Err(FrameError::TooLarge);
             }
             frame.try_reserve(count).map_err(|_| FrameError::Io)?;
-            frame.extend_from_slice(&available[..count]);
+            let chunk = available.get(..count).ok_or(FrameError::Io)?;
+            frame.extend_from_slice(chunk);
             (count, end.is_some())
         };
         reader.consume(count.saturating_add(usize::from(end_of_frame)));

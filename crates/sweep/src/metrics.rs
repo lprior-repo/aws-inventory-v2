@@ -423,7 +423,12 @@ fn phase_bucket(nanoseconds: u64) -> usize {
     let bucket = if nanoseconds <= 1 {
         0
     } else {
-        (u64::BITS - nanoseconds.leading_zeros()) as usize - 1
+        usize::try_from(
+            u64::BITS
+                .saturating_sub(nanoseconds.leading_zeros())
+                .saturating_sub(1),
+        )
+        .unwrap_or(usize::MAX)
     };
     bucket.min(63)
 }
@@ -445,7 +450,7 @@ fn phase_shard(service: &str, operation: &str, region: &str) -> usize {
     service.hash(&mut hasher);
     operation.hash(&mut hasher);
     region.hash(&mut hasher);
-    usize::try_from(hasher.finish()).map_or(0, |value| value % 16)
+    usize::try_from(hasher.finish() % 16).unwrap_or(0)
 }
 
 fn phase_name(phase: PhaseKind) -> &'static str {
@@ -479,7 +484,7 @@ fn percentile(totals: &PhaseTotals, numerator: u64, denominator: u64) -> u64 {
         .max(1);
     let mut seen = 0_u64;
     for (bucket, count) in totals.buckets.iter().enumerate() {
-        seen = seen.saturating_add(u64::from(*count));
+        seen = seen.saturating_add(*count);
         if seen >= rank {
             return bucket_value(bucket);
         }
@@ -586,7 +591,17 @@ pub(crate) fn endpoint_phase_delta(
             old.service == phase.service && old.region == phase.region && old.phase == phase.phase
         });
         let buckets = std::array::from_fn(|index| {
-            phase.buckets[index].saturating_sub(previous.map_or(0, |old| old.buckets[index]))
+            phase
+                .buckets
+                .get(index)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(
+                    previous
+                        .and_then(|old| old.buckets.get(index))
+                        .copied()
+                        .unwrap_or(0),
+                )
         });
         let samples = buckets
             .iter()

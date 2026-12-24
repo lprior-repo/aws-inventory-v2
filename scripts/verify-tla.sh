@@ -28,8 +28,12 @@ for manifest in specs/tla/*/witnesses.tsv; do
     area=${manifest%/witnesses.tsv}
     while IFS=$'\t' read -r config code reason || [[ -n $config ]]; do
         [[ $config == '#'* ]] && continue
-        if [[ $config == */* || ! -f $area/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
+        if [[ $config == */* || ! -f $area/$config || ! $code =~ ^(0|1[123])$ || -z $reason ]]; then
             echo "verify-tla: invalid witness for $area/$config" >&2
+            exit 2
+        fi
+        if [[ $code == 0 && $config == *.expect-violation.cfg ]]; then
+            echo "verify-tla: expect-violation witness cannot declare exit 0: $area/$config" >&2
             exit 2
         fi
     done < "$manifest"
@@ -95,7 +99,12 @@ while IFS= read -r cfg; do
         expected=$(awk -F '\t' -v key="$base.cfg" '$1 == key {print $2 " Error: " $3}' "$dir/witnesses.tsv")
     fi
     if [[ -n $expected ]]; then
-        if [[ "$status $diagnostic" == "$expected" ]]; then
+        if [[ ${expected%% *} == 0 ]]; then
+            if [[ $status == 0 ]] && grep -Fq 'Model checking completed. No error has been found.' "$log"; then
+                echo "ok   $cfg (exit 0; witness label: ${expected#0 Error: })"
+                continue
+            fi
+        elif [[ "$status $diagnostic" == "$expected" ]]; then
             echo "ok   $cfg (expected witness: ${diagnostic#Error: })"
             continue
         fi
