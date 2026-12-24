@@ -205,7 +205,7 @@ mod tests {
             alarm_target_exists: None,
             required_notification: None,
             orphaned_alarm_count: None,
-            lookback_days: Some(30),
+            lookback_days: Some(90),
             rate_quote: Some(CloudWatchRateQuote::test_fixture(
                 CheckId::UnusedCustomMetrics,
                 "us-east-1",

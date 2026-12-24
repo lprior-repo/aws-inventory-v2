@@ -168,6 +168,8 @@ fn metric_evidence(count: i128) -> CloudWatchEvidence {
         dependency_references: Some(0),
         alarm_kind: None,
         alarm_metric_present: None,
+        alarm_target_exists: None,
+        required_notification: None,
         orphaned_alarm_count: None,
         lookback_days: Some(90),
         rate_quote: Some(catalog_quote(CheckId::UnusedCustomMetrics)),

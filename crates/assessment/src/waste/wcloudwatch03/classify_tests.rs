@@ -149,7 +149,7 @@ fn metric_threshold_one_below_does_not_flag() {
 }
 
 #[test]
-fn alarm_threshold_one_above_flags() {
+fn alarm_cost_one_above_threshold_flags() {
     let mut p = policy();
     p.alarms_flag_threshold = 29_000_000;
     let c = classify(
@@ -944,7 +944,7 @@ fn unresolved_alarm_target_or_action_is_not_assessed() {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
 
-    let mut unresolved_action = alarm(Some(AlarmKind::StandardResolution), None, Some(3), Some(0));
+    let unresolved_action = alarm(Some(AlarmKind::StandardResolution), None, Some(3), Some(0));
     assert_eq!(
         classify(CheckId::OrphanedPaidAlarms, unresolved_action, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -983,7 +983,7 @@ fn alarm_with_required_notification_or_indirect_dependency_is_not_eligible() {
         Classification::NotEligible
     );
 
-    let mut indirect = alarm(
+    let indirect = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
         Some(3),
