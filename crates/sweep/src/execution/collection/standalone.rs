@@ -193,7 +193,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             };
             let bootstrap =
                 resources.bootstrap(self.catalog, &self.config, self.credentials, &self.services);
-            let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
+            let mut context =
+                context(bootstrap, store, self.account.clone(), resources, &self.progress)?;
             context.page_slots = self.page_slots.as_ref();
             context.bulk_lambda = self.bulk_lambda;
             if let Some(selectors) = self.listed_identities
@@ -220,12 +221,40 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                     context.lambda_versions = Some(lambda::Versions::default());
                 }
             }
+            let home = resources.home.clone();
+            let account = self.account.clone();
+            let filtered = self.config.requested_region()?.is_some()
+                || self.listed_identities.is_some();
+            let selected_regions = self
+                .config
+                .requested_region()?
+                .map(|region| vec![Region::Regional(region)])
+                .unwrap_or_default();
+            let admit = async |work: &[WorkSpec]| {
+                match collection::plan_for_work(
+                    store,
+                    &account,
+                    &home,
+                    work,
+                    filtered,
+                    selected_regions.clone(),
+                )? {
+                    Some(plan) => {
+                        store
+                            .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+                            .await?
+                    }
+                    None => store.create_sweep_manifest(&sweep, &account).await?,
+                }
+                Ok(())
+            };
             let mut summary = seed_and_drain(
                 &context,
                 &sweep,
                 &mut metrics,
                 std::future::ready(Ok(self.regions)),
                 "region count exceeds progress range",
+                admit,
             )
             .await?;
             metrics.endpoint_absent_scopes =

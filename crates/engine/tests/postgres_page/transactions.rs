@@ -109,12 +109,39 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
             ("first-miss", 20, &["child-a", "child-b"][..]),
             ("second-miss", 30, &["child-a"][..]),
         ] {
-            list_members(store, sweep, at, &[("a", "live")]).await?;
-            // An incomplete child listing cannot independently retire either resource.
-            let lease = pages::claim(store, sweep, at + 2).await?;
-            store
-                .finish_scope(lease, ScopeOutcome::Partial, at + 3, None)
-                .await?;
+            let root = pages::work(sweep, None)?;
+            let planned = [
+                root.clone(),
+                pages::work(sweep, Some(pages::key("a")?))?,
+                pages::work(sweep, Some(pages::key("b")?))?,
+            ];
+            pages::create_planned_manifest(store, &planned).await?;
+            store.seed_works(&planned).await?;
+            let parent = pages::claim(store, sweep, at).await?;
+            let parents = ["a", "b"]
+                .into_iter()
+                .map(|id| pages::observation(id, [], Exclusions::none()))
+                .collect::<TestResult<Vec<_>>>()?;
+            let mut page = pages::terminal_page(parent, parents, at + 1);
+            let mut live = pages::work(sweep, Some(pages::key("a")?))?;
+            live.mark_scope_member(pages::key("live")?.id);
+            page.children.push(live);
+            store.commit_page(page).await?;
+            for (index, expected_parent) in ["a", "b"].into_iter().enumerate() {
+                let lease = pages::claim(store, sweep, at + 2 + index as i64).await?;
+                assert_eq!(
+                    lease.scope().parent().map(|key| key.id.as_str()),
+                    Some(expected_parent)
+                );
+                let rows = if expected_parent == "a" {
+                    vec![pages::observation("child-a", [], Exclusions::none())?]
+                } else {
+                    Vec::new()
+                };
+                store
+                    .commit_page(pages::terminal_page(lease, rows, at + 3 + index as i64))
+                    .await?;
+            }
             let children: Vec<String> = sqlx::query_scalar(
                 "SELECT id FROM inventory.resources WHERE id LIKE 'child-%' ORDER BY id",
             )
@@ -138,7 +165,9 @@ async fn list_members(
     at: i64,
     members: &[(&str, &str)],
 ) -> TestResult {
-    store.seed_works(&[pages::work(sweep, None)?]).await?;
+    let root = pages::work(sweep, None)?;
+    pages::create_planned_manifest(store, std::slice::from_ref(&root)).await?;
+    store.seed_works(&[root]).await?;
     let lease = pages::claim(store, sweep, at).await?;
     let parents = ["a", "b"]
         .into_iter()
@@ -167,29 +196,32 @@ async fn independent_partial_member_and_same_sweep_observation_protect_child() -
             &["kept", "unseen"],
         )
         .await?;
-        member_round(store, "member-first-miss", 20, false, false, &[]).await?;
+        member_round(store, "member-first-miss", 20, false, false, &["kept"]).await?;
         let first = member_state(pool).await?;
         assert_eq!(first.len(), 4);
         assert!(
             first
                 .iter()
-                .all(|(_, streak, sweep)| *streak == 1 && sweep == "member-first-miss")
+                .all(|(_, streak, sweep)| *streak == 1 && sweep == "member-first-miss"),
+            "{first:?}"
         );
 
-        // The original reaches two misses; the different alternate source is
-        // partial, so its already-one-miss membership still protects the child.
-        member_round(store, "member-partial", 30, false, true, &[]).await?;
+        // A partial root blocks the whole sweep from advancing any membership
+        // retirement evidence, even when another source completed.
+        member_round(store, "member-partial", 30, false, true, &["kept"]).await?;
         assert_eq!(
             member_state(pool).await?,
             [
                 ("alternate-kept".into(), 1, "member-first-miss".into()),
                 ("alternate-unseen".into(), 1, "member-first-miss".into()),
+                ("original-kept".into(), 1, "member-first-miss".into()),
+                ("original-unseen".into(), 1, "member-first-miss".into()),
             ]
         );
         assert_eq!(
             child_state(pool).await?,
             [
-                ("child-kept".into(), 0, "member-initial".into()),
+                ("child-kept".into(), 0, "member-partial".into()),
                 ("child-unseen".into(), 0, "member-initial".into()),
             ]
         );
@@ -231,20 +263,21 @@ async fn member_round(
     alternate_partial: bool,
     children: &[&str],
 ) -> TestResult {
-    let roots = [
-        pages::work(sweep, None)?,
-        pages::work(sweep, Some(pages::key("source-original")?))?,
-        pages::work(sweep, Some(pages::key("source-alternate")?))?,
-    ];
-    let mut work = roots.into_iter().collect::<Vec<_>>();
-    for &child in children {
+        let roots = [
+            pages::work(sweep, None)?,
+            pages::work(sweep, Some(pages::key("source-original")?))?,
+            pages::work(sweep, Some(pages::key("source-alternate")?))?,
+        ];
+        let mut work = roots.into_iter().collect::<Vec<_>>();
+        for &child in children {
         work.push(pages::work(
             sweep,
             Some(pages::key(&format!("owner-{child}"))?),
         )?);
     }
-    store.seed_works(&work).await?;
-    let count = u16::try_from(work.len())?;
+        pages::create_planned_manifest(store, &work).await?;
+        store.seed_works(&work).await?;
+        let count = u16::try_from(work.len())?;
     let mut leases = store
         .claim_batch(&SweepId::new(sweep.to_owned())?, at, 10_000, count)
         .await?;
