@@ -4,6 +4,7 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const HOSTED_ZONE_LOOKBACK_MS: u64 = 7_776_000_000;
 
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms)))]
 #[cfg_attr(flux, flux::sig(fn(interval_ms: u64, lookback_ms: u64, required_lookback_ms: u64) -> bool[interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms]))]
 pub const fn window_meets_lookback(
     interval_ms: u64,
@@ -13,6 +14,10 @@ pub const fn window_meets_lookback(
     interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms
 }
 
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (interval_ms > 0
+    && interval_ms >= required_lookback_ms
+    && (required_lookback_ms == 0
+        || (lookback_ms matches Some(value) && value >= required_lookback_ms)))))]
 pub const fn evidence_window_sufficient(
     interval_ms: u64,
     lookback_ms: Option<u64>,
@@ -731,6 +736,15 @@ pub fn evaluate(
         }
         return unknown(id, subject, UnknownReason::InvalidObservation);
     }
+    if evidence.lookback_ms.is_none() && policy.required_lookback_ms > 0 {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(evaluate_spec);
+            assert(unknown_spec(id, subject, UnknownReason::MissingObservationInterval)
+                == evaluate_spec(id, evidence, price));
+        }
+        return unknown(id, subject, UnknownReason::MissingObservationInterval);
+    }
     if !evidence_window_sufficient(interval, evidence.lookback_ms, policy.required_lookback_ms) {
         #[cfg(inventory_verus)]
         proof! {
@@ -1219,13 +1233,13 @@ verus! {
             } else if !dependency_scope_matches_spec(
                 evidence.dependency_scope.unwrap(),
                 policy.dependency_scope,
-            )
-                || interval == 0
-                || quantity < 0
+            ) || quantity < 0 {
+                unknown_spec(id, subject, UnknownReason::InvalidObservation)
+            } else if policy.required_lookback_ms > 0 && evidence.lookback_ms.is_none() {
+                unknown_spec(id, subject, UnknownReason::MissingObservationInterval)
+            } else if interval == 0
                 || interval < policy.required_lookback_ms
-                || (policy.required_lookback_ms > 0
-                    && (evidence.lookback_ms.is_none()
-                        || lookback < policy.required_lookback_ms))
+                || (policy.required_lookback_ms > 0 && lookback < policy.required_lookback_ms)
             {
                 unknown_spec(id, subject, UnknownReason::InvalidObservation)
             } else {
@@ -1257,12 +1271,14 @@ verus! {
             source: Some(policy.source),
             region: Some(RegionId(3)),
             observed_at_ms: Some(1_800_000_000),
-        interval_ms: Some(if id == PolicyId::UnreferencedResolverEndpoint { 1 } else { HOSTED_ZONE_LOOKBACK_MS }),
-        lookback_ms: if id == PolicyId::UnreferencedResolverEndpoint {
-            None
-        } else {
-            Some(HOSTED_ZONE_LOOKBACK_MS)
-        },
+            interval_ms: Some(match id {
+                PolicyId::UnreferencedResolverEndpoint => 1,
+                PolicyId::UnusedPrivateHostedZone => HOSTED_ZONE_LOOKBACK_MS,
+            }),
+            lookback_ms: match id {
+                PolicyId::UnreferencedResolverEndpoint => None,
+                PolicyId::UnusedPrivateHostedZone => Some(HOSTED_ZONE_LOOKBACK_MS),
+            },
             dependency_scope: Some(policy.dependency_scope),
             quantity_scaled: Some(0),
             signal: NetworkSignal::Candidate,
@@ -1296,7 +1312,10 @@ verus! {
     {
         let result = CorePrice {
             subject: SubjectId(7),
-            interval_ms: if id == PolicyId::UnreferencedResolverEndpoint { 1 } else { HOSTED_ZONE_LOOKBACK_MS },
+            interval_ms: match id {
+                PolicyId::UnreferencedResolverEndpoint => 1,
+                PolicyId::UnusedPrivateHostedZone => HOSTED_ZONE_LOOKBACK_MS,
+            },
             source: policy(id).source,
             unit: PricingUnit::Hours,
             provenance: Some(PriceProvenance::AwsPriceList),

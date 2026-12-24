@@ -13,6 +13,10 @@ use proptest::test_runner::Config as ProptestConfig;
 const SUBJECT: SubjectId = SubjectId(42);
 const REGION: RegionId = RegionId(7);
 const RESOLVER_QUANTITY_SCALED: i128 = 1_000_000_000;
+// Rate 1e9 units per hour at scale 10^10 (0.1 USD/h) times 0.1 h gives 0.01 USD,
+// which is 100_000_000 scaled units.
+const RESOLVER_RATE_SCALED: i128 = 1_000_000_000;
+const RESOLVER_AMOUNT_SCALED: i128 = 100_000_000;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 macro_rules! ensure {
@@ -98,7 +102,7 @@ fn price(observation: &NetworkObservation) -> TestResult<Option<NetworkPrice>> {
         source: evidence.source.ok_or("missing source in test fixture")?,
         provenance: Some(PriceProvenance::AwsPriceList),
         rate: Rate::new(
-            Money::new(RESOLVER_QUANTITY_SCALED, Currency::USD),
+            Money::new(RESOLVER_RATE_SCALED, Currency::USD),
             Unit::Hours,
             PriceDate::new(2026, 1, 1)?,
         ),
@@ -178,7 +182,7 @@ fn isolated_examples_have_policy_bound_pricing() -> TestResult {
     ensure_eq!(priced.unit, Unit::Hours);
     ensure_eq!(priced.quantity_scaled, RESOLVER_QUANTITY_SCALED);
     ensure_eq!(priced.provenance, PriceProvenance::AwsPriceList);
-    ensure_eq!(priced.amount.scaled_units(), RESOLVER_QUANTITY_SCALED);
+    ensure_eq!(priced.amount.scaled_units(), RESOLVER_AMOUNT_SCALED);
     ensure_eq!(priced.amount.currency(), Currency::USD);
     ensure_eq!(zone_result.policy_id, PolicyId::UnusedPrivateHostedZone);
     ensure_eq!(zone_result.decision, Decision::Match);
@@ -466,7 +470,7 @@ proptest! {
                 if id == PolicyId::UnreferencedResolverEndpoint {
                     prop_assert_eq!(
                         result.priced.map(|priced| priced.amount.scaled_units()),
-                        Some(RESOLVER_QUANTITY_SCALED),
+                        Some(RESOLVER_AMOUNT_SCALED),
                     );
                 } else {
                     prop_assert!(result.priced.is_none());

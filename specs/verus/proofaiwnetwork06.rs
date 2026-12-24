@@ -318,23 +318,28 @@ fn verify_evidence_boundaries() {
     let hosted_lookback: u64 = network06_decision::HOSTED_ZONE_LOOKBACK_MS;
     let before_hosted_lookback: u64 = hosted_lookback - 1u64;
     assert(hosted_lookback > 0);
-    assert(network06_decision::evidence_window_sufficient(
+    let hosted_accepts = network06_decision::evidence_window_sufficient(
         hosted_lookback,
         Some(hosted_lookback),
         hosted_lookback,
-    ));
-    assert(!network06_decision::evidence_window_sufficient(
+    );
+    assert(hosted_accepts);
+    let before_interval_rejects = network06_decision::evidence_window_sufficient(
         before_hosted_lookback,
         Some(hosted_lookback),
         hosted_lookback,
-    ));
-    assert(!network06_decision::evidence_window_sufficient(
+    );
+    assert(!before_interval_rejects);
+    let before_lookback_rejects = network06_decision::evidence_window_sufficient(
         hosted_lookback,
         Some(before_hosted_lookback),
         hosted_lookback,
-    ));
-    assert(network06_decision::evidence_window_sufficient(1, None, 0));
-    assert(!network06_decision::evidence_window_sufficient(0, None, 0));
+    );
+    assert(!before_lookback_rejects);
+    let no_lookback_needed = network06_decision::evidence_window_sufficient(1, None, 0);
+    assert(no_lookback_needed);
+    let zero_interval_rejects = network06_decision::evidence_window_sufficient(0, None, 0);
+    assert(!zero_interval_rejects);
 
     let mut invalid_quantity = network06_decision::witness_evidence(
         network06_decision::PolicyId::UnreferencedResolverEndpoint,
