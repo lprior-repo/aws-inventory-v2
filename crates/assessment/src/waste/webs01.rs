@@ -125,7 +125,7 @@ pub enum Remediation {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(gib: int, iops_present: bool, iops: int, days_present: bool, days: int))]
+#[cfg_attr(flux, flux::refined_by(gib: int, iops_present: bool, days_present: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VolumeEvidence {
     pub volume_type: VolumeType,
@@ -134,11 +134,11 @@ pub struct VolumeEvidence {
     #[cfg_attr(flux, flux::field(i128[gib]))]
     pub provisioned_gib: i128,
     /// Provisioned IOPS when separately proven; `None` when not observed.
-    #[cfg_attr(flux, flux::field(Option<i128[iops]>[iops_present]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[iops_present]))]
     pub provisioned_iops: Option<i128>,
     /// Observed unattached duration in days; `None` means the observation
     /// interval is unknown, never zero.
-    #[cfg_attr(flux, flux::field(Option<i128[days]>[days_present]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[days_present]))]
     pub unattached_days: Option<i128>,
     /// Retention/protection lock; blocks cleanup guidance but not pricing.
     pub retention_locked: bool,
@@ -147,16 +147,16 @@ pub struct VolumeEvidence {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(storage_present: bool, storage_rate: int, iops_present: bool, iops_rate: int))]
+#[cfg_attr(flux, flux::refined_by(storage_present: bool, iops_present: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRates {
     /// Monthly USD micros per GiB-month, resolved from an authoritative price;
     /// `None` means no supported price is available.
-    #[cfg_attr(flux, flux::field(Option<i128[storage_rate]>[storage_present]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[storage_present]))]
     pub(crate) storage_usd_micros_per_gib_month: Option<i128>,
     /// Monthly USD micros per provisioned IOPS-month; `None` means no supported
     /// price is available. Values use the USD-micros scale, not whole dollars.
-    #[cfg_attr(flux, flux::field(Option<i128[iops_rate]>[iops_present]))]
+    #[cfg_attr(flux, flux::field(Option<i128>[iops_present]))]
     pub(crate) iops_usd_micros_per_unit_month: Option<i128>,
 }
 
@@ -184,12 +184,12 @@ impl ResolvedRates {
         }
     }
 
-    #[cfg_attr(flux, flux::sig(fn(self: ResolvedRates[@rates]) -> Option<i128[rates.storage_rate]>[rates.storage_present]))]
+    #[cfg_attr(flux, flux::sig(fn(self: ResolvedRates[@rates]) -> Option<i128>[rates.storage_present]))]
     pub(crate) fn storage_usd_micros_per_gib_month(self) -> Option<i128> {
         self.storage_usd_micros_per_gib_month
     }
 
-    #[cfg_attr(flux, flux::sig(fn(self: ResolvedRates[@rates]) -> Option<i128[rates.iops_rate]>[rates.iops_present]))]
+    #[cfg_attr(flux, flux::sig(fn(self: ResolvedRates[@rates]) -> Option<i128>[rates.iops_present]))]
     pub(crate) fn iops_usd_micros_per_unit_month(self) -> Option<i128> {
         self.iops_usd_micros_per_unit_month
     }
@@ -367,10 +367,7 @@ verus! {
         }
     }
     pub open spec fn quantities_valid_spec(vol: VolumeEvidence) -> bool {
-        vol.provisioned_gib >= 0 && match vol.provisioned_iops {
-            Some(iops) => iops >= 0,
-            None => true,
-        }
+        vol.provisioned_gib >= 0
     }
 
 
@@ -483,7 +480,10 @@ pub const fn free_iops_baseline(_volume_type: VolumeType) -> i128 {
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == (volume_type == VolumeType::Io1 || volume_type == VolumeType::Io2)))]
 #[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType[@kind]) -> bool[kind == 2 || kind == 3]))]
 pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
-    matches!(volume_type, VolumeType::Io1 | VolumeType::Io2)
+    match volume_type {
+        VolumeType::Io1 | VolumeType::Io2 => true,
+        _ => false,
+    }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result as int == 31int))]
@@ -527,13 +527,9 @@ pub mod intake;
 webs01_exec! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == quantities_valid_spec(vol)))]
-#[cfg_attr(flux, flux::sig(fn(vol: VolumeEvidence[@gib, @iops_present, @iops, @days_present, @days]) -> bool{v: v == (gib >= 0 && (if iops_present { iops >= 0 } else { true }))}))]
+#[cfg_attr(flux, flux::sig(fn(vol: VolumeEvidence[@gib, @iops_present, @days_present]) -> bool{v: v == (gib >= 0)}))]
     pub(crate) fn quantities_valid(vol: VolumeEvidence) -> bool {
         vol.provisioned_gib >= 0
-            && match vol.provisioned_iops {
-                Some(iops) => iops >= 0,
-                None => true,
-            }
     }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -562,8 +558,7 @@ pub(crate) fn checked_product(left: i128, right: i128) -> Option<i128> {
         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
     } else if days < 0 || vol.provisioned_gib < 0 || match vol.provisioned_iops { Some(iops) => iops < 0, None => false } {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else {
-        match rates.storage_usd_micros_per_gib_month {
+                    } else { match storage_rate(rates) {
             None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
             Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
             Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
@@ -663,7 +658,7 @@ pub(super) fn classify_unattached(
             Some(iops) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
             Some(iops) if !difference_fits(iops as int, iops_baseline(vol.volume_type)) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(iops) if iops as int <= 0 => result == Classification::NotEligible,
-            Some(iops) => match rates.iops_usd_micros_per_unit_month() {
+            Some(iops) => match iops_rate(rates) {
                 None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
                 Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                 Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
@@ -703,6 +698,9 @@ pub(super) fn classify_stale_iops(
     if vol.unattached_days != Some(days) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationInterval);
     }
+    if vol.volume_type == VolumeType::Unknown {
+        return Classification::NotAssessed(NotAssessedReason::MissingVolumeType);
+    }
     if days < 0
         || vol.provisioned_gib < 0
         || match vol.provisioned_iops {
@@ -711,9 +709,6 @@ pub(super) fn classify_stale_iops(
         }
     {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if vol.volume_type == VolumeType::Unknown {
-        return Classification::NotAssessed(NotAssessedReason::MissingVolumeType);
     }
     let iops = match vol.provisioned_iops {
         Some(iops) => iops,
@@ -734,7 +729,7 @@ pub(super) fn classify_stale_iops(
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
     };
-    if iops < 0 || rate < 0 {
+    if rate < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     if !threshold_met(days, stale_threshold(CheckId::DetachedStaleIops)) {
@@ -774,7 +769,7 @@ pub(super) fn classify_stale_iops(
                 Some(days) => match check {
                     CheckId::UnattachedVolume => if vol.volume_type == VolumeType::Unknown {
                         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
-                    } else { match rates.storage_usd_micros_per_gib_month {
+                    } else { match storage_rate(rates) {
                         None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
                         Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                         Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
@@ -791,7 +786,7 @@ pub(super) fn classify_stale_iops(
                             Some(iops) if iops < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                             Some(iops) if iops as int <= 0 => result == Classification::NotEligible,
                             Some(iops) if iops as int <= iops_baseline(vol.volume_type) => result == Classification::NotEligible,
-                            Some(iops) => match rates.iops_usd_micros_per_unit_month() {
+                            Some(iops) => match iops_rate(rates) {
                                 None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
                                 Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                                 Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },

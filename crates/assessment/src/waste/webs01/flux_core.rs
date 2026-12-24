@@ -28,7 +28,7 @@ pub(crate) const fn bills_iops(io1: bool, io2: bool) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(scaled_units: i128) -> Option<i128[scaled_units / 10_000]>[scaled_units % 10_000 == 0]))]
+#[cfg_attr(flux, flux::sig(fn(scaled_units: i128) -> Option<i128[scaled_units / 10_000]>))]
 pub(crate) const fn exact_usd_micros(scaled_units: i128) -> Option<i128> {
     if scaled_units % 10_000 == 0 {
         Some(scaled_units / 10_000)

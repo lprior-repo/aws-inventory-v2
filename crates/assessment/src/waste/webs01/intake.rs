@@ -146,7 +146,6 @@ pub struct Webs01Publication<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PublicationAction {
     Publish,
-    PublishNoFinding,
     Invalidate,
     Skip,
 }
@@ -157,20 +156,38 @@ enum PublicationAction {
 pub fn record_volume_observation<'a>(
     log: &mut FindingLog,
     observation: Webs01Observation<'a>,
-) -> (Webs01Publication<'a>, Result<Webs01IntakeOutcome, Webs01IntakeError>) {
+) -> (
+    Webs01Publication<'a>,
+    Result<Webs01IntakeOutcome, Webs01IntakeError>,
+) {
     let (action, result) = record_volume_observation_inner(log, observation);
-    (Webs01Publication { observation, action }, result)
+    (
+        Webs01Publication {
+            observation,
+            action,
+        },
+        result,
+    )
 }
 
 fn record_volume_observation_inner(
     log: &mut FindingLog,
     observation: Webs01Observation<'_>,
-) -> (PublicationAction, Result<Webs01IntakeOutcome, Webs01IntakeError>) {
+) -> (
+    PublicationAction,
+    Result<Webs01IntakeOutcome, Webs01IntakeError>,
+) {
     if observation.resource.kind.as_str() != "AWS::EC2::Volume" {
-        return (PublicationAction::Skip, Err(Webs01IntakeError::UnsupportedResourceKind));
+        return (
+            PublicationAction::Skip,
+            Err(Webs01IntakeError::UnsupportedResourceKind),
+        );
     }
     if observation.evidence_source != CANONICAL_VOLUME_EVIDENCE_SOURCE {
-        return (PublicationAction::Invalidate, Err(Webs01IntakeError::UnsupportedEvidenceSource));
+        return (
+            PublicationAction::Invalidate,
+            Err(Webs01IntakeError::UnsupportedEvidenceSource),
+        );
     }
     let previous_period = log
         .entries()
@@ -186,47 +203,69 @@ fn record_volume_observation_inner(
         .map(Finding::period)
         .max();
     let classification = classify(observation.check, observation.volume, observation.rates);
-    if matches!(classification, Classification::NotEligible | Classification::BelowThreshold { .. }) {
-        return (
-            PublicationAction::PublishNoFinding,
-            Ok(if previous_period.is_some() {
-                Webs01IntakeOutcome::Replaced
-            } else {
-                Webs01IntakeOutcome::Published
-            }),
-        );
-    }
-    let (coverage_class, reason_code, amount_basis) = match classification_evidence(classification) {
+    let (coverage_class, reason_code, amount_basis) = match classification_evidence(classification)
+    {
         Ok(evidence) => evidence,
-        Err(error) => return (PublicationAction::Invalidate, Err(Webs01IntakeError::InvalidClassification(error))),
+        Err(error) => {
+            return (
+                PublicationAction::Invalidate,
+                Err(Webs01IntakeError::InvalidClassification(error)),
+            );
+        }
     };
     let subject_key = observation.resource.id.as_str().as_bytes();
-        let context_result = match observation.volume.scope {
-            DependencyScope::Ec2DescribeVolumes => {
-                let account = observation.resource.account.as_str();
-                let region = observation.resource.region.as_str();
-                let mut scope_id = Vec::with_capacity(account.len() + 1 + region.len());
-                scope_id.extend_from_slice(account.as_bytes());
-                scope_id.push(b'/');
-                scope_id.extend_from_slice(region.as_bytes());
-                EvidenceContext::known(Eligibility::Eligible, &scope_id)
-            }
-            DependencyScope::Unknown => Ok(EvidenceContext::unknown_scope(Eligibility::Unknown)),
-        };
-        let context = match context_result {
-            Ok(context) => context,
-            Err(error) => return (PublicationAction::Invalidate, Err(Webs01IntakeError::Fact(error))),
-        };
+    let context_result = match observation.volume.scope {
+        DependencyScope::Ec2DescribeVolumes => {
+            let account = observation.resource.account.as_str();
+            let region = observation.resource.region.as_str();
+            let capacity = account
+                .len()
+                .checked_add(1)
+                .and_then(|capacity| capacity.checked_add(region.len()))
+                .ok_or(FactError::Allocation)?;
+            let mut scope_id = Vec::new();
+            scope_id
+                .try_reserve_exact(capacity)
+                .map_err(|_| FactError::Allocation)?;
+            scope_id.extend_from_slice(account.as_bytes());
+            scope_id.push(b'/');
+            scope_id.extend_from_slice(region.as_bytes());
+            EvidenceContext::known(Eligibility::Eligible, &scope_id)
+        }
+        DependencyScope::Unknown => Ok(EvidenceContext::unknown_scope(Eligibility::Unknown)),
+    };
+    let context = match context_result {
+        Ok(context) => context,
+        Err(error) => {
+            return (
+                PublicationAction::Invalidate,
+                Err(Webs01IntakeError::Fact(error)),
+            );
+        }
+    };
 
     let input = ObservationInput {
-        rule_id: observation.rule_id(), rule_version: RULE_VERSION, subject_key,
-        evidence_source: observation.evidence_source, evidence_reference: observation.evidence_reference,
-        period: observation.period, context, coverage_class, reason_code,
-        observed_at_ms: observation.observed_at_ms, confidence_permille: 1000, amount_basis,
+        rule_id: observation.rule_id(),
+        rule_version: RULE_VERSION,
+        subject_key,
+        evidence_source: observation.evidence_source,
+        evidence_reference: observation.evidence_reference,
+        period: observation.period,
+        context,
+        coverage_class,
+        reason_code,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis,
     };
     let dedup = match log.record_observation(input) {
         Ok(dedup) => dedup,
-        Err(error) => return (PublicationAction::Invalidate, Err(Webs01IntakeError::Fact(error))),
+        Err(error) => {
+            return (
+                PublicationAction::Invalidate,
+                Err(Webs01IntakeError::Fact(error)),
+            );
+        }
     };
     match dedup {
         DedupOutcome::Added => {
@@ -237,8 +276,13 @@ fn record_volume_observation_inner(
             };
             (PublicationAction::Publish, Ok(outcome))
         }
-        DedupOutcome::Duplicate { .. } => (PublicationAction::Skip, Ok(Webs01IntakeOutcome::Duplicate)),
-        DedupOutcome::Replaced { .. } => (PublicationAction::Publish, Ok(Webs01IntakeOutcome::Replaced)),
+        DedupOutcome::Duplicate { .. } => {
+            (PublicationAction::Skip, Ok(Webs01IntakeOutcome::Duplicate))
+        }
+        DedupOutcome::Replaced { .. } => (
+            PublicationAction::Publish,
+            Ok(Webs01IntakeOutcome::Replaced),
+        ),
     }
 }
 
@@ -248,10 +292,11 @@ pub fn publish_volume_sections<'a>(
     builder: &mut ViewBuilder<'a>,
     publications: &[Webs01Publication<'a>],
 ) -> Result<(), Webs01IntakeError> {
-    for pair in publications.windows(2) {
-        if pair[0].observation.resource.account != pair[1].observation.resource.account
-            || pair[0].observation.resource.region != pair[1].observation.resource.region
-        {
+    if let Some(first) = publications.first() {
+        if publications.iter().skip(1).any(|item| {
+            item.observation.resource.account != first.observation.resource.account
+                || item.observation.resource.region != first.observation.resource.region
+        }) {
             return Err(Webs01IntakeError::MixedResourceScope);
         }
     }
@@ -289,16 +334,16 @@ fn publish_recorded_section<'a>(
     final_updates
         .try_reserve(updates.len())
         .map_err(|_| ViewError::Allocation)?;
-    for (index, update) in updates.iter().enumerate() {
+    for update in updates.iter().rev() {
         if update.action != PublicationAction::Skip
-            && !updates[index + 1..].iter().any(|later| {
-                later.action != PublicationAction::Skip
-                    && later.observation.resource == update.observation.resource
-            })
+            && !final_updates
+                .iter()
+                .any(|latest| latest.observation.resource == update.observation.resource)
         {
             final_updates.push(*update);
         }
     }
+    final_updates.reverse();
     if final_updates.len() > crate::evidence::view::MAX_FINDINGS {
         return Err(ViewError::TooManyFindings.into());
     }
@@ -319,17 +364,32 @@ fn publish_recorded_section<'a>(
     let mut resource_coverage = Vec::new();
     let mut source_links = Vec::new();
     if let Some(section) = builder.section(section_id) {
+        let finding_capacity = section
+            .findings()
+            .len()
+            .checked_add(final_updates.len())
+            .ok_or(ViewError::Allocation)?;
+        let coverage_capacity = section
+            .resource_coverage()
+            .len()
+            .checked_add(final_updates.len())
+            .ok_or(ViewError::Allocation)?;
+        let source_capacity = section
+            .source_links()
+            .len()
+            .checked_add(final_updates.len())
+            .ok_or(ViewError::Allocation)?;
         findings
-            .try_reserve(section.findings().len() + final_updates.len())
+            .try_reserve(finding_capacity)
             .map_err(|_| ViewError::Allocation)?;
         bindings
-            .try_reserve(section.findings().len() + final_updates.len())
+            .try_reserve(finding_capacity)
             .map_err(|_| ViewError::Allocation)?;
         resource_coverage
-            .try_reserve(section.resource_coverage().len() + final_updates.len())
+            .try_reserve(coverage_capacity)
             .map_err(|_| ViewError::Allocation)?;
         source_links
-            .try_reserve(section.source_links().len() + final_updates.len())
+            .try_reserve(source_capacity)
             .map_err(|_| ViewError::Allocation)?;
         for view in section.findings() {
             let finding = view.finding();
@@ -340,17 +400,31 @@ fn publish_recorded_section<'a>(
             bindings.push(FindingResourceBinding::new(finding, view.resource()));
             source_links.push((view.resource(), finding.evidence_source()));
         }
-        resource_coverage.extend(section.resource_coverage().iter().copied().filter(|coverage| {
-            !final_updates
+        resource_coverage.extend(
+            section
+                .resource_coverage()
                 .iter()
-                .any(|update| update.observation.resource == coverage.resource())
-        }));
+                .copied()
+                .filter(|coverage| {
+                    !final_updates
+                        .iter()
+                        .any(|update| update.observation.resource == coverage.resource())
+                }),
+        );
     } else {
         let capacity = final_updates.len();
-        findings.try_reserve(capacity).map_err(|_| ViewError::Allocation)?;
-        bindings.try_reserve(capacity).map_err(|_| ViewError::Allocation)?;
-        resource_coverage.try_reserve(capacity).map_err(|_| ViewError::Allocation)?;
-        source_links.try_reserve(capacity).map_err(|_| ViewError::Allocation)?;
+        findings
+            .try_reserve(capacity)
+            .map_err(|_| ViewError::Allocation)?;
+        bindings
+            .try_reserve(capacity)
+            .map_err(|_| ViewError::Allocation)?;
+        resource_coverage
+            .try_reserve(capacity)
+            .map_err(|_| ViewError::Allocation)?;
+        source_links
+            .try_reserve(capacity)
+            .map_err(|_| ViewError::Allocation)?;
     }
     let mut observed_at_ms = 0;
     for update in &final_updates {
@@ -363,21 +437,6 @@ fn publish_recorded_section<'a>(
                 CANONICAL_VOLUME_EVIDENCE_SOURCE,
             ));
             source_links.push((observation.resource, CANONICAL_VOLUME_EVIDENCE_SOURCE));
-            observed_at_ms = observed_at_ms.max(observation.observed_at_ms);
-            continue;
-        }
-        if update.action == PublicationAction::PublishNoFinding {
-            let (eligibility, observed) = match observation.volume.scope {
-                DependencyScope::Ec2DescribeVolumes => (Eligibility::Eligible, true),
-                DependencyScope::Unknown => (Eligibility::Unknown, false),
-            };
-            resource_coverage.push(ResourceCoverageEvidence::new(
-                observation.resource,
-                eligibility,
-                observed,
-                observation.evidence_source,
-            ));
-            source_links.push((observation.resource, observation.evidence_source));
             observed_at_ms = observed_at_ms.max(observation.observed_at_ms);
             continue;
         }
@@ -435,6 +494,16 @@ fn publish_recorded_section<'a>(
     };
     let (eligible_resources, default_resources, expected_scopes) =
         section_denominators(&resource_coverage, unknown_coverage)?;
+    let status = if resource_coverage.is_empty()
+        || (findings.is_empty()
+            && resource_coverage.iter().all(|coverage| {
+                coverage.eligibility() == Eligibility::Unknown && !coverage.observed()
+            }))
+    {
+        SectionStatus::Unavailable
+    } else {
+        status
+    };
     let input = SectionInput {
         id: section_id,
         status,
@@ -505,7 +574,8 @@ fn section_denominators(
         },
         ResourceDenominator::Known {
             eligible: u32::try_from(defaults).map_err(|_| ViewError::InvalidDenominator)?,
-            observed: u32::try_from(observed_defaults).map_err(|_| ViewError::InvalidDenominator)?,
+            observed: u32::try_from(observed_defaults)
+                .map_err(|_| ViewError::InvalidDenominator)?,
         },
         ScopeDenominator::Known { expected: 0 },
     ))
@@ -546,8 +616,7 @@ fn classification_evidence(
             AmountBasis::Incremental { usd_micros: 0 },
         )),
         Classification::NotAssessed(
-            NotAssessedReason::StateUnknown
-            | NotAssessedReason::ConflictingEvidence,
+            NotAssessedReason::StateUnknown | NotAssessedReason::ConflictingEvidence,
         ) => Ok((
             CoverageClass::Partial,
             ReasonCode::PartialCoverage,
@@ -613,11 +682,11 @@ fn finding_matches_subject(
             ResourceScope::Known(scope) => {
                 let account = observation.resource.account.as_str().as_bytes();
                 let region = observation.resource.region.as_str().as_bytes();
-                let scope = scope.as_bytes();
-                scope.len() == account.len() + region.len() + 1
-                    && scope.starts_with(account)
-                    && scope[account.len()] == b'/'
-                    && scope[account.len() + 1..] == *region
+                scope
+                    .as_bytes()
+                    .strip_prefix(account)
+                    .and_then(|remaining| remaining.strip_prefix(b"/"))
+                    == Some(region)
             }
             ResourceScope::Unknown => true,
         }
@@ -646,7 +715,7 @@ fn replace_section_preserving_other_subjects<'a>(
     if let Some(section) = builder.section(section_id) {
         for view in section.findings() {
             let finding = view.finding();
-            if finding_matches_subject(finding, observation, &subject_key) {
+            if finding_matches_subject(finding, observation, subject_key) {
                 continue;
             }
             findings.push(finding);
@@ -665,10 +734,7 @@ fn replace_section_preserving_other_subjects<'a>(
     if publish_current {
         for finding in current_findings {
             findings.push(*finding);
-            bindings.push(FindingResourceBinding::new(
-                finding,
-                observation.resource,
-            ));
+            bindings.push(FindingResourceBinding::new(finding, observation.resource));
             source_links.push((observation.resource, finding.evidence_source()));
         }
         if let Some(finding) = published {
@@ -706,47 +772,46 @@ fn replace_section_preserving_other_subjects<'a>(
     } else {
         SectionStatus::Partial
     };
-    let (eligible_resources, default_resources, expected_scopes) =
-        if unknown_coverage {
-            (
-                ResourceDenominator::Unknown,
-                ResourceDenominator::Unknown,
-                ScopeDenominator::Unknown,
-            )
-        } else {
-            let eligible = resource_coverage
-                .iter()
-                .filter(|coverage| coverage.eligibility() == Eligibility::Eligible)
-                .count();
-            let observed = resource_coverage
-                .iter()
-                .filter(|coverage| {
-                    coverage.eligibility() == Eligibility::Eligible && coverage.observed()
-                })
-                .count();
-            let defaults = resource_coverage
-                .iter()
-                .filter(|coverage| coverage.eligibility() == Eligibility::DefaultResource)
-                .count();
-            let observed_defaults = resource_coverage
-                .iter()
-                .filter(|coverage| {
-                    coverage.eligibility() == Eligibility::DefaultResource && coverage.observed()
-                })
-                .count();
-            (
-                ResourceDenominator::Known {
-                    eligible: u32::try_from(eligible).map_err(|_| ViewError::InvalidDenominator)?,
-                    observed: u32::try_from(observed).map_err(|_| ViewError::InvalidDenominator)?,
-                },
-                ResourceDenominator::Known {
-                    eligible: u32::try_from(defaults).map_err(|_| ViewError::InvalidDenominator)?,
-                    observed: u32::try_from(observed_defaults)
-                        .map_err(|_| ViewError::InvalidDenominator)?,
-                },
-                ScopeDenominator::Known { expected: 0 },
-            )
-        };
+    let (eligible_resources, default_resources, expected_scopes) = if unknown_coverage {
+        (
+            ResourceDenominator::Unknown,
+            ResourceDenominator::Unknown,
+            ScopeDenominator::Unknown,
+        )
+    } else {
+        let eligible = resource_coverage
+            .iter()
+            .filter(|coverage| coverage.eligibility() == Eligibility::Eligible)
+            .count();
+        let observed = resource_coverage
+            .iter()
+            .filter(|coverage| {
+                coverage.eligibility() == Eligibility::Eligible && coverage.observed()
+            })
+            .count();
+        let defaults = resource_coverage
+            .iter()
+            .filter(|coverage| coverage.eligibility() == Eligibility::DefaultResource)
+            .count();
+        let observed_defaults = resource_coverage
+            .iter()
+            .filter(|coverage| {
+                coverage.eligibility() == Eligibility::DefaultResource && coverage.observed()
+            })
+            .count();
+        (
+            ResourceDenominator::Known {
+                eligible: u32::try_from(eligible).map_err(|_| ViewError::InvalidDenominator)?,
+                observed: u32::try_from(observed).map_err(|_| ViewError::InvalidDenominator)?,
+            },
+            ResourceDenominator::Known {
+                eligible: u32::try_from(defaults).map_err(|_| ViewError::InvalidDenominator)?,
+                observed: u32::try_from(observed_defaults)
+                    .map_err(|_| ViewError::InvalidDenominator)?,
+            },
+            ScopeDenominator::Known { expected: 0 },
+        )
+    };
     let input = SectionInput {
         id: section_id,
         status,

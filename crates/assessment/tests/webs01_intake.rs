@@ -2,13 +2,11 @@
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceReference, FactError, FindingLog, NextAction,
-    ResourceScope, ScopeId,
+};
+use inventory_assessment::evidence::view::{
+    ResourceDenominator, ScopeDenominator, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::{Currency, DecimalScaled, Money, PriceDate, Rate, Unit};
-use inventory_assessment::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
-};
 use inventory_assessment::report::csv::savings::{BillingPeriod, encode_savings_csv};
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs01::intake::*;
@@ -86,7 +84,9 @@ fn observation_with_retention(
 fn test_rate(amount: &str, unit: Unit) -> Rate {
     Rate::new(
         Money::new(
-            DecimalScaled::parse(amount).must("rate amount").scaled_units(),
+            DecimalScaled::parse(amount)
+                .must("rate amount")
+                .scaled_units(),
             Currency::USD,
         ),
         unit,
@@ -109,11 +109,8 @@ fn rates_with_storage_only() -> ResolvedRates {
 }
 
 fn rates_with_inexact_storage() -> ResolvedRates {
-    ResolvedRates::from_price_rates(
-        Some(test_rate("0.10001", Unit::GBMonth)),
-        None,
-    )
-    .must("inexact USD-micros rates are valid until checked against precision")
+    ResolvedRates::from_price_rates(Some(test_rate("0.10001", Unit::GBMonth)), None)
+        .must("inexact USD-micros rates are valid until checked against precision")
 }
 
 fn observation<'a>(
@@ -288,7 +285,10 @@ fn non_volume_resource_is_rejected_without_erasing_other_findings() {
         "800.00"
     );
     assert_eq!(
-        builder.section(UNATTACHED_SECTION).must("current section").status(),
+        builder
+            .section(UNATTACHED_SECTION)
+            .must("current section")
+            .status(),
         SectionStatus::Complete
     );
 }
@@ -588,8 +588,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
         )
         .is_ok()
     );
-    publish_observations(&log, &mut builder, &publications)
-        .must("publish both current subjects");
+    publish_observations(&log, &mut builder, &publications).must("publish both current subjects");
     let section = builder.section(UNATTACHED_SECTION).must("shared section");
     assert_eq!(section.findings().len(), 2);
     assert_eq!(
@@ -738,18 +737,20 @@ fn missing_iops_observation_records_no_claim() {
     let mut log = FindingLog::new();
     let mut publications = Vec::new();
     let mut builder = ViewBuilder::new();
-    let outcome = record_observation(
-        &mut log,
-        &mut publications, {
+    let outcome = record_observation(&mut log, &mut publications, {
         let mut missing = observation(&key, CheckId::DetachedStaleIops, 1, 1_000);
         missing.volume.provisioned_iops = None;
         missing
     });
     assert_eq!(outcome, Ok(Webs01IntakeOutcome::Published));
-    publish_observations(&log, &mut builder, &publications).must("publish missing-IOPS observation");
+    publish_observations(&log, &mut builder, &publications)
+        .must("publish missing-IOPS observation");
     assert!(builder.section(STALE_IOPS_SECTION).is_some());
     assert_eq!(
-        builder.section(STALE_IOPS_SECTION).must("missing IOPS assessment").status(),
+        builder
+            .section(STALE_IOPS_SECTION)
+            .must("missing IOPS assessment")
+            .status(),
         SectionStatus::Partial
     );
     assert_eq!(
@@ -795,10 +796,14 @@ fn gp3_provisioned_iops_at_31_days_never_produces_a_stale_iops_finding_through_i
         record_observation(&mut log, &mut publications, at_31),
         Ok(Webs01IntakeOutcome::Published)
     );
-    publish_observations(&log, &mut builder, &publications).must("publish stale IOPS boundary observations");
+    publish_observations(&log, &mut builder, &publications)
+        .must("publish stale IOPS boundary observations");
     assert!(builder.section(STALE_IOPS_SECTION).is_some());
     assert_eq!(
-        builder.section(STALE_IOPS_SECTION).must("stale IOPS assessment").status(),
+        builder
+            .section(STALE_IOPS_SECTION)
+            .must("stale IOPS assessment")
+            .status(),
         SectionStatus::Complete
     );
     assert_eq!(
@@ -821,18 +826,18 @@ fn unknown_volume_type_is_not_assessed_for_both_checks() {
     let mut log = FindingLog::new();
     let mut publications = Vec::new();
     let mut builder = ViewBuilder::new();
-    let mut observation = observation(&key, CheckId::UnattachedVolume, 1, 1_000);
-    observation.volume.volume_type = VolumeType::Unknown;
-    observation.volume.unattached_days = Some(31);
+    let mut unattached_observation = observation(&key, CheckId::UnattachedVolume, 1, 1_000);
+    unattached_observation.volume.volume_type = VolumeType::Unknown;
+    unattached_observation.volume.unattached_days = Some(31);
     assert_eq!(
-        record_observation(&mut log, &mut publications, observation),
+        record_observation(&mut log, &mut publications, unattached_observation),
         Ok(Webs01IntakeOutcome::Published)
     );
-    let mut observation = observation(&key, CheckId::DetachedStaleIops, 2, 2_000);
-    observation.volume.volume_type = VolumeType::Unknown;
-    observation.volume.unattached_days = Some(31);
+    let mut stale_iops_observation = observation(&key, CheckId::DetachedStaleIops, 2, 2_000);
+    stale_iops_observation.volume.volume_type = VolumeType::Unknown;
+    stale_iops_observation.volume.unattached_days = Some(31);
     assert_eq!(
-        record_observation(&mut log, &mut publications, observation),
+        record_observation(&mut log, &mut publications, stale_iops_observation),
         Ok(Webs01IntakeOutcome::Published)
     );
     publish_observations(&log, &mut builder, &publications).must("publish unknown type outcomes");
@@ -862,7 +867,10 @@ fn zero_savings_does_not_create_a_finding_or_savings_claim() {
     assert!(log.is_empty());
     assert!(builder.section(UNATTACHED_SECTION).is_some());
     assert_eq!(
-        builder.section(UNATTACHED_SECTION).must("known-zero unattached assessment").status(),
+        builder
+            .section(UNATTACHED_SECTION)
+            .must("known-zero unattached assessment")
+            .status(),
         SectionStatus::Complete
     );
     assert_eq!(
@@ -876,6 +884,7 @@ fn zero_savings_does_not_create_a_finding_or_savings_claim() {
 #[test]
 fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
     for (check, expected_amount, expected_micros) in [
+        (CheckId::UnattachedVolume, "800.00", 800_000_000),
         (CheckId::UnattachedVolume, "800.00", 800_000_000),
         (CheckId::DetachedStaleIops, "5000.00", 5_000_000_000),
     ] {
@@ -969,7 +978,11 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert_eq!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),),
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            ),
             Ok(Webs01IntakeOutcome::Published)
         );
         publish_observations(&log, &mut builder, &publications)
@@ -1013,13 +1026,16 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
         drop(builder);
         let mut builder = ViewBuilder::new();
         assert_eq!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 3, 3_000),),
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 3, 3_000),
+            ),
             Ok(Webs01IntakeOutcome::Published)
         );
         publish_observations(&log, &mut builder, &publications)
             .must("publish accepted and recovery observations");
-        let rec = recommendation(&builder, check, &key, 3)
-            .must("canonical source recovers");
+        let rec = recommendation(&builder, check, &key, 3).must("canonical source recovers");
         assert_eq!(rec.amount().must("priced").as_str(), expected_amount);
     }
 }
@@ -1034,8 +1050,12 @@ fn missing_interval_after_priced_observation_is_partial_and_unpriced() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),)
-                .is_ok()
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            )
+            .is_ok()
         );
 
         let missing = Webs01Observation {
@@ -1081,8 +1101,12 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),)
-                .is_ok()
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            )
+            .is_ok()
         );
 
         let missing = Webs01Observation {
@@ -1126,7 +1150,10 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
         };
         assert_eq!(finding.finding().rule_id(), expected_rule_id);
         assert_eq!(finding.finding().period(), 2);
-        assert_eq!(finding.amount_basis(), AmountBasis::Incremental { usd_micros: 0 });
+        assert_eq!(
+            finding.amount_basis(),
+            AmountBasis::Incremental { usd_micros: 0 }
+        );
         assert_eq!(finding.coverage_class(), CoverageClass::Partial);
         assert_eq!(
             recommendation(&builder, check, &key, 1),
@@ -1145,8 +1172,12 @@ fn failed_replacement_leaves_no_stale_current_price_for_each_id() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),)
-                .is_ok()
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            )
+            .is_ok()
         );
 
         let stale = Webs01Observation {
@@ -1179,7 +1210,11 @@ fn missing_iops_after_priced_replacement_recovers_without_stale_result() {
     let mut publications = Vec::new();
     let mut builder = ViewBuilder::new();
     assert_eq!(
-        record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000)),
+        record_observation(
+            &mut log,
+            &mut publications,
+            observation(&key, check, 1, 1_000)
+        ),
         Ok(Webs01IntakeOutcome::Published)
     );
     let missing_iops = Webs01Observation {
@@ -1212,7 +1247,11 @@ fn missing_iops_after_priced_replacement_recovers_without_stale_result() {
     drop(builder);
     let mut builder = ViewBuilder::new();
     assert_eq!(
-        record_observation(&mut log, &mut publications, observation(&key, check, 3, 3_000)),
+        record_observation(
+            &mut log,
+            &mut publications,
+            observation(&key, check, 3, 3_000)
+        ),
         Ok(Webs01IntakeOutcome::Replaced)
     );
     publish_observations(&log, &mut builder, &publications).must("publish recovery");
@@ -1256,8 +1295,12 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),)
-                .is_ok()
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            )
+            .is_ok()
         );
         let stale = Webs01Observation {
             evidence_source: b"",
@@ -1298,7 +1341,10 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
         let rec = recommendation(&recovery_builder, check, &key, 3).must("recovered");
         assert_eq!(rec.amount().must("priced").as_str(), expected_amount);
         assert_eq!(rec.evidence_period(), 3);
-        assert_eq!(rec.finding_id().as_bytes(), &identity_digest(check, &key, SOURCE));
+        assert_eq!(
+            rec.finding_id().as_bytes(),
+            &identity_digest(check, &key, SOURCE)
+        );
         let recovery_input = rec.input().must("borrow recovered report input");
 
         let recovery_view = recovery_builder.finish();
@@ -1355,8 +1401,11 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
         evidence_source: b"",
         ..observation(&key, CheckId::UnattachedVolume, 2, 2_000)
     };
+    drop(builder);
     assert!(record_observation(&mut log, &mut publications, malformed).is_err());
     let ledger_before = log.entries().to_vec();
+    let mut builder = ViewBuilder::new();
+    publish_observations(&log, &mut builder, &publications).must("publish denied section");
     {
         let section = builder.section(UNATTACHED_SECTION).must("denied section");
         assert_eq!(section.status(), SectionStatus::Unavailable);
@@ -1556,12 +1605,16 @@ fn missing_rate_after_price_clears_the_current_recommendation() {
         let mut log = FindingLog::new();
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
-    assert!(
-        record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),)
+        assert!(
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            )
             .is_ok()
-    );
+        );
 
-    let missing_rate = Webs01Observation {
+        let missing_rate = Webs01Observation {
             rates: match check {
                 CheckId::UnattachedVolume => rates_with_iops_only(),
                 CheckId::DetachedStaleIops => rates_with_storage_only(),
@@ -1643,14 +1696,18 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
         assert_eq!(
-        record_observation(&mut log, &mut publications, observation(&key, check, 1, 1_000),),
-        Ok(Webs01IntakeOutcome::Published)
-    );
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 1, 1_000),
+            ),
+            Ok(Webs01IntakeOutcome::Published)
+        );
         publish_observations(&log, &mut builder, &publications)
             .must("publish detached finding before projection");
         assert_eq!(
             recommendation(&builder, check, &key, 1)
-            .must("initial detached finding is priced")
+                .must("initial detached finding is priced")
                 .amount()
                 .must("priced")
                 .as_str(),
@@ -1713,7 +1770,11 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         drop(builder);
         let mut builder = ViewBuilder::new();
         assert_eq!(
-            record_observation(&mut log, &mut publications, observation(&key, check, 3, 3_000),),
+            record_observation(
+                &mut log,
+                &mut publications,
+                observation(&key, check, 3, 3_000),
+            ),
             Ok(Webs01IntakeOutcome::Published),
             "a valid interval can recover after an active counterexample"
         );
@@ -1957,8 +2018,12 @@ fn exact_and_fractional_usd_amounts_reach_the_public_savings_csv() {
         ),
         Ok(Webs01IntakeOutcome::Published)
     );
-    publish_observations(&fractional_log, &mut fractional_builder, &fractional_publications)
-        .must("publish fractional-dollar observation");
+    publish_observations(
+        &fractional_log,
+        &mut fractional_builder,
+        &fractional_publications,
+    )
+    .must("publish fractional-dollar observation");
     let fractional = recommendation(
         &fractional_builder,
         CheckId::UnattachedVolume,

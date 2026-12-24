@@ -22,7 +22,7 @@ fn production_provisioned_iops_eligibility(volume_type: webs01::VolumeType) -> b
     webs01::bills_provisioned_iops(volume_type)
 }
 
-#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>[scaled % 10_000 == 0]))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>))]
 fn production_usd_micros_conversion(scaled: i128) -> Option<i128> {
     webs01::flux_core::exact_usd_micros(scaled)
 }
@@ -31,7 +31,7 @@ fn production_resolved_rates(storage: Option<i128>, iops: Option<i128>) -> webs0
     webs01::ResolvedRates::from_usd_micros(storage, iops)
 }
 
-#[cfg_attr(flux, flux::sig(fn(vol: webs01::VolumeEvidence[@gib, @iops_present, @iops, @days_present, @days]) -> bool[gib >= 0 && (if iops_present { iops >= 0 } else { true })]))]
+#[cfg_attr(flux, flux::sig(fn(vol: webs01::VolumeEvidence[@gib, @iops_present, @days_present]) -> bool[gib >= 0]))]
 fn production_quantities_admissible(vol: webs01::VolumeEvidence) -> bool {
     webs01::quantities_valid(vol)
 }

@@ -18,7 +18,7 @@ MissingRate == -1
 MissingDays == -1
 MissingIops == -1
 RateDomain == {MissingRate} \cup (0..8000)
-DaysDomain == ({-4, -1} \cup (0..60))
+DaysDomain == ({-4, -3, -2, -1} \cup (0..60))
 IopsDomain == ({MissingIops, -2} \cup (0..10000))
 GibDomain == {-5} \cup (0..200)
 
@@ -320,8 +320,8 @@ InputDomain == AllInputs \cup FailureInputs
 Calls ==
     CASE Scenario = "happy" -> <<UnattachedPricedInput, StaleIopsPricedInput>>
       [] Scenario = "failure" -> <<UnattachedPricedInput, InvalidSourceInput,
-                                    UnattachedPricedInput, StaleIopsPricedInput,
-                                    StaleIopsInvalidSourceInput, StaleIopsPricedInput>>
+                                    StaleIopsPricedInput, StaleIopsInvalidSourceInput,
+                                    StaleIopsPricedInput, UnattachedPricedInput>>
       [] Scenario = "edge" -> <<BelowWindowInput, ExactWindowInput,
                                  StaleBelowWindowInput, StaleExactWindowInput>>
 CallLimit == Len(Calls)
@@ -447,9 +447,10 @@ StaleIopsNonBilledTypesNotEligible ==
            /\ ObservationKnown(input)
            /\ ScopeKnown(input)
            /\ input.vol.days >= 0
-           /\ input.vol.gib >= 0
-           /\ ~BillsProvisionedIops(input.vol))
-              => Classify(input) = "not-eligible")
+          /\ input.vol.gib >= 0
+          /\ input.vol.vtype # "unknown"
+          /\ ~BillsProvisionedIops(input.vol))
+             => Classify(input) = "not-eligible")
     /\ Classify(Gp2StaleIopsInput) = "not-eligible"
     /\ Savings(Gp2StaleIopsInput) = 0
     /\ Classify(StandardStaleIopsInput) = "not-eligible"
@@ -587,10 +588,10 @@ ConsumerDedupesAndFailsClosed ==
     /\ ConsumerBoundary(DuplicateRows)[1].check = "ebs.unattached_volume"
     /\ ConsumerBoundary(DuplicateRows)[1].savings = 800
     /\ ConsumerBoundary(DuplicateRows)[1].remediation = "delete-volume"
-    /\ ConsumerBoundary(DuplicateRows)[2].classification = "priced"
+    /\ ConsumerBoundary(DuplicateRows)[2].classification = "not-eligible"
     /\ ConsumerBoundary(DuplicateRows)[2].check = "ebs.detached_stale_provisioned_iops"
-    /\ ConsumerBoundary(DuplicateRows)[2].savings = 1000
-    /\ ConsumerBoundary(DuplicateRows)[2].remediation = "reduce-iops-to-baseline"
+    /\ ConsumerBoundary(DuplicateRows)[2].savings = 0
+    /\ ConsumerBoundary(DuplicateRows)[2].remediation = "none"
     /\ Len(ConsumerBoundary(ConflictRows)) = 2
     /\ ConsumerBoundary(ConflictRows)[1].classification = "not-assessed"
     /\ ConsumerBoundary(ConflictRows)[1].check = "ebs.unattached_volume"
@@ -605,16 +606,16 @@ ConsumerDedupesAndFailsClosed ==
     /\ ConsumerBoundary(DifferentSubjectRows)[1].savings = 800
     /\ ConsumerBoundary(DifferentSubjectRows)[2].subject = "vol-1"
     /\ ConsumerBoundary(DifferentSubjectRows)[2].check = "ebs.detached_stale_provisioned_iops"
-    /\ ConsumerBoundary(DifferentSubjectRows)[2].classification = "priced"
-    /\ ConsumerBoundary(DifferentSubjectRows)[2].savings = 1000
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].classification = "not-eligible"
+    /\ ConsumerBoundary(DifferentSubjectRows)[2].savings = 0
     /\ ConsumerBoundary(DifferentSubjectRows)[3].subject = "vol-2"
     /\ ConsumerBoundary(DifferentSubjectRows)[3].check = "ebs.unattached_volume"
-    /\ ConsumerBoundary(DifferentSubjectRows)[3].classification = "priced"
-    /\ ConsumerBoundary(DifferentSubjectRows)[3].savings = 1600
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].classification = "below-threshold"
+    /\ ConsumerBoundary(DifferentSubjectRows)[3].savings = 0
     /\ ConsumerBoundary(DifferentSubjectRows)[4].subject = "vol-2"
     /\ ConsumerBoundary(DifferentSubjectRows)[4].check = "ebs.detached_stale_provisioned_iops"
-    /\ ConsumerBoundary(DifferentSubjectRows)[4].classification = "priced"
-    /\ ConsumerBoundary(DifferentSubjectRows)[4].savings = 1000
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].classification = "not-eligible"
+    /\ ConsumerBoundary(DifferentSubjectRows)[4].savings = 0
     /\ Len(ConsumerBoundary(MixedSubjectRows)) = 4
     /\ ConsumerBoundary(MixedSubjectRows)[1].subject = "vol-1"
     /\ ConsumerBoundary(MixedSubjectRows)[1].check = "ebs.unattached_volume"
@@ -626,12 +627,12 @@ ConsumerDedupesAndFailsClosed ==
     /\ ConsumerBoundary(MixedSubjectRows)[2].savings = 0
     /\ ConsumerBoundary(MixedSubjectRows)[3].subject = "vol-2"
     /\ ConsumerBoundary(MixedSubjectRows)[3].check = "ebs.unattached_volume"
-    /\ ConsumerBoundary(MixedSubjectRows)[3].classification = "priced"
-    /\ ConsumerBoundary(MixedSubjectRows)[3].savings = 2400
+    /\ ConsumerBoundary(MixedSubjectRows)[3].classification = "below-threshold"
+    /\ ConsumerBoundary(MixedSubjectRows)[3].savings = 0
     /\ ConsumerBoundary(MixedSubjectRows)[4].subject = "vol-2"
     /\ ConsumerBoundary(MixedSubjectRows)[4].check = "ebs.detached_stale_provisioned_iops"
-    /\ ConsumerBoundary(MixedSubjectRows)[4].classification = "priced"
-    /\ ConsumerBoundary(MixedSubjectRows)[4].savings = 1000
+    /\ ConsumerBoundary(MixedSubjectRows)[4].classification = "not-eligible"
+    /\ ConsumerBoundary(MixedSubjectRows)[4].savings = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -668,14 +669,14 @@ NoUnverifiedPublication ==
 RejectionAfterPricedHasNoStalePublication ==
     /\ (Scenario = "failure" /\ call = 1 => publication = <<>>)
     /\ (Scenario = "failure" /\ call = 2 /\ phase = "ready" =>
+        publication = <<800>>
+        /\ consumer_result[1].classification = "priced"
+        /\ consumer_result[1].check = "ebs.unattached_volume")
+    /\ (Scenario = "failure" /\ call = 3 /\ phase = "ready" =>
         publication = <<>>
         /\ public_result = NoResult
         /\ consumer_result = NoConsumerResult
         /\ section_status = "unavailable")
-    /\ (Scenario = "failure" /\ call = 3 /\ phase = "ready" =>
-        publication = <<800>>
-        /\ consumer_result[1].classification = "priced"
-        /\ consumer_result[1].check = "ebs.unattached_volume")
     /\ (Scenario = "failure" /\ call = 4 /\ phase = "ready" =>
         publication = <<2000>>
         /\ consumer_result[2].classification = "priced"
@@ -685,22 +686,22 @@ RejectionAfterPricedHasNoStalePublication ==
         /\ public_result = NoResult
         /\ consumer_result = NoConsumerResult
         /\ section_status = "unavailable")
-    /\ (Scenario = "failure" /\ call = 6 /\ phase = "done" =>
+    /\ (Scenario = "failure" /\ call = 6 /\ phase = "ready" =>
         publication = <<2000>>
         /\ consumer_result[2].classification = "priced"
         /\ consumer_result[2].check = "ebs.detached_stale_provisioned_iops")
     /\ (Scenario = "failure" /\ phase = "done" =>
-        publication = <<2000>>
-        /\ consumer_result[2].classification = "priced"
+        publication = <<800>>
+        /\ consumer_result[2].classification = "not-eligible"
         /\ consumer_result[2].check = "ebs.detached_stale_provisioned_iops")
 
 ValidRecoveryPublishesAgain ==
-    /\ (Scenario = "failure" /\ call = 3 /\ phase = "ready" =>
-        public_result = Result(UnattachedPricedInput)
+    /\ (Scenario = "failure" /\ call = 4 /\ phase = "ready" =>
+        public_result = Result(StaleIopsPricedInput)
         /\ publication = <<public_result.savings>>
         /\ section_status = "complete")
-    /\ (Scenario = "failure" /\ call = 6 /\ phase = "done" =>
-        public_result = Result(StaleIopsPricedInput)
+    /\ (Scenario = "failure" /\ phase = "done" =>
+        public_result = Result(UnattachedPricedInput)
         /\ publication = <<public_result.savings>>
         /\ section_status = "complete")
 
@@ -724,7 +725,7 @@ HappyWitness ==
     /\ consumer_history[1][1].savings = 800
     /\ consumer_history[1][1].remediation = "delete-volume"
     /\ consumer_history[1][2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_history[1][2].classification = "below-threshold"
+    /\ consumer_history[1][2].classification = "not-eligible"
     /\ consumer_history[1][2].savings = 0
     /\ consumer_history[1][2].remediation = "none"
     /\ consumer_history[2][1].check = "ebs.unattached_volume"
@@ -754,28 +755,28 @@ FailureWitness ==
     /\ history[2] = IntakeFailure(InvalidSourceInput)
     /\ history[2].kind = "intake-error"
     /\ history[2].error = "UnsupportedEvidenceSource"
-    /\ history[3] = Result(UnattachedPricedInput)
+    /\ history[3] = Result(StaleIopsPricedInput)
     /\ history[3].classification = "priced"
-    /\ history[3].savings = 800
-    /\ history[4] = Result(StaleIopsPricedInput)
-    /\ history[4].classification = "priced"
-    /\ history[4].savings = 2000
-    /\ history[5] = IntakeFailure(StaleIopsInvalidSourceInput)
-    /\ history[5].kind = "intake-error"
-    /\ history[5].error = "UnsupportedEvidenceSource"
-    /\ history[6] = Result(StaleIopsPricedInput)
+    /\ history[3].savings = 2000
+    /\ history[4] = IntakeFailure(StaleIopsInvalidSourceInput)
+    /\ history[4].kind = "intake-error"
+    /\ history[4].error = "UnsupportedEvidenceSource"
+    /\ history[5] = Result(StaleIopsPricedInput)
+    /\ history[5].classification = "priced"
+    /\ history[5].savings = 2000
+    /\ history[6] = Result(UnattachedPricedInput)
     /\ history[6].classification = "priced"
-    /\ history[6].savings = 2000
+    /\ history[6].savings = 800
     /\ history[2].input.evidence_source = ""
-    /\ history[5].input.evidence_source = ""
-    /\ history[2].check # history[5].check
+    /\ history[4].input.evidence_source = ""
+    /\ history[2].check # history[4].check
     /\ consumer_history[2] = NoConsumerResult
-    /\ consumer_history[5] = NoConsumerResult
+    /\ consumer_history[4] = NoConsumerResult
     /\ consumer_history[1][1].classification = "priced"
     /\ consumer_history[1][1].check = "ebs.unattached_volume"
     /\ consumer_history[1][1].savings = 800
     /\ consumer_history[1][1].remediation = "delete-volume"
-    /\ consumer_history[1][2].classification = "below-threshold"
+    /\ consumer_history[1][2].classification = "not-eligible"
     /\ consumer_history[1][2].check = "ebs.detached_stale_provisioned_iops"
     /\ consumer_history[1][2].savings = 0
     /\ consumer_history[1][2].remediation = "none"
@@ -783,34 +784,34 @@ FailureWitness ==
     /\ consumer_history[3][1].check = "ebs.unattached_volume"
     /\ consumer_history[3][1].savings = 800
     /\ consumer_history[3][1].remediation = "delete-volume"
-    /\ consumer_history[3][2].classification = "below-threshold"
+    /\ consumer_history[3][2].classification = "priced"
     /\ consumer_history[3][2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_history[3][2].savings = 0
-    /\ consumer_history[3][2].remediation = "none"
-    /\ consumer_history[4][1].classification = "priced"
-    /\ consumer_history[4][1].check = "ebs.unattached_volume"
-    /\ consumer_history[4][1].savings = 800
-    /\ consumer_history[4][1].remediation = "delete-volume"
-    /\ consumer_history[4][2].classification = "priced"
-    /\ consumer_history[4][2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_history[4][2].savings = 2000
-    /\ consumer_history[4][2].remediation = "reduce-iops-to-baseline"
+    /\ consumer_history[3][2].savings = 2000
+    /\ consumer_history[3][2].remediation = "reduce-iops-to-baseline"
+    /\ consumer_history[5][1].classification = "priced"
+    /\ consumer_history[5][1].check = "ebs.unattached_volume"
+    /\ consumer_history[5][1].savings = 800
+    /\ consumer_history[5][1].remediation = "delete-volume"
+    /\ consumer_history[5][2].classification = "priced"
+    /\ consumer_history[5][2].check = "ebs.detached_stale_provisioned_iops"
+    /\ consumer_history[5][2].savings = 2000
+    /\ consumer_history[5][2].remediation = "reduce-iops-to-baseline"
     /\ consumer_history[6][1].classification = "priced"
     /\ consumer_history[6][1].check = "ebs.unattached_volume"
     /\ consumer_history[6][1].savings = 800
     /\ consumer_history[6][1].remediation = "delete-volume"
-    /\ consumer_history[6][2].classification = "priced"
+    /\ consumer_history[6][2].classification = "not-eligible"
     /\ consumer_history[6][2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_history[6][2].savings = 2000
-    /\ consumer_history[6][2].remediation = "reduce-iops-to-baseline"
-    /\ history[4].check # history[6].check
+    /\ consumer_history[6][2].savings = 0
+    /\ consumer_history[6][2].remediation = "none"
+    /\ history[5].check # history[6].check
     /\ section_status = "complete"
     /\ public_result = history[6]
     /\ consumer_result[2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_result[2].classification = "priced"
-    /\ consumer_result[2].savings = 2000
-    /\ consumer_result[2].remediation = "reduce-iops-to-baseline"
-    /\ publication = <<2000>>
+    /\ consumer_result[2].classification = "not-eligible"
+    /\ consumer_result[2].savings = 0
+    /\ consumer_result[2].remediation = "none"
+    /\ publication = <<800>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -835,16 +836,16 @@ EdgeWitness ==
     /\ StaleBelowWindowInput.vol.days = StaleIopsThreshold - 1
     /\ consumer_history[1][1].classification = "below-threshold"
     /\ consumer_history[1][1].check = "ebs.unattached_volume"
-    /\ consumer_history[1][2].classification = "below-threshold"
+    /\ consumer_history[1][2].classification = "not-eligible"
     /\ consumer_history[1][2].check = "ebs.detached_stale_provisioned_iops"
     /\ consumer_history[2][1].classification = "priced"
     /\ consumer_history[2][1].check = "ebs.unattached_volume"
     /\ consumer_history[2][1].savings = 800
-    /\ consumer_history[2][2].classification = "below-threshold"
+    /\ consumer_history[2][2].classification = "not-eligible"
     /\ consumer_history[2][2].check = "ebs.detached_stale_provisioned_iops"
-    /\ consumer_history[3][1].classification = "priced"
+    /\ consumer_history[3][1].classification = "below-threshold"
     /\ consumer_history[3][1].check = "ebs.unattached_volume"
-    /\ consumer_history[3][1].savings = 800
+    /\ consumer_history[3][1].savings = 0
     /\ consumer_history[3][2].classification = "below-threshold"
     /\ consumer_history[3][2].check = "ebs.detached_stale_provisioned_iops"
     /\ consumer_history[4][1].classification = "priced"

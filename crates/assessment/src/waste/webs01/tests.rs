@@ -126,7 +126,12 @@ fn unattached_is_no_finding_at_exactly_30_days() {
         available(VolumeType::Gp3, 100, None, 30),
         full_rates(),
     );
-    assert_eq!(c, Classification::BelowThreshold { unattached_days: 30 });
+    assert_eq!(
+        c,
+        Classification::BelowThreshold {
+            unattached_days: 30
+        }
+    );
 }
 
 #[test]
@@ -168,7 +173,12 @@ fn stale_iops_is_no_finding_at_exactly_30_days() {
         available(VolumeType::Io2, 100, Some(5000), 30),
         full_rates(),
     );
-    assert_eq!(c, Classification::BelowThreshold { unattached_days: 30 });
+    assert_eq!(
+        c,
+        Classification::BelowThreshold {
+            unattached_days: 30
+        }
+    );
 }
 
 #[test]
@@ -525,7 +535,7 @@ fn negative_rates_are_invalid_rate_not_savings() {
 
 #[test]
 fn storage_overflow_is_not_assessed_not_panicked() {
-    let v = available(VolumeType::Gp3, i128::MAX, None, 7);
+    let v = available(VolumeType::Gp3, i128::MAX, None, 31);
     assert_eq!(
         classify(
             CheckId::UnattachedVolume,
@@ -596,10 +606,7 @@ fn each_id_is_independent_and_single() {
 
 #[test]
 fn check_id_strings_are_stable() {
-    assert_eq!(
-        CheckId::UnattachedVolume.as_str(),
-        "ebs.unattached_volume"
-    );
+    assert_eq!(CheckId::UnattachedVolume.as_str(), "ebs.unattached_volume");
     assert_eq!(
         CheckId::DetachedStaleIops.as_str(),
         "ebs.detached_stale_provisioned_iops"
@@ -730,7 +737,9 @@ fn consumer_observes_independent_unattached_and_iops_policy_edges() {
     let cases = [
         (
             available(VolumeType::Gp3, 100, Some(0), 30),
-            Classification::BelowThreshold { unattached_days: 30 },
+            Classification::BelowThreshold {
+                unattached_days: 30,
+            },
             Classification::NotEligible,
         ),
         (
@@ -743,8 +752,12 @@ fn consumer_observes_independent_unattached_and_iops_policy_edges() {
         ),
         (
             available(VolumeType::Io1, 100, Some(1), 30),
-            Classification::BelowThreshold { unattached_days: 30 },
-            Classification::BelowThreshold { unattached_days: 30 },
+            Classification::BelowThreshold {
+                unattached_days: 30,
+            },
+            Classification::BelowThreshold {
+                unattached_days: 30,
+            },
         ),
         (
             available(VolumeType::Io2, 100, Some(1), 31),
