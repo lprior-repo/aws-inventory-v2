@@ -234,6 +234,22 @@ exec fn synthetic_accelerator_input(amount: i128) -> (result: NetworkEvidence<'s
         result.interval matches Some(interval) && interval.start_ms == 0 && interval.end_ms
             == ACCELERATOR_POLICY.lookback_ms,
         result.protection == Some(Protection::Unprotected),
+        result.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec().start_ms == 0
+            && observation.interval_spec().end_ms == ACCELERATOR_POLICY.lookback_ms
+            && (observation.accelerator_state_spec() matches AcceleratorState::Unused)
+            && observation.source_mask_spec() == 7
+            && observation.scope_spec() == ScopeState::Complete
+            && observation.provenance_valid_spec(),
+        result.subject matches Some(subject) && result.observation matches Some(
+            ObservationEvidence::Bound(observation),
+        ) && observation.identity_spec(CheckId::Accelerator, subject),
+        result.interval matches Some(interval) && result.price matches Some(
+            PriceEvidence::Bound(price),
+        ) && price.interval_spec() == interval,
+        result.subject matches Some(subject) && result.price matches Some(
+            PriceEvidence::Bound(price),
+        ) && price.identity_spec(CheckId::Accelerator, subject) && price.amount_spec() == amount
+            && price.quantity_scaled_spec() == 10_000_000_000 && price.rate_scaled_spec() == amount,
 {
     synthetic_evidence(ACCELERATOR_POLICY, amount)
 }
@@ -272,7 +288,7 @@ exec fn synthetic_witness_id_isolation() {
         assert(firewall_input.interval matches Some(interval) && interval.start_ms == 0 && interval.end_ms == FIREWALL_POLICY.lookback_ms);
         assert(accelerator_input.interval matches Some(interval) && interval.start_ms == 0 && interval.end_ms == ACCELERATOR_POLICY.lookback_ms);
         assert(firewall_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: FIREWALL_POLICY.lookback_ms } && observation.observed_attachment_spec() == Some(AttachmentState::Unattached));
-        assert(accelerator_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: ACCELERATOR_POLICY.lookback_ms } && observation.accelerator_state_spec() == AcceleratorState::Unused);
+        assert(accelerator_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: ACCELERATOR_POLICY.lookback_ms } && observation.accelerator_state_spec() matches AcceleratorState::Unused);
         reveal(core_interval_spec);
         reveal(valid_absolute_interval_spec);
         assert(core_interval_spec(FIREWALL_POLICY, firewall_input.interval, firewall_input.observation, firewall_input.price) matches Some(core_interval) && core_interval.start_ms == 0 && core_interval.end_ms == FIREWALL_POLICY.lookback_ms);
