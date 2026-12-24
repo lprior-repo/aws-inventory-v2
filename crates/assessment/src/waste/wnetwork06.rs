@@ -1,13 +1,6 @@
 mod decision;
-mod verified;
 
 pub use decision::*;
-pub use verified::{
-    ProvisionalNetworkAssessment, ProvisionalRoute53Usage, ProvisionalUsageReason,
-    ROUTE53_PRICE_SERVICE, VerifiedNetworkError, VerifiedNetworkObservation, VerifiedNetworkPrice,
-    VerifiedNetworkSavings, VerifiedRoute53Dependency, VerifiedRoute53Usage,
-    assess_provisional_bill_usage, assess_verified,
-};
 
 use crate::prices::p01::{
     DecimalScaled, Money, PriceDate, Rate, Unit, UsageQuantity, price_quantity,

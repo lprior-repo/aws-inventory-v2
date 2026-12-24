@@ -6,7 +6,6 @@ Scenarios == {"resolver", "hosted", "adverse", "boundary"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwnetwork06"
-ConsumerID == "aws-inventory-v2-aitsavings"
 ResolverID == "network.unreferenced_resolver_endpoint"
 HostedZoneID == "network.unused_private_hosted_zone"
 ResolverInterval == 1
@@ -17,14 +16,6 @@ NoResult == [id |-> "", subject |-> 0, interval_ms |-> 0, source |-> "", unit |-
              quantity_scaled |-> 0, dependency_scope |-> "", classification |-> "empty",
              evidence |-> FALSE, amount_minor |-> NoAmount, provenance |-> "",
              unpriced_reason |-> "", reason |-> "", remediation |-> "none"]
-UnverifiedResult(input) ==
-    [id |-> input.id, subject |-> input.subject, interval_ms |-> input.interval_ms,
-     source |-> input.source, unit |-> input.unit,
-     quantity_scaled |-> input.quantity_scaled, dependency_scope |-> input.dependency_scope,
-     classification |-> "error", evidence |-> FALSE,
-     amount_minor |-> NoAmount, provenance |-> "",
-     unpriced_reason |-> "", reason |-> "unverified-quantity",
-     remediation |-> "none"]
 Price(subject, interval, source, unit, present, provenance, amount, quantity) ==
     [subject |-> subject, interval_ms |-> interval, source |-> source,
      unit |-> unit, present |-> present, provenance |-> provenance,
@@ -51,6 +42,10 @@ MissingInterval == [ResolverValid EXCEPT !.interval_ms = 0]
 MissingScope == [ResolverValid EXCEPT !.dependency_scope = "missing"]
 ZeroTimeResolver == [ResolverValid EXCEPT !.observed_at_ms = 0]
 ZeroTimeHostedZone == [HostedZoneValid EXCEPT !.observed_at_ms = 0]
+\* Usage absent: quantity is -1 (below zero), while the price is internally consistent
+\* (amount = quantity * 42, binding, aws-price-list). Savings must still not be published.
+MissingUsage == [ResolverValid EXCEPT !.quantity_scaled = -1,
+                 !.price.amount_minor = -42, !.price.quantity = -1]
 Active == [ResolverValid EXCEPT !.signal = "active"]
 ResolverActiveMissingScope == [ResolverValid EXCEPT !.dependency_scope = "missing",
                                  !.signal = "active"]
@@ -72,7 +67,7 @@ ForgedSuccess == [ResolverValid EXCEPT !.price.provenance = "caller",
                   !.price.amount_minor = 999, !.price.binding = FALSE]
 
 AllInputs == {ResolverValid, HostedZoneValid, MissingRequired, MissingInterval,
-              MissingScope, ZeroTimeResolver, ZeroTimeHostedZone, Active,
+              MissingScope, ZeroTimeResolver, ZeroTimeHostedZone, MissingUsage, Active,
               ResolverActiveMissingScope, HostedActiveMissingScope,
               ShortResolverInterval, ShortHostedZoneWindow, LongHostedZoneWindow,
               AboveQuantity, Protected,
@@ -88,7 +83,7 @@ PriceConflicts(input) ==
        \/ input.price.interval_ms # input.interval_ms
        \/ input.price.source # input.source
 
-ConsumerPriceVerified(input) ==
+PriceVerified(input) ==
     /\ input.id = ResolverID
     /\ input.price.binding
     /\ input.price.subject = input.subject
@@ -132,7 +127,7 @@ Classify(input) ==
             /\ input.price.unit \notin {"Hrs", "Hours", "hours"}
          THEN "unknown"
     ELSE IF input.price.present
-            /\ ~ConsumerPriceVerified(input)
+            /\ ~PriceVerified(input)
          THEN "unknown"
     ELSE "match"
 
@@ -140,7 +135,7 @@ Amount(input) ==
     IF /\ input.id = ResolverID
        /\ Classify(input) = "match"
        /\ input.price.present
-       /\ ConsumerPriceVerified(input)
+       /\ PriceVerified(input)
     THEN input.price.amount_minor
     ELSE NoAmount
 
@@ -188,14 +183,7 @@ Result(input) ==
      unpriced_reason |-> UnpricedReason(input), reason |-> Reason(input),
      remediation |-> Remediation(input)]
 
-ConsumerAvailable(input) == FALSE
-
-ConsumerClassify(input) == "error"
-
-ConsumerAmount(input) == NoAmount
-
-ConsumerResult(input) == UnverifiedResult(input)
-
+\* The model's only consumer-visible surface is the public assess/assess_many result.
 Calls ==
     CASE Scenario = "resolver" -> <<ResolverValid, ResolverValid>>
       [] Scenario = "hosted" -> <<HostedZoneValid, HostedZoneValid>>
@@ -210,28 +198,23 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult}
                \cup {Result(input) : input \in AllInputs}
-               \cup {UnverifiedResult(input) : input \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, history, publication
+vars == <<phase, call, public_result, history, publication>>
 
 Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET public == Result(Calls[call])
-           consumed == ConsumerResult(Calls[call])
-       IN /\ public_result' = public
-          /\ consumer_result' = consumed
-          /\ history' = Append(history, public)
-          /\ publication' = <<>>
+    /\ public_result' = Result(Calls[call])
+    /\ history' = Append(history, Result(Calls[call]))
+    /\ publication' = <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -246,7 +229,6 @@ TypeOK ==
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in Seq(ResultDomain)
@@ -257,8 +239,6 @@ HistoryMatchesCalls ==
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
-    /\ (Len(history) = 0 => consumer_result = NoResult)
-    /\ (Len(history) > 0 => consumer_result = ConsumerResult(Calls[Len(history)]))
 
 OnlyOwnIdAndBoundEvidence ==
     /\ \A i \in 1..Len(history) :
@@ -274,24 +254,22 @@ OnlyOwnIdAndBoundEvidence ==
          /\ Classify(input) # "match" => ~Result(input).evidence
 
 UnknownAndRejectedHaveNoSavings ==
-    /\ \A input \in AllInputs :
-         /\ Classify(input) # "match" => Amount(input) = NoAmount
-         /\ ConsumerClassify(input) # "match" => ConsumerAmount(input) = NoAmount
-         /\ ~ConsumerAvailable(input) => ConsumerResult(input) = UnverifiedResult(input)
+    /\ \A input \in AllInputs : Classify(input) # "match" => Amount(input) = NoAmount
     /\ \A input \in {MissingRequired, MissingInterval, MissingScope,
                      ZeroTimeResolver, ZeroTimeHostedZone} :
          /\ Classify(input) = "unknown"
          /\ Amount(input) = NoAmount
-         /\ ConsumerClassify(input) = "error"
-         /\ ConsumerAmount(input) = NoAmount
          /\ Result(input).unpriced_reason = ""
-         /\ ConsumerResult(input) = UnverifiedResult(input)
     /\ public_result.classification # "match" =>
          /\ public_result.amount_minor = NoAmount
          /\ publication = <<>>
-    /\ consumer_result.classification # "match" =>
-         /\ consumer_result.amount_minor = NoAmount
-         /\ publication = <<>>
+
+MissingUsageNeverSavings ==
+    /\ Classify(MissingUsage) = "unknown"
+    /\ Amount(MissingUsage) = NoAmount
+    /\ Result(MissingUsage).amount_minor = NoAmount
+    /\ ~Result(MissingUsage).evidence
+    /\ publication = <<>>
 
 MissingObservationsRejected ==
     /\ Classify(MissingRequired) = "unknown"
@@ -304,64 +282,29 @@ MissingObservationsRejected ==
     /\ Amount(MissingScope) = NoAmount
     /\ Amount(ZeroTimeResolver) = NoAmount
     /\ Amount(ZeroTimeHostedZone) = NoAmount
-    /\ ConsumerClassify(MissingRequired) = "error"
-    /\ ConsumerClassify(MissingInterval) = "error"
-    /\ ConsumerClassify(MissingScope) = "error"
-    /\ ConsumerClassify(ZeroTimeResolver) = "error"
-    /\ ConsumerClassify(ZeroTimeHostedZone) = "error"
-    /\ ConsumerAmount(MissingRequired) = NoAmount
-    /\ ConsumerAmount(MissingInterval) = NoAmount
-    /\ ConsumerAmount(MissingScope) = NoAmount
-    /\ ConsumerAmount(ZeroTimeResolver) = NoAmount
-    /\ ConsumerAmount(ZeroTimeHostedZone) = NoAmount
 
 WrongUnitRejected ==
     /\ Classify(WrongUnit) = "unknown"
     /\ Amount(WrongUnit) = NoAmount
     /\ ~Result(WrongUnit).evidence
-    /\ ConsumerClassify(WrongUnit) = "error"
-    /\ ConsumerAmount(WrongUnit) = NoAmount
-    /\ ConsumerResult(WrongUnit) = UnverifiedResult(WrongUnit)
 
 LowercaseHoursAccepted ==
     /\ Classify(LowercaseHours) = "match"
     /\ Amount(LowercaseHours) = 42
-    /\ ConsumerClassify(LowercaseHours) = "error"
-    /\ ConsumerAmount(LowercaseHours) = NoAmount
-    /\ ConsumerResult(LowercaseHours) = UnverifiedResult(LowercaseHours)
 
 UnpricedConsumptionRejected ==
     /\ Classify(HostedZoneValid) = "match"
     /\ Result(HostedZoneValid).unpriced_reason = "missing-price"
     /\ Amount(HostedZoneValid) = NoAmount
-    /\ ConsumerClassify(HostedZoneValid) = "error"
-    /\ ConsumerAmount(HostedZoneValid) = NoAmount
-    /\ ConsumerResult(HostedZoneValid) = UnverifiedResult(HostedZoneValid)
-
-ConsumerBoundaryConsistent ==
-    /\ \A input \in AllInputs :
-         /\ ~ConsumerAvailable(input)
-         /\ ConsumerResult(input) = UnverifiedResult(input)
-    /\ \A input \in AllInputs :
-         /\ ConsumerClassify(input) = "error"
-         /\ ConsumerAmount(input) = NoAmount
-
-ConsumerBoundaryMatchesPublic ==
-    /\ (Len(history) = 0 => consumer_result = NoResult)
-    /\ (Len(history) > 0 => consumer_result = ConsumerResult(Calls[Len(history)]))
-    /\ publication = <<>>
+    /\ Result(HostedZoneValid).evidence
 
 ActiveOverridesMissingScope ==
     /\ Classify(ResolverActiveMissingScope) = "no-match"
     /\ Reason(ResolverActiveMissingScope) = "active-counterexample"
     /\ Amount(ResolverActiveMissingScope) = NoAmount
-    /\ ConsumerClassify(ResolverActiveMissingScope) = "error"
-    /\ ConsumerAmount(ResolverActiveMissingScope) = NoAmount
     /\ Classify(HostedActiveMissingScope) = "no-match"
     /\ Reason(HostedActiveMissingScope) = "active-counterexample"
     /\ Amount(HostedActiveMissingScope) = NoAmount
-    /\ ConsumerClassify(HostedActiveMissingScope) = "error"
-    /\ ConsumerAmount(HostedActiveMissingScope) = NoAmount
 
 NoUnverifiedOrDuplicatePublication ==
     /\ Len(publication) <= 1
@@ -370,7 +313,6 @@ NoUnverifiedOrDuplicatePublication ==
 WindowAndProtectionBoundaries ==
     /\ Classify(ResolverValid) = "match"
     /\ Amount(ResolverValid) = 42
-    /\ ConsumerAmount(ResolverValid) = NoAmount
     /\ Classify(ShortResolverInterval) = "unknown"
     /\ Amount(ShortResolverInterval) = NoAmount
     /\ Classify(ShortHostedZoneWindow) = "unknown"
@@ -383,11 +325,9 @@ WindowAndProtectionBoundaries ==
     /\ Amount(LongHostedZoneWindow) = NoAmount
     /\ Classify(AboveQuantity) = "match"
     /\ Amount(AboveQuantity) = 84
-    /\ ConsumerAmount(AboveQuantity) = NoAmount
     /\ Classify(Protected) = "excluded"
     /\ Remediation(Protected) = "blocked"
     /\ Amount(Protected) = NoAmount
-    /\ ConsumerAmount(Protected) = NoAmount
 
 UnpricedAndRecovered ==
     Scenario = "adverse" =>
@@ -399,14 +339,10 @@ UnpricedAndRecovered ==
         /\ (Len(history) < 12 \/ history[12].amount_minor = 42)
         /\ publication = <<>>
 
+\* Valid resolver evidence with a valid AWS price list quote is published as priced savings.
 ResolverWitness ==
     /\ Scenario = "resolver"
     /\ phase = "done"
-    /\ ~ConsumerAvailable(ResolverValid)
-    /\ ConsumerResult(ResolverValid) = UnverifiedResult(ResolverValid)
-    /\ ConsumerClassify(ResolverValid) = "error"
-    /\ ConsumerAmount(ResolverValid) = NoAmount
-    /\ consumer_result = UnverifiedResult(ResolverValid)
     /\ Len(history) = 2
     /\ history[1] = Result(ResolverValid)
     /\ history[2] = Result(ResolverValid)
@@ -415,20 +351,12 @@ ResolverWitness ==
     /\ public_result.evidence
     /\ public_result.amount_minor = 42
     /\ public_result.provenance = "aws-price-list"
-    /\ consumer_result = UnverifiedResult(ResolverValid)
-    /\ consumer_result.id = ResolverID
-    /\ consumer_result.classification = "error"
-    /\ consumer_result.amount_minor = NoAmount
     /\ publication = <<>>
 
+\* Valid hosted-zone evidence without a quote is published as explicit unpriced.
 HostedZoneWitness ==
     /\ Scenario = "hosted"
     /\ phase = "done"
-    /\ ~ConsumerAvailable(HostedZoneValid)
-    /\ ConsumerResult(HostedZoneValid) = UnverifiedResult(HostedZoneValid)
-    /\ ConsumerClassify(HostedZoneValid) = "error"
-    /\ ConsumerAmount(HostedZoneValid) = NoAmount
-    /\ consumer_result = UnverifiedResult(HostedZoneValid)
     /\ Len(history) = 2
     /\ history[1].id = HostedZoneID
     /\ history[1].classification = "match"
@@ -441,10 +369,6 @@ HostedZoneWitness ==
     /\ history[2].amount_minor = NoAmount
     /\ history[2].unpriced_reason = "missing-price"
     /\ public_result = history[2]
-    /\ consumer_result = UnverifiedResult(HostedZoneValid)
-    /\ consumer_result.id = HostedZoneID
-    /\ consumer_result.classification = "error"
-    /\ consumer_result.amount_minor = NoAmount
     /\ publication = <<>>
 
 AdverseWitness ==
@@ -482,10 +406,6 @@ AdverseWitness ==
     /\ history[12].amount_minor = 42
     /\ history[12].evidence
     /\ public_result = history[12]
-    /\ consumer_result = UnverifiedResult(LowercaseHours)
-    /\ consumer_result.id = ResolverID
-    /\ consumer_result.classification = "error"
-    /\ consumer_result.amount_minor = NoAmount
     /\ publication = <<>>
 
 BoundaryWitness ==
@@ -508,10 +428,6 @@ BoundaryWitness ==
     /\ history[6].classification = "excluded"
     /\ history[6].remediation = "blocked"
     /\ public_result = history[6]
-    /\ consumer_result = UnverifiedResult(Protected)
-    /\ consumer_result.id = HostedZoneID
-    /\ consumer_result.classification = "error"
-    /\ consumer_result.amount_minor = NoAmount
     /\ publication = <<>>
 
 NotReachedResolver == ~ResolverWitness
