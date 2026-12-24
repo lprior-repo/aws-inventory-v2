@@ -57,7 +57,8 @@ Evidence(id, scope, kind, start, end, status, gib, locked, protection, retention
      locked |-> locked, lockModeRef |-> "present", retentionRef |-> "present",
      chargeRef |-> "present", quoteRef |-> "present", measured |-> "matches",
      lockMode |-> IF locked = "enabled" THEN "governance" ELSE "none",
-     retentionExpiry |-> end + Day, absence |-> "trusted", ownership |-> "absent",
+     retentionExpiry |-> IF kind = "recovery-point" THEN end + Day ELSE 0,
+     absence |-> "trusted", ownership |-> "absent",
      protection |-> protection, retention |-> retention]
 
 CommonPresent(ev) ==
@@ -157,6 +158,7 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
                                   THEN "not-matched"
                                   ELSE IF ev.locked # "disabled"
                                           \/ ev.protection # "none" \/ ev.retention # "none"
+                                          \/ ev.retentionExpiry > ev.end
                                        THEN "excluded"
                                   ELSE IF ev.measured = "missing"
                                   THEN "unpriced-missing-charge"
@@ -266,6 +268,7 @@ ProtectedOrphan == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 500, "disabled", "enforced", "none")
 RetainedOrphan == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 500, "disabled", "none", "locked")
+ExpiringOrphan == [OrphanCluster EXCEPT !.retentionExpiry = 45 * Day + 1]
 ZeroCost == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 0, "disabled", "none", "none")
 AtThreshold == Evidence("cluster-1", "scope-1", "cluster-snapshot",
@@ -289,7 +292,7 @@ Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass,
     MissingInterval, ShortLookback, ExactInterval, ShortExactInterval,
     PartialObservation, MissingObservation, MissingProtection, MissingRetention,
     MissingVaultLock, MissingKindEvidence, RetentionActive, ProtectedOrphan,
-    RetainedOrphan, ZeroCost, AtThreshold, BelowThreshold, NegativeQuantity,
+    RetainedOrphan, ExpiringOrphan, ZeroCost, AtThreshold, BelowThreshold, NegativeQuantity,
     OverflowQuantity}
 
 RateOrphan == 1
@@ -495,6 +498,7 @@ ExclusionsNeverPriced ==
     /\ Classify(VaultID, RetentionActive, ResolvedIndexRate(RetentionActive, RateOrphan)) = "excluded"
     /\ Classify(OrphanID, ProtectedOrphan, ResolvedIndexRate(ProtectedOrphan, RateOrphan)) = "excluded"
     /\ Classify(OrphanID, RetainedOrphan, ResolvedIndexRate(RetainedOrphan, RateOrphan)) = "excluded"
+    /\ Classify(OrphanID, ExpiringOrphan, ResolvedIndexRate(ExpiringOrphan, RateOrphan)) = "excluded"
     /\ Classify(OrphanID, EnabledOrphanLock, ResolvedIndexRate(EnabledOrphanLock, RateOrphan)) = "excluded"
     /\ Classify(OrphanID, OverflowQuantity, ResolvedIndexRate(OverflowQuantity, RateMax)) = "arithmetic-overflow"
     /\ \A f \in ResultDomain : f.check = VaultID => f.outcome # "priced"

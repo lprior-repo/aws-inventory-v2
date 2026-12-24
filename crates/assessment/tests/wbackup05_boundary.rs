@@ -342,7 +342,7 @@ fn priced_orphan() -> BackupEvidence<'static> {
         vault_lock_mode_ref: Some(
             "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/vault-lock-mode",
         ),
-        retention_expires_at_ms: Some(1_767_225_600_000),
+        retention_expires_at_ms: Some(0),
         retention_expires_at_ref: Some(
             "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/retention-expires-at",
         ),

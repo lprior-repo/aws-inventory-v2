@@ -255,13 +255,13 @@ pub(crate) fn vault_cleanup_gate_code(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(absence_trusted: bool, ownership_known: bool, active_owner: bool, lock_known: bool, lock_disabled: bool, protection_none: bool, retention_none: bool) -> u8{v:
-    v == if !absence_trusted || !ownership_known || !lock_known { 0 } else if active_owner { 1 } else if !lock_disabled || !protection_none || !retention_none { 2 } else { 3 }
+#[cfg_attr(flux, flux::sig(fn(absence_trusted: bool, ownership_known: bool, active_owner: bool, lock_known: bool, lock_disabled: bool, protection_none: bool, retention_none: bool, retention_unexpired: bool) -> u8{v:
+    v == if !absence_trusted || !ownership_known || !lock_known { 0 } else if active_owner { 1 } else if !lock_disabled || !protection_none || !retention_none || retention_unexpired { 2 } else { 3 }
 }))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if !absence_trusted || !ownership_known || !lock_known { 0u8 }
         else if active_owner { 1u8 }
-        else if !lock_disabled || !protection_none || !retention_none { 2u8 }
+        else if !lock_disabled || !protection_none || !retention_none || retention_unexpired { 2u8 }
         else { 3u8 },
 ))]
 pub(crate) fn orphan_snapshot_gate_code(
@@ -272,12 +272,13 @@ pub(crate) fn orphan_snapshot_gate_code(
     lock_disabled: bool,
     protection_none: bool,
     retention_none: bool,
+    retention_unexpired: bool,
 ) -> u8 {
     if !absence_trusted || !ownership_known || !lock_known {
         0
     } else if active_owner {
         1
-    } else if !lock_disabled || !protection_none || !retention_none {
+    } else if !lock_disabled || !protection_none || !retention_none || retention_unexpired {
         2
     } else {
         3

@@ -130,7 +130,7 @@ fn vault_evidence() -> BackupEvidence<'static> {
     result.cluster_inventory_status == ClusterInventoryStatus::Complete,
     result.vault_lock_mode == Some("compliance"),
     result.vault_lock_mode_ref == Some("backup-source://scope/vault-lock-mode"),
-    result.retention_expires_at_ms == Some(1_767_225_600_000),
+    result.retention_expires_at_ms == Some(0),
     result.retention_expires_at_ref == Some("backup-source://scope/retention-expires-at"),
     result.observation_interval == Some(ObservationInterval {
         started_at_ms: 0,
@@ -157,7 +157,9 @@ fn vault_evidence() -> BackupEvidence<'static> {
     result.retention_status == RetentionStatus::None,
 ))]
 fn orphan_evidence() -> BackupEvidence<'static> {
-    evidence(BackupKind::ClusterSnapshot)
+    let mut ev = evidence(BackupKind::ClusterSnapshot);
+    ev.retention_expires_at_ms = Some(0);
+    ev
 }
 
 fn witness_vault_lock_excluded() {

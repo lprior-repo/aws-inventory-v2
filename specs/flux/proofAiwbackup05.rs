@@ -150,42 +150,47 @@ fn disabled_lock_with_unknown_protection_is_not_admissible() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_orphan_evidence_gate_is_admissible() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, true, true) == 3
+    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, true, true, false) == 3
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn unknown_cluster_ownership_blocks_orphan_assessment() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, false, false, true, true, true, true) == 0
+    flux_core::orphan_snapshot_gate_code(true, false, false, true, true, true, true, false) == 0
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn unknown_absence_proof_blocks_orphan_assessment() -> bool {
-    flux_core::orphan_snapshot_gate_code(false, true, false, true, true, true, true) == 0
+    flux_core::orphan_snapshot_gate_code(false, true, false, true, true, true, true, false) == 0
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn unknown_vault_lock_blocks_orphan_assessment() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, false, false, true, true, true) == 0
+    flux_core::orphan_snapshot_gate_code(true, true, false, false, true, true, true, false) == 0
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn active_cluster_ownership_blocks_orphan_claim() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, true, true, true, true, true) == 1
+    flux_core::orphan_snapshot_gate_code(true, true, true, true, true, true, true, false) == 1
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn enabled_vault_lock_excludes_orphan_cleanup() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, false, true, false, true, true) == 2
+    flux_core::orphan_snapshot_gate_code(true, true, false, true, false, true, true, false) == 2
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn enforced_protection_excludes_orphan_cleanup() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, false, true) == 2
+    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, false, true, false) == 2
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn active_retention_excludes_orphan_cleanup() -> bool {
-    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, true, false) == 2
+    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, true, false, false) == 2
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn unexpired_retention_excludes_orphan_cleanup() -> bool {
+    flux_core::orphan_snapshot_gate_code(true, true, false, true, true, true, true, true) == 2
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

@@ -493,6 +493,10 @@ verus! {
                                 } else if evidence.vault_lock_status != VaultLockStatus::Disabled
                                     || evidence.protection_status != ProtectionStatus::None
                                     || evidence.retention_status != RetentionStatus::None
+                                    || (match evidence.retention_expires_at_ms {
+                                        Some(expires) => expires > interval.observed_at_ms,
+                                        None => false,
+                                    })
                                 {
                                     Classification::Excluded
                                 } else if required_text_missing_spec(evidence.cluster_inventory_ref)
@@ -877,6 +881,13 @@ verus_spec(result => ensures
         && evidence.observation_status == ObservationStatus::Complete
         && evidence.protection_status != ProtectionStatus::Unknown
         && evidence.retention_status != RetentionStatus::Unknown
+        && (match evidence.retention_expires_at_ms {
+            Some(expires) => match evidence.observation_interval {
+                Some(interval) => expires <= interval.observed_at_ms,
+                None => true,
+            },
+            None => true,
+        })
         && evidence.cluster_inventory_status == ClusterInventoryStatus::Complete
         && evidence.cluster_ownership_status != ClusterOwnershipStatus::Active
         && (match evidence.snapshot_age_days {
@@ -1069,6 +1080,10 @@ pub fn classify(
                 matches!(evidence.vault_lock_status, VaultLockStatus::Disabled),
                 matches!(evidence.protection_status, ProtectionStatus::None),
                 matches!(evidence.retention_status, RetentionStatus::None),
+                match evidence.retention_expires_at_ms {
+                    Some(expires) => expires > interval.observed_at_ms,
+                    None => false,
+                },
             ) {
                 0 => return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence),
                 1 => return Classification::NotMatched,
@@ -2009,6 +2024,43 @@ mod tests {
                 assert_eq!(priced_component(&finding), None);
             }
         }
+    }
+
+    #[test]
+    fn unexpired_orphan_retention_excludes_cleanup_until_expiry_is_reached() {
+        let observed_at_ms = 45 * 86_400_000;
+        let unexpired = BackupEvidence {
+            observation_interval: Some(ObservationInterval {
+                started_at_ms: 0,
+                observed_at_ms,
+            }),
+            retention_expires_at_ms: Some(observed_at_ms + 1),
+            ..orphan_evidence()
+        };
+        assert_eq!(
+            classify(CheckId::OrphanedClusterSnapshot, unexpired, 268, 30),
+            Classification::Excluded
+        );
+
+        let expired_at_observation = BackupEvidence {
+            observation_interval: Some(ObservationInterval {
+                started_at_ms: 0,
+                observed_at_ms,
+            }),
+            retention_expires_at_ms: Some(observed_at_ms),
+            ..orphan_evidence()
+        };
+        assert_eq!(
+            classify(
+                CheckId::OrphanedClusterSnapshot,
+                expired_at_observation,
+                268,
+                30
+            ),
+            Classification::Priced {
+                monthly_savings: 268
+            }
+        );
     }
 
     #[test]
