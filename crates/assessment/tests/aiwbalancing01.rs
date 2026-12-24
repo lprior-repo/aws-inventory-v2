@@ -368,13 +368,17 @@ fn assert_valid<'data>(
     assert_eq!(item.id(), id);
     assert_eq!(item.subject(), &finding.observation_key());
     match item {
-        Item::Assessed(Assessment {
-            id: actual_id,
-            evidence,
-            pricing: Pricing::Priced(price),
-            decision,
-            ..
-        }) => {
+        Item::Assessed(assessment) => {
+            let Assessment {
+                id: actual_id,
+                evidence,
+                pricing,
+                decision,
+                ..
+            } = &**assessment;
+            let Pricing::Priced(price) = pricing else {
+                panic!("expected a priced deployed assessment, got {assessment:?}");
+            };
             assert_eq!(*actual_id, id);
             assert_eq!(evidence.id, id);
             assert_eq!(evidence.scope, EvidenceScope::Complete);
@@ -462,14 +466,16 @@ fn assert_unpriced(
         .ok_or_else(|| std::io::Error::other("unpriced deployed item is missing"))?;
     assert!(matches!(
         item,
-        Item::Assessed(Assessment {
-            id: actual_id,
-            pricing: Pricing::Unpriced(
-                UnpricedReason::MissingPrice
-            ),
-            decision: Decision::NotAssessed,
-            ..
-        }) if *actual_id == id
+        Item::Assessed(assessment)
+            if matches!(
+                &**assessment,
+                Assessment {
+                    id: actual_id,
+                    pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                    decision: Decision::NotAssessed,
+                    ..
+                } if *actual_id == id
+            )
     ));
     assert_eq!(item.amount_minor(), None);
     Ok(())

@@ -7,8 +7,11 @@ NoTargets == "balancing.lb_no_targets"
 EmptyListeners == "balancing.empty_listener_set"
 IDs == {NoTargets, EmptyListeners}
 NoAmount == -1
-LOOKBACK_MS == 2592000000
-DAY_MS == 86400000
+\* Time is modelled in seconds: the millisecond values (2592000000, 86400000)
+\* exceed TLC's integer range. Scaling by 1000 preserves every comparison,
+\* difference and modulus used by IntervalFault.
+LOOKBACK_SECS == 2592000
+DAY_SECS == 86400
 InitialClassification == [
     kind |-> "none", id |-> "", amount |-> NoAmount,
     decision |-> "not_assessed", unpricedReason |-> "none"
@@ -62,7 +65,7 @@ BaseEvidence(id) == [
     intervalPresent |-> TRUE,
     intervalComplete |-> TRUE,
     intervalStart |-> 0,
-    intervalEnd |-> LOOKBACK_MS,
+    intervalEnd |-> LOOKBACK_SECS,
     scopeComplete |-> TRUE,
     registeredTargetsPresent |-> TRUE,
     signalPresent |-> TRUE,
@@ -80,8 +83,8 @@ IntervalFault(e) ==
     IF ~e.intervalPresent THEN "missing_interval"
     ELSE IF ~e.intervalComplete THEN "incomplete_interval"
     ELSE IF e.intervalStart < 0 \/ e.intervalEnd <= e.intervalStart THEN "invalid_interval"
-    ELSE IF e.intervalEnd - e.intervalStart < LOOKBACK_MS THEN "insufficient_lookback"
-    ELSE IF (e.intervalEnd - e.intervalStart # LOOKBACK_MS) \/ (e.intervalStart % DAY_MS # 0) THEN "invalid_interval"
+    ELSE IF e.intervalEnd - e.intervalStart < LOOKBACK_SECS THEN "insufficient_lookback"
+    ELSE IF (e.intervalEnd - e.intervalStart # LOOKBACK_SECS) \/ (e.intervalStart % DAY_SECS # 0) THEN "invalid_interval"
     ELSE "none"
 
 Eligible(e) ==

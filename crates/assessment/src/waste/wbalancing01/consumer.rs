@@ -86,52 +86,57 @@ pub fn encode_deployed_scoped_savings<'data, 'index, 'spec>(
         input.resource,
         input.evidence,
     )?;
-    encode_observation_scoped_savings(
-        &observation,
-        input.finding,
-        input.resource,
+    encode_observation_scoped_savings(ObservedSavingsRequest {
+        observation: &observation,
+        original: input.finding,
+        resource: input.resource,
         view,
         log,
         index,
         price_evidence,
         safe_report,
         billing_period,
-    )
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn encode_observation_scoped_savings<'data, 'index, 'spec>(
-    observation: &Observation<ObservationKey>,
-    original: &crate::evidence::fact::Finding,
-    resource: &inventory_core::inventory::ResourceKey,
-    view: &AssessmentView<'data>,
-    log: &FindingLog,
-    index: &'index PriceIndex,
-    price_evidence: NetworkingEvidence<'spec>,
-    safe_report: &ShareSafeReport<'data>,
-    billing_period: BillingPeriod,
+/// Arguments for one deployed observation's scoped savings encoding.
+pub struct ObservedSavingsRequest<'a, 'data, 'index, 'spec> {
+    pub observation: &'a Observation<ObservationKey>,
+    pub original: &'a crate::evidence::fact::Finding,
+    pub resource: &'a inventory_core::inventory::ResourceKey,
+    pub view: &'a AssessmentView<'data>,
+    pub log: &'a FindingLog,
+    pub index: &'index PriceIndex,
+    pub price_evidence: NetworkingEvidence<'spec>,
+    pub safe_report: &'a ShareSafeReport<'data>,
+    pub billing_period: BillingPeriod,
+}
+
+pub fn encode_observation_scoped_savings(
+    request: ObservedSavingsRequest<'_, '_, '_, '_>,
 ) -> Result<Option<String>, DeployedSavingsError> {
+    let observation = request.observation;
     let preliminary = super::core::classify(*observation, None);
     let super::core::Classification::Match(_) = preliminary else {
         return Ok(None);
     };
     let scoped = proven_price(
         observation,
-        original,
-        resource,
-        view,
-        log,
-        index,
-        price_evidence,
+        request.original,
+        request.resource,
+        request.view,
+        request.log,
+        request.index,
+        request.price_evidence,
     )?;
     let classification = super::core::classify(*observation, Some(scoped.price()));
     Ok(encode_scoped_savings(
-        view,
-        log,
-        safe_report,
+        request.view,
+        request.log,
+        request.safe_report,
         &classification,
         &scoped,
-        billing_period,
+        request.billing_period,
     )?)
 }
 
@@ -191,15 +196,17 @@ pub fn encode_batch_scoped_savings<'data>(
         .try_reserve_exact(batch.items.len())
         .map_err(|_| BatchSavingsError::Allocation)?;
     for item in &batch.items {
-        let Item::Assessed(
-            assessment @ Assessment {
-                id,
-                subject,
-                evidence,
-                pricing: Pricing::Priced(price),
-                decision: Decision::RemediationRecommended,
-            },
-        ) = item
+        let Item::Assessed(boxed) = item else {
+            continue;
+        };
+        let assessment: &Assessment<ObservationKey> = boxed;
+        let Assessment {
+            id,
+            subject,
+            evidence,
+            pricing: Pricing::Priced(price),
+            decision: Decision::RemediationRecommended,
+        } = assessment
         else {
             continue;
         };

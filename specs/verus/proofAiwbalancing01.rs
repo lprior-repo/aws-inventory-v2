@@ -243,6 +243,7 @@ fn witness_observation_key_identity_for(id: CheckId) {
         reveal(eligible_spec);
         reveal(matched_spec);
         reveal(price_fault_spec);
+        reveal(checked_price_product_spec);
         reveal(decision_spec);
         reveal(policy_core_spec);
         assert(accepted == expected_accepted);
@@ -304,6 +305,7 @@ fn witness_no_targets_only_id_evidence_and_price(subject: u64) {
         reveal(eligible_spec);
         reveal(matched_spec);
         reveal(price_fault_spec);
+        reveal(checked_price_product_spec);
         reveal(decision_spec);
         reveal(policy_core_spec);
         assert(result == classify_spec(observation, Some(price)));
@@ -331,6 +333,7 @@ fn witness_empty_listeners_only_id_evidence_and_price(subject: u64) {
         reveal(eligible_spec);
         reveal(matched_spec);
         reveal(price_fault_spec);
+        reveal(checked_price_product_spec);
         reveal(decision_spec);
         reveal(policy_core_spec);
         assert(result == classify_spec(observation, Some(price)));
@@ -357,6 +360,7 @@ fn witness_missing_price_is_explicitly_unpriced(subject: u64) {
             reveal(eligible_spec);
             reveal(matched_spec);
             reveal(price_fault_spec);
+            reveal(checked_price_product_spec);
             reveal(decision_spec);
             reveal(policy_core_spec);
             assert(result == expected);
@@ -383,6 +387,7 @@ fn witness_provenance_mismatch_is_explicitly_unpriced(subject: u64) {
             reveal(eligible_spec);
             reveal(matched_spec);
             reveal(price_fault_spec);
+            reveal(checked_price_product_spec);
             reveal(decision_spec);
             reveal(policy_core_spec);
             assert(result == expected);
@@ -411,6 +416,7 @@ fn witness_no_targets_missing_signal_immediately_after_success_is_unknown(subjec
             reveal(eligible_spec);
             reveal(matched_spec);
             reveal(price_fault_spec);
+            reveal(checked_price_product_spec);
             reveal(decision_spec);
             reveal(policy_core_spec);
             assert(successful == classify_spec(observation, Some(price)));
@@ -444,6 +450,7 @@ fn witness_empty_listeners_missing_signal_immediately_after_success_is_unknown(s
             reveal(eligible_spec);
             reveal(matched_spec);
             reveal(price_fault_spec);
+            reveal(checked_price_product_spec);
             reveal(decision_spec);
             reveal(policy_core_spec);
             assert(successful == classify_spec(observation, Some(price)));
@@ -477,6 +484,7 @@ fn witness_removed_interval_immediately_after_success_is_unknown(subject: u64) {
             reveal(eligible_spec);
             reveal(matched_spec);
             reveal(price_fault_spec);
+            reveal(checked_price_product_spec);
             reveal(decision_spec);
             reveal(policy_core_spec);
             assert(successful == classify_spec(observation, Some(price)));

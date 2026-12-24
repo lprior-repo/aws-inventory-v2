@@ -36,18 +36,24 @@ verus! {
     }
 
     impl SubjectIdentity for u64 {
-        closed spec fn identity_model(&self) -> SubjectIdentityModel {
+        open spec fn identity_model(&self) -> SubjectIdentityModel {
             SubjectIdentityModel::Numeric(*self)
         }
 
         fn same_identity(left: &Self, right: &Self) -> (result: bool)
             ensures result == (left.identity_model() == right.identity_model()) {
-            left == right
+            let same = *left == *right;
+            proof! {
+                assert(left.identity_model() == SubjectIdentityModel::Numeric(*left));
+                assert(right.identity_model() == SubjectIdentityModel::Numeric(*right));
+                assert(same == (left.identity_model() == right.identity_model()));
+            }
+            same
         }
     }
 
     impl SubjectIdentity for ObservationKey {
-        closed spec fn identity_model(&self) -> SubjectIdentityModel {
+        open spec fn identity_model(&self) -> SubjectIdentityModel {
             SubjectIdentityModel::Observation {
                 stable_id: self.stable_id,
                 period: self.period,
@@ -56,22 +62,22 @@ verus! {
 
         fn same_identity(left: &Self, right: &Self) -> (result: bool)
             ensures result == (left.identity_model() == right.identity_model()) {
+            let same_stable = left.stable_id.eq(&right.stable_id);
+            let same_period = left.period == right.period;
+            let same = same_stable && same_period;
             proof! {
-                reveal(<ObservationKey as SubjectIdentity>::identity_model);
+                assert(same_stable == (left.stable_id =~= right.stable_id));
                 assert(left.identity_model() == SubjectIdentityModel::Observation {
                     stable_id: left.stable_id,
                     period: left.period,
-                }) by (compute);
+                });
                 assert(right.identity_model() == SubjectIdentityModel::Observation {
                     stable_id: right.stable_id,
                     period: right.period,
-                }) by (compute);
-                assert((left == right)
-                    == (left.stable_id == right.stable_id && left.period == right.period)) by (compute);
-                assert((left.stable_id == right.stable_id && left.period == right.period)
-                    == (left.identity_model() == right.identity_model())) by (compute);
+                });
+                assert(same == (left.identity_model() == right.identity_model()));
             }
-            *left == *right
+            same
         }
     }
 }
@@ -432,7 +438,6 @@ pub struct Assessment<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[allow(clippy::large_enum_variant)]
 pub enum Classification<S> {
     Match(Assessment<S>),
     NoMatch,
@@ -449,15 +454,18 @@ enum PriceSelection<S> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_fault_spec(*observation)))]
-#[allow(clippy::arithmetic_side_effects)]
 fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssessedReason> {
-    let policy = observation.id.core();
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(observation_fault_spec);
+        reveal(policy_core_spec);
+    }
     if observation.role_evidence == RoleEvidence::Unknown {
         return Some(NotAssessedReason::UnknownRoleEvidence);
     }
     let valid_role = matches!(
         (observation.id, observation.role_evidence),
-        (_, RoleEvidence::Applicable | RoleEvidence::Unknown)
+        (_, RoleEvidence::Applicable)
             | (
                 CheckId::LoadBalancerNoTargets,
                 RoleEvidence::Failover | RoleEvidence::WarmTarget
@@ -470,58 +478,46 @@ fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssesse
     if !valid_role {
         return Some(NotAssessedReason::InvalidExclusion);
     }
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(observation_fault_spec);
-        reveal(policy_core_spec);
-        assert(policy == policy_core_spec(observation.id)) by (compute);
+    if observation.source.is_none() {
+        return Some(NotAssessedReason::MissingSource);
     }
-    let result = match observation.source {
-        None => Some(NotAssessedReason::MissingSource),
-        Some(_) => match observation.dependency_source {
-            None => Some(NotAssessedReason::MissingDependencySource),
-            Some(_) => match observation.provenance {
-                None => Some(NotAssessedReason::MissingProvenance),
-                Some(_) => match observation.interval {
-                    None => Some(NotAssessedReason::MissingInterval),
-                    Some(interval) => {
-                        if !interval.complete {
-                            Some(NotAssessedReason::IncompleteInterval)
-                        } else if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
-                            Some(NotAssessedReason::InvalidInterval)
-                        } else if interval.end_ms - interval.start_ms < policy.lookback_ms {
-                            Some(NotAssessedReason::InsufficientLookback)
-                        } else if interval.end_ms - interval.start_ms != policy.lookback_ms
-                            || interval.start_ms % UTC_DAY_MS != 0
-                        {
-                            Some(NotAssessedReason::InvalidInterval)
-                        } else {
-                            match observation.scope {
-                                EvidenceScope::Partial | EvidenceScope::Unknown => {
-                                    Some(NotAssessedReason::IncompleteScope)
-                                }
-                                EvidenceScope::Complete => match observation.signal {
-                                    Some(signal) if signal.count < 0 => {
-                                        Some(NotAssessedReason::InvalidSignal)
-                                    }
-                                    Some(_) => None,
-                                    None => Some(NotAssessedReason::MissingSignal),
-                                },
-                            }
-                        }
-                    }
-                },
-            },
-        },
+    if observation.dependency_source.is_none() {
+        return Some(NotAssessedReason::MissingDependencySource);
+    }
+    if observation.provenance.is_none() {
+        return Some(NotAssessedReason::MissingProvenance);
+    }
+    let Some(interval) = observation.interval else {
+        return Some(NotAssessedReason::MissingInterval);
     };
+    if !interval.complete {
+        return Some(NotAssessedReason::IncompleteInterval);
+    }
+    if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
+        return Some(NotAssessedReason::InvalidInterval);
+    }
+    let policy = observation.id.core();
     #[cfg(inventory_verus)]
     proof! {
-        reveal(observation_fault_spec);
-        reveal(policy_core_spec);
         assert(policy == policy_core_spec(observation.id)) by (compute);
-        assert(result == observation_fault_spec(*observation));
     }
-    result
+    let Some(span) = interval.end_ms.checked_sub(interval.start_ms) else {
+        return Some(NotAssessedReason::InvalidInterval);
+    };
+    if span < policy.lookback_ms {
+        return Some(NotAssessedReason::InsufficientLookback);
+    }
+    if span != policy.lookback_ms || interval.start_ms % UTC_DAY_MS != 0 {
+        return Some(NotAssessedReason::InvalidInterval);
+    }
+    match observation.scope {
+        EvidenceScope::Partial | EvidenceScope::Unknown => Some(NotAssessedReason::IncompleteScope),
+        EvidenceScope::Complete => match observation.signal {
+            Some(signal) if signal.count < 0 => Some(NotAssessedReason::InvalidSignal),
+            Some(_) => None,
+            None => Some(NotAssessedReason::MissingSignal),
+        },
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -645,59 +641,53 @@ fn price_fault<S: Copy + SubjectIdentity>(
     observation: &Observation<S>,
     price: &Price<S>,
 ) -> Option<UnpricedReason> {
-    let result = if !S::same_identity(&price.subject, &observation.subject) {
-        Some(UnpricedReason::SubjectMismatch)
-    } else if !same_check_id(price.id, observation.id) {
-        Some(UnpricedReason::CheckMismatch)
-    } else if let Some(interval) = observation.interval {
-        if !same_interval(price.interval, interval) {
-            Some(UnpricedReason::IntervalMismatch)
-        } else if price.unit != PriceUnit::LoadBalancerHours {
-            Some(UnpricedReason::UnitMismatch)
-        } else if price.source != PriceSource::AwsPriceList {
-            Some(UnpricedReason::UnknownSource)
-        } else if price.provenance.is_none() {
-            Some(UnpricedReason::MissingProvenance)
-        } else if price.provenance != observation.provenance {
-            Some(UnpricedReason::ProvenanceMismatch)
-        } else if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
-            Some(UnpricedReason::InvalidQuantity)
-        } else if price.amount_minor < 0 {
-            Some(UnpricedReason::InvalidAmount)
-        } else if let Some(product) =
-            checked_price_product(price.quantity_scaled, price.rate_minor_per_scaled_hour)
-        {
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(checked_price_product_spec);
-                assert(checked_price_product_spec(
-                    price.quantity_scaled,
-                    price.rate_minor_per_scaled_hour,
-                ).is_some());
-                assert(checked_price_product_spec(
-                    price.quantity_scaled,
-                    price.rate_minor_per_scaled_hour,
-                ).unwrap() == product);
-            }
-            if product % MONEY_SCALE != 0 {
-                Some(UnpricedReason::InexactAmount)
-            } else if product / MONEY_SCALE != price.amount_minor {
-                Some(UnpricedReason::AmountQuantityMismatch)
-            } else {
-                None
-            }
-        } else {
-            Some(UnpricedReason::AmountOverflow)
-        }
-    } else {
-        Some(UnpricedReason::IntervalMismatch)
-    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(price_fault_spec);
-        assert(result == price_fault_spec(*observation, *price));
+        reveal(checked_price_product_spec);
     }
-    result
+    if !S::same_identity(&price.subject, &observation.subject) {
+        return Some(UnpricedReason::SubjectMismatch);
+    }
+    if !same_check_id(price.id, observation.id) {
+        return Some(UnpricedReason::CheckMismatch);
+    }
+    let Some(interval) = observation.interval else {
+        return Some(UnpricedReason::IntervalMismatch);
+    };
+    if !same_interval(price.interval, interval) {
+        return Some(UnpricedReason::IntervalMismatch);
+    }
+    if price.unit != PriceUnit::LoadBalancerHours {
+        return Some(UnpricedReason::UnitMismatch);
+    }
+    if price.source != PriceSource::AwsPriceList {
+        return Some(UnpricedReason::UnknownSource);
+    }
+    if price.provenance.is_none() {
+        return Some(UnpricedReason::MissingProvenance);
+    }
+    if price.provenance != observation.provenance {
+        return Some(UnpricedReason::ProvenanceMismatch);
+    }
+    if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
+        return Some(UnpricedReason::InvalidQuantity);
+    }
+    if price.amount_minor < 0 {
+        return Some(UnpricedReason::InvalidAmount);
+    }
+    let Some(product) =
+        checked_price_product(price.quantity_scaled, price.rate_minor_per_scaled_hour)
+    else {
+        return Some(UnpricedReason::AmountOverflow);
+    };
+    if product % MONEY_SCALE != 0 {
+        return Some(UnpricedReason::InexactAmount);
+    }
+    if product / MONEY_SCALE != price.amount_minor {
+        return Some(UnpricedReason::AmountQuantityMismatch);
+    }
+    None
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -757,6 +747,7 @@ fn matched<S: Copy + SubjectIdentity>(
     });
     #[cfg(inventory_verus)]
     proof! {
+        reveal(checked_price_product_spec);
         reveal(matched_selection_spec);
         reveal(matched_spec);
         reveal(price_fault_spec);
@@ -781,6 +772,7 @@ fn classify_selection<S: Copy + SubjectIdentity>(
     };
     #[cfg(inventory_verus)]
     proof! {
+        reveal(checked_price_product_spec);
         reveal(classify_selection_spec);
         reveal(observation_fault_spec);
         reveal(eligible_spec);
@@ -803,6 +795,7 @@ pub fn classify<S: Copy + SubjectIdentity>(
     let result = classify_selection(observation, selection);
     #[cfg(inventory_verus)]
     proof! {
+        reveal(checked_price_product_spec);
         reveal(classify_selection_spec);
         reveal(classify_spec);
         reveal(matched_selection_spec);
@@ -814,9 +807,8 @@ pub fn classify<S: Copy + SubjectIdentity>(
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[allow(clippy::large_enum_variant)]
 pub enum Item<S> {
-    Assessed(Assessment<S>),
+    Assessed(Box<Assessment<S>>),
     Unknown {
         id: CheckId,
         subject: S,
@@ -842,10 +834,10 @@ impl<S> Item<S> {
 
     pub fn amount_minor(&self) -> Option<i128> {
         match self {
-            Self::Assessed(Assessment {
-                pricing: Pricing::Priced(price),
-                ..
-            }) => Some(price.amount_minor),
+            Self::Assessed(assessment) => match &assessment.pricing {
+                Pricing::Priced(price) => Some(price.amount_minor),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -951,7 +943,9 @@ pub(super) fn assess_batch_by<S: Copy + PartialEq + SubjectIdentity>(
             }
         };
         match classify_selection(*observation, selection) {
-            Classification::Match(assessment) => push(&mut items, Item::Assessed(assessment))?,
+            Classification::Match(assessment) => {
+                push(&mut items, Item::Assessed(Box::new(assessment)))?
+            }
             Classification::Unknown(reason) => push(
                 &mut items,
                 Item::Unknown {
@@ -1044,7 +1038,6 @@ verus! {
         observation.kind == policy.kind
             && observation.source == Some(policy.source)
             && observation.dependency_source == Some(policy.dependency_source)
-            && observation.role_evidence != RoleEvidence::Unknown
             && match observation.signal {
                 Some(signal) => signal.unit == policy.unit && signal.count == policy.threshold,
                 None => false,
@@ -1106,14 +1099,7 @@ verus! {
         }
     }
 
-    pub open spec fn matched_spec<S: SubjectIdentity>(observation: Observation<S>, price: Option<Price<S>>) -> Classification<S> {
-        let pricing = match price {
-            None => Pricing::Unpriced(UnpricedReason::MissingPrice),
-            Some(price) => match price_fault_spec(observation, price) {
-                Some(reason) => Pricing::Unpriced(reason),
-                None => Pricing::Priced(price),
-            },
-        };
+    pub open spec fn matched_with_pricing_spec<S>(observation: Observation<S>, pricing: Pricing<S>) -> Classification<S> {
         let decision = if matches!(
             observation.role_evidence,
             RoleEvidence::Failover
@@ -1137,24 +1123,32 @@ verus! {
         })
     }
 
-    closed spec fn matched_selection_spec<S: SubjectIdentity>(
+    pub open spec fn matched_spec<S: SubjectIdentity>(observation: Observation<S>, price: Option<Price<S>>) -> Classification<S> {
+        let pricing = match price {
+            None => Pricing::Unpriced(UnpricedReason::MissingPrice),
+            Some(price) => match price_fault_spec(observation, price) {
+                Some(reason) => Pricing::Unpriced(reason),
+                None => Pricing::Priced(price),
+            },
+        };
+        matched_with_pricing_spec(observation, pricing)
+    }
+
+    pub open spec fn matched_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {
         match selection {
             PriceSelection::Missing => matched_spec(observation, None),
             PriceSelection::One(price) => matched_spec(observation, Some(price)),
-            PriceSelection::Conflict => Classification::Match(Assessment {
-                id: observation.id,
-                subject: observation.subject,
-                evidence: observation,
-                pricing: Pricing::Unpriced(UnpricedReason::ConflictingPrice),
-                decision: Decision::NotAssessed,
-            }),
+            PriceSelection::Conflict => matched_with_pricing_spec(
+                observation,
+                Pricing::Unpriced(UnpricedReason::ConflictingPrice),
+            ),
         }
     }
 
-    closed spec fn classify_selection_spec<S: SubjectIdentity>(
+    pub open spec fn classify_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {

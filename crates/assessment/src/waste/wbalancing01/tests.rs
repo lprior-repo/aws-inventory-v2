@@ -152,6 +152,19 @@ impl PricingFixture {
         })
     }
 
+    fn with_load_balancer_rate_code(
+        mut self,
+        dimension_code: &'static str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let spec = self
+            .specs
+            .iter_mut()
+            .find(|spec| spec.component == NetworkingComponent::LoadBalancer)
+            .ok_or_else(|| std::io::Error::other("load balancer rate fixture is missing"))?;
+        spec.dimension_code = dimension_code;
+        Ok(self)
+    }
+
     fn evidence(&self) -> Result<NetworkingEvidence<'_>, OfferListError> {
         self.evidence_at("2026-12-19T00:00:00Z")
     }
@@ -789,12 +802,15 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window()
         assert_eq!(production_batch.items.len(), 1);
         assert!(matches!(
             production_batch.items.first(),
-            Some(Item::Assessed(Assessment {
-                subject,
-                pricing: Pricing::Priced(Price { amount_minor, .. }),
-                decision: Decision::RemediationRecommended,
-                ..
-            })) if *subject == finding.observation_key() && *amount_minor == 6 * core::MONEY_SCALE
+            Some(Item::Assessed(assessment)) if matches!(
+                &**assessment,
+                Assessment {
+                    subject,
+                    pricing: Pricing::Priced(Price { amount_minor, .. }),
+                    decision: Decision::RemediationRecommended,
+                    ..
+                } if *subject == finding.observation_key() && *amount_minor == 6 * core::MONEY_SCALE
+            )
         ));
         let rejected_batch = assess_deployed_batch(
             &[DeployedPolicyInput {
@@ -1066,13 +1082,16 @@ fn deployed_examples_isolate_id_evidence_and_production_price()
         }
 
         let batch = assess_batch_by(&[observed], &[priced], compare_observation_keys)?;
-        assert_eq!(batch.items, vec![Item::Assessed(result)]);
+        assert_eq!(batch.items, vec![Item::Assessed(Box::new(result))]);
         assert!(matches!(
             batch.items.first(),
-            Some(Item::Assessed(Assessment {
-                pricing: Pricing::Priced(Price { amount_minor, .. }),
-                ..
-            })) if *amount_minor == 6 * core::MONEY_SCALE
+            Some(Item::Assessed(assessment)) if matches!(
+                &**assessment,
+                Assessment {
+                    pricing: Pricing::Priced(Price { amount_minor, .. }),
+                    ..
+                } if *amount_minor == 6 * core::MONEY_SCALE
+            )
         ));
 
         let wrong_id = if id == CheckId::LoadBalancerNoTargets {
@@ -1123,7 +1142,10 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
         assert_eq!(before.price().amount_minor, 6 * core::MONEY_SCALE);
         assert_eq!(before.price().source, PriceSource::AwsPriceList);
 
-        let cutover = fixture.price_at(&observed, &finding, &view, &log, "2026-12-20T12:00:00Z")?;
+        let post_cutover = PricingFixture::with_offer(CUTOVER_OFFER_ONE)?
+            .with_load_balancer_rate_code("LB-SKU.T2.SharedRate")?;
+        let cutover =
+            post_cutover.price_at(&observed, &finding, &view, &log, "2026-12-20T12:00:00Z")?;
         assert_eq!(cutover.rate().offer_term_code(), "T2");
         assert_eq!(
             cutover.rate().effective_interval().starts_at(),
@@ -1148,7 +1170,8 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
             before.rate().effective_interval().ends_at(),
             Some(PriceInstant::parse("2026-12-20T12:00:00Z")?)
         );
-        let after = fixture.price_at(&observed, &finding, &view, &log, "2026-12-20T12:00:01Z")?;
+        let after =
+            post_cutover.price_at(&observed, &finding, &view, &log, "2026-12-20T12:00:01Z")?;
         assert_eq!(after.rate().amount().scaled_units(), 3 * core::MONEY_SCALE);
         assert_eq!(
             after.rate().amount().currency(),
@@ -1161,6 +1184,17 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
         );
         assert_eq!(after.price().source, PriceSource::AwsPriceList);
         assert_eq!(after.rate().offer_term_code(), "T2");
+
+        assert!(matches!(
+            fixture.try_price_at(
+                &observed,
+                &finding,
+                &view,
+                &log,
+                fixture.evidence_at("2026-12-20T12:00:01Z")?,
+            ),
+            Err(PricingAdapterError::MissingLoadBalancerRate)
+        ));
 
         let second_offer = PricingFixture::with_offer(CUTOVER_OFFER_TWO)?;
         let before_second_cutover =
@@ -1198,8 +1232,15 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
             before_second_cutover.rate().amount().currency(),
             crate::prices::p01::Currency::USD
         );
-        let second_cutover =
-            second_offer.price_at(&observed, &finding, &view, &log, "2026-12-21T12:00:00Z")?;
+        let second_offer_post_cutover = PricingFixture::with_offer(CUTOVER_OFFER_TWO)?
+            .with_load_balancer_rate_code("LB-SKU.T2.SharedRate")?;
+        let second_cutover = second_offer_post_cutover.price_at(
+            &observed,
+            &finding,
+            &view,
+            &log,
+            "2026-12-21T12:00:00Z",
+        )?;
         assert_eq!(second_cutover.rate().offer_term_code(), "T2");
         assert_eq!(
             second_cutover.rate().effective_interval().starts_at(),
@@ -1215,8 +1256,13 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
             second_cutover.rate().amount().currency(),
             crate::prices::p01::Currency::USD
         );
-        let recovered =
-            second_offer.price_at(&observed, &finding, &view, &log, "2026-12-21T12:00:01Z")?;
+        let recovered = second_offer_post_cutover.price_at(
+            &observed,
+            &finding,
+            &view,
+            &log,
+            "2026-12-21T12:00:01Z",
+        )?;
         assert_eq!(recovered.rate().offer_term_code(), "T2");
         assert_eq!(
             recovered.rate().effective_interval().starts_at(),
@@ -1302,11 +1348,15 @@ fn missing_price_is_explicitly_unpriced_not_a_billing_claim()
         let batch = assess_batch(&[observed], &[])?;
         assert!(matches!(
             batch.items.first(),
-            Some(Item::Assessed(Assessment {
-                pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
-                decision: Decision::NotAssessed,
-                ..
-            }))
+            Some(Item::Assessed(assessment))
+                if matches!(
+                    &**assessment,
+                    Assessment {
+                        pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                        decision: Decision::NotAssessed,
+                        ..
+                    }
+                )
         ));
     }
     Ok(())
@@ -1667,10 +1717,14 @@ fn duplicates_conflicts_reordering_and_recovery_preserve_one_result()
         assert_eq!(item_at(&conflict.items, 0)?.amount_minor(), None);
         assert!(matches!(
             item_at(&conflict.items, 0)?,
-            Item::Assessed(Assessment {
-                pricing: Pricing::Unpriced(UnpricedReason::ConflictingPrice),
-                ..
-            })
+            Item::Assessed(assessment)
+                if matches!(
+                    &**assessment,
+                    Assessment {
+                        pricing: Pricing::Unpriced(UnpricedReason::ConflictingPrice),
+                        ..
+                    }
+                )
         ));
 
         let first = observation(id, SUBJECT);
@@ -2530,10 +2584,14 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
     assert!(batch.items.iter().all(|item| {
         matches!(
             item,
-            Item::Assessed(Assessment {
-                decision: Decision::RemediationRecommended,
-                ..
-            })
+            Item::Assessed(assessment)
+                if matches!(
+                    &**assessment,
+                    Assessment {
+                        decision: Decision::RemediationRecommended,
+                        ..
+                    }
+                )
         )
     }));
     let csv = encode_batch_scoped_savings(
@@ -2602,10 +2660,14 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
             item.id() == expected_other
                 && matches!(
                     item,
-                    Item::Assessed(Assessment {
-                        decision: Decision::RemediationRecommended,
-                        ..
-                    })
+                    Item::Assessed(assessment)
+                        if matches!(
+                            &**assessment,
+                            Assessment {
+                                decision: Decision::RemediationRecommended,
+                                ..
+                            }
+                        )
                 )
         }));
         let adverse_report = encode_batch_scoped_savings(
@@ -3024,12 +3086,12 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
             fixture.price(&invalid_observed, &invalid, &invalid_view, &invalid_log)?;
         let invalid_classification = classify(invalid_observed, Some(invalid_scoped.price()));
         let invalid_batch = Batch {
-            items: vec![Item::Assessed(match invalid_classification {
+            items: vec![Item::Assessed(Box::new(match invalid_classification {
                 Classification::Match(assessment) => assessment,
                 _ => {
                     return Err(std::io::Error::other("invalid evidence was not assessed").into());
                 }
-            })],
+            }))],
         };
         assert!(matches!(
             encode_batch_scoped_savings(
@@ -3101,7 +3163,7 @@ fn batch_consumer_rejects_oversized_and_forged_public_batches()
         count: 2,
     });
     let forged = Batch {
-        items: vec![Item::Assessed(assessment)],
+        items: vec![Item::Assessed(Box::new(assessment))],
     };
     assert_eq!(
         encode_batch_scoped_savings(
