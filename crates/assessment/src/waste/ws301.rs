@@ -685,7 +685,9 @@ fn classify_policy_gap(ev: MultipartEvidence) -> Classification {
                         Classification::NotEligible
                     } else {
                         match ev.oldest_incomplete_upload_age_days {
-                            None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+                            None => {
+                                Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence)
+                            }
                             Some(age) => {
                                 if age < 0 {
                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
