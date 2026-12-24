@@ -1,8 +1,6 @@
 //! Fail-closed Lambda recommendation boundary. It joins pure decisions to the
 //! unique current evidence finding and only sends priced outcomes to savings.
-use super::{
-    CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind, classify,
-};
+use super::{CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind, classify};
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
@@ -225,7 +223,10 @@ pub fn bound_recommendations<'view>(
 ) -> Vec<BoundLambdaRecommendation<'view>> {
     let mut bound = Vec::new();
     for result in &assessment.results {
-        if matches!(result.classification, Classification::NotEligible) {
+        if !matches!(
+            result.classification,
+            Classification::Flagged | Classification::Priced { .. }
+        ) {
             continue;
         }
         let mut matching = inputs

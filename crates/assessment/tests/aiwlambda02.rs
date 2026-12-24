@@ -844,7 +844,9 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
             .expect("unrelated subject must be preserved");
         assert_eq!(unrelated_result.classification, Classification::Flagged);
         assert!(assessment.publication().is_empty());
-        assert_eq!(bound.len(), 1);
+        // The unrelated subject has no current finding in this view, so only the
+        // conflicting subject could bind, and it is NotEligible.
+        assert!(bound.is_empty());
         assert!(publication.is_empty());
         assert_eq!(
             project_savings(&view, &assessment, &bound, None)?,
