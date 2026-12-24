@@ -700,6 +700,10 @@ pub struct DerivedSchedulePair {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == derived_outcome_spec(old(pairs)@),
 ))]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "The loop guard pairs.len() > 0 proves the subtraction of one cannot underflow before each removal"
+)]
 pub(crate) fn derive_active_schedule_pairs(
     pairs: &mut Vec<DerivedSchedulePair>,
 ) -> (Observed<bool>, Observed<i64>) {
