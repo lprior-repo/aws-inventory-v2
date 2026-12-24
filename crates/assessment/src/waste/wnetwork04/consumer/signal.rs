@@ -56,6 +56,19 @@ pub(super) fn core_signal(signal: Signal) -> CoreSignal {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (source == EvidenceState::Valid && provenance == EvidenceState::Valid && scope == Some(ScopeState::Complete))))]
+fn evidence_complete(
+    source: EvidenceState,
+    provenance: EvidenceState,
+    scope: Option<ScopeState>,
+) -> bool {
+    match (source, provenance, scope) {
+        (EvidenceState::Valid, EvidenceState::Valid, Some(ScopeState::Complete)) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == super::effective_signal_spec(*evidence, source, provenance, scope)))]
 pub(super) fn effective_signal(
     evidence: &NetworkEvidence<'_>,
@@ -63,11 +76,8 @@ pub(super) fn effective_signal(
     provenance: EvidenceState,
     scope: Option<ScopeState>,
 ) -> Option<Signal> {
-    if evidence.check_id == CheckId::FirewallEndpoint {
-        let attachment = if source == EvidenceState::Valid
-            && provenance == EvidenceState::Valid
-            && scope == Some(ScopeState::Complete)
-        {
+    if matches!(evidence.check_id, CheckId::FirewallEndpoint) {
+        let attachment = if evidence_complete(source, provenance, scope) {
             match evidence.observation {
                 Some(ObservationEvidence::Bound(observation)) => observation
                     .observed_attachment()
@@ -86,11 +96,8 @@ pub(super) fn effective_signal(
         }
         return result;
     }
-    if evidence.check_id == CheckId::Accelerator {
-        let state = if source == EvidenceState::Valid
-            && provenance == EvidenceState::Valid
-            && scope == Some(ScopeState::Complete)
-        {
+    if matches!(evidence.check_id, CheckId::Accelerator) {
+        let state = if evidence_complete(source, provenance, scope) {
             match evidence.observation {
                 Some(ObservationEvidence::Bound(observation)) => observation.accelerator_state(),
                 _ => AcceleratorState::Unknown,
