@@ -726,7 +726,7 @@ pub(crate) fn derive_active_schedule_pairs(
         };
         match pair.active {
             Observed::Missing | Observed::Partial => {
-                proof {
+                proof! {
                     reveal(derived_outcome_spec);
                 }
                 return (Observed::Missing, Observed::Missing);
@@ -740,7 +740,7 @@ pub(crate) fn derive_active_schedule_pairs(
             }
         }
     }
-    proof {
+    proof! {
         reveal(derived_outcome_spec);
     }
     let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
