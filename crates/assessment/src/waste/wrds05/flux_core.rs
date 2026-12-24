@@ -112,6 +112,7 @@ pub fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
     Some(candidate.max(MINIMUM_DOWNSIZE_GIB))
 }
 
+#[allow(clippy::manual_range_contains)]
 fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
     if db.allocated_gib < 0
         || match db.provisioned_throughput_mbps {
@@ -276,6 +277,7 @@ fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
         && v.delta == (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx
     } else { true }
 }))]
+#[allow(clippy::too_many_arguments)]
 pub fn classify_fields(
     check: CheckId,
     db_kind: DbKind,

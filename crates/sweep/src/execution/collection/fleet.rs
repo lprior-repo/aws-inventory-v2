@@ -24,7 +24,7 @@ pub(in crate::execution) async fn collect_shared(
     let context = RuntimeContext {
         bootstrap,
         store,
-        account,
+        account: account.clone(),
         lease_ms: resources.lease_ms,
         endpoints: Default::default(),
         consumers: page::consumer_index::ConsumerIndexRef::Shared(&shared.index),
@@ -37,12 +37,37 @@ pub(in crate::execution) async fn collect_shared(
         progress,
     };
     let regions = discover_target_regions(&context, target.regions).await?;
+    let home = resources.home.clone();
+    let filtered = target.regions.is_some();
+    let selected_regions: Vec<Region> = target
+        .regions
+        .map(|regions| regions.iter().cloned().map(Region::Regional).collect())
+        .unwrap_or_default();
+    let admit = async |work: &[WorkSpec]| {
+        match collection::plan_for_work(
+            store,
+            &account,
+            &home,
+            work,
+            filtered,
+            selected_regions.clone(),
+        )? {
+            Some(plan) => {
+                store
+                    .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+                    .await?
+            }
+            None => store.create_sweep_manifest(&sweep, &account).await?,
+        }
+        Ok(())
+    };
     let mut summary = seed_and_drain(
         &context,
         &sweep,
         &mut metrics,
         std::future::ready(Ok(regions.clone())),
         "region count overflow",
+        admit,
     )
     .await?;
     summary.enabled_regions = regions
@@ -85,7 +110,6 @@ async fn initialize_target(
         }
         (None, _) => SweepId::new(uuid::Uuid::new_v4().to_string())?,
     };
-    store.create_sweep_manifest(&sweep, &account).await?;
     Ok((sweep, account))
 }
 
