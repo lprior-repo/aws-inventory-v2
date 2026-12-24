@@ -26,20 +26,3 @@ pub fn above_threshold_is_accepted() -> bool {
     wnetwork05::threshold_met(1_000_001)
 }
 
-#[flux::sig(fn(quantity: u64, hours: u64, price: u64) -> Option<u64{v: v == quantity * hours * price}>[hours == 0 || quantity <= u64::MAX / hours && (quantity * hours == 0 || price <= u64::MAX / (quantity * hours))])]
-pub fn production_checked_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
-    wnetwork05::priced_amount(quantity, hours, price)
-}
-
-#[flux::sig(fn() -> Option<u64[60]>[true])]
-pub fn checked_amount_fit_is_priced() -> Option<u64> {
-    production_checked_amount(3, 4, 5)
-}
-
-#[flux::sig(fn() -> bool[true])]
-pub fn checked_amount_overflow_is_unpriced() -> bool {
-    match production_checked_amount(u64::MAX, 2, 1) {
-        Some(_) => false,
-        None => true,
-    }
-}

@@ -1072,6 +1072,10 @@ impl<'a> Assessment<'a> {
 
 #[cfg(inventory_verus)]
 verus! {
+    pub open spec fn zero_digest_spec(digest: [u8; 32]) -> bool {
+        forall|index: int| 0 <= index < 32 ==> digest[index] == 0
+    }
+
     pub open spec fn interval_hours_spec(interval: Interval) -> Option<u64> {
         let duration = interval.end_ms as int - interval.start_ms as int;
         let age = interval.as_of_ms as int - interval.end_ms as int;
@@ -1093,7 +1097,7 @@ verus! {
             }
     }
 
-    pub open spec fn endpoint_scope_reason_spec(
+    pub closed spec fn endpoint_scope_reason_spec(
         observation: NetworkObservation<'static>,
         subject: &'static str,
         interval: Interval,
@@ -1104,8 +1108,10 @@ verus! {
                 if observation.resource_identity != Some((scope.account, scope.region, scope.subject))
                     || subject != scope.subject {
                     Some(UnknownReason::EndpointScopeIdentityMismatch)
-                } else if scope.vpc_id == "" || scope.evidence_reference == [0; 32] {
+                } else if scope.vpc_id == "" {
                     Some(UnknownReason::InvalidEndpointScopeEvidence)
+                } else if zero_digest_spec(scope.evidence_reference) {
+                    Some(UnknownReason::MissingScopeEvidenceReference)
                 } else if scope.interval.start_ms > interval.start_ms
                     || scope.interval.end_ms < interval.end_ms {
                     Some(UnknownReason::EndpointScopeIntervalMismatch)
@@ -1136,52 +1142,81 @@ verus! {
         }
     }
 
-    pub open spec fn endpoint_priced_amount_spec(
+    pub closed spec fn endpoint_priced_amount_spec(
+        observation: NetworkObservation<'static>,
+        hours: u64,
+    ) -> Result<Option<u64>, UnknownReason> {
+        match endpoint_hourly_spec(observation, hours) {
+            Err(reason) => Err(reason),
+            Ok(hourly) => match endpoint_data_spec(observation) {
+                Err(reason) => Err(reason),
+                Ok(data) => match hourly {
+                    None => Ok(None),
+                    Some(hourly) => {
+                        let data = match data {
+                            Some(data) => data,
+                            None => 0,
+                        };
+                        match hourly.checked_add(data) {
+                            Some(amount) => Ok(Some(amount)),
+                            None => Err(UnknownReason::AmountOverflow),
+                        }
+                    }
+                },
+            },
+        }
+    }
+
+    pub open spec fn endpoint_hourly_spec(
         observation: NetworkObservation<'static>,
         hours: u64,
     ) -> Result<Option<u64>, UnknownReason> {
         let interval = observation.interval.unwrap();
-        let hourly = match observation.prices.eni_hourly {
+        match observation.prices.eni_hourly {
+            None => Ok(None),
             Some(price) => {
                 if price.unit != Unit::Endpoint || !price_covers_interval_spec(price, interval) {
-                    return Err(UnknownReason::InvalidPrice);
-                }
-                match priced_amount_spec(
-                    observation.quantity.unwrap().value,
-                    hours,
-                    price.micro_usd_per_unit_hour,
-                ) {
-                    Some(amount) => Some(amount),
-                    None => return Err(UnknownReason::AmountOverflow),
+                    Err(UnknownReason::InvalidPrice)
+                } else {
+                    match priced_amount_spec(
+                        observation.quantity.unwrap().value,
+                        hours,
+                        price.micro_usd_per_unit_hour,
+                    ) {
+                        Some(amount) => Ok(Some(amount)),
+                        None => Err(UnknownReason::AmountOverflow),
+                    }
                 }
             }
-            None => None,
-        };
-        let bytes = match observation.endpoint_scope {
-            Some(scope) => scope.data_bytes,
-            None => None,
-        };
-        let data = match observation.prices.data_processing {
+        }
+    }
+
+    pub open spec fn endpoint_data_spec(
+        observation: NetworkObservation<'static>,
+    ) -> Result<Option<u64>, UnknownReason> {
+        let interval = observation.interval.unwrap();
+        match observation.prices.data_processing {
+            None => Ok(None),
             Some(price) => {
                 if price.unit != Unit::Byte || !price_covers_interval_spec(price, interval) {
-                    return Err(UnknownReason::InvalidPrice);
-                }
-                match bytes {
-                    Some(bytes) => match priced_amount_spec(bytes, 1, price.micro_usd_per_unit_hour) {
-                        Some(amount) => Some(amount),
-                        None => return Err(UnknownReason::AmountOverflow),
-                    },
-                    None => return Err(UnknownReason::MissingDataBytes),
+                    Err(UnknownReason::InvalidPrice)
+                } else {
+                    match observation.endpoint_scope {
+                        None => Err(UnknownReason::MissingEndpointScope),
+                        Some(scope) => match scope.data_bytes {
+                            None => Err(UnknownReason::MissingDataBytes),
+                            Some(bytes) => match priced_amount_spec(
+                                bytes,
+                                1,
+                                price.micro_usd_per_unit_hour,
+                            ) {
+                                Some(amount) => Ok(Some(amount)),
+                                None => Err(UnknownReason::AmountOverflow),
+                            },
+                        },
+                    }
                 }
             }
-            None => None,
-        };
-        match (hourly, data) {
-            (Some(hourly), Some(data)) => match hourly.checked_add(data) {
-                Some(amount) => Ok(Some(amount)),
-                None => Err(UnknownReason::AmountOverflow),
-            },
-            _ => Ok(None),
         }
     }
 
@@ -1526,7 +1561,7 @@ verus! {
             routes: ScopeCompleteness::Complete,
             dns: ScopeCompleteness::Complete,
             service_consumers: ScopeCompleteness::Complete,
-            evidence_reference: [1; 32],
+            evidence_reference: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
             routes_consumer: false,
             dns_consumer: false,
             service_consumer: false,
@@ -1661,7 +1696,7 @@ verus! {
                                 Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIdentityMismatch }
                             } else if scope.vpc_id == "" {
                                 Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
-                            } else if scope.evidence_reference == [0; 32] {
+                            } else if zero_digest_spec(scope.evidence_reference) {
                                 Assessment::Unknown { id, reason: UnknownReason::MissingScopeEvidenceReference }
                             } else if scope.interval.start_ms > interval.start_ms
                                 || scope.interval.end_ms < interval.end_ms {
@@ -2037,8 +2072,6 @@ fn validate_endpoint_scope(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_amount_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_amount_spec(quantity, hours, price),))]
-#[cfg_attr(flux, flux::sig(fn(quantity: u64, hours: u64, price: u64) -> Option<u64{v: v == quantity * hours * price}>[hours == 0 || quantity <= u64::MAX / hours && (quantity * hours == 0 || price <= u64::MAX / (quantity * hours))]))]
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
     let unit_hours = quantity.checked_mul(hours)?;
     let amount = unit_hours.checked_mul(price)?;

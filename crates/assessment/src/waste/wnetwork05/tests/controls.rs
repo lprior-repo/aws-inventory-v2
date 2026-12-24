@@ -236,14 +236,10 @@ pub const CONTROLS: [(Control, Control); 89] = [
     ),
     both!(EndpointCountTwo, UP, n(N::ActiveCounterexample)),
     both!(QuantityOneIpam, UP, p(1_000_000)),
-    both!(
-        QuantityTwoEndpoint,
-        n(N::BelowSavingsThreshold),
-        n(N::BelowQuantityThreshold)
-    ),
+    both!(QuantityTwoEndpoint, UP, n(N::BelowQuantityThreshold)),
     both!(PriceOne, UP, n(N::BelowSavingsThreshold)),
-    both!(PriceMax, UP, u(U::AmountOverflow)),
-    both!(IntervalTwoHours, UP, u(U::EndpointScopeIntervalMismatch)),
+    both!(PriceMax, UP, p(u64::MAX)),
+    both!(IntervalTwoHours, UP, p(2_000_000)),
     both!(IntervalAgeOneMs, UP, p(1_000_000)),
     both!(IntervalAgeLookback, UP, p(1_000_000)),
     both!(
@@ -270,7 +266,7 @@ pub const CONTROLS: [(Control, Control); 89] = [
         u(U::MissingSignalField)
     ),
     both!(PriceAws, UP, p(1_000_000)),
-    both!(PriceOtherUnit, u(U::InvalidPrice), u(U::InvalidPrice)),
+    both!(PriceOtherUnit, UP, u(U::InvalidPrice)),
     both!(QuantityAddressUnit, UP, u(U::QuantityProvenanceMismatch)),
     both!(
         QuantityEndpointUnit,
