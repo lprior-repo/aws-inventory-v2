@@ -105,7 +105,7 @@ fn redshift() -> RedshiftInput {
         region_id: REGION.to_owned(),
         window_start_ms: START,
         lookback_days: 30,
-        cpu: redshift_queries(&[0; 30]),
+        queries: redshift_queries(&[0; 30]),
         connections: redshift_connections(&[0; 30]),
         protected: false,
         retention_locked: false,
@@ -189,7 +189,7 @@ fn idle_redshift_requires_both_cluster_level_series_and_yields_only_its_id() {
             finding: wother01::Finding {
                 check: CheckId::IdleRedshiftCluster,
                 evidence: Evidence::RedshiftCluster {
-                    cpu_days: 30,
+                    query_days: 30,
                     connection_days: 30,
                 },
                 unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
@@ -277,7 +277,7 @@ fn metric_scope_identity_statistics_and_units_are_validated() {
     );
 
     let mut input = redshift();
-    input.cpu.scope = MetricScope::CacheNode;
+    input.queries.scope = MetricScope::CacheNode;
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -465,7 +465,7 @@ fn bounded_input_caps_are_enforced() {
     );
 
     let mut redshift_input = redshift();
-    redshift_input.cpu.samples.resize(
+    redshift_input.queries.samples.resize(
         MAX_DAILY_POINTS + 1,
         Sample {
             timestamp_ms: START,
@@ -500,7 +500,7 @@ fn check_ids_are_stable_and_separate() {
 #[test]
 fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     let mut input = redshift();
-    input.cpu.samples.pop();
+    input.queries.samples.pop();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -510,7 +510,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.cpu.owner_cluster_id = "another-cluster".to_owned();
+    input.queries.owner_cluster_id = "another-cluster".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -520,7 +520,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.cpu.region_id = "us-west-2".to_owned();
+    input.queries.region_id = "us-west-2".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -597,7 +597,7 @@ fn one_query_on_any_day_blocks_redshift_idle() {
     let mut queries = [0_u64; 30];
     queries[14] = 1;
     let mut input = redshift();
-    input.cpu = redshift_queries(&queries);
+    input.queries = redshift_queries(&queries);
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NoFinding {
@@ -609,10 +609,10 @@ fn one_query_on_any_day_blocks_redshift_idle() {
 #[test]
 fn redshift_cpu_series_is_not_query_evidence() {
     let mut input = redshift();
-    input.cpu.identity = MetricIdentity::CpuUtilization;
-    input.cpu.unit = MetricUnit::Percent;
-    input.cpu.statistic = MetricStatistic::Maximum;
-    input.cpu.samples = percent_samples(&[0; 30]);
+    input.queries.identity = MetricIdentity::CpuUtilization;
+    input.queries.unit = MetricUnit::Percent;
+    input.queries.statistic = MetricStatistic::Maximum;
+    input.queries.samples = percent_samples(&[0; 30]);
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {

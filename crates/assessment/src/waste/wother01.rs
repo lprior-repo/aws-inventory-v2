@@ -4,6 +4,7 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum CheckId {
     IdleElastiCacheCluster,
     IdleRedshiftCluster,
@@ -97,6 +98,7 @@ pub struct MetricRule {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum Remediation {
     OwnerReviewBeforeCacheResizeOrRetirement,
     OwnerReviewBeforeRedshiftSuspendOrResize,
@@ -155,6 +157,7 @@ const REDSHIFT_POLICY: PolicyDefinition = PolicyDefinition {
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum NotAssessedReason {
     InvalidLookback,
     InvalidWindow,
@@ -180,6 +183,7 @@ pub enum NotAssessedReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum IneligibleReason {
     UnsupportedEngine,
     Protected,
@@ -189,17 +193,20 @@ pub enum IneligibleReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum UnpricedReason {
     NoProvenBillableQuantity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum Evidence {
     CacheCluster { covered_nodes: usize, days: u16 },
-    RedshiftCluster { cpu_days: u16, connection_days: u16 },
+    RedshiftCluster { query_days: u16, connection_days: u16 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub struct Finding {
     pub check: CheckId,
     pub evidence: Evidence,
@@ -208,6 +215,7 @@ pub struct Finding {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum Classification {
     Idle {
         finding: Finding,
@@ -245,11 +253,39 @@ pub struct RedshiftInput {
     pub region_id: String,
     pub window_start_ms: i64,
     pub lookback_days: u16,
-    pub cpu: Series,
+    pub queries: Series,
     pub connections: Series,
     pub protected: bool,
     pub retention_locked: bool,
     pub reserved_or_dr: Option<bool>,
+}
+
+/// Digested cache facts. `validation` is `Ok(true)` when every node's every day is zero,
+/// `Ok(false)` when any sample is nonzero, and `Err` when the evidence is not assessable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub struct CacheDecision {
+    pub engine_supported: bool,
+    pub protected: bool,
+    pub retention_locked: bool,
+    pub standby: Option<bool>,
+    pub covered_nodes: usize,
+    pub lookback_days: u16,
+    pub validation: Result<bool, NotAssessedReason>,
+    pub remediation: Remediation,
+}
+
+/// Digested Redshift facts. `validation` is `Ok(true)` when queries and connections are all zero,
+/// `Ok(false)` when either has a nonzero day, and `Err` when the evidence is not assessable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub struct RedshiftDecision {
+    pub protected: bool,
+    pub retention_locked: bool,
+    pub reserved_or_dr: Option<bool>,
+    pub lookback_days: u16,
+    pub validation: Result<bool, NotAssessedReason>,
+    pub remediation: Remediation,
 }
 
 pub const MAX_NODES: usize = 16;
@@ -260,19 +296,215 @@ pub const MAX_PERCENT_MILLI: u32 = 100_000;
 pub const LOOKBACK_DAYS: u16 = 30;
 const DAY_MS: i64 = 86_400_000;
 
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn idle_model(check: CheckId, evidence: Evidence, remediation: Remediation) -> Classification {
+    Classification::Idle {
+        finding: Finding {
+            check,
+            evidence,
+            unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
+            remediation,
+        },
+    }
+}
+
+pub open spec fn cache_model(d: CacheDecision) -> Classification {
+    if !d.engine_supported {
+        Classification::NotEligible {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: IneligibleReason::UnsupportedEngine,
+        }
+    } else if d.protected {
+        Classification::NotEligible {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: IneligibleReason::Protected,
+        }
+    } else if d.retention_locked {
+        Classification::NotEligible {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: IneligibleReason::RetentionLocked,
+        }
+    } else {
+        match d.standby {
+            None => Classification::NotAssessed {
+                check: CheckId::IdleElastiCacheCluster,
+                reason: NotAssessedReason::ExclusionEvidenceMissing,
+            },
+            Some(true) => Classification::NotEligible {
+                check: CheckId::IdleElastiCacheCluster,
+                reason: IneligibleReason::Standby,
+            },
+            Some(false) => match d.validation {
+                Err(reason) => Classification::NotAssessed {
+                    check: CheckId::IdleElastiCacheCluster,
+                    reason,
+                },
+                Ok(true) => idle_model(
+                    CheckId::IdleElastiCacheCluster,
+                    Evidence::CacheCluster { covered_nodes: d.covered_nodes, days: d.lookback_days },
+                    d.remediation,
+                ),
+                Ok(false) => Classification::NoFinding { check: CheckId::IdleElastiCacheCluster },
+            },
+        }
+    }
+}
+
+pub open spec fn redshift_model(d: RedshiftDecision) -> Classification {
+    if d.protected {
+        Classification::NotEligible {
+            check: CheckId::IdleRedshiftCluster,
+            reason: IneligibleReason::Protected,
+        }
+    } else if d.retention_locked {
+        Classification::NotEligible {
+            check: CheckId::IdleRedshiftCluster,
+            reason: IneligibleReason::RetentionLocked,
+        }
+    } else {
+        match d.reserved_or_dr {
+            None => Classification::NotAssessed {
+                check: CheckId::IdleRedshiftCluster,
+                reason: NotAssessedReason::ExclusionEvidenceMissing,
+            },
+            Some(true) => Classification::NotEligible {
+                check: CheckId::IdleRedshiftCluster,
+                reason: IneligibleReason::ReservedOrDisasterRecovery,
+            },
+            Some(false) => match d.validation {
+                Err(reason) => Classification::NotAssessed {
+                    check: CheckId::IdleRedshiftCluster,
+                    reason,
+                },
+                Ok(true) => idle_model(
+                    CheckId::IdleRedshiftCluster,
+                    Evidence::RedshiftCluster { query_days: d.lookback_days, connection_days: d.lookback_days },
+                    d.remediation,
+                ),
+                Ok(false) => Classification::NoFinding { check: CheckId::IdleRedshiftCluster },
+            },
+        }
+    }
+}
+
+} // verus!
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_model(check, evidence, remediation)))]
+fn idle_finding(check: CheckId, evidence: Evidence, remediation: Remediation) -> Classification {
+    Classification::Idle {
+        finding: Finding {
+            check,
+            evidence,
+            unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
+            remediation,
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == cache_model(decision)))]
+pub fn classify_cache_decision(decision: CacheDecision) -> Classification {
+    let check = CheckId::IdleElastiCacheCluster;
+    if !decision.engine_supported {
+        return Classification::NotEligible {
+            check,
+            reason: IneligibleReason::UnsupportedEngine,
+        };
+    }
+    if decision.protected {
+        return Classification::NotEligible {
+            check,
+            reason: IneligibleReason::Protected,
+        };
+    }
+    if decision.retention_locked {
+        return Classification::NotEligible {
+            check,
+            reason: IneligibleReason::RetentionLocked,
+        };
+    }
+    match decision.standby {
+        None => {
+            return Classification::NotAssessed {
+                check,
+                reason: NotAssessedReason::ExclusionEvidenceMissing,
+            };
+        }
+        Some(true) => {
+            return Classification::NotEligible {
+                check,
+                reason: IneligibleReason::Standby,
+            };
+        }
+        Some(false) => {}
+    }
+    match decision.validation {
+        Err(reason) => Classification::NotAssessed { check, reason },
+        Ok(true) => idle_finding(
+            check,
+            Evidence::CacheCluster {
+                covered_nodes: decision.covered_nodes,
+                days: decision.lookback_days,
+            },
+            decision.remediation,
+        ),
+        Ok(false) => Classification::NoFinding { check },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == redshift_model(decision)))]
+pub fn classify_redshift_decision(decision: RedshiftDecision) -> Classification {
+    let check = CheckId::IdleRedshiftCluster;
+    if decision.protected {
+        return Classification::NotEligible {
+            check,
+            reason: IneligibleReason::Protected,
+        };
+    }
+    if decision.retention_locked {
+        return Classification::NotEligible {
+            check,
+            reason: IneligibleReason::RetentionLocked,
+        };
+    }
+    match decision.reserved_or_dr {
+        None => {
+            return Classification::NotAssessed {
+                check,
+                reason: NotAssessedReason::ExclusionEvidenceMissing,
+            };
+        }
+        Some(true) => {
+            return Classification::NotEligible {
+                check,
+                reason: IneligibleReason::ReservedOrDisasterRecovery,
+            };
+        }
+        Some(false) => {}
+    }
+    match decision.validation {
+        Err(reason) => Classification::NotAssessed { check, reason },
+        Ok(true) => idle_finding(
+            check,
+            Evidence::RedshiftCluster {
+                query_days: decision.lookback_days,
+                connection_days: decision.lookback_days,
+            },
+            decision.remediation,
+        ),
+        Ok(false) => Classification::NoFinding { check },
+    }
+}
+
 pub fn policy(check: CheckId) -> &'static PolicyDefinition {
     match check {
         CheckId::IdleElastiCacheCluster => &ELASTICACHE_POLICY,
         CheckId::IdleRedshiftCluster => &REDSHIFT_POLICY,
     }
-}
-
-fn not_assessed(check: CheckId, reason: NotAssessedReason) -> Classification {
-    Classification::NotAssessed { check, reason }
-}
-
-fn not_eligible(check: CheckId, reason: IneligibleReason) -> Classification {
-    Classification::NotEligible { check, reason }
 }
 
 fn valid_identifier(id: &str) -> bool {
@@ -437,56 +669,22 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
     Ok(())
 }
 
-fn protection_reason(protected: bool, retained: bool) -> Option<IneligibleReason> {
-    if protected {
-        Some(IneligibleReason::Protected)
-    } else if retained {
-        Some(IneligibleReason::RetentionLocked)
-    } else {
-        None
-    }
-}
-
-fn idle_finding(check: CheckId, evidence: Evidence) -> Classification {
-    Classification::Idle {
-        finding: Finding {
-            check,
-            evidence,
-            unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
-            remediation: policy(check).remediation,
-        },
-    }
-}
-
-pub fn classify_cache(input: &CacheInput) -> Classification {
-    let check = CheckId::IdleElastiCacheCluster;
-    let definition = policy(check);
-    if !definition.eligible_engines.contains(&input.engine) {
-        return not_eligible(check, IneligibleReason::UnsupportedEngine);
-    }
-    if let Some(reason) = protection_reason(input.protected, input.retention_locked) {
-        return not_eligible(check, reason);
-    }
-    match input.standby {
-        Some(false) => {}
-        Some(true) => return not_eligible(check, IneligibleReason::Standby),
-        None => return not_assessed(check, NotAssessedReason::ExclusionEvidenceMissing),
-    }
-    let end = match window_end(input.window_start_ms, input.lookback_days) {
-        Ok(end) => end,
-        Err(reason) => return not_assessed(check, reason),
-    };
+/// Validates the cache evidence in the order the contract reports it. Stops at the first
+/// nonzero node, so a malformed later node is not reported once a nonzero day is seen.
+fn validate_cache(
+    input: &CacheInput,
+    definition: &PolicyDefinition,
+) -> Result<bool, NotAssessedReason> {
+    let end = window_end(input.window_start_ms, input.lookback_days)?;
     if !valid_resource_identity(&input.cluster_id, &input.region_id) {
-        return not_assessed(check, NotAssessedReason::InvalidIdentifier);
+        return Err(NotAssessedReason::InvalidIdentifier);
     }
-    if let Err(reason) = cache_coverage_valid(input) {
-        return not_assessed(check, reason);
-    }
+    cache_coverage_valid(input)?;
     let Some(rule) = definition.signals.first().copied() else {
-        return not_assessed(check, NotAssessedReason::WrongMetric);
+        return Err(NotAssessedReason::WrongMetric);
     };
     for node in &input.nodes {
-        let all_zero = match validate_series(
+        let all_zero = validate_series(
             &node.processed_commands,
             rule,
             &input.cluster_id,
@@ -494,59 +692,35 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
             &node.node_id,
             input.window_start_ms,
             end,
-        ) {
-            Ok(all_zero) => all_zero,
-            Err(reason) => return not_assessed(check, reason),
-        };
+        )?;
         if !all_zero {
-            return Classification::NoFinding { check };
+            return Ok(false);
         }
     }
-    idle_finding(
-        check,
-        Evidence::CacheCluster {
-            covered_nodes: input.nodes.len(),
-            days: input.lookback_days,
-        },
-    )
+    Ok(true)
 }
 
-pub fn classify_redshift(input: &RedshiftInput) -> Classification {
-    let check = CheckId::IdleRedshiftCluster;
-    let definition = policy(check);
-    if let Some(reason) = protection_reason(input.protected, input.retention_locked) {
-        return not_eligible(check, reason);
-    }
-    match input.reserved_or_dr {
-        Some(false) => {}
-        Some(true) => {
-            return not_eligible(check, IneligibleReason::ReservedOrDisasterRecovery);
-        }
-        None => return not_assessed(check, NotAssessedReason::ExclusionEvidenceMissing),
-    }
-    let end = match window_end(input.window_start_ms, input.lookback_days) {
-        Ok(end) => end,
-        Err(reason) => return not_assessed(check, reason),
-    };
+fn validate_redshift(
+    input: &RedshiftInput,
+    definition: &PolicyDefinition,
+) -> Result<bool, NotAssessedReason> {
+    let end = window_end(input.window_start_ms, input.lookback_days)?;
     if !valid_resource_identity(&input.cluster_id, &input.region_id) {
-        return not_assessed(check, NotAssessedReason::InvalidIdentifier);
+        return Err(NotAssessedReason::InvalidIdentifier);
     }
-    let [cpu_rule, connections_rule] = definition.signals else {
-        return not_assessed(check, NotAssessedReason::WrongMetric);
+    let [queries_rule, connections_rule] = definition.signals else {
+        return Err(NotAssessedReason::WrongMetric);
     };
-    let cpu_zero = match validate_series(
-        &input.cpu,
-        *cpu_rule,
+    let queries_zero = validate_series(
+        &input.queries,
+        *queries_rule,
         &input.cluster_id,
         &input.region_id,
         &input.cluster_id,
         input.window_start_ms,
         end,
-    ) {
-        Ok(all_zero) => all_zero,
-        Err(reason) => return not_assessed(check, reason),
-    };
-    let connections_zero = match validate_series(
+    )?;
+    let connections_zero = validate_series(
         &input.connections,
         *connections_rule,
         &input.cluster_id,
@@ -554,18 +728,32 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
         &input.cluster_id,
         input.window_start_ms,
         end,
-    ) {
-        Ok(all_zero) => all_zero,
-        Err(reason) => return not_assessed(check, reason),
-    };
-    if !cpu_zero || !connections_zero {
-        return Classification::NoFinding { check };
-    }
-    idle_finding(
-        check,
-        Evidence::RedshiftCluster {
-            cpu_days: input.lookback_days,
-            connection_days: input.lookback_days,
-        },
-    )
+    )?;
+    Ok(queries_zero && connections_zero)
+}
+
+pub fn classify_cache(input: &CacheInput) -> Classification {
+    let definition = policy(CheckId::IdleElastiCacheCluster);
+    classify_cache_decision(CacheDecision {
+        engine_supported: definition.eligible_engines.contains(&input.engine),
+        protected: input.protected,
+        retention_locked: input.retention_locked,
+        standby: input.standby,
+        covered_nodes: input.nodes.len(),
+        lookback_days: input.lookback_days,
+        validation: validate_cache(input, definition),
+        remediation: definition.remediation,
+    })
+}
+
+pub fn classify_redshift(input: &RedshiftInput) -> Classification {
+    let definition = policy(CheckId::IdleRedshiftCluster);
+    classify_redshift_decision(RedshiftDecision {
+        protected: input.protected,
+        retention_locked: input.retention_locked,
+        reserved_or_dr: input.reserved_or_dr,
+        lookback_days: input.lookback_days,
+        validation: validate_redshift(input, definition),
+        remediation: definition.remediation,
+    })
 }
