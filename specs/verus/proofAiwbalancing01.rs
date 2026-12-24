@@ -5,11 +5,12 @@ mod fact_decision;
 pub mod evidence {
     pub mod fact {
         pub use crate::fact_decision::{
-            ObservationKey, observation_key_fields, observation_keys_match,
+            ObservationKey, observation_key_fields, observation_key_from_parts,
+            observation_keys_match,
         };
     }
 }
-use crate::evidence::fact::ObservationKey;
+use crate::evidence::fact::{ObservationKey, observation_key_from_parts};
 #[path = "../../crates/assessment/src/waste/wbalancing01.rs"]
 mod wbalancing01;
 use wbalancing01::*;
@@ -136,9 +137,39 @@ fn witness_key_observation(id: CheckId, subject: ObservationKey) -> (result: Obs
         result.id == id,
         result.subject == subject,
         result.kind == Kind::Elbv2LoadBalancer,
+        result.source == Some(
+            match id {
+                CheckId::LoadBalancerNoTargets => AwsSource::DescribeTargetGroups,
+                CheckId::LoadBalancerEmptyListeners => AwsSource::DescribeLoadBalancers,
+            },
+        ),
+        result.dependency_source == Some(
+            match id {
+                CheckId::LoadBalancerNoTargets => AwsSource::DescribeTargetHealth,
+                CheckId::LoadBalancerEmptyListeners => AwsSource::DescribeListeners,
+            },
+        ),
         result.provenance.is_some(),
+        result.provenance->Some_0.evidence_id == 7,
+        result.provenance->Some_0.scope_digest == 7,
+        result.provenance->Some_0.observation_digest == 7,
         result.interval.is_some(),
+        result.interval->Some_0.start_ms == 0,
+        result.interval->Some_0.end_ms == 2592000000,
+        result.interval->Some_0.complete,
         result.scope == EvidenceScope::Complete,
+        result.signal == Some(
+            match id {
+                CheckId::LoadBalancerNoTargets => Signal {
+                    unit: SignalUnit::RegisteredTargets,
+                    count: 0,
+                },
+                CheckId::LoadBalancerEmptyListeners => Signal {
+                    unit: SignalUnit::Listeners,
+                    count: 0,
+                },
+            },
+        ),
         result.role_evidence == RoleEvidence::Applicable,
 {
     match id {
@@ -197,7 +228,7 @@ fn witness_key_price(observation: Observation<ObservationKey>) -> (result: Price
 }
 
 fn witness_observation_key_identity_for(id: CheckId) {
-    let subject = ObservationKey { stable_id: [1u8;32], period: 17 };
+    let subject = observation_key_from_parts([1u8; 32], 17);
     let observation = witness_key_observation(id, subject);
     let price = witness_key_price(observation);
     let accepted = classify(observation, Some(price));
@@ -211,7 +242,7 @@ fn witness_observation_key_identity_for(id: CheckId) {
         },
     );
 
-    let changed_period = ObservationKey { stable_id: [1u8;32], period: 18 };
+    let changed_period = observation_key_from_parts([1u8; 32], 18);
     let period_substitution = witness_key_observation(id, changed_period);
     let period_result = classify(period_substitution, Some(price));
     let expected_period = Classification::Match(
@@ -224,7 +255,9 @@ fn witness_observation_key_identity_for(id: CheckId) {
         },
     );
 
-    let changed_stable_id = ObservationKey { stable_id: [2u8;32], period: 17 };
+    let mut changed_bytes = [1u8; 32];
+    changed_bytes[0] = 2;
+    let changed_stable_id = observation_key_from_parts(changed_bytes, 17);
     let stable_id_substitution = witness_key_observation(id, changed_stable_id);
     let stable_id_result = classify(stable_id_substitution, Some(price));
     let expected_stable_id = Classification::Match(

@@ -459,7 +459,7 @@ fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssesse
         reveal(observation_fault_spec);
         reveal(policy_core_spec);
     }
-    if observation.role_evidence == RoleEvidence::Unknown {
+    if matches!(observation.role_evidence, RoleEvidence::Unknown) {
         return Some(NotAssessedReason::UnknownRoleEvidence);
     }
     let valid_role = matches!(
@@ -629,6 +629,20 @@ fn same_interval(left: Interval, right: Interval) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
+fn same_provenance(left: &Option<Provenance>, right: &Option<Provenance>) -> bool {
+    match (*left, *right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => {
+            left.evidence_id == right.evidence_id
+                && left.scope_digest == right.scope_digest
+                && left.observation_digest == right.observation_digest
+        }
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (left.identity_model() == right.identity_model())))]
 fn same_subject<S: SubjectIdentity>(left: &S, right: &S) -> bool {
     S::same_identity(left, right)
@@ -657,16 +671,16 @@ fn price_fault<S: Copy + SubjectIdentity>(
     if !same_interval(price.interval, interval) {
         return Some(UnpricedReason::IntervalMismatch);
     }
-    if price.unit != PriceUnit::LoadBalancerHours {
+    if !matches!(price.unit, PriceUnit::LoadBalancerHours) {
         return Some(UnpricedReason::UnitMismatch);
     }
-    if price.source != PriceSource::AwsPriceList {
+    if !matches!(price.source, PriceSource::AwsPriceList) {
         return Some(UnpricedReason::UnknownSource);
     }
     if price.provenance.is_none() {
         return Some(UnpricedReason::MissingProvenance);
     }
-    if price.provenance != observation.provenance {
+    if !same_provenance(&price.provenance, &observation.provenance) {
         return Some(UnpricedReason::ProvenanceMismatch);
     }
     if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
