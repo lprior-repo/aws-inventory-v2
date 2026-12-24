@@ -124,10 +124,16 @@ fn evidence_source(
     Ok(format!("network-evidence://{}", hasher.finalize().to_hex()))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FixedSavingsReport<'a> {
     pub assessment: Assessment<'a>,
+    pub finding: Option<Finding>,
     pub csv: Option<String>,
+}
+
+struct Projection {
+    finding: Finding,
+    csv: String,
 }
 
 pub fn project_fixed_savings_with_assessment<'a>(
@@ -141,7 +147,7 @@ pub fn project_fixed_savings_with_assessment<'a>(
         return Err(ReportError::SubjectMismatch);
     }
     let assessment = assess_fixed(input)?;
-    let csv = project_assessment(
+    let projection = project_assessment(
         input,
         assessment,
         resource,
@@ -149,7 +155,15 @@ pub fn project_fixed_savings_with_assessment<'a>(
         observed_at_ms,
         cost_consent,
     )?;
-    Ok(FixedSavingsReport { assessment, csv })
+    let (finding, csv) = match projection {
+        Some(Projection { finding, csv }) => (Some(finding), Some(csv)),
+        None => (None, None),
+    };
+    Ok(FixedSavingsReport {
+        assessment,
+        finding,
+        csv,
+    })
 }
 
 pub fn project_fixed_savings<'a>(
@@ -176,10 +190,11 @@ fn project_assessment<'a>(
     evidence_reference: EvidenceReference,
     observed_at_ms: u64,
     cost_consent: bool,
-) -> Result<Option<String>, ReportError> {
+) -> Result<Option<Projection>, ReportError> {
     if matches!(assessment, Assessment::NoMatch { .. }) {
         return Ok(None);
     }
+    let matched = matches!(assessment, Assessment::Match { .. });
     let priced = match assessment {
         Assessment::Match {
             matched:
@@ -203,22 +218,31 @@ fn project_assessment<'a>(
         _ => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
-    let basis = match daily {
-        Some((_, micros)) => AmountBasis::Gross { usd_micros: micros },
-        None => AmountBasis::Absent,
+    // A match has complete 30-day coverage; a missing quote leaves the amount
+    // uncertain, not the coverage. Only an unknown assessment is an evidence gap.
+    let (coverage, reason, basis) = match (daily.as_ref(), matched) {
+        (Some((_, micros)), _) => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Gross {
+                usd_micros: *micros,
+            },
+        ),
+        (None, true) => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 },
+        ),
+        (None, false) => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
     };
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        if daily.is_some() {
-            CoverageClass::Fresh
-        } else {
-            CoverageClass::NoCoverage
-        },
-        if daily.is_some() {
-            ReasonCode::None
-        } else {
-            ReasonCode::FieldAbsent
-        },
+        coverage,
+        reason,
         observed_at_ms,
         1000,
         basis,
@@ -283,7 +307,8 @@ fn project_assessment<'a>(
         redaction
     };
     let safe = share_view(&view, &redaction)?;
-    Ok(Some(encode_savings_csv(&view, &safe, &[recommendation])?))
+    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+    Ok(Some(Projection { finding, csv }))
 }
 
 #[derive(Debug, Error)]
@@ -343,7 +368,7 @@ pub fn project_fixed_savings_batch<'a>(
             observed_at_ms,
             cost_consent,
         )?;
-        let mut row = report.unwrap_or_default();
+        let mut row = report.map(|projection| projection.csv).unwrap_or_default();
         if !row.is_empty() {
             if !row.starts_with(SAVINGS_CSV_HEADER) {
                 return Err(BatchReportError::OutputTooLarge);

@@ -1,5 +1,7 @@
 use super::*;
-use inventory_assessment::evidence::fact::EvidenceReference;
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, EvidenceReference, Finding, ReasonCode,
+};
 use inventory_assessment::prices::p01::Currency as PriceCurrency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p06::{
@@ -221,6 +223,19 @@ fn project(input: FixedAssessmentInput<'_, '_, '_>, key: &ResourceKey) -> Option
         true,
     )
     .assert_ok("real report path preserves assessment evidence")
+}
+
+fn published_envelope(
+    finding: Option<Finding>,
+) -> Option<(CoverageClass, ReasonCode, AmountBasis)> {
+    finding.map(|finding| {
+        let envelope = finding.envelope();
+        (
+            envelope.coverage_class(),
+            envelope.reason_code(),
+            envelope.amount_basis(),
+        )
+    })
 }
 
 fn expected_row(amount: &str, coverage: &str) -> String {
@@ -804,6 +819,23 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             }
         ));
         assert_eq!(incomplete.savings_minor(), None);
+        let gap = project_fixed_savings_with_assessment(
+            incomplete_input,
+            &key,
+            EvidenceReference::from_bytes([7; 32]),
+            1_735_689_600_000,
+            true,
+        )
+        .assert_ok("incomplete datapoints project as an evidence gap");
+        assert_eq!(
+            published_envelope(gap.finding),
+            Some((
+                CoverageClass::NoCoverage,
+                ReasonCode::FieldAbsent,
+                AmountBasis::Absent
+            ))
+        );
+        assert_eq!(gap.csv, Some(expected_row("", "unknown")));
 
         let mut unpriced_specs = specs;
         let component = if id == NAT {
@@ -879,6 +911,14 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             }
         ));
         assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
+        assert_eq!(
+            published_envelope(unpriced_report.finding),
+            Some((
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 }
+            ))
+        );
     }
 }
 
@@ -1007,6 +1047,14 @@ proptest! {
         prop_assert_eq!(blocked.assessment.savings_minor(), None);
         let blocked_csv = expected_row("", "unknown");
         prop_assert_eq!(blocked.csv.as_deref(), Some(blocked_csv.as_str()));
+        prop_assert_eq!(
+            published_envelope(blocked.finding),
+            Some((
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::Uncertain { usd_micros: 0 }
+            ))
+        );
     }
 }
 
@@ -1436,6 +1484,14 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         }
     ));
     assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
+    assert_eq!(
+        published_envelope(unpriced_report.finding),
+        Some((
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Uncertain { usd_micros: 0 }
+        ))
+    );
     let recovered = assess_fixed(good_nat).assert_ok("valid NAT evidence recovers after rejection");
     assert_eq!(recovered.savings_minor(), Some(324_000_000_000));
     assert_eq!(
