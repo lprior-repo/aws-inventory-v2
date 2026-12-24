@@ -113,14 +113,16 @@ fn dhcp(configurations: &[(&str, &[&str])]) -> Value {
 #[test]
 fn dhcp_options_aws_default_excluded_owner_configured_deployed() -> Result<()> {
     let kind = "AWS::EC2::DHCPOptions";
-    for domain in ["ap-northeast-1.compute.internal", "ec2.internal"] {
+    // The test Region is us-east-1, so its default domains are `ec2.internal`
+    // and `us-east-1.compute.internal`.
+    for domain in ["ec2.internal", "us-east-1.compute.internal"] {
         let default = dhcp(&[
             ("domain-name", &[domain]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),
         ]);
         assert_eq!(decide(kind, &default)?, Deployment::Excluded, "{domain}");
     }
-    let owner_sets: [&[(&str, &[&str])]; 4] = [
+    let owner_sets: [&[(&str, &[&str])]; 6] = [
         &[
             ("domain-name", &["corp.example.com"]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),
@@ -135,6 +137,17 @@ fn dhcp_options_aws_default_excluded_owner_configured_deployed() -> Result<()> {
             ("ntp-servers", &["169.254.169.123"]),
         ],
         &[("domain-name-servers", &["AmazonProvidedDNS"])],
+        // A custom domain that merely ends in `.compute.internal` is owner
+        // configured, not the AWS default: its prefix is not this Region.
+        &[
+            ("domain-name", &["corp.compute.internal"]),
+            ("domain-name-servers", &["AmazonProvidedDNS"]),
+        ],
+        // Another Region's compute domain in us-east-1 is also owner configured.
+        &[
+            ("domain-name", &["ap-northeast-1.compute.internal"]),
+            ("domain-name-servers", &["AmazonProvidedDNS"]),
+        ],
     ];
     for set in owner_sets {
         assert_eq!(decide(kind, &dhcp(set))?, Deployment::Deployed, "{set:?}");

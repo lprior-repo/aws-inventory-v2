@@ -189,6 +189,65 @@ async fn postgres_separates_unfinished_work_from_observed_history() -> TestResul
     Ok(())
 }
 
+/// Two observations tie at the same timestamp on one scope: `z-complete` sorts
+/// lexicographically after `a-failed`, so the old freshness ordering reported
+/// the complete outcome. The shared latest-observation logic prioritizes the
+/// non-complete failure instead, and freshness must agree with it.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_freshness_reports_a_tied_failure_over_a_complete_without_retained_order() -> TestResult {
+    use inventory_core::inventory::{
+        AccountId, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
+    };
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('a-failed','111111111111',1),('z-complete','111111111111',2)",
+    )
+    .execute(&writer)
+    .await?;
+    let mut key = Vec::new();
+    for field in ["111111111111", "us-east-1", "ec2", "DescribeTied"] {
+        key.extend(u32::try_from(field.len())?.to_be_bytes());
+        key.extend(field.as_bytes());
+    }
+    key.push(0);
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES
+        ('z-complete',$1,'complete',100),('a-failed',$1,'failed',100)",
+    )
+    .bind(&key)
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let report = snapshot.scope_freshness(500, 1).await?;
+    assert_eq!(report.total_scopes, 1);
+    assert_eq!(report.counts.failed, 1);
+    assert_eq!(report.counts.complete, 0);
+    let scope = report.scopes.first().ok_or("missing freshness scope")?;
+    assert_eq!(scope.sweep_id.as_str(), "a-failed");
+    assert_eq!(scope.outcome, ScopeOutcome::Failed);
+    let latest = snapshot
+        .latest_scope_observation(&ScopeKey::new(
+            AccountId::parse("111111111111")?,
+            Region::parse("us-east-1")?,
+            ServiceId::parse("ec2")?,
+            OperationId::parse("DescribeTied")?,
+            None,
+        )?)
+        .await?
+        .ok_or("missing latest observation")?;
+    assert_eq!(latest.outcome, ScopeOutcome::Failed);
+    assert_eq!(latest.sweep_id.as_str(), "a-failed");
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 async fn database() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;

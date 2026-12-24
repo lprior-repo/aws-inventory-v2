@@ -657,6 +657,169 @@ async fn postgres_refuses_a_bad_parent_flag_under_roots_only() -> TestResult {
     Ok(())
 }
 
+/// Builds a structurally complete scope head: four length-prefixed fields
+/// followed by a parent flag byte of 0.
+fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for field in [account, region, service, operation] {
+        let len = u32::try_from(field.len()).unwrap_or(u32::MAX);
+        bytes.extend(len.to_be_bytes());
+        bytes.extend(field.as_bytes());
+    }
+    bytes.push(0);
+    bytes
+}
+
+/// A structurally complete head whose account field is twelve lowercase
+/// letters. `AccountId::parse` requires twelve digits, so decoding must refuse
+/// it; an exact-byte account filter on a valid account would otherwise skip the
+/// key before decoding ever saw it.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("xxxxxxxxxxxx", "us-east-1", "ec2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let account = AccountId::parse(A)?;
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    account: Some(&account),
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+/// A structurally complete head whose region field `us-east` lacks the trailing
+/// numeric suffix `Region::parse` requires. The exact-byte region filter on
+/// `us-east-1` would otherwise skip the key before decoding rejects it.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east", "ec2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let region = Region::parse("us-east-1")?;
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    region: Some(&region),
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+/// A structurally complete head whose service field `EC2` violates the service
+/// charset (first byte must be lowercase-or-digit, and every byte must be
+/// `[a-z0-9-]`). The exact-byte operation filter on `ec2` would otherwise skip
+/// the key before decoding rejects the service.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east-1", "EC2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    operations: &operations,
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+/// A structurally complete head whose operation field `Describe-Vpcs` contains
+/// a hyphen, which `OperationId::parse` rejects. The exact-byte operation filter
+/// on `DescribeVpcs` would otherwise skip the key before decoding rejects it.
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east-1", "ec2", "Describe-Vpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    operations: &operations,
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 /// The planner must not inline the chained offset computations into one
 /// expression: inlined, the filter grows to hundreds of kilobytes and costs
 /// tens of microseconds per stored observation, so a selective scope read

@@ -551,7 +551,8 @@ impl Evidence {
 pub fn needs_evidence(kind: &str) -> bool {
     matches!(
         kind,
-        "AWS::EC2::InternetGateway"
+        "AWS::EC2::VPC"
+            | "AWS::EC2::InternetGateway"
             | "AWS::EC2::RouteTable"
             | "AWS::ApiOnly::Ec2SecurityGroupRule"
             | "AWS::IAM::RolePolicy"

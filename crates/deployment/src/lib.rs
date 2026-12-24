@@ -173,7 +173,7 @@ fn decide(
                 _ => Deployment::Unclassified,
             }
         }
-        Rule::DhcpOptions => dhcp_options(root, catalog)?,
+        Rule::DhcpOptions => dhcp_options(root, catalog, stored.region)?,
         Rule::Present {
             field: name,
             present,
@@ -259,10 +259,16 @@ fn network_interface(
     })
 }
 
-/// Excluded when it holds exactly what AWS puts in each Region's default DHCP
-/// option set (the Region's internal domain and Amazon-provided DNS); deployed
-/// when its owner configured anything else.
-fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, ClassifyError> {
+/// Excluded when it holds exactly what AWS puts in a Region's default DHCP
+/// option set: the Region's own internal domain (`ec2.internal` or
+/// `<Region>.compute.internal`) and Amazon-provided DNS. Any other domain —
+/// including another Region's compute domain or a custom one — is owner
+/// configured and deployed.
+fn dhcp_options(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    region: &str,
+) -> Result<Deployment, ClassifyError> {
     let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
@@ -293,8 +299,10 @@ fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, Cl
             match key {
                 "domain-name" => {
                     domain_seen = true;
-                    default_domain &=
-                        value == "ec2.internal" || value.ends_with(".compute.internal");
+                    default_domain &= value == "ec2.internal"
+                        || value
+                            .strip_suffix(".compute.internal")
+                            .is_some_and(|region_prefix| region_prefix == region);
                 }
                 "domain-name-servers" if value == "AmazonProvidedDNS" => amazon_dns = true,
                 _ => other = true,

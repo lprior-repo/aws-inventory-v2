@@ -162,11 +162,29 @@ fn length_at(p: &str) -> String {
     )
 }
 
+/// SQL mirrors of the `decode_scope_head` field validators, evaluated only
+/// for structurally complete heads. A field that fails its validator marks the
+/// key as unfiltered so decoding refuses it instead of the exact-byte filter
+/// silently skipping it.
+/// Account field: exactly 12 ASCII digits (hex bytes `30`..=`39`).
+const ACCOUNT_BAD: &str = "((a.p2 - 5) <> 12 OR encode(substring(d.scope_key FROM 5 FOR (a.p2 - 5)::integer),'hex') !~ '^(3[0-9]){12}$')";
+/// Region field: `global` (hex `676c6f62616c`) or `[a-z][a-z-]*-[0-9]+`
+/// within 64 bytes.
+const REGION_BAD: &str = "((b.p3 - a.p2 - 4) > 64 OR (encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') <> '676c6f62616c' AND encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') !~ '^(6[1-9a-f]|7[0-9a])((6[1-9a-f]|7[0-9a])|2d)*2d(3[0-9])+$'))";
+/// Service field: 1..=128 bytes, first alphanumeric, rest `[a-z0-9-]`.
+const SERVICE_BAD: &str = "((c.p4 - b.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (b.p3 + 4)::integer FOR (c.p4 - b.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
+/// Operation field: 1..=256 bytes, first ASCII letter of any case, rest
+/// alphanumeric.
+const OPERATION_BAD: &str = "((e.p5 - c.p4 - 4) NOT BETWEEN 1 AND 256 OR encode(substring(d.scope_key FROM (c.p4 + 4)::integer FOR (e.p5 - c.p4 - 4)::integer),'hex') !~ '^(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9])*$')";
+
 /// `$1` exclusive cursor, `$2` encoded account field, `$3` encoded region
 /// field, `$4` encoded `service||operation` fields, `$5` roots only, `$6`
 /// limit + 1. Positions are 1-based; a key whose head does not parse, or
 /// whose parent flag is neither 0 nor 1, is returned unfiltered so the
-/// decoder refuses it rather than skipping it. `OFFSET 0` keeps each offset
+/// decoder refuses it rather than skipping it. A structurally complete key
+/// whose account, region, service, or operation field fails its validator is
+/// also returned unfiltered (the exact-byte field filter would otherwise hide
+/// it), so decoding refuses it. `OFFSET 0` keeps each offset
 /// its own subquery: inlined, the chained offsets grow into one expression
 /// of hundreds of kilobytes evaluated per stored observation.
 static PAGE: LazyLock<String> = LazyLock::new(|| {
@@ -181,9 +199,9 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
              CROSS JOIN LATERAL (SELECT CASE WHEN b.p3 + 3 <= z.n THEN b.p3 + 4 + {c} END AS p4 OFFSET 0) c \
              CROSS JOIN LATERAL (SELECT CASE WHEN c.p4 + 3 <= z.n THEN c.p4 + 4 + {e} END AS p5 OFFSET 0) e \
              WHERE CASE WHEN e.p5 IS NULL OR e.p5 > z.n THEN TRUE ELSE \
-                 ($2::bytea IS NULL OR substring(d.scope_key FROM 1 FOR (a.p2 - 1)::integer) = $2::bytea) \
-                 AND ($3::bytea IS NULL OR substring(d.scope_key FROM a.p2::integer FOR (b.p3 - a.p2)::integer) = $3::bytea) \
-                 AND ($4::bytea[] IS NULL OR substring(d.scope_key FROM b.p3::integer FOR (e.p5 - b.p3)::integer) = ANY($4::bytea[])) \
+                 ($2::bytea IS NULL OR substring(d.scope_key FROM 1 FOR (a.p2 - 1)::integer) = $2::bytea OR {account_bad}) \
+                 AND ($3::bytea IS NULL OR substring(d.scope_key FROM a.p2::integer FOR (b.p3 - a.p2)::integer) = $3::bytea OR {region_bad}) \
+                 AND ($4::bytea[] IS NULL OR substring(d.scope_key FROM b.p3::integer FOR (e.p5 - b.p3)::integer) = ANY($4::bytea[]) OR {service_bad} OR {operation_bad}) \
                  AND (NOT $5::boolean OR get_byte(d.scope_key, (e.p5 - 1)::integer) <> 1) END \
              ORDER BY d.scope_key LIMIT $6) \
          SELECT k.scope_key, latest.outcome FROM keys k CROSS JOIN LATERAL ({latest}) latest \
@@ -192,6 +210,10 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
         b = length_at("a.p2"),
         c = length_at("b.p3"),
         e = length_at("c.p4"),
+        account_bad = ACCOUNT_BAD,
+        region_bad = REGION_BAD,
+        service_bad = SERVICE_BAD,
+        operation_bad = OPERATION_BAD,
         latest = LATEST_FOR_KEY_IN_LATERAL.as_str(),
     )
 });
