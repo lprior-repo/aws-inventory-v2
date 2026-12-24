@@ -710,6 +710,7 @@ pub(crate) fn derive_active_schedule_pairs(
     let mut rule_ids: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut frequencies: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut expressions: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
+    #[cfg(inventory_verus)]
     proof_decl! { let ghost original = pairs@; }
     let mut missing = false;
     #[cfg_attr(inventory_verus, verus_spec(
@@ -729,15 +730,18 @@ pub(crate) fn derive_active_schedule_pairs(
     ))]
     while pairs.len() > 0 {
         let last = pairs.len() - 1;
+        #[cfg(inventory_verus)]
         proof! {
             assert(pairs@[last as int] == original[last as int]);
         }
         let pair = pairs.remove(last);
+        #[cfg(inventory_verus)]
         proof! {
             assert(original[pairs@.len() as int].active == pair.active);
         }
         match pair.active {
             Observed::Missing | Observed::Partial => {
+                #[cfg(inventory_verus)]
                 proof! {
                     assert(0 <= (pairs@.len() as int) && (pairs@.len() as int) < original.len());
                     assert(original[pairs@.len() as int].active == Observed::Missing
@@ -755,12 +759,14 @@ pub(crate) fn derive_active_schedule_pairs(
         }
     }
     if missing {
+        #[cfg(inventory_verus)]
         proof! {
             reveal(derived_outcome_spec);
             assert(derived_outcome_spec(original) == (Observed::Missing, Observed::Missing));
         }
         return (Observed::Missing, Observed::Missing);
     }
+    #[cfg(inventory_verus)]
     proof! {
         assert(pairs@.len() == 0);
         assert(rule_ids@ == active_rule_ids(original, 0));
