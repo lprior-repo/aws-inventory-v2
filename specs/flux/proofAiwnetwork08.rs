@@ -9,3 +9,13 @@ pub fn threshold_boundaries() -> bool {
         && production_core::meets_threshold(1_000, 1_000)
         && production_core::meets_threshold(1_001, 1_000)
 }
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+pub fn invalid_thresholds_do_not_admit() -> bool {
+    !production_core::meets_threshold(1, 0) && !production_core::meets_threshold(1, -1)
+}
+
+#[cfg_attr(flux, flux::sig(fn(bytes: i128, threshold_bytes: i128) -> bool[0 < threshold_bytes && threshold_bytes <= bytes]))]
+pub fn symbolic_threshold(bytes: i128, threshold_bytes: i128) -> bool {
+    production_core::meets_threshold(bytes, threshold_bytes)
+}

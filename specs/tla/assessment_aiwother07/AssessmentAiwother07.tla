@@ -48,7 +48,8 @@ Evidence(check, subject, kind, signal, days, scope, cost, exclusion) ==
      signal |-> signal, days |-> days, scope |-> scope,
      cost |-> cost, exclusion |-> exclusion,
      resource_key |-> [kind |-> kind, subject |-> subject],
-     inventory_key |-> [kind |-> kind, subject |-> subject]]
+     inventory_key |-> [kind |-> kind, subject |-> subject],
+     provenance_reference |-> "ref-default"]
 
 IdleMemoryDb ==
     Evidence("wother07.idle_memorydb_cluster", 7001, "memorydb-cluster",
@@ -114,6 +115,220 @@ MismatchedMemoryDb ==
                                              subject |-> 7002]]
 MismatchedKindMemoryDb ==
     [IdleMemoryDb EXCEPT !.inventory_key = [kind |-> "route53-health-check", subject |-> 7001]]
+
+VARIABLES phase, call, public_result, consumer_result, history, publication,
+          batch_case, batch_phase, batch_input, batch_result, batch_rejected_input,
+          batch_rejected_result, batch_output_count, batch_retry_attempts,
+          batch_retry_pending, batch_valid_retry_supplied, batch_valid_retry_accepted,
+          batch_recovery_count, batch_completed
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+BatchVars == <<batch_case, batch_phase, batch_input, batch_result,
+               batch_rejected_input, batch_rejected_result, batch_output_count,
+               batch_retry_attempts, batch_retry_pending,
+               batch_valid_retry_supplied, batch_valid_retry_accepted,
+               batch_recovery_count, batch_completed>>
+
+BatchEntry(subject, region, keySubject, keyRegion, signal, reference) ==
+    [subject |-> subject, region |-> region,
+     key_subject |-> keySubject, key_region |-> keyRegion,
+     signal |-> signal, source |-> "memorydb://DescribeClusters",
+     provenance_reference |-> reference]
+
+BatchBase == BatchEntry(7001, 1, 7001, 1, 0, "ref-default")
+BatchSameKeyDuplicate == <<BatchBase, BatchBase>>
+BatchSameKeyEvidenceConflict ==
+    <<BatchBase, BatchEntry(7001, 1, 7001, 1, 1, "ref-default")>>
+BatchSameKeyProvenanceConflict ==
+    <<BatchBase, BatchEntry(7001, 1, 7001, 1, 0, "ref-other")>>
+BatchCrossKeyIdentityReuse ==
+    <<BatchBase, BatchEntry(7001, 1, 7002, 1, 0, "ref-other")>>
+BatchCrossKeyProvenanceReuse ==
+    <<BatchBase, BatchEntry(7002, 1, 7002, 1, 0, "ref-default")>>
+BatchDistinctRegions ==
+    <<BatchBase, BatchEntry(7001, 2, 7001, 2, 0, "ref-region-2")>>
+
+BatchCases == <<BatchSameKeyDuplicate,
+                BatchSameKeyEvidenceConflict,
+                BatchSameKeyProvenanceConflict,
+                BatchCrossKeyIdentityReuse,
+                BatchCrossKeyProvenanceReuse,
+                BatchDistinctRegions>>
+BatchCaseLimit == Len(BatchCases)
+BatchCaseSet == {BatchCases[index] : index \in 1..BatchCaseLimit}
+
+BatchEntryConflict(left, right) ==
+    LET sameKey == left.key_subject = right.key_subject
+                   /\ left.key_region = right.key_region
+        sameEvidenceIdentity == left.subject = right.subject
+                               /\ left.region = right.region
+        sameProvenanceIdentity == left.source = right.source
+                                  /\ left.provenance_reference = right.provenance_reference
+    IN (sameKey /\ left # right)
+       \/ (sameEvidenceIdentity /\ ~sameKey)
+       \/ (sameProvenanceIdentity /\ ~sameKey)
+
+BatchIsAmbiguous(batch) ==
+    \E leftIndex, rightIndex \in 1..Len(batch) :
+        leftIndex < rightIndex
+        /\ BatchEntryConflict(batch[leftIndex], batch[rightIndex])
+
+BatchOutputCount(batch) ==
+    IF Len(batch) = 1 THEN 1
+    ELSE IF batch[1].key_subject = batch[2].key_subject
+            /\ batch[1].key_region = batch[2].key_region
+         THEN 1 ELSE Len(batch)
+
+BatchCallerValidRetryA == <<BatchEntry(7999, 7, 7999, 7, 0, "caller-valid-a")>>
+BatchCallerValidRetryB == <<BatchEntry(8999, 9, 8999, 9, 0, "caller-valid-b")>>
+BatchUnpreparableRetry == <<BatchEntry(7998, 7, 7999, 7, 0, "caller-mismatched-key")>>
+BatchValidRetryInputs == {BatchCallerValidRetryA, BatchCallerValidRetryB}
+BatchRetryInputs(rejectedBatch) == {rejectedBatch} \cup BatchValidRetryInputs
+                                      \cup {BatchUnpreparableRetry}
+BatchIsPreparable(batch) ==
+    \A entryIndex \in 1..Len(batch) :
+        batch[entryIndex].subject = batch[entryIndex].key_subject
+        /\ batch[entryIndex].region = batch[entryIndex].key_region
+
+RetryResult(batch) ==
+    IF BatchIsAmbiguous(batch) THEN "rejected"
+    ELSE IF ~BatchIsPreparable(batch) THEN "prep_error"
+    ELSE "accepted"
+
+BatchVariables == <<batch_case, batch_phase, batch_input, batch_result,
+                    batch_rejected_input, batch_rejected_result, batch_output_count,
+                    batch_retry_attempts, batch_retry_pending,
+                    batch_valid_retry_supplied, batch_valid_retry_accepted,
+                    batch_recovery_count, batch_completed>>
+
+BatchInit ==
+    /\ batch_case = 1
+    /\ batch_phase = "submit"
+    /\ batch_input = <<>>
+    /\ batch_result = "none"
+    /\ batch_rejected_input = <<>>
+    /\ batch_rejected_result = "none"
+    /\ batch_output_count = 0
+    /\ batch_retry_attempts = 0
+    /\ batch_retry_pending = FALSE
+    /\ batch_valid_retry_supplied = FALSE
+    /\ batch_valid_retry_accepted = FALSE
+    /\ batch_recovery_count = 0
+    /\ batch_completed = 0
+
+SubmitBatch ==
+    /\ batch_phase = "submit"
+    /\ batch_case \in 1..BatchCaseLimit
+    /\ batch_input = <<>>
+    /\ batch_result = "none"
+    /\ LET batch == BatchCases[batch_case]
+       IN /\ batch_input' = batch
+          /\ batch_result' = RetryResult(batch)
+          /\ batch_rejected_input' = IF BatchIsAmbiguous(batch)
+                                        THEN batch ELSE batch_rejected_input
+          /\ batch_rejected_result' = IF BatchIsAmbiguous(batch)
+                                        THEN "rejected" ELSE batch_rejected_result
+          /\ batch_valid_retry_supplied' = FALSE
+          /\ batch_valid_retry_accepted' = FALSE
+          /\ batch_retry_attempts' = 0
+          /\ batch_output_count' = 0
+          /\ batch_phase' = IF RetryResult(batch) = "accepted" THEN "verify" ELSE "retry_wait"
+    /\ UNCHANGED <<batch_case, batch_retry_pending,
+                   batch_recovery_count, batch_completed>>
+
+CallerRetry(retryBatch) ==
+    /\ batch_phase = "retry_wait"
+    /\ batch_result \in {"rejected", "prep_error"}
+    /\ batch_rejected_result = "rejected"
+    /\ BatchIsAmbiguous(batch_rejected_input)
+    /\ retryBatch \in BatchRetryInputs(batch_rejected_input)
+    /\ (batch_result = "rejected" /\ batch_case = 2
+        => retryBatch = BatchUnpreparableRetry)
+    /\ (batch_result = "prep_error" => retryBatch \in BatchValidRetryInputs)
+    /\ (retryBatch = batch_rejected_input => batch_retry_attempts < 2)
+    /\ batch_input' = retryBatch
+    /\ batch_result' = "none"
+    /\ batch_output_count' = 0
+    /\ batch_retry_attempts' = batch_retry_attempts
+                                      + IF retryBatch = batch_rejected_input THEN 1 ELSE 0
+    /\ batch_retry_pending' = (retryBatch \in BatchValidRetryInputs)
+    /\ batch_valid_retry_supplied' = (batch_valid_retry_supplied
+                                      \/ (retryBatch \in BatchValidRetryInputs))
+    /\ batch_phase' = "retry_process"
+    /\ UNCHANGED <<batch_case, batch_rejected_input, batch_rejected_result,
+                   batch_valid_retry_accepted, batch_recovery_count, batch_completed>>
+
+ProcessRetry ==
+    /\ batch_phase = "retry_process"
+    /\ batch_result = "none"
+    /\ batch_output_count = 0
+    /\ batch_result' = RetryResult(batch_input)
+    /\ batch_output_count' = 0
+    /\ batch_phase' = IF RetryResult(batch_input) = "accepted" THEN "verify" ELSE "retry_wait"
+    /\ UNCHANGED <<batch_case, batch_input, batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_retry_pending,
+                   batch_valid_retry_supplied, batch_valid_retry_accepted,
+                   batch_recovery_count, batch_completed>>
+
+VerifyBatch ==
+    /\ batch_phase = "verify"
+    /\ batch_result = "accepted"
+    /\ ~BatchIsAmbiguous(batch_input)
+    /\ batch_output_count = 0
+    /\ batch_output_count' = BatchOutputCount(batch_input)
+    /\ batch_completed' = batch_completed + 1
+    /\ batch_valid_retry_accepted' = (batch_valid_retry_accepted \/ batch_retry_pending)
+    /\ batch_recovery_count' = batch_recovery_count + IF batch_retry_pending THEN 1 ELSE 0
+    /\ batch_retry_pending' = FALSE
+    /\ batch_phase' = "advance"
+    /\ UNCHANGED <<batch_case, batch_input, batch_result,
+                   batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_valid_retry_supplied>>
+
+AdvanceBatch ==
+    /\ batch_phase = "advance"
+    /\ batch_result = "accepted"
+    /\ ~BatchIsAmbiguous(batch_input)
+    /\ batch_output_count = BatchOutputCount(batch_input)
+    /\ IF batch_case = BatchCaseLimit
+       THEN /\ batch_phase' = "done"
+            /\ batch_case' = batch_case
+       ELSE /\ batch_phase' = "submit"
+            /\ batch_case' = batch_case + 1
+    /\ batch_input' = <<>>
+    /\ batch_result' = "none"
+    /\ batch_output_count' = 0
+    /\ batch_valid_retry_accepted' = FALSE
+    /\ UNCHANGED <<batch_rejected_input, batch_rejected_result,
+                   batch_retry_attempts, batch_retry_pending,
+                   batch_valid_retry_supplied, batch_recovery_count, batch_completed>>
+
+BatchTerminal ==
+    /\ batch_phase = "done"
+    /\ UNCHANGED BatchVariables
+
+CallerRetries ==
+    \E retryBatch \in BatchRetryInputs(batch_rejected_input) : CallerRetry(retryBatch)
+
+BatchStep == SubmitBatch \/ CallerRetries
+             \/ ProcessRetry \/ VerifyBatch \/ AdvanceBatch \/ BatchTerminal
+BatchRecoveryCompletes ==
+    ( [] (batch_phase = "retry_wait"
+          => <> (batch_phase = "retry_process" /\ batch_retry_pending)) )
+    => <> (batch_phase = "done" /\ batch_recovery_count = 4
+           /\ batch_completed = BatchCaseLimit)
+UnpreparableRetryRecovers ==
+    ( [] (batch_phase = "retry_wait" /\ batch_result = "prep_error"
+          => <> (batch_retry_pending /\ batch_input \in BatchValidRetryInputs)) )
+    => [] (batch_phase = "retry_wait" /\ batch_result = "prep_error"
+           => <> batch_valid_retry_accepted)
+ValidCallerRetryEventuallyAccepted ==
+    [] (batch_retry_pending => <> batch_valid_retry_accepted)
+BatchInvalidRetriesRemainRejected ==
+    [] (batch_phase = "retry_wait" /\ batch_input = batch_rejected_input
+        => batch_result = "rejected" /\ batch_output_count = 0)
+BatchUnpreparableRetryFailsClosed ==
+    [] (batch_phase = "retry_wait" /\ batch_input = BatchUnpreparableRetry
+        => batch_result = "prep_error" /\ batch_output_count = 0)
 
 AllEvidence == {IdleMemoryDb, ShortLookback, NoScope, PartialScope, MissingCostEv,
                 BelowThresholdCost, ProtectedMemoryDb, ActiveMemoryDb, UnusedHealthCheck,
@@ -236,8 +451,6 @@ ConsumerResultDomain == {NoConsumerResult}
     \cup {ResultFor(ev, "USD") : ev \in AllEvidence}
     \cup {ResultFor(ev, "EUR") : ev \in AllEvidence}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -247,6 +460,7 @@ Init ==
     /\ consumer_result = NoConsumerResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ BatchInit
 
 Evaluate ==
     /\ phase = "ready"
@@ -269,8 +483,95 @@ Terminal ==
     /\ UNCHANGED vars
 
 Next == Evaluate \/ Terminal
-SafetySpec == Init /\ [][Next]_vars
+BatchNext == BatchStep
+CombinedNext == (Next /\ UNCHANGED BatchVars) \/ (BatchNext /\ UNCHANGED vars)
+BatchSafetySpec == Init /\ [][BatchNext /\ UNCHANGED vars]_<<vars, BatchVars>>
+SafetySpec == Init /\ [][CombinedNext]_<<vars, BatchVars>>
 Spec == SafetySpec /\ WF_vars(Evaluate)
+        /\ WF_<<batch_phase, batch_case, batch_input, batch_result,
+                batch_rejected_input, batch_rejected_result,
+                batch_output_count>>(SubmitBatch)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_rejected_input, batch_rejected_result,
+                batch_valid_retry_accepted, batch_retry_pending,
+                batch_recovery_count>>(ProcessRetry)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_retry_attempts, batch_retry_pending,
+                batch_valid_retry_supplied>>(CallerRetries)
+        /\ WF_<<batch_phase, batch_input, batch_result, batch_output_count,
+                batch_completed, batch_valid_retry_accepted,
+                batch_retry_pending, batch_recovery_count>>(VerifyBatch)
+        /\ WF_<<batch_phase, batch_case, batch_input, batch_result,
+                batch_output_count, batch_completed>>(AdvanceBatch)
+
+BatchConflictSafety ==
+    /\ batch_case \in 1..BatchCaseLimit
+    /\ batch_phase \in {"submit", "retry_wait", "retry_process", "verify", "advance", "done"}
+    /\ batch_result \in {"none", "accepted", "rejected", "prep_error"}
+    /\ batch_rejected_result \in {"none", "rejected"}
+    /\ batch_input \in ({<<>>} \cup BatchCaseSet \cup BatchValidRetryInputs
+                         \cup {BatchUnpreparableRetry})
+    /\ batch_rejected_input \in ({<<>>} \cup BatchCaseSet)
+    /\ batch_output_count \in {0, 1, 2}
+    /\ batch_retry_attempts \in 0..(2 * BatchCaseLimit)
+    /\ batch_retry_pending \in BOOLEAN
+    /\ batch_valid_retry_supplied \in BOOLEAN
+    /\ batch_valid_retry_accepted \in BOOLEAN
+    /\ (batch_retry_pending => batch_input \in BatchValidRetryInputs
+        /\ batch_phase \in {"retry_process", "verify"})
+    /\ batch_recovery_count \in 0..BatchCaseLimit
+    /\ batch_completed \in 0..BatchCaseLimit
+    /\ (batch_phase = "submit" => batch_input = <<>> /\ batch_result = "none")
+    /\ (batch_phase = "retry_wait" /\ batch_input = BatchUnpreparableRetry
+        => batch_result = "prep_error" /\ batch_output_count = 0)
+    /\ (batch_phase = "retry_wait" /\ batch_result = "rejected"
+        /\ batch_case = 2
+        => batch_rejected_result = "rejected"
+           /\ BatchIsAmbiguous(batch_rejected_input))
+    /\ (batch_phase = "retry_wait" /\ batch_result = "rejected"
+        /\ batch_case # 2
+        => batch_rejected_result = "rejected"
+           /\ BatchIsAmbiguous(batch_input)
+           /\ batch_input = batch_rejected_input
+           /\ BatchIsAmbiguous(batch_rejected_input))
+    /\ (batch_phase = "retry_wait" /\ batch_result = "prep_error"
+        => batch_rejected_result = "rejected"
+           /\ ~BatchIsAmbiguous(batch_input)
+           /\ ~BatchIsPreparable(batch_input)
+           /\ batch_output_count = 0)
+    /\ (batch_phase = "retry_process" => batch_result = "none"
+        /\ batch_rejected_result = "rejected" /\ batch_output_count = 0)
+    /\ (batch_phase = "retry_process" /\ ~batch_retry_pending
+        => batch_input = BatchUnpreparableRetry
+           \/ batch_input = batch_rejected_input)
+    /\ (batch_phase = "retry_process" /\ batch_retry_pending
+        => batch_input \in BatchValidRetryInputs
+           /\ RetryResult(batch_input) = "accepted")
+    /\ (batch_phase = "verify" => batch_result = "accepted"
+        /\ ~BatchIsAmbiguous(batch_input) /\ BatchIsPreparable(batch_input)
+        /\ batch_output_count = 0)
+    /\ (batch_valid_retry_accepted
+        => batch_input \in BatchValidRetryInputs
+           /\ batch_output_count = 1
+           /\ batch_rejected_result = "rejected")
+    /\ (batch_phase = "advance" => batch_result = "accepted"
+        /\ ~BatchIsAmbiguous(batch_input)
+        /\ batch_output_count = BatchOutputCount(batch_input)
+        /\ batch_completed > 0)
+    /\ (batch_phase = "done" => batch_recovery_count = 4
+        /\ batch_completed = BatchCaseLimit)
+    /\ (batch_phase = "advance" => batch_output_count \in {1, 2})
+    /\ (batch_retry_pending => batch_valid_retry_supplied
+        /\ batch_phase \in {"retry_process", "verify"})
+    /\ (batch_valid_retry_accepted => batch_valid_retry_supplied
+        /\ batch_rejected_result = "rejected")
+    /\ (batch_valid_retry_accepted => batch_recovery_count > 0)
+    /\ (batch_phase = "advance" /\ batch_valid_retry_accepted
+        => batch_input \in BatchValidRetryInputs
+           /\ batch_output_count = 1)
+    /\ (batch_recovery_count <= batch_completed)
+    /\ (batch_case = BatchCaseLimit /\ batch_phase = "advance"
+        => batch_input = BatchDistinctRegions /\ batch_output_count = 2)
 
 InventoryBindingRequired ==
     /\ IdleMemoryDb.inventory_key = IdleMemoryDb.resource_key

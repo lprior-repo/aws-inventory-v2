@@ -41,10 +41,7 @@ pub(super) fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-pub(super) fn endpoint<'a>(
-    kind: &'a str,
-    id: &'a str,
-) -> Result<Endpoint<'a>, Box<dyn Error>> {
+pub(super) fn endpoint<'a>(kind: &'a str, id: &'a str) -> Result<Endpoint<'a>, Box<dyn Error>> {
     Ok(Endpoint::new(ACCOUNT, REGION, kind, id)?)
 }
 

@@ -13,6 +13,7 @@
 #[allow(dead_code, reason = "the cost tests use the rest of the fixture")]
 #[path = "cost_cli/fixture.rs"]
 mod cost_fixture;
+mod waste;
 
 use inventory_assessment::report::json::decode;
 use inventory_core::{
@@ -258,7 +259,14 @@ fn refusal(output: &Output) -> TestResult<String> {
 fn json_report(path: &Path) -> TestResult<Value> {
     let text = fs::read_to_string(path)?;
     let decoded = decode(&text).map_err(|error| anyhow::anyhow!("{error}"))?;
-    check_eq!(decoded.sections().len(), 1);
+    check_eq!(
+        decoded
+            .sections()
+            .iter()
+            .filter_map(|section| section["id"].as_str())
+            .collect::<Vec<_>>(),
+        ["inventory", "waste"],
+    );
     decoded
         .extensions()
         .get("client_report")
@@ -462,7 +470,8 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
             "inventory.csv",
             "queries.csv",
             "report.csv",
-            "scopes.csv"
+            "scopes.csv",
+            "waste.csv"
         ]
     );
     check_eq!(
@@ -656,7 +665,16 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(client["queries"][0]["reason"], json!("coverage_incomplete"));
     let decoded =
         decode(&fs::read_to_string(&partial)?).map_err(|error| anyhow::anyhow!("{error}"))?;
-    check!(!decoded.is_green(), "a partial scope left the report green");
+    let inventory = decoded
+        .sections()
+        .iter()
+        .find(|section| section["id"] == "inventory")
+        .ok_or_else(|| anyhow::anyhow!("missing inventory section"))?;
+    check_eq!(
+        inventory["is_green"],
+        json!(false),
+        "a partial scope left the inventory green"
+    );
     Ok(())
 }
 
