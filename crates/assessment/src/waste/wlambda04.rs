@@ -85,17 +85,64 @@ pub enum LambdaTelemetryError {
     MissingProvenance,
 }
 
-/// Facts that telemetry alone cannot supply. `None` means not observed, which
-/// classifies as `NotAssessed`; a caller must never assume a value.
+/// Resolves the billed AWS Lambda GB-second rate from a published quote. Any
+/// mismatch (partition, region, product, currency, unit, range, date, scale or
+/// ambiguity) yields an unresolved rate, which classifies as
+/// `NotAssessed(MissingRate)`.
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaSupplementalFacts {
-    /// DLQ/async-metric completeness, read by the retry check.
-    pub dlq_async_complete: Option<bool>,
-    /// Lambda recursion-guard completeness, read by the recursion check.
-    pub recursion_guard_complete: Option<bool>,
-    /// Billed GB-seconds of the evidenced window, read by the check it is supplied for.
-    pub billed_gb_seconds: Option<i128>,
+pub fn resolve_published_rate(
+    index: &PriceIndex,
+    partition: Partition,
+    region: &Region,
+    at: PriceInstant,
+) -> LambdaRates {
+    let unresolved = LambdaRates::unresolved();
+    if index.partition() != partition
+        || index.region() != region
+        || region == &Region::Global
+        || at.date() > index.source_date()
+    {
+        return unresolved;
+    }
+    let mut selected = None;
+    for offer in index.products() {
+        if offer.product_family() != Some("AWSLambda")
+            || !offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "regionCode" && value == region.as_str())
+        {
+            continue;
+        }
+        for (position, rate) in offer.rates().iter().enumerate() {
+            if rate.term_type() != "OnDemand"
+                || rate.unit() != "Lambda-GB-Second"
+                || rate.amount().currency() != Currency::USD
+                || !rate.effective_interval().contains_instant(at)
+                || !rate.begin_range().bytes().all(|byte| byte == b'0')
+                || rate.end_range() != "Inf"
+            {
+                continue;
+            }
+            let Some(metadata) = offer.rate_metadata(position) else {
+                return unresolved;
+            };
+            if !metadata.applies_to().is_empty() {
+                continue;
+            }
+            if selected.is_some() {
+                return unresolved;
+            }
+            selected = Some(rate.amount().scaled_units());
+        }
+    }
+    let Some(scaled) = selected else {
+        return unresolved;
+    };
+    if scaled <= 0 || scaled % 10_000 != 0 {
+        return unresolved;
+    }
+    LambdaRates::resolved(scaled / 10_000)
 }
 
 #[cfg(not(inventory_verus))]
@@ -263,7 +310,6 @@ impl LambdaTelemetryObservation {
         self,
         check: CheckId,
         finding: FindingView<'_>,
-        facts: LambdaSupplementalFacts,
     ) -> Result<LambdaEvidence, LambdaTelemetryError> {
         let record = finding.finding();
         if record.rule_id() != check.as_str().as_bytes()
@@ -388,14 +434,10 @@ impl LambdaTelemetryObservation {
             CheckId::HighRetrySpend => {
                 evidence.retries_observed = Some(peak_count > 0);
                 evidence.retry_count = peak_count;
-                evidence.dlq_async_complete = facts.dlq_async_complete;
-                evidence.retry_gb_seconds = facts.billed_gb_seconds;
             }
             CheckId::RecursiveInvocationCost => {
                 evidence.recursion_observed = Some(peak_count > 0);
                 evidence.recursive_chain_depth = peak_count;
-                evidence.recursion_guard_complete = facts.recursion_guard_complete;
-                evidence.recursive_gb_seconds = facts.billed_gb_seconds;
             }
         }
         evidence.lookback_days = Some(i128::from(record.period()));
@@ -412,6 +454,15 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use crate::prices::{
+    p01::Currency,
+    p02::{PriceIndex, PriceInstant},
+};
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::Region;
+#[cfg(not(inventory_verus))]
+use inventory_fleet_core::Partition;
 use inventory_core::inventory::ResourceKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
