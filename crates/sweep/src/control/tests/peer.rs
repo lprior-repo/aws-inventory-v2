@@ -201,7 +201,8 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     {
         return Ok(Some((
             "200 OK",
-            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-two"]}"#.to_owned(),
+            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-two"]}"#
+                .to_owned(),
         )));
     }
     if let Mode::Fanout(state) = mode

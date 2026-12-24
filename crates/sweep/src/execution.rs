@@ -40,7 +40,7 @@ use inventory_core::{
 };
 use inventory_engine::{
     inventory::{
-        InventoryStore, ProjectionStore, SweepId, SweepPlan, SweepPartition, SweepSelection,
+        InventoryStore, ProjectionStore, SweepId, SweepPartition, SweepPlan, SweepSelection,
         SweepSelectionMode, WorkSpec,
     },
     limiter::{ApiExecutor, ExecutorConfig},

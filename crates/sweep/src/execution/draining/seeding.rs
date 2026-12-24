@@ -746,7 +746,8 @@ pub(in crate::execution) mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = slots;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, async |_| Ok(()), drop).await?;
+            let counts =
+                seed_enumerations(&context, &sweep, &regions, async |_| Ok(()), drop).await?;
             let roots: Vec<(Vec<u8>, bool)> = sqlx::query_as(
                 "SELECT scope_key,state=0 FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
             )
