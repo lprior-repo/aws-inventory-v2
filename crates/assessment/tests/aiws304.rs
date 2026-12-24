@@ -9,8 +9,8 @@ use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::ws304::{
     CheckId, Disposition, EconomicEffect, FindingClass, NoEconomicClaimReason, NoFindingReason,
-    NotAssessedReason, ObjectEvidence, QuoteSource, Remediation, StorageClass, evaluate_check,
-    evaluate_ws304, project_ws304_savings, record_ws304_findings, row_for,
+    NotAssessedReason, ObjectEvidence, ProjectionError, QuoteSource, Remediation, StorageClass,
+    evaluate_check, evaluate_ws304, project_ws304_savings, record_ws304_findings, row_for,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -364,6 +364,38 @@ fn missing_archive_retrieval_rate_projects_no_savings_then_recovers() -> Result<
     let (recovered_view, recovered_safe) = report_view(&recovered_log, &recovered_resource)?;
     let csv = project_ws304_savings(&recovered_view, &recovered_safe, &recovered_items, 2)?;
     assert_eq!(csv.lines().count(), 2);
+    Ok(())
+}
+
+#[test]
+fn priced_items_do_not_bind_to_absent_or_earlier_period_views() -> Result<(), Box<dyn Error>> {
+    let keys = [resource_key(41)?];
+    let missing = ObjectEvidence {
+        retrieval_rate_micros_per_gib: None,
+        ..archive(41)
+    };
+    let missing_items = evaluate_ws304(&[missing])?;
+    let priced_items = evaluate_ws304(&[archive(41)])?;
+
+    let mut missing_log = FindingLog::new();
+    record_ws304_findings(&mut missing_log, &missing_items, 1, b"account")?;
+    let (missing_view, missing_safe) = report_view(&missing_log, &keys)?;
+    assert!(matches!(
+        project_ws304_savings(&missing_view, &missing_safe, &priced_items, 1),
+        Err(ProjectionError::UnboundEvidence)
+    ));
+
+    let mut priced_log = FindingLog::new();
+    record_ws304_findings(&mut priced_log, &priced_items, 1, b"account")?;
+    let (priced_view, priced_safe) = report_view(&priced_log, &keys)?;
+    assert!(matches!(
+        project_ws304_savings(&priced_view, &priced_safe, &priced_items, 2),
+        Err(ProjectionError::UnboundEvidence)
+    ));
+    assert_eq!(
+        project_ws304_savings(&priced_view, &priced_safe, &missing_items, 2)?,
+        SAVINGS_CSV_HEADER
+    );
     Ok(())
 }
 
