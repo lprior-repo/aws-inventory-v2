@@ -301,6 +301,72 @@ fn monthly_evidence_with_row_overrides(
     }
 }
 
+fn notebook_storage_monthly(
+    finding: inventory_assessment::evidence::view::FindingView<'_>,
+    key: &ResourceKey,
+    spend: i128,
+    storage_usage_amount: &str,
+    line_item_type: &str,
+    storage_byte_hours: i128,
+) -> Result<MonthlyEvidence, SavingsProjectionError> {
+    let amount = format!("{}.{:010}", spend / 1_000_000, (spend % 1_000_000) * 10_000);
+    let storage = ResourceKey {
+        account: key.account.clone(),
+        region: key.region.clone(),
+        kind: Kind::parse("AWS::EC2::Volume")
+            .map_err(|_| SavingsProjectionError::EvidenceBindingMismatch)?,
+        id: ResourceId::parse("vol-0abc1234")
+            .map_err(|_| SavingsProjectionError::EvidenceBindingMismatch)?,
+    };
+    let row = Cur2ExportRow {
+        row_number: 1,
+        line_item_type: Some(line_item_type),
+        reservation_arn: None,
+        bill_billing_period_start_date: Some("2026-01-01T00:00:00Z"),
+        payer_account: Some(key.account.as_str()),
+        usage_account: Some(key.account.as_str()),
+        region: Some(key.region.as_str()),
+        service: Some("Amazon SageMaker"),
+        usage: Some("TimedStorage-ByteHrs"),
+        usage_start: Some("2026-01-01T00:00:00Z"),
+        usage_end: Some("2026-02-01T00:00:00Z"),
+        usage_amount: Some(storage_usage_amount),
+        amount: Some(amount.as_str()),
+        currency: Some("USD"),
+        resource_id: Some(storage.id.as_str()),
+        bedrock_model: None,
+    };
+    let file = BillFile::ingest("ml-monthly", &[row])
+        .map_err(|_| SavingsProjectionError::MonthlyQuantityNotEstablished)?;
+    MonthlyEvidence::from_notebook_storage_bill_line(
+        &file,
+        0,
+        finding,
+        key,
+        &storage,
+        MlEvidence {
+            kind: MlKind::SageMakerNotebook,
+            deployed_resource_digest: Some(*key.digest().as_bytes()),
+            committed_spend_usd_micros: Some(spend),
+            observed_usage_events: Some(0),
+            usage_deployed_resource_digest: Some(*key.digest().as_bytes()),
+            usage_lookback_hours: Some(LOOKBACK_HOURS),
+            usage_window_start: Some(1),
+            usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            spend_window_start: Some(1),
+            spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            lookback_hours: Some(LOOKBACK_HOURS),
+            provisioned_unit_hours: None,
+            reserved_or_dr_capacity: None,
+            notebook_stopped: Some(true),
+            attached_storage_resource_digest: Some(*storage.digest().as_bytes()),
+            attached_storage_owner_digest: Some(*key.digest().as_bytes()),
+            attached_storage_byte_hours: Some(storage_byte_hours),
+            retention_guard: false,
+        },
+    )
+}
+
 fn ml_signal<'view>(
     check: CheckId,
     finding: inventory_assessment::evidence::view::FindingView<'view>,
@@ -710,6 +776,39 @@ fn bedrock_publication_rejects_bill_spend_different_from_committed_spend()
         project_savings_row(&view, &safe, signal),
         Err(SavingsProjectionError::QuantityMismatch),
         "published Bedrock savings must equal the authenticated monthly bill, not committed spend",
+    );
+    Ok(())
+}
+
+#[test]
+fn notebook_storage_row_must_bind_attached_byte_hours_and_usage_type()
+-> Result<(), Box<dyn std::error::Error>> {
+    let check = CheckId::InactiveNotebook;
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "notebook-bind-0abc1234")?;
+    let finding = ml_finding(check, "notebook-bind-0abc1234", 12_340_000, 43, 202601)?;
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys)?;
+    let finding_view = view
+        .findings()
+        .find(|candidate| candidate.finding().rule_id() == check.finding_rule_id())
+        .ok_or_else(|| "missing finding".to_string())?;
+    let key = one(&keys);
+    notebook_storage_monthly(finding_view, key, 12_340_000, "1", "Usage", 1)?;
+    assert_eq!(
+        notebook_storage_monthly(finding_view, key, 12_340_000, "2", "Usage", 1),
+        Err(SavingsProjectionError::EvidenceBindingMismatch),
+        "billed usage amount must equal the attached byte-hours (scaled)",
+    );
+    assert_eq!(
+        notebook_storage_monthly(finding_view, key, 12_340_000, "1", "Usage", 2),
+        Err(SavingsProjectionError::EvidenceBindingMismatch),
+        "attached byte-hours must equal the billed usage amount (scaled)",
+    );
+    assert_eq!(
+        notebook_storage_monthly(finding_view, key, 12_340_000, "1", "Credit", 1),
+        Err(SavingsProjectionError::EvidenceBindingMismatch),
+        "only Usage rows bind storage quantity",
     );
     Ok(())
 }
