@@ -377,7 +377,8 @@ fn subject_key_is_stable_across_calls() {
 }
 
 #[test]
-fn retained_observations_are_protected_exclusions_and_recovery_reaches_public_csv_for_each_policy() {
+fn retained_observations_are_protected_exclusions_and_recovery_reaches_public_csv_for_each_policy()
+{
     for (check, expected_amount) in [
         (CheckId::UnattachedVolume, "800.00"),
         (CheckId::DetachedStaleIops, "5000.00"),
@@ -407,10 +408,7 @@ fn retained_observations_are_protected_exclusions_and_recovery_reaches_public_cs
             .and_then(|section| section.findings().first())
             .must("retained finding remains in the public section");
         assert_eq!(protected_finding.finding().period(), 1);
-        assert_eq!(
-            protected_finding.finding().amount_basis(),
-            AmountBasis::KnownZero
-        );
+        assert_eq!(protected_finding.amount_basis(), AmountBasis::KnownZero);
         let protected_safe = share_view(
             &protected_view,
             &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
@@ -418,10 +416,7 @@ fn retained_observations_are_protected_exclusions_and_recovery_reaches_public_cs
         .must("retained finding is share-safe");
         let protected_csv = encode_savings_csv(&protected_view, &protected_safe, &[])
             .must("encode retained assessment");
-        assert_eq!(
-            protected_csv,
-            "account,amount,currency,period,coverage\r\n"
-        );
+        assert_eq!(protected_csv, "account,amount,currency,period,coverage\r\n");
 
         let mut recovery_log = FindingLog::new();
         let mut recovery_publications = Vec::new();
@@ -933,7 +928,7 @@ fn competing_amount_is_rejected_by_the_ledger() {
     let key = key();
     let mut log = FindingLog::new();
     let mut publications = Vec::new();
-    let mut builder = ViewBuilder::new();
+    let builder = ViewBuilder::new();
     assert!(
         record_observation(
             &mut log,
@@ -1540,7 +1535,7 @@ fn duplicate_does_not_rebuild_missing_view_over_newer_adverse_ledger() {
     let key = key();
     let mut log = FindingLog::new();
     let mut publications = Vec::new();
-    let mut builder = ViewBuilder::new();
+    let builder = ViewBuilder::new();
     assert!(
         record_observation(
             &mut log,
@@ -1560,7 +1555,7 @@ fn duplicate_does_not_rebuild_missing_view_over_newer_adverse_ledger() {
     let ledger_before = log.entries().to_vec();
     drop(builder);
     let mut recovered_publications = Vec::new();
-    let mut recovered_builder = ViewBuilder::new();
+    let recovered_builder = ViewBuilder::new();
 
     assert_eq!(
         record_observation(
@@ -1769,6 +1764,34 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
             }
         );
         assert_eq!(log.len(), 3, "recovery follows its adverse counterexample");
+    }
+}
+
+#[test]
+fn identity_from_another_account_or_region_is_not_bound_to_the_section() {
+    let key = key();
+    let other_account = resource_key("210987654321", "us-east-1", "AWS::EC2::Volume", "vol-1")
+        .must("valid resource key");
+    let other_region = resource_key("123456789012", "eu-west-1", "AWS::EC2::Volume", "vol-1")
+        .must("valid resource key");
+    let mut log = FindingLog::new();
+    let mut publications = Vec::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        record_observation(
+            &mut log,
+            &mut publications,
+            observation(&key, CheckId::UnattachedVolume, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    publish_observations(&log, &mut builder, &publications).must("publish initial observation");
+    assert!(recommendation(&builder, CheckId::UnattachedVolume, &key, 1).is_ok());
+    for foreign in [&other_account, &other_region] {
+        assert_eq!(
+            recommendation(&builder, CheckId::UnattachedVolume, foreign, 1),
+            Err(Webs01ProjectionError::IdentityNotBound)
+        );
     }
 }
 

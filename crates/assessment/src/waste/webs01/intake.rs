@@ -775,7 +775,9 @@ fn recommendation_from_findings<'a>(
 ) -> Result<Webs01SavingsRecommendation<'a>, Webs01ProjectionError> {
     let finding = *findings
         .iter()
-        .find(|finding| identity.matches(finding.finding()))
+        .find(|finding| {
+            finding.resource() == identity.resource && identity.matches(finding.finding())
+        })
         .ok_or(Webs01ProjectionError::IdentityNotBound)?;
     let amount =
         priced_amount_micros(finding.finding()).ok_or(Webs01ProjectionError::NoPricedAmount)?;
