@@ -362,6 +362,30 @@ fn desired_minimum_must_hold_throughout_the_complete_schedule() {
 }
 
 #[test]
+fn zero_minimum_scale_to_zero_service_is_priced_on_full_desired_count() {
+    let policy = ContainersPolicy::default_policy();
+    let rates = ContainersRates::resolved(1, 10);
+    assert_eq!(
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            service_ev(true, 100, 100, true, 3, 0, 0, 0, 30),
+            policy,
+            rates,
+        ),
+        Classification::Priced { monthly_savings: 30 }
+    );
+    assert_eq!(
+        classify(
+            CheckId::ExcessDesiredMinimum,
+            service_ev(true, 100, 100, true, 3, 0, -1, 0, 30),
+            policy,
+            rates,
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
 fn missing_observation_is_not_assessed() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);

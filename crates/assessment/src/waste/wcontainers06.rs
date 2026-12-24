@@ -437,7 +437,7 @@ pub open spec fn quantity_non_negative(check: CheckId, ev: ContainersEvidence) -
             && ev.observed_memory_mib >= 0
             && ev.oom_headroom_mib >= 0,
         CheckId::ExcessDesiredMinimum => ev.desired_count >= 0
-            && ev.minimum_count > 0
+            && ev.minimum_count >= 0
             && ev.workload_active_periods >= 0
             && ev.deployment_floor_tasks >= 0
             && ev.failover_floor_tasks >= 0
@@ -548,7 +548,7 @@ fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
         }
         CheckId::ExcessDesiredMinimum => {
             ev.desired_count >= 0
-                && ev.minimum_count > 0
+                && ev.minimum_count >= 0
                 && ev.workload_active_periods >= 0
                 && ev.deployment_floor_tasks >= 0
                 && ev.failover_floor_tasks >= 0

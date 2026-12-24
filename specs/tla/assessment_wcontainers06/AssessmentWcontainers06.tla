@@ -129,7 +129,7 @@ ValidQuantity(input) ==
     /\ input.retention >= 0
     /\ IF input.check = "memory"
           THEN input.ev.prov > 0 /\ input.ev.peak_mem >= 0 /\ input.ev.oom_headroom >= 0
-          ELSE input.ev.desired >= 0 /\ input.ev.minimum > 0
+          ELSE input.ev.desired >= 0 /\ input.ev.minimum >= 0
                /\ input.ev.active_periods >= 0
                /\ input.ev.deployment_floor >= 0
                /\ input.ev.failover_floor >= 0
