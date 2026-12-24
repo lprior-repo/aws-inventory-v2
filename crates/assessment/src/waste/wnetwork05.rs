@@ -1290,7 +1290,7 @@ verus! {
         }
     }
 
-    pub open spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
+    pub closed spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         let id = observation.id;
         match observation.subject {
             None => Assessment::Unknown { id, reason: UnknownReason::MissingSubject },
@@ -1375,6 +1375,7 @@ verus! {
         requires observation == ipam_assessment_input(),
         ensures assess_spec(observation) == ipam_assessment_expected(),
     {
+        reveal(assess_spec);
         reveal(ipam_assessment_input);
         reveal(ipam_assessment_expected);
         reveal(policy_spec_spec);
@@ -1404,6 +1405,7 @@ verus! {
             reason: UnknownReason::MissingKind,
         }),
     {
+        reveal(assess_spec);
         reveal(ipam_missing_kind_assessment_input);
         reveal(ipam_assessment_input);
         assert(assess_spec(observation) == (Assessment::Unknown {
@@ -1428,6 +1430,7 @@ verus! {
             reason: UnknownReason::IncompleteDependencyScope,
         }),
     {
+        reveal(assess_spec);
         reveal(ipam_conflict_assessment_input);
         reveal(ipam_assessment_input);
         reveal(assess_interval_spec);
@@ -1455,6 +1458,7 @@ verus! {
             reason: UnknownReason::MissingInterval,
         }),
     {
+        reveal(assess_spec);
         reveal(endpoint_missing_interval_assessment_input);
         reveal(endpoint_supplied_quote_assessment_input);
     }
@@ -1475,6 +1479,7 @@ verus! {
             reason: UnknownReason::IncompleteDependencyScope,
         }),
     {
+        reveal(assess_spec);
         reveal(endpoint_incomplete_scope_assessment_input);
         reveal(endpoint_supplied_quote_assessment_input);
         reveal(assess_interval_spec);
@@ -1502,6 +1507,7 @@ verus! {
             reason: NoMatchReason::ActiveCounterexample,
         }),
     {
+        reveal(assess_spec);
         reveal(endpoint_active_assessment_input);
         reveal(endpoint_supplied_quote_assessment_input);
         reveal(assess_interval_spec);
@@ -1533,6 +1539,7 @@ verus! {
             reason: UnknownReason::MissingInterval,
         }),
     {
+        reveal(assess_spec);
         reveal(ipam_missing_interval_assessment_input);
         reveal(ipam_assessment_input);
         assert(assess_spec(observation) == (Assessment::Unknown {
@@ -1655,6 +1662,7 @@ verus! {
         requires observation == endpoint_supplied_quote_assessment_input(),
         ensures assess_spec(observation) == endpoint_supplied_quote_assessment_expected(),
     {
+        reveal(assess_spec);
         reveal(endpoint_supplied_quote_assessment_input);
         reveal(endpoint_supplied_quote_assessment_expected);
         reveal(policy_spec_spec);
