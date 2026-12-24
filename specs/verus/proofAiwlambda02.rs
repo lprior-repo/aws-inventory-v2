@@ -11,15 +11,15 @@ verus! {
 
 use wlambda02::*;
 
+/// Complete hygiene evidence for a deployed function with the given observations.
 pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (result:
     LambdaEvidence)
     ensures
         result.resource_kind == ResourceKind::Function,
         result.invocations_over_lookback == invocations,
         result.lookback_days == lookback,
-        result.alias_references == None,
-        result.version_size_kib == None,
-        result.storage_rate_per_gib_month == None,
+        result.alias_references == Some(0),
+        result.invocation_targets == Some(0),
         !result.protected,
         result.deployed_resource_digest == Some([7u8;32]),
 {
@@ -27,7 +27,11 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
         resource_kind: ResourceKind::Function,
         invocations_over_lookback: invocations,
         lookback_days: lookback,
-        alias_references: None,
+        lookback_complete: Some(true),
+        reference_closure_complete: Some(true),
+        alias_references: Some(0),
+        invocation_targets: Some(0),
+        version_reference_closure_complete: Some(true),
         version_size_kib: None,
         storage_rate_per_gib_month: None,
         protected: false,
@@ -35,18 +39,16 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
     }
 }
 
-pub exec fn ver_evidence(
-    references: Option<i128>,
-    size_kib: Option<i128>,
-    rate: Option<i128>,
-) -> (result: LambdaEvidence)
+/// Complete unreferenced-version evidence with the given alias count and size.
+pub exec fn ver_evidence(references: Option<i128>, size_kib: Option<i128>) -> (result:
+    LambdaEvidence)
     ensures
         result.resource_kind == ResourceKind::Version,
         result.invocations_over_lookback == None,
         result.lookback_days == None,
         result.alias_references == references,
         result.version_size_kib == size_kib,
-        result.storage_rate_per_gib_month == rate,
+        result.storage_rate_per_gib_month == None,
         !result.protected,
         result.deployed_resource_digest == Some([9u8;32]),
 {
@@ -54,9 +56,13 @@ pub exec fn ver_evidence(
         resource_kind: ResourceKind::Version,
         invocations_over_lookback: None,
         lookback_days: None,
+        lookback_complete: None,
+        reference_closure_complete: Some(true),
         alias_references: references,
+        invocation_targets: Some(0),
+        version_reference_closure_complete: Some(true),
         version_size_kib: size_kib,
-        storage_rate_per_gib_month: rate,
+        storage_rate_per_gib_month: None,
         protected: false,
         deployed_resource_digest: Some([9u8;32]),
     }
@@ -64,54 +70,82 @@ pub exec fn ver_evidence(
 
 /// Executable linkage: the cargo body of `classify` (verified via its
 /// ensures `result == classify_spec(...)`) returns Flagged for the deployed
-/// unused-function witness. ONE executable body serves both compilers.
+/// unused-function witness at the 90-day floor. ONE executable body serves both compilers.
 fn proves_unused_function_flagged_executable() {
-    let result = classify(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(30)), 30, 100);
+    let result = classify(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(90)), 90);
     assert(result == Classification::Flagged);
 }
 
-/// Executable linkage for the unpriced version ID through the same single
-/// executable body.
-fn proves_unreferenced_version_without_price_is_unassessed_executable() {
+/// Executable linkage: a complete unreferenced version is flagged without a
+/// price through the same single executable body.
+fn proves_unreferenced_version_flagged_executable() {
     let result = classify(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144), None),
-        30,
-        100,
+        ver_evidence(Some(0), Some(262_144)),
+        90,
     );
-    assert(result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
+    assert(result == Classification::Flagged);
 }
 
-/// Deployed unused-function example: 0 invocations over a proven 30-day
-/// lookback (== the 30-day minimum) => Flagged, the hygiene ID only. The
-/// hygiene flag never prices.
+/// Deployed unused-function example: 0 invocations over a complete 90-day
+/// lookback (== the floor) with complete closures => Flagged. The hygiene
+/// flag never prices.
 fn witness_unused_function_flagged() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(30)), 30, 100)
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(90)), 90)
         == Classification::Flagged);
 }
 
-/// Deployed unreferenced-version example: with no connected production price
-/// adapter, complete structural evidence remains unassessed and unpriced.
-fn witness_unreferenced_version_without_price() {
+/// Exact boundary: one day short of the 90-day floor is an incomplete lookback.
+fn witness_one_day_short_lookback_not_assessed() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(89)), 90)
+        == Classification::NotAssessed(NotAssessedReason::IncompleteLookback));
+}
+
+/// Deployed unreferenced-version example: complete structural evidence is a
+/// cleanup flag with no savings claim.
+fn witness_unreferenced_version_flagged() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144), None),
-        30,
-        100,
-    ) == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
+        ver_evidence(Some(0), Some(262_144)),
+        90,
+    ) == Classification::Flagged);
+}
+
+/// Zero KiB is admissible evidence: a complete unreferenced version stays flagged.
+fn witness_zero_kib_version_flagged() {
+    assert(classify_spec(
+        CheckId::UnreferencedPublishedVersion,
+        ver_evidence(Some(0), Some(0)),
+        90,
+    ) == Classification::Flagged);
+}
+
+/// Negative size is an invalid quantity, never a flag.
+fn witness_negative_kib_version_invalid() {
+    assert(classify_spec(
+        CheckId::UnreferencedPublishedVersion,
+        ver_evidence(Some(0), Some(-1)),
+        90,
+    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+}
+
+/// Negative lookback is an invalid quantity, never a flag.
+fn witness_negative_lookback_invalid() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(-1)), 90)
+        == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 /// Removing a required field: no invocation observation makes the hygiene
 /// check NotAssessed(MissingInvocations) — unknown, no savings.
 fn witness_missing_invocations_not_assessed() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(None, Some(30)), 30, 100)
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(None, Some(90)), 90)
         == Classification::NotAssessed(NotAssessedReason::MissingInvocations));
 }
 
 /// Removing the observation interval: no lookback makes the hygiene check
 /// NotAssessed(MissingLookback) — unknown, no savings.
 fn witness_missing_lookback_not_assessed() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), None), 30, 100)
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), None), 90)
         == Classification::NotAssessed(NotAssessedReason::MissingLookback));
 }
 
@@ -120,27 +154,25 @@ fn witness_missing_lookback_not_assessed() {
 fn witness_missing_references_not_assessed() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(None, Some(262_144), None),
-        30,
-        100,
+        ver_evidence(None, Some(262_144)),
+        90,
     ) == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
 }
 
-/// Unresolved storage rate: the version check is NotAssessed, never priced
-/// at a guess.
-fn witness_missing_storage_rate_not_assessed() {
-    assert(classify_spec(
-        CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144), None),
-        30,
-        100,
-    ) == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
+/// A version whose version-ARN closure is known incomplete is not flagged.
+fn witness_incomplete_version_closure_not_assessed() {
+    let incomplete = LambdaEvidence {
+        version_reference_closure_complete: Some(false),
+        ..ver_evidence(Some(0), Some(262_144))
+    };
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, incomplete, 90)
+        == Classification::NotAssessed(NotAssessedReason::IncompleteVersionReferenceClosure));
 }
 
 /// Active counterexample: an invoked function is NotEligible — no match,
 /// no savings fabricated for the wrong subject.
 fn witness_invoked_function_not_eligible() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(1), Some(30)), 30, 100)
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(1), Some(90)), 90)
         == Classification::NotEligible);
 }
 
@@ -148,9 +180,8 @@ fn witness_invoked_function_not_eligible() {
 fn witness_referenced_version_not_eligible() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(1), Some(262_144), None),
-        30,
-        100,
+        ver_evidence(Some(1), Some(262_144)),
+        90,
     ) == Classification::NotEligible);
 }
 
@@ -159,80 +190,48 @@ fn witness_referenced_version_not_eligible() {
 fn witness_check_isolation() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        fn_evidence(Some(0), Some(30)),
-        30,
-        100,
+        fn_evidence(Some(0), Some(90)),
+        90,
     ) == Classification::NotEligible);
     assert(classify_spec(
         CheckId::UnusedFunctionHygiene,
-        ver_evidence(Some(0), Some(262_144), None),
-        30,
-        100,
+        ver_evidence(Some(0), Some(262_144)),
+        90,
     ) == Classification::NotEligible);
 }
 
-/// Hygiene never prices, for every evidence combination: no threshold
-/// turns a hygiene flag into a billing claim.
-pub fn witness_hygiene_never_prices() {
-    assert(forall|e: LambdaEvidence, min_lookback: i128, threshold: i128|
-        match classify_spec(CheckId::UnusedFunctionHygiene, e, min_lookback, threshold) {
+/// No classifier produces a Priced result, for every check and evidence
+/// combination and every minimum lookback: a hygiene or cleanup flag never
+/// becomes a billing claim.
+pub fn witness_never_prices() {
+    assert(forall|check: CheckId, e: LambdaEvidence, min_lookback: i128|
+        match classify_spec(check, e, min_lookback) {
             Classification::Priced { .. } => false,
-            Classification::BelowThreshold { .. } => false,
             _ => true,
         });
 }
 
-/// Core either-side invariant, proven symbolically for every delta/threshold
-/// pair: Priced iff delta >= threshold and savings == delta.
-fn witness_threshold_either_side_symbolic()
-    ensures
-        forall|delta: i128, threshold: i128| either_side(delta, threshold),
-{
-    assert forall|delta: i128, threshold: i128| either_side(delta, threshold) by {
-        reveal(threshold_classification_spec);
-    }
-    assert(forall|delta: i128, threshold: i128| either_side(delta, threshold));
-}
-
-/// Boundary exactness on concrete values: == flags, one below does not.
-fn witness_threshold_boundary() {
-    assert(either_side(100, 100));
-    assert(threshold_classification(99, 100) == Classification::BelowThreshold { delta: 99 });
-}
-
 /// Protection/retention blocks cleanup guidance for both IDs.
 fn witness_protected_blocked() {
-    let protected_fn = LambdaEvidence { protected: true, ..fn_evidence(Some(0), Some(30)) };
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, protected_fn, 30, 100)
+    let protected_fn = LambdaEvidence { protected: true, ..fn_evidence(Some(0), Some(90)) };
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, protected_fn, 90)
         == Classification::NotEligible);
     let protected_ver = LambdaEvidence {
         protected: true,
-        ..ver_evidence(Some(0), Some(262_144), None)
+        ..ver_evidence(Some(0), Some(262_144))
     };
-    assert(classify_spec(CheckId::UnreferencedPublishedVersion, protected_ver, 30, 100)
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, protected_ver, 90)
         == Classification::NotEligible);
-}
-
-/// A non-positive threshold never turns a zero-size version into a
-/// savings claim.
-fn witness_zero_delta_zero_threshold() {
-    assert(classify_spec(
-        CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(0), None),
-        30,
-        0,
-    ) == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
 }
 
 /// Executable linkage for the fail-closed adverse case: the single
 /// executable body returns NotAssessed when the alias-reference
-/// observation is removed — never a savings claim.
+/// observation is removed — never a flag.
 fn proves_missing_references_fail_closed_executable() {
     let result = classify(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(None, Some(262_144), None),
-        30,
-        100,
+        ver_evidence(None, Some(262_144)),
+        90,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
 }
@@ -240,7 +239,7 @@ fn proves_missing_references_fail_closed_executable() {
 /// Executable linkage for the active counterexample: an invoked function
 /// is NotEligible through the same single executable body.
 fn proves_invoked_function_not_eligible_executable() {
-    let result = classify(CheckId::UnusedFunctionHygiene, fn_evidence(Some(1), Some(30)), 30, 100);
+    let result = classify(CheckId::UnusedFunctionHygiene, fn_evidence(Some(1), Some(90)), 90);
     assert(result == Classification::NotEligible);
 }
 

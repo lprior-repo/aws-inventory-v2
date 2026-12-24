@@ -9,30 +9,32 @@ AssessmentID == "aws-inventory-v2-aiwlambda02"
 CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
+\* Completeness of closures and invocation targets is fixed complete in this
+\* model; their gates are pinned by the Rust tests and the Verus/Flux specs.
 Checks == {"hygiene", "version"}
 Kinds == {"function", "version"}
 Classifications == {"flagged", "not-assessed", "not-eligible"}
 Missing == -1
-EvidenceFields == {"kind", "invocations", "lookback", "references", "size", "rate", "protected"}
+EvidenceFields == {"kind", "invocations", "lookback", "references", "size", "protected"}
 InvocationDomain == {Missing, 0, 1, 5}
-LookbackDomain == {Missing, 29, 30, 60}
+LookbackDomain == {Missing, 89, 90, 120}
 SizeDomain == {Missing, 0, 262144, 20971520}
 RefDomain == {Missing, 0, 1}
 
-MinLookbackDays == 30
-Threshold == 100
+\* Hygiene requires a complete 90-day lookback.
+MinLookbackDays == 90
 
 KindOf(check) == IF check = "hygiene" THEN "function" ELSE "version"
 SubjectOf(check) == IF check = "hygiene" THEN "function-resource" ELSE "version-resource"
 DigestOf(check) == IF check = "hygiene" THEN "function-digest" ELSE "version-digest"
 EvidenceSourceOf(check) == IF check = "hygiene" THEN "function-metrics+configuration" ELSE "version-alias-inventory"
 
-Evidence(kind, invocations, lookback, references, size, rate, protected) ==
+Evidence(kind, invocations, lookback, references, size, protected) ==
     [kind |-> kind, invocations |-> invocations, lookback |-> lookback,
-     references |-> references, size |-> size, rate |-> rate, protected |-> protected]
+     references |-> references, size |-> size, protected |-> protected]
 
 Input(check, e) ==
-    [check |-> check, e |-> e, min_lookback |-> MinLookbackDays, threshold |-> Threshold,
+    [check |-> check, e |-> e, min_lookback |-> MinLookbackDays,
      subject |-> SubjectOf(check), deployed_subject |-> SubjectOf(check),
      deployed_digest |-> DigestOf(check), finding_subject |-> SubjectOf(check),
      finding_digest |-> DigestOf(check), finding_check |-> check,
@@ -41,20 +43,19 @@ Input(check, e) ==
      evidence_reference |-> "evidence-reference", finding_reference |-> "evidence-reference",
      period |-> 17, finding_period |-> 17]
 
-UnusedFn == Input("hygiene", Evidence("function", 0, 30, Missing, Missing, Missing, FALSE))
-InvokedFn == Input("hygiene", Evidence("function", 1, 30, Missing, Missing, Missing, FALSE))
-ShortLookbackFn == Input("hygiene", Evidence("function", 0, 29, Missing, Missing, Missing, FALSE))
-NoInvocationsFn == Input("hygiene", Evidence("function", Missing, 30, Missing, Missing, Missing, FALSE))
-NoLookbackFn == Input("hygiene", Evidence("function", 0, Missing, Missing, Missing, Missing, FALSE))
-ProtectedFn == Input("hygiene", Evidence("function", 0, 30, Missing, Missing, Missing, TRUE))
-UnrefVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, 400, FALSE))
-JustBelowVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, 399, FALSE))
-RefVersion == Input("version", Evidence("version", Missing, Missing, 1, 262144, Missing, FALSE))
-NoRefsVersion == Input("version", Evidence("version", Missing, Missing, Missing, 262144, Missing, FALSE))
-NoRateVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, FALSE))
-ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, 400, FALSE))
-ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, Missing, TRUE))
-NoInput == Input("hygiene", Evidence("function", Missing, Missing, Missing, Missing, Missing, FALSE))
+UnusedFn == Input("hygiene", Evidence("function", 0, 90, 0, Missing, FALSE))
+InvokedFn == Input("hygiene", Evidence("function", 1, 90, 0, Missing, FALSE))
+ShortLookbackFn == Input("hygiene", Evidence("function", 0, 89, 0, Missing, FALSE))
+NoInvocationsFn == Input("hygiene", Evidence("function", Missing, 90, 0, Missing, FALSE))
+NoLookbackFn == Input("hygiene", Evidence("function", 0, Missing, 0, Missing, FALSE))
+NoRefsFn == Input("hygiene", Evidence("function", 0, 90, Missing, Missing, FALSE))
+ProtectedFn == Input("hygiene", Evidence("function", 0, 90, 0, Missing, TRUE))
+UnrefVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, FALSE))
+RefVersion == Input("version", Evidence("version", Missing, Missing, 1, 262144, FALSE))
+NoRefsVersion == Input("version", Evidence("version", Missing, Missing, Missing, 262144, FALSE))
+ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, FALSE))
+ProtectedVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, TRUE))
+NoInput == Input("hygiene", Evidence("function", Missing, Missing, Missing, Missing, FALSE))
 WrongDeployedIdentity == [UnrefVersion EXCEPT !.deployed_digest = "other-digest"]
 WrongFindingIdentity == [UnrefVersion EXCEPT !.finding_digest = "other-digest"]
 WrongFindingSource == [UnrefVersion EXCEPT !.finding_source = "unrelated-source"]
@@ -62,8 +63,8 @@ WrongFindingReference == [UnrefVersion EXCEPT !.finding_reference = "other-refer
 WrongFindingPeriod == [UnrefVersion EXCEPT !.finding_period = 18]
 AmbiguousFinding == [UnrefVersion EXCEPT !.finding_unique = FALSE]
 AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackFn,
-              ProtectedFn, UnrefVersion, JustBelowVersion, RefVersion, NoRefsVersion,
-              NoRateVersion, ZeroSizeVersion, ProtectedVersion, NoInput,
+              NoRefsFn, ProtectedFn, UnrefVersion, RefVersion, NoRefsVersion,
+              ZeroSizeVersion, ProtectedVersion, NoInput,
               WrongDeployedIdentity, WrongFindingIdentity, WrongFindingSource,
               WrongFindingReference, WrongFindingPeriod, AmbiguousFinding}
 
@@ -76,7 +77,6 @@ QuantitiesValid(input) ==
      /\ (input.e.lookback = Missing \/ input.e.lookback >= 0)
      /\ (input.e.references = Missing \/ input.e.references >= 0)
      /\ (input.e.size = Missing \/ input.e.size >= 0)
-     /\ (input.e.rate = Missing \/ input.e.rate >= 0)
 
 
 Classify(input) ==
@@ -89,16 +89,20 @@ Classify(input) ==
                    THEN "not-assessed"
                    ELSE IF input.e.lookback = Missing
                         THEN "not-assessed"
-                        ELSE IF input.e.lookback < input.min_lookback
+                        ELSE IF input.e.invocations # 0
                              THEN "not-eligible"
-                             ELSE IF input.e.invocations = 0
-                                  THEN "flagged"
-                                  ELSE "not-eligible"
+                             ELSE IF input.e.references = Missing
+                                  THEN "not-assessed"
+                                  ELSE IF input.e.references > 0
+                                       THEN "not-eligible"
+                                       ELSE IF input.e.lookback < input.min_lookback
+                                            THEN "not-assessed"
+                                            ELSE "flagged"
               ELSE IF input.e.references = Missing
                    THEN "not-assessed"
                    ELSE IF input.e.references > 0
                         THEN "not-eligible"
-                        ELSE "not-assessed"
+                        ELSE "flagged"
 
 Savings(input) == 0
 Flagged(input) == Classify(input) = "flagged"
@@ -144,11 +148,11 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<UnusedFn, UnrefVersion>>
-      [] Scenario = "failure" -> <<UnrefVersion, NoRefsVersion, NoRateVersion,
+      [] Scenario = "failure" -> <<UnrefVersion, NoRefsVersion, RefVersion,
                                     WrongDeployedIdentity, WrongFindingIdentity,
                                     WrongFindingSource, WrongFindingReference,
                                     WrongFindingPeriod, AmbiguousFinding, UnrefVersion>>
-      [] Scenario = "edge" -> <<InvokedFn, UnusedFn, JustBelowVersion, UnrefVersion>>
+      [] Scenario = "edge" -> <<InvokedFn, UnusedFn, ShortLookbackFn, UnrefVersion>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 ConsumerResultDomain == {ConsumerResult(i) : i \in AllInputs} \cup {ConsumerResult(NoInput)}
@@ -214,10 +218,8 @@ EvidenceTypes ==
          /\ input.e.lookback \in LookbackDomain
          /\ input.e.references \in RefDomain
          /\ input.e.size \in SizeDomain
-         /\ input.e.rate \in {Missing, -1, 399, 400, 6291456}
          /\ input.e.protected \in BOOLEAN
          /\ input.min_lookback = MinLookbackDays
-         /\ input.threshold = Threshold
          /\ input.subject \in {"function-resource", "version-resource"}
          /\ input.deployed_subject \in {"function-resource", "version-resource", "other-resource"}
          /\ input.deployed_digest \in {"function-digest", "version-digest", "other-digest"}
@@ -238,10 +240,10 @@ EligibilityIsolatesCheck ==
         (input.e.kind # KindOf(input.check) => Classify(input) = "not-eligible")
     /\ Classify(UnusedFn) = "flagged"
     /\ Classify(InvokedFn) = "not-eligible"
-    /\ Classify(UnrefVersion) = "not-assessed"
-    /\ Classify(JustBelowVersion) = "not-assessed"
+    /\ Classify(UnrefVersion) = "flagged"
+    /\ Classify(ShortLookbackFn) = "not-assessed"
     /\ Classify(RefVersion) = "not-eligible"
-    /\ Classify(ZeroSizeVersion) = "not-assessed"
+    /\ Classify(ZeroSizeVersion) = "flagged"
 
 HygieneNeverPrices ==
     \A input \in AllInputs :
@@ -253,20 +255,20 @@ NotAssessedHasNoSavings ==
         (Classify(input) \in {"not-assessed", "not-eligible"} => Savings(input) = 0)
     /\ Classify(NoInvocationsFn) = "not-assessed"
     /\ Classify(NoLookbackFn) = "not-assessed"
+    /\ Classify(NoRefsFn) = "not-assessed"
     /\ Classify(NoRefsVersion) = "not-assessed"
-    /\ Classify(NoRateVersion) = "not-assessed"
     /\ Classify(InvokedFn) = "not-eligible"
     /\ Classify(RefVersion) = "not-eligible"
     /\ Classify(ProtectedFn) = "not-eligible"
     /\ Classify(ProtectedVersion) = "not-eligible"
-    /\ Classify(ShortLookbackFn) = "not-eligible"
+    /\ Classify(ShortLookbackFn) = "not-assessed"
 
 NoClaimWithoutAssessment ==
     \A input \in AllInputs : Savings(input) = 0
 
-VersionPricingUnavailable ==
+VersionFlagHasNoClaim ==
     \A input \in AllInputs :
-        input.check = "version" => Classify(input) \in {"not-assessed", "not-eligible"}
+        input.check = "version" /\ Classify(input) = "flagged" => Savings(input) = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -321,7 +323,7 @@ HappyWitness ==
     /\ history[1].classification = "flagged"
     /\ history[1].savings = 0
     /\ history[2] = Result(UnrefVersion)
-    /\ history[2].classification = "not-assessed"
+    /\ history[2].classification = "flagged"
     /\ history[2].savings = 0
     /\ public_result = history[2]
     /\ consumer_result = ConsumerResult(UnrefVersion)
@@ -333,13 +335,13 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 10
     /\ history[1] = Result(UnrefVersion)
-    /\ history[1].classification = "not-assessed"
+    /\ history[1].classification = "flagged"
     /\ history[1].savings = 0
     /\ history[2] = Result(NoRefsVersion)
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ history[3] = Result(NoRateVersion)
-    /\ history[3].classification = "not-assessed"
+    /\ history[3] = Result(RefVersion)
+    /\ history[3].classification = "not-eligible"
     /\ history[3].savings = 0
     /\ history[4] = Result(WrongDeployedIdentity)
     /\ history[5] = Result(WrongFindingIdentity)
@@ -363,7 +365,7 @@ FailureWitness ==
     /\ consumer_history[7].classification = "not-assessed"
     /\ consumer_history[8].classification = "not-assessed"
     /\ consumer_history[9].classification = "not-assessed"
-    /\ consumer_history[10].classification = "not-assessed"
+    /\ consumer_history[10].classification = "flagged"
     /\ publication = <<>>
 
 EdgeWitness ==
@@ -378,11 +380,11 @@ EdgeWitness ==
     /\ ~consumer_history[1].bound
     /\ history[2] = Result(UnusedFn)
     /\ history[2].classification = "flagged"
-    /\ history[3] = Result(JustBelowVersion)
+    /\ history[3] = Result(ShortLookbackFn)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
     /\ history[4] = Result(UnrefVersion)
-    /\ history[4].classification = "not-assessed"
+    /\ history[4].classification = "flagged"
     /\ history[4].savings = 0
     /\ public_result = history[4]
     /\ consumer_result = ConsumerResult(UnrefVersion)

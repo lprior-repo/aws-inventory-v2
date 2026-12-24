@@ -57,7 +57,7 @@ fn input(check: CheckId, key: &ResourceKey, active: bool) -> LambdaInput {
             invocations_over_lookback: None,
             lookback_days: None,
             lookback_complete: None,
-            reference_closure_complete: None,
+            reference_closure_complete: Some(true),
             alias_references: Some(if active { 1 } else { 0 }),
             invocation_targets: Some(0),
             version_reference_closure_complete: Some(true),
@@ -269,7 +269,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
 
-    let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30, 100);
+    let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30);
     assert_eq!(success.results().len(), 1);
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
@@ -277,7 +277,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     assert_eq!(success.results()[0].check, check);
     assert_eq!(
         bound[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        Classification::Flagged
     );
     assert_projection(&bound[0], &accepted, &key);
     let expected = SAVINGS_CSV_HEADER.to_owned();
@@ -285,7 +285,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
 
     let mut missing = accepted;
     missing.evidence.alias_references = None;
-    let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30, 100);
+    let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30);
     assert_eq!(
         adverse.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
@@ -297,7 +297,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     );
 
     let active = input(check, &key, true);
-    let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30, 100);
+    let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30);
     assert_eq!(
         counterexample.results()[0].classification,
         Classification::NotEligible
@@ -314,7 +314,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let mut negative_size = accepted;
     negative_size.evidence.version_size_kib = Some(-1);
     for adverse in [negative_references, negative_size] {
-        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
+        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30);
         assert_eq!(
             assessment.results()[0].classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -329,7 +329,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     let mut wrong_digest = accepted;
     wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
     let (digest_rejected, digest_bound, digest_publication) =
-        assess_view(&view, &[wrong_digest], 30, 100);
+        assess_view(&view, &[wrong_digest], 30);
     assert_eq!(
         digest_rejected.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
@@ -342,10 +342,10 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     );
 
     let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30, 100);
+        assess_view(&view, &[accepted], 30);
     assert_eq!(
         recovered.results()[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        Classification::Flagged
     );
     assert_eq!(recovered_bound.len(), 1);
     assert_projection(&recovered_bound[0], &accepted, &key);
@@ -365,7 +365,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let finding = finding(&accepted, &key, AmountBasis::Absent)?;
     let view = view_for(&finding, &key)?;
 
-    let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30, 100);
+    let (success, bound, publication) = assess_view(&view, &[accepted, accepted], 30);
     assert_eq!(success.results().len(), 1);
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
@@ -386,7 +386,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     )?;
     let unrelated_source_view = view_for(&unrelated_source_finding, &key)?;
     let (source_assessment, source_bound, source_publication) =
-        assess_view(&unrelated_source_view, &[accepted], 30, 100);
+        assess_view(&unrelated_source_view, &[accepted], 30);
     assert_eq!(
         source_assessment.results()[0].classification,
         Classification::Flagged
@@ -406,7 +406,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     )?;
     let different_period_view = view_for(&different_period_finding, &key)?;
     let (period_assessment, period_bound, period_publication) =
-        assess_view(&different_period_view, &[accepted], 30, 100);
+        assess_view(&different_period_view, &[accepted], 30);
     assert_eq!(
         period_assessment.results()[0].classification,
         Classification::Flagged
@@ -426,7 +426,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     )?;
     let different_reference_view = view_for(&different_reference_finding, &key)?;
     let (reference_assessment, reference_bound, reference_publication) =
-        assess_view(&different_reference_view, &[accepted], 30, 100);
+        assess_view(&different_reference_view, &[accepted], 30);
     assert_eq!(
         reference_assessment.results()[0].classification,
         Classification::Flagged
@@ -444,7 +444,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
 
     let mut missing = accepted;
     missing.evidence.lookback_days = None;
-    let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30, 100);
+    let (adverse, adverse_bound, adverse_publication) = assess_view(&view, &[missing], 30);
     assert_eq!(
         adverse.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
@@ -456,7 +456,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     );
 
     let active = input(check, &key, true);
-    let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30, 100);
+    let (counterexample, active_bound, active_publication) = assess_view(&view, &[active], 30);
     assert_eq!(
         counterexample.results()[0].classification,
         Classification::NotEligible
@@ -469,7 +469,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let mut negative_lookback = accepted;
     negative_lookback.evidence.lookback_days = Some(-1);
     for adverse in [negative_invocations, negative_lookback] {
-        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30, 100);
+        let (assessment, bound, publication) = assess_view(&view, &[adverse], 30);
         assert_eq!(
             assessment.results()[0].classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -484,7 +484,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     let mut wrong_digest = accepted;
     wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
     let (digest_rejected, digest_bound, digest_publication) =
-        assess_view(&view, &[wrong_digest], 30, 100);
+        assess_view(&view, &[wrong_digest], 30);
     assert_eq!(
         digest_rejected.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
@@ -497,7 +497,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
     );
 
     let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30, 100);
+        assess_view(&view, &[accepted], 30);
     assert_eq!(
         recovered.results()[0].classification,
         Classification::Flagged
@@ -522,7 +522,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let view = view_for(&finding, &key)?;
     let safe = safe_report(&view)?;
 
-    let success = assess_view_and_project(&view, &safe, &[accepted, accepted], 30, 100)?;
+    let success = assess_view_and_project(&view, &safe, &[accepted, accepted], 30)?;
     assert_eq!(success.assessment.results().len(), 1);
     assert_eq!(success.bound_recommendations.len(), 1);
     assert!(success.publication.is_empty());
@@ -560,7 +560,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         let mismatch_view = view_for(mismatch_finding, &key)?;
         let mismatch_safe = safe_report(&mismatch_view)?;
         let rejected_binding =
-            assess_view_and_project(&mismatch_view, &mismatch_safe, &[accepted], 30, 100)?;
+            assess_view_and_project(&mismatch_view, &mismatch_safe, &[accepted], 30)?;
         assert_eq!(
             rejected_binding.assessment.results()[0].classification,
             Classification::Flagged,
@@ -572,7 +572,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
 
     let mut adverse = accepted;
     adverse.evidence.alias_references = None;
-    let rejected = assess_view_and_project(&view, &safe, &[adverse], 30, 100)?;
+    let rejected = assess_view_and_project(&view, &safe, &[adverse], 30)?;
     assert_eq!(
         rejected.assessment.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
@@ -582,7 +582,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
 
     let mut mismatched_identity = accepted;
     mismatched_identity.evidence.deployed_resource_digest = Some([99; 32]);
-    let identity_rejected = assess_view_and_project(&view, &safe, &[mismatched_identity], 30, 100)?;
+    let identity_rejected = assess_view_and_project(&view, &safe, &[mismatched_identity], 30)?;
     assert_eq!(
         identity_rejected.assessment.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
@@ -591,12 +591,12 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     assert!(identity_rejected.publication.is_empty());
     assert_eq!(identity_rejected.savings_csv, SAVINGS_CSV_HEADER);
 
-    let recovered = assess_view_and_project(&view, &safe, &[accepted], 30, 100)?;
+    let recovered = assess_view_and_project(&view, &safe, &[accepted], 30)?;
     assert_eq!(recovered.assessment.results().len(), 1);
     assert_eq!(recovered.bound_recommendations.len(), 1);
     assert_eq!(
         recovered.assessment.results()[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+        Classification::Flagged,
     );
     assert!(recovered.publication.is_empty());
     assert_eq!(recovered.savings_csv, success.savings_csv);
@@ -612,7 +612,6 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
         &function_safe,
         &[unused_function, unused_function],
         30,
-        100,
     )?;
     assert_eq!(hygiene_success.assessment.results().len(), 1);
     assert_eq!(
@@ -625,7 +624,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let mut active_function = unused_function;
     active_function.evidence.invocations_over_lookback = Some(1);
     let hygiene_rejected =
-        assess_view_and_project(&function_view, &function_safe, &[active_function], 30, 100)?;
+        assess_view_and_project(&function_view, &function_safe, &[active_function], 30)?;
     assert_eq!(
         hygiene_rejected.assessment.results()[0].classification,
         Classification::NotEligible,
@@ -634,38 +633,40 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     assert_eq!(hygiene_rejected.savings_csv, SAVINGS_CSV_HEADER);
 
     let hygiene_recovered =
-        assess_view_and_project(&function_view, &function_safe, &[unused_function], 30, 100)?;
+        assess_view_and_project(&function_view, &function_safe, &[unused_function], 30)?;
     assert_eq!(hygiene_recovered.publication.len(), 0);
     assert_eq!(hygiene_recovered.savings_csv, hygiene_success.savings_csv);
     Ok(())
 }
 
 #[test]
-fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), Box<dyn Error>> {
+fn public_boundary_scope_protection_and_invalid_size_fail_closed()
+-> Result<(), Box<dyn Error>> {
     let version_check = CheckId::UnreferencedPublishedVersion;
     let version_key = resource(version_check, "lambda-version-2")?;
     let accepted_version = input(version_check, &version_key, false);
     let version_finding = finding(&accepted_version, &version_key, AmountBasis::Absent)?;
     let version_view = view_for(&version_finding, &version_key)?;
 
-    let mut below = accepted_version;
-    below.evidence.storage_rate_per_gib_month = Some(399);
-    let (below_assessment, below_bound, below_publication) =
-        assess_view(&version_view, &[below], 30, 100);
+    let mut invalid = accepted_version;
+    invalid.evidence.version_size_kib = Some(-1);
+    let (invalid_assessment, invalid_bound, invalid_publication) =
+        assess_view(&version_view, &[invalid], 30);
     assert_eq!(
-        below_assessment.results()[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        invalid_assessment.results()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
-    assert!(below_publication.is_empty());
+    assert!(invalid_publication.is_empty());
+    assert!(invalid_bound.is_empty());
     assert_eq!(
-        project_savings(&version_view, &below_assessment, &below_bound, None)?,
+        project_savings(&version_view, &invalid_assessment, &invalid_bound, None)?,
         SAVINGS_CSV_HEADER
     );
 
     let mut protected = accepted_version;
     protected.evidence.protected = true;
     let (protected_assessment, protected_bound, protected_publication) =
-        assess_view(&version_view, &[protected], 30, 100);
+        assess_view(&version_view, &[protected], 30);
     assert_eq!(
         protected_assessment.results()[0].classification,
         Classification::NotEligible
@@ -676,7 +677,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let mut missing_scope = accepted_version;
     missing_scope.evidence.deployed_resource_digest = None;
     let (scope_assessment, scope_bound, scope_publication) =
-        assess_view(&version_view, &[missing_scope], 30, 100);
+        assess_view(&version_view, &[missing_scope], 30);
     assert_eq!(
         scope_assessment.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
@@ -690,13 +691,8 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
 
     let mut wrong_digest = accepted_version;
     wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
-    let digest_rejected = assess_view_and_project(
-        &version_view,
-        &safe_report(&version_view)?,
-        &[wrong_digest],
-        30,
-        100,
-    )?;
+    let digest_rejected =
+        assess_view_and_project(&version_view, &safe_report(&version_view)?, &[wrong_digest], 30)?;
     assert_eq!(
         digest_rejected.assessment.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
@@ -713,10 +709,10 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let mut short_lookback = accepted_function;
     short_lookback.evidence.lookback_days = Some(29);
     let (short_assessment, short_bound, short_publication) =
-        assess_view(&function_view, &[short_lookback], 30, 100);
+        assess_view(&function_view, &[short_lookback], 30);
     assert_eq!(
         short_assessment.results()[0].classification,
-        Classification::NotEligible
+        Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
     );
     assert!(short_bound.is_empty());
     assert!(short_publication.is_empty());
@@ -724,7 +720,7 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     let mut protected_function = accepted_function;
     protected_function.evidence.protected = true;
     let (protected_assessment, protected_bound, protected_publication) =
-        assess_view(&function_view, &[protected_function], 30, 100);
+        assess_view(&function_view, &[protected_function], 30);
     assert_eq!(
         protected_assessment.results()[0].classification,
         Classification::NotEligible
@@ -759,15 +755,10 @@ proptest! {
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let view = view_for(&finding, &key)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let expected = match check {
-                CheckId::UnusedFunctionHygiene => Classification::Flagged,
-                CheckId::UnreferencedPublishedVersion => Classification::NotAssessed(
-                    NotAssessedReason::MissingStorageRate,
-                ),
-            };
+            let expected = Classification::Flagged;
 
             let duplicates = vec![accepted; duplicate_count];
-            let (deduplicated, bound, publication) = assess_view(&view, &duplicates, 30, 100);
+            let (deduplicated, bound, publication) = assess_view(&view, &duplicates, 30);
             prop_assert_eq!(deduplicated.results().len(), 1);
             let deduplicated_result = deduplicated
                 .results()
@@ -787,7 +778,7 @@ proptest! {
             let adverse = input(check, &key, true);
             for conflicted in [[accepted, adverse], [adverse, accepted]] {
                 let (assessment, conflict_bound, conflict_publication) =
-                    assess_view(&view, &conflicted, 30, 100);
+                    assess_view(&view, &conflicted, 30);
                 prop_assert_eq!(assessment.results().len(), 1);
                 let conflict_result = assessment
                     .results()
@@ -799,7 +790,7 @@ proptest! {
             }
 
             let (recovered, recovered_bound, recovered_publication) =
-                assess_view(&view, &[accepted], 30, 100);
+                assess_view(&view, &[accepted], 30);
             prop_assert_eq!(recovered.results().len(), 1);
             let recovered_result = recovered
                 .results()
@@ -829,7 +820,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     let unrelated = input(check, &unrelated_key, false);
 
     for inputs in [[accepted, active, unrelated], [active, accepted, unrelated]] {
-        let (assessment, bound, publication) = assess_view(&view, &inputs, 30, 100);
+        let (assessment, bound, publication) = assess_view(&view, &inputs, 30);
         assert_eq!(assessment.results().len(), 2);
         let conflict = assessment
             .results()
@@ -844,10 +835,10 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
             .expect("unrelated subject must be preserved");
         assert_eq!(
             unrelated_result.classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+            Classification::Flagged
         );
         assert!(assessment.publication().is_empty());
-        assert!(bound.is_empty());
+        assert_eq!(bound.len(), 1);
         assert!(publication.is_empty());
         assert_eq!(
             project_savings(&view, &assessment, &bound, None)?,
@@ -858,7 +849,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     let mut missing = accepted;
     missing.evidence.alias_references = None;
     for inputs in [[accepted, missing], [missing, accepted]] {
-        let (assessment, bound, publication) = assess_view(&view, &inputs, 30, 100);
+        let (assessment, bound, publication) = assess_view(&view, &inputs, 30);
         assert_eq!(assessment.results().len(), 1);
         assert_eq!(
             assessment.results()[0].classification,
@@ -870,13 +861,13 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     }
 
     let (deduplicated, deduplicated_bound, deduplicated_publication) =
-        assess_view(&view, &[accepted, accepted], 30, 100);
+        assess_view(&view, &[accepted, accepted], 30);
     assert_eq!(deduplicated.results().len(), 1);
     assert_eq!(deduplicated_bound.len(), 1);
     assert!(deduplicated_publication.is_empty());
 
     let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30, 100);
+        assess_view(&view, &[accepted], 30);
     assert!(recovered_publication.is_empty());
     assert_eq!(
         project_savings(&view, &recovered, &recovered_bound, None)?,
@@ -894,13 +885,13 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let second = finding(&accepted, &key, AmountBasis::Absent)?;
 
     let single_view = view_for(&first, &key)?;
-    let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30, 100);
+    let (assessment, bound, publication) = assess_view(&single_view, &[accepted], 30);
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
     let valid = bound[0].clone();
     assert_eq!(
         valid.classification,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+        Classification::Flagged
     );
     assert!(savings_input(&single_view, &assessment, &valid, None, "USD")?.is_none());
     assert!(savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD").is_err());
@@ -908,7 +899,7 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let wrong_classification = BoundLambdaRecommendation {
         finding: valid.finding,
         check,
-        classification: Classification::Flagged,
+        classification: Classification::NotEligible,
     };
     assert!(
         savings_input(
@@ -924,7 +915,7 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     let findings = [&first, &second];
     let ambiguous_view = view_for_many(&findings, &key)?;
     let (ambiguous_assessment, ambiguous_bound, ambiguous_publication) =
-        assess_view(&ambiguous_view, &[accepted], 30, 100);
+        assess_view(&ambiguous_view, &[accepted], 30);
     assert!(ambiguous_bound.is_empty());
     assert!(ambiguous_publication.is_empty());
     assert_eq!(ambiguous_view.findings().count(), 2);

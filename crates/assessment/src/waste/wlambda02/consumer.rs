@@ -35,7 +35,6 @@ impl LambdaEvidenceSource {
     }
 
     fn as_bytes(self) -> &'static [u8] {
-
         match self {
             Self::FunctionMetricsAndConfiguration => b"cloudwatch:GetMetricData+lambda:GetFunction",
             Self::VersionAndAliasInventory => b"lambda:ListVersionsByFunction+lambda:ListAliases",
@@ -108,11 +107,11 @@ impl LambdaAssessment {
     }
 }
 
-fn classify_input(input: &LambdaInput, min_lookback_days: i128, threshold: i128) -> Classification {
+fn classify_input(input: &LambdaInput, min_lookback_days: i128) -> Classification {
     if input.evidence.deployed_resource_digest != Some(input.subject) {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     } else {
-        classify(input.check, input.evidence, min_lookback_days, threshold)
+        classify(input.check, input.evidence, min_lookback_days)
     }
 }
 
@@ -130,11 +129,7 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
 /// Pure decision application: identical inputs are idempotent, while conflicting
 /// evidence for one (check, deployed digest) fails closed in either input order.
 /// Every invocation returns a fresh batch, so rejection retains no publication.
-pub fn assess(
-    inputs: &[LambdaInput],
-    min_lookback_days: i128,
-    threshold: i128,
-) -> LambdaAssessment {
+pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessment {
     let mut results = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
         if inputs
@@ -144,7 +139,7 @@ pub fn assess(
         {
             continue;
         }
-        let mut classification = classify_input(input, min_lookback_days, threshold);
+        let mut classification = classify_input(input, min_lookback_days);
         let mut conflicted = false;
         for other in inputs
             .iter()
@@ -155,7 +150,7 @@ pub fn assess(
                 continue;
             }
             conflicted = true;
-            let new = classify_input(other, min_lookback_days, threshold);
+            let new = classify_input(other, min_lookback_days);
             classification = merge_conflicting(classification, new);
         }
         results.push(LambdaResult {
@@ -250,13 +245,12 @@ pub fn assess_view<'view>(
     view: &'view AssessmentView<'view>,
     inputs: &[LambdaInput],
     min_lookback_days: i128,
-    threshold: i128,
 ) -> (
     LambdaAssessment,
     Vec<BoundLambdaRecommendation<'view>>,
     Vec<BoundLambdaRecommendation<'view>>,
 ) {
-    let assessment = assess(inputs, min_lookback_days, threshold);
+    let assessment = assess(inputs, min_lookback_days);
     let recommendations = bound_recommendations(view, inputs, &assessment);
     let publication = recommendations
         .iter()
@@ -286,10 +280,9 @@ pub fn assess_view_and_project<'view>(
     safe_report: &ShareSafeReport<'view>,
     inputs: &[LambdaInput],
     min_lookback_days: i128,
-    threshold: i128,
 ) -> Result<LambdaReportBatch<'view>, LambdaReportError> {
     let (assessment, bound_recommendations, publication) =
-        assess_view(view, inputs, min_lookback_days, threshold);
+        assess_view(view, inputs, min_lookback_days);
     let mut amounts = Vec::new();
     amounts
         .try_reserve_exact(bound_recommendations.len())
@@ -416,7 +409,7 @@ mod tests {
                 invocations_over_lookback: None,
                 lookback_days: None,
                 lookback_complete: None,
-                reference_closure_complete: None,
+                reference_closure_complete: Some(true),
                 alias_references: Some(if active { 1 } else { 0 }),
                 invocation_targets: Some(0),
                 version_reference_closure_complete: Some(true),
@@ -439,40 +432,31 @@ mod tests {
     #[test]
     fn repeat_then_adverse_is_fresh_and_duplicates_are_idempotent() {
         let accepted = input([5; 32], CheckId::UnreferencedPublishedVersion, false);
-        let success = assess(&[accepted, accepted], 30, 100);
+        let success = assess(&[accepted, accepted], 30);
         assert_eq!(success.results().len(), 1);
         assert!(success.publication().is_empty());
-        assert_eq!(
-            success.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
+        assert_eq!(success.results()[0].classification, Classification::Flagged);
         let mut missing = accepted;
         missing.evidence.alias_references = None;
-        let failure = assess(&[missing], 30, 100);
+        let failure = assess(&[missing], 30);
         assert!(failure.publication().is_empty());
         assert_eq!(
             failure.recommendations()[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
         );
-        let recovered = assess(&[accepted], 30, 100);
+        let recovered = assess(&[accepted], 30);
         assert!(recovered.publication().is_empty());
-        assert_eq!(
-            recovered.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
+        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
     }
 
     #[test]
     fn two_public_check_ids_are_isolated_and_fresh() {
         let function = input([11; 32], CheckId::UnusedFunctionHygiene, false);
         let version = input([12; 32], CheckId::UnreferencedPublishedVersion, false);
-        let mixed = assess(&[function, version], 30, 100);
+        let mixed = assess(&[function, version], 30);
         assert_eq!(mixed.results().len(), 2);
         assert_eq!(mixed.results()[0].classification, Classification::Flagged);
-        assert_eq!(
-            mixed.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
+        assert_eq!(mixed.results()[1].classification, Classification::Flagged);
         assert!(mixed.publication().is_empty());
 
         let missing_function = LambdaInput {
@@ -482,36 +466,23 @@ mod tests {
             },
             ..function
         };
-        let failure = assess(&[function, missing_function, version], 30, 100);
+        let failure = assess(&[function, missing_function, version], 30);
         assert_eq!(failure.results().len(), 2);
         assert_eq!(
             failure.results()[0].classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        assert_eq!(
-            failure.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
+        assert_eq!(failure.results()[1].classification, Classification::Flagged);
 
-        let recovered = assess(&[function, version], 30, 100);
+        let recovered = assess(&[function, version], 30);
         assert_eq!(recovered.results().len(), 2);
-        assert_eq!(
-            recovered.results()[0].classification,
-            Classification::Flagged
-        );
-        assert_eq!(
-            recovered.results()[1].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
+        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
+        assert_eq!(recovered.results()[1].classification, Classification::Flagged);
     }
 
     #[test]
     fn hygiene_is_unpriced_and_active_counterexamples_do_not_match() {
-        let flagged = assess(
-            &[input([6; 32], CheckId::UnusedFunctionHygiene, false)],
-            30,
-            100,
-        );
+        let flagged = assess(&[input([6; 32], CheckId::UnusedFunctionHygiene, false)], 30);
         assert_eq!(
             flagged.recommendations()[0].classification,
             Classification::Flagged
@@ -522,14 +493,14 @@ mod tests {
             (CheckId::UnreferencedPublishedVersion, [8; 32]),
         ] {
             assert!(
-                assess(&[input(subject, id, true)], 30, 100)
+                assess(&[input(subject, id, true)], 30)
                     .recommendations()
                     .is_empty()
             );
         }
         let mut unknown = input([9; 32], CheckId::UnreferencedPublishedVersion, false);
         unknown.evidence.deployed_resource_digest = Some([10; 32]);
-        let result = assess(&[unknown], 30, 100);
+        let result = assess(&[unknown], 30);
         assert_eq!(
             result.results()[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
