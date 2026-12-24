@@ -354,23 +354,42 @@ pub enum Classification {
     NotEligible,
 }
 
+/// `None` or a non-negative value; Verus-visible so `quantities_valid` has a spec to prove.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == opt_nonneg(value),
+))]
+fn opt_nonneg_exec(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => flux_core::quantity_is_nonnegative(v),
+        None => true,
+    }
+}
+
+/// The hygiene lookback floor: the stricter of the caller's minimum and 90 days.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == lookback_floor(min_lookback_days),
+))]
+fn lookback_floor_exec(min_lookback_days: i128) -> i128 {
+    if min_lookback_days > 90 {
+        min_lookback_days
+    } else {
+        90
+    }
+}
+
 /// Every observed usage or size quantity must be non-negative; absent price is not an input.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid_spec(e),
 ))]
 fn quantities_valid(e: LambdaEvidence) -> bool {
-    fn opt_nonneg(value: Option<i128>) -> bool {
-        match value {
-            Some(v) => flux_core::quantity_is_nonnegative(v),
-            None => true,
-        }
-    }
-    opt_nonneg(e.invocations_over_lookback)
-        && opt_nonneg(e.lookback_days)
-        && opt_nonneg(e.alias_references)
-        && opt_nonneg(e.invocation_targets)
-        && opt_nonneg(e.version_size_kib)
+    opt_nonneg_exec(e.invocations_over_lookback)
+        && opt_nonneg_exec(e.lookback_days)
+        && opt_nonneg_exec(e.alias_references)
+        && opt_nonneg_exec(e.invocation_targets)
+        && opt_nonneg_exec(e.version_size_kib)
 }
 
 /// Classify one subject against one check. `NotEligible` when the subject kind
@@ -401,10 +420,13 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
     if e.resource_kind != ResourceKind::Function || e.protected {
         return Classification::NotEligible;
     }
-    let (invocations, lookback) = match (e.invocations_over_lookback, e.lookback_days) {
-        (Some(invocations), Some(lookback)) => (invocations, lookback),
-        (None, _) => return Classification::NotAssessed(NotAssessedReason::MissingInvocations),
-        (Some(_), None) => return Classification::NotAssessed(NotAssessedReason::MissingLookback),
+    let invocations = match e.invocations_over_lookback {
+        Some(invocations) => invocations,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingInvocations),
+    };
+    let lookback = match e.lookback_days {
+        Some(lookback) => lookback,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingLookback),
     };
     if invocations != 0 {
         return Classification::NotEligible;
@@ -434,7 +456,7 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
     if !flux_core::unused_function_observation_matches(
         invocations,
         lookback,
-        min_lookback_days.max(90),
+        lookback_floor_exec(min_lookback_days),
     ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }

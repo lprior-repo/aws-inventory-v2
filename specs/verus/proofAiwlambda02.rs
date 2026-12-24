@@ -261,15 +261,20 @@ proof fn witness_check_isolation() {
     ) == Classification::NotEligible);
 }
 
+/// Classification is never a billing claim.
+pub open spec fn never_priced(check: CheckId, e: LambdaEvidence, min_lookback: i128) -> bool {
+    match classify_spec(check, e, min_lookback) {
+        Classification::Priced { .. } => false,
+        _ => true,
+    }
+}
+
 /// No classifier produces a Priced result, for every check and evidence
 /// combination and every minimum lookback: a hygiene or cleanup flag never
 /// becomes a billing claim.
 pub fn witness_never_prices() {
     assert(forall|check: CheckId, e: LambdaEvidence, min_lookback: i128|
-        match classify_spec(check, e, min_lookback) {
-            Classification::Priced { .. } => false,
-            _ => true,
-        });
+        #[trigger] never_priced(check, e, min_lookback));
 }
 
 /// Protection/retention blocks cleanup guidance for both IDs.
