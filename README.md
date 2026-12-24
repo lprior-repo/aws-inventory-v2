@@ -250,6 +250,142 @@ aws-inventory iac pulumi --export stack.json
 
 CloudFormation templates must be JSON. Files over 64 MiB are refused.
 
+### Total a CUR 2.0 cost export
+
+`cost` reads one billing period of an AWS Data Exports CUR 2.0 Parquet export
+from local disk, with no AWS calls, and prints totals per currency, with each
+currency split by usage account, region and charge category:
+
+```sh
+aws s3 sync s3://billing-bucket/cur/cost-export ./cost-export
+aws-inventory cost --cur-dir ./cost-export --period 2026-01 > cost.json
+aws-inventory cost --cur-dir ./cost-export --period 2026-01 --format csv
+```
+
+`--cur-dir` is the export directory that holds `data/BILLING_PERIOD=...` and
+`metadata/BILLING_PERIOD=...`. The command reads the one `*Manifest.json`
+directly in the period's metadata directory and opens only the Parquet parts
+it lists, in order. Leftover files in the partition are ignored, and the row
+count must match the manifest's `rowCount`. Gzip CSV exports, parts outside
+the partition, more than 4,096 parts or more than 100,000 rows are refused
+rather than read in part. Currencies are never converted.
+
+Costs and usage amounts are doubles in the export. Each one is written as its
+shortest round-trip decimal and rounded half to even at the tenth fractional
+digit. The report counts the rounded cost lines per currency
+(`rounded_lines`). A NaN or infinite value, or a cost above 10^15, is refused.
+
+With `--database-env NAME`, the command also reads the stored resources once,
+in one read-only snapshot, from the PostgreSQL reader URL in `$NAME`. It then
+reports how many bill lines have a usage account, region and resource ID that
+match a stored resource (`candidate_match`). This is a candidate match, not
+attested attribution, and the source export is not authenticated.
+
+Every refusal prints `cost refused (<reason>): ...` on standard error, exits
+non-zero and writes nothing to standard output. The reasons and the
+behaviour are specified in `specs/tla/cost_command`.
+
+### Keep a local history of the stored inventory
+
+`snapshot` reads the whole stored inventory from PostgreSQL in one read-only
+transaction, with no AWS calls, and adds one `.snap` file to a history
+directory that `sql --local-history` can query as of a past time:
+
+```sh
+export INVENTORY_READER_DATABASE_URL=postgres://...
+aws-inventory snapshot --catalog catalog/aws-api.catalog --history-dir history
+aws-inventory sql --local-history --history-dir history \
+  --history-catalog catalog/aws-api.catalog --as-of-local-ms 1766400000000 \
+  "SELECT id, confidence FROM resources ORDER BY id"
+```
+
+It prints one line and exits 0 for `published <file>` or `unchanged` (the
+newest file already holds the same inventory, so nothing is written). Any
+other line exits non-zero and writes nothing: `refused <reason>` (exit 3) or
+`busy` (exit 4, another writer holds the directory). An I/O error exits 1
+with nothing on stdout; if it came during or after the rename, the file may
+be in the directory; a later run over the same inventory reports
+`unchanged` after syncing the directory. Reasons are `catalog`
+(`--catalog` is not the inventory's reviewed catalog), `clock`, `bounds`
+(over 16,384 resources, a 64 MiB section, 1,000 stored scopes or 100 tags on
+one resource, or no observed scope), `future` (a stored time after this
+run), `seal`, `invalid`, `history_invalid` (the directory holds a file the
+reader rejects; after a catalog upgrade use a new directory), `stale` (a file
+at or after this run's time exists: history is append-only), `count` and
+`budget` (the directory would exceed 16,384 files or 64 MiB). The directory
+must belong to you and not be writable by others; files are written with mode
+0600, synced and renamed into place, so a crash never leaves a partial
+`.snap`. Tags are kept only for account/regions whose every stored service
+and operation completed. The design and its checked model are in
+`specs/tla/snapshot_writer/`.
+
+### Write a client report
+
+`report` writes one client report of the stored inventory, with no AWS
+calls: a JSON file, a CSV bundle directory or a PDF, with an optional cost
+section and optional answers to inventory library questions:
+
+```sh
+export INVENTORY_READER_DATABASE_URL=postgres://...
+aws-inventory report --format pdf --output client.pdf \
+  --catalog catalog/aws-api.catalog --database-env INVENTORY_READER_DATABASE_URL \
+  --cur-dir ./cost-export --period 2026-01 --query Q11 --query Q12
+aws-inventory report --format csv --output client-bundle \
+  --catalog catalog/aws-api.catalog --history-dir history --as-of-local-ms 1766400000000 \
+  --account 111111111111
+```
+
+Everything comes from one source: one read-only snapshot of the PostgreSQL
+inventory (`--database-env`), or the one `.snap` file that `sql
+--local-history` would choose as of `--as-of-local-ms` in `--history-dir`.
+Every record is classified as deployed, excluded, unknown or unreadable, and
+the `inventory` section holds every resource of the selection
+(`--account`, or all accounts), the estate counts, and one root scope per
+account, region, service and operation the catalog plans for the kinds
+there. A scope is complete only when every stored outcome of its operation
+is complete; a planned operation with no stored outcome, or a kind with
+stored resources but no root plan, is `unobserved`. The section is complete
+only when every resource is classified and every scope is complete.
+
+- `--format json`: the assessment JSON (`report::json`) plus one root key,
+  `client_report`, with the source, estate counts, every resource's
+  disposition and reason, scope explanations, waste check outcomes, cost,
+  and queries. At most 16 MiB, and only if the library's decoder reads it
+  back.
+- `--format csv`: `--output` names a new directory holding `report.csv`,
+  `inventory.csv`, `estate.csv`, `scopes.csv`, `waste.csv`, `cost.csv` (with
+  `--cur-dir`) and `queries.csv` (with `--query`), published together with
+  one rename. Each file and the bundle are at most 64 MiB.
+- `--format pdf`: the executive PDF plus Source, Estate, Scopes, Waste,
+  and any Cost and Queries pages. At most 64 pages and 2 MiB.
+
+The Waste section checks the same inventory records. Findings name the
+exact account, region, kind, and resource ID. `NotAssessed` identifies
+the evidence that was missing; it does not mean no waste was found. Old
+manual RDS snapshots and old unreferenced EBS snapshots can yield
+unpriced findings. They require an explicit `inventory:waste-protection`
+tag (`unprotected`, `legal-hold`, `vault-lock`, or `retained`); absence
+does not authorize cleanup. EBS snapshot findings also require complete
+snapshot, volume, AMI, and snapshot-lock inventory in the account and
+region. Review any finding with the owner before acting.
+
+With `--cur-dir` and `--period`, the cost section is exactly what `cost`
+reports for the whole export (all accounts, also with `--account`), with the
+candidate match against every stored resource of the source. Each `--query`
+names a library question (`Q11` to `Q205`, at most 16, not the
+`missing_details` questions) and is answered from the records already read,
+under the query library's coverage rule; a question whose scopes are not
+swept or not complete, or whose answer is over its bound, is listed as
+withheld with its reason. Queries need `--database-env`.
+
+The output is never replaced, and nothing is cut: a selection over 4,096
+resources or scopes is refused (`section_too_large`; split it with
+`--account`), as is a source over 16,384 records or 64 MiB, or an output
+over its format's cap. Every refusal prints `aws-inventory: report refused:
+<reason>: ...` on standard error, exits 3 and leaves no output; success
+prints `published <path>`. The reasons and the design are in
+`specs/tla/client_report/`.
+
 ### Deploy the read-only role
 
 If you administer a cross-account deployment, generate the reviewed policies

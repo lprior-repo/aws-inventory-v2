@@ -3,7 +3,6 @@
 use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use cmdb_ui::investigate::remember_slot;
-use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use makepad_widgets::*;
 
 /// Height of one saved-filter or bookmark row, and of a list's empty-state row.
@@ -184,7 +183,7 @@ pub struct WorkflowPanel {
 }
 impl Widget for WorkflowPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let mut list_index = 0;
+        let mut list_index: usize = 0;
         while let Some(step) = self.view.draw_walk(cx, scope, walk).step() {
             if let Some(mut list) = step.as_portal_list().borrow_mut() {
                 match list_index {
@@ -192,7 +191,7 @@ impl Widget for WorkflowPanel {
                     1 => self.draw_bookmarks(cx, &mut list),
                     _ => {}
                 }
-                list_index += 1;
+                list_index = list_index.saturating_add(1);
             }
         }
         DrawStep::done()
@@ -890,6 +889,7 @@ fn filter_summary(f: &Filter) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
     fn ui_fixture_scope() -> Result<ScopeKey, Box<dyn std::error::Error>> {
         Ok(ScopeKey::new(
             AccountId::parse("123456789012")?,

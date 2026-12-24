@@ -2,8 +2,8 @@ use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::cloudformation_resources::TemplateError;
 use inventory_assessment::iac::declared_config::{
     ConfiguredValue, DeclaredConfigError, DeclaredConfigPreview, DeclaredConfigPreviewError,
-    DeclaredConfigPreviewInput, DeclaredPropertyValue, DeclaredValue, UnknownReason,
-    preview_declared_configurations,
+    DeclaredConfigPreviewInput, DeclaredConfigSource, DeclaredPropertyValue, DeclaredValue,
+    UnknownReason, preview_declared_configurations,
 };
 use inventory_assessment::iac::pulumi_export::PulumiError;
 use inventory_assessment::iac::terraform_state::TfStateError;
@@ -242,7 +242,15 @@ fn iac_i13_byte_previews_preserve_typed_values_null_and_omission_for_all_sources
             &UnknownReason::UnsupportedExpression
         ))
     );
-    assert_eq!(terraform, opentofu);
+    let [opentofu_preview] = opentofu.as_ref() else {
+        return Err("expected one OpenTofu state preview".into());
+    };
+    assert_eq!(
+        terraform_preview.configuration(),
+        opentofu_preview.configuration()
+    );
+    assert_eq!(terraform_preview.source(), DeclaredConfigSource::Terraform);
+    assert_eq!(opentofu_preview.source(), DeclaredConfigSource::OpenTofu);
     let pulumi_bytes = pulumi_export(json!({
         "enabled": true,
         "nullable": null,
@@ -1043,14 +1051,25 @@ fn iac_i13_terraform_missing_or_null_attributes_reject_and_recover() -> Result<(
             TfStateError::MalformedState
         ))
     );
-    for source in [
-        DeclaredConfigPreviewInput::Terraform(&valid),
-        DeclaredConfigPreviewInput::OpenTofu(&valid),
+    for (source, expected_source) in [
+        (
+            DeclaredConfigPreviewInput::Terraform(&valid),
+            DeclaredConfigSource::Terraform,
+        ),
+        (
+            DeclaredConfigPreviewInput::OpenTofu(&valid),
+            DeclaredConfigSource::OpenTofu,
+        ),
     ] {
-        assert_eq!(
-            preview_declared_configurations(source),
-            Ok(accepted.clone())
-        );
+        let previews = preview_declared_configurations(source)?;
+        let [preview] = previews.as_ref() else {
+            return Err("expected one recovered state preview".into());
+        };
+        let [accepted_preview] = accepted.as_ref() else {
+            return Err("expected one accepted Terraform state preview".into());
+        };
+        assert_eq!(preview.configuration(), accepted_preview.configuration());
+        assert_eq!(preview.source(), expected_source);
     }
     Ok(())
 }

@@ -186,6 +186,23 @@ impl Snapshot {
             .collect()
     }
 
+    /// Which (account, region, resource ID) identities are stored under any
+    /// kind, in this snapshot. The result is sorted and has no duplicates.
+    ///
+    /// # Errors
+    /// Returns an error if more than [`MAX_PAGE_LIMIT`] identities are given or
+    /// the query fails.
+    pub async fn stored_resource_ids(
+        &mut self,
+        identities: &[(&str, &str, &str)],
+    ) -> Result<Vec<(String, String, String)>, StoreError> {
+        if identities.is_empty() {
+            return Ok(Vec::new());
+        }
+        validate_page_limit(identities.len())?;
+        queries::stored_resource_ids(&mut self.tx, identities).await
+    }
+
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
         node.resource_key()?;
         match queries::detail(&mut self.tx, node).await? {

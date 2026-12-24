@@ -756,17 +756,25 @@ impl<'a> ViewBuilder<'a> {
         let coverage_counts = count_resource_coverage(&coverage)?;
         let (eligible, observed) = eligible_resources.counts();
         let (default_count, observed_defaults) = default_resources.counts();
+        let population_not_collected = coverage.is_empty()
+            && eligible.is_none()
+            && default_count.is_none()
+            && matches!(expected_scopes, ScopeDenominator::Known { expected } if expected > 0)
+            && scopes
+                .iter()
+                .any(|scope| scope.outcome == ScopeOutcome::Unobserved);
         if coverage_counts.unknown == 0 {
-            if (eligible, observed)
-                != (
-                    Some(coverage_counts.eligible),
-                    Some(coverage_counts.observed_eligible),
-                )
-                || (default_count, observed_defaults)
+            if !population_not_collected
+                && ((eligible, observed)
                     != (
-                        Some(coverage_counts.defaults),
-                        Some(coverage_counts.observed_defaults),
+                        Some(coverage_counts.eligible),
+                        Some(coverage_counts.observed_eligible),
                     )
+                    || (default_count, observed_defaults)
+                        != (
+                            Some(coverage_counts.defaults),
+                            Some(coverage_counts.observed_defaults),
+                        ))
             {
                 return Err(ViewError::InvalidDenominator);
             }

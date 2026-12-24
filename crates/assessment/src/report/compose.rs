@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome};
+use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome, ServiceId};
 use serde_json::Value;
 
 use crate::evidence::fact::Eligibility;
@@ -564,6 +564,7 @@ pub struct ReportPresentation {
     identity: Arc<()>,
     source_view_identity: Arc<()>,
     resource_count: usize,
+    filter_metadata: Vec<ResourceFilterMetadata>,
     scope_count: usize,
     finding_count: usize,
     evidence_kinds: Vec<EvidenceRefKind>,
@@ -573,7 +574,25 @@ pub struct ReportPresentation {
     redactions: AppliedRedactions,
 }
 
+struct ResourceFilterMetadata {
+    service: Option<ServiceId>,
+    lifecycle: Option<String>,
+}
+
 impl ReportPresentation {
+    pub(crate) fn filter_value(&self, reference: &ResourceRef, dimension: &str) -> Option<&str> {
+        if !self.resolves_resource(reference) {
+            return None;
+        }
+        self.filter_metadata
+            .get(usize::try_from(reference.local_id()).ok()?)
+            .and_then(|metadata| match dimension {
+                "service" => metadata.service.as_ref().map(ServiceId::as_str),
+                "lifecycle" => metadata.lifecycle.as_deref(),
+                _ => None,
+            })
+    }
+
     pub(crate) fn belongs_to_view(&self, view: &AssessmentView<'_>) -> bool {
         Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
@@ -764,10 +783,13 @@ fn compose_report_internal<'data>(
             return Err(ComposeError::DuplicateSection);
         }
     }
-    let filtered = filter.project(view, metadata)?;
+    let ordered_metadata = super::filter::order_and_validate_metadata(view, metadata)?;
+    let filtered =
+        super::filter::project_report_with_ordered_metadata(view, filter, &ordered_metadata)?;
     let shared = share_view(view, policy)?;
     let identity = Arc::new(());
     let resources = collect_resources(&selected, &filtered)?;
+    let filter_metadata = collect_filter_metadata(&resources, &ordered_metadata)?;
     let scopes = collect_scopes(&selected, &filtered)?;
     let finding_count = selected
         .sections()
@@ -795,7 +817,7 @@ fn compose_report_internal<'data>(
     let mut ownership_tracker = RedactionTracker::new(policy);
     let ownership_coverage = ownership_bindings
         .map(|bindings| -> Result<String, ComposeError> {
-            let report = ownership_coverage_report(view, &selected, &filtered, bindings)?;
+            let report = ownership_coverage_report(view, &selected, &filtered, metadata, bindings)?;
             report
                 .render_with_labels(|label| redact_ownership_label(label, &mut ownership_tracker))
                 .map_err(ComposeError::from)
@@ -812,6 +834,7 @@ fn compose_report_internal<'data>(
         identity,
         source_view_identity: Arc::clone(view.provenance_identity()),
         resource_count: resources.len(),
+        filter_metadata,
         scope_count: scopes.len(),
         finding_count,
         evidence_kinds,
@@ -853,6 +876,27 @@ fn collect_resources<'data>(
         }
         output.sort_unstable();
         output.dedup();
+        Ok(())
+    })
+}
+
+fn collect_filter_metadata<'data>(
+    resources: &[&'data ResourceKey],
+    metadata: &[&ResourceMetadata<'data>],
+) -> Result<Vec<ResourceFilterMetadata>, ComposeError> {
+    bounded_vec(resources.len(), |output| {
+        for resource in resources {
+            let metadata = metadata
+                .binary_search_by(|item| item.resource().cmp(resource))
+                .ok()
+                .and_then(|index| metadata.get(index).copied());
+            output.push(ResourceFilterMetadata {
+                service: metadata.and_then(ResourceMetadata::service).cloned(),
+                lifecycle: metadata
+                    .and_then(ResourceMetadata::lifecycle)
+                    .map(|lifecycle| lifecycle.as_str().to_owned()),
+            });
+        }
         Ok(())
     })
 }
