@@ -458,12 +458,6 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
         // Retention blocks cleanup guidance.
         return Classification::NotEligible;
     }
-    if e.reference_closure_complete.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure);
-    }
-    if e.reference_closure_complete == Some(false) {
-        return Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure);
-    }
     if !flux_core::hygiene_measurements_present(e.invocations_over_lookback, e.lookback_days) {
         return if e.invocations_over_lookback.is_none() {
             Classification::NotAssessed(NotAssessedReason::MissingInvocations)
@@ -496,6 +490,12 @@ fn classify_hygiene(e: LambdaEvidence, min_lookback_days: i128) -> Classificatio
         min_lookback_days.max(90),
     ) {
         return Classification::NotEligible;
+    }
+    if e.reference_closure_complete.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure);
+    }
+    if e.reference_closure_complete == Some(false) {
+        return Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure);
     }
     match (e.alias_references, e.reference_closure_complete) {
         (None, _) => return Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
@@ -537,6 +537,12 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingAliasReferences),
     };
+    if e.reference_closure_complete.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure);
+    }
+    if e.reference_closure_complete == Some(false) {
+        return Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure);
+    }
     if e.version_reference_closure_complete.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingVersionReferenceClosure);
     }
@@ -555,13 +561,6 @@ fn classify_version(e: LambdaEvidence, threshold: i128) -> Classification {
     if invocation_targets > 0 || references > 0 {
         return Classification::NotEligible;
     }
-    let size_kib = match e.version_size_kib {
-        Some(size) => size,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingVersionSize),
-    };
-    if !flux_core::quantity_is_nonnegative(size_kib) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     let _ = threshold;
     Classification::Flagged
 }
@@ -578,11 +577,11 @@ mod tests {
             resource_kind: ResourceKind::Function,
             invocations_over_lookback: None,
             lookback_days: None,
-            lookback_complete: None,
-            reference_closure_complete: None,
-            alias_references: None,
-            invocation_targets: None,
-            version_reference_closure_complete: None,
+            lookback_complete: Some(true),
+            reference_closure_complete: Some(true),
+            alias_references: Some(0),
+            invocation_targets: Some(0),
+            version_reference_closure_complete: Some(true),
             version_size_kib: None,
             storage_rate_per_gib_month: None,
             protected: false,
