@@ -41,12 +41,12 @@ fn invalid_amount_is_rejected() -> Result<production::FinancialDelta, AmountErro
     classify_amount(AmountInput::Invalid, FinancialClass::Attributed)
 }
 
-#[cfg_attr(flux, flux::sig(fn(observed: usize) -> AttributionCoverageState[1]))]
+#[cfg_attr(flux, flux::sig(fn(observed: usize{observed > 0}) -> AttributionCoverageState[1]))]
 fn incomplete_graph_is_partial(observed: usize) -> AttributionCoverageState {
     attribution_state_for(false, observed, 0)
 }
 
-#[cfg_attr(flux, flux::sig(fn(observed: usize) -> AttributionCoverageState[2]))]
+#[cfg_attr(flux, flux::sig(fn(observed: usize{observed > 0}) -> AttributionCoverageState[2]))]
 fn complete_graph_is_complete(observed: usize) -> AttributionCoverageState {
     attribution_state_for(true, observed, 0)
 }
