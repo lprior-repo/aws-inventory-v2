@@ -13,6 +13,8 @@ verus! {
             attached_ebs_gib: gib,
             attached_ebs_rate_per_gib_month: rate,
             attached_eip_monthly: eip,
+            stopped_duration_hours: Some(48),
+            attachment_inventory_complete: true,
             peak_cpu_percent: None,
             peak_memory_percent: None,
             observation_window_hours: None,
@@ -34,6 +36,8 @@ verus! {
             attached_ebs_gib: None,
             attached_ebs_rate_per_gib_month: None,
             attached_eip_monthly: None,
+            stopped_duration_hours: None,
+            attachment_inventory_complete: false,
             peak_cpu_percent: cpu,
             peak_memory_percent: mem,
             observation_window_hours: window,
@@ -116,7 +120,7 @@ verus! {
     proof fn witness_missing_field_not_assessed() {
         let t = fixture();
         assert(classify(CheckId::StoppedWithAttachedCharges, stopped_ev(None, None, None), t)
-            == Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge));
+            == Classification::NotMatched);
         assert(classify(CheckId::StoppedWithAttachedCharges, stopped_ev(Some(100), None, None), t)
             == Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge));
         assert(classify(

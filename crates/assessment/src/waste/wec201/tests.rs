@@ -13,6 +13,8 @@ fn stopped(gib: Option<i128>, rate: Option<i128>, eip: Option<i128>) -> Ec2Evide
         attached_ebs_gib: gib,
         attached_ebs_rate_per_gib_month: rate,
         attached_eip_monthly: eip,
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
         peak_cpu_percent: None,
         peak_memory_percent: None,
         observation_window_hours: None,
@@ -34,6 +36,8 @@ fn running(
         attached_ebs_gib: None,
         attached_ebs_rate_per_gib_month: None,
         attached_eip_monthly: None,
+        stopped_duration_hours: None,
+        attachment_inventory_complete: false,
         peak_cpu_percent: cpu,
         peak_memory_percent: mem,
         observation_window_hours: window,
@@ -98,15 +102,50 @@ fn stopped_below_threshold() {
 }
 
 #[test]
-fn stopped_missing_attached_charge_evidence() {
+fn stopped_complete_inventory_without_charges_is_not_matched() {
     let c = classify(
         CheckId::StoppedWithAttachedCharges,
         &stopped(None, None, None),
         &T,
     );
+    assert_eq!(c, Classification::NotMatched);
+}
+
+#[test]
+fn stopped_incomplete_attachment_inventory_is_not_priced() {
+    let ev = Ec2Evidence {
+        attached_ebs_gib: Some(100),
+        attached_ebs_rate_per_gib_month: Some(10),
+        attachment_inventory_complete: false,
+        ..stopped(None, None, None)
+    };
     assert_eq!(
-        c,
+        classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+}
+
+#[test]
+fn stopped_without_duration_is_not_assessed() {
+    let ev = Ec2Evidence {
+        stopped_duration_hours: None,
+        ..stopped(Some(100), Some(10), None)
+    };
+    assert_eq!(
+        classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
+        Classification::NotAssessed(NotAssessedReason::MissingStoppedDuration)
+    );
+}
+
+#[test]
+fn stopped_for_a_day_or_less_is_not_eligible() {
+    let ev = Ec2Evidence {
+        stopped_duration_hours: Some(24),
+        ..stopped(Some(100), Some(10), None)
+    };
+    assert_eq!(
+        classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
+        Classification::NotEligible
     );
 }
 

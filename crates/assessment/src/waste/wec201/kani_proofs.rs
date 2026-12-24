@@ -43,6 +43,8 @@ fn stopped_boundary_flags_at_and_just_below_threshold() {
         attached_ebs_gib: Some(gib),
         attached_ebs_rate_per_gib_month: Some(1),
         attached_eip_monthly: None,
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
         peak_cpu_percent: None,
         peak_memory_percent: None,
         observation_window_hours: None,
@@ -96,6 +98,8 @@ fn low_peak_gate_is_exact_either_side() {
         attached_ebs_gib: None,
         attached_ebs_rate_per_gib_month: None,
         attached_eip_monthly: None,
+        stopped_duration_hours: None,
+        attachment_inventory_complete: false,
         peak_cpu_percent: Some(cpu),
         peak_memory_percent: Some(mem),
         observation_window_hours: Some(24),
@@ -123,6 +127,8 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
             attached_ebs_gib: Some(gib),
             attached_ebs_rate_per_gib_month: Some(2),
             attached_eip_monthly: None,
+            stopped_duration_hours: Some(48),
+            attachment_inventory_complete: true,
             peak_cpu_percent: None,
             peak_memory_percent: None,
             observation_window_hours: None,
@@ -163,10 +169,12 @@ fn missing_required_field_is_not_assessed() {
         observation_window_hours: None,
         current_instance_monthly: None,
         target_instance_monthly: None,
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
     };
     assert_eq!(
         classify(CheckId::StoppedWithAttachedCharges, &stopped, &t),
-        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+        Classification::NotMatched
     );
     let running = Ec2Evidence {
         state: InstanceState::Running,
@@ -174,6 +182,8 @@ fn missing_required_field_is_not_assessed() {
         attached_ebs_gib: None,
         attached_ebs_rate_per_gib_month: None,
         attached_eip_monthly: None,
+        stopped_duration_hours: None,
+        attachment_inventory_complete: false,
         peak_cpu_percent: Some(5),
         peak_memory_percent: Some(40),
         observation_window_hours: None,
@@ -200,6 +210,8 @@ fn protection_blocks_guidance_all_variants() {
             attached_ebs_gib: Some(100),
             attached_ebs_rate_per_gib_month: Some(10),
             attached_eip_monthly: None,
+            stopped_duration_hours: Some(48),
+            attachment_inventory_complete: true,
             peak_cpu_percent: None,
             peak_memory_percent: None,
             observation_window_hours: None,
@@ -241,6 +253,8 @@ fn priced_savings_equals_stopped_delta() {
         attached_ebs_gib: Some(gib),
         attached_ebs_rate_per_gib_month: Some(rate),
         attached_eip_monthly: Some(eip),
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
         peak_cpu_percent: None,
         peak_memory_percent: None,
         observation_window_hours: None,

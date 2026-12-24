@@ -35,6 +35,8 @@ pub struct Ec2Evidence {
     pub observation_window_hours: Option<i128>,
     pub current_instance_monthly: Option<i128>,
     pub target_instance_monthly: Option<i128>,
+    pub stopped_duration_hours: Option<i128>,
+    pub attachment_inventory_complete: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub enum NotAssessedReason {
     MissingCurrentCost,
     MissingTargetCost,
     ArithmeticOverflow,
+    MissingStoppedDuration,
+    DuplicateEvidence,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,41 +106,45 @@ pub open spec fn classify(check: CheckId, ev: Ec2Evidence, t: Thresholds) -> Cla
             if ev.state != InstanceState::Stopped {
                 Classification::NotEligible
             } else {
-                match (ev.attached_ebs_gib, ev.attached_eip_monthly) {
-                    (None, None) => {
-                        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
-                    }
-                    (Some(gib), _) if gib < 0 => {
+                match ev.stopped_duration_hours {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingStoppedDuration),
+                    Some(hours) if hours < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     }
-                    (Some(_), _) => {
-                        match ev.attached_ebs_rate_per_gib_month {
+                    Some(hours) if hours <= 24 => Classification::NotEligible,
+                    Some(_) if !ev.attachment_inventory_complete => {
+                        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+                    }
+                    Some(_) => match (ev.attached_ebs_gib, ev.attached_eip_monthly) {
+                        (None, None) => Classification::NotMatched,
+                        (Some(gib), _) if gib < 0 => {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        }
+                        (Some(_), _) => match ev.attached_ebs_rate_per_gib_month {
                             None => {
                                 Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
                             }
                             Some(rate) if rate < 0 => {
                                 Classification::NotAssessed(NotAssessedReason::InvalidRate)
                             }
-                            Some(_) => {
-                                match ev.attached_eip_monthly {
-                                    Some(eip) if eip < 0 => {
-                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                    }
-                                    _ => threshold_classification(
-                                        stopped_delta(ev),
-                                        t.savings_threshold,
-                                    ),
+                            Some(_) => match ev.attached_eip_monthly {
+                                Some(eip) if eip < 0 => {
+                                    Classification::NotAssessed(NotAssessedReason::InvalidRate)
                                 }
+                                _ => threshold_classification(
+                                    stopped_delta(ev),
+                                    t.savings_threshold,
+                                ),
+                            },
+                        },
+                        (None, Some(eip)) => {
+                            if eip < 0 {
+                                Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                            } else {
+                                threshold_classification(stopped_delta(ev), t.savings_threshold)
                             }
                         }
-                    }
-                    (None, Some(eip)) => {
-                        if eip < 0 {
-                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                        } else {
-                            threshold_classification(stopped_delta(ev), t.savings_threshold)
-                        }
-                    }
+                    },
                 }
             }
         }
@@ -249,6 +257,8 @@ pub struct Ec2Evidence {
     pub observation_window_hours: Option<i128>,
     pub current_instance_monthly: Option<i128>,
     pub target_instance_monthly: Option<i128>,
+    pub stopped_duration_hours: Option<i128>,
+    pub attachment_inventory_complete: bool,
 }
 
 #[cfg(not(inventory_verus))]
@@ -282,6 +292,8 @@ pub enum NotAssessedReason {
     MissingCurrentCost,
     MissingTargetCost,
     ArithmeticOverflow,
+    MissingStoppedDuration,
+    DuplicateEvidence,
 }
 
 #[cfg(not(inventory_verus))]
@@ -357,8 +369,21 @@ fn classify_stopped(ev: &Ec2Evidence, t: &Thresholds) -> Classification {
     if ev.state != InstanceState::Stopped {
         return Classification::NotEligible;
     }
-    if ev.attached_ebs_gib.is_none() && ev.attached_eip_monthly.is_none() {
+    let hours = match ev.stopped_duration_hours {
+        Some(v) => v,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingStoppedDuration),
+    };
+    if hours < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if hours <= 24 {
+        return Classification::NotEligible;
+    }
+    if !ev.attachment_inventory_complete {
         return Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge);
+    }
+    if ev.attached_ebs_gib.is_none() && ev.attached_eip_monthly.is_none() {
+        return Classification::NotMatched;
     }
     if let Some(gib) = ev.attached_ebs_gib {
         if gib < 0 {
@@ -475,20 +500,46 @@ pub struct WasteItem {
 
 #[cfg(not(inventory_verus))]
 pub fn run_slice(subjects: &[SubjectEvidence], t: &Thresholds) -> Vec<WasteItem> {
-    let mut seen: std::collections::HashSet<(u64, CheckId)> = std::collections::HashSet::new();
-    let mut items: Vec<WasteItem> = Vec::with_capacity(subjects.len().saturating_mul(2));
+    // None marks a subject whose rows disagree: it is reported, never priced.
+    let mut resolved: std::collections::HashMap<u64, Option<Ec2Evidence>> =
+        std::collections::HashMap::with_capacity(subjects.len());
     for subject in subjects {
+        match resolved.entry(subject.subject_key) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(Some(subject.evidence));
+            }
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                if matches!(*slot.get(), Some(prev) if prev != subject.evidence) {
+                    *slot.get_mut() = None;
+                }
+            }
+        }
+    }
+    let mut emitted: std::collections::HashSet<u64> =
+        std::collections::HashSet::with_capacity(resolved.len());
+    let mut items: Vec<WasteItem> = Vec::with_capacity(resolved.len().saturating_mul(2));
+    for subject in subjects {
+        if !emitted.insert(subject.subject_key) {
+            continue;
+        }
+        let evidence = resolved.get(&subject.subject_key).copied().flatten();
         for check in [
             CheckId::StoppedWithAttachedCharges,
             CheckId::LowPeakCpuMemoryHeadroom,
         ] {
-            if !seen.insert((subject.subject_key, check)) {
-                continue;
-            }
-            let classification = classify(check, &subject.evidence, t);
-            let guidance = match classification {
-                Classification::Priced { .. } => cleanup_guidance(check, &subject.evidence),
-                _ => None,
+            let (classification, guidance) = match evidence {
+                Some(ev) => {
+                    let classification = classify(check, &ev, t);
+                    let guidance = match classification {
+                        Classification::Priced { .. } => cleanup_guidance(check, &ev),
+                        _ => None,
+                    };
+                    (classification, guidance)
+                }
+                None => (
+                    Classification::NotAssessed(NotAssessedReason::DuplicateEvidence),
+                    None,
+                ),
             };
             items.push(WasteItem {
                 check,

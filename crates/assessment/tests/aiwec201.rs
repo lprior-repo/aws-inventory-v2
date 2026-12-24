@@ -22,6 +22,8 @@ const fn empty(state: InstanceState) -> Ec2Evidence {
         observation_window_hours: None,
         current_instance_monthly: None,
         target_instance_monthly: None,
+        stopped_duration_hours: None,
+        attachment_inventory_complete: false,
     }
 }
 
@@ -30,6 +32,8 @@ fn stopped_with_charges(gib: i128, rate: i128, eip: Option<i128>) -> Ec2Evidence
         attached_ebs_gib: Some(gib),
         attached_ebs_rate_per_gib_month: Some(rate),
         attached_eip_monthly: eip,
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
         ..empty(InstanceState::Stopped)
     }
 }
@@ -109,6 +113,8 @@ fn running_instance_is_not_eligible_for_the_stopped_check() {
 fn stopped_instance_missing_rate_is_not_assessed_not_zero() {
     let ev = Ec2Evidence {
         attached_ebs_gib: Some(100),
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
         ..empty(InstanceState::Stopped)
     };
     assert_eq!(
@@ -118,11 +124,24 @@ fn stopped_instance_missing_rate_is_not_assessed_not_zero() {
 }
 
 #[test]
-fn stopped_instance_without_any_charge_evidence_is_not_assessed() {
+fn stopped_complete_inventory_without_charges_is_not_matched() {
+    let ev = Ec2Evidence {
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
+        ..empty(InstanceState::Stopped)
+    };
+    assert_eq!(
+        classify(CheckId::StoppedWithAttachedCharges, &ev, &THRESHOLDS),
+        Classification::NotMatched
+    );
+}
+
+#[test]
+fn stopped_without_duration_is_not_assessed() {
     let ev = empty(InstanceState::Stopped);
     assert_eq!(
         classify(CheckId::StoppedWithAttachedCharges, &ev, &THRESHOLDS),
-        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+        Classification::NotAssessed(NotAssessedReason::MissingStoppedDuration)
     );
 }
 
@@ -223,7 +242,10 @@ fn slice_emits_one_item_per_subject_and_check_and_keeps_adverse_cases_separate()
     };
     let incomplete = SubjectEvidence {
         subject_key: 2,
-        evidence: empty(InstanceState::Stopped),
+        evidence: Ec2Evidence {
+            attachment_inventory_complete: false,
+            ..stopped_with_charges(100, 10, None)
+        },
     };
     let duplicate = SubjectEvidence {
         subject_key: 1,
@@ -237,9 +259,7 @@ fn slice_emits_one_item_per_subject_and_check_and_keeps_adverse_cases_separate()
         first.map(|i| (i.check, i.classification)),
         Some((
             CheckId::StoppedWithAttachedCharges,
-            Classification::Priced {
-                monthly_savings: 1000
-            }
+            Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
         ))
     );
     let not_assessed = items.iter().find(|i| i.subject_key == 2);
