@@ -54,6 +54,7 @@ pub struct EndpointEvidence {
     pub configured_min_replicas: Option<u64>,
     pub instance_type_digest: Option<[u8; 32]>,
     pub standby_owner: Option<bool>,
+    pub production_or_scheduled: Option<bool>,
     pub excluded_capacity_floor: bool,
 }
 
@@ -97,18 +98,11 @@ impl QuoteBinding {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuoteSource {
-    SyntheticFixture,
-    Catalog,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateQuote {
-    pub baseline_usd_micros: Option<i128>,
-    pub alternative_usd_micros: Option<i128>,
-    pub source: Option<QuoteSource>,
-    pub period_days: Option<usize>,
-    pub binding: Option<QuoteBinding>,
+    pub(super) baseline_usd_micros: Option<i128>,
+    pub(super) alternative_usd_micros: Option<i128>,
+    pub(super) period_days: Option<usize>,
+    pub(super) binding: Option<QuoteBinding>,
 }
 
 impl RateQuote {
@@ -119,22 +113,19 @@ impl RateQuote {
         Self {
             baseline_usd_micros,
             alternative_usd_micros,
-            source: None,
             period_days: None,
             binding: None,
         }
     }
 
-    pub fn paired(
+    pub(super) fn paired(
         binding: QuoteBinding,
         baseline_usd_micros: i128,
         alternative_usd_micros: i128,
-        source: QuoteSource,
     ) -> Self {
         Self {
             baseline_usd_micros: Some(baseline_usd_micros),
             alternative_usd_micros: Some(alternative_usd_micros),
-            source: Some(source),
             period_days: Some(OBSERVATION_DAYS),
             binding: Some(binding),
         }
@@ -151,6 +142,7 @@ pub enum NotAssessedReason {
     MissingStandbyOwnership,
     MissingConfiguredMinimum,
     MissingInstanceType,
+    MissingEndpointEligibility,
     MissingPairedQuote,
     InvalidQuantity,
     ArithmeticOverflow,
@@ -197,6 +189,7 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(p95_concurrent_requests: i128{v: 0 <= v && v <= 14_757_395_258_967_641_292}) -> Option<u64[(p95_concurrent_requests * 5 + 3) / 4]>[true]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures
@@ -313,6 +306,12 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
             if standby_owner {
                 return Classification::NotEligible;
             }
+            let Some(production_or_scheduled) = evidence.production_or_scheduled else {
+                return Classification::NotAssessed(NotAssessedReason::MissingEndpointEligibility);
+            };
+            if production_or_scheduled {
+                return Classification::NotEligible;
+            }
             let Some(samples) = evidence.daily_invocations else {
                 return Classification::NotAssessed(NotAssessedReason::MissingObservation);
             };
@@ -343,10 +342,7 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
             required
         }
     };
-    if quote.binding.is_none()
-        || quote.source.is_none()
-        || quote.period_days != Some(OBSERVATION_DAYS)
-    {
+    if quote.binding.is_none() || quote.period_days != Some(OBSERVATION_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding);
     }
     let Some(binding) = quote.binding else {

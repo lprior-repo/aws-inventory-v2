@@ -6,16 +6,24 @@ use inventory_assessment::evidence::view::{
     FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wml01::consumer::{
-    ProjectionError, project_savings_batch, project_savings_row,
+    MAX_SAVINGS_RECOMMENDATIONS_BOUND, ProjectionError, project_savings_batch, project_savings_row,
 };
 use inventory_assessment::waste::wml01::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
-    QuoteBinding, QuoteSource, RateQuote, SignalSource, classify, required_minimum_replicas,
+    QuoteBinding, RateQuote, SignalSource, classify, price_paired_quote, required_minimum_replicas,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 use std::error::Error;
+
+const SAGEMAKER_SKU: &str = "SKU";
+const SAGEMAKER_RATE_CODE: &str = "SKU.TERM.HOURLY";
+const SAGEMAKER_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"SKU":{"sku":"SKU","productFamily":"ML Instance","attributes":{"servicecode":"AmazonSageMaker","instanceType":"ml.m5.large","regionCode":"us-east-1","location":"US East (N. Virginia)"}}},"terms":{"OnDemand":{"SKU":{"SKU.TERM":{"sku":"SKU","offerTermCode":"TERM","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"SKU.TERM.HOURLY":{"rateCode":"SKU.TERM.HOURLY","description":"ml.m5.large hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.5"}}}}}}}}"#;
 
 fn finding(check: CheckId, reference: u8, period: u64) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
@@ -34,6 +42,14 @@ fn finding(check: CheckId, reference: u8, period: u64) -> Result<Finding, Box<dy
         EvidenceReference::from_bytes([reference; 32]),
         period,
         envelope,
+    )?)
+}
+
+fn sagemaker_index() -> Result<PriceIndex, Box<dyn Error>> {
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse("us-east-1")?,
+        SAGEMAKER_OFFER,
     )?)
 }
 
@@ -65,18 +81,20 @@ fn evidence(
         configured_min_replicas: Some(configured),
         instance_type_digest: Some([11; 32]),
         standby_owner: Some(false),
+        production_or_scheduled: Some(false),
         excluded_capacity_floor: false,
     }
 }
 
+/// Prices `baseline` and `alternative` replicas of `finding` from the catalog;
+/// the savings amount comes from the offer, never from the caller.
 fn quote(
+    index: &PriceIndex,
     finding: FindingView<'_>,
     baseline: u64,
     alternative: u64,
-    baseline_price: i128,
-    alternative_price: i128,
-) -> RateQuote {
-    let Some(binding) = QuoteBinding::new(
+) -> Result<RateQuote, Box<dyn Error>> {
+    let binding = QuoteBinding::new(
         *finding.resource().digest().as_bytes(),
         *finding.stable_id().as_bytes(),
         *finding
@@ -88,15 +106,32 @@ fn quote(
         [11; 32],
         baseline,
         alternative,
-    ) else {
-        return RateQuote::unbound(Some(baseline_price), Some(alternative_price));
-    };
-    RateQuote::paired(
-        binding,
-        baseline_price,
-        alternative_price,
-        QuoteSource::SyntheticFixture,
     )
+    .ok_or("quote quantities must be ordered baseline >= alternative")?;
+    let region = Region::parse("us-east-1")?;
+    let candidates = [RateCandidate {
+        sku: SAGEMAKER_SKU,
+        dimension_code: SAGEMAKER_RATE_CODE,
+    }];
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonSageMaker"),
+        ("instanceType", "ml.m5.large"),
+    ];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: &region,
+        service_code: "AmazonSageMaker",
+        dimensions: &dimensions,
+        candidates: &candidates,
+        term_attributes: &[],
+        applicable_to: &[],
+        term_type: "OnDemand",
+        currency: Currency::USD,
+        at: PriceInstant::parse("2026-12-24T00:00:00Z")?,
+        tier: 0,
+    };
+    Ok(price_paired_quote(index, binding, query)?)
 }
 
 #[test]
@@ -118,6 +153,7 @@ fn contract_ids_and_required_minimum_boundaries() {
 #[test]
 fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
 -> Result<(), Box<dyn Error>> {
+    let index = sagemaker_index()?;
     let account = AccountId::parse("123456789012")?;
     let key = ResourceKey {
         account,
@@ -174,11 +210,11 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         4,
         [Some(0); OBSERVATION_DAYS],
     );
-    let idle_quote = quote(idle_view, 4, 0, 4_000, 0);
+    let idle_quote = quote(&index, idle_view, 4, 0)?;
     assert_eq!(
         classify(CheckId::IdleEndpoint, &idle_ev, idle_quote),
         Classification::Priced {
-            monthly_savings_micros: 4_000
+            monthly_savings_micros: 1_440_000_000
         }
     );
     let idle_csv = project_savings_row(
@@ -189,7 +225,20 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         idle_ev,
         idle_quote,
     )?;
-    assert!(idle_csv.contains("123456789012,0.004000,USD,monthly,"));
+    assert!(idle_csv.contains("123456789012,1440.000000,USD,monthly,"));
+
+    let mut production = idle_ev;
+    production.production_or_scheduled = Some(true);
+    assert_eq!(
+        classify(CheckId::IdleEndpoint, &production, idle_quote),
+        Classification::NotEligible
+    );
+    let mut unknown_eligibility = idle_ev;
+    unknown_eligibility.production_or_scheduled = None;
+    assert_eq!(
+        classify(CheckId::IdleEndpoint, &unknown_eligibility, idle_quote),
+        Classification::NotAssessed(NotAssessedReason::MissingEndpointEligibility)
+    );
 
     let mut one_invocation = [Some(0); OBSERVATION_DAYS];
     one_invocation[0] = Some(1);
@@ -218,7 +267,7 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         4,
         [Some(2); OBSERVATION_DAYS],
     );
-    let over_quote = quote(over_view, 4, 3, 4_000, 3_000);
+    let over_quote = quote(&index, over_view, 4, 3)?;
     let over_csv = project_savings_row(
         CheckId::OversizedInferenceMinimum,
         &view,
@@ -227,7 +276,7 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         over_ev,
         over_quote,
     )?;
-    assert!(over_csv.contains("123456789012,0.001000,USD,monthly,"));
+    assert!(over_csv.contains("123456789012,360.000000,USD,monthly,"));
     let p95_three = evidence(
         over_view,
         CheckId::OversizedInferenceMinimum,
@@ -238,7 +287,7 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         classify(
             CheckId::OversizedInferenceMinimum,
             &p95_three,
-            quote(over_view, 4, 4, 4_000, 4_000)
+            quote(&index, over_view, 4, 4)?
         ),
         Classification::NotEligible
     );
@@ -299,5 +348,106 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         ],
     );
     assert_eq!(duplicate, Err(ProjectionError::DuplicateBinding));
+
+    let oversized_batch = vec![
+        (CheckId::IdleEndpoint, idle_view, idle_ev, idle_quote);
+        MAX_SAVINGS_RECOMMENDATIONS_BOUND + 1
+    ];
+    assert_eq!(
+        project_savings_batch(&view, &safe, &oversized_batch),
+        Err(ProjectionError::TooManyRows)
+    );
+    Ok(())
+}
+
+#[test]
+fn projection_rejects_findings_outside_the_assessment_view() -> Result<(), Box<dyn Error>> {
+    let index = sagemaker_index()?;
+    let account = AccountId::parse("123456789012")?;
+    let key = ResourceKey {
+        account,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(ELIGIBLE_KIND)?,
+        id: ResourceId::parse("ep-0abc1234")?,
+    };
+    let current = finding(CheckId::IdleEndpoint, 17, 30)?;
+    let foreign = finding(CheckId::IdleEndpoint, 19, 29)?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        b"sagemaker://endpoint-metrics",
+    )];
+    let source_links = [(&key, b"sagemaker://endpoint-metrics".as_slice())];
+
+    let current_findings = [&current];
+    let mut current_builder = ViewBuilder::new();
+    current_builder.add_section(SectionInput {
+        id: "ml",
+        status: SectionStatus::Complete,
+        findings: &current_findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = current_builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+
+    let foreign_findings = [&foreign];
+    let mut foreign_builder = ViewBuilder::new();
+    foreign_builder.add_section(SectionInput {
+        id: "ml",
+        status: SectionStatus::Complete,
+        findings: &foreign_findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let foreign_view_set = foreign_builder.finish();
+    let foreign_view = foreign_view_set
+        .findings()
+        .next()
+        .ok_or("foreign finding missing")?;
+    let foreign_ev = evidence(
+        foreign_view,
+        CheckId::IdleEndpoint,
+        4,
+        [Some(0); OBSERVATION_DAYS],
+    );
+    let foreign_quote = quote(&index, foreign_view, 4, 0)?;
+    assert_eq!(
+        project_savings_row(
+            CheckId::IdleEndpoint,
+            &view,
+            &safe,
+            foreign_view,
+            foreign_ev,
+            foreign_quote,
+        ),
+        Err(ProjectionError::NotCurrentFinding)
+    );
     Ok(())
 }

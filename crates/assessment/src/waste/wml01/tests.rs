@@ -1,7 +1,7 @@
 use super::policy::{POLICIES, Signal};
 use super::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
-    QuoteSource, RateQuote, SignalSource, classify, required_minimum_replicas,
+    RateQuote, SignalSource, classify, required_minimum_replicas,
 };
 
 fn evidence(
@@ -25,6 +25,7 @@ fn evidence(
         configured_min_replicas: Some(configured_min_replicas),
         instance_type_digest: Some([9; 32]),
         standby_owner: Some(false),
+        production_or_scheduled: Some(false),
         excluded_capacity_floor: false,
     }
 }
@@ -45,12 +46,7 @@ fn quote(
         alternative,
     )
     .unwrap_or_else(|| panic!("test fixture quantities must produce a binding"));
-    RateQuote::paired(
-        binding,
-        baseline_price,
-        alternative_price,
-        QuoteSource::SyntheticFixture,
-    )
+    RateQuote::paired(binding, baseline_price, alternative_price)
 }
 
 #[test]
