@@ -85,6 +85,15 @@ pub async fn seed(store: &PgStore, sweep: &str) -> TestResult<WorkLease> {
     claim(store, sweep, 1).await
 }
 
+/// Seed through a complete full-selection plan rooted at the fixture's work so
+/// terminal misses can count as authoritative retirement evidence.
+pub async fn planned_seed(store: &PgStore, sweep: &str) -> TestResult<WorkLease> {
+    let root = work(sweep, None)?;
+    create_planned_manifest(store, std::slice::from_ref(&root)).await?;
+    store.seed_works(std::slice::from_ref(&root)).await?;
+    claim(store, sweep, 1).await
+}
+
 pub fn observation(
     id: &str,
     fields: impl IntoIterator<Item = (u32, Value)>,
