@@ -10,6 +10,8 @@ use super::decision::{
     Policy, PriceState, Protection, ProtectionBlock, QuantityState, ScopeState, evaluate_core,
     guidance, policy, savings_amount,
 };
+#[cfg(inventory_verus)]
+use super::decision::{CoreSignal, SignalState};
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::ScopeOutcomeEvidence;
 #[cfg(not(inventory_verus))]
