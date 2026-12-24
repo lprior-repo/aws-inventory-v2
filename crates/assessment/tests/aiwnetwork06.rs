@@ -550,8 +550,14 @@ fn cost_and_usage_report_quote_is_not_published() -> TestResult {
     price_mut(&mut item)?.provenance = Some(PriceProvenance::CostAndUsageReport);
     let result = assess(&item);
     ensure_eq!(result.decision, Decision::Match);
-    ensure!(result.evidence.is_some(), "matched evidence must be retained");
-    ensure_eq!(result.unpriced_reason, Some(UnpricedReason::UnadmittedProvenance));
+    ensure!(
+        result.evidence.is_some(),
+        "matched evidence must be retained"
+    );
+    ensure_eq!(
+        result.unpriced_reason,
+        Some(UnpricedReason::UnadmittedProvenance)
+    );
     ensure_no_savings(&result)?;
     Ok(())
 }
