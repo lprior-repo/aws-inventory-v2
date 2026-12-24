@@ -365,6 +365,26 @@ fn price_input(evaluation: &Evaluation, request: &Request) -> PriceInput {
         reveal(Evaluation::evidence_spec);
         reveal(price_admissible);
         reveal(super::price_scale_spec);
+        reveal(ProvenRate::amount_scaled_spec);
+        reveal(ProvenRate::currency_spec);
+        reveal(ProvenRate::unit_spec);
+        reveal(ProvenRate::rate_year_spec);
+        reveal(ProvenRate::rate_month_spec);
+        reveal(ProvenRate::rate_day_spec);
+        reveal(ProvenRate::source_spec);
+        reveal(ProvenRate::provenance_spec);
+        reveal(ProvenRate::scope_spec);
+        reveal(PriceAmount::minor_spec);
+        reveal(PriceAmount::unit_spec);
+        reveal(PriceAmount::currency_spec);
+        reveal(PriceAmount::rate_year_spec);
+        reveal(PriceAmount::rate_month_spec);
+        reveal(PriceAmount::rate_day_spec);
+        reveal(PriceAmount::rate_scaled_spec);
+        reveal(PriceAmount::quantity_scaled_spec);
+        reveal(PriceAmount::source_spec);
+        reveal(PriceAmount::provenance_spec);
+        reveal(PriceAmount::scope_spec);
     }
     if evaluation.decision != Decision::Match {
         return PriceInput::None;
@@ -466,6 +486,8 @@ fn quantity_proven(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     evaluation.decision_spec() != Decision::Match || evaluation.evidence_spec().is_some(),
+    price matches PriceInput::Priced(amount) ==> evaluation.evidence_spec().is_some()
+        && valid_price(evaluation.rule_spec(), evaluation.evidence_spec().get_Some_0(), amount),
     ensures
     result.policy == evaluation.rule_spec().id,
     result.subject == evaluation.subject_spec(),
@@ -572,6 +594,26 @@ pub fn assess(request: Request) -> Publication {
         reveal(Publication::evidence_spec);
         reveal(Evaluation::evidence_spec);
         reveal(Evaluation::matches_observation);
+        reveal(ProvenRate::amount_scaled_spec);
+        reveal(ProvenRate::currency_spec);
+        reveal(ProvenRate::unit_spec);
+        reveal(ProvenRate::rate_year_spec);
+        reveal(ProvenRate::rate_month_spec);
+        reveal(ProvenRate::rate_day_spec);
+        reveal(ProvenRate::source_spec);
+        reveal(ProvenRate::provenance_spec);
+        reveal(ProvenRate::scope_spec);
+        reveal(PriceAmount::minor_spec);
+        reveal(PriceAmount::unit_spec);
+        reveal(PriceAmount::currency_spec);
+        reveal(PriceAmount::rate_year_spec);
+        reveal(PriceAmount::rate_month_spec);
+        reveal(PriceAmount::rate_day_spec);
+        reveal(PriceAmount::rate_scaled_spec);
+        reveal(PriceAmount::quantity_scaled_spec);
+        reveal(PriceAmount::source_spec);
+        reveal(PriceAmount::provenance_spec);
+        reveal(PriceAmount::scope_spec);
         assert(rule == super::rule_for_spec(request.observation.policy));
         assert(evaluation.matches_observation(request.observation, rule));
     }

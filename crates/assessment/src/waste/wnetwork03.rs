@@ -23,11 +23,13 @@ pub use consumer::{Request, assess};
 pub use report::{ReportConsumer, ReportError, ReportRequest};
 
 pub const DAY_MS: i128 = 86_400_000;
+#[cfg(not(inventory_verus))]
 pub const VPN_IDLE_BYTE_THRESHOLD: i128 = 0;
 #[cfg(not(inventory_verus))]
 pub const VPN_SERIES_DAYS: usize = 30;
 #[cfg(inventory_verus)]
 verus! {
+    pub const VPN_IDLE_BYTE_THRESHOLD: i128 = 0;
     pub const VPN_SERIES_DAYS: usize = 30;
 }
 
@@ -392,6 +394,18 @@ verus! {
     {
         reveal(series_values_valid_partial_spec);
     }
+    pub proof fn series_values_valid_partial_mono(series: VpnSeries, a: int, b: int)
+        requires
+            0 <= a <= b <= VPN_SERIES_DAYS as int,
+            series_values_valid_partial_spec(series, b),
+        ensures series_values_valid_partial_spec(series, a),
+        decreases b - a,
+    {
+        if a < b {
+            series_values_valid_partial_unfold(series, b);
+            series_values_valid_partial_mono(series, a, b - 1);
+        }
+    }
     pub open spec fn series_all_up_partial_spec(series: VpnSeries, end: int) -> bool
         decreases if end <= 0 { 0 } else { end }
     {
@@ -677,7 +691,7 @@ fn series_total(series: &VpnSeries) -> i128 {
             assert(*sample == series.samples@[index as int]);
             reveal(series_values_valid_spec);
             reveal(series_values_valid_partial_spec);
-            assert(series_values_valid_partial_spec(*series, index as int + 1));
+            series_values_valid_partial_mono(*series, index as int + 1, VPN_SERIES_DAYS as int);
             series_values_valid_partial_unfold(*series, index as int + 1);
             assert(0 <= sample.traffic_bytes <= i64::MAX as i128);
         }

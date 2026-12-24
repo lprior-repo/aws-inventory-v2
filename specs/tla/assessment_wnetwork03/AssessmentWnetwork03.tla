@@ -59,9 +59,9 @@ CompleteSeries(series) ==
     /\ DOMAIN series = 1..30
     /\ \A i \in 1..30 : series[i].present /\ series[i].day = i - 1
 SeriesValuesValid(series) ==
-    \A i \in 1..30 : series[i].traffic_bytes = 0
+    \A i \in 1..30 : series[i].traffic_bytes >= 0
 SeriesTunnelCountsValid(series) ==
-    \A i \in 1..30 : series[i].tunnels_up = 2
+    \A i \in 1..30 : series[i].tunnels_up >= 0
 InvalidSignal(input) ==
     input.id = VpnID
     /\ (~SeriesValuesValid(input.series) \/ ~SeriesTunnelCountsValid(input.series))
