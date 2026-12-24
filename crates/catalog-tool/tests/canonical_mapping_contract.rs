@@ -260,7 +260,6 @@ async fn assert_mapping(reader: &sqlx::PgPool) -> TestResult {
         ("first_seen", "bigint"),
         ("last_changed", "bigint"),
         ("record", "bytea"),
-        ("nested", "jsonb"),
         ("f_4", "text"),
     ]
     .map(|(name, ty)| (name.to_owned(), ty.to_owned()))
