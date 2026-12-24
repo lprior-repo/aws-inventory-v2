@@ -19,7 +19,7 @@ Missing == -999999
 WindowDays == 1
 QuantityDomain == {Missing, -1, 0, 1, 9, 10, 11, 100, 9999, 10000, 12000, 1000000}
 LookbackDomain == {Missing, -1, 0, 1, 6, 30}
-RateDomain == {Missing, -1, 1, 1000, 100000000}
+RateDomain == {Missing, -1, 1, 1000, 10000, 100000000}
 ObservationDomain == {"observed", "absent", "unknown"}
 AsyncDomain == {"complete", "incomplete", "missing"}
 RetryCountMin == 100
@@ -49,7 +49,7 @@ RecursionPriced == Base("recursive-invocation-cost", "AWS::Lambda::Function", "a
 RecursionZeroDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = 0]
 RetryBelowCount == [RetryPriced EXCEPT !.retry_count = RetryCountMin - 1]
 RecursionBelowDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = RecursionDepthMin - 1]
-MinimalPositive == [RetryPriced EXCEPT !.retry_qty = 1, !.rate = 1]
+MinimalPositive == [RetryPriced EXCEPT !.retry_qty = 1, !.rate = 10000]
 NoLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
 NoRetryLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
 NoRecursionLookback == [RecursionPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
@@ -159,7 +159,7 @@ QuantitiesValid(input) ==
     /\ (input.retry_qty = Missing \/ input.retry_qty >= 0)
     /\ (input.rec_qty = Missing \/ input.rec_qty >= 0)
 
-Cost(input) == SignalChecked(input) * input.rate
+Cost(input) == (SignalChecked(input) * input.rate) \div 10000
 
 Classify(input) ==
     IF input.kind # "AWS::Lambda::Function" THEN "not-eligible"
@@ -465,8 +465,8 @@ HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ ModeledConsumerProjectionMatches
     /\ Len(history) = 2
-    /\ history[1] = Result(RetryPriced) /\ history[1].savings = 10000000
-    /\ history[2] = Result(RecursionPriced) /\ history[2].savings = 12000000
+    /\ history[1] = Result(RetryPriced) /\ history[1].savings = 1000
+    /\ history[2] = Result(RecursionPriced) /\ history[2].savings = 1200
     /\ public_result = history[2] /\ modeled_consumer_result = ModelConsumerProject(public_result)
     /\ publication = <<Publication(RecursionPriced)>>
 
@@ -489,7 +489,7 @@ FailureWitness ==
     /\ history[8] = Result(OtherKind) /\ history[8].classification = "not-eligible"
     /\ history[9] = Result(RecursionAbsent) /\ history[9].classification = "not-eligible"
     /\ history[10] = Result(RecursionPriced) /\ history[10].classification = "priced"
-    /\ history[10].savings = 12000000
+    /\ history[10].savings = 1200
     /\ public_result = history[10] /\ modeled_consumer_result = ModelConsumerProject(public_result)
     /\ publication = <<Publication(RecursionPriced)>>
 
@@ -507,21 +507,21 @@ BindingWitness ==
     /\ Scenario = "binding" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 8
     /\ history[1] = Result(RetryPriced) /\ history[1].classification = "priced"
-    /\ history[1].savings = 10000000
+    /\ history[1].savings = 1000
     /\ history[2] = Result(RetryTampered) /\ history[2].classification = "not-assessed"
     /\ history[2].reason = "invalid-binding" /\ history[2].savings = 0
     /\ history[3] = Result(RetryPriced) /\ history[3].classification = "priced"
-    /\ history[3].savings = 10000000
+    /\ history[3].savings = 1000
     /\ history[4] = Result(RetryPeriodAdverse) /\ history[4].classification = "not-assessed"
     /\ history[4].reason = "invalid-period" /\ history[4].savings = 0
     /\ history[5] = Result(RetryPriced) /\ history[5].classification = "priced"
-    /\ history[5].savings = 10000000
+    /\ history[5].savings = 1000
     /\ history[6] = Result(RecursionPriced) /\ history[6].classification = "priced"
-    /\ history[6].savings = 12000000
+    /\ history[6].savings = 1200
     /\ history[7] = Result(RecursionTampered) /\ history[7].classification = "not-assessed"
     /\ history[7].reason = "invalid-binding" /\ history[7].savings = 0
     /\ history[8] = Result(RecursionPriced) /\ history[8].classification = "priced"
-    /\ history[8].savings = 12000000
+    /\ history[8].savings = 1200
     /\ public_result = history[8] /\ modeled_consumer_result = ModelConsumerProject(history[8])
     /\ publication = <<Publication(RecursionPriced)>>
     /\ TamperedEvidenceNeverPublishes

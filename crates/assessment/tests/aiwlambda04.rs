@@ -36,22 +36,30 @@ const BILLED_GB_SECONDS: i128 = 10_000;
 const INF_TIER_MICROS: i128 = 133_334;
 
 /// A published on-demand Lambda GB-second offer for `REGION`, dated 2026-03-01,
-/// shaped like the AWS price list: three tiers, the last one open-ended (`Inf`).
+/// with one flat tier covering every GB-second.
 fn published_index() -> Result<PriceIndex, Box<dyn Error>> {
+    published_index_with(&[("0", "Inf", "0.0000133334")])
+}
+
+/// The same offer in the AWS price-list shape: three tiers, the last one open-ended (`Inf`).
+fn published_tiered_index() -> Result<PriceIndex, Box<dyn Error>> {
+    published_index_with(&[
+        ("0", "6000000000", "0.0000166667"),
+        ("6000000000", "15000000000", "0.0000150001"),
+        ("15000000000", "Inf", "0.0000133334"),
+    ])
+}
+
+fn published_index_with(tiers: &[(&str, &str, &str)]) -> Result<PriceIndex, Box<dyn Error>> {
     let attributes = json!({
         "location": "US East (N. Virginia)",
         "regionCode": REGION,
         "servicecode": "AWSLambda",
         "group": "AWS-Lambda-Duration",
     });
-    let tiers = [
-        ("0", "6000000000", "0.0000166667"),
-        ("6000000000", "15000000000", "0.0000150001"),
-        ("15000000000", "Inf", "0.0000133334"),
-    ];
     let dimensions: serde_json::Map<String, serde_json::Value> = tiers
-        .into_iter()
-        .map(|(begin, end, usd)| {
+        .iter()
+        .map(|&(begin, end, usd)| {
             let rate_code = format!("{SKU}.JRTCKXETXF.{end}");
             (
                 rate_code.clone(),
@@ -635,6 +643,17 @@ fn telemetry_alone_is_not_priced() -> Result<(), Box<dyn Error>> {
         {
             return Err("telemetry without a billed quantity was priced".into());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiered_published_rate_stays_unresolved() -> Result<(), Box<dyn Error>> {
+    let index = published_tiered_index()?;
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
+    let rates = resolve_published_rate(&index, Partition::Aws, &Region::parse(REGION)?, at);
+    if rates != LambdaRates::unresolved() {
+        return Err("tiered published rate resolved to one tier's price".into());
     }
     Ok(())
 }

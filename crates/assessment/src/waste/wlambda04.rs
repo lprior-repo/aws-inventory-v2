@@ -134,7 +134,6 @@ pub fn resolve_published_rate(
                 || rate.unit() != "Lambda-GB-Second"
                 || rate.amount().currency() != Currency::USD
                 || !rate.effective_interval().contains_instant(at)
-                || rate.end_range() != "Inf"
             {
                 continue;
             }
@@ -144,7 +143,13 @@ pub fn resolve_published_rate(
             if !metadata.applies_to().is_empty() {
                 continue;
             }
-            if selected.is_some() {
+            // A scalar rate is exact only for one flat tier covering all usage.
+            // A tiered offer (or a second in-effect rate) fails closed instead of
+            // pricing every GB-second at one tier's rate.
+            if selected.is_some()
+                || rate.begin_range() != "0"
+                || rate.end_range() != "Inf"
+            {
                 return unresolved;
             }
             selected = Some(rate.amount().scaled_units());

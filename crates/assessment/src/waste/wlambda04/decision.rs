@@ -329,12 +329,18 @@ pub open spec fn savings_classification_spec(cost: i128) -> Classification {
     }
 }
 
+/// Truncates toward zero, matching the exec `/` in `priced_cost`.
+pub open spec fn truncated_div_10000(product: i128) -> i128 {
+    let q = product as int;
+    (if q >= 0 { q / 10_000 } else { -((-q) / 10_000) }) as i128
+}
+
 /// Multiply at full scaled precision, then round down to whole USD micros
 /// (`10_000` scaled units per micro at `MONEY_SCALE` 10). Zero rounds to zero.
 #[verifier::opaque]
 pub open spec fn priced_cost_spec(quantity: i128, rate: i128) -> Option<i128> {
     match quantity.checked_mul(rate) {
-        Some(product) => Some(product / 10_000),
+        Some(product) => Some(truncated_div_10000(product)),
         None => None,
     }
 }
