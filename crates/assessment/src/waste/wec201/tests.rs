@@ -451,6 +451,27 @@ fn run_slice_emits_one_item_per_subject_and_check() {
 }
 
 #[test]
+fn conflicting_duplicate_evidence_does_not_depend_on_order() {
+    let missing = SubjectEvidence {
+        subject_key: 1,
+        evidence: stopped(None, None, None),
+    };
+    let priced = SubjectEvidence {
+        subject_key: 1,
+        evidence: stopped(Some(100), Some(10), None),
+    };
+    let stopped_item = |items: &[WasteItem]| {
+        items
+            .iter()
+            .find(|i| i.check == CheckId::StoppedWithAttachedCharges)
+            .map(|i| i.classification)
+    };
+    let forward = run_slice(&[missing, priced], &T);
+    let reverse = run_slice(&[priced, missing], &T);
+    assert_eq!(stopped_item(&forward), stopped_item(&reverse));
+}
+
+#[test]
 fn protection_blocks_cleanup_guidance() {
     let base = stopped(Some(100), Some(10), None);
     for prot in [Protection::Retained, Protection::Protected] {
