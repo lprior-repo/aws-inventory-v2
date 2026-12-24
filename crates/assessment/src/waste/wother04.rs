@@ -1967,9 +1967,9 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                     Classification::NotEligible
                 }
                 Some(_) => match evidence.billed_workspace_hours {
-                    None => {
-                        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence)
-                    }
+                    None => Classification::NotAssessed(
+                        NotAssessedReason::MissingWorkspaceBillingEvidence,
+                    ),
                     Some(billed) if billed < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     }
