@@ -45,7 +45,7 @@ proof fn signed_credit_preserves_usage_and_nets_spend()
 {
 }
 
-proof fn missing_model_dimension_is_excluded_from_known_model_totals(model_valid: bool)
+proof fn missing_model_dimension_classifies_as_unknown(model_valid: bool)
     ensures
         match bedrock_core::classify_model(None, model_valid, true) {
             bedrock_core::ModelClass::Unknown => true,

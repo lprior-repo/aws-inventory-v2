@@ -170,7 +170,6 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == outcome_complete_spec(lines@),
 ))]
-#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 pub(super) fn outcome_complete(lines: &[SpendFoldLine]) -> bool {
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
@@ -181,10 +180,13 @@ pub(super) fn outcome_complete(lines: &[SpendFoldLine]) -> bool {
         decreases lines.len() - index,
     ))]
     while index < lines.len() {
-        if !lines[index].model_known {
+        let Some(line) = lines.get(index) else {
+            return false;
+        };
+        if !line.model_known {
             return false;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     true
 }
