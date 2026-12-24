@@ -155,6 +155,15 @@ fn request(policy: PolicyId, resource: &ResourceKey) -> TestResult<Request> {
 }
 
 fn resolved_request(policy: PolicyId, resource: &ResourceKey) -> TestResult<Request> {
+    resolved_request_at(policy, resource, "5.0", 10 * PRICE_SCALE)
+}
+
+fn resolved_request_at(
+    policy: PolicyId,
+    resource: &ResourceKey,
+    price: &str,
+    quantity_scaled: i128,
+) -> TestResult<Request> {
     let region = resource.region.clone();
     let region_code = region.as_str();
     let usage_type = match policy {
@@ -163,7 +172,8 @@ fn resolved_request(policy: PolicyId, resource: &ResourceKey) -> TestResult<Requ
     };
     let offer = r#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"NETWORK-SKU":{"sku":"NETWORK-SKU","attributes":{"regionCode":"__REGION__","servicecode":"AmazonVPC","usagetype":"__USAGE_TYPE__"}}},"terms":{"OnDemand":{"NETWORK-SKU":{"NETWORK-SKU.JRTCKXETXF":{"sku":"NETWORK-SKU","offerTermCode":"JRTCKXETXF","effectiveDate":"2026-12-19T00:00:00Z","termAttributes":{},"priceDimensions":{"NETWORK-SKU.JRTCKXETXF.Hours":{"rateCode":"NETWORK-SKU.JRTCKXETXF.Hours","description":"network hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"5.0"}}}}}}}}"#
         .replace("__REGION__", region_code)
-        .replace("__USAGE_TYPE__", usage_type);
+        .replace("__USAGE_TYPE__", usage_type)
+        .replace("\"USD\":\"5.0\"", &format!("\"USD\":\"{price}\""));
     let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes())?;
     let dimensions = [
         ("regionCode", region_code),
@@ -182,10 +192,12 @@ fn resolved_request(policy: PolicyId, resource: &ResourceKey) -> TestResult<Requ
     };
     let resolved =
         resolve_rate(&index, query).map_err(|_| unexpected("valid rate fixture resolves"))?;
-    Ok(
-        Request::from_resolved_price(observation(policy, resource)?, resolved)
-            .ok_or_else(|| unexpected("validated billing rate must bind to the policy"))?,
-    )
+    let mut observed = observation(policy, resource)?;
+    if let Some(quantity) = observed.quantity.as_mut() {
+        quantity.amount_scaled = quantity_scaled;
+    }
+    Ok(Request::from_resolved_price(observed, resolved)
+        .ok_or_else(|| unexpected("validated billing rate must bind to the policy"))?)
 }
 
 fn report_request(policy: PolicyId, resource: &ResourceKey) -> TestResult<ReportRequest> {
@@ -258,7 +270,7 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
             scope(&resource)?,
             "billing dependency scope",
         )?;
-        assert_report_projection(&consumer, &[policy], &["5"])?;
+        assert_report_projection(&consumer, &[policy], &["50"])?;
         require_eq(
             consumer.findings().count(),
             1,
@@ -302,7 +314,7 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
             accepted.savings,
             "recovery restores the identical priced component",
         )?;
-        assert_report_projection(&consumer, &[policy], &["5"])?;
+        assert_report_projection(&consumer, &[policy], &["50"])?;
         require_eq(
             consumer.findings().count(),
             1,
@@ -317,6 +329,29 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
             policy,
             "typed output retains policy identity",
         )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn sub_micro_billed_total_is_not_reported_as_gross() -> TestResult {
+    for (policy, id) in [
+        (PolicyId::EmptyTransitGateway, "sub-micro-tgw"),
+        (PolicyId::VpnSustainedIdle, "sub-micro-vpn"),
+    ] {
+        let resource = resource(policy, id)?;
+        let fractional = ReportRequest::new(
+            resolved_request_at(policy, &resource, "0.000001", PRICE_SCALE / 2)?,
+            resource.clone(),
+        )?;
+        let mut consumer = ReportConsumer::new();
+        let publication = apply_report_one(&mut consumer, fractional)?;
+        let priced = match publication.savings {
+            Savings::Priced(amount) => amount,
+            _ => return Err(unexpected("billed total must stay priced")),
+        };
+        require_eq(priced.minor(), 5_000, "half-hour total in scaled units")?;
+        assert_report_projection(&consumer, &[policy], &[""])?;
     }
     Ok(())
 }

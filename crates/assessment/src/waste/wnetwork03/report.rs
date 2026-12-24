@@ -168,10 +168,10 @@ impl ReportConsumer {
             ));
             source_links.push((resource, source));
             let price = priced_micros(publication)?;
+            all_priced &= price.is_some();
             amounts.push(price.map(|(micros, _)| format_micros(micros)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
             observed_at_ms = observed_at_ms.max(finding_period(request));
-            all_priced &= matches!(publication.savings, Savings::Priced(_));
         }
         let count = u32::try_from(entries.len()).map_err(|_| ReportError::TooManyFindings)?;
         let observed_count =
@@ -393,12 +393,12 @@ fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, Re
         return Ok(None);
     };
     if amount.unit() != Unit::Hours
-        || amount.rate_scaled() < 0
-        || amount.rate_scaled() % SCALED_TO_MICROS != 0
+        || amount.minor() < 0
+        || amount.minor() % SCALED_TO_MICROS != 0
     {
         return Ok(None);
     }
-    let micros = amount.rate_scaled() / SCALED_TO_MICROS;
+    let micros = amount.minor() / SCALED_TO_MICROS;
     let micros = u64::try_from(micros).map_err(|_| ReportError::InvalidPrice)?;
     Ok(Some((micros, amount.currency())))
 }
