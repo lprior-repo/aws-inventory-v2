@@ -53,7 +53,7 @@ pub enum DependencyScope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, derive(Structural))]
 pub struct WorkspaceSessionEvidence {
-    pub complete_daily_periods: bool,
+    pub complete_daily_periods: i128,
     pub connection_attempts: i128,
     pub connection_successes: i128,
     pub owner_standby: Option<bool>,
@@ -634,6 +634,7 @@ pub enum NotAssessedReason {
     WorkspaceStateUnknown,
     DirectoryStateUnknown,
     MissingWorkspaceSessionEvidence,
+    MissingObservationInterval,
     MissingWorkspaceBillingEvidence,
     MissingDependencyScope,
     ConflictingEvidence,
@@ -724,7 +725,7 @@ pub mod specs {
     pub open spec fn workspace_sessions_valid(evidence: SubjectEvidence) -> bool {
         match evidence.workspace_sessions {
             None => false,
-            Some(sessions) => sessions.complete_daily_periods
+            Some(sessions) => sessions.complete_daily_periods >= 0
                 && sessions.connection_attempts >= 0
                 && sessions.connection_successes >= 0
                 && sessions.owner_standby.is_some(),
@@ -741,7 +742,7 @@ pub mod specs {
     pub open spec fn workspace_is_idle(evidence: SubjectEvidence) -> bool {
         match evidence.workspace_sessions {
             None => false,
-            Some(sessions) => sessions.complete_daily_periods
+            Some(sessions) => sessions.complete_daily_periods >= 30
                 && sessions.connection_attempts == 0
                 && sessions.connection_successes == 0
                 && sessions.owner_standby == Some(false),
@@ -888,10 +889,12 @@ pub mod specs {
                         None => Classification::NotAssessed(
                             NotAssessedReason::MissingWorkspaceSessionEvidence,
                         ),
-                        Some(sessions) if !sessions.complete_daily_periods || sessions.owner_standby.is_none() =>
+                        Some(sessions) if sessions.owner_standby.is_none() =>
                             Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
-                        Some(sessions) if sessions.connection_attempts < 0 || sessions.connection_successes < 0 =>
+                        Some(sessions) if sessions.complete_daily_periods < 0 || sessions.connection_attempts < 0 || sessions.connection_successes < 0 =>
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                        Some(sessions) if sessions.complete_daily_periods < 30 =>
+                            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
                         Some(sessions) if sessions.owner_standby == Some(true) || sessions.connection_attempts > 0 || sessions.connection_successes > 0 =>
                             Classification::NotEligible,
                         Some(_) if evidence.billed_workspace_hours.is_none() =>
@@ -1751,10 +1754,7 @@ pub fn classify_idle_workspace(
 #[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::classify_unused_directory_spec(evidence, rates)))]
-fn classify_unused_directory(
-    evidence: SubjectEvidence,
-    rates: ResolvedRates,
-) -> Classification {
+fn classify_unused_directory(evidence: SubjectEvidence, rates: ResolvedRates) -> Classification {
     let Some(evidence_edition) = evidence.edition else {
         let result = Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition);
         #[cfg(inventory_verus)]
@@ -1840,7 +1840,11 @@ fn classify_unused_directory(
         }
         return result;
     }
-    if !flux_core::directory_priceable(fee, dependency_count, directory_rate.edition == evidence_edition) {
+    if !flux_core::directory_priceable(
+        fee,
+        dependency_count,
+        directory_rate.edition == evidence_edition,
+    ) {
         let result = Classification::BelowThreshold { unused_days: 0 };
         #[cfg(inventory_verus)]
         proof! {
@@ -1914,17 +1918,37 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                 Classification::NotAssessed(NotAssessedReason::WorkspaceStateUnknown)
             }
             WorkspaceState::Running => match evidence.workspace_sessions {
-                None => Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
-                Some(sessions) if !sessions.complete_daily_periods || sessions.owner_standby.is_none() =>
-                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
-                Some(sessions) if sessions.connection_attempts < 0 || sessions.connection_successes < 0 =>
-                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                Some(sessions) if sessions.owner_standby == Some(true) || sessions.connection_attempts > 0 || sessions.connection_successes > 0 =>
-                    Classification::NotEligible,
-                Some(_) if evidence.billed_workspace_hours.is_none() =>
-                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
-                Some(_) if !workspace_billing_matches(evidence, rates) =>
-                    Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+                None => {
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence)
+                }
+                Some(sessions) if sessions.owner_standby.is_none() => {
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence)
+                }
+                Some(sessions)
+                    if sessions.complete_daily_periods < 0
+                        || sessions.connection_attempts < 0
+                        || sessions.connection_successes < 0 =>
+                {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                }
+                Some(sessions)
+                    if !flux_core::workspace_observation_complete(sessions.complete_daily_periods) =>
+                {
+                    Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+                }
+                Some(sessions)
+                    if sessions.owner_standby == Some(true)
+                        || sessions.connection_attempts > 0
+                        || sessions.connection_successes > 0 =>
+                {
+                    Classification::NotEligible
+                }
+                Some(_) if evidence.billed_workspace_hours.is_none() => {
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence)
+                }
+                Some(_) if !workspace_billing_matches(evidence, rates) => {
+                    Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+                }
                 Some(_) => classify_idle_workspace(evidence, rates, 30),
             },
             WorkspaceState::Stopped => Classification::NotEligible,
@@ -1943,7 +1967,9 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                 }
                 return result;
             }
-            if evidence.scope != DependencyScope::DirectoryScope || evidence.active_dependencies.is_none() {
+            if evidence.scope != DependencyScope::DirectoryScope
+                || evidence.active_dependencies.is_none()
+            {
                 let result = Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
                 #[cfg(inventory_verus)]
                 proof! {
@@ -1988,7 +2014,8 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                 }
                 DirectoryState::Active => {
                     if !quantities_valid(CheckId::UnusedDirectory, evidence) {
-                        let result = Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+                        let result =
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
                         #[cfg(inventory_verus)]
                         proof! {
                             reveal(specs::classify_spec);
@@ -2001,7 +2028,7 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                     } else {
                         classify_unused_directory(evidence, rates)
                     }
-                },
+                }
             }
         }
     };

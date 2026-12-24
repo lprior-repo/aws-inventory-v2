@@ -5,7 +5,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use proptest::prelude::*;
 const IDLE: CheckId = CheckId::IdleWorkspace;
 const DIR: CheckId = CheckId::UnusedDirectory;
-fn stopped_workspace() -> SubjectEvidence {
+fn running_workspace() -> SubjectEvidence {
     SubjectEvidence {
         kind: SubjectKind::Workspace,
         billed_workspace_hours: Some(40),
@@ -13,13 +13,25 @@ fn stopped_workspace() -> SubjectEvidence {
         period: Some(1),
         pricing_scope: Some([9; 32]),
         pricing_as_of: Some(PriceDate::new(120).unwrap()),
-        workspace_state: WorkspaceState::Stopped,
-        workspace_sessions: None,
+        workspace_state: WorkspaceState::Running,
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            complete_daily_periods: 30,
+            connection_attempts: 0,
+            connection_successes: 0,
+            owner_standby: Some(false),
+        }),
         directory_state: DirectoryState::Active,
         edition: Some(DirectoryEdition::MicrosoftAd),
         active_dependencies: Some(0),
         retention_locked: false,
         scope: DependencyScope::DirectoryScope,
+    }
+}
+fn stopped_workspace() -> SubjectEvidence {
+    SubjectEvidence {
+        workspace_state: WorkspaceState::Stopped,
+        workspace_sessions: None,
+        ..running_workspace()
     }
 }
 fn unused_directory() -> SubjectEvidence {
@@ -223,10 +235,14 @@ fn priced(savings: i128, remediation: Option<Remediation>) -> Classification {
 }
 #[test]
 fn mismatched_kind_is_not_eligible_for_other_id() {
-    let workspace = stopped_workspace();
+    let workspace = running_workspace();
     let directory = unused_directory();
     assert_eq!(
         classify(IDLE, directory, rates()),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(IDLE, stopped_workspace(), rates()),
         Classification::NotEligible
     );
     assert_eq!(
@@ -264,7 +280,7 @@ fn policy_table_documents_source_units_signal_lookback_and_remediation() {
 #[test]
 fn idle_workspace_priced_joins_proven_hours_to_hour_rate() {
     assert_eq!(
-        classify(IDLE, stopped_workspace(), rates()),
+        classify(IDLE, running_workspace(), rates()),
         priced(1000, Some(Remediation::StopWorkspace))
     );
 }
@@ -277,7 +293,7 @@ fn directory_without_authoritative_indexed_quote_is_not_priced() {
 }
 #[test]
 fn priced_findings_require_resolved_dated_usd_quotes_and_exact_scope() {
-    let evidence = stopped_workspace();
+    let evidence = running_workspace();
     let baseline = rates();
     let no_price_source = with_pricing(
         baseline,
@@ -546,17 +562,17 @@ fn directory_quote_rejections_do_not_hide_workspace_price() {
     pricing.workspace_hourly_rate = Some(quote);
     pricing_rates.pricing_evidence = Some(pricing);
     assert_eq!(
-        classify(IDLE, stopped_workspace(), pricing_rates),
+        classify(IDLE, running_workspace(), pricing_rates),
         Classification::NotAssessed(NotAssessedReason::WrongPriceUnit)
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), rates()),
+        classify(IDLE, running_workspace(), rates()),
         priced(1000, Some(Remediation::StopWorkspace))
     );
 
     let no_interval = SubjectEvidence {
         pricing_as_of: None,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, no_interval, rates()),
@@ -564,7 +580,7 @@ fn directory_quote_rejections_do_not_hide_workspace_price() {
     );
     let no_scope = SubjectEvidence {
         pricing_scope: None,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, no_scope, rates()),
@@ -574,7 +590,7 @@ fn directory_quote_rejections_do_not_hide_workspace_price() {
 
 #[test]
 fn proven_pricing_quantity_is_bound_to_evidence_reference_period_unit_and_scope() {
-    let evidence = stopped_workspace();
+    let evidence = running_workspace();
     let mut pricing = rates().pricing_evidence.unwrap();
     let mut quantity = pricing.unused_hours.unwrap();
     quantity.period = 2;
@@ -615,12 +631,12 @@ fn running_workspace_requires_complete_zero_session_and_billing_evidence() {
     let complete_idle = SubjectEvidence {
         workspace_state: WorkspaceState::Running,
         workspace_sessions: Some(WorkspaceSessionEvidence {
-            complete_daily_periods: true,
+            complete_daily_periods: 30,
             connection_attempts: 0,
             connection_successes: 0,
             owner_standby: Some(false),
         }),
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, complete_idle, rates()),
@@ -639,14 +655,25 @@ fn running_workspace_requires_complete_zero_session_and_billing_evidence() {
     );
     let incomplete = SubjectEvidence {
         workspace_sessions: Some(WorkspaceSessionEvidence {
-            complete_daily_periods: false,
+            complete_daily_periods: 29,
             ..complete_idle.workspace_sessions.unwrap()
         }),
         ..complete_idle
     };
     assert_eq!(
         classify(IDLE, incomplete, rates()),
-        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence)
+        Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+    );
+    let negative = SubjectEvidence {
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            complete_daily_periods: -1,
+            ..complete_idle.workspace_sessions.unwrap()
+        }),
+        ..complete_idle
+    };
+    assert_eq!(
+        classify(IDLE, negative, rates()),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     let standby = SubjectEvidence {
         workspace_sessions: Some(WorkspaceSessionEvidence {
@@ -677,7 +704,7 @@ fn active_dependency_is_a_counterexample_for_the_directory_id() {
 fn unknown_states_are_not_assessed_per_id() {
     let ws = SubjectEvidence {
         workspace_state: WorkspaceState::Unknown,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, ws, rates()),
@@ -719,7 +746,7 @@ fn unknown_dependency_scope_only_blocks_directory_assessment() {
         evidence_reference: Some([7; 32]),
         period: Some(1),
         scope: DependencyScope::Unknown,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, evidence, rates()),
@@ -753,7 +780,7 @@ fn missing_identity_is_not_assessed() {
     let missing_identity = SubjectEvidence {
         kind: SubjectKind::Workspace,
         evidence_reference: None,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(
@@ -779,7 +806,7 @@ fn missing_identity_is_not_assessed() {
 #[test]
 fn workspace_threshold_and_directory_dependency_eligibility_are_independent() {
     assert_eq!(
-        classify(IDLE, stopped_workspace(), rates()),
+        classify(IDLE, running_workspace(), rates()),
         priced(1000, Some(Remediation::StopWorkspace))
     );
     assert_eq!(
@@ -788,13 +815,13 @@ fn workspace_threshold_and_directory_dependency_eligibility_are_independent() {
     );
 }
 #[test]
-fn negative_days_is_invalid_quantity_for_both_ids() {
+fn negative_quantity_is_invalid_for_the_idle_id() {
+    let evidence = SubjectEvidence {
+        billed_workspace_hours: Some(-1),
+        ..running_workspace()
+    };
     assert_eq!(
-        classify(IDLE, stopped_workspace(), rates()),
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    );
-    assert_eq!(
-        classify(DIR, unused_directory(), rates()),
+        classify(IDLE, evidence, rates()),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -820,7 +847,7 @@ fn negative_dependency_count_is_invalid_quantity_for_the_directory_id() {
 fn invalid_directory_dependency_count_does_not_affect_workspace_id() {
     let evidence = SubjectEvidence {
         active_dependencies: Some(-2),
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(
         classify(IDLE, evidence, rates()),
@@ -838,7 +865,7 @@ fn missing_proven_hours_is_not_assessed_for_the_idle_id_only() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), workspace_rates),
+        classify(IDLE, running_workspace(), workspace_rates),
         Classification::NotAssessed(NotAssessedReason::MissingUnusedHours)
     );
     assert_eq!(
@@ -857,7 +884,7 @@ fn missing_hour_rate_is_not_assessed_for_the_idle_id_only() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), workspace_rates),
+        classify(IDLE, running_workspace(), workspace_rates),
         Classification::NotAssessed(NotAssessedReason::MissingHourRate)
     );
     assert_eq!(
@@ -876,7 +903,7 @@ fn missing_directory_fee_is_not_assessed_for_the_directory_id_only() {
         None,
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), directory_rates),
+        classify(IDLE, running_workspace(), directory_rates),
         priced(1000, Some(Remediation::StopWorkspace))
     );
     assert_eq!(
@@ -895,7 +922,7 @@ fn negative_rates_are_invalid_rate_not_savings() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), bad_hours),
+        classify(IDLE, running_workspace(), bad_hours),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     let bad_fee = with_pricing(
@@ -922,7 +949,7 @@ fn zero_savings_quantity_is_below_threshold_not_priced() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), zero_hours),
+        classify(IDLE, running_workspace(), zero_hours),
         Classification::BelowThreshold { unused_days: 30 }
     );
     let zero_fee = with_pricing(
@@ -949,7 +976,7 @@ fn large_representable_hour_multiplication_is_priced() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), large),
+        classify(IDLE, running_workspace(), large),
         priced(10_000_000, Some(Remediation::StopWorkspace))
     );
 }
@@ -964,7 +991,7 @@ fn hour_multiplication_overflow_is_not_assessed_not_panicked() {
         Some(directory_quote(1500)),
     );
     assert_eq!(
-        classify(IDLE, stopped_workspace(), huge),
+        classify(IDLE, running_workspace(), huge),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
 }
@@ -972,7 +999,7 @@ fn hour_multiplication_overflow_is_not_assessed_not_panicked() {
 fn retention_lock_blocks_guidance_but_not_pricing() {
     let locked = SubjectEvidence {
         retention_locked: true,
-        ..stopped_workspace()
+        ..running_workspace()
     };
     assert_eq!(classify(IDLE, locked, rates()), priced(1000, None));
     let locked_dir = SubjectEvidence {
@@ -1000,7 +1027,7 @@ fn directory_retention_suppresses_cleanup_guidance_when_rate_is_supplied() {
 }
 #[test]
 fn each_id_is_independent_and_single() {
-    let workspace = stopped_workspace();
+    let workspace = running_workspace();
     let directory = unused_directory();
     assert_eq!(
         classify(IDLE, workspace, rates()),
@@ -1013,7 +1040,7 @@ fn each_id_is_independent_and_single() {
 }
 #[test]
 fn consumer_rejects_mixed_account_or_region_scope() {
-    let workspace = stopped_workspace();
+    let workspace = running_workspace();
     let valid = scoped("ws-1", workspace);
     let other_account = scoped_with_account_region(
         "ws-2",
@@ -1042,8 +1069,8 @@ fn consumer_rejects_mixed_account_or_region_scope() {
 #[test]
 fn consumer_emits_one_item_per_subject_and_id() {
     let rows = [
-        scoped("ws-1", stopped_workspace()),
-        scoped("ws-1", stopped_workspace()),
+        scoped("ws-1", running_workspace()),
+        scoped("ws-1", running_workspace()),
     ];
     let out =
         assess_other(&rows, rates_for_scope(*rows[0].0.digest().as_bytes())).expect("bounded rows");
@@ -1092,9 +1119,9 @@ proptest! {
     fn public_consumer_deduplicates_each_kind_without_conflating_ids(
         duplicate_count in 2usize..=5,
     ) {
-        let workspace = stopped_workspace();
+        let workspace = running_workspace();
         let directory = unused_directory();
-        let second_workspace = stopped_workspace();
+        let second_workspace = running_workspace();
         let mut rows = Vec::with_capacity(duplicate_count.saturating_mul(3));
         for _ in 0..duplicate_count {
             rows.push(scoped("ws-property", workspace));
@@ -1150,8 +1177,8 @@ proptest! {
 #[test]
 fn consumer_rejects_conflicting_evidence_without_savings() {
     let rows = [
-        scoped("ws-1", stopped_workspace()),
-        scoped("ws-1", stopped_workspace()),
+        scoped("ws-1", running_workspace()),
+        scoped("ws-1", running_workspace()),
     ];
     let out = assess_other(&rows, consumer_rates(&rows)).expect("bounded rows");
     assert_eq!(out.len(), 1);
@@ -1188,7 +1215,7 @@ fn consumer_unknown_scope_only_hides_directory_price() {
 }
 #[test]
 fn batch_report_binds_independent_ids_currency_unit_and_period() {
-    let workspace = stopped_workspace();
+    let workspace = running_workspace();
     let directory = unused_directory();
     let rows = [scoped("ws-1", workspace), scoped("dir-1", directory)];
     let scope = *rows[0].0.digest().as_bytes();
@@ -1306,7 +1333,7 @@ fn batch_report_binds_independent_ids_currency_unit_and_period() {
 
 #[test]
 fn consumer_rejects_over_bound_rows() {
-    let evidence = stopped_workspace();
+    let evidence = running_workspace();
     let rows: Vec<(ResourceKey, SubjectEvidence)> = (0..=MAX_EVIDENCE_ROWS)
         .map(|_| scoped("ws-1", evidence))
         .collect();
@@ -1317,7 +1344,7 @@ fn consumer_rejects_over_bound_rows() {
 }
 #[test]
 fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
-    let evidence = stopped_workspace();
+    let evidence = running_workspace();
     let inputs = [scoped("ws-1", evidence)];
     let scope = *inputs[0].0.digest().as_bytes();
     let configured_rates = with_pricing(
@@ -1398,7 +1425,12 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
     assert_eq!(batch[1].check.as_str(), "wother04.unused_directory");
 
     let active = SubjectEvidence {
-        workspace_state: WorkspaceState::Running,
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            complete_daily_periods: 30,
+            connection_attempts: 1,
+            connection_successes: 0,
+            owner_standby: Some(false),
+        }),
         ..evidence
     };
     let active_inputs = [scoped("ws-1", active)];

@@ -3,44 +3,26 @@
 #[path = "../../crates/assessment/src/waste/wother04/flux_core.rs"]
 mod production;
 
-#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == (days >= 30)}))]
-pub fn workspace_threshold_matches_production_for_all_days(days: i128) -> bool {
-    production::threshold_met(days)
-}
-
-#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == true}))]
-pub fn directory_days_do_not_gate_eligibility(days: i128) -> bool {
-    days == days
+#[cfg_attr(flux, flux::sig(fn(complete_daily_periods: i128) -> bool{v: v == (complete_daily_periods >= 30)}))]
+pub fn workspace_observation_complete_matches_production_for_all_counts(
+    complete_daily_periods: i128,
+) -> bool {
+    production::workspace_observation_complete(complete_daily_periods)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn workspace_exact_threshold_is_inclusive() -> bool {
-    production::threshold_met(30)
+pub fn workspace_exact_observation_window_is_complete() -> bool {
+    production::workspace_observation_complete(30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn workspace_one_day_below_threshold_is_rejected() -> bool {
-    production::threshold_met(29)
+pub fn workspace_one_day_short_of_window_is_incomplete() -> bool {
+    production::workspace_observation_complete(29)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn workspace_negative_days_are_rejected() -> bool {
-    production::threshold_met(-1)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn directory_exact_threshold_is_inclusive() -> bool {
-    production::threshold_met(30)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn directory_one_day_below_threshold_is_rejected() -> bool {
-    production::threshold_met(29)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-pub fn directory_negative_days_are_rejected() -> bool {
-    production::threshold_met(-1)
+pub fn workspace_negative_observation_count_is_incomplete() -> bool {
+    production::workspace_observation_complete(-1)
 }
 
 #[cfg_attr(flux, flux::sig(fn(hours: i128, rate: i128) -> bool{v: v == (hours >= 0 && rate >= 0)}))]
@@ -156,7 +138,7 @@ pub fn directory_price_gate_is_exact_for_all_evidence_and_rate_values(
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn directory_zero_days_with_bound_edition_is_priceable() -> bool {
+pub fn directory_positive_fee_with_bound_edition_is_priceable() -> bool {
     production::directory_priceable(1, 0, true)
 }
 
@@ -170,7 +152,7 @@ pub fn directory_positive_dependency_count_is_not_priceable() -> bool {
     !production::directory_priceable(1, 1, true)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn directory_negative_dependency_is_not_priceable() -> bool {
     !production::directory_priceable(1, -1, true)
 }
