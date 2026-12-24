@@ -498,8 +498,7 @@ fn publish_recorded_section<'a>(
         || (findings.is_empty()
             && resource_coverage.iter().all(|coverage| {
                 coverage.eligibility() == Eligibility::Unknown && !coverage.observed()
-            }))
-    {
+            })) {
         SectionStatus::Unavailable
     } else {
         status
