@@ -246,10 +246,10 @@ impl<'key> FinanceAttributionReport<'key> {
             if source_amount != total.spend().scaled_units() {
                 return Err(inconsistent_source());
             }
-            source_total.state = compute_coverage_state(
+            source_total.state = attribution_state_for(
+                coverage.graph_coverage() == SnapshotCoverage::Complete,
                 source_total.observed_lines,
                 source_total.unresolved_lines,
-                coverage.graph_coverage(),
             );
             source_total.observed = total.spend().scaled_units();
             compute_totals.push(source_total);
@@ -280,10 +280,10 @@ impl<'key> FinanceAttributionReport<'key> {
                     .unresolved
                     .checked_add(total.unresolved)
                     .ok_or_else(amount_overflow)?;
-                last.state = compute_coverage_state(
+                last.state = attribution_state_for(
+                    coverage.graph_coverage() == SnapshotCoverage::Complete,
                     last.observed_lines,
                     last.unresolved_lines,
-                    coverage.graph_coverage(),
                 );
             } else {
                 merged_compute_totals.push(total);
@@ -296,10 +296,10 @@ impl<'key> FinanceAttributionReport<'key> {
             observed_lines = checked_report_count(observed_lines, key.observed_lines)?;
             matched_lines = checked_report_count(matched_lines, key.matched_lines)?;
             unresolved_lines = checked_report_count(unresolved_lines, key.unresolved_lines)?;
-            key.state = compute_coverage_state(
+            key.state = attribution_state_for(
+                coverage.graph_coverage() == SnapshotCoverage::Complete,
                 key.observed_lines,
                 key.unresolved_lines,
-                coverage.graph_coverage(),
             );
         }
         if observed_lines != coverage.observed_lines()
