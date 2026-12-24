@@ -118,7 +118,26 @@ struct SocketSnapshot {
     idle_gap_reconnects: u64,
 }
 
-type ScopedEndpointPhases = HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>;
+#[derive(Default)]
+struct ScopedEndpointPhases(HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>);
+
+impl ScopedEndpointPhases {
+    /// Record one phase sample for a scope pair, interning the pair only while
+    /// the registry stays within its bound.
+    fn record_scoped(
+        &mut self,
+        key: (Arc<str>, Arc<str>),
+        phases: &crate::transport::deadline::PhaseSample,
+    ) {
+        if !self.0.contains_key(&key) && self.0.len() >= MAX_ENDPOINT_PHASES {
+            return;
+        }
+        let totals = self.0.entry(key).or_default();
+        totals.dns.record(Duration::from_nanos(phases.dns_ns));
+        totals.tcp.record(Duration::from_nanos(phases.tcp_ns));
+        totals.tls.record(Duration::from_nanos(phases.tls_ns));
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct SharedStatistics(Arc<Inner>);
@@ -268,7 +287,9 @@ impl SharedStatistics {
             service: Arc::from(service),
             region: Arc::from(region),
         });
-        scopes.push(Arc::clone(&scope));
+        if scopes.len() < MAX_METRIC_SCOPES {
+            scopes.push(Arc::clone(&scope));
+        }
         scope
     }
 }
@@ -306,12 +327,10 @@ impl SharedStatistics {
                     Ok(endpoint_phases) => endpoint_phases,
                     Err(poisoned) => poisoned.into_inner(),
                 };
-                let totals = endpoint_phases
-                    .entry((Arc::clone(&scope.service), Arc::clone(&scope.region)))
-                    .or_default();
-                totals.dns.record(Duration::from_nanos(phases.dns_ns));
-                totals.tcp.record(Duration::from_nanos(phases.tcp_ns));
-                totals.tls.record(Duration::from_nanos(phases.tls_ns));
+                endpoint_phases.record_scoped(
+                    (Arc::clone(&scope.service), Arc::clone(&scope.region)),
+                    &phases,
+                );
             }
         }
         self.record_host(host);
@@ -454,8 +473,9 @@ impl SharedStatistics {
             Ok(endpoint_phases) => endpoint_phases,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let mut summaries = Vec::with_capacity(endpoint_phases.len().saturating_mul(3));
+        let mut summaries = Vec::with_capacity(endpoint_phases.0.len().saturating_mul(3));
         endpoint_phases
+            .0
             .iter()
             .for_each(|((service, region), totals)| {
                 [
@@ -502,6 +522,11 @@ fn rate_per_million(count: u64, total: u64) -> u64 {
 }
 
 const MAX_TRACKED_HOSTS: usize = 16_384;
+
+/// Bounds for the retained per-scope registries. Scopes and phase pairs past
+/// their bound still record into the global histograms; only interning stops.
+const MAX_METRIC_SCOPES: usize = 4_096;
+const MAX_ENDPOINT_PHASES: usize = 16_384;
 
 fn saturating_add(counter: &AtomicU64, amount: u64) {
     match counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
@@ -689,6 +714,57 @@ mod tests {
             },
             "transport statistics",
         )
+    }
+
+    #[test]
+    fn scoped_registries_stay_within_their_bounds() -> TestResult {
+        let statistics = SharedStatistics::default();
+        // Exceed the larger of the two registry bounds so both the scope
+        // registry and the endpoint-phase registry actually reach their caps.
+        let total = super::MAX_ENDPOINT_PHASES.max(super::MAX_METRIC_SCOPES).saturating_add(16);
+        for index in 0..total {
+            let scope = statistics.metric_scope(&format!("service-{index}"), "us-east-1");
+            statistics.record_connection(
+                &format!("host-{index}.example"),
+                1,
+                Some(crate::transport::deadline::PhaseSample {
+                    dns_ns: 1,
+                    tcp_ns: 2,
+                    tls_ns: 3,
+                }),
+                Some(&scope),
+            );
+        }
+        let scopes = statistics
+            .0
+            .metric_scopes
+            .lock()
+            .map_err(|_| std::io::Error::other("metric scope registry poisoned"))?;
+        ensure_eq(
+            scopes.len(),
+            super::MAX_METRIC_SCOPES,
+            "the metric scope registry exceeded its bound",
+        )?;
+        drop(scopes);
+        let phases = statistics
+            .0
+            .endpoint_phases
+            .lock()
+            .map_err(|_| std::io::Error::other("endpoint phase registry poisoned"))?;
+        ensure_eq(
+            phases.0.len(),
+            super::MAX_ENDPOINT_PHASES,
+            "the endpoint phase registry exceeded its bound",
+        )?;
+        drop(phases);
+        let first = statistics.metric_scope("service-0", "us-east-1");
+        let same = statistics.metric_scope("service-0", "us-east-1");
+        if !Arc::ptr_eq(&first, &same) {
+            return Err(
+                std::io::Error::other("bounded interning lost an existing scope").into(),
+            );
+        }
+        Ok(())
     }
 
     #[test]

@@ -1,11 +1,12 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
 use super::{
-    BURST, CONGESTION_HOLD, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, MAX_RATE, MIN_RATE,
-    PARALLEL_DIALS,
+    BURST, CONGESTION_HOLD, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, INITIAL_RATE, MAX_ORIGINS,
+    MAX_RATE, MIN_RATE, PARALLEL_DIALS,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -15,6 +16,18 @@ fn ensure(condition: bool, message: &str) -> TestResult {
         Ok(())
     } else {
         Err(message.into())
+    }
+}
+
+fn ensure_eq<T: std::fmt::Debug + PartialEq>(
+    actual: T,
+    expected: T,
+    message: &str,
+) -> TestResult {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{message}: expected {expected:?}, got {actual:?}").into())
     }
 }
 
@@ -1011,4 +1024,130 @@ async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
         started.elapsed() > Duration::ZERO,
         "a stale departure let a dial exceed the burst",
     )
+}
+
+#[test]
+fn rate_policy_is_decided_from_explicit_inputs() -> TestResult {
+    let configured = super::rate_policy(Some(1_000), false);
+    ensure(
+        configured.rate == 1_000 && configured.pinned,
+        "a configured pin was not honored",
+    )?;
+    let ceiling = DialGate::new(super::rate_policy(Some(u32::MAX), false), None);
+    ensure(
+        ceiling.rate() == MAX_RATE,
+        "a configured pin escaped its ceiling",
+    )?;
+    let upstream = super::rate_policy(None, true);
+    ensure(
+        upstream.rate == MAX_RATE && upstream.pinned,
+        "an upstream pressure source did not pin the ceiling rate",
+    )?;
+    let adapt = super::rate_policy(None, false);
+    ensure(
+        adapt.rate == INITIAL_RATE && !adapt.pinned,
+        "the default policy did not adapt from the initial rate",
+    )?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_configured_policy_pins_the_gate_without_reading_the_environment() -> TestResult {
+    let gate = DialGate::new(super::rate_policy(Some(1_500), false), None);
+    ensure(gate.rate() == 1_500, "the configured rate did not set the initial pace")?;
+    for _ in 0..8 {
+        gate.sample(true);
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample(false);
+    ensure(gate.rate() == 1_500, "a pinned policy adjusted with demand")?;
+    let adapt = DialGate::new(super::rate_policy(None, false), None);
+    ensure(
+        adapt.rate() == INITIAL_RATE,
+        "the default policy did not start at the initial rate",
+    )?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn origin_map_stays_bounded_when_every_admission_is_live() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MAX_RATE));
+    let total = MAX_ORIGINS.saturating_add(256);
+    let completed = Arc::new(AtomicUsize::new(0));
+    let handles: Vec<_> = (0..total)
+        .map(|index| {
+            let gate = Arc::clone(&gate);
+            let completed = Arc::clone(&completed);
+            tokio::spawn(async move {
+                let slot = gate.enter(&format!("https://origin-{index}.test")).await;
+                completed.fetch_add(1, Ordering::Relaxed);
+                slot
+            })
+        })
+        .collect();
+    // Departures are paced one ticket per ~31.25us and the turnstile releases
+    // exactly one ticket per finished dial, so admissions complete strictly in
+    // sequence: each advance of one pace interval wakes the next ticket, which
+    // departs immediately, releases, and hands the turn to its successor. Drain
+    // until every admission has completed; the cap bounds a stalled chain so the
+    // completion assertion fails fast instead of hanging.
+    let step = Duration::from_nanos(1_000_000_000_u64 / u64::from(MAX_RATE) + 1);
+    let mut iterations = 0_usize;
+    while completed.load(Ordering::Relaxed) < total {
+        ensure(
+            iterations < 2 * total + 512,
+            "the admission chain stalled before every admission completed",
+        )?;
+        tokio::time::advance(step).await;
+        for _ in 0..2 {
+            tokio::task::yield_now().await;
+        }
+        ensure(
+            super::lock(&gate.origins).len() <= MAX_ORIGINS,
+            "the origin map exceeded its bound",
+        )?;
+        iterations += 1;
+    }
+    ensure_eq(
+        completed.load(Ordering::Relaxed),
+        total,
+        "not every admission completed",
+    )?;
+    let mut slots = Vec::with_capacity(total);
+    for handle in handles {
+        let slot = handle.await?;
+        ensure(
+            super::lock(&gate.origins).len() <= MAX_ORIGINS,
+            "the origin map exceeded its bound",
+        )?;
+        slots.push(slot);
+    }
+    ensure_eq(
+        super::lock(&gate.origins).len(),
+        MAX_ORIGINS,
+        "the origin map did not reach its bound",
+    )?;
+    for slot in slots.drain(..256) {
+        slot.failed();
+    }
+    for index in 0..256 {
+        let name = format!("https://fresh-{index}.test");
+        let key = name.clone();
+        let gate_task = Arc::clone(&gate);
+        let handle = tokio::spawn(async move { gate_task.enter(&name).await });
+        tokio::time::advance(Duration::from_millis(20)).await;
+        let slot = handle.await?;
+        let origins = super::lock(&gate.origins);
+        ensure(
+            origins.len() <= MAX_ORIGINS,
+            "fresh admissions exceeded the origin bound",
+        )?;
+        ensure(
+            origins.contains_key(key.as_str()),
+            "a fresh origin was not interned after capacity was released",
+        )?;
+        drop(origins);
+        slot.failed();
+    }
+    Ok(())
 }

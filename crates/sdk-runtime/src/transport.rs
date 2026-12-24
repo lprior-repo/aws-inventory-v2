@@ -203,11 +203,15 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         connect_timeout: options.connect_timeout,
         admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
         dns: shared_resolver().clone(),
-        // The capped transport already admits dials through its permits.
-        dials: options
-            .max_connections
-            .is_none()
-            .then(|| Arc::new(dial::DialGate::new(options.upstream))),
+        // The capped transport already admits dials through its permits. The
+        // rate policy is decided from explicit inputs at this setup boundary.
+        dials: options.max_connections.is_none().then(|| {
+            let upstream = options.upstream;
+            Arc::new(dial::DialGate::new(
+                dial::rate_policy(dial::pinned_rate(), upstream.is_some()),
+                upstream,
+            ))
+        }),
     });
     Ok(SdkHttpClient {
         factory,

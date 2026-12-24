@@ -128,6 +128,37 @@ fn retry_after_and_transient_classification_survive_error_mapping() {
     );
 }
 #[test]
+fn retry_after_http_date_is_measured_against_the_supplied_now() -> Result<(), Box<dyn std::error::Error>>
+{
+    use std::time::SystemTime;
+
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let future = httpdate::fmt_http_date(now + Duration::from_secs(30));
+    let past = httpdate::fmt_http_date(now - Duration::from_secs(30));
+
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        RETRY_AFTER,
+        HeaderValue::from_str(&future).map_err(|error| error.to_string())?,
+    );
+    assert_eq!(
+        super::retry_after_from_headers(&headers, now),
+        Some(RetryAfter::Delay(Duration::from_secs(30)))
+    );
+
+    headers.clear();
+    headers.insert(
+        RETRY_AFTER,
+        HeaderValue::from_str(&past).map_err(|error| error.to_string())?,
+    );
+    assert_eq!(
+        super::retry_after_from_headers(&headers, now),
+        Some(RetryAfter::Delay(Duration::ZERO))
+    );
+    Ok(())
+}
+
+#[test]
 fn retry_table_classifies_all_sdk_retry_codes_and_http_statuses() {
     use aws_runtime::retries::classifiers::{THROTTLING_ERRORS, TRANSIENT_ERRORS};
     use http::StatusCode;

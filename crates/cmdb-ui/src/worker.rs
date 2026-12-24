@@ -29,7 +29,8 @@ use queries::{
     PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph, query_page,
 };
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tokio::runtime::Builder;
@@ -232,6 +233,8 @@ pub struct DataWorker {
     revisions: Arc<Revisions>,
     shutdown: Shutdown,
     thread: Option<JoinHandle<()>>,
+    disconnect_reported: AtomicBool,
+    terminal_error_delivered: AtomicBool,
     #[cfg(test)]
     pending_test_events: std::cell::RefCell<test_events::WaitState>,
 }
@@ -259,6 +262,8 @@ impl DataWorker {
             revisions,
             shutdown,
             thread: Some(thread),
+            disconnect_reported: AtomicBool::new(false),
+            terminal_error_delivered: AtomicBool::new(false),
             #[cfg(test)]
             pending_test_events: std::cell::RefCell::default(),
         }
@@ -375,15 +380,57 @@ impl DataWorker {
 
     pub fn drain(&self) -> Vec<WorkerEvent> {
         self.events.as_ref().map_or_else(Vec::new, |events| {
-            #[cfg(test)]
-            {
-                self.drain_test_events(events.try_iter())
-            }
-            #[cfg(not(test))]
-            {
-                current_events(events.try_iter(), &self.revisions)
-            }
+            let mut drained = self.drain_channel(events);
+            self.note_terminal_error(&drained);
+            self.report_disconnect(events, &mut drained);
+            drained
         })
+    }
+
+    fn drain_channel(&self, events: &Receiver<Output>) -> Vec<WorkerEvent> {
+        #[cfg(test)]
+        {
+            self.drain_test_events(events.try_iter())
+        }
+        #[cfg(not(test))]
+        {
+            current_events(events.try_iter(), &self.revisions)
+        }
+    }
+
+    fn note_terminal_error(&self, drained: &[WorkerEvent]) {
+        if drained.iter().any(is_terminal_error) {
+            self.terminal_error_delivered.store(true, Ordering::Release);
+        }
+    }
+
+    /// After a drain leaves the channel empty, a disconnected sender means the worker
+    /// thread ended without publishing a terminal result; surface it once, unless a
+    /// terminal error already reached the UI.
+    fn report_disconnect(&self, events: &Receiver<Output>, drained: &mut Vec<WorkerEvent>) {
+        if self.disconnect_reported.load(Ordering::Acquire)
+            || self.terminal_error_delivered.load(Ordering::Acquire)
+        {
+            return;
+        }
+        match events.try_recv() {
+            Err(TryRecvError::Disconnected) => {
+                self.disconnect_reported.store(true, Ordering::Release);
+                drained.push(database_error(
+                    "inventory worker stopped without publishing a result".to_owned(),
+                ));
+            }
+            Ok(output) => drained.push(output.event),
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+}
+
+fn is_terminal_error(event: &WorkerEvent) -> bool {
+    match event {
+        WorkerEvent::Snapshot { error, .. } | WorkerEvent::Graph { error, .. } => error.is_some(),
+        WorkerEvent::PortableRejected { .. } => true,
+        _ => false,
     }
 }
 

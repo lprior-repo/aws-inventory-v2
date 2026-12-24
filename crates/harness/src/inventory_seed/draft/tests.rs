@@ -858,6 +858,35 @@ fn given_symlink_destinations_when_guarded_then_checked_in_seeds_are_never_targe
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn given_hard_link_to_checked_in_seed_when_output_then_shared_inode_is_refused() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let seeds = Path::new(env!("CARGO_MANIFEST_DIR")).join("seeds");
+    let seed = seeds.join("sns.toml");
+    assert!(seed.is_file());
+    let before = std::fs::read(&seed)?;
+    let link = root.path().join("sns-hard-link.toml");
+    std::fs::hard_link(&seed, &link)?;
+    let missing_catalog = seeds.join("missing-catalog-for-draft-run-guard.catalog");
+    let error = run("ec2", &missing_catalog, Some(&link))
+        .err()
+        .ok_or("expected shared-inode refusal")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid emulator seed configuration: draft output shares an inode with a checked-in seed"
+    );
+    assert_eq!(std::fs::read(&seed)?, before);
+    let direct = validate_output(&link).err().ok_or("expected an error")?;
+    assert_eq!(
+        direct.to_string(),
+        "invalid emulator seed configuration: draft output shares an inode with a checked-in seed"
+    );
+    let fresh = root.path().join("fresh-draft.toml");
+    validate_output(&fresh)?;
+    Ok(())
+}
+
 #[test]
 fn given_depth_four_and_five_when_required_input_is_synthesized_then_only_depth_four_succeeds()
 -> TestResult {

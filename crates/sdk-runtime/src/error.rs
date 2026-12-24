@@ -64,7 +64,7 @@ impl SdkServiceError {
         let kind = classify(status, service_code.as_deref());
         let retry_after = match kind {
             SdkErrorKind::Throttled | SdkErrorKind::Transient | SdkErrorKind::Timeout => {
-                retry_after_from_headers(&headers)
+                retry_after_from_headers(&headers, SystemTime::now())
             }
             _ => None,
         };
@@ -351,7 +351,7 @@ where
         .and_then(ProvideErrorKind::retryable_error_kind);
     if modeled == Some(ErrorKind::ThrottlingError) {
         mapped.kind = SdkErrorKind::Throttled;
-        mapped.retry_after = retry_after_from_headers(&mapped.headers);
+        mapped.retry_after = retry_after_from_headers(&mapped.headers, SystemTime::now());
     } else if mapped.kind == SdkErrorKind::Permanent
         && matches!(
             modeled,
@@ -359,7 +359,7 @@ where
         )
     {
         mapped.kind = SdkErrorKind::Transient;
-        mapped.retry_after = retry_after_from_headers(&mapped.headers);
+        mapped.retry_after = retry_after_from_headers(&mapped.headers, SystemTime::now());
     }
     match error {
         SdkError::TimeoutError(_) => mapped.kind = SdkErrorKind::Timeout,
@@ -380,8 +380,10 @@ where
                             Duration::from_millis(inventory_engine::limiter::MAX_RETRY_AFTER_MS);
                         RetryAfter::Delay(delay.min(limit))
                     })
-                    .or_else(|| retry_after_from_headers(&mapped.headers)),
-                SdkErrorKind::Transient => retry_after_from_headers(&mapped.headers),
+                    .or_else(|| retry_after_from_headers(&mapped.headers, SystemTime::now())),
+                SdkErrorKind::Transient => {
+                    retry_after_from_headers(&mapped.headers, SystemTime::now())
+                }
                 _ => None,
             };
         }
@@ -659,7 +661,7 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
     }
 }
 
-fn retry_after_from_headers(headers: &HeaderMap) -> Option<RetryAfter> {
+fn retry_after_from_headers(headers: &HeaderMap, now: SystemTime) -> Option<RetryAfter> {
     let amz_milliseconds = headers
         .get("x-amz-retry-after")
         .and_then(|hint| hint.to_str().ok())
@@ -672,10 +674,7 @@ fn retry_after_from_headers(headers: &HeaderMap) -> Option<RetryAfter> {
         return Some(retry_after_duration(seconds.saturating_mul(1_000)));
     }
     let instant = httpdate::parse_http_date(text).ok()?;
-    let duration = match instant.duration_since(SystemTime::now()) {
-        Ok(value) => value,
-        Err(_) => Duration::ZERO,
-    };
+    let duration = instant.duration_since(now).unwrap_or(Duration::ZERO);
     let milliseconds = duration
         .as_millis()
         .min(u128::from(inventory_engine::limiter::MAX_RETRY_AFTER_MS));

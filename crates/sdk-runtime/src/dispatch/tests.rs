@@ -127,6 +127,22 @@ async fn unpaced_gate_admits_everything_at_once() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
+async fn immediate_admission_follows_the_departure_boundary() -> TestResult {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let gate = paced();
+    let inner = gate.inner.as_ref().ok_or("missing paced gate")?;
+    let now = Instant::now();
+    let mut state = super::lock(&inner.state);
+    state.next_departure = now.checked_add(Duration::from_millis(10)).unwrap_or(now);
+    check(super::immediate_admission(&state, now), false)?;
+    state.next_departure = now;
+    check(super::immediate_admission(&state, now), true)?;
+    state.next_departure = now.checked_sub(Duration::from_millis(10)).unwrap_or(now);
+    check(super::immediate_admission(&state, now), true)?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn departures_are_spaced_by_the_rate_after_the_first() -> TestResult {
     let gate = paced();
     let order = Order::default();

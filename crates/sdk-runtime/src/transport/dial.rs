@@ -56,6 +56,14 @@ const MAX_TURN_QUEUE: usize = 65_536;
 
 pub(super) const RATE_VARIABLE: &str = "INVENTORY_DIAL_RATE";
 
+/// The rate pinned by the environment, when one is configured and parses.
+/// Read once at the transport setup boundary; the policy decision is pure.
+pub(super) fn pinned_rate() -> Option<u32> {
+    std::env::var(RATE_VARIABLE)
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Protocol {
     Unknown,
@@ -421,6 +429,24 @@ struct Mix {
     http2: AtomicU32,
 }
 
+/// The rate a gate departs at and whether demand may adjust it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RatePolicy {
+    rate: u32,
+    pinned: bool,
+}
+
+/// Decide the dial-rate policy from inputs alone: an explicitly configured
+/// pin wins; otherwise an upstream pressure source pins the ceiling; else the
+/// default initial rate adapts to demand.
+pub(super) fn rate_policy(pinned: Option<u32>, upstream: bool) -> RatePolicy {
+    match pinned {
+        Some(rate) => RatePolicy { rate, pinned: true },
+        None if upstream => RatePolicy { rate: MAX_RATE, pinned: true },
+        None => RatePolicy { rate: INITIAL_RATE, pinned: false },
+    }
+}
+
 const MAX_REGIONS: usize = 256;
 
 struct RegionPace {
@@ -704,15 +730,10 @@ pub(super) struct DialGate {
 }
 
 impl DialGate {
-    pub(super) fn new(upstream: Option<Arc<Pressure>>) -> Self {
-        let pinned = std::env::var(RATE_VARIABLE)
-            .ok()
-            .and_then(|value| value.trim().parse::<u32>().ok());
-        match pinned {
-            Some(rate) => Self::with_pace(rate, true, upstream),
-            None if upstream.is_some() => Self::with_pace(MAX_RATE, true, upstream),
-            None => Self::with_pace(INITIAL_RATE, false, None),
-        }
+    /// Build a gate whose rate policy [`rate_policy`] decided from explicit
+    /// inputs at the transport setup boundary.
+    pub(super) fn new(policy: RatePolicy, upstream: Option<Arc<Pressure>>) -> Self {
+        Self::with_pace(policy.rate, policy.pinned, upstream)
     }
 
     #[cfg(test)]
@@ -736,9 +757,6 @@ impl DialGate {
         if let Some(origin) = origins.get(name) {
             return Arc::clone(origin);
         }
-        if origins.len() >= MAX_ORIGINS {
-            origins.retain(|_, origin| Arc::strong_count(origin) > 1);
-        }
         let name = Arc::<str>::from(name);
         let origin = Arc::new(Origin {
             name: Arc::clone(&name),
@@ -752,6 +770,14 @@ impl DialGate {
             changed: Notify::new(),
             mix: Arc::clone(&self.mix),
         });
+        if origins.len() >= MAX_ORIGINS {
+            origins.retain(|_, origin| Arc::strong_count(origin) > 1);
+            if origins.len() >= MAX_ORIGINS {
+                // Every entry is held by a live dial. Admit this origin
+                // detached so the map never exceeds its bound.
+                return origin;
+            }
+        }
         origins.insert(name, Arc::clone(&origin));
         origin
     }

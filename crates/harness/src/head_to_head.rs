@@ -19,6 +19,18 @@ use tool::{Context, Definition};
 
 pub const USAGE: &str = "inventory-harness head-to-head --work <empty-dir> --ours <binary> --tool <name>=<definition.toml> ... [--runs 3] [--catalog <file>] [--seeds <dir>] [--service <name>]...";
 
+/// Every flag `Pairs::parse` accepts; the top-level usage in
+/// `cli/command.rs` must document the same set.
+pub const FLAGS: [&str; 7] = [
+    "--work",
+    "--ours",
+    "--tool",
+    "--runs",
+    "--catalog",
+    "--seeds",
+    "--service",
+];
+
 pub struct Args {
     pub work: PathBuf,
     pub ours: PathBuf,
@@ -71,18 +83,9 @@ impl<'a> Pairs<'a> {
         if !remainder.is_empty() {
             return Err(HarnessError::invalid(USAGE));
         }
-        let allowed = [
-            "--work",
-            "--ours",
-            "--tool",
-            "--runs",
-            "--catalog",
-            "--seeds",
-            "--service",
-        ];
         if pairs
             .iter()
-            .any(|[flag, value]| !allowed.contains(&flag.as_str()) || value.is_empty())
+            .any(|[flag, value]| !FLAGS.contains(&flag.as_str()) || value.is_empty())
         {
             return Err(HarnessError::invalid(USAGE));
         }
@@ -195,7 +198,8 @@ async fn execute_with_snapshot(
         signal.as_mut(),
     )
     .await;
-    let result = finish_stop(result, stack.finish_async(), signal).await;
+    let result = finish_stop(result, stack.finish_async(), signal.as_mut()).await;
+    let result = merge_interrupt(result, signal.now_or_never().map(stop_error));
     write_outcome(&args.work, result, &failures)
 }
 
@@ -279,14 +283,20 @@ async fn finish_stop<T>(
         ControlFlow::Continue(cleanup) => (cleanup, signal.now_or_never().map(stop_error)),
         ControlFlow::Break(interrupted) => (cleanup.await, Some(interrupted)),
     };
-    let result = match (result, interrupted) {
+    finish_result(merge_interrupt(result, interrupted), cleanup)
+}
+
+fn merge_interrupt<T>(
+    result: Result<T, HarnessError>,
+    interrupted: Option<HarnessError>,
+) -> Result<T, HarnessError> {
+    match (result, interrupted) {
         (result, None) => result,
         (Ok(_), Some(interrupted)) => Err(interrupted),
         (Err(error), Some(interrupted)) => {
             Err(HarnessError::invalid(format!("{error}; {interrupted}")))
         }
-    };
-    finish_result(result, cleanup)
+    }
 }
 
 fn finish_result<T>(
