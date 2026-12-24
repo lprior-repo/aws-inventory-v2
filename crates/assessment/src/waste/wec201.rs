@@ -37,7 +37,7 @@ pub struct Ec2Evidence {
     pub target_instance_monthly: Option<i128>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Thresholds {
     pub savings_threshold: int,
     pub peak_cpu_max_percent: int,
