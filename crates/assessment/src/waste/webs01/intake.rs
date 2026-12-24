@@ -1,26 +1,3 @@
-//! webs01 shared intake — evidence-to-savings adapter for the EBS waste
-//! checks.
-//!
-//! Sole common path from EC2 volume observations to publishable savings
-//! recommendations, mirroring the `wbackup02` shared-intake contract:
-//! observations enter through the canonical ledger [`FindingLog::record_`]
-//! `observation`] keyed on a canonical [`ResourceKey`] subject and evidence
-//! source, then one section is built with [`ViewBuilder`] (add on first
-//! publish, replace afterwards). The projection reads only the CURRENT
-//! published section for a bound [`Webs01FindingIdentity`] — never a
-//! historical finding — and emits an owned [`Webs01SavingsRecommendation`] carrying the
-//! finding's own stable id, provenance, period and exact USD amount. Its
-//! [`Webs01SavingsRecommendation::input`] borrows the amount for report encoding while the
-//! owner remains alive.
-//!
-//! The adapter invokes the deterministic classifier on each supplied volume
-//! observation and rates. Priced monthly savings are checked into USD micros;
-//! known no-waste outcomes use a known-zero basis, while insufficient evidence
-//! uses absent basis and no coverage. An invalid record invalidates its subject's
-//! current finding before returning, preventing an earlier price from staying current.
-//!
-//! Stable IDs: `ebs.unattached_volume`, `ebs.detached_stale_provisioned_iops` —
-//! these are the stable check IDs emitted by this module's classifier.
 
 use inventory_core::inventory::{AccountId, InventoryError, Kind, Region, ResourceId, ResourceKey};
 
@@ -40,12 +17,10 @@ use crate::waste::webs01::{
     classify,
 };
 
-/// The subject key required by the inventory findings contract.
 pub fn volume_subject_key(resource: &ResourceKey) -> Vec<u8> {
     resource.id.as_str().as_bytes().to_vec()
 }
 
-/// Stable check IDs served by this adapter, in [`CHECK_RULES`] order.
 pub const UNATTACHED_RULE_ID: &[u8] = b"ebs.unattached_volume";
 pub const STALE_IOPS_RULE_ID: &[u8] = b"ebs.detached_stale_provisioned_iops";
 pub const RULE_VERSION: &[u8] = b"1";
@@ -53,15 +28,12 @@ pub const CANONICAL_VOLUME_EVIDENCE_SOURCE: &[u8] = b"ec2:DescribeVolumes";
 pub const UNATTACHED_SECTION_ID: &str = "ebs.unattached_volume.current";
 pub const STALE_IOPS_SECTION_ID: &str = "ebs.detached_stale_provisioned_iops.current";
 
-/// One rule entry of the adapter: the stable rule id and the classifier
-/// check it projects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckRule {
     pub check: CheckId,
     pub rule_id: &'static [u8],
 }
 
-/// The adapter's rules, one per webs01 stable ID.
 pub const CHECK_RULES: [CheckRule; 2] = [
     CheckRule {
         check: CheckId::UnattachedVolume,
@@ -73,8 +45,6 @@ pub const CHECK_RULES: [CheckRule; 2] = [
     },
 ];
 
-/// Evidence for one volume at one period and check. The adapter always derives
-/// the resulting classification and savings from these inputs itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Webs01Observation<'a> {
     pub check: CheckId,
@@ -96,8 +66,6 @@ impl Webs01Observation<'_> {
     }
 }
 
-/// Errors surfaced by the shared intake adapter. It owns the originating view
-/// error, so callers can inspect the first failed section publication.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Webs01IntakeError {
     #[error("classification is invalid; no claim can be recorded: {0}")]
@@ -114,7 +82,6 @@ pub enum Webs01IntakeError {
     View(#[from] ViewError),
 }
 
-/// A classification that must never be priced and can never be recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ClassificationInvalid {
     #[error("a priced classification carries a non-positive savings amount")]
@@ -123,20 +90,13 @@ pub enum ClassificationInvalid {
     AmountOutOfRange,
 }
 
-/// Outcome of one intake turn for one subject/check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Webs01IntakeOutcome {
-    /// First observation for this subject/check/period; section published.
     Published,
-    /// Identical re-observation; never republishes or rebuilds a view. A new
-    /// valid observation is required to recover after denial or view loss.
     Duplicate,
-    /// Newer observation superseded the prior one; section replaced and the
-    /// previous one retired to history as unavailable.
     Replaced,
 }
 
-/// Section work deferred until all observations have been appended to the ledger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Webs01Publication<'a> {
     observation: Webs01Observation<'a>,
@@ -150,9 +110,6 @@ enum PublicationAction {
     Skip,
 }
 
-/// Classify and record one volume. The returned publication is applied only
-/// after every ledger mutation is complete, so the view never keeps the ledger
-/// mutably borrowed between observations.
 pub fn record_volume_observation<'a>(
     log: &mut FindingLog,
     observation: Webs01Observation<'a>,
@@ -289,7 +246,6 @@ fn record_volume_observation_inner(
     }
 }
 
-/// Publish the collected ledger updates once all recording is complete.
 pub fn publish_volume_sections<'a>(
     log: &'a FindingLog,
     builder: &mut ViewBuilder<'a>,
@@ -430,6 +386,7 @@ fn publish_recorded_section<'a>(
             .map_err(|_| ViewError::Allocation)?;
     }
     let mut observed_at_ms = 0;
+    let mut fallback_observed_at_ms = 0;
     for update in &final_updates {
         let observation = update.observation;
         if update.action == PublicationAction::Invalidate {
@@ -440,7 +397,7 @@ fn publish_recorded_section<'a>(
                 CANONICAL_VOLUME_EVIDENCE_SOURCE,
             ));
             source_links.push((observation.resource, CANONICAL_VOLUME_EVIDENCE_SOURCE));
-            observed_at_ms = observed_at_ms.max(observation.observed_at_ms);
+            fallback_observed_at_ms = fallback_observed_at_ms.max(observation.observed_at_ms);
             continue;
         }
         let subject_key = observation.resource.id.as_str().as_bytes();
@@ -461,7 +418,7 @@ fn publish_recorded_section<'a>(
                 observation.evidence_source,
             ));
             source_links.push((observation.resource, observation.evidence_source));
-            observed_at_ms = observed_at_ms.max(observation.observed_at_ms);
+            fallback_observed_at_ms = fallback_observed_at_ms.max(observation.observed_at_ms);
             continue;
         }
         if let Some(finding) = finding {
@@ -477,6 +434,9 @@ fn publish_recorded_section<'a>(
             ));
             observed_at_ms = observed_at_ms.max(finding.envelope().observed_at_ms());
         }
+    }
+    if observed_at_ms == 0 {
+        observed_at_ms = fallback_observed_at_ms;
     }
     let unknown_coverage = resource_coverage
         .iter()
@@ -583,9 +543,6 @@ fn section_denominators(
     ))
 }
 
-/// Convert a completed classifier result into ledger semantics. Insufficient
-/// evidence uses absent basis with no coverage; zero is reserved for a
-/// positive assessment that establishes no savings.
 fn classification_evidence(
     classification: Classification,
 ) -> Result<(CoverageClass, ReasonCode, AmountBasis), ClassificationInvalid> {
@@ -694,8 +651,6 @@ fn finding_matches_subject(
         }
 }
 
-/// Retire superseded findings for the observation's subject, retaining other
-/// subjects' findings and their evidence. Rejection retires the rejected subject only.
 fn replace_section_preserving_other_subjects<'a>(
     builder: &mut ViewBuilder<'a>,
     observation: Webs01Observation<'a>,
@@ -854,8 +809,6 @@ fn replace_section_preserving_other_subjects<'a>(
     }
 }
 
-/// Publish the latest ledger snapshot for the subject without erasing other
-/// current subjects from the fixed section.
 fn publish_section<'a>(
     log: &'a FindingLog,
     builder: &mut ViewBuilder<'a>,
@@ -872,7 +825,6 @@ fn publish_section<'a>(
     replace_section_preserving_other_subjects(builder, observation, section_id, &findings, true)
 }
 
-/// Projection error for savings input construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Webs01ProjectionError {
     #[error("current section is not published; no recommendation is current")]
@@ -889,9 +841,6 @@ pub enum Webs01ProjectionError {
     Allocation,
 }
 
-/// The exact current finding identity a section/projection serves: one rule
-/// (id + version) for one subject (resource key) at one period. Sections and
-/// recommendations bind to this identity, never to an arbitrary first entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Webs01FindingIdentity<'a> {
     pub rule_id: &'a [u8],
@@ -901,7 +850,6 @@ pub struct Webs01FindingIdentity<'a> {
 }
 
 impl Webs01FindingIdentity<'_> {
-    /// The ledger's stable digest for exactly this rule/subject/source triple.
     pub fn stable_digest_of(
         &self,
         evidence_source: &[u8],
@@ -927,8 +875,6 @@ impl Webs01FindingIdentity<'_> {
     }
 }
 
-/// Extract a priced monthly amount only from a fully assessed finding: fresh
-/// coverage, no review reason, eligible, known scope, gross basis.
 fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     let envelope = finding.envelope();
     let eligible = envelope.context().eligibility() == Eligibility::Eligible;
@@ -946,10 +892,6 @@ fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-/// Owned savings recommendation projected from one current and exactly bound
-/// finding. Call [`Self::input`] to borrow the report input while this owner
-/// remains alive. The formatted amount is kept here because the generic report
-/// input borrows its amount text.
 #[derive(Debug, PartialEq)]
 pub struct Webs01SavingsRecommendation<'finding> {
     finding: FindingView<'finding>,
@@ -959,7 +901,6 @@ pub struct Webs01SavingsRecommendation<'finding> {
 }
 
 impl<'owner, 'finding> Webs01SavingsRecommendation<'finding> {
-    /// Borrow a report recommendation backed by this value's formatted amount.
     pub fn input(&'owner self) -> Result<SavingsRecommendationInput<'owner>, Webs01ProjectionError>
     where
         'finding: 'owner,
@@ -994,10 +935,6 @@ impl<'owner, 'finding> Webs01SavingsRecommendation<'finding> {
     }
 }
 
-/// Savings recommendation built ONLY from the current published section for
-/// exactly one bound [`Webs01FindingIdentity`]. The section is filtered to the
-/// matching rule id/version, subject, period and known-eligible scope. Only
-/// USD/monthly can be projected. This never falls back to a historical finding.
 pub fn current_savings_recommendation<'a>(
     builder: &ViewBuilder<'a>,
     identity: &Webs01FindingIdentity<'_>,
@@ -1013,8 +950,16 @@ pub fn current_savings_recommendation<'a>(
     }
     let section = builder
         .section(section_id)
-        .filter(|section| section.status() == SectionStatus::Complete)
+        .filter(|section| section.status() != SectionStatus::Unavailable)
         .ok_or(Webs01ProjectionError::SectionNotCurrent)?;
+    if section.status() != SectionStatus::Complete
+        && section.findings().iter().any(|finding| {
+            finding.resource() == identity.resource
+                && finding.finding().envelope().coverage_class() != CoverageClass::Fresh
+        })
+    {
+        return Err(Webs01ProjectionError::SectionNotCurrent);
+    }
     recommendation_from_findings(section.findings(), identity, billing_period)
 }
 
@@ -1040,9 +985,6 @@ fn recommendation_from_findings<'a>(
     })
 }
 
-/// Bounded decimal rendering of non-negative USD micros as USD, without
-/// floating-point arithmetic. Whole-dollar values retain two fractional zeroes;
-/// other values preserve all six micro-dollar digits.
 #[cfg(test)]
 mod amount_tests {
     use super::decimal_string;
@@ -1076,7 +1018,6 @@ fn decimal_string(value: u64) -> Result<String, Webs01ProjectionError> {
     Ok(text)
 }
 
-/// Convenience for constructing a canonical [`ResourceKey`] from string parts.
 pub fn resource_key(
     account: &str,
     region: &str,

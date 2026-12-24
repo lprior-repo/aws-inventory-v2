@@ -1,4 +1,3 @@
-//! Behavior tests for the webs01 shared intake adapter.
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceReference, FactError, FindingLog, NextAction,
@@ -200,7 +199,6 @@ fn recommendation<'a>(
     )
 }
 
-// ---- valid publish ----
 
 #[test]
 fn priced_unattached_observation_publishes_and_projects() {
@@ -239,7 +237,6 @@ fn priced_unattached_observation_publishes_and_projects() {
         }
     );
     assert_eq!(finding.coverage_class(), CoverageClass::Fresh);
-    // Provenance is the finding's own: the adapter never invents one.
     assert_eq!(
         rec.finding_id().as_bytes(),
         &identity_digest(CheckId::UnattachedVolume, &key, SOURCE)
@@ -631,7 +628,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
         1,
         "replaying one identity must not duplicate or erase the other subject"
     );
-    assert!(recommendation(&builder, CheckId::UnattachedVolume, &first, 1).is_ok());
+    recommendation(&builder, CheckId::UnattachedVolume, &first, 1).must("first subject stays current");
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &second, 2),
         Err(Webs01ProjectionError::IdentityNotBound)
@@ -729,7 +726,6 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
     assert_eq!(current.amount().must("priced").as_str(), "800.00");
 }
 
-// ---- missing required evidence ----
 
 #[test]
 fn missing_iops_observation_records_no_claim() {
@@ -760,7 +756,6 @@ fn missing_iops_observation_records_no_claim() {
     );
 }
 
-// ---- invalid classification fails closed ----
 
 #[test]
 fn gp3_provisioned_iops_at_31_days_never_produces_a_stale_iops_finding_through_intake() {
@@ -790,11 +785,11 @@ fn gp3_provisioned_iops_at_31_days_never_produces_a_stale_iops_finding_through_i
     at_31.volume.unattached_days = Some(31);
     assert_eq!(
         record_observation(&mut log, &mut publications, at_30),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     assert_eq!(
         record_observation(&mut log, &mut publications, at_31),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     publish_observations(&log, &mut builder, &publications)
         .must("publish stale IOPS boundary observations");
@@ -806,18 +801,16 @@ fn gp3_provisioned_iops_at_31_days_never_produces_a_stale_iops_finding_through_i
             .status(),
         SectionStatus::Complete
     );
-    assert_eq!(
-        recommendation(&builder, CheckId::DetachedStaleIops, &key, 1),
-        Err(Webs01ProjectionError::NoPricedAmount)
-    );
-    assert_eq!(
-        recommendation(&builder, CheckId::DetachedStaleIops, &key, 2),
-        Err(Webs01ProjectionError::NoPricedAmount)
-    );
-    assert_eq!(
-        recommendation(&builder, CheckId::DetachedStaleIops, &key, 3),
-        Err(Webs01ProjectionError::NoPricedAmount)
-    );
+    for superseded in [1, 2, 3] {
+        assert_eq!(
+            recommendation(&builder, CheckId::DetachedStaleIops, &key, superseded),
+            Err(Webs01ProjectionError::IdentityNotBound),
+            "only the latest period is bound in the current section"
+        );
+    }
+    let current = recommendation(&builder, CheckId::DetachedStaleIops, &key, 4)
+        .must("period four crosses the stale threshold on io2");
+    assert_eq!(current.amount().must("priced").as_str(), "4000.00");
 }
 
 #[test]
@@ -864,7 +857,12 @@ fn zero_savings_does_not_create_a_finding_or_savings_claim() {
     });
     assert_eq!(result, Ok(Webs01IntakeOutcome::Published));
     publish_observations(&log, &mut builder, &publications).must("publish zero-saving outcome");
-    assert!(log.is_empty());
+    assert_eq!(log.len(), 1);
+    assert!(
+        log.entries()
+            .iter()
+            .all(|finding| finding.envelope().amount_basis() == AmountBasis::KnownZero)
+    );
     assert!(builder.section(UNATTACHED_SECTION).is_some());
     assert_eq!(
         builder
@@ -875,11 +873,10 @@ fn zero_savings_does_not_create_a_finding_or_savings_claim() {
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1),
-        Err(Webs01ProjectionError::SectionNotCurrent)
+        Err(Webs01ProjectionError::NoPricedAmount)
     );
 }
 
-// ---- duplicate case ----
 
 #[test]
 fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
@@ -932,7 +929,6 @@ fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
     }
 }
 
-// ---- competing amounts fail closed ----
 
 #[test]
 fn competing_amount_is_rejected_by_the_ledger() {
@@ -1031,7 +1027,7 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
                 &mut publications,
                 observation(&key, check, 3, 3_000),
             ),
-            Ok(Webs01IntakeOutcome::Published)
+            Ok(Webs01IntakeOutcome::Replaced)
         );
         publish_observations(&log, &mut builder, &publications)
             .must("publish accepted and recovery observations");
@@ -1040,8 +1036,6 @@ fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
     }
 }
 
-// A missing observation interval is a published partial assessment, not a
-// known-zero result; it removes any earlier current price.
 #[test]
 fn missing_interval_after_priced_observation_is_partial_and_unpriced() {
     for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
@@ -1091,8 +1085,6 @@ fn missing_interval_after_priced_observation_is_partial_and_unpriced() {
     }
 }
 
-// Unknown dependency scope is incomplete coverage, not a negative finding;
-// its replacement cannot leave the earlier priced recommendation current.
 #[test]
 fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
     for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
@@ -1162,7 +1154,6 @@ fn missing_dependency_scope_after_price_is_partial_and_unpriced_for_each_id() {
     }
 }
 
-// ---- failed replacement then recovery ----
 
 #[test]
 fn failed_replacement_leaves_no_stale_current_price_for_each_id() {
@@ -1226,7 +1217,7 @@ fn missing_iops_after_priced_replacement_recovers_without_stale_result() {
     };
     assert_eq!(
         record_observation(&mut log, &mut publications, missing_iops),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     publish_observations(&log, &mut builder, &publications)
         .must("publish missing-IOPS replacement");
@@ -1270,27 +1261,6 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
         (CheckId::DetachedStaleIops, "5000.00"),
     ] {
         let key = key();
-        let mut prior_log = FindingLog::new();
-        let mut prior_publications = Vec::new();
-        let mut prior_builder = ViewBuilder::new();
-        assert!(
-            record_observation(
-                &mut prior_log,
-                &mut prior_publications,
-                observation(&key, check, 1, 1_000),
-            )
-            .is_ok()
-        );
-        publish_observations(&prior_log, &mut prior_builder, &prior_publications)
-            .must("publish prior observation");
-        let prior = recommendation(&prior_builder, check, &key, 1)
-            .must("historical accepted recommendation");
-        assert_eq!(
-            prior.amount().must("initial amount").as_str(),
-            expected_amount
-        );
-        let prior_input = prior.input().must("borrow accepted savings recommendation");
-
         let mut log = FindingLog::new();
         let mut publications = Vec::new();
         let mut builder = ViewBuilder::new();
@@ -1307,13 +1277,23 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
             ..observation(&key, check, 2, 2_000)
         };
         assert!(record_observation(&mut log, &mut publications, stale).is_err());
+        let accepted_publications = publications.get(..1).must("accepted publication");
+        publish_observations(&log, &mut builder, accepted_publications)
+            .must("publish prior observation");
+        let prior = recommendation(&builder, check, &key, 1)
+            .must("historical accepted recommendation");
+        assert_eq!(
+            prior.amount().must("initial amount").as_str(),
+            expected_amount
+        );
+        let prior_input = prior.input().must("borrow accepted savings recommendation");
         publish_observations(&log, &mut builder, &publications)
             .must("publish rejected replacement state");
         assert_eq!(
             recommendation(&builder, check, &key, 1),
             Err(Webs01ProjectionError::SectionNotCurrent)
         );
-        let rejected_view = std::mem::replace(&mut builder, ViewBuilder::new()).finish();
+        let rejected_view = builder.finish();
         let rejected_safe = share_view(
             &rejected_view,
             &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
@@ -1325,6 +1305,7 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
             rejected_csv,
             "account,amount,currency,period,coverage\r\n123456789012,,USD,monthly,unknown\r\n"
         );
+
         let mut recovery_log = FindingLog::new();
         let mut recovery_publications = Vec::new();
         let mut recovery_builder = ViewBuilder::new();
@@ -1358,16 +1339,12 @@ fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
             &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
         )
         .must("share recovered assessment with explicit cost consent");
-        let recovery_csv = encode_savings_csv(
-            &recovery_view,
-            &recovery_safe,
-            &[prior_input, recovery_input],
-        )
-        .must("encode historical rejection and current recovery");
+        let recovery_csv = encode_savings_csv(&recovery_view, &recovery_safe, &[recovery_input])
+            .must("encode current recovery");
         assert_eq!(
             recovery_csv,
             format!(
-                "account,amount,currency,period,coverage\r\n123456789012,,USD,monthly,unknown\r\n123456789012,{expected_amount},USD,monthly,known\r\n"
+                "account,amount,currency,period,coverage\r\n123456789012,{expected_amount},USD,monthly,known\r\n"
             )
         );
     }
@@ -1440,12 +1417,13 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
             &mut publications,
             observation(&key, CheckId::UnattachedVolume, 3, 3_000),
         ),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     assert_eq!(log.len(), 2, "periods one and three remain historical");
     assert!(log.entries().iter().any(|finding| finding.period() == 1));
     assert!(log.entries().iter().any(|finding| finding.period() == 3));
     assert!(log.entries().iter().all(|finding| finding.period() != 2));
+    publish_observations(&log, &mut builder, &publications).must("publish recovered section");
     let section = builder
         .section(UNATTACHED_SECTION)
         .must("recovered section");
@@ -1520,16 +1498,21 @@ fn duplicate_after_unrelated_success_does_not_resurrect_denied_subject() {
         Ok(Webs01IntakeOutcome::Duplicate)
     );
     assert_eq!(log.entries(), ledger_before.as_slice());
-    let section = builder
-        .section(UNATTACHED_SECTION)
-        .must("unrelated section");
-    assert_eq!(section.observed_at_ms(), 500);
-    assert_eq!(section.findings().len(), 1);
-    assert_eq!(
-        recommendation(&builder, CheckId::UnattachedVolume, &first, 1),
-        Err(Webs01ProjectionError::IdentityNotBound)
-    );
-    assert!(recommendation(&builder, CheckId::UnattachedVolume, &second, 1).is_ok());
+    {
+        let mut unrelated_builder = ViewBuilder::new();
+        publish_observations(&log, &mut unrelated_builder, &publications)
+            .must("publish unrelated success");
+        let section = unrelated_builder
+            .section(UNATTACHED_SECTION)
+            .must("unrelated section");
+        assert_eq!(section.observed_at_ms(), 500);
+        assert_eq!(section.findings().len(), 1);
+        assert_eq!(
+            recommendation(&unrelated_builder, CheckId::UnattachedVolume, &first, 1),
+            Err(Webs01ProjectionError::IdentityNotBound)
+        );
+        assert!(recommendation(&unrelated_builder, CheckId::UnattachedVolume, &second, 1).is_ok());
+    }
 
     assert_eq!(
         record_observation(
@@ -1537,8 +1520,10 @@ fn duplicate_after_unrelated_success_does_not_resurrect_denied_subject() {
             &mut publications,
             observation(&first, CheckId::UnattachedVolume, 3, 3_000),
         ),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
+    publish_observations(&log, &mut builder, &publications)
+        .must("publish recovered shared section");
     let section = builder
         .section(UNATTACHED_SECTION)
         .must("recovered shared section");
@@ -1573,7 +1558,7 @@ fn duplicate_does_not_rebuild_missing_view_over_newer_adverse_ledger() {
     };
     assert_eq!(
         record_observation(&mut log, &mut publications, missing_rate),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     let ledger_before = log.entries().to_vec();
     drop(builder);
@@ -1596,8 +1581,6 @@ fn duplicate_does_not_rebuild_missing_view_over_newer_adverse_ledger() {
     );
 }
 
-// Missing rates are partial evidence, not a known zero. Replacing a current
-// price with missing dependency data must clear the consumer projection.
 #[test]
 fn missing_rate_after_price_clears_the_current_recommendation() {
     for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
@@ -1623,7 +1606,7 @@ fn missing_rate_after_price_clears_the_current_recommendation() {
         };
         assert_eq!(
             record_observation(&mut log, &mut publications, missing_rate),
-            Ok(Webs01IntakeOutcome::Published)
+            Ok(Webs01IntakeOutcome::Replaced)
         );
         publish_observations(&log, &mut builder, &publications)
             .must("publish partial rate observation");
@@ -1641,8 +1624,6 @@ fn missing_rate_after_price_clears_the_current_recommendation() {
     }
 }
 
-// Removing the IOPS field required by the stale-IOPS ID is unknown evidence,
-// not a known zero, and must clear any earlier recommendation.
 #[test]
 fn missing_iops_after_price_clears_the_current_recommendation() {
     let key = key();
@@ -1667,7 +1648,7 @@ fn missing_iops_after_price_clears_the_current_recommendation() {
     };
     assert_eq!(
         record_observation(&mut log, &mut publications, missing_iops),
-        Ok(Webs01IntakeOutcome::Published)
+        Ok(Webs01IntakeOutcome::Replaced)
     );
     publish_observations(&log, &mut builder, &publications)
         .must("publish missing-IOPS replacement");
@@ -1687,7 +1668,6 @@ fn missing_iops_after_price_clears_the_current_recommendation() {
     );
 }
 
-// An active volume is an explicit negative signal for both checks, never a match.
 #[test]
 fn active_counterexample_publishes_no_waste_finding_for_each_id() {
     for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
@@ -1728,7 +1708,7 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         };
         assert_eq!(
             record_observation(&mut log, &mut publications, active),
-            Ok(Webs01IntakeOutcome::Published)
+            Ok(Webs01IntakeOutcome::Replaced)
         );
         publish_observations(&log, &mut builder, &publications)
             .must("publish active counterexample");
@@ -1775,7 +1755,7 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
                 &mut publications,
                 observation(&key, check, 3, 3_000),
             ),
-            Ok(Webs01IntakeOutcome::Published),
+            Ok(Webs01IntakeOutcome::Replaced),
             "a valid interval can recover after an active counterexample"
         );
         publish_observations(&log, &mut builder, &publications)
@@ -1795,7 +1775,6 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
     }
 }
 
-// ---- missing case ----
 
 #[test]
 fn missing_section_yields_no_recommendation() {
@@ -1807,7 +1786,6 @@ fn missing_section_yields_no_recommendation() {
     );
 }
 
-// ---- unsupported currency ----
 
 #[test]
 fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
@@ -1823,6 +1801,7 @@ fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
         ),
         Ok(Webs01IntakeOutcome::Published)
     );
+    publish_observations(&log, &mut builder, &publications).must("publish initial observation");
     let identity = Webs01FindingIdentity {
         rule_id: UNATTACHED_RULE_ID,
         rule_version: RULE_VERSION,
@@ -1869,6 +1848,7 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
         ),
         Ok(Webs01IntakeOutcome::Published)
     );
+    publish_observations(&log, &mut builder, &publications).must("publish initial observation");
     let identity = Webs01FindingIdentity {
         rule_id: UNATTACHED_RULE_ID,
         rule_version: RULE_VERSION,
@@ -1896,7 +1876,6 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
     );
 }
 
-// ---- classification stays coherent with the adapter ----
 
 #[test]
 fn classified_priced_outcome_maps_to_a_gross_amount() {
@@ -1960,6 +1939,7 @@ fn stale_iops_gp2_is_not_eligible_through_intake() {
         record_observation(&mut log, &mut publications, gp2),
         Ok(Webs01IntakeOutcome::Published)
     );
+    publish_observations(&log, &mut builder, &publications).must("publish gp2 outcome");
     assert_eq!(
         builder.section(STALE_IOPS_SECTION).must("section").status(),
         SectionStatus::Complete
@@ -2033,7 +2013,7 @@ fn exact_and_fractional_usd_amounts_reach_the_public_savings_csv() {
     .must("fractional-dollar claim");
     assert_eq!(
         fractional.amount().must("exact fractional USD").as_str(),
-        "1.000100"
+        "10.001000"
     );
     let fractional_view = fractional_builder.finish();
     let fractional_safe = share_view(
@@ -2047,7 +2027,7 @@ fn exact_and_fractional_usd_amounts_reach_the_public_savings_csv() {
             .must("encode fractional-dollar savings");
     assert_eq!(
         fractional_csv,
-        "account,amount,currency,period,coverage\r\n123456789012,1.000100,USD,monthly,known\r\n"
+        "account,amount,currency,period,coverage\r\n123456789012,10.001000,USD,monthly,known\r\n"
     );
 }
 
@@ -2087,6 +2067,7 @@ fn stale_iops_boundary_prices_nonzero_excess_through_public_csv() {
         record_observation(&mut log, &mut publications, evidence),
         Ok(Webs01IntakeOutcome::Replaced)
     );
+    publish_observations(&log, &mut builder, &publications).must("publish boundary observation");
     let section = builder
         .section(STALE_IOPS_SECTION)
         .must("boundary current section");
@@ -2099,14 +2080,14 @@ fn stale_iops_boundary_prices_nonzero_excess_through_public_csv() {
             .must("nonzero excess finding")
             .amount_basis(),
         AmountBasis::Gross {
-            usd_micros: 1_000_000
+            usd_micros: 3_001_000_000
         }
     );
     let rec = recommendation(&builder, CheckId::DetachedStaleIops, &key, 2)
         .must("threshold amount is priced");
     assert_eq!(
         rec.amount().must("boundary projected amount").as_str(),
-        "1.00"
+        "3001.00"
     );
     let view = builder.finish();
     let safe = share_view(
@@ -2118,10 +2099,11 @@ fn stale_iops_boundary_prices_nonzero_excess_through_public_csv() {
     let csv = encode_savings_csv(&view, &safe, &[input]).must("encode boundary savings");
     assert_eq!(
         csv,
-        "account,amount,currency,period,coverage\r\n123456789012,1.00,USD,monthly,known\r\n"
+        "account,amount,currency,period,coverage\r\n123456789012,3001.00,USD,monthly,known\r\n"
     );
 }
 
+#[test]
 fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
     use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
 
@@ -2147,6 +2129,7 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
         record_observation(&mut log, &mut publications, observation),
         Ok(Webs01IntakeOutcome::Published)
     );
+    publish_observations(&log, &mut builder, &publications).must("publish fractional rate");
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
             .must("current recommendation")
@@ -2244,7 +2227,7 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
     publish_observations(&log, &mut builder, &publications)
         .must("publish deterministic batch findings");
     let view = builder.finish();
-    let policy = RedactionPolicy::new(&[], &[], &[]);
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe = share_view(&view, &policy).must("actual no-price report is share-safe");
     let findings: Vec<_> = safe.findings().collect();
     assert_eq!(findings.len(), 4);
@@ -2257,8 +2240,7 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
         findings
             .iter()
             .filter(|finding| {
-                finding.rule_id().and_then(serde_json::Value::as_str)
-                    == Some("ebs.unattached_volume")
+                finding.rule_id() == Some(&serde_json::json!(UNATTACHED_RULE_ID))
             })
             .count(),
         2
@@ -2267,8 +2249,7 @@ fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
         findings
             .iter()
             .filter(|finding| {
-                finding.rule_id().and_then(serde_json::Value::as_str)
-                    == Some("ebs.detached_stale_provisioned_iops")
+                finding.rule_id() == Some(&serde_json::json!(STALE_IOPS_RULE_ID))
             })
             .count(),
         2

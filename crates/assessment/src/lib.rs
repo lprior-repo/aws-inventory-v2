@@ -83,7 +83,6 @@ pub mod waste {
     pub mod wec208;
     pub mod wlambda01;
     pub mod wlambda03;
-    pub mod webs01;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
