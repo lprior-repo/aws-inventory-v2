@@ -306,10 +306,6 @@ pub fn consume_publications<'a>(
         ) {
             continue;
         }
-        if matches!(row.reason(), super::UnpricedReason::Excluded(_)) {
-            bound.push(publication);
-            continue;
-        }
         let Some(finding) = current_finding(view, safe, &publication) else {
             if matches!(
                 row.reason(),

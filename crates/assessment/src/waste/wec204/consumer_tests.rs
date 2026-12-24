@@ -709,6 +709,38 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn excluded_publication_for_resource_absent_from_view_is_unbound() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::ExpiringReservedCapacity;
+    let view_subject = b"ri-0aaa1111";
+    let classified_subject = b"ri-0bbb2222";
+    let period = 201;
+    let evidence = Wec204Evidence {
+        exclusion: Some(Exclusion::Protection),
+        ..reserved()
+    };
+    let reference = evidence.evidence_reference(check);
+    let (fact, view_resource) = current_finding(check, view_subject, period, evidence)?;
+    let report = view(&fact, &view_resource)?;
+    let safe_report = safe(&report)?;
+    let classified_resource = key(check, classified_subject)?;
+    let classified = ClassifiedResource::new_for_resource(
+        &classified_resource,
+        period,
+        check,
+        evidence,
+        reference,
+        cfg(),
+    );
+    match consume_batch(&report, &safe_report, &[classified]) {
+        Err(ConsumerError::UnboundFinding) => Ok(()),
+        _ => Err(std::io::Error::other(
+            "excluded publication for resource absent from view must yield UnboundFinding",
+        )
+        .into()),
+    }
+}
+
+#[test]
 fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
 -> Result<(), Box<dyn Error>> {
     let check = CheckId::IdleDedicatedHost;

@@ -1,7 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(flux)]
 #[cfg(any(flux, inventory_verus))]
 #[cfg_attr(flux, flux::sig(fn(end_present: bool, days: i128, horizon: i128, count: i128, term_present: bool, term: i128, coverage_present: bool, coverage: bool, forecast_present: bool, forecast: i128, renewal_present: bool, renewal: bool) -> u8{v: v == (if !end_present || !term_present || !coverage_present || !coverage || !forecast_present || !renewal_present { 0 } else if days < 0 || count < 0 || term <= 0 || forecast < 0 { 1 } else if days > horizon { 3 } else if count != 1 || forecast != 0 || renewal { 9 } else { 4 })}))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -47,7 +46,6 @@ pub fn reserved_capacity_signal_gate(
     4
 }
 
-#[cfg(flux)]
 #[cfg(any(flux, inventory_verus))]
 #[cfg_attr(flux, flux::sig(fn(signals_present: bool, compliance_present: bool, dr_present: bool, allocated: bool, running_present: bool, running: i128, history_present: bool, history_days: i128, required_days: i128) -> u8{v: v == (if !signals_present || !compliance_present || !dr_present || !running_present || !history_present { 0 } else if running < 0 || history_days < 0 { 1 } else if history_days < required_days { 2 } else if !allocated { 9 } else if running != 0 { 9 } else { 4 })}))]
 #[cfg_attr(inventory_verus, verus_verify)]
