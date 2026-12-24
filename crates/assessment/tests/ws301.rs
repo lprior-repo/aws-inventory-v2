@@ -41,6 +41,8 @@ fn abandoned_bucket() -> MultipartEvidence {
         standard_storage: Some(true),
         has_abort_rule: Some(true),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(45),
     }
 }
 
@@ -51,6 +53,8 @@ fn policy_gap_bucket() -> MultipartEvidence {
         standard_storage: Some(true),
         has_abort_rule: Some(false),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(8),
     }
 }
 
@@ -693,6 +697,8 @@ fn public_intake_overflowing_monthly_savings_are_not_a_fabricated_amount() {
         standard_storage: Some(true),
         has_abort_rule: Some(true),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(45),
     };
     let record = PolicyInput {
         price: Some(price_context_for_index(&index, &region)),
