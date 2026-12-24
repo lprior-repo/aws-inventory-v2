@@ -544,9 +544,7 @@ fn observation_present_exec(check: CheckId, ev: ContainersEvidence) -> bool {
 fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
     match check {
         CheckId::UnderutilizedEcsMemory => {
-            ev.provisioned_memory_mib > 0
-                && ev.observed_memory_mib >= 0
-                && ev.oom_headroom_mib >= 0
+            ev.provisioned_memory_mib > 0 && ev.observed_memory_mib >= 0 && ev.oom_headroom_mib >= 0
         }
         CheckId::ExcessDesiredMinimum => {
             ev.desired_count >= 0
@@ -609,8 +607,7 @@ fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPol
         30,
     );
     let observation_is_fresh = ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
-        && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128
-            <= 86_400_000;
+        && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128 <= 86_400_000;
     interval_covers && observation_is_fresh
 }
 

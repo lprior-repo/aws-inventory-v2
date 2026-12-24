@@ -25,11 +25,16 @@ const PERIOD: u64 = 17;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn deployed_input(check: CheckId) -> ContainersInput {
-    let (provisioned_memory_mib, observed_memory_mib, desired_count, _observed_peak_tasks, age_days) =
-        match check {
-            CheckId::UnderutilizedEcsMemory => (100, 25, 1, 1, 45),
-            CheckId::ExcessDesiredMinimum => (100, 100, 3, 1, 30),
-        };
+    let (
+        provisioned_memory_mib,
+        observed_memory_mib,
+        desired_count,
+        _observed_peak_tasks,
+        age_days,
+    ) = match check {
+        CheckId::UnderutilizedEcsMemory => (100, 25, 1, 1, 45),
+        CheckId::ExcessDesiredMinimum => (100, 100, 3, 1, 30),
+    };
     ContainersInput {
         subject_id: SUBJECT.to_string(),
         account_id: ACCOUNT.to_string(),

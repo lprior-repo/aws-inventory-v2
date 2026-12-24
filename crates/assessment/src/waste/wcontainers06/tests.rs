@@ -460,12 +460,7 @@ fn exclusions_suppress_pricing() {
     let mut headroom = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
     headroom.oom_headroom_mib = 745;
     assert_eq!(
-        classify(
-            CheckId::UnderutilizedEcsMemory,
-            headroom,
-            policy,
-            rates
-        ),
+        classify(CheckId::UnderutilizedEcsMemory, headroom, policy, rates),
         Classification::BelowThreshold { monthly_cost: 5 }
     );
     // Headroom covering all reclaimable memory leaves nothing to price.
@@ -485,12 +480,7 @@ fn exclusions_suppress_pricing() {
     let mut floored = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
     floored.scaling_floor_tasks = 5;
     assert_eq!(
-        classify(
-            CheckId::ExcessDesiredMinimum,
-            floored,
-            policy,
-            rates
-        ),
+        classify(CheckId::ExcessDesiredMinimum, floored, policy, rates),
         Classification::BelowThreshold { monthly_cost: 10 }
     );
     // A deployment floor equal to the desired count removes the excess entirely.

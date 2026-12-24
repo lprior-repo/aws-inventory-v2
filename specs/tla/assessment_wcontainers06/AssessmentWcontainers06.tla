@@ -91,7 +91,7 @@ PublicInputs == {PublicInput(input) : input \in RawInputs}
 Inputs == RawInputs \cup PublicInputs
 
 NoResult ==
-    [classification |-> "not-eligible", savings |-> 0,
+    [classification |-> "not-eligible", savings |-> 0, period |-> 0,
      input |-> Input("memory", Evidence("EcsService", FALSE, 0, 0, FALSE, 0, 0, 0, 0, TRUE), NoRates)]
 
 EffectiveMinimum(input) ==
