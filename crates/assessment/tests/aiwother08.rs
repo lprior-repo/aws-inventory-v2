@@ -248,6 +248,56 @@ fn actionable_record_later_in_the_group_still_makes_the_conflict_reported() {
 }
 
 #[test]
+fn unassessable_record_makes_the_conflict_reported() {
+    let missing_expiry = record(RESOURCE_A, evidence(None));
+    let future = record(RESOURCE_B, evidence(Some(NOW + DAY)));
+    assert_eq!(
+        assess(&[missing_expiry, future]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+
+    let future = record(RESOURCE_A, evidence(Some(NOW + DAY)));
+    let missing_expiry = record(RESOURCE_B, evidence(None));
+    assert_eq!(
+        assess(&[future, missing_expiry]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+
+    let mut no_status = record(RESOURCE_A, evidence(Some(NOW + DAY)));
+    no_status.evidence.status = None;
+    let future = record(RESOURCE_B, evidence(Some(NOW + DAY)));
+    assert_eq!(
+        assess(&[no_status, future]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+}
+
+#[test]
+fn two_expired_stacks_in_one_call_are_assessed_separately() {
+    const OTHER_STACK: &str =
+        "arn:aws:cloudformation:us-east-1:123456789012:stack/sandbox/stack-002";
+    let first = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut second = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    second.stack_id = OTHER_STACK;
+    second.inventory.stack_id = OTHER_STACK;
+
+    let out = assess(&[first, second]);
+    assert_eq!(out.len(), 2);
+    assert!(out.contains(&result(Classification::Finding)));
+    assert!(out.contains(&Assessment {
+        stack_id: OTHER_STACK,
+        check: CheckId::ExpiredSandboxStack,
+        classification: Classification::Finding,
+    }));
+}
+
+#[test]
 fn missing_status_fails_closed_even_when_expired() {
     let mut no_status = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     no_status.evidence.status = None;
