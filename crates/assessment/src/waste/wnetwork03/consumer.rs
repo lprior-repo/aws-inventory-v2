@@ -1,5 +1,5 @@
 use super::{
-    BlockReason, Decision, DependencyScope, Evaluation, Evidence, EvidenceSource, PolicyId,
+    BlockReason, Decision, DependencyScope, Evaluation, Evidence, EvidenceSource, Interval, PolicyId,
     PriceAmount, Protection, ProvenQuantity, Provenance, Publication, Remediation, Rule, Savings,
     Unit, UnpricedReason, evaluate, rule_for,
 };
@@ -349,6 +349,7 @@ verus! {
     result matches PriceInput::Priced(_) ==> evaluation.decision_spec() == Decision::Match,
     result matches PriceInput::Priced(_) ==> evaluation.evidence_spec().is_some(),
     result matches PriceInput::Priced(amount) ==> valid_price(evaluation.rule_spec(), evaluation.evidence_spec().get_Some_0(), amount),
+    result matches PriceInput::Priced(amount) ==> amount.minor_spec() >= 0,
     result matches PriceInput::Priced(amount) ==> amount.rate_scaled_spec() == request.rate.get_Some_0().amount_scaled_spec(),
     result matches PriceInput::Priced(amount) ==> amount.quantity_scaled_spec() == request.observation.quantity.get_Some_0().amount_scaled,
     result matches PriceInput::Priced(amount) ==> amount.source_spec() == request.rate.get_Some_0().source_spec(),
@@ -386,14 +387,14 @@ fn price_input(evaluation: &Evaluation, request: &Request) -> PriceInput {
         reveal(PriceAmount::provenance_spec);
         reveal(PriceAmount::scope_spec);
     }
-    if evaluation.decision != Decision::Match {
+    if !decision_is_match(evaluation.decision) {
         return PriceInput::None;
     }
     let rule = evaluation.rule;
     let Some(evidence) = evaluation.evidence else {
         return PriceInput::Unpriced(UnpricedReason::QuantityNotProven);
     };
-    if evidence.protection != Some(Protection::Unprotected) {
+    if !is_unprotected(evidence.protection) {
         return PriceInput::None;
     }
     let Some(quantity) = request.observation.quantity else {
@@ -406,13 +407,13 @@ fn price_input(evaluation: &Evaluation, request: &Request) -> PriceInput {
         return PriceInput::Unpriced(UnpricedReason::QuantityNotProven);
     }
     if rate.amount_scaled < 0
-        || rate.unit != rule.price_unit
-        || rate.source != rule.price_source
-        || rate.provenance != rule.price_provenance
+        || !unit_eq(rate.unit, rule.price_unit)
+        || !source_eq(rate.source, rule.price_source)
+        || !provenance_eq(rate.provenance, rule.price_provenance)
         || rate.rate_year != rule.rate_year
         || rate.rate_month != rule.rate_month
         || rate.rate_day != rule.rate_day
-        || rate.scope != quantity.scope
+        || !scope_eq(rate.scope, quantity.scope)
     {
         return PriceInput::Unpriced(UnpricedReason::RateNotProven);
     }
@@ -471,14 +472,113 @@ fn quantity_proven(
         reveal(quantity_proven_spec);
     }
     quantity.amount_scaled >= 0
-        && quantity.unit == rule.price_unit
-        && quantity.source == rule.price_source
-        && quantity.provenance == rule.price_provenance
-        && Some(quantity.scope) == evidence.scope
-        && quantity.partition.policy == request.observation.policy
-        && Some(quantity.partition.subject) == request.observation.subject
-        && Some(quantity.partition.interval) == request.observation.interval
-        && Some(quantity.partition.scope) == request.observation.dependency_scope
+        && unit_eq(quantity.unit, rule.price_unit)
+        && source_eq(quantity.source, rule.price_source)
+        && provenance_eq(quantity.provenance, rule.price_provenance)
+        && opt_scope_eq(evidence.scope, Some(quantity.scope))
+        && policy_eq(quantity.partition.policy, request.observation.policy)
+        && opt_u64_eq(request.observation.subject, Some(quantity.partition.subject))
+        && opt_interval_eq(request.observation.interval, Some(quantity.partition.interval))
+        && opt_scope_eq(request.observation.dependency_scope, Some(quantity.partition.scope))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn unit_eq(a: Unit, b: Unit) -> bool {
+    match a {
+        Unit::Attachments => matches!(b, Unit::Attachments),
+        Unit::Bytes => matches!(b, Unit::Bytes),
+        Unit::Hours => matches!(b, Unit::Hours),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn source_eq(a: EvidenceSource, b: EvidenceSource) -> bool {
+    match a {
+        EvidenceSource::Ec2TransitGatewayAttachments => matches!(b, EvidenceSource::Ec2TransitGatewayAttachments),
+        EvidenceSource::CloudWatchVpnTunnelMetrics => matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics),
+        EvidenceSource::BillingHoursLedger => matches!(b, EvidenceSource::BillingHoursLedger),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn provenance_eq(a: Provenance, b: Provenance) -> bool {
+    match a {
+        Provenance::AwsEc2Api => matches!(b, Provenance::AwsEc2Api),
+        Provenance::AwsCloudWatch => matches!(b, Provenance::AwsCloudWatch),
+        Provenance::AwsBilling => matches!(b, Provenance::AwsBilling),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn policy_eq(a: PolicyId, b: PolicyId) -> bool {
+    match a {
+        PolicyId::EmptyTransitGateway => matches!(b, PolicyId::EmptyTransitGateway),
+        PolicyId::VpnSustainedIdle => matches!(b, PolicyId::VpnSustainedIdle),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == Decision::Match)))]
+fn decision_is_match(a: Decision) -> bool {
+    matches!(a, Decision::Match)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (p == Some(Protection::Unprotected))))]
+fn is_unprotected(p: Option<Protection>) -> bool {
+    matches!(p, Some(Protection::Unprotected))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn scope_eq(a: DependencyScope, b: DependencyScope) -> bool {
+    a.account == b.account && a.region == b.region
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => scope_eq(x, y),
+            None => false,
+        },
+        None => matches!(b, None),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn opt_u64_eq(a: Option<u64>, b: Option<u64>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => x == y,
+            None => false,
+        },
+        None => matches!(b, None),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn interval_eq(a: Interval, b: Interval) -> bool {
+    a.start_ms == b.start_ms && a.end_ms == b.end_ms
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn opt_interval_eq(a: Option<Interval>, b: Option<Interval>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => interval_eq(x, y),
+            None => false,
+        },
+        None => matches!(b, None),
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -495,6 +595,10 @@ fn quantity_proven(
     evaluation.decision_spec() == Decision::NoMatch ==> result.savings == Savings::NoMatch,
     result.savings matches Savings::Priced(_) ==> evaluation.decision_spec() == Decision::Match,
     result.savings matches Savings::Priced(_) ==> price matches PriceInput::Priced(_),
+    evaluation.decision_spec() == Decision::Match && evaluation.evidence_spec().is_some()
+        && evaluation.evidence_spec().get_Some_0().protection == Some(Protection::Unprotected)
+        && (match price { PriceInput::Priced(amount) => amount.minor_spec() >= 0, _ => false })
+        ==> result.savings matches Savings::Priced(_),
     result.savings matches Savings::Priced(_) ==> evaluation.evidence_spec().is_some(),
     result.savings matches Savings::Priced(amount) ==> valid_price(evaluation.rule_spec(), evaluation.evidence_spec().get_Some_0(), amount),
     match (price, result.savings) {

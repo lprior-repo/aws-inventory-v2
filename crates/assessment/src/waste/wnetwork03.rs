@@ -711,21 +711,115 @@ fn series_total(series: &VpnSeries) -> i128 {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn network_kind_eq(a: NetworkKind, b: NetworkKind) -> bool {
+    match a {
+        NetworkKind::TransitGateway => matches!(b, NetworkKind::TransitGateway),
+        NetworkKind::VpnConnection => matches!(b, NetworkKind::VpnConnection),
+        NetworkKind::Other => matches!(b, NetworkKind::Other),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (o == Some(v))))]
+fn opt_kind_is(o: Option<NetworkKind>, v: NetworkKind) -> bool {
+    match o {
+        Some(x) => network_kind_eq(x, v),
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn source_eq(a: EvidenceSource, b: EvidenceSource) -> bool {
+    match a {
+        EvidenceSource::Ec2TransitGatewayAttachments => matches!(b, EvidenceSource::Ec2TransitGatewayAttachments),
+        EvidenceSource::CloudWatchVpnTunnelMetrics => matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics),
+        EvidenceSource::BillingHoursLedger => matches!(b, EvidenceSource::BillingHoursLedger),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (o == Some(v))))]
+fn opt_source_is(o: Option<EvidenceSource>, v: EvidenceSource) -> bool {
+    match o {
+        Some(x) => source_eq(x, v),
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn unit_eq(a: Unit, b: Unit) -> bool {
+    match a {
+        Unit::Attachments => matches!(b, Unit::Attachments),
+        Unit::Bytes => matches!(b, Unit::Bytes),
+        Unit::Hours => matches!(b, Unit::Hours),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (o == Some(v))))]
+fn opt_unit_is(o: Option<Unit>, v: Unit) -> bool {
+    match o {
+        Some(x) => unit_eq(x, v),
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn provenance_eq(a: Provenance, b: Provenance) -> bool {
+    match a {
+        Provenance::AwsEc2Api => matches!(b, Provenance::AwsEc2Api),
+        Provenance::AwsCloudWatch => matches!(b, Provenance::AwsCloudWatch),
+        Provenance::AwsBilling => matches!(b, Provenance::AwsBilling),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (o == Some(v))))]
+fn opt_provenance_is(o: Option<Provenance>, v: Provenance) -> bool {
+    match o {
+        Some(x) => provenance_eq(x, v),
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn scope_eq(a: DependencyScope, b: DependencyScope) -> bool {
+    a.account == b.account && a.region == b.region
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
+fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => scope_eq(x, y),
+            None => false,
+        },
+        None => matches!(b, None),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classification(observation, rule)))]
 pub fn classify(observation: Observation, rule: Rule) -> Decision {
     let result = if observation.subject.is_none() {
         Decision::Unknown(UnknownReason::MissingSubject)
     } else if observation.kind.is_none() {
         Decision::Unknown(UnknownReason::MissingKind)
-    } else if observation.kind != Some(rule.kind) {
+    } else if !opt_kind_is(observation.kind, rule.kind) {
         Decision::NoMatch
     } else if observation.source.is_none() {
         Decision::Unknown(UnknownReason::MissingSource)
-    } else if observation.source != Some(rule.source) {
+    } else if !opt_source_is(observation.source, rule.source) {
         Decision::Unknown(UnknownReason::SourceMismatch)
     } else if observation.unit.is_none() {
         Decision::Unknown(UnknownReason::MissingUnit)
-    } else if observation.unit != Some(rule.signal_unit) {
+    } else if !opt_unit_is(observation.unit, rule.signal_unit) {
         Decision::Unknown(UnknownReason::UnitMismatch)
     } else if observation.interval.is_none() {
         Decision::Unknown(UnknownReason::MissingInterval)
@@ -740,15 +834,15 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
             Decision::Unknown(UnknownReason::IncompleteSeries)
         } else if observation.subject_scope.is_none() || observation.dependency_scope.is_none() {
             Decision::Unknown(UnknownReason::MissingDependencyScope)
-        } else if observation.subject_scope != observation.dependency_scope {
+        } else if !opt_scope_eq(observation.subject_scope, observation.dependency_scope) {
             Decision::Unknown(UnknownReason::DependencyScopeMismatch)
         } else if observation.provenance.is_none() {
             Decision::Unknown(UnknownReason::MissingProvenance)
-        } else if observation.provenance != Some(rule.provenance) {
+        } else if !opt_provenance_is(observation.provenance, rule.provenance) {
             Decision::Unknown(UnknownReason::ProvenanceMismatch)
         } else if observation.protection.is_none() {
             Decision::Unknown(UnknownReason::MissingProtection)
-        } else if rule.signal == RuleSignal::EmptyAttachments {
+        } else if matches!(rule.signal, RuleSignal::EmptyAttachments) {
             if observation.attachments.is_none()
                 || observation.routes.is_none()
                 || observation.bytes.is_none()
