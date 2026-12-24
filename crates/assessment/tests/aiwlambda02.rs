@@ -880,6 +880,32 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn latest_version_identity_binds_only_to_latest_evidence() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::UnreferencedPublishedVersion;
+
+    // A `$LATEST` finding never publishes, even when the caller claims a published version.
+    let latest_key = resource(check, "lambda-version-3:$LATEST")?;
+    let claimed_version = input(check, &latest_key, false);
+    let latest_finding = finding(&claimed_version, &latest_key, AmountBasis::Absent)?;
+    let latest_view = view_for(&latest_finding, &latest_key)?;
+    let (_, bound, publication) = assess_view(&latest_view, &[claimed_version], 30);
+    assert!(bound.is_empty());
+    assert!(publication.is_empty());
+
+    // A published finding never binds to `$LATEST` evidence.
+    let published_key = resource(check, "lambda-version-3")?;
+    let mut latest_evidence = input(check, &published_key, false);
+    latest_evidence.evidence.resource_kind = ResourceKind::LatestVersion;
+    let published_finding = finding(&latest_evidence, &published_key, AmountBasis::Absent)?;
+    let published_view = view_for(&published_finding, &published_key)?;
+    let (_, bound, publication) = assess_view(&published_view, &[latest_evidence], 30);
+    assert!(bound.is_empty());
+    assert!(publication.is_empty());
+    Ok(())
+}
+
 #[test]
 fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
 -> Result<(), Box<dyn Error>> {

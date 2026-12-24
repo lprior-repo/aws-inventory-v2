@@ -1,6 +1,8 @@
 //! Fail-closed Lambda recommendation boundary. It joins pure decisions to the
 //! unique current evidence finding and only sends priced outcomes to savings.
-use super::{CheckId, Classification, LambdaEvidence, NotAssessedReason, classify};
+use super::{
+    CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind, classify,
+};
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
@@ -188,9 +190,24 @@ fn expected_kind(check: CheckId) -> &'static str {
     }
 }
 
+/// The resource kind a finding's identity binds to. A Lambda version key is
+/// `<function>:<qualifier>`; the `$LATEST` qualifier is the mutable version and
+/// is never a published version, whatever kind the caller's evidence claims.
+fn bound_resource_kind(check: CheckId, id: &[u8]) -> ResourceKind {
+    match check {
+        CheckId::UnusedFunctionHygiene => ResourceKind::Function,
+        CheckId::UnreferencedPublishedVersion if id.ends_with(b":$LATEST") => {
+            ResourceKind::LatestVersion
+        }
+        CheckId::UnreferencedPublishedVersion => ResourceKind::Version,
+    }
+}
+
 fn finding_matches_input(finding: &FindingView<'_>, input: &LambdaInput) -> bool {
     finding.finding().rule_id() == input.check.as_str().as_bytes()
         && finding.resource().kind.as_str() == expected_kind(input.check)
+        && bound_resource_kind(input.check, finding.resource().id.as_str().as_bytes())
+            == input.evidence.resource_kind
         && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
         && *finding.resource().digest().as_bytes() == input.subject
         && input.evidence_source == LambdaEvidenceSource::for_check(input.check)
