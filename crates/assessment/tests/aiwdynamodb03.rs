@@ -190,7 +190,10 @@ fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
             return Err("expected one recommendation per account binding".into());
         };
         assert!(recommendation.finding.finding() == finding);
-        assert!(!matches!(recommendation.outcome, SavingsOutcome::NoFinding(_)));
+        assert!(!matches!(
+            recommendation.outcome,
+            SavingsOutcome::NoFinding(_)
+        ));
     }
     Ok(())
 }

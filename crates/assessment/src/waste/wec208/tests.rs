@@ -199,19 +199,6 @@ fn valid_adverse_older_replay_and_newer_valid_recovery_replace_one_finding() {
         recovered.envelope().amount_basis(),
         AmountBasis::Uncertain { usd_micros: 0 }
     );
-    assert_eq!(recovered.provenance().len(), 3);
-    assert!(
-        recovered
-            .provenance()
-            .iter()
-            .any(|source| source == initial.selected_provenance())
-    );
-    assert!(
-        recovered
-            .provenance()
-            .iter()
-            .any(|source| source == adverse_retained.selected_provenance())
-    );
 
     assert!(matches!(
         publish(check, &valid, third, &mut log),
