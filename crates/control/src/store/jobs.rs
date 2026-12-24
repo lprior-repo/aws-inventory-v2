@@ -1,6 +1,10 @@
 use sqlx::{Postgres, Row, Transaction};
 
-use super::{Claim, ClaimProgress, ControlStore, Lease, rows};
+use super::{
+    Claim, ClaimProgress, ControlStore, Lease,
+    admission::{Admission, admission_decision},
+    rows,
+};
 use crate::{Error, Id, Job, JobState, Report, Result, model};
 
 impl ControlStore {
@@ -55,30 +59,38 @@ impl ControlStore {
         .bind(self.name.as_str())
         .fetch_one(&mut **tx)
         .await?;
-        if !accepting {
-            return Err(Error::Draining);
-        }
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM inventory.fleet_control_jobs WHERE service=$1 AND state<2",
         )
         .bind(self.name.as_str())
         .fetch_one(&mut **tx)
         .await?;
-        if pending >= i64::from(self.options.spec().queue_capacity) {
-            return Err(Error::QueueFull);
-        }
         let retained: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM inventory.fleet_control_jobs WHERE service=$1",
         )
         .bind(self.name.as_str())
         .fetch_one(&mut **tx)
         .await?;
-        if retained >= i64::from(self.options.spec().retained_jobs) {
+        let terminal_available: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2)",
+        )
+        .bind(self.name.as_str())
+        .fetch_one(&mut **tx)
+        .await?;
+        let decision = admission_decision(
+            accepting,
+            pending,
+            retained,
+            i64::from(self.options.spec().queue_capacity),
+            i64::from(self.options.spec().retained_jobs),
+            terminal_available,
+        )?;
+        if decision == Admission::EvictOldestTerminal {
             // One admitted job evicts at most one terminal history entry. A
             // lowered retention bound requires explicit bounded prune calls.
             let removed = sqlx::query("DELETE FROM inventory.fleet_control_jobs WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2 ORDER BY sequence LIMIT 1)")
                 .bind(self.name.as_str()).execute(&mut **tx).await?.rows_affected();
-            if removed != 1 || retained > i64::from(self.options.spec().retained_jobs) {
+            if removed != 1 {
                 return Err(Error::QueueFull);
             }
         }
