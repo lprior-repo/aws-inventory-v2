@@ -73,6 +73,7 @@ pub const fn protection_blocks(protection: Protection) -> bool {
     CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> ResourceKind[if kind == 0 { 0 } else { 1 }]))]
+#[allow(dead_code)]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
     match check {
         CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
@@ -86,6 +87,7 @@ pub const fn check_kind(check: CheckId) -> ResourceKind {
     CheckId::StaleCodepipeline => 100i128,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[threshold]))]
+#[allow(dead_code)]
 pub const fn threshold_value(check: CheckId) -> i128 {
     match check {
         CheckId::UnusedDmsInstance => 100,
@@ -99,6 +101,7 @@ pub const fn threshold_value(check: CheckId) -> i128 {
     CheckId::StaleCodepipeline => 90i128,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> i128[lookback]))]
+#[allow(dead_code)]
 pub const fn lookback_value(check: CheckId) -> i128 {
     match check {
         CheckId::UnusedDmsInstance => 30,
@@ -112,6 +115,7 @@ pub const fn lookback_value(check: CheckId) -> i128 {
     CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback]) -> NotAssessedReason[if kind == 0 { 4 } else { 3 }]))]
+#[allow(dead_code)]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
     match check {
         CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
@@ -174,6 +178,7 @@ pub const fn quantity_negative(quantity: i128) -> bool {
     _ => false,
 }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@kind, @threshold, @lookback], rate_check: CheckId[@rate_kind, @rate_threshold, @rate_lookback]) -> bool[kind == rate_kind && threshold == rate_threshold && lookback == rate_lookback]))]
+#[allow(dead_code)]
 pub fn rate_matches(check: CheckId, rate_check: CheckId) -> bool {
     match (check, rate_check) {
         (CheckId::UnusedDmsInstance, CheckId::UnusedDmsInstance) => true,

@@ -506,19 +506,17 @@ macro_rules! classify_core {
         if flux_core::protection_blocks(core_protection($ev.protection)) {
             return Classification::Blocked($ev.protection);
         }
-        let scope_present = flux_core::scope_present(
-            core_check($check),
-            $ev.dependents.is_some(),
-            $ev.executions_in_lookback.is_some(),
-        );
+        let scope_present = match $check {
+            CheckId::UnusedDmsInstance => $ev.dependents.is_some(),
+            CheckId::StaleCodepipeline => $ev.executions_in_lookback.is_some(),
+        };
         if !scope_present {
             return Classification::NotAssessed(scope_reason($check));
         }
-        let scope = flux_core::scope_count(
-            core_check($check),
-            $ev.dependents.unwrap_or_default(),
-            $ev.executions_in_lookback.unwrap_or_default(),
-        );
+        let scope = match $check {
+            CheckId::UnusedDmsInstance => $ev.dependents.unwrap_or_default(),
+            CheckId::StaleCodepipeline => $ev.executions_in_lookback.unwrap_or_default(),
+        };
         if flux_core::quantity_negative(scope) {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
@@ -538,7 +536,7 @@ macro_rules! classify_core {
         if flux_core::quantity_negative($ev.billed_quantity) {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
-        if !flux_core::rate_matches(core_check($check), core_check($rate.check)) {
+        if $rate.check != $check {
             return Classification::NotAssessed(NotAssessedReason::MissingRate);
         }
         #[cfg(inventory_verus)]
@@ -574,22 +572,28 @@ pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classifica
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == resource_kind_of(check),))]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
-    match flux_core::check_kind(core_check(check)) {
-        flux_core::ResourceKind::DmsReplicationInstance => ResourceKind::DmsReplicationInstance,
-        flux_core::ResourceKind::CodepipelinePipeline => ResourceKind::CodepipelinePipeline,
+    match check {
+        CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
+        CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_of(check),))]
 pub const fn threshold_value(check: CheckId) -> i128 {
-    flux_core::threshold_value(core_check(check))
+    match check {
+        CheckId::UnusedDmsInstance => 100,
+        CheckId::StaleCodepipeline => 100,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == lookback_of(check),))]
 pub const fn lookback_value(check: CheckId) -> i128 {
-    flux_core::lookback_value(core_check(check))
+    match check {
+        CheckId::UnusedDmsInstance => 30,
+        CheckId::StaleCodepipeline => 90,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -656,11 +660,9 @@ const fn core_check(check: CheckId) -> flux_core::CheckId {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_reason_spec(check),))]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
-    match flux_core::scope_reason(core_check(check)) {
-        flux_core::NotAssessedReason::MissingObservation => NotAssessedReason::MissingObservation,
-        flux_core::NotAssessedReason::MissingDependencyScope => {
-            NotAssessedReason::MissingDependencyScope
-        }
+    match check {
+        CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
+        CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
     }
 }
 
