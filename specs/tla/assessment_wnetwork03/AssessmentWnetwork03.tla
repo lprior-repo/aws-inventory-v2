@@ -424,7 +424,8 @@ CurrencyAndArithmeticControls ==
     /\ Result(TgwInexactRate).pricing_reason = "pricing-rejected"
 
 ThresholdProtectionAndPriceControls ==
-    /\ Result(VpnBelow).decision = "match"
+    /\ Result(VpnBelow).decision = "unknown"
+    /\ Result(VpnBelow).savings.status = "not-assessed"
     /\ Result(VpnExact).decision = "match"
     /\ Result(VpnAbove).decision = "no-match"
     /\ Result(TgwProtected).savings.status = "blocked-protected"
