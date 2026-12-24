@@ -627,6 +627,50 @@ fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn notebook_publication_rejects_compute_spend_beyond_bound_storage_bill()
+-> Result<(), Box<dyn std::error::Error>> {
+    let check = CheckId::InactiveNotebook;
+    let key = resource_key(
+        "AWS::SageMaker::NotebookInstance",
+        "notebook-compute-0abc1234",
+    )?;
+    let finding = ml_finding(check, "notebook-compute-0abc1234", 12_340_000, 41, 202601)?;
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys)?;
+    let safe = safe_ml_report(&view)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("compute-spend finding view missing"))?;
+    let mut signal = ml_signal(
+        check,
+        finding_view,
+        one(&keys),
+        12_340_000,
+        Some(0),
+        202601,
+        41,
+    )
+    .map_err(|error| std::io::Error::other(format!("monthly evidence: {error:?}")))?;
+    signal.monthly_evidence = Some(monthly_evidence(
+        check,
+        finding_view,
+        one(&keys),
+        5_000_000,
+        "1",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )?);
+    assert_eq!(
+        project_savings_row(&view, &safe, signal),
+        Err(SavingsProjectionError::QuantityMismatch),
+        "committed notebook spend above the bound storage bill would claim unbilled compute",
+    );
+    Ok(())
+}
+
+#[test]
 fn mixed_finding_consumer_projects_only_the_selected_check_and_resource()
 -> Result<(), Box<dyn std::error::Error>> {
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;

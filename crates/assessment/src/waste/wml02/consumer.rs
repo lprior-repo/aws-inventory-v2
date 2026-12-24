@@ -351,7 +351,8 @@ pub(crate) open spec fn candidate_quantity_spec(
                                 digests_equal_spec(parts.1, digest)
                             }
                             (super::MlKind::SageMakerNotebook, Some(storage_digest)) => {
-                                digests_equal_spec(parts.1, storage_digest)
+                                quantity == parts.8
+                                    && digests_equal_spec(parts.1, storage_digest)
                                     && !digests_equal_spec(storage_digest, digest)
                             }
                             _ => false,
@@ -971,18 +972,20 @@ pub(crate) fn candidate_quantity(
                                 digests_equal(monthly.billed_resource_digest, digest)
                             }
                             super::MlKind::SageMakerNotebook => {
-                                super::option_digest_equal(
-                                    evidence.attached_storage_owner_digest,
-                                    Some(digest),
-                                ) && match evidence.attached_storage_resource_digest {
-                                    Some(storage_digest) => {
-                                        digests_equal(
-                                            monthly.billed_resource_digest,
-                                            storage_digest,
-                                        ) && !digests_equal(storage_digest, digest)
+                                quantity == monthly.monthly_spend_usd_micros
+                                    && super::option_digest_equal(
+                                        evidence.attached_storage_owner_digest,
+                                        Some(digest),
+                                    )
+                                    && match evidence.attached_storage_resource_digest {
+                                        Some(storage_digest) => {
+                                            digests_equal(
+                                                monthly.billed_resource_digest,
+                                                storage_digest,
+                                            ) && !digests_equal(storage_digest, digest)
+                                        }
+                                        None => false,
                                     }
-                                    None => false,
-                                }
                             }
                             super::MlKind::Other => false,
                         }
