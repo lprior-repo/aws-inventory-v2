@@ -87,6 +87,26 @@ pub fn load_balancer_unattached(attachments: u64) -> bool {
 
 #[cfg_attr(
     flux,
+    flux::sig(fn(reserved_units: u16, availability: u16) -> bool[reserved_units == availability])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (reserved_units == availability)))]
+pub fn availability_fully_reserved(reserved_units: u16, availability: u16) -> bool {
+    reserved_units == availability
+}
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(reserved_units: u16, availability: u16) -> bool[availability != 0 && availability != reserved_units])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (availability != 0 && availability != reserved_units)))]
+pub fn availability_partially_reserved(reserved_units: u16, availability: u16) -> bool {
+    availability != 0 && availability != reserved_units
+}
+
+#[cfg_attr(
+    flux,
     flux::sig(fn(kind_matches: bool, source_matches: bool, unit_matches: bool, signal_matches: bool) -> bool[kind_matches && source_matches && unit_matches && signal_matches])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]

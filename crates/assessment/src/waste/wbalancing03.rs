@@ -7,8 +7,9 @@ use vstd::prelude::{verus, verus_spec, verus_verify, *};
 mod balancing_kernel;
 pub use balancing_kernel::{LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE};
 use balancing_kernel::{
-    inputs_admitted, interval_fresh, interval_matches, load_balancer_unattached,
-    reserved_quantity_within, reserved_units_agree, scope_matches, target_group_unreferenced,
+    availability_fully_reserved, availability_partially_reserved, inputs_admitted, interval_fresh,
+    interval_matches, load_balancer_unattached, reserved_quantity_within, reserved_units_agree,
+    scope_matches, target_group_unreferenced,
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -445,10 +446,10 @@ fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, A
             if !reserved_units_agree(units, hours) {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
             }
-            if availability == units {
+            if availability_fully_reserved(units, availability) {
                 return Err(no_match(request, NoMatchReason::NotEligible));
             }
-            if availability != 0 {
+            if availability_partially_reserved(units, availability) {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
             }
             if !load_balancer_unattached(attached) {

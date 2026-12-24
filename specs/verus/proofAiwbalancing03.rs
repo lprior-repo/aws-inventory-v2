@@ -4,7 +4,8 @@
 mod decision;
 
 use decision::{
-    LOOKBACK_MS, LOOKBACK_SCALED_HOURS, inputs_admitted, interval_fresh, load_balancer_unattached,
+    LOOKBACK_MS, LOOKBACK_SCALED_HOURS, availability_fully_reserved,
+    availability_partially_reserved, inputs_admitted, interval_fresh, load_balancer_unattached,
     reserved_quantity_within, reserved_units_agree, target_group_unreferenced,
 };
 use vstd::prelude::*;
@@ -12,7 +13,7 @@ use vstd::prelude::*;
 verus! {
 
 fn thirty_day_boundary_is_fresh() {
-    let fresh = interval_fresh(0, LOOKBACK_MS, LOOKBACK_MS);
+    let fresh = interval_fresh(0, 0, LOOKBACK_MS);
     assert(fresh);
 }
 
@@ -51,6 +52,24 @@ fn load_balancer_without_targets_is_unattached() {
     assert(unattached);
     let attached = load_balancer_unattached(1);
     assert(!attached);
+}
+
+fn fully_held_availability_is_not_eligible() {
+    let full = availability_fully_reserved(2, 2);
+    assert(full);
+    let partial = availability_fully_reserved(2, 1);
+    assert(!partial);
+    let none = availability_fully_reserved(2, 0);
+    assert(!none);
+}
+
+fn partial_availability_split_is_conflicting() {
+    let split = availability_partially_reserved(2, 1);
+    assert(split);
+    let unheld = availability_partially_reserved(2, 0);
+    assert(!unheld);
+    let full = availability_partially_reserved(2, 2);
+    assert(!full);
 }
 
 fn kind_source_unit_and_signal_must_all_match() {

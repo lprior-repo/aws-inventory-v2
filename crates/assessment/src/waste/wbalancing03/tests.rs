@@ -793,18 +793,30 @@ fn unverified_price_provenance_is_unpriced_even_for_a_valid_quote() -> Result<()
     let request = with_interval(clean_balancer(), interval);
     let quote = |provenance| quote_for(request, provenance).ok_or("request evidence is incomplete");
     assert_eq!(
-        evaluate_at(request, Some(quote(Provenance::AwsPrice(0))?), Some(interval.end_ms))
-            .decision,
+        evaluate_at(
+            request,
+            Some(quote(Provenance::AwsPrice(0))?),
+            Some(interval.end_ms)
+        )
+        .decision,
         Decision::Unpriced(UnpricedReason::MissingPriceProvenance)
     );
     assert_eq!(
-        evaluate_at(request, Some(quote(Provenance::Estimated(1))?), Some(interval.end_ms))
-            .decision,
+        evaluate_at(
+            request,
+            Some(quote(Provenance::Estimated(1))?),
+            Some(interval.end_ms)
+        )
+        .decision,
         Decision::Unpriced(UnpricedReason::MissingPriceProvenance)
     );
     assert!(matches!(
-        evaluate_at(request, Some(quote(Provenance::AwsPrice(1))?), Some(interval.end_ms))
-            .decision,
+        evaluate_at(
+            request,
+            Some(quote(Provenance::AwsPrice(1))?),
+            Some(interval.end_ms)
+        )
+        .decision,
         Decision::Priced(_)
     ));
     Ok(())

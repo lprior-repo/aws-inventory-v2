@@ -39,3 +39,13 @@ pub fn target_group_has_no_references(listeners: u64, rules: u64, asgs: u64) -> 
 pub fn load_balancer_has_no_attachments(attachments: u64) -> bool {
     decision::load_balancer_unattached(attachments)
 }
+
+#[cfg_attr(flux, flux::sig(fn(units: u16, availability: u16) -> bool{v: v == (units == availability)}))]
+pub fn availability_covers_every_reserved_unit(units: u16, availability: u16) -> bool {
+    decision::availability_fully_reserved(units, availability)
+}
+
+#[cfg_attr(flux, flux::sig(fn(units: u16, availability: u16) -> bool{v: v == (availability != 0 && availability != units)}))]
+pub fn availability_splits_reserved_units(units: u16, availability: u16) -> bool {
+    decision::availability_partially_reserved(units, availability)
+}
