@@ -556,7 +556,10 @@ fn prepare_capture<'a, 'metrics>(
             dependency_scope_complete: capture.dependency_scope_complete,
             protected: optional_bool(fields.deletion_protection, "DeletionProtectionEnabled")?,
             replica_present: optional_bool(fields.replicas_configured, "ReplicasConfigured")?,
-            unexpired_snapshots: optional_bool(fields.unexpired_snapshots, "UnexpiredSnapshots")?,
+            unexpired_snapshots_present: optional_bool(
+                fields.unexpired_snapshots,
+                "UnexpiredSnapshots",
+            )?,
             performance_floor_required: optional_bool(
                 fields.performance_floor_required,
                 "PerformanceFloorRequired",
@@ -569,7 +572,16 @@ fn prepare_capture<'a, 'metrics>(
             mode: optional_mode(fields.stream_mode)?,
             interval_complete: metrics_complete,
             dependency_scope_complete: capture.dependency_scope_complete,
-            active_consumers: optional_u32(fields.consumer_count, "ConsumerCount")?,
+            consumer_days: super::consumer_days_from_snapshots(
+                optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
+                    super::ConsumerSnapshot {
+                        observed_at_ms: interval_end_ms,
+                        count,
+                    }
+                }),
+                interval_start_ms,
+                interval_end_ms,
+            ),
             deletion_protected: optional_bool(
                 fields.deletion_protection,
                 "DeletionProtectionEnabled",

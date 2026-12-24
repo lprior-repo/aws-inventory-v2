@@ -185,16 +185,14 @@ pub fn kinesis_evidence_complete(interval_complete: bool, dependency_scope_compl
     incoming_bytes: Option<u64>,
     incoming_records: Option<u64>,
     mode: Option<StreamMode>,
-    active_consumers: Option<u32>,
     deletion_protected: Option<bool>,
     retention_hours: Option<u64>
-) -> Option<(u64, u64, StreamMode, u32, bool, u64)>))]
+) -> Option<(u64, u64, StreamMode, bool, u64)>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match (incoming_bytes, incoming_records, mode, active_consumers,
-        deletion_protected, retention_hours) {
-        (Some(bytes), Some(records), Some(mode), Some(consumers), Some(protected), Some(retention)) => {
-            Some((bytes, records, mode, consumers, protected, retention))
+    result == match (incoming_bytes, incoming_records, mode, deletion_protected, retention_hours) {
+        (Some(bytes), Some(records), Some(mode), Some(protected), Some(retention)) => {
+            Some((bytes, records, mode, protected, retention))
         }
         _ => None,
     },
@@ -203,26 +201,19 @@ pub fn kinesis_required_fields(
     incoming_bytes: Option<u64>,
     incoming_records: Option<u64>,
     mode: Option<StreamMode>,
-    active_consumers: Option<u32>,
     deletion_protected: Option<bool>,
     retention_hours: Option<u64>,
-) -> Option<(u64, u64, StreamMode, u32, bool, u64)> {
+) -> Option<(u64, u64, StreamMode, bool, u64)> {
     match (
         incoming_bytes,
         incoming_records,
         mode,
-        active_consumers,
         deletion_protected,
         retention_hours,
     ) {
-        (
-            Some(bytes),
-            Some(records),
-            Some(mode),
-            Some(consumers),
-            Some(protected),
-            Some(retention),
-        ) => Some((bytes, records, mode, consumers, protected, retention)),
+        (Some(bytes), Some(records), Some(mode), Some(protected), Some(retention)) => {
+            Some((bytes, records, mode, protected, retention))
+        }
         _ => None,
     }
 }

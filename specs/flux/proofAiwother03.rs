@@ -10,7 +10,7 @@ fn fsx_gib_conversion_is_exact() -> Option<u64> {
     production::fsx_capacity_bytes(2)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<u64[0]>[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> Option<u64>[false]))]
 fn fsx_overflowing_gib_conversion_is_rejected() -> Option<u64> {
     production::fsx_capacity_bytes(u64::MAX)
 }
@@ -58,7 +58,7 @@ fn kinesis_nonzero_incoming_records_is_rejected() -> bool {
     production::kinesis_empty_signal(0, 1, 3, production::StreamMode::Provisioned, 0, false, 24)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn kinesis_consumers_protection_and_retention_are_checked() -> bool {
     !production::kinesis_empty_signal(0, 0, 3, production::StreamMode::Provisioned, 1, false, 24)
         && !production::kinesis_empty_signal(

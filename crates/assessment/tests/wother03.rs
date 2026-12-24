@@ -17,11 +17,12 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wother03::{
     AssessmentBatchError, CaptureError, CapturedAssessment, CapturedMetric, CapturedResource,
-    CheckId, Evidence, KINESIS_EMPTY_STREAM_ID, LOOKBACK_MS, MeterCapture, MeterCaptureError,
-    MeterMetricBinding, MetricDimension, MetricIdentity, MetricProvenance, MetricValue,
-    Observation, Outcome, POLICIES, ProjectionError, Signal, StreamMode, UnknownReason,
-    Wother03Report, Wother03ReportError, assess, assess_and_encode_capture_batch,
-    assess_and_encode_meter_batch, encode_current_savings_csv, savings_projection,
+    CheckId, ConsumerDays, ConsumerSnapshot, Evidence, KINESIS_EMPTY_STREAM_ID, LOOKBACK_MS,
+    MeterCapture, MeterCaptureError, MeterMetricBinding, MetricDimension, MetricIdentity,
+    MetricProvenance, MetricValue, Observation, Outcome, POLICIES, ProjectionError, Signal,
+    StreamMode, UnknownReason, Wother03Report, Wother03ReportError, assess,
+    assess_and_encode_capture_batch, assess_and_encode_meter_batch, consumer_days_from_snapshots,
+    encode_current_savings_csv, savings_projection,
 };
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -158,12 +159,115 @@ fn observation<'a>(
             mode: Some(StreamMode::Provisioned),
             interval_complete: true,
             dependency_scope_complete: true,
-            active_consumers: Some(0),
+            consumer_days: [Some(0); 30],
             deletion_protected: Some(false),
             retention_hours: Some(24),
             producer_outage: Some(false),
         },
     }
+}
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
+
+fn daily_consumer_days(counts: impl IntoIterator<Item = (u64, u32)>) -> ConsumerDays {
+    consumer_days_from_snapshots(
+        counts.into_iter().map(|(day, count)| ConsumerSnapshot {
+            observed_at_ms: START + day * DAY_MS + DAY_MS / 2,
+            count,
+        }),
+        START,
+        START + LOOKBACK_MS,
+    )
+}
+
+fn assess_consumer_days(base: Observation<'_>, consumer_days: ConsumerDays) -> Outcome {
+    let mut observed = base;
+    observed.evidence = Evidence::Kinesis {
+        incoming_bytes: Some(0),
+        incoming_records: Some(0),
+        shard_count: Some(3),
+        mode: Some(StreamMode::Provisioned),
+        interval_complete: true,
+        dependency_scope_complete: true,
+        consumer_days,
+        deletion_protected: Some(false),
+        retention_hours: Some(24),
+        producer_outage: Some(false),
+    };
+    assess(observed).outcome()
+}
+
+#[test]
+fn kinesis_consumer_history_is_dated_per_lookback_day() -> Result<(), Box<dyn Error>> {
+    let (finding, key) = setup(
+        "AWS::Kinesis::Stream",
+        KINESIS_EMPTY_STREAM_ID,
+        PERIOD,
+        SOURCE,
+        [9; 32],
+    )?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let links = [(&key, SOURCE)];
+    let findings = [&finding];
+    let view = view_for(&findings, SectionStatus::Complete, &coverage, &links)?;
+    let current = view.findings().next().ok_or("missing current finding")?;
+    let base = observation(current, 9);
+
+    let quiet_days = assess_consumer_days(base, daily_consumer_days((0..30).map(|day| (day, 0))));
+    ensure!(matches!(
+        quiet_days,
+        Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            ..
+        }
+    ));
+    ensure_eq!(
+        assess_consumer_days(base, daily_consumer_days([(0, 1)])),
+        Outcome::NotMatched
+    );
+    ensure_eq!(
+        assess_consumer_days(
+            base,
+            daily_consumer_days((0..30).map(|day| (day, u32::from(day == 29))))
+        ),
+        Outcome::NotMatched
+    );
+    ensure_eq!(
+        assess_consumer_days(
+            base,
+            daily_consumer_days((0..30).filter(|day| *day != 17).map(|day| (day, 0)))
+        ),
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
+    ensure_eq!(
+        assess_consumer_days(
+            base,
+            daily_consumer_days(
+                (0..30)
+                    .filter(|day| *day != 17)
+                    .map(|day| (day, u32::from(day == 3)))
+            )
+        ),
+        Outcome::NotMatched
+    );
+    let single_sweep = consumer_days_from_snapshots(
+        [ConsumerSnapshot {
+            observed_at_ms: START + LOOKBACK_MS,
+            count: 0,
+        }],
+        START,
+        START + LOOKBACK_MS,
+    );
+    ensure_eq!(
+        assess_consumer_days(base, single_sweep),
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
+    Ok(())
 }
 
 #[test]
@@ -252,7 +356,7 @@ fn current_kinesis_success_rejection_recovery_consumes_only_current_unpriced_ite
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -356,7 +460,7 @@ fn current_kinesis_success_rejection_recovery_consumes_only_current_unpriced_ite
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: false,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -561,7 +665,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     input.evidence_source = b"cloudwatch:AWS/FSx/FreeStorageCapacity";
@@ -610,7 +714,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     ensure!(matches!(
@@ -628,7 +732,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     ensure_eq!(assess(below_threshold).outcome(), Outcome::NotMatched);
@@ -640,7 +744,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     ensure!(matches!(
@@ -658,7 +762,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     ensure_eq!(
@@ -728,7 +832,7 @@ fn stale_fsx_isolated_and_never_claims_savings() -> Result<(), Box<dyn Error>> {
         dependency_scope_complete: true,
         protected: Some(false),
         replica_present: Some(false),
-        unexpired_snapshots: Some(false),
+        unexpired_snapshots_present: Some(false),
         performance_floor_required: Some(false),
     };
     ensure_eq!(
@@ -777,7 +881,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(true),
@@ -790,7 +894,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: None,
@@ -808,7 +912,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::OnDemand),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -823,7 +927,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::OnDemand),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -895,7 +999,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(true),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -911,7 +1015,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(1),
+        consumer_days: [Some(1); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -925,7 +1029,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -939,7 +1043,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(25),
         producer_outage: Some(false),
@@ -953,7 +1057,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: true,
         dependency_scope_complete: false,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -977,7 +1081,7 @@ fn exclusions_and_adverse_boundaries_never_suggest_cleanup() -> Result<(), Box<d
         mode: Some(StreamMode::Provisioned),
         interval_complete: false,
         dependency_scope_complete: true,
-        active_consumers: Some(0),
+        consumer_days: [Some(0); 30],
         deletion_protected: Some(false),
         retention_hours: Some(24),
         producer_outage: Some(false),
@@ -1678,16 +1782,13 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
         return Err("missing recovered assessment".into());
     };
     ensure_eq!(row.observation().finding.resource(), &stored.key);
-    ensure!(matches!(
+    ensure_eq!(
         row.assessment().outcome(),
-        Outcome::Observed {
-            id: CheckId::KinesisEmptyStream,
-            signal: Signal::KinesisEmpty { shard_count: 3, .. },
-        }
-    ));
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
     ensure_eq!(
         savings_projection(&view, row.observation()).unpriced_reason(),
-        Some(UnknownReason::MissingPrice)
+        Some(UnknownReason::IncompleteConsumerHistory)
     );
     ensure!(batch.savings_csv().contains(UNKNOWN_SAVINGS_COVERAGE));
     ensure!(!batch.savings_csv().contains(",0,"));
@@ -1901,13 +2002,10 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
         recovered_records_capture.observation().finding.resource(),
         &kinesis.key
     );
-    ensure!(matches!(
+    ensure_eq!(
         recovered_records_capture.assessment().outcome(),
-        Outcome::Observed {
-            id: CheckId::KinesisEmptyStream,
-            ..
-        }
-    ));
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
     ensure_eq!(
         recovered_records_report.savings_csv(),
         kinesis_batch.savings_csv()
@@ -2036,13 +2134,10 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     );
     ensure_eq!(protected_report.savings_csv(), SAVINGS_CSV_HEADER);
 
-    ensure!(matches!(
+    ensure_eq!(
         kinesis_capture.assessment().outcome(),
-        Outcome::Observed {
-            id: CheckId::KinesisEmptyStream,
-            ..
-        }
-    ));
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
     let active_kinesis = capture_stored(
         kinesis.key.clone(),
         [
@@ -2212,18 +2307,15 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
         recovery_capture.observation().finding.resource(),
         &kinesis.key
     );
-    ensure!(matches!(
+    ensure_eq!(
         recovery_capture.assessment().outcome(),
-        Outcome::Observed {
-            id: CheckId::KinesisEmptyStream,
-            ..
-        }
-    ));
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
     let recovery_view = recovery_assessed.view();
     let recovery_projection = savings_projection(recovery_view, recovery_capture.observation());
     ensure_eq!(
         recovery_projection.unpriced_reason(),
-        Some(UnknownReason::MissingPrice)
+        Some(UnknownReason::IncompleteConsumerHistory)
     );
     ensure_eq!(recovery_projection.resource_key(), &kinesis.key);
 
@@ -2269,13 +2361,7 @@ fn typed_capture_drives_real_view_assessment_and_savings_consumers() -> Result<(
     );
     ensure_eq!(
         recovered_capture.assessment().outcome(),
-        Outcome::Observed {
-            id: CheckId::KinesisEmptyStream,
-            signal: Signal::KinesisEmpty {
-                shard_count: 3,
-                mode: StreamMode::Provisioned,
-            },
-        }
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
     );
     ensure!(matches!(
         malformed,

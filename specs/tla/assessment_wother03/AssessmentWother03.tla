@@ -50,29 +50,35 @@ vars == <<id, kind, source, binding, interval, scope, fsxFreePct,
           bytes, records, shards, mode, consumers, protected, retention, producerOutage,
           outcome, reason, amount, reportedShards>>
 
+IsFsxCheck == id = "other.stale_fsx_capacity"
+IsKinesisCheck == id = "other.empty_kinesis_stream"
+
+\* Each check reads only its own resource fields, so the other resource's fields
+\* are pinned to one value. Every field a check reads keeps its full domain, and
+\* the initial-state set stays small enough for TLC under the CI heap limit.
 Init ==
   /\ id \in Ids
-  /\ fsxReplica \in {TRUE, FALSE, Missing}
-  /\ fsxSnapshots \in {TRUE, FALSE, Missing}
-  /\ fsxPerfFloor \in {TRUE, FALSE, Missing}
-  /\ producerOutage \in {TRUE, FALSE, Missing}
+  /\ fsxReplica \in IF IsFsxCheck THEN {TRUE, FALSE, Missing} ELSE {FALSE}
+  /\ fsxSnapshots \in IF IsFsxCheck THEN {TRUE, FALSE, Missing} ELSE {FALSE}
+  /\ fsxPerfFloor \in IF IsFsxCheck THEN {TRUE, FALSE, Missing} ELSE {FALSE}
+  /\ producerOutage \in IF IsKinesisCheck THEN {TRUE, FALSE, Missing} ELSE {FALSE}
   /\ kind \in Kinds
   /\ source \in Sources
   /\ binding \in {TRUE, FALSE}
   /\ interval \in {TRUE, FALSE}
   /\ scope \in {TRUE, FALSE}
-  /\ fsxFreePct \in {79, 80, Missing}
-  /\ bytes \in {0, 1, Missing}
-  /\ records \in {0, 1, Missing}
-  /\ shards \in {0, 1, 3, Missing}
-  /\ mode \in Modes
-  /\ consumers \in {0, 1, Missing}
+  /\ fsxFreePct \in IF IsFsxCheck THEN {79, 80, Missing} ELSE {80}
+  /\ bytes \in IF IsKinesisCheck THEN {0, 1, Missing} ELSE {0}
+  /\ records \in IF IsKinesisCheck THEN {0, 1, Missing} ELSE {0}
+  /\ shards \in IF IsKinesisCheck THEN {0, 1, 3, Missing} ELSE {0}
+  /\ mode \in IF IsKinesisCheck THEN Modes ELSE {"not_kinesis"}
+  /\ consumers \in IF IsKinesisCheck THEN {0, 1, Missing} ELSE {0}
   /\ protected \in {TRUE, FALSE, Missing}
-  /\ retention \in {24, 25, Missing}
+  /\ retention \in IF IsKinesisCheck THEN {24, 25, Missing} ELSE {24}
   /\ outcome = "input"
   /\ reason = "none"
   /\ amount = "none"
-  /\ reportedShards = "none"
+  /\ reportedShards = Missing
 
 Classify ==
   /\ outcome = "input"
@@ -84,7 +90,7 @@ Classify ==
         /\ amount' = "none"
         /\ reportedShards' = IF result[1] = "observed" /\ id = "other.empty_kinesis_stream"
                              THEN IF mode = "on_demand" THEN 0 ELSE shards
-                             ELSE "none"
+                             ELSE Missing
   /\ UNCHANGED <<id, kind, source, binding, interval, scope, fsxFreePct,
                  fsxReplica, fsxSnapshots, fsxPerfFloor,
                  bytes, records, shards, mode, consumers, protected, retention, producerOutage>>
@@ -110,10 +116,10 @@ TypeOK ==
   /\ consumers \in {0, 1, Missing}
   /\ protected \in {TRUE, FALSE, Missing}
   /\ retention \in {24, 25, Missing}
-  /\ outcome \in Outcomes \/ {"input"}
+  /\ outcome \in (Outcomes \cup {"input"})
   /\ reason \in Reasons
   /\ amount = "none"
-  /\ reportedShards \in {"none", 0, 1, 3, Missing}
+  /\ reportedShards \in {0, 1, 3, Missing}
 
 NoFalsePositive ==
   outcome = "observed" =>

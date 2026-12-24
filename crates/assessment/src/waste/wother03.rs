@@ -91,6 +91,7 @@ pub enum UnknownReason {
     InvalidQuantity,
     IncompleteObservationInterval,
     IncompleteDependencyScope,
+    IncompleteConsumerHistory,
     ArithmeticOverflow,
     MissingPrice,
     UnsupportedPricingDimension,
@@ -302,6 +303,37 @@ fn same_capture(left: &AssessedCapture<'_>, right: &AssessedCapture<'_>) -> bool
         && left_observation.evidence == right_observation.evidence
 }
 
+pub const CONSUMER_HISTORY_DAYS: usize = 30;
+const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
+
+pub type ConsumerDays = [Option<u32>; CONSUMER_HISTORY_DAYS];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsumerSnapshot {
+    pub observed_at_ms: u64,
+    pub count: u32,
+}
+
+pub fn consumer_days_from_snapshots(
+    snapshots: impl IntoIterator<Item = ConsumerSnapshot>,
+    interval_start_ms: u64,
+    interval_end_ms: u64,
+) -> ConsumerDays {
+    let mut days: ConsumerDays = [None; CONSUMER_HISTORY_DAYS];
+    for snapshot in snapshots {
+        if snapshot.observed_at_ms < interval_start_ms || snapshot.observed_at_ms > interval_end_ms
+        {
+            continue;
+        }
+        let offset = (snapshot.observed_at_ms - interval_start_ms) / DAY_MS;
+        let index = offset.min(CONSUMER_HISTORY_DAYS as u64 - 1) as usize;
+        if let Some(day) = days.get_mut(index) {
+            *day = Some(day.map_or(snapshot.count, |seen| seen.max(snapshot.count)));
+        }
+    }
+    days
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     Fsx {
@@ -321,7 +353,7 @@ pub enum Evidence {
         mode: Option<StreamMode>,
         interval_complete: bool,
         dependency_scope_complete: bool,
-        active_consumers: Option<u32>,
+        consumer_days: ConsumerDays,
         deletion_protected: Option<bool>,
         retention_hours: Option<u64>,
         producer_outage: Option<bool>,
@@ -675,7 +707,7 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
             mode,
             interval_complete,
             dependency_scope_complete,
-            active_consumers,
+            consumer_days,
             deletion_protected,
             retention_hours,
             producer_outage,
@@ -689,7 +721,7 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
                 mode,
                 interval_complete,
                 dependency_scope_complete,
-                active_consumers,
+                consumer_days,
                 deletion_protected,
                 retention_hours,
                 producer_outage,
@@ -786,6 +818,14 @@ fn classify_fsx(
     }
 }
 
+fn consumer_window_max(days: &ConsumerDays) -> u32 {
+    days.iter().flatten().copied().max().unwrap_or(0)
+}
+
+fn consumer_history_complete(days: &ConsumerDays) -> bool {
+    days.iter().all(Option::is_some)
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn classify_kinesis(
@@ -797,7 +837,7 @@ fn classify_kinesis(
     mode: Option<StreamMode>,
     interval_complete: bool,
     dependency_scope_complete: bool,
-    active_consumers: Option<u32>,
+    consumer_days: ConsumerDays,
     deletion_protected: Option<bool>,
     retention_hours: Option<u64>,
     producer_outage: Option<bool>,
@@ -815,11 +855,10 @@ fn classify_kinesis(
             Outcome::Unknown(UnknownReason::IncompleteDependencyScope)
         };
     }
-    let Some((bytes, records, mode, consumers, protected, retention)) = kinesis_required_fields(
+    let Some((bytes, records, mode, protected, retention)) = kinesis_required_fields(
         incoming_bytes,
         incoming_records,
         mode,
-        active_consumers,
         deletion_protected,
         retention_hours,
     ) else {
@@ -835,10 +874,14 @@ fn classify_kinesis(
             Outcome::Unknown(UnknownReason::MissingRequiredField)
         };
     }
+    let consumers = consumer_window_max(&consumer_days);
     if !kinesis_empty_signal(
         bytes, records, shards, mode, consumers, protected, retention,
     ) {
         return Outcome::NotMatched;
+    }
+    if !consumer_history_complete(&consumer_days) {
+        return Outcome::Unknown(UnknownReason::IncompleteConsumerHistory);
     }
     Outcome::Observed {
         id: CheckId::KinesisEmptyStream,
