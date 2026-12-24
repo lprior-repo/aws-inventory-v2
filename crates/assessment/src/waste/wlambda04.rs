@@ -146,10 +146,7 @@ pub fn resolve_published_rate(
             // A scalar rate is exact only for one flat tier covering all usage.
             // A tiered offer (or a second in-effect rate) fails closed instead of
             // pricing every GB-second at one tier's rate.
-            if selected.is_some()
-                || rate.begin_range() != "0"
-                || rate.end_range() != "Inf"
-            {
+            if selected.is_some() || rate.begin_range() != "0" || rate.end_range() != "Inf" {
                 return unresolved;
             }
             selected = Some(rate.amount().scaled_units());
@@ -492,6 +489,11 @@ impl LambdaTelemetryObservation {
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 #[cfg(not(inventory_verus))]
+use crate::prices::{
+    p01::Currency,
+    p02::{PriceIndex, PriceInstant},
+};
+#[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -499,15 +501,10 @@ use crate::report::csv::savings::{
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
 #[cfg(not(inventory_verus))]
-use crate::prices::{
-    p01::Currency,
-    p02::{PriceIndex, PriceInstant},
-};
-#[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
+use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use inventory_fleet_core::Partition;
-use inventory_core::inventory::ResourceKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaInput {

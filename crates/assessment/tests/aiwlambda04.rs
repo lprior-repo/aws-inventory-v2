@@ -459,7 +459,9 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         let finding = finding_for_observation(check, &key, &observation)?;
         let view = view_for(&finding, &key)?;
         let finding_view = view.findings().next().ok_or("finding missing")?;
-        let evidence = observation.clone().into_evidence(check, finding_view, None)?;
+        let evidence = observation
+            .clone()
+            .into_evidence(check, finding_view, None)?;
         let input = LambdaInput {
             check,
             resource: key.clone(),
@@ -511,7 +513,9 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         let mut wrong_unit = observation.clone();
         wrong_unit.provenance.metric_unit =
             inventory_assessment::evidence::meter::MetricUnit::Milliseconds;
-        if wrong_unit.into_evidence(check, finding_view, None) != Err(LambdaTelemetryError::WrongUnit) {
+        if wrong_unit.into_evidence(check, finding_view, None)
+            != Err(LambdaTelemetryError::WrongUnit)
+        {
             return Err("mismatched telemetry unit was accepted".into());
         }
 
@@ -534,7 +538,8 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             CheckId::HighRetrySpend => LambdaTelemetryMetric::RecursiveChainDepth,
             CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RetryAttemptCount,
         };
-        if wrong_metric.into_evidence(check, finding_view, None) != Err(LambdaTelemetryError::WrongMetric)
+        if wrong_metric.into_evidence(check, finding_view, None)
+            != Err(LambdaTelemetryError::WrongMetric)
         {
             return Err("mismatched telemetry metric was accepted".into());
         }
@@ -776,7 +781,9 @@ fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Erro
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
-    let accepted = observation.clone().into_evidence(check, finding_view, None)?;
+    let accepted = observation
+        .clone()
+        .into_evidence(check, finding_view, None)?;
 
     let mut below_gate = observation;
     let Some(sample) = below_gate.samples.get_mut(0) else {
@@ -819,7 +826,9 @@ fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), 
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
-    let evidence = observation.clone().into_evidence(check, finding_view, None)?;
+    let evidence = observation
+        .clone()
+        .into_evidence(check, finding_view, None)?;
     let accepted = LambdaInput {
         check,
         resource: key.clone(),

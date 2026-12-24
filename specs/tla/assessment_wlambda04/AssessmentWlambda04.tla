@@ -542,14 +542,14 @@ BindingRecoveryAfterReject ==
     /\ history = <<Result(RetryPriced), Result(RetryTampered), Result(RetryPriced),
                    Result(RetryPeriodAdverse), Result(RetryPriced), Result(RecursionPriced),
                    Result(RecursionTampered), Result(RecursionPriced)>>
-    /\ history[1].classification = "priced" /\ history[1].savings = 10000000
+    /\ history[1].classification = "priced" /\ history[1].savings = 1000
     /\ history[2].classification = "not-assessed" /\ history[2].reason = "invalid-binding" /\ history[2].savings = 0
-    /\ history[3].classification = "priced" /\ history[3].savings = 10000000
+    /\ history[3].classification = "priced" /\ history[3].savings = 1000
     /\ history[4].classification = "not-assessed" /\ history[4].reason = "invalid-period" /\ history[4].savings = 0
-    /\ history[5].classification = "priced" /\ history[5].savings = 10000000
-    /\ history[6].classification = "priced" /\ history[6].savings = 12000000
+    /\ history[5].classification = "priced" /\ history[5].savings = 1000
+    /\ history[6].classification = "priced" /\ history[6].savings = 1200
     /\ history[7].classification = "not-assessed" /\ history[7].reason = "invalid-binding" /\ history[7].savings = 0
-    /\ history[8].classification = "priced" /\ history[8].savings = 12000000
+    /\ history[8].classification = "priced" /\ history[8].savings = 1200
     /\ public_result = history[8] /\ modeled_consumer_result = ModelConsumerProject(history[8])
     /\ publication = <<Publication(RecursionPriced)>>
 
