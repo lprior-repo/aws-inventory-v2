@@ -346,13 +346,14 @@ pub fn scoped_rate_from_quote_amount(
     scaled_usd_amount: i128,
 ) -> Option<ScopedRate> {
     if dependency.account_id == 0
-        || dependency.region == Region::Unspecified
+        || matches!(dependency.region, Region::Unspecified)
         || subject == 0
-        || currency != Currency::Usd
+        || !matches!(currency, Currency::Usd)
         || !flux_core::scaled_amount_has_exact_micros(scaled_usd_amount)
         || !flux_core::quote_usage_quantity_matches(
-            unit == RateUnit::NodeMonth && usage_unit == QuoteUsageUnit::Hours,
-            unit == RateUnit::MbpsMonth && usage_unit == QuoteUsageUnit::MonthlyThroughput,
+            matches!(unit, RateUnit::NodeMonth) && matches!(usage_unit, QuoteUsageUnit::Hours),
+            matches!(unit, RateUnit::MbpsMonth)
+                && matches!(usage_unit, QuoteUsageUnit::MonthlyThroughput),
             scaled_quantity,
         )
     {
@@ -983,11 +984,14 @@ fn unused_cost(quantity: i128, rate: i128) -> Result<i128, NotAssessedReason> {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(evidence_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_failure_view(check, ev)))]
 fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classification> {
-    let kind_ok = ev.kind == policy_specification(check).eligible_kind;
+    let kind_ok = match check {
+        CheckId::IdleOpenSearchDomain => matches!(ev.kind, ResourceKind::OpenSearchDomain),
+        CheckId::UnusedEfsThroughput => matches!(ev.kind, ResourceKind::EfsFileSystem),
+    };
     if !kind_ok {
         return Some(Classification::NotEligible);
     }
-    if ev.control == ControlScope::Unknown {
+    if matches!(ev.control, ControlScope::Unknown) {
         return Some(Classification::NotAssessed(
             NotAssessedReason::UnknownControlScope,
         ));
@@ -1007,25 +1011,41 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_failure_view(check, scope)))]
 pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessedReason> {
     let dependency_valid = match scope.dependency {
-        Some(dependency) => dependency.account_id > 0 && dependency.region != Region::Unspecified,
+        Some(dependency) => {
+            dependency.account_id > 0 && !matches!(dependency.region, Region::Unspecified)
+        }
+        None => false,
+    };
+    let subject_valid = match scope.subject {
+        Some(subject) => subject != 0,
         None => false,
     };
     if !dependency_valid
-        || scope.subject.unwrap_or(0) == 0
-        || scope.deployment_source == AwsSource::Unspecified
+        || !subject_valid
+        || matches!(scope.deployment_source, AwsSource::Unspecified)
     {
         return Some(NotAssessedReason::MissingDeploymentSource);
     }
-    if scope.signal_source == AwsSource::Unspecified || scope.signal == SignalKind::Unspecified {
+    if matches!(scope.signal_source, AwsSource::Unspecified)
+        || matches!(scope.signal, SignalKind::Unspecified)
+    {
         return Some(NotAssessedReason::MissingSignalSource);
     }
-    let specification = policy_specification(check);
-    let expected_deployment = specification.deployment_source;
-    let expected_signal = specification.signal;
-    if scope.deployment_source != expected_deployment
-        || scope.signal_source != specification.signal_source
-        || scope.signal != expected_signal
-    {
+    let sources_match = match check {
+        CheckId::IdleOpenSearchDomain => {
+            matches!(
+                scope.deployment_source,
+                AwsSource::OpenSearchDescribeDomains
+            ) && matches!(scope.signal_source, AwsSource::CloudWatchGetMetricData)
+                && matches!(scope.signal, SignalKind::OpenSearchSearchTraffic)
+        }
+        CheckId::UnusedEfsThroughput => {
+            matches!(scope.deployment_source, AwsSource::EfsDescribeFileSystems)
+                && matches!(scope.signal_source, AwsSource::CloudWatchGetMetricData)
+                && matches!(scope.signal, SignalKind::EfsThroughputUtilization)
+        }
+    };
+    if !sources_match {
         return Some(NotAssessedReason::SourceMismatch);
     }
     None
@@ -1043,25 +1063,46 @@ pub fn rate_failure(
     threshold: MoneyThreshold,
 ) -> Option<NotAssessedReason> {
     let dependency_valid = match rate.dependency {
-        Some(dependency) => dependency.account_id > 0 && dependency.region != Region::Unspecified,
+        Some(dependency) => {
+            dependency.account_id > 0 && !matches!(dependency.region, Region::Unspecified)
+        }
         None => false,
     };
-    if !dependency_valid || rate.subject.unwrap_or(0) == 0 {
+    let subject_valid = match rate.subject {
+        Some(subject) => subject != 0,
+        None => false,
+    };
+    if !dependency_valid || !subject_valid {
         return Some(NotAssessedReason::MissingPriceScope);
     }
-    if rate.dependency != scope.dependency || rate.subject != scope.subject {
+    let same_dependency = match (rate.dependency, scope.dependency) {
+        (Some(rate_dependency), Some(scope_dependency)) => {
+            rate_dependency.account_id == scope_dependency.account_id
+                && matches!(
+                    (rate_dependency.region, scope_dependency.region),
+                    (Region::UsEast1, Region::UsEast1) | (Region::UsWest2, Region::UsWest2)
+                )
+        }
+        _ => false,
+    };
+    let same_subject = match (rate.subject, scope.subject) {
+        (Some(rate_subject), Some(scope_subject)) => rate_subject == scope_subject,
+        _ => false,
+    };
+    if !same_dependency || !same_subject {
         return Some(NotAssessedReason::DependencyScopeMismatch);
     }
-    let threshold_currency_valid = match policy_specification(check).threshold_rule {
-        ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive => {
-            threshold.currency == Currency::Usd
-        }
-    };
-    if rate.currency != threshold.currency || !threshold_currency_valid {
+    if !matches!(
+        (rate.currency, threshold.currency),
+        (Currency::Usd, Currency::Usd)
+    ) {
         return Some(NotAssessedReason::CurrencyMismatch);
     }
-    let expected_unit = policy_specification(check).rate_unit;
-    if rate.unit != expected_unit {
+    let unit_matches = match check {
+        CheckId::IdleOpenSearchDomain => matches!(rate.unit, RateUnit::NodeMonth),
+        CheckId::UnusedEfsThroughput => matches!(rate.unit, RateUnit::MbpsMonth),
+    };
+    if !unit_matches {
         return Some(NotAssessedReason::UnitMismatch);
     }
     if rate.amount_micros < 0 {

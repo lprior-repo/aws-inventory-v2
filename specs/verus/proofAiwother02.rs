@@ -712,7 +712,7 @@ fn witness_efs_exact_lookback_and_measurement_boundary() {
         efs_scope(),
         mbps_rate(),
         threshold(0),
-    ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+    ) == Classification::NotAssessed(NotAssessedReason::MissingDeployedQuantity));
 
     let over_bound_measurement = ResourceEvidence {
         measurement: Measurement { unused_quantity: Some(65), ..exact.measurement },
