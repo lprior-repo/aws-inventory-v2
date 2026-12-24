@@ -1,14 +1,14 @@
 #[path = "../../crates/assessment/src/waste/wec204/flux_core.rs"]
 mod flux_core;
 
-#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 10}))]
 fn reserved_missing_term_is_unknown() -> u8 {
     flux_core::reserved_capacity_signal_gate(
         true, 10, 30, 1, false, 0, true, true, true, 0, true, false,
     )
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 11}))]
 fn reserved_missing_coverage_is_unknown() -> u8 {
     flux_core::reserved_capacity_signal_gate(
         true, 10, 30, 1, true, 365, false, false, true, 0, true, false,
@@ -29,7 +29,7 @@ fn reserved_one_day_above_horizon_is_no_finding() -> u8 {
     )
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 5}))]
 fn host_missing_assignment_history_is_unknown() -> u8 {
     flux_core::idle_dedicated_host_signal_gate(true, true, true, true, false, 0, false, 0, 30)
 }

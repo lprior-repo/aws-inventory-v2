@@ -10,6 +10,8 @@ use vstd::prelude::*;
 #[path = "wec204/flux_core.rs"]
 mod flux_core;
 
+use flux_core::{idle_dedicated_host_signal_gate, reserved_capacity_signal_gate};
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -328,49 +330,75 @@ verus! {
             } else if !eligible_spec(check, ev) {
                 Classification::NotEligible
             } else if check == CheckId::ExpiringReservedCapacity {
-                if ev.end_days_away is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                let code = if ev.end_days_away is None {
+                    0
                 } else if ev.reservation_term_days is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingTerm)
+                    10
                 } else if ev.reservation_coverage_complete != Some(true) {
-                    Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage)
+                    11
                 } else if ev.eligible_workload_forecast is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast)
+                    12
                 } else if ev.renewal_planned is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingRenewalState)
-                } else if let (Some(days), Some(term), Some(forecast)) =
-                    (ev.end_days_away, ev.reservation_term_days, ev.eligible_workload_forecast) {
-                    if days < 0 || term <= 0 || forecast < 0 {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    } else if days > cfg.expiry_horizon_days
-                        || ev.instance_count != 1
-                        || forecast != 0
-                        || ev.renewal_planned != Some(false) {
-                        Classification::NoFinding(NoFindingReason::PredicateFalse)
-                    } else {
-                        Classification::Finding(FindingReason::ExpiringReservedCapacity)
-                    }
+                    13
+                } else if ev.end_days_away.unwrap_or(0) < 0
+                    || ev.instance_count < 0
+                    || ev.reservation_term_days.unwrap_or(0) <= 0
+                    || ev.eligible_workload_forecast.unwrap_or(0) < 0
+                {
+                    1
+                } else if ev.end_days_away.unwrap_or(0) > cfg.expiry_horizon_days {
+                    3
+                } else if ev.instance_count != 1
+                    || ev.eligible_workload_forecast.unwrap_or(0) != 0
+                    || ev.renewal_planned == Some(true)
+                {
+                    9
                 } else {
-                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                    4
+                };
+                match code {
+                    0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                    10 => Classification::NotAssessed(NotAssessedReason::MissingTerm),
+                    11 => Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage),
+                    12 => Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast),
+                    13 => Classification::NotAssessed(NotAssessedReason::MissingRenewalState),
+                    1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                    3 | 9 => Classification::NoFinding(NoFindingReason::PredicateFalse),
+                    4 => Classification::Finding(FindingReason::ExpiringReservedCapacity),
+                    _ => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                 }
             } else {
-                if ev.host_allocated is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                let code = if ev.host_allocated is None {
+                    0
+                } else if ev.host_compliance_exception is None {
+                    20
+                } else if ev.host_disaster_recovery_exception is None {
+                    21
                 } else if ev.running_instances is None || ev.host_assignment_history_days is None {
-                    Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory)
-                } else if let (Some(running), Some(days)) =
-                    (ev.running_instances, ev.host_assignment_history_days) {
-                    if running < 0 || days < 0 {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    } else if days < cfg.required_lookback_days {
-                        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
-                    } else if ev.host_allocated != Some(true) || running != 0 {
-                        Classification::NoFinding(NoFindingReason::PredicateFalse)
-                    } else {
-                        Classification::Finding(FindingReason::IdleDedicatedHost)
-                    }
+                    5
+                } else if ev.running_instances.unwrap_or(0) < 0
+                    || ev.host_assignment_history_days.unwrap_or(0) < 0
+                {
+                    1
+                } else if ev.host_assignment_history_days.unwrap_or(0) < cfg.required_lookback_days {
+                    2
+                } else if ev.host_allocated != Some(true) || ev.running_instances.unwrap_or(0) != 0 {
+                    9
                 } else {
-                    Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory)
+                    4
+                };
+                match code {
+                    0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                    20 => Classification::NotAssessed(NotAssessedReason::MissingComplianceExceptionState),
+                    21 => Classification::NotAssessed(
+                        NotAssessedReason::MissingDisasterRecoveryExceptionState,
+                    ),
+                    5 => Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory),
+                    1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                    2 => Classification::NotAssessed(NotAssessedReason::ShortObservationWindow),
+                    9 => Classification::NoFinding(NoFindingReason::PredicateFalse),
+                    4 => Classification::Finding(FindingReason::IdleDedicatedHost),
+                    _ => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                 }
             }
         } else {
@@ -447,64 +475,59 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
     }
     match check {
         CheckId::ExpiringReservedCapacity => {
-            if ev.end_days_away.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
+            let code = reserved_capacity_signal_gate(
+                ev.end_days_away.is_some(),
+                ev.end_days_away.unwrap_or(0),
+                cfg.expiry_horizon_days,
+                ev.instance_count,
+                ev.reservation_term_days.is_some(),
+                ev.reservation_term_days.unwrap_or(0),
+                ev.reservation_coverage_complete.is_some(),
+                ev.reservation_coverage_complete == Some(true),
+                ev.eligible_workload_forecast.is_some(),
+                ev.eligible_workload_forecast.unwrap_or(0),
+                ev.renewal_planned.is_some(),
+                ev.renewal_planned == Some(true),
+            );
+            match code {
+                0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                10 => Classification::NotAssessed(NotAssessedReason::MissingTerm),
+                11 => Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage),
+                12 => Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast),
+                13 => Classification::NotAssessed(NotAssessedReason::MissingRenewalState),
+                1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                3 | 9 => Classification::NoFinding(NoFindingReason::PredicateFalse),
+                4 => Classification::Finding(FindingReason::ExpiringReservedCapacity),
+                _ => Classification::NotAssessed(NotAssessedReason::MissingSignal),
             }
-            if ev.reservation_term_days.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingTerm);
-            }
-            if ev.reservation_coverage_complete != Some(true) {
-                return Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage);
-            }
-            if ev.eligible_workload_forecast.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast);
-            }
-            if ev.renewal_planned.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingRenewalState);
-            }
-            let (Some(days), Some(term), Some(forecast)) = (
-                ev.end_days_away,
-                ev.reservation_term_days,
-                ev.eligible_workload_forecast,
-            ) else {
-                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
-            };
-            if days < 0 || term <= 0 || forecast < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-            }
-            if days > cfg.expiry_horizon_days {
-                return Classification::NoFinding(NoFindingReason::PredicateFalse);
-            }
-            if ev.instance_count != 1 || forecast != 0 || ev.renewal_planned != Some(false) {
-                return Classification::NoFinding(NoFindingReason::PredicateFalse);
-            }
-            Classification::Finding(FindingReason::ExpiringReservedCapacity)
         }
         CheckId::IdleDedicatedHost => {
-            if ev.host_allocated.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingSignal);
+            let code = idle_dedicated_host_signal_gate(
+                ev.host_allocated.is_some(),
+                ev.host_compliance_exception.is_some(),
+                ev.host_disaster_recovery_exception.is_some(),
+                ev.host_allocated == Some(true),
+                ev.running_instances.is_some(),
+                ev.running_instances.unwrap_or(0),
+                ev.host_assignment_history_days.is_some(),
+                ev.host_assignment_history_days.unwrap_or(0),
+                cfg.required_lookback_days,
+            );
+            match code {
+                0 => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                20 => {
+                    Classification::NotAssessed(NotAssessedReason::MissingComplianceExceptionState)
+                }
+                21 => Classification::NotAssessed(
+                    NotAssessedReason::MissingDisasterRecoveryExceptionState,
+                ),
+                5 => Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory),
+                1 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                2 => Classification::NotAssessed(NotAssessedReason::ShortObservationWindow),
+                9 => Classification::NoFinding(NoFindingReason::PredicateFalse),
+                4 => Classification::Finding(FindingReason::IdleDedicatedHost),
+                _ => Classification::NotAssessed(NotAssessedReason::MissingSignal),
             }
-            if ev.running_instances.is_none() || ev.host_assignment_history_days.is_none() {
-                return Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory);
-            }
-            let (Some(running), Some(days)) =
-                (ev.running_instances, ev.host_assignment_history_days)
-            else {
-                return Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory);
-            };
-            if running < 0 || days < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-            }
-            if days < cfg.required_lookback_days {
-                return Classification::NotAssessed(NotAssessedReason::ShortObservationWindow);
-            }
-            if ev.host_allocated != Some(true) {
-                return Classification::NoFinding(NoFindingReason::PredicateFalse);
-            }
-            if running != 0 {
-                return Classification::NoFinding(NoFindingReason::PredicateFalse);
-            }
-            Classification::Finding(FindingReason::IdleDedicatedHost)
         }
     }
 }

@@ -3,13 +3,13 @@ use crate::evidence::fact::{
 };
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{
-    SAVINGS_CSV_HEADER, SavingsAmount, SavingsProjectionError, encode_savings_csv,
+    encode_savings_csv, SavingsAmount, SavingsProjectionError, SAVINGS_CSV_HEADER,
 };
 use crate::report::redaction::ShareSafeReport;
 
 use super::{
-    CheckId, ClassifiedResource, IntakeError, Publication, Wec204Evidence, Wec204SavingsRow,
-    intake_publications,
+    intake_publications, CheckId, ClassifiedResource, IntakeError, Publication, Wec204Evidence,
+    Wec204SavingsRow,
 };
 
 pub const MAX_SAVINGS_AMOUNT_DIGITS: usize = 39;
