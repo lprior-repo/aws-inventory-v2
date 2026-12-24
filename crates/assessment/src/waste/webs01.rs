@@ -478,7 +478,7 @@ pub const fn free_iops_baseline(_volume_type: VolumeType) -> i128 {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == (volume_type == VolumeType::Io1 || volume_type == VolumeType::Io2)))]
-#[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType[@kind]) -> bool[kind == 2 || kind == 3]))]
+#[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType[@kind]) -> bool{v: v == (kind == 2 || kind == 3)}))]
 pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
     match volume_type {
         VolumeType::Io1 | VolumeType::Io2 => true,
@@ -772,7 +772,7 @@ pub(super) fn classify_stale_iops(
                     } else { match storage_rate(rates) {
                         None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
                         Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
-                        Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+                        Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
                         Some(rate) if !product_fits(vol.provisioned_gib as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                         Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
                         Some(rate) => priced_matches(result, vol.provisioned_gib as int * rate as int, if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) }),
@@ -789,7 +789,7 @@ pub(super) fn classify_stale_iops(
                             Some(iops) => match iops_rate(rates) {
                                 None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
                                 Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
-                                Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+                               Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
                                 Some(rate) if !product_fits(iops as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                                 Some(rate) if (iops as int - iops_baseline(vol.volume_type)) * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
                                 Some(rate) => priced_matches(result, (iops as int - iops_baseline(vol.volume_type)) * rate as int, if vol.retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) }),

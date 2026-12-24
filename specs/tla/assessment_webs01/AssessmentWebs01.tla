@@ -533,7 +533,7 @@ TypeOK ==
     /\ Len(history) <= CallLimit
     /\ consumer_history \in Seq(ConsumerBoundaryResultDomain)
     /\ Len(consumer_history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..80000} \/ {<<>>}
+    /\ publication \in ({<<n>> : n \in 0..80000} \cup {<<>>})
     /\ section_status \in {"unavailable", "partial", "complete"}
 
 DuplicateRows ==
