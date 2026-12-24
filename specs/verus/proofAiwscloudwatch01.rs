@@ -139,14 +139,6 @@ pub open spec fn observation_pair(observation: DailyIncomingObservation) -> (i64
     )
 }
 
-pub open spec fn abstract_observations_of(
-    observations: Seq<DailyIncomingObservation>,
-) -> Seq<(i64, i8)> {
-    observations.map(
-        |_: int, observation: DailyIncomingObservation| observation_pair(observation),
-    )
-}
-
 exec fn witness_production_daily_reducer_all_90_observations() {
     let mut observations: Vec<DailyIncomingObservation> = Vec::new();
     let mut index = 0usize;
@@ -168,29 +160,45 @@ exec fn witness_production_daily_reducer_all_90_observations() {
     }
 
     assert(observations@.len() == STALE_LOOKBACK_DAYS as int);
-    let abstract_observations: Seq<(i64, i8)> = abstract_observations_of(observations@);
-    assert(daily_observation_window_is_complete(abstract_observations, 89));
-    assert(daily_observations_all_known_zero(abstract_observations));
-    assert(daily_observation_window_is_zero(abstract_observations, 89));
+    proof! {
+        let all_zero: Seq<(i64, i8)> = observations@.map(
+            |_: int, observation: DailyIncomingObservation| observation_pair(observation),
+        );
+        assert(daily_observation_window_is_complete(all_zero, 89));
+        assert(daily_observations_all_known_zero(all_zero));
+        assert(daily_observation_window_is_zero(all_zero, 89));
+    }
     assert(daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Known(1);
-    abstract_observations = abstract_observations_of(observations@);
-    assert(daily_observations_contain_nonzero_known(abstract_observations));
-    assert(!daily_observations_all_known_zero(abstract_observations));
-    assert(!daily_observation_window_is_zero(abstract_observations, 89));
+    proof! {
+        let nonzero: Seq<(i64, i8)> = observations@.map(
+            |_: int, observation: DailyIncomingObservation| observation_pair(observation),
+        );
+        assert(daily_observations_contain_nonzero_known(nonzero));
+        assert(!daily_observations_all_known_zero(nonzero));
+        assert(!daily_observation_window_is_zero(nonzero, 89));
+    }
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Missing;
-    abstract_observations = abstract_observations_of(observations@);
-    assert(daily_observations_contain_missing(abstract_observations));
-    assert(!daily_observations_all_known_zero(abstract_observations));
+    proof! {
+        let missing: Seq<(i64, i8)> = observations@.map(
+            |_: int, observation: DailyIncomingObservation| observation_pair(observation),
+        );
+        assert(daily_observations_contain_missing(missing));
+        assert(!daily_observations_all_known_zero(missing));
+    }
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Partial;
-    abstract_observations = abstract_observations_of(observations@);
-    assert(daily_observations_contain_partial(abstract_observations));
-    assert(!daily_observations_all_known_zero(abstract_observations));
+    proof! {
+        let partial: Seq<(i64, i8)> = observations@.map(
+            |_: int, observation: DailyIncomingObservation| observation_pair(observation),
+        );
+        assert(daily_observations_contain_partial(partial));
+        assert(!daily_observations_all_known_zero(partial));
+    }
     assert(!daily_observations_are_zero(&observations, 89));
 }
 

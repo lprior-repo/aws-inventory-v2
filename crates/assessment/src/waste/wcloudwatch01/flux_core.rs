@@ -217,24 +217,25 @@ fn daily_observations_are_zero_90(
             )); }
             return false;
         }
-        if let Some(next_index) = index.checked_add(1)
-            && let Some(next) = observations.get(next_index)
-            && observation.day_utc.checked_add(1) != Some(next.day_utc)
-        {
-            #[cfg(inventory_verus)]
-            proof! { assert(!daily_observation_window_is_zero(
-                observations@.map(|i: int, item: DailyIncomingObservation| (
-                    item.day_utc,
-                    match item.incoming_bytes {
-                        Observed::Known(0) => 0i8,
-                        Observed::Known(_) => 1i8,
-                        Observed::Missing => -1i8,
-                        Observed::Partial => -2i8,
-                    },
-                )),
-                window_end,
-            )); }
-            return false;
+        if let Some(next_index) = index.checked_add(1) {
+            if let Some(next) = observations.get(next_index) {
+                if observation.day_utc.checked_add(1) != Some(next.day_utc) {
+                    #[cfg(inventory_verus)]
+                    proof! { assert(!daily_observation_window_is_zero(
+                        observations@.map(|i: int, item: DailyIncomingObservation| (
+                            item.day_utc,
+                            match item.incoming_bytes {
+                                Observed::Known(0) => 0i8,
+                                Observed::Known(_) => 1i8,
+                                Observed::Missing => -1i8,
+                                Observed::Partial => -2i8,
+                            },
+                        )),
+                        window_end,
+                    )); }
+                    return false;
+                }
+            }
         }
         let Some(next_index) = index.checked_add(1) else {
             return false;
