@@ -1,4 +1,3 @@
-#![allow(clippy::panic_in_result_fn)]
 use super::{
     PublishDecision, Refusal, Section, SectionOutcome, SnapshotSections, decide_publication,
 };
@@ -240,7 +239,7 @@ fn composes_and_publishes_when_every_section_is_verified_at_zero() -> Result<(),
     let destination = directory.path().join("a.snap");
     let mut source = fully_verified(&digest)?;
     compose_and_publish(&identity(&digest), &destination, &mut source).map_err(debug_err)?;
-    assert!(destination.is_file());
+    ensure(destination.is_file())?;
     Ok(())
 }
 
@@ -259,17 +258,17 @@ fn refused_section_leaves_previous_file_untouched() -> Result<(), Box<dyn Error>
 
     let mut failed = fully_verified(&digest)?;
     failed.0.insert(Section::Scope, Read_::Failed);
-    assert!(matches!(
+    ensure(matches!(
         compose_and_publish(&identity(&digest), &destination, &mut failed),
         Err(Err_::Refused(Refusal::SectionFailed(Section::Scope)))
-    ));
+    ))?;
 
     let mut unknown = fully_verified(&digest)?;
     unknown.0.insert(Section::Edge, Read_::Unknown);
-    assert!(matches!(
+    ensure(matches!(
         compose_and_publish(&identity(&digest), &destination, &mut unknown),
         Err(Err_::Refused(Refusal::SectionUnverified(Section::Edge)))
-    ));
+    ))?;
 
     let mut mismatch = fully_verified(&digest)?;
     mismatch.0.insert(
@@ -280,17 +279,17 @@ fn refused_section_leaves_previous_file_untouched() -> Result<(), Box<dyn Error>
             reopened_rows: 1,
         },
     );
-    assert!(matches!(
+    ensure(matches!(
         compose_and_publish(&identity(&digest), &destination, &mut mismatch),
         Err(Err_::Refused(Refusal::ReopenMismatch {
             section: Section::Retirement,
             sql_rows: 2,
             reopened_rows: 1,
         }))
-    ));
+    ))?;
 
-    assert_eq!(fs::read(&destination)?, before);
-    assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+    ensure_eq(fs::read(&destination)?, before)?;
+    ensure_eq(fs::read_dir(directory.path())?.count(), 1)?;
     Ok(())
 }
 
@@ -301,16 +300,32 @@ fn missing_section_is_refused_before_any_file_is_written() -> Result<(), Box<dyn
     let destination = directory.path().join("a.snap");
     let mut source = fully_verified(&digest)?;
     source.0.remove(&Section::Authority);
-    assert!(matches!(
+    ensure(matches!(
         compose_and_publish(&identity(&digest), &destination, &mut source),
         Err(Err_::Refused(Refusal::SectionUnverified(
             Section::Authority
         )))
-    ));
-    assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+    ))?;
+    ensure_eq(fs::read_dir(directory.path())?.count(), 0)?;
     Ok(())
 }
 
 fn debug_err(error: Err_) -> String {
     format!("{error:?}")
+}
+
+fn ensure(condition: bool) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err("condition failed".into())
+    }
+}
+
+fn ensure_eq<T: PartialEq + std::fmt::Debug>(left: T, right: T) -> Result<(), Box<dyn Error>> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(format!("{left:?} != {right:?}").into())
+    }
 }
