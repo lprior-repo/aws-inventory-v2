@@ -466,7 +466,11 @@ fn quantity_proven(
     quantity: ProvenQuantity,
     request: &Request,
 ) -> bool {
-    let result = quantity.amount_scaled >= 0
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(quantity_proven_spec);
+    }
+    quantity.amount_scaled >= 0
         && quantity.unit == rule.price_unit
         && quantity.source == rule.price_source
         && quantity.provenance == rule.price_provenance
@@ -474,13 +478,7 @@ fn quantity_proven(
         && quantity.partition.policy == request.observation.policy
         && Some(quantity.partition.subject) == request.observation.subject
         && Some(quantity.partition.interval) == request.observation.interval
-        && Some(quantity.partition.scope) == request.observation.dependency_scope;
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(quantity_proven_spec);
-        assert(result == quantity_proven_spec(rule, evidence, quantity, *request));
-    }
-    result
+        && Some(quantity.partition.scope) == request.observation.dependency_scope
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -496,6 +494,7 @@ fn quantity_proven(
     evaluation.decision_spec() matches Decision::Unknown(_) ==> result.savings == Savings::NotAssessed,
     evaluation.decision_spec() == Decision::NoMatch ==> result.savings == Savings::NoMatch,
     result.savings matches Savings::Priced(_) ==> evaluation.decision_spec() == Decision::Match,
+    result.savings matches Savings::Priced(_) ==> price matches PriceInput::Priced(_),
     result.savings matches Savings::Priced(_) ==> evaluation.evidence_spec().is_some(),
     result.savings matches Savings::Priced(amount) ==> valid_price(evaluation.rule_spec(), evaluation.evidence_spec().get_Some_0(), amount),
     match (price, result.savings) {
@@ -616,6 +615,9 @@ pub fn assess(request: Request) -> Publication {
         reveal(PriceAmount::scope_spec);
         assert(rule == super::rule_for_spec(request.observation.policy));
         assert(evaluation.matches_observation(request.observation, rule));
+        if evaluation.decision == Decision::Match {
+            assert(evaluation.evidence_spec().get_Some_0().protection == request.observation.protection);
+        }
     }
     let price = price_input(&evaluation, &request);
     publish(evaluation, price)

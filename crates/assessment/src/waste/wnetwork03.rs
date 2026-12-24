@@ -816,28 +816,20 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
     };
     #[cfg(inventory_verus)]
     proof! {
-        reveal(classification);
-        reveal(series_all_up_spec);
-        reveal(series_all_up_partial_spec);
-        reveal(interval_admits_spec);
-        reveal(series_complete_spec);
-        reveal(series_complete_partial_spec);
-        reveal(series_complete_partial_spec);
-        reveal(series_values_valid_spec);
-        reveal(series_values_valid_partial_spec);
-        reveal(series_all_up_spec);
-        reveal(series_all_up_partial_spec);
-        reveal(series_total_spec);
-        reveal(series_partial_total_spec);
-        reveal(interval_admits_spec);
-        reveal(within_threshold_spec);
-        reveal(vpn_signal_is_idle_spec);
-        reveal(classification);
-        reveal(series_complete_partial_spec);
-        reveal(series_values_valid_partial_spec);
-        reveal(series_all_up_partial_spec);
-        reveal(series_partial_total_spec);
-        assert(result == classification(observation, rule));
+        assert(result == classification(observation, rule)) by {
+            reveal(classification);
+            reveal(series_complete_spec);
+            reveal(series_complete_partial_spec);
+            reveal(series_values_valid_spec);
+            reveal(series_values_valid_partial_spec);
+            reveal(series_all_up_spec);
+            reveal(series_all_up_partial_spec);
+            reveal(series_total_spec);
+            reveal(series_partial_total_spec);
+            reveal(interval_admits_spec);
+            reveal(within_threshold_spec);
+            reveal(vpn_signal_is_idle_spec);
+        }
     }
     result
 }
@@ -846,8 +838,8 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result.matches_observation(observation, rule)))]
 pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
     let decision = classify(observation, rule);
-    let evidence = if decision == Decision::Match {
-        Some(Evidence {
+    let evidence = match decision {
+        Decision::Match => Some(Evidence {
             source: observation.source,
             unit: observation.unit,
             interval: observation.interval,
@@ -858,9 +850,8 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
             routes: observation.routes,
             bytes: observation.bytes,
             series: observation.series,
-        })
-    } else {
-        None
+        }),
+        _ => None,
     };
     #[cfg(inventory_verus)]
     proof! {
