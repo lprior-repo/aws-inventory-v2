@@ -226,7 +226,7 @@ Terminal ==
     /\ phase = "done"
     /\ UNCHANGED <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
 Next == Evaluate \/ Terminal
-Spec == Init /\ [][Next]_vars
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 TypeOK ==
     /\ phase \in {"ready", "done"}
