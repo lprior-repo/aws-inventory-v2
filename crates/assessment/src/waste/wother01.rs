@@ -36,6 +36,7 @@ pub enum CloudEngine {
 pub enum MetricIdentity {
     ProcessedCommands,
     CpuUtilization,
+    QueriesCompleted,
     DatabaseConnections,
 }
 
@@ -122,9 +123,9 @@ const CACHE_SIGNALS: &[MetricRule] = &[MetricRule {
 
 const REDSHIFT_SIGNALS: &[MetricRule] = &[
     MetricRule {
-        identity: MetricIdentity::CpuUtilization,
-        unit: MetricUnit::Percent,
-        statistic: MetricStatistic::Maximum,
+        identity: MetricIdentity::QueriesCompleted,
+        unit: MetricUnit::Count,
+        statistic: MetricStatistic::Sum,
         scope: MetricScope::Cluster,
     },
     MetricRule {
@@ -175,6 +176,7 @@ pub enum NotAssessedReason {
     ClusterIdentityMismatch,
     RegionIdentityMismatch,
     ScopeIdentityMismatch,
+    ExclusionEvidenceMissing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +184,8 @@ pub enum IneligibleReason {
     UnsupportedEngine,
     Protected,
     RetentionLocked,
+    Standby,
+    ReservedOrDisasterRecovery,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,6 +236,7 @@ pub struct CacheInput {
     pub nodes: Vec<NodeEvidence>,
     pub protected: bool,
     pub retention_locked: bool,
+    pub standby: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +249,7 @@ pub struct RedshiftInput {
     pub connections: Series,
     pub protected: bool,
     pub retention_locked: bool,
+    pub reserved_or_dr: Option<bool>,
 }
 
 pub const MAX_NODES: usize = 16;
@@ -461,6 +467,11 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
     if let Some(reason) = protection_reason(input.protected, input.retention_locked) {
         return not_eligible(check, reason);
     }
+    match input.standby {
+        Some(false) => {}
+        Some(true) => return not_eligible(check, IneligibleReason::Standby),
+        None => return not_assessed(check, NotAssessedReason::ExclusionEvidenceMissing),
+    }
     let end = match window_end(input.window_start_ms, input.lookback_days) {
         Ok(end) => end,
         Err(reason) => return not_assessed(check, reason),
@@ -505,6 +516,13 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
     let definition = policy(check);
     if let Some(reason) = protection_reason(input.protected, input.retention_locked) {
         return not_eligible(check, reason);
+    }
+    match input.reserved_or_dr {
+        Some(false) => {}
+        Some(true) => {
+            return not_eligible(check, IneligibleReason::ReservedOrDisasterRecovery);
+        }
+        None => return not_assessed(check, NotAssessedReason::ExclusionEvidenceMissing),
     }
     let end = match window_end(input.window_start_ms, input.lookback_days) {
         Ok(end) => end,
