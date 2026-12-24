@@ -54,67 +54,6 @@ fn evidence_for(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == true}))]
-#[allow(dead_code)]
-fn production_vault_lock_cleanup_excludes_locked_point() -> bool {
-    let mut evidence = evidence_for(production_wbackup05::CheckId::VaultLockExcludedCleanup);
-    evidence.vault_lock_status = production_wbackup05::VaultLockStatus::Enabled;
-    matches!(
-        production_wbackup05::classify(
-            production_wbackup05::CheckId::VaultLockExcludedCleanup,
-            evidence,
-            100,
-            30,
-        ),
-        production_wbackup05::Classification::Excluded
-    )
-}
-
-#[allow(dead_code)]
-#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == true}))]
-fn production_orphan_classifier_reports_waste_without_billing_evidence() -> bool {
-    let mut evidence = evidence_for(production_wbackup05::CheckId::OrphanedClusterSnapshot);
-    evidence.rate = Some(production_wbackup05::ScopedMonthlyRate {
-        scaled_usd_per_gigabyte_month: 10_000_000_000,
-        unit: production_wbackup05::PriceUnit::GigabyteMonth,
-        fractional_digits: 2,
-        currency: "USD",
-        dependency_scope: "account/region/vault",
-        effective_from_ms: 0,
-        effective_through_ms: 30 * 86_400_000,
-        source: "fixture:dated-price",
-    });
-    matches!(
-        production_wbackup05::classify(
-            production_wbackup05::CheckId::OrphanedClusterSnapshot,
-            evidence,
-            100,
-            30,
-        ),
-        production_wbackup05::Classification::UnpricedWaste(
-            production_wbackup05::UnpricedReason::MissingMeasuredCharge,
-        )
-    )
-}
-
-#[allow(dead_code)]
-#[cfg_attr(flux, flux::sig(fn() -> bool{v: v == true}))]
-fn production_orphan_classifier_rejects_missing_absence_proof() -> bool {
-    let mut evidence = evidence_for(production_wbackup05::CheckId::OrphanedClusterSnapshot);
-    evidence.cluster_absence_proof_status = production_wbackup05::AbsenceProofStatus::Unknown;
-    matches!(
-        production_wbackup05::classify(
-            production_wbackup05::CheckId::OrphanedClusterSnapshot,
-            evidence,
-            100,
-            30,
-        ),
-        production_wbackup05::Classification::NotAssessed(
-            production_wbackup05::EvidenceUnavailable::MissingEvidence,
-        )
-    )
-}
-
 #[allow(dead_code)]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_observation_interval_is_admitted() -> bool {

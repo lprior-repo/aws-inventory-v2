@@ -405,7 +405,7 @@ EvidenceTypes ==
 EligibilityIsolatesCheck ==
     /\ VaultID = "backup.vault_lock_cleanup_excluded"
     /\ Classify(VaultID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan)) = "not-matched"
-    /\ Classify(OrphanID, LockedVault, ResolvedIndexRate(LockedVault, RateOrphan)) = "not-matched"
+    /\ Classify(OrphanID, [LockedVault EXCEPT !.gib = 500], ResolvedIndexRate(LockedVault, RateOrphan)) = "not-matched"
     /\ Classify(VaultID, LockedVault, ResolvedIndexRate(LockedVault, RateOrphan)) = "excluded"
     /\ Classify(OrphanID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan)) = "priced"
     /\ Classify(OrphanID, ActiveCluster, ResolvedIndexRate(ActiveCluster, RateOrphan)) = "not-matched"

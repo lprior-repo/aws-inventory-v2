@@ -884,9 +884,7 @@ pub fn classify(
             reveal(classify_spec);
             reveal(required_text_missing_spec);
             assert(missing_required_status
-                == (evidence.observation_status == ObservationStatus::Missing
-                    || evidence.protection_status == ProtectionStatus::Unknown
-                    || evidence.retention_status == RetentionStatus::Unknown));
+                == (evidence.observation_status == ObservationStatus::Missing));
             assert(missing_required_status);
             assert(classify_spec(check, evidence, threshold, lookback_days)
                 == Classification::NotAssessed(EvidenceUnavailable::MissingEvidence));

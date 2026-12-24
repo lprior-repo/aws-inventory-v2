@@ -82,7 +82,7 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128[(stored_gib * scaled_usd_per_gigabyte_month / 762939453125) * 8192 + ((stored_gib * scaled_usd_per_gigabyte_month % 762939453125) * 8192 + 381469726563) / 762939453125]>[
     stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
-        && stored_gib * scaled_usd_per_gigabyte_month <= i128::MAX
+        && (stored_gib == 0 || scaled_usd_per_gigabyte_month <= i128::MAX / stored_gib)
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
