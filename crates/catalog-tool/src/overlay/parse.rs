@@ -101,6 +101,15 @@ impl ServiceOverlay {
             .collect::<Result<Vec<_>, _>>()?;
         let mut policy = Self::new(service, entries)?;
         apply_metadata(&mut policy, &document, origin);
+        if origin == Origin::Generated {
+            for (operation, entry) in &mut policy.operations {
+                if let Some(routing) =
+                    super::builtin::reviewed_routing(service, operation.as_str())?
+                {
+                    entry.routing = routing;
+                }
+            }
+        }
         Ok(policy)
     }
 }

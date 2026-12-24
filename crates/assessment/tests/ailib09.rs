@@ -7,7 +7,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -67,13 +66,15 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     Ok((schema, path))
 }
 
-fn database_record(status: &str, state_path: &[FieldId]) -> TestResult<Record> {
+fn database_record(status: Option<&str>, state_path: &[FieldId]) -> TestResult<Record> {
     let field = state_path
         .first()
         .ok_or_else(|| std::io::Error::other("database status path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    if let Some(status) = status {
+        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    }
     builder.end()?;
     Ok(builder.finish()?)
 }
@@ -82,7 +83,7 @@ fn resource(
     account: &str,
     region: &str,
     id: &str,
-    status: &str,
+    status: Option<&str>,
     kind: &Kind,
     state_path: &[FieldId],
     detail: CapturedDetail,
@@ -107,7 +108,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_A,
             EAST,
             "db-a1",
-            "available",
+            Some("available"),
             schema.kind(),
             &state_path,
             CapturedDetail::Complete,
@@ -116,7 +117,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_A,
             EAST,
             "db-a2",
-            "modifying",
+            Some("modifying"),
             schema.kind(),
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::Truncated),
@@ -125,7 +126,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_B,
             WEST,
             "db-b1",
-            "available",
+            Some("available"),
             schema.kind(),
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
@@ -134,7 +135,7 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             ACCOUNT_B,
             WEST,
             "db-b2",
-            "backing-up",
+            Some("backing-up"),
             schema.kind(),
             &state_path,
             CapturedDetail::Complete,
@@ -147,6 +148,27 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
         rows,
         0xA11B_0909,
     )?)
+}
+
+fn resource_without_status(
+    account: &str,
+    region: &str,
+    id: &str,
+    kind: &Kind,
+    state_path: &[FieldId],
+    detail: CapturedDetail,
+) -> TestResult<CapturedResource> {
+    let key = ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: kind.clone(),
+        id: ResourceId::parse(id)?,
+    };
+    Ok(CapturedResource::new(
+        key,
+        database_record(None, state_path)?,
+        detail,
+    ))
 }
 
 fn snapshot_schema() -> TestResult<SnapshotSchema> {
@@ -303,15 +325,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -323,8 +343,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -332,8 +351,7 @@ async fn run_consumer(
         .run(
             Subject::Databases,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -346,7 +364,7 @@ async fn run_consumer(
 async fn all_five_database_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Databases)?.into_parts();
+    let projection = fixture.project(Subject::Databases)?.into_parts();
     let direct = ailib09::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let consumer = library
@@ -432,15 +450,68 @@ async fn all_five_database_questions_match_independent_native_fixture_answers() 
         assert_eq!(result_schema, expected_schema(question));
         let (_, rows) = expected(question);
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            run_consumer(&library, question, &projection, None, None).await?,
             question,
             rows,
         )?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn complete_absent_database_status_is_null_but_incomplete_absence_is_excluded() -> TestResult
+{
+    let (schema, state_path) = native_schema()?;
+    let baseline = fixture()?;
+    let mut rows = baseline.capture().resources().to_vec();
+    rows.push(resource_without_status(
+        ACCOUNT_A,
+        EAST,
+        "db-a-null-complete",
+        schema.kind(),
+        &state_path,
+        CapturedDetail::Complete,
+    )?);
+    rows.push(resource_without_status(
+        ACCOUNT_A,
+        EAST,
+        "db-a-null-incomplete",
+        schema.kind(),
+        &state_path,
+        CapturedDetail::Missing(DetailMissingReason::Truncated),
+    )?);
+    let captured = CapturedQuestionFixture::two_account(
+        Subject::Databases,
+        vec![schema],
+        vec![SubjectFieldPath::new(Subject::Databases, state_path)],
+        rows,
+        0xA11B_0910,
+    )?;
+    let projection = captured.project(Subject::Databases)?.into_parts();
+    let pack = ailib09::new(projection.tables().schema())?;
+    let outcome = run_pack(&pack, Question::ByState, &projection, None, None).await?;
+    let null_state = row(vec![text(ACCOUNT_A), text(EAST), Scalar::Null, integer(1)]);
+    match outcome {
+        QueryOutcome::Complete { rows, .. } => {
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| row.0.get(2) == Some(&Scalar::Null))
+                    .count(),
+                1
+            );
+            assert!(rows.contains(&null_state));
+        }
+        other => {
+            return Err(std::io::Error::other(format!(
+                "expected complete RDS state result, received {other:?}"
+            ))
+            .into());
+        }
     }
     Ok(())
 }
@@ -472,8 +543,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -487,11 +557,11 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&library, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -499,8 +569,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -511,8 +580,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -523,8 +591,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -535,8 +602,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -548,8 +614,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -568,12 +633,12 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            run_consumer(&library, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -600,13 +665,13 @@ proptest! {
             let direct = ailib09::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let before = run_pack(&direct, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&direct, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&direct, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&direct, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&library, question, &permuted.0, &permuted.1, None, None).await
+                let consumed = run_consumer(&library, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let packed = run_pack(consumer, question, &permuted.0, &permuted.1, None, None).await
+                let packed = run_pack(consumer, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

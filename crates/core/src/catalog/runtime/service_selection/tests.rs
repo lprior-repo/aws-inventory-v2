@@ -1,6 +1,5 @@
 use super::*;
-#[path = "../../../../tests/support/base_catalog.rs"]
-mod base_catalog;
+use crate::catalog::runtime::test_support as base_catalog;
 mod fixture;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
