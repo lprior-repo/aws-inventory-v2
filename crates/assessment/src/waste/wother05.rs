@@ -395,36 +395,6 @@ impl Classification {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn resource_kind_of(check: CheckId) -> ResourceKind {
-        match flux_core::check_kind(core_check(check)) {
-            flux_core::ResourceKind::DmsReplicationInstance => ResourceKind::DmsReplicationInstance,
-            flux_core::ResourceKind::CodepipelinePipeline => ResourceKind::CodepipelinePipeline,
-        }
-    }
-
-    pub open spec fn threshold_of(check: CheckId) -> i128 {
-        flux_core::threshold_value(core_check(check))
-    }
-
-    pub open spec fn lookback_of(check: CheckId) -> i128 {
-        flux_core::lookback_value(core_check(check))
-    }
-
-    pub open spec fn scope_value_spec(check: CheckId, ev: OtherEvidence) -> Option<i128> {
-        if flux_core::scope_present(core_check(check), ev.dependents.is_some(), ev.executions_in_lookback.is_some()) {
-            Some(flux_core::scope_count(core_check(check), ev.dependents.unwrap_or_default(), ev.executions_in_lookback.unwrap_or_default()))
-        } else {
-            None
-        }
-    }
-
-    pub open spec fn scope_reason_spec(check: CheckId) -> NotAssessedReason {
-        match flux_core::scope_reason(core_check(check)) {
-            flux_core::NotAssessedReason::MissingObservation => NotAssessedReason::MissingObservation,
-            flux_core::NotAssessedReason::MissingDependencyScope => NotAssessedReason::MissingDependencyScope,
-        }
-    }
-
     pub open spec fn priced_spec(cost: i128, threshold: i128) -> Classification {
         if cost > 0 && cost >= threshold {
             Classification::Priced { monthly_savings: cost }
@@ -434,41 +404,83 @@ verus! {
     }
 
     pub open spec fn classify_spec(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classification {
-        if ev.resource_kind != resource_kind_of(check) {
+        let expected_kind = match check {
+            CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
+            CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
+        };
+        let threshold = match check {
+            CheckId::UnusedDmsInstance => 100i128,
+            CheckId::StaleCodepipeline => 100i128,
+        };
+        let lookback = match check {
+            CheckId::UnusedDmsInstance => 30i128,
+            CheckId::StaleCodepipeline => 90i128,
+        };
+        let scope_value = match check {
+            CheckId::UnusedDmsInstance => ev.dependents,
+            CheckId::StaleCodepipeline => ev.executions_in_lookback,
+        };
+        let scope_present = scope_value.is_some();
+        let scope = match scope_value {
+            Some(value) => value,
+            None => 0,
+        };
+        let missing_reason = match check {
+            CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
+            CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
+        };
+        let rate_missing = match (rate.check, check) {
+            (CheckId::UnusedDmsInstance, CheckId::UnusedDmsInstance) => false,
+            (CheckId::StaleCodepipeline, CheckId::StaleCodepipeline) => false,
+            _ => true,
+        } || !rate.quote_valid;
+        if (match (ev.resource_kind, expected_kind) {
+            (ResourceKind::DmsReplicationInstance, ResourceKind::DmsReplicationInstance) => false,
+            (ResourceKind::CodepipelinePipeline, ResourceKind::CodepipelinePipeline) => false,
+            _ => true,
+        }) {
             Classification::NotEligible
-        } else if threshold_of(check) <= 0 || lookback_of(check) <= 0 {
+        } else if threshold <= 0 || lookback <= 0 {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-        } else if ev.protection != Protection::None {
+        } else if (match ev.protection {
+            Protection::None => false,
+            _ => true,
+        }) {
             Classification::Blocked(ev.protection)
+        } else if !scope_present {
+            Classification::NotAssessed(missing_reason)
+        } else if scope < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else if scope != 0 {
+            Classification::NotEligible
         } else {
-            match scope_value_spec(check, ev) {
-                None => Classification::NotAssessed(scope_reason_spec(check)),
-                Some(scope) => if scope < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                } else if scope != 0 {
-                    Classification::NotEligible
-                } else {
-                    match ev.last_activity_days_ago {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                        Some(days) => if days < 0 {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        } else if days <= lookback_of(check) {
-                            Classification::NotEligible
-                        } else if ev.billed_quantity < 0 {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        } else if rate.check != check || !rate.quote_valid {
-                            Classification::NotAssessed(NotAssessedReason::MissingRate)
-                        } else {
-                            match rate.per_unit {
-                                None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                                Some(unit_rate) => if unit_rate < 0 {
+            match ev.last_activity_days_ago {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Some(days) => {
+                    if days < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if days <= lookback {
+                        Classification::NotEligible
+                    } else if ev.billed_quantity < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if rate_missing {
+                        Classification::NotAssessed(NotAssessedReason::MissingRate)
+                    } else {
+                        match rate.per_unit {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                            Some(unit_rate) => {
+                                if unit_rate < 0 {
                                     Classification::NotAssessed(NotAssessedReason::InvalidRate)
                                 } else {
-                                    let product = ev.billed_quantity as int * unit_rate as int;
-                                    if product > i128::MAX as int {
-                                        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                                    } else {
-                                        priced_spec(product as i128, threshold_of(check))
+                                    match ev.billed_quantity.checked_mul(unit_rate) {
+                                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                        Some(monthly_cost) => {
+                                            if monthly_cost > 0 && monthly_cost >= threshold {
+                                                Classification::Priced { monthly_savings: monthly_cost }
+                                            } else {
+                                                Classification::BelowThreshold { monthly_cost }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -490,72 +502,108 @@ verus! {
 
 macro_rules! classify_core {
     ($check:ident, $ev:ident, $rate:ident) => {{
-        if $ev.resource_kind != check_kind($check) {
-            return Classification::NotEligible;
-        }
-        let threshold = threshold_value($check);
-        let lookback = lookback_value($check);
-        if !flux_core::policy_positive(threshold, lookback) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
-        }
-        if flux_core::protection_blocks(core_protection($ev.protection)) {
-            return Classification::Blocked($ev.protection);
-        }
-        let scope_present = flux_core::scope_present(
-            core_check($check),
-            $ev.dependents.is_some(),
-            $ev.executions_in_lookback.is_some(),
-        );
-        if !scope_present {
-            return Classification::NotAssessed(scope_reason($check));
-        }
-        let scope = flux_core::scope_count(
-            core_check($check),
-            $ev.dependents.unwrap_or_default(),
-            $ev.executions_in_lookback.unwrap_or_default(),
-        );
-        if flux_core::quantity_negative(scope) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        if flux_core::scope_nonzero(scope) {
-            return Classification::NotEligible;
-        }
-        let days = match $ev.last_activity_days_ago {
-            Some(days) => days,
-            None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        let expected_kind = match $check {
+            CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
+            CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
         };
-        if flux_core::quantity_negative(days) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        if !flux_core::activity_stale($ev.last_activity_days_ago.is_some(), days, lookback) {
-            return Classification::NotEligible;
-        }
-        if flux_core::quantity_negative($ev.billed_quantity) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-        }
-        if !flux_core::rate_matches(core_check($check), core_check($rate.check)) {
-            return Classification::NotAssessed(NotAssessedReason::MissingRate);
-        }
-        #[cfg(inventory_verus)]
-        if !$rate.quote_valid {
-            return Classification::NotAssessed(NotAssessedReason::MissingRate);
-        }
-        #[cfg(all(not(inventory_verus), not(test)))]
-        if $rate.authority.is_none() {
-            return Classification::NotAssessed(NotAssessedReason::MissingRate);
-        }
-        let unit_rate = match $rate.per_unit {
+        let threshold = match $check {
+            CheckId::UnusedDmsInstance => 100i128,
+            CheckId::StaleCodepipeline => 100i128,
+        };
+        let lookback = match $check {
+            CheckId::UnusedDmsInstance => 30i128,
+            CheckId::StaleCodepipeline => 90i128,
+        };
+        let scope_value = match $check {
+            CheckId::UnusedDmsInstance => $ev.dependents,
+            CheckId::StaleCodepipeline => $ev.executions_in_lookback,
+        };
+        let scope_present = scope_value.is_some();
+        let scope = match scope_value {
             Some(value) => value,
-            None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+            None => 0,
         };
-        if flux_core::rate_negative(unit_rate) {
-            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        let missing_reason = match $check {
+            CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
+            CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
+        };
+        #[cfg(inventory_verus)]
+        let rate_missing = match ($rate.check, $check) {
+            (CheckId::UnusedDmsInstance, CheckId::UnusedDmsInstance) => false,
+            (CheckId::StaleCodepipeline, CheckId::StaleCodepipeline) => false,
+            _ => true,
+        } || !$rate.quote_valid;
+        #[cfg(all(not(inventory_verus), not(test)))]
+        let rate_missing = match ($rate.check, $check) {
+            (CheckId::UnusedDmsInstance, CheckId::UnusedDmsInstance) => false,
+            (CheckId::StaleCodepipeline, CheckId::StaleCodepipeline) => false,
+            _ => true,
+        } || $rate.authority.is_none();
+        #[cfg(test)]
+        let rate_missing = match ($rate.check, $check) {
+            (CheckId::UnusedDmsInstance, CheckId::UnusedDmsInstance) => false,
+            (CheckId::StaleCodepipeline, CheckId::StaleCodepipeline) => false,
+            _ => true,
+        };
+        if (match ($ev.resource_kind, expected_kind) {
+            (ResourceKind::DmsReplicationInstance, ResourceKind::DmsReplicationInstance) => false,
+            (ResourceKind::CodepipelinePipeline, ResourceKind::CodepipelinePipeline) => false,
+            _ => true,
+        }) {
+            Classification::NotEligible
+        } else if threshold <= 0 || lookback <= 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+        } else if (match $ev.protection {
+            Protection::None => false,
+            _ => true,
+        }) {
+            Classification::Blocked($ev.protection)
+        } else if !scope_present {
+            Classification::NotAssessed(missing_reason)
+        } else if scope < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else if scope != 0 {
+            Classification::NotEligible
+        } else {
+            match $ev.last_activity_days_ago {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Some(days) => {
+                    if days < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if days <= lookback {
+                        Classification::NotEligible
+                    } else if $ev.billed_quantity < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if rate_missing {
+                        Classification::NotAssessed(NotAssessedReason::MissingRate)
+                    } else {
+                        match $rate.per_unit {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                            Some(unit_rate) => {
+                                if unit_rate < 0 {
+                                    Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                                } else {
+                                    match $ev.billed_quantity.checked_mul(unit_rate) {
+                                        None => Classification::NotAssessed(
+                                            NotAssessedReason::ArithmeticOverflow,
+                                        ),
+                                        Some(monthly_cost) => {
+                                            if monthly_cost > 0 && monthly_cost >= threshold {
+                                                Classification::Priced {
+                                                    monthly_savings: monthly_cost,
+                                                }
+                                            } else {
+                                                Classification::BelowThreshold { monthly_cost }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        let monthly_cost = match flux_core::monthly_cost($ev.billed_quantity, unit_rate) {
-            Some(cost) => cost,
-            None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        };
-        priced(monthly_cost, threshold)
     }};
 }
 
@@ -567,48 +615,51 @@ pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classifica
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == resource_kind_of(check),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
+    CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
+},))]
 pub const fn check_kind(check: CheckId) -> ResourceKind {
-    match flux_core::check_kind(core_check(check)) {
-        flux_core::ResourceKind::DmsReplicationInstance => ResourceKind::DmsReplicationInstance,
-        flux_core::ResourceKind::CodepipelinePipeline => ResourceKind::CodepipelinePipeline,
+    match check {
+        CheckId::UnusedDmsInstance => ResourceKind::DmsReplicationInstance,
+        CheckId::StaleCodepipeline => ResourceKind::CodepipelinePipeline,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_of(check),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedDmsInstance => 100i128,
+    CheckId::StaleCodepipeline => 100i128,
+},))]
 pub const fn threshold_value(check: CheckId) -> i128 {
-    flux_core::threshold_value(core_check(check))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == lookback_of(check),))]
-pub const fn lookback_value(check: CheckId) -> i128 {
-    flux_core::lookback_value(core_check(check))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_value_spec(check, ev),))]
-pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
-    let present = flux_core::scope_present(
-        core_check(check),
-        ev.dependents.is_some(),
-        ev.executions_in_lookback.is_some(),
-    );
-    if !present {
-        return None;
+    match check {
+        CheckId::UnusedDmsInstance => 100i128,
+        CheckId::StaleCodepipeline => 100i128,
     }
-    Some(flux_core::scope_count(
-        core_check(check),
-        match ev.dependents {
-            Some(value) => value,
-            None => 0,
-        },
-        match ev.executions_in_lookback {
-            Some(value) => value,
-            None => 0,
-        },
-    ))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedDmsInstance => 30i128,
+    CheckId::StaleCodepipeline => 90i128,
+},))]
+pub const fn lookback_value(check: CheckId) -> i128 {
+    match check {
+        CheckId::UnusedDmsInstance => 30i128,
+        CheckId::StaleCodepipeline => 90i128,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedDmsInstance => ev.dependents,
+    CheckId::StaleCodepipeline => ev.executions_in_lookback,
+},))]
+pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
+    match check {
+        CheckId::UnusedDmsInstance => ev.dependents,
+        CheckId::StaleCodepipeline => ev.executions_in_lookback,
+    }
 }
 
 #[cfg(inventory_verus)]
@@ -649,13 +700,14 @@ pub const fn core_check(check: CheckId) -> flux_core::CheckId {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_reason_spec(check),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match check {
+    CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
+    CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
+},))]
 pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
-    match flux_core::scope_reason(core_check(check)) {
-        flux_core::NotAssessedReason::MissingObservation => NotAssessedReason::MissingObservation,
-        flux_core::NotAssessedReason::MissingDependencyScope => {
-            NotAssessedReason::MissingDependencyScope
-        }
+    match check {
+        CheckId::UnusedDmsInstance => NotAssessedReason::MissingDependencyScope,
+        CheckId::StaleCodepipeline => NotAssessedReason::MissingObservation,
     }
 }
 
@@ -663,7 +715,7 @@ pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(monthly_cost, threshold),))]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
-    if flux_core::is_priced(monthly_cost, threshold) {
+    if monthly_cost > 0 && monthly_cost >= threshold {
         Classification::Priced {
             monthly_savings: monthly_cost,
         }

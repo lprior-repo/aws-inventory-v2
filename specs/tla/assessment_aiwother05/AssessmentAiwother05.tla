@@ -158,9 +158,9 @@ Init ==
 
 Savings(in) == IF Outcome(in) = "priced" THEN in.qty * in.rateUnit ELSE 0
 ZeroCostMakesNoClaim ==
-    \A input \in Inputs :
-        (input.qty = 0 \/ input.rateUnit = 0) =>
-            Outcome(input) # "priced" /\ Savings(input) = 0
+    \A i \in 1..Len(Inputs) :
+        (Inputs[i].qty = 0 \/ Inputs[i].rateUnit = 0) =>
+            Outcome(Inputs[i]) # "priced" /\ Savings(Inputs[i]) = 0
     /\ ~PricedAmount(0, 0)
 DmsPricedWitness ==
     LET input == Inputs[1]
