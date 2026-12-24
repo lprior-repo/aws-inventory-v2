@@ -934,22 +934,6 @@ fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(),
     ensure_eq!(one_connection.monthly_savings(), None);
     assert_recommendation(&one_connection, &finding, None)?;
 
-    let one_connection_evidence = RdsEvidence {
-        connections_in_window: Some(1),
-        ..evidence
-    };
-    let one_connection = row(CheckId::UnusedProxy, one_connection_evidence, request, RATE);
-    let one_connection = project_row_public(&view, &one_connection)?;
-    assert_binding(&one_connection, &finding, &deployed)?;
-    ensure_eq!(
-        one_connection.outcome(),
-        BoundaryOutcome::NotPriced {
-            check: CheckId::UnusedProxy,
-            reason: UnpricedReason::BelowThreshold,
-        }
-    );
-    ensure_eq!(one_connection.monthly_savings(), None);
-    assert_recommendation(&one_connection, &finding, None)?;
     let missing_target_refs = RdsEvidence {
         target_references_complete: None,
         ..evidence
