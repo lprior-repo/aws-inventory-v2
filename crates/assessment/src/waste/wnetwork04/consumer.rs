@@ -252,19 +252,22 @@ pub struct TrafficSeries {
     pub daily_sums: [Option<u64>; TRAFFIC_DAYS],
 }
 
+/// CloudWatch traffic for one accelerator over the policy window. It must name
+/// the subject accelerator and the observation interval exactly.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 pub struct AcceleratorTraffic<'a> {
+    pub accelerator_id: &'a str,
+    pub interval: Interval,
     pub series: &'a [TrafficSeries],
     pub standby_or_burst_reserve: Option<bool>,
 }
 
 #[cfg(not(inventory_verus))]
 fn accelerator_traffic_evidence(
-    traffic: Option<AcceleratorTraffic<'_>>,
+    traffic: AcceleratorTraffic<'_>,
 ) -> Option<AcceleratorTrafficEvidence> {
     const ALL_SERIES: u32 = 0x0fff;
-    let traffic = traffic?;
     let mut seen = 0u32;
     let mut observed = false;
     for series in traffic.series {
@@ -290,6 +293,58 @@ fn accelerator_traffic_evidence(
         observed,
         traffic.standby_or_burst_reserve,
     ))
+}
+
+#[cfg(not(inventory_verus))]
+const TRAFFIC_METRICS: [TrafficMetric; 4] = [
+    TrafficMetric::NewFlowCount,
+    TrafficMetric::ActiveFlowCount,
+    TrafficMetric::ProcessedBytesIn,
+    TrafficMetric::ProcessedBytesOut,
+];
+
+#[cfg(not(inventory_verus))]
+const TRAFFIC_DIMENSIONS: [TrafficDimension; 3] = [
+    TrafficDimension::Accelerator,
+    TrafficDimension::Listener,
+    TrafficDimension::EndpointGroup,
+];
+
+/// Hashes the validated series in canonical metric and dimension order, so the
+/// provenance binds every daily sum and does not depend on caller slice order.
+#[cfg(not(inventory_verus))]
+fn hash_accelerator_traffic(
+    hasher: &mut blake3::Hasher,
+    traffic: AcceleratorTraffic<'_>,
+    evidence: AcceleratorTrafficEvidence,
+) {
+    hash_bytes(hasher, b"accelerator-traffic\0");
+    hasher.update(&[u8::from(evidence.traffic_observed)]);
+    hasher.update(&[match evidence.standby_or_burst_reserve {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    }]);
+    for metric in TRAFFIC_METRICS {
+        for dimension in TRAFFIC_DIMENSIONS {
+            for series in traffic
+                .series
+                .iter()
+                .filter(|series| series.metric == metric && series.dimension == dimension)
+            {
+                hasher.update(&metric.index().to_le_bytes());
+                hasher.update(&dimension.index().to_le_bytes());
+                for day in series.daily_sums {
+                    if let Some(sum) = day {
+                        hasher.update(&[1]);
+                        hasher.update(&sum.to_le_bytes());
+                    } else {
+                        hasher.update(&[0]);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,7 +635,7 @@ fn firewall_attachment_from_records(
     if associated {
         return Some(AttachmentState::Attached);
     }
-    route_attachment(subject, records, route_table_fields?, endpoint_id)
+    route_attachment(subject, records, route_table_fields, endpoint_id)
 }
 
 /// Route-table evidence for a firewall endpoint that has no firewall association.
@@ -591,18 +646,26 @@ fn firewall_attachment_from_records(
 fn route_attachment(
     subject: Subject<'_>,
     records: &[Observation],
-    fields: RouteTableFields,
+    fields: Option<RouteTableFields>,
     endpoint_id: &str,
 ) -> Option<AttachmentState> {
+    let mut route_tables = records
+        .iter()
+        .filter(|record| {
+            let key = record.key();
+            key.account.as_str() == subject.account
+                && key.region.as_str() == subject.region
+                && key.kind.as_str() == "AWS::EC2::RouteTable"
+        })
+        .peekable();
+    if route_tables.peek().is_none() {
+        return Some(AttachmentState::Unattached);
+    }
+    let fields = fields?;
     let mut row_budget = MAX_ROUTE_ROWS;
     let mut referenced = false;
     let mut excluded = false;
-    for route_table in records.iter().filter(|record| {
-        let key = record.key();
-        key.account.as_str() == subject.account
-            && key.region.as_str() == subject.region
-            && key.kind.as_str() == "AWS::EC2::RouteTable"
-    }) {
+    for route_table in route_tables {
         let vpc_id = fields.route_table_vpc_id(route_table).ok()??;
         let (_, routes, status) = fields.parse(route_table, vpc_id, &mut row_budget);
         if routes != RouteCollection::Present {
@@ -655,17 +718,30 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
         && parent.id.as_str() == expected_id
 }
 
+/// Source bit for the validated CloudWatch traffic of an accelerator. It is set
+/// only on a bound observation, after the series are bound to the subject and
+/// the window.
+pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
+
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
         CheckId::FirewallEndpoint => 15,
-        CheckId::Accelerator => 7,
+        CheckId::Accelerator => 15 | CLOUDWATCH_TRAFFIC_BIT,
     }
 }
 
-pub const fn required_source_mask_for_subject(check_id: CheckId, _subject: Subject<'_>) -> u8 {
+const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
     match check_id {
-        CheckId::Accelerator => 7,
-        CheckId::FirewallEndpoint => 15,
+        CheckId::Accelerator if subject.related.listener_id.is_none() => 7,
+        CheckId::Accelerator | CheckId::FirewallEndpoint => 15,
+    }
+}
+
+pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
+    let scope = scope_source_mask_for_subject(check_id, subject);
+    match check_id {
+        CheckId::Accelerator => scope | CLOUDWATCH_TRAFFIC_BIT,
+        CheckId::FirewallEndpoint => scope,
     }
 }
 
@@ -676,12 +752,13 @@ fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     }
 }
 
-fn sources_for_subject(check_id: CheckId, _subject: Subject<'_>) -> &'static [&'static str] {
+fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'static str] {
     match check_id {
-        CheckId::Accelerator => &[
+        CheckId::Accelerator if subject.related.listener_id.is_none() => &[
             "global-accelerator:ListAccelerators",
             "global-accelerator:DescribeAccelerator",
             "global-accelerator:ListListeners",
+            "cloudwatch:GetMetricData",
         ],
         _ => policy(check_id).sources(),
     }
@@ -755,46 +832,11 @@ impl<'a> ObservationEvidence<'a> {
             return Self::Rejected(ObservationRejection::InvalidSource);
         }
         let required_sources = sources_for_subject(check_id, subject);
-        let expected = required_source_mask_for_subject(check_id, subject);
-        let accelerator_traffic = if check_id == CheckId::Accelerator {
-            if records_have_complete_endpoint_group_scopes(
-                subject,
-                records,
-                record_fields.accelerator_arn_field,
-                record_fields.listener_arn_field,
-                scopes,
-            )
-            .is_none()
-            {
-                return Self::Rejected(ObservationRejection::MissingScope);
-            }
-            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
-                return Self::Rejected(ObservationRejection::MissingScope);
-            };
-            Some(evidence)
-        } else {
-            None
-        };
-        let listener_scope_count = if check_id == CheckId::Accelerator {
-            scopes
-                .iter()
-                .filter(|evidence| evidence.scope().operation().as_str() == "ListEndpointGroups")
-                .count()
-        } else {
-            0
-        };
-        if required_sources.len().checked_add(listener_scope_count) != Some(scopes.len()) {
-            return Self::Rejected(ObservationRejection::MissingSource);
-        }
+        let expected = scope_source_mask_for_subject(check_id, subject);
         let mut seen = 0u8;
         let mut scope_state = ScopeState::Complete;
         for evidence in scopes {
             let scope = evidence.scope();
-            if check_id == CheckId::Accelerator
-                && scope.operation().as_str() == "ListEndpointGroups"
-            {
-                continue;
-            }
             let Some(spec) = source_spec(
                 check_id,
                 scope.service().as_str(),
@@ -836,9 +878,39 @@ impl<'a> ObservationEvidence<'a> {
         if seen != expected {
             return Self::Rejected(ObservationRejection::MissingSource);
         }
+        let accelerator_traffic = if check_id == CheckId::Accelerator {
+            if records_have_complete_endpoint_group_scopes(
+                subject,
+                records,
+                record_fields.accelerator_arn_field,
+                record_fields.listener_arn_field,
+                scopes,
+            )
+            .is_none()
+            {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            }
+            let Some(traffic) = traffic else {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            };
+            if traffic.accelerator_id != subject.resource_id || traffic.interval != interval {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            };
+            Some((traffic, evidence))
+        } else {
+            None
+        };
         if check_id == CheckId::Accelerator && scope_state != ScopeState::Complete {
             return Self::Rejected(ObservationRejection::MissingScope);
         }
+        let cloudwatch_bit = if check_id == CheckId::Accelerator {
+            CLOUDWATCH_TRAFFIC_BIT
+        } else {
+            0
+        };
         let observed_attachment = if check_id == CheckId::FirewallEndpoint {
             match (record_fields.association_fields, records) {
                 (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(records)) => {
@@ -858,22 +930,14 @@ impl<'a> ObservationEvidence<'a> {
         };
 
         let mut hasher = blake3::Hasher::new();
-        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v8\0");
+        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v9\0");
         hash_bytes(&mut hasher, check_id.stable_id().as_bytes());
         hash_bytes(&mut hasher, subject.account.as_bytes());
         hash_bytes(&mut hasher, subject.region.as_bytes());
         hash_bytes(&mut hasher, subject.kind.aws_kind().as_bytes());
         hash_bytes(&mut hasher, subject.resource_id.as_bytes());
         match accelerator_traffic {
-            Some(evidence) => {
-                hash_bytes(&mut hasher, b"accelerator-traffic\0");
-                hasher.update(&[u8::from(evidence.traffic_observed)]);
-                hasher.update(&[match evidence.standby_or_burst_reserve {
-                    None => 0,
-                    Some(false) => 1,
-                    Some(true) => 2,
-                }]);
-            }
+            Some((traffic, evidence)) => hash_accelerator_traffic(&mut hasher, traffic, evidence),
             None => hash_bytes(&mut hasher, b"accelerator-traffic-missing\0"),
         }
         hash_optional(&mut hasher, subject.related.firewall_id);
@@ -896,6 +960,10 @@ impl<'a> ObservationEvidence<'a> {
             let Some((service, operation)) = source.split_once(':') else {
                 return Self::Rejected(ObservationRejection::InvalidSource);
             };
+            // CloudWatch series arrive through `traffic` and are hashed above.
+            if (service, operation) == ("cloudwatch", "GetMetricData") {
+                continue;
+            }
             let Some(evidence) = scopes.iter().find(|evidence| {
                 let scope = evidence.scope();
                 scope.service().as_str() == service && scope.operation().as_str() == operation
@@ -927,12 +995,12 @@ impl<'a> ObservationEvidence<'a> {
             resource_id: subject.resource_id,
             related: subject.related,
             interval,
-            source_mask: seen,
+            source_mask: seen | cloudwatch_bit,
             scope: scope_state,
             provenance: *hasher.finalize().as_bytes(),
             provenance_valid: true,
             observed_attachment,
-            accelerator_traffic,
+            accelerator_traffic: accelerator_traffic.map(|(_, evidence)| evidence),
         })
     }
 }
@@ -1386,6 +1454,13 @@ fn price_states(
 }
 
 #[cfg(not(inventory_verus))]
+fn evaluated_signal(evidence: &NetworkEvidence<'_>) -> Option<Signal> {
+    let (source, provenance, scope) =
+        observation_states(evidence.check_id, evidence.subject, evidence.observation);
+    effective_signal(evidence, source, provenance, scope)
+}
+
+#[cfg(not(inventory_verus))]
 pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
     let policy = policy(evidence.check_id);
     let (source, provenance, scope) =
@@ -1446,7 +1521,7 @@ fn assessment_with_decision<'a>(
     Assessment {
         check_id: evidence.check_id,
         subject: evidence.subject,
-        signal: evidence.signal,
+        signal: evaluated_signal(evidence),
         interval: evidence.interval,
         observation: evidence.observation,
         protection: evidence.protection,

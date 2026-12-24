@@ -39,7 +39,7 @@ pub fn evaluate<'a>(rows: &[NetworkEvidence<'a>]) -> Result<Vec<Assessment<'a>>,
         if let Some(existing) = assessed.iter().find(|existing: &&Assessment<'a>| {
             (existing.check_id, existing.subject.map(subject_key)) == key
         }) {
-            if existing.signal == evidence.signal
+            if existing.signal == super::evaluated_signal(evidence)
                 && existing.subject.map(|subject| subject.related)
                     == evidence.subject.map(|subject| subject.related)
                 && existing.observation == evidence.observation

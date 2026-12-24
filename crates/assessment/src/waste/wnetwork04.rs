@@ -72,6 +72,7 @@ impl Policy {
                 "global-accelerator:DescribeAccelerator",
                 "global-accelerator:ListListeners",
                 "global-accelerator:ListEndpointGroups",
+                "cloudwatch:GetMetricData",
             ],
         }
     }

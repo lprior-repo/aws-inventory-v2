@@ -361,21 +361,19 @@ verus! {
         match subject_kind_spec(policy, input) {
             Err(decision) => Err(decision),
             Ok(()) => match input.signal {
+                None => Err(CoreDecision::NotAssessed(NotAssessedReason::MissingSignal)),
                 Some(signal) if !matches!((signal.kind, policy.kind),
                     (NetworkKind::FirewallEndpoint, NetworkKind::FirewallEndpoint)
                         | (NetworkKind::Accelerator, NetworkKind::Accelerator)) => {
                     Err(CoreDecision::NoMatch(NoMatchReason::IneligibleKind))
                 }
-                Some(signal) if signal.state == SignalState::Unknown => {
-                    Err(CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal))
-                }
-                _ => match signal_spec(policy, input.signal) {
+                Some(_) => match sources_spec(input.source, input.provenance) {
                     Err(decision) => Err(decision),
-                    Ok(()) => match sources_spec(input.source, input.provenance) {
+                    Ok(()) => match scope_spec(input.scope) {
                         Err(decision) => Err(decision),
                         Ok(()) => match interval_spec(policy, input.interval) {
                             Err(decision) => Err(decision),
-                            Ok(()) => match scope_spec(input.scope) {
+                            Ok(()) => match signal_spec(policy, input.signal) {
                                 Err(decision) => Err(decision),
                                 Ok(()) => match protection_spec(input.protection) {
                                     Err(decision) => Err(decision),
@@ -496,6 +494,41 @@ pub fn preflight(policy: Policy, input: CoreInput) -> Result<(), CoreDecision> {
     ) {
         return Err(CoreDecision::NoMatch(NoMatchReason::IneligibleKind));
     }
+    match input.source {
+        EvidenceState::Missing => {
+            return Err(CoreDecision::NotAssessed(NotAssessedReason::MissingSource));
+        }
+        EvidenceState::Invalid => {
+            return Err(CoreDecision::NotAssessed(NotAssessedReason::InvalidSource));
+        }
+        EvidenceState::Valid => {}
+    }
+    match input.provenance {
+        EvidenceState::Missing => {
+            return Err(CoreDecision::NotAssessed(
+                NotAssessedReason::MissingProvenance,
+            ));
+        }
+        EvidenceState::Invalid => {
+            return Err(CoreDecision::NotAssessed(
+                NotAssessedReason::InvalidProvenance,
+            ));
+        }
+        EvidenceState::Valid => {}
+    }
+    match input.scope {
+        None => {
+            return Err(CoreDecision::NotAssessed(
+                NotAssessedReason::MissingDependencyScope,
+            ));
+        }
+        Some(ScopeState::Complete) => {}
+        Some(ScopeState::Partial | ScopeState::Unknown) => {
+            return Err(CoreDecision::NotAssessed(
+                NotAssessedReason::IncompleteDependencyScope,
+            ));
+        }
+    }
     let expected = match policy.id {
         CheckId::FirewallEndpoint => SignalState::Unattached,
         CheckId::Accelerator => SignalState::Unused,
@@ -519,28 +552,6 @@ pub fn preflight(policy: Policy, input: CoreInput) -> Result<(), CoreDecision> {
             NoMatchReason::IneligibleSignal
         }));
     }
-    match input.source {
-        EvidenceState::Missing => {
-            return Err(CoreDecision::NotAssessed(NotAssessedReason::MissingSource));
-        }
-        EvidenceState::Invalid => {
-            return Err(CoreDecision::NotAssessed(NotAssessedReason::InvalidSource));
-        }
-        EvidenceState::Valid => {}
-    }
-    match input.provenance {
-        EvidenceState::Missing => {
-            return Err(CoreDecision::NotAssessed(
-                NotAssessedReason::MissingProvenance,
-            ));
-        }
-        EvidenceState::Invalid => {
-            return Err(CoreDecision::NotAssessed(
-                NotAssessedReason::InvalidProvenance,
-            ));
-        }
-        EvidenceState::Valid => {}
-    }
     let Some(interval) = input.interval else {
         return Err(CoreDecision::NotAssessed(
             NotAssessedReason::MissingInterval,
@@ -550,19 +561,6 @@ pub fn preflight(policy: Policy, input: CoreInput) -> Result<(), CoreDecision> {
         return Err(CoreDecision::NotAssessed(
             NotAssessedReason::InvalidInterval,
         ));
-    }
-    match input.scope {
-        None => {
-            return Err(CoreDecision::NotAssessed(
-                NotAssessedReason::MissingDependencyScope,
-            ));
-        }
-        Some(ScopeState::Complete) => {}
-        Some(ScopeState::Partial | ScopeState::Unknown) => {
-            return Err(CoreDecision::NotAssessed(
-                NotAssessedReason::IncompleteDependencyScope,
-            ));
-        }
     }
     match input.protection {
         None => {

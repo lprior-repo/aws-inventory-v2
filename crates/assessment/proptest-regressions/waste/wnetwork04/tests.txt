@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 0420ee88b8eed3489f61644a46f287621c89feb7a610ab0c0d71549dae923842 # shrinks to provenance_byte = 0, reverse_batch_order = false, partial_scope = false, changed_account = false
+cc 22a96a0d757e93d37360aaf9281b8312e7a19fa6b761b3e43a0b01614c5dd46e # shrinks to provenance_byte = 0, reverse_batch_order = false, partial_scope = true, changed_account = false

@@ -15,11 +15,11 @@ use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wnetwork04::{
-    ACCELERATOR_POLICY, AcceleratorState, Assessment, AttachmentState, CheckId, CleanupGuidance,
-    CoreDecision, FIREWALL_POLICY, Interval, NetworkEvidence, NoMatchReason, NotAssessedReason,
-    ObservationEvidence, ObservationRecordFields, ObservationRejection, Policy, PriceEvidence,
-    Protection, ProtectionBlock, RelatedResources, Signal, Subject, assess, evaluate,
-    evaluate_savings_batch,
+    ACCELERATOR_POLICY, AcceleratorState, AcceleratorTraffic, Assessment, AttachmentState, CheckId,
+    CleanupGuidance, CoreDecision, FIREWALL_POLICY, Interval, NetworkEvidence, NoMatchReason,
+    NotAssessedReason, ObservationEvidence, ObservationRecordFields, ObservationRejection, Policy,
+    PriceEvidence, Protection, ProtectionBlock, RelatedResources, Signal, Subject, TRAFFIC_DAYS,
+    TrafficDimension, TrafficMetric, TrafficSeries, assess, evaluate, evaluate_savings_batch,
 };
 use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
@@ -35,7 +35,7 @@ const HOUR_U128: u128 = 10_000_000_000;
 const START_MS: i64 = 1_767_225_600_000;
 const START: &str = "2026-01-01T00:00:00Z";
 const FIREWALL_END: &str = "2026-01-02T00:00:00Z";
-const ACCELERATOR_END: &str = "2026-01-08T00:00:00Z";
+const ACCELERATOR_END: &str = "2026-01-31T00:00:00Z";
 
 fn required<T>(value: Option<T>, message: &'static str) -> Result<T, Box<dyn Error>> {
     value.ok_or_else(|| std::io::Error::other(message).into())
@@ -196,12 +196,53 @@ fn price_with_quantity(
     ))
 }
 
+fn unused_accelerator_series() -> Vec<TrafficSeries> {
+    [
+        TrafficMetric::NewFlowCount,
+        TrafficMetric::ActiveFlowCount,
+        TrafficMetric::ProcessedBytesIn,
+        TrafficMetric::ProcessedBytesOut,
+    ]
+    .into_iter()
+    .flat_map(|metric| {
+        [
+            TrafficDimension::Accelerator,
+            TrafficDimension::Listener,
+            TrafficDimension::EndpointGroup,
+        ]
+        .into_iter()
+        .map(move |dimension| TrafficSeries {
+            metric,
+            dimension,
+            daily_sums: [Some(0); TRAFFIC_DAYS],
+        })
+    })
+    .collect()
+}
+
+fn active_accelerator_series() -> Vec<TrafficSeries> {
+    let mut series = unused_accelerator_series();
+    if let Some(day) = series
+        .last_mut()
+        .and_then(|item| item.daily_sums.last_mut())
+    {
+        *day = Some(1);
+    }
+    series
+}
+
 fn observation(
     policy: Policy,
     subject: Subject<'static>,
     interval: Interval,
 ) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
-    observation_with_listener_records(policy, subject, interval, true)
+    observation_with_listener_records(
+        policy,
+        subject,
+        interval,
+        true,
+        &unused_accelerator_series(),
+    )
 }
 
 fn observation_with_listener_records(
@@ -209,6 +250,7 @@ fn observation_with_listener_records(
     subject: Subject<'static>,
     interval: Interval,
     include_listener_records: bool,
+    traffic_series: &[TrafficSeries],
 ) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
     let region = Region::parse(subject.region)?;
     let account = AccountId::parse(subject.account)?;
@@ -218,6 +260,23 @@ fn observation_with_listener_records(
         let (source_service, operation) = source
             .split_once(':')
             .ok_or_else(|| std::io::Error::other("policy source has no operation"))?;
+        // CloudWatch series are supplied through `traffic_series`, not as inventory scopes.
+        if operation == "GetMetricData" {
+            continue;
+        }
+        if (policy.id, operation) == (CheckId::FirewallEndpoint, "DescribeRouteTables") {
+            scopes.push(
+                ScopeKey::new(
+                    account.clone(),
+                    region.clone(),
+                    ServiceId::parse(source_service)?,
+                    OperationId::parse(operation)?,
+                    None,
+                )?
+                .with_context(ContentHash::from_bytes(context)),
+            );
+            continue;
+        }
         if policy.id == CheckId::Accelerator
             && operation == "ListEndpointGroups"
             && subject.related.listener_id.is_none()
@@ -372,6 +431,12 @@ fn observation_with_listener_records(
     } else {
         None
     };
+    let accelerator_traffic = (policy.id == CheckId::Accelerator).then_some(AcceleratorTraffic {
+        accelerator_id: subject.resource_id,
+        interval,
+        series: traffic_series,
+        standby_or_burst_reserve: Some(false),
+    });
     Ok(ObservationEvidence::from_scopes_with_records(
         policy.id,
         subject,
@@ -384,7 +449,7 @@ fn observation_with_listener_records(
             listener_arn_field,
             route_table_fields: None,
         },
-        None,
+        accelerator_traffic,
     ))
 }
 
@@ -590,7 +655,13 @@ fn public_accelerator_signal_uses_listener_inventory_records() -> Result<(), Box
     let interval = interval(policy);
     let mut listener_only = empty;
     listener_only.subject = Some(listener_only_subject);
-    listener_only.observation = Some(observation(policy, listener_only_subject, interval)?);
+    listener_only.observation = Some(observation_with_listener_records(
+        policy,
+        listener_only_subject,
+        interval,
+        true,
+        &active_accelerator_series(),
+    )?);
     listener_only.price = Some(price(policy, listener_only_subject, interval, 100)?);
     let listener_only_result = evaluated(&[listener_only])?;
     assert_eq!(
@@ -602,7 +673,13 @@ fn public_accelerator_signal_uses_listener_inventory_records() -> Result<(), Box
     let mut active_subject = listener_only_subject;
     active_subject.related.endpoint_group_id = Some("endpoint-group-1");
     empty.subject = Some(active_subject);
-    empty.observation = Some(observation(policy, active_subject, interval)?);
+    empty.observation = Some(observation_with_listener_records(
+        policy,
+        active_subject,
+        interval,
+        true,
+        &active_accelerator_series(),
+    )?);
     empty.price = Some(price(policy, active_subject, interval, 100)?);
     let populated_result = evaluated(&[empty])?;
     assert_eq!(
@@ -613,8 +690,13 @@ fn public_accelerator_signal_uses_listener_inventory_records() -> Result<(), Box
 
     let mut dropped_subject = listener_only_subject;
     dropped_subject.related.listener_id = Some("listener-1");
-    let dropped_observation =
-        observation_with_listener_records(policy, dropped_subject, interval, false)?;
+    let dropped_observation = observation_with_listener_records(
+        policy,
+        dropped_subject,
+        interval,
+        false,
+        &unused_accelerator_series(),
+    )?;
     let mut dropped = empty;
     dropped.subject = Some(dropped_subject);
     dropped.observation = Some(dropped_observation);

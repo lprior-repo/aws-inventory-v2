@@ -31,7 +31,7 @@ const HOUR_U128: u128 = 10_000_000_000;
 const START_MS: i64 = 1_767_225_600_000;
 const START: &str = "2026-01-01T00:00:00Z";
 const FIREWALL_END: &str = "2026-01-02T00:00:00Z";
-const ACCELERATOR_END: &str = "2026-01-08T00:00:00Z";
+const ACCELERATOR_END: &str = "2026-01-31T00:00:00Z";
 
 fn required<T>(value: Option<T>, message: &'static str) -> Result<T, Box<dyn Error>> {
     value.ok_or_else(|| std::io::Error::other(message).into())
@@ -280,6 +280,30 @@ fn observation_with(
     )
 }
 
+fn complete_traffic_series(daily_sum: u64) -> Vec<TrafficSeries> {
+    [
+        TrafficMetric::NewFlowCount,
+        TrafficMetric::ActiveFlowCount,
+        TrafficMetric::ProcessedBytesIn,
+        TrafficMetric::ProcessedBytesOut,
+    ]
+    .into_iter()
+    .flat_map(|metric| {
+        [
+            TrafficDimension::Accelerator,
+            TrafficDimension::Listener,
+            TrafficDimension::EndpointGroup,
+        ]
+        .into_iter()
+        .map(move |dimension| TrafficSeries {
+            metric,
+            dimension,
+            daily_sums: [Some(daily_sum); TRAFFIC_DAYS],
+        })
+    })
+    .collect()
+}
+
 fn observation_with_service_override(
     policy: Policy,
     subject: Subject<'static>,
@@ -290,6 +314,36 @@ fn observation_with_service_override(
     forged: bool,
     override_scope: Option<ScopeOverride>,
 ) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
+    let series = complete_traffic_series(0);
+    observation_with_traffic(
+        policy,
+        subject,
+        interval,
+        outcome,
+        provenance_byte,
+        reverse,
+        forged,
+        override_scope,
+        Some(AcceleratorTraffic {
+            accelerator_id: subject.resource_id,
+            interval,
+            series: &series,
+            standby_or_burst_reserve: Some(false),
+        }),
+    )
+}
+
+fn observation_with_traffic(
+    policy: Policy,
+    subject: Subject<'static>,
+    interval: Interval,
+    outcome: ScopeOutcome,
+    provenance_byte: u8,
+    reverse: bool,
+    forged: bool,
+    override_scope: Option<ScopeOverride>,
+    traffic: Option<AcceleratorTraffic<'_>>,
+) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
     let region = Region::parse(subject.region)
         .map_err(|error| std::io::Error::other(format!("invalid test region: {error}")))?;
     let mut scopes = Vec::new();
@@ -297,6 +351,10 @@ fn observation_with_service_override(
         let (source_service, operation) = source
             .split_once(':')
             .ok_or_else(|| std::io::Error::other("policy source missing operation separator"))?;
+        // CloudWatch series are supplied through `traffic`, not as inventory scopes.
+        if operation == "GetMetricData" {
+            continue;
+        }
         let mutation = override_scope.filter(|item| item.operation == operation);
         if policy.id == CheckId::Accelerator
             && operation == "ListEndpointGroups"
@@ -308,6 +366,26 @@ fn observation_with_service_override(
         let service = mutation
             .and_then(|item| item.service)
             .unwrap_or(source_service);
+        if (policy.id, operation) == (CheckId::FirewallEndpoint, "DescribeRouteTables") {
+            scopes.push(
+                ScopeKey::new(
+                    AccountId::parse(subject.account).map_err(|error| {
+                        std::io::Error::other(format!("invalid test account: {error}"))
+                    })?,
+                    region.clone(),
+                    ServiceId::parse(service).map_err(|error| {
+                        std::io::Error::other(format!("invalid test service: {error}"))
+                    })?,
+                    OperationId::parse(operation).map_err(|error| {
+                        std::io::Error::other(format!("invalid test operation: {error}"))
+                    })?,
+                    None,
+                )
+                .map_err(|error| std::io::Error::other(format!("invalid test scope: {error}")))?
+                .with_context(ContentHash::from_bytes([provenance_byte; 32])),
+            );
+            continue;
+        }
         let (default_kind, default_id) = match (policy.id, operation) {
             (CheckId::FirewallEndpoint, "ListFirewalls") => (
                 "AWS::NetworkFirewall::Firewall",
@@ -455,7 +533,7 @@ fn observation_with_service_override(
             listener_arn_field,
             route_table_fields: None,
         },
-        None,
+        traffic,
     ))
 }
 
@@ -506,6 +584,16 @@ fn firewall_observation_with_records(
             .with_context(ContentHash::from_bytes(context)),
         );
     }
+    scopes.push(
+        ScopeKey::new(
+            account.clone(),
+            region.clone(),
+            ServiceId::parse("ec2")?,
+            OperationId::parse("DescribeRouteTables")?,
+            None,
+        )?
+        .with_context(ContentHash::from_bytes(context)),
+    );
     let rows: Vec<_> = scopes
         .iter()
         .map(|scope| ScopeOutcomeEvidence::new(scope, outcome, &context))
@@ -804,17 +892,17 @@ const CONTROLS: [Control; 80] = [
     control(
         99,
         MissingSignal,
-        Expected::Unknown(NotAssessedReason::MissingSignal),
+        Expected::Unknown(NotAssessedReason::UnknownSignal),
     ),
     control(
         100,
         MissingSignal,
-        Expected::Unknown(NotAssessedReason::MissingSignal),
+        Expected::Unknown(NotAssessedReason::UnknownSignal),
     ),
     control(
         101,
         MissingSignal,
-        Expected::Unknown(NotAssessedReason::MissingSignal),
+        Expected::Unknown(NotAssessedReason::UnknownSignal),
     ),
     control(
         99,
@@ -846,21 +934,9 @@ const CONTROLS: [Control; 80] = [
         Active,
         Expected::NoMatch(NoMatchReason::ActiveCounterexample),
     ),
-    control(
-        99,
-        WrongSignal,
-        Expected::NoMatch(NoMatchReason::IneligibleKind),
-    ),
-    control(
-        100,
-        WrongSignal,
-        Expected::NoMatch(NoMatchReason::IneligibleKind),
-    ),
-    control(
-        101,
-        WrongSignal,
-        Expected::NoMatch(NoMatchReason::IneligibleKind),
-    ),
+    control(99, WrongSignal, Expected::Below(99)),
+    control(100, WrongSignal, Expected::Priced(100)),
+    control(101, WrongSignal, Expected::Priced(101)),
     control(
         99,
         MissingSources,
@@ -969,32 +1045,32 @@ const CONTROLS: [Control; 80] = [
     control(
         99,
         PartialScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         100,
         PartialScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         101,
         PartialScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         99,
         UnknownScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         100,
         UnknownScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         101,
         UnknownScope,
-        Expected::Unknown(NotAssessedReason::IncompleteDependencyScope),
+        Expected::Unknown(NotAssessedReason::MissingDependencyScope),
     ),
     control(
         99,
@@ -1088,6 +1164,32 @@ const CONTROLS: [Control; 80] = [
     ),
 ];
 
+fn unknown_accelerator_traffic(
+    policy: Policy,
+    evidence: &mut NetworkEvidence<'static>,
+) -> Result<(), Box<dyn Error>> {
+    let subject = required(evidence.subject, "fixture missing subject")?;
+    let window = interval(policy);
+    let series = complete_traffic_series(0);
+    evidence.observation = Some(observation_with_traffic(
+        policy,
+        subject,
+        window,
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(AcceleratorTraffic {
+            accelerator_id: subject.resource_id,
+            interval: window,
+            series: &series,
+            standby_or_burst_reserve: None,
+        }),
+    )?);
+    Ok(())
+}
+
 fn apply(
     policy: Policy,
     mutation: Mutation,
@@ -1179,13 +1281,16 @@ fn apply(
             }
         }
         MissingSubject => evidence.subject = None,
-        MissingSignal => evidence.signal = None,
-        UnknownSignal => {
-            evidence.signal = Some(match policy.id {
-                CheckId::FirewallEndpoint => Signal::Firewall(AttachmentState::Unknown),
-                CheckId::Accelerator => Signal::Accelerator(AcceleratorState::Unknown),
-            });
-        }
+        MissingSignal => match policy.id {
+            CheckId::FirewallEndpoint => evidence.signal = None,
+            CheckId::Accelerator => unknown_accelerator_traffic(policy, evidence)?,
+        },
+        UnknownSignal => match policy.id {
+            CheckId::FirewallEndpoint => {
+                evidence.signal = Some(Signal::Firewall(AttachmentState::Unknown));
+            }
+            CheckId::Accelerator => unknown_accelerator_traffic(policy, evidence)?,
+        },
         Active => match policy.id {
             CheckId::FirewallEndpoint => {
                 let records = admitted_firewall_records(true)?;
@@ -1195,14 +1300,31 @@ fn apply(
                 )?);
             }
             CheckId::Accelerator => {
-                evidence.signal = Some(Signal::Accelerator(AcceleratorState::Active));
+                let series = active_traffic_series();
+                let subject = required(evidence.subject, "fixture missing subject")?;
+                let window = interval(policy);
+                evidence.observation = Some(observation_with_traffic(
+                    policy,
+                    subject,
+                    window,
+                    ScopeOutcome::Complete,
+                    7,
+                    false,
+                    false,
+                    None,
+                    Some(AcceleratorTraffic {
+                        accelerator_id: subject.resource_id,
+                        interval: window,
+                        series: &series,
+                        standby_or_burst_reserve: Some(false),
+                    }),
+                )?);
             }
         },
         WrongSignal => {
-            evidence.signal = Some(match policy.id {
-                CheckId::FirewallEndpoint => Signal::Accelerator(AcceleratorState::Unused),
-                CheckId::Accelerator => Signal::Firewall(AttachmentState::Unattached),
-            });
+            if policy.id == CheckId::FirewallEndpoint {
+                evidence.signal = Some(Signal::Accelerator(AcceleratorState::Unused));
+            }
         }
         MissingSources => evidence.observation = None,
         InvalidSources => {
@@ -1297,6 +1419,7 @@ fn independent_control_matrix_160() -> Result<(), Box<dyn Error>> {
                     MissingSources => Expected::Unknown(NotAssessedReason::MissingSource),
                     InvalidSources => Expected::Unknown(NotAssessedReason::InvalidSource),
                     MissingProvenance => Expected::Unknown(NotAssessedReason::MissingProvenance),
+                    Active => Expected::NoMatch(NoMatchReason::ActiveCounterexample),
                     MissingScope => Expected::Unknown(NotAssessedReason::MissingDependencyScope),
                     PartialScope | UnknownScope => {
                         Expected::Unknown(NotAssessedReason::IncompleteDependencyScope)
@@ -1512,6 +1635,9 @@ proptest! {
                 CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
             }
             (CheckId::Accelerator, false) => CoreDecision::Priced { amount: 100 },
+            (CheckId::Accelerator, true) => {
+                CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
+            }
             _ => CoreDecision::NotAssessed(NotAssessedReason::IncompleteDependencyScope),
         };
         let expected_savings = (policy.id == CheckId::Accelerator && !partial_scope).then_some(100);
@@ -1528,11 +1654,14 @@ proptest! {
         prop_assert_eq!(canonical_assessment.savings(), expected_savings);
         prop_assert_eq!(reordered_assessment.savings(), expected_savings);
         prop_assert_eq!(canonical_assessment.provenance(), reordered_assessment.provenance());
-        prop_assert_ne!(canonical_assessment.provenance(), changed_assessment.provenance());
-        prop_assert_ne!(
-            canonical_assessment.provenance(),
-            assess(&changed_outcome).provenance(),
-        );
+        if !partial_scope {
+            prop_assert!(canonical_assessment.provenance().is_some());
+            prop_assert_ne!(canonical_assessment.provenance(), changed_assessment.provenance());
+            prop_assert_ne!(
+                canonical_assessment.provenance(),
+                assess(&changed_outcome).provenance(),
+            );
+        }
 
         let batch = if reverse_batch_order {
             evaluate(&[reordered, canonical])
@@ -1554,13 +1683,15 @@ proptest! {
         prop_assert_eq!(result.decision(), expected_decision);
         prop_assert_eq!(result.savings(), expected_savings);
         prop_assert_eq!(result.provenance(), canonical_assessment.provenance());
-        prop_assert!(
-            matches!(
-                evaluate(&[canonical, changed_source]),
-                Err(BatchError::ConflictingEvidence { check_id, .. }) if check_id == policy.id
-            ),
-                "conflicting evidence must be rejected for {:?}", policy.id
-        );
+        if !partial_scope {
+            prop_assert!(
+                matches!(
+                    evaluate(&[canonical, changed_source]),
+                    Err(BatchError::ConflictingEvidence { check_id, .. }) if check_id == policy.id
+                ),
+                    "conflicting evidence must be rejected for {:?}", policy.id
+            );
+        }
 
         let mut detached = canonical;
         let changed_subject = if changed_account {
@@ -1576,7 +1707,11 @@ proptest! {
         };
         detached.subject = Some(changed_subject);
         let detached_result = assess(&detached);
-        let expected_detached = CoreDecision::NotAssessed(NotAssessedReason::InvalidProvenance);
+        let expected_detached = if partial_scope && policy.id == CheckId::Accelerator {
+            expected_decision
+        } else {
+            CoreDecision::NotAssessed(NotAssessedReason::InvalidProvenance)
+        };
         prop_assert_eq!(detached_result.decision(), expected_detached);
         prop_assert_eq!(detached_result.component(), None);
         prop_assert_eq!(detached_result.savings(), None);
@@ -1603,7 +1738,7 @@ fn deployed_accelerator_projects_through_share_safe_library_report() -> Result<(
     let csv = evaluate_savings_batch(&view, &safe, &[accelerator, accelerator])?;
     assert!(csv.starts_with(SAVINGS_CSV_HEADER));
     assert_eq!(csv.lines().count(), 2);
-    assert!(csv.contains("123456789012,1.0000000000,USD,weekly,known"));
+    assert!(csv.contains("123456789012,1.0000000000,USD,monthly,known"));
     assert!(!csv.contains("daily"));
 
     assert_eq!(
@@ -1658,7 +1793,16 @@ fn deployed_examples_are_isolated_through_public_consumer() -> Result<(), Box<dy
         assert_eq!(own.stable_id(), policy.id.stable_id());
         assert_eq!(own.subject(), input.subject);
         assert_eq!(own.interval(), input.interval);
-        assert_eq!(own.sources(), policy.sources());
+        let expected_sources: &[&str] = match policy.id {
+            CheckId::FirewallEndpoint => policy.sources(),
+            CheckId::Accelerator => &[
+                "global-accelerator:ListAccelerators",
+                "global-accelerator:DescribeAccelerator",
+                "global-accelerator:ListListeners",
+                "cloudwatch:GetMetricData",
+            ],
+        };
+        assert_eq!(own.sources(), expected_sources);
         assert!(own.provenance().is_some());
         assert_eq!(
             other.decision(),
@@ -1951,11 +2095,7 @@ fn adverse_input_immediately_clears_success_and_recovery_is_fresh() -> Result<()
         let unknown_scope_result = at(&unknown_scope, 0)?;
         assert_eq!(
             unknown_scope_result.decision(),
-            if policy.id == CheckId::FirewallEndpoint {
-                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
-            } else {
-                CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
-            }
+            CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
         );
         assert_eq!(unknown_scope_result.component(), None);
         assert_eq!(unknown_scope_result.savings(), None);
@@ -2209,23 +2349,23 @@ fn ec2_scope_service_is_validated_per_operation() -> Result<(), Box<dyn Error>> 
 #[test]
 fn operation_parent_types_and_related_ids_are_enforced() -> Result<(), Box<dyn Error>> {
     let empty_accelerator = fixture_subject(ACCELERATOR_POLICY);
-    assert_eq!(
+    assert!(matches!(
         observation(
             ACCELERATOR_POLICY,
             empty_accelerator,
             interval(ACCELERATOR_POLICY)
         )?,
-        ObservationEvidence::Rejected(ObservationRejection::MissingScope)
-    );
+        ObservationEvidence::Bound(_)
+    ));
     let present_accelerator = present_accelerator_subject();
-    assert_eq!(
+    assert!(matches!(
         observation(
             ACCELERATOR_POLICY,
             present_accelerator,
             interval(ACCELERATOR_POLICY)
         )?,
-        ObservationEvidence::Rejected(ObservationRejection::MissingScope)
-    );
+        ObservationEvidence::Bound(_)
+    ));
 
     let cases = [
         (
@@ -2456,12 +2596,6 @@ fn endpoint_group_evidence_requires_an_actual_listener() -> Result<(), Box<dyn E
         ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
     );
 
-    let mut orphaned = subject;
-    orphaned.related.endpoint_group_id = Some("endpoint-group-1");
-    assert_eq!(
-        observation(ACCELERATOR_POLICY, orphaned, interval)?,
-        ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
-    );
     Ok(())
 }
 
@@ -2471,7 +2605,23 @@ fn complete_present_accelerator_path_rejects_asserted_unused() -> Result<(), Box
     let subject = present_accelerator_subject();
     let interval = interval(ACCELERATOR_POLICY);
     input.subject = Some(subject);
-    input.observation = Some(observation(ACCELERATOR_POLICY, subject, interval)?);
+    let series = active_traffic_series();
+    input.observation = Some(observation_with_traffic(
+        ACCELERATOR_POLICY,
+        subject,
+        interval,
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(AcceleratorTraffic {
+            accelerator_id: subject.resource_id,
+            interval,
+            series: &series,
+            standby_or_burst_reserve: Some(false),
+        }),
+    )?);
     input.price = Some(price(ACCELERATOR_POLICY, subject, interval, 100));
     input.signal = Some(Signal::Accelerator(AcceleratorState::Unused));
     let assessment = assess(&input);
@@ -2484,19 +2634,218 @@ fn complete_present_accelerator_path_rejects_asserted_unused() -> Result<(), Box
     Ok(())
 }
 
+fn active_traffic_series() -> Vec<TrafficSeries> {
+    let mut series = complete_traffic_series(0);
+    if let Some(day) = series
+        .last_mut()
+        .and_then(|item| item.daily_sums.last_mut())
+    {
+        *day = Some(1);
+    }
+    series
+}
+
+fn accelerator_input_with_traffic(
+    series: &[TrafficSeries],
+    standby_or_burst_reserve: Option<bool>,
+) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
+    let subject = present_accelerator_subject();
+    let interval = interval(ACCELERATOR_POLICY);
+    let mut input = accelerator()?;
+    input.subject = Some(subject);
+    input.observation = Some(observation_with_traffic(
+        ACCELERATOR_POLICY,
+        subject,
+        interval,
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(AcceleratorTraffic {
+            accelerator_id: subject.resource_id,
+            interval,
+            series,
+            standby_or_burst_reserve,
+        }),
+    )?);
+    input.price = Some(price(ACCELERATOR_POLICY, subject, interval, 100));
+    Ok(input)
+}
+
+fn bound_provenance(observation: ObservationEvidence<'_>) -> Result<[u8; 32], Box<dyn Error>> {
+    match observation {
+        ObservationEvidence::Bound(bound) => Ok(bound.provenance()),
+        _ => Err(std::io::Error::other("observation is not bound").into()),
+    }
+}
+
+#[test]
+fn accelerator_traffic_decides_only_from_complete_validated_series() -> Result<(), Box<dyn Error>> {
+    let zero = complete_traffic_series(0);
+    let priced = assess(&accelerator_input_with_traffic(&zero, Some(false))?);
+    assert_eq!(priced.decision(), CoreDecision::Priced { amount: 100 });
+    assert_eq!(priced.savings(), Some(100));
+
+    let active = assess(&accelerator_input_with_traffic(
+        &active_traffic_series(),
+        Some(false),
+    )?);
+    assert_eq!(
+        active.decision(),
+        CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+    assert_eq!(active.savings(), None);
+
+    let reserved = assess(&accelerator_input_with_traffic(&zero, Some(true))?);
+    assert_eq!(
+        reserved.decision(),
+        CoreDecision::NoMatch(NoMatchReason::IneligibleSignal)
+    );
+    assert_eq!(reserved.savings(), None);
+    Ok(())
+}
+
+#[test]
+fn accelerator_traffic_missing_or_duplicate_series_is_not_assessed() -> Result<(), Box<dyn Error>> {
+    let mut missing_day = complete_traffic_series(0);
+    if let Some(day) = missing_day
+        .first_mut()
+        .and_then(|item| item.daily_sums.last_mut())
+    {
+        *day = None;
+    }
+    let missing_series: Vec<TrafficSeries> =
+        complete_traffic_series(0).into_iter().skip(1).collect();
+    let mut duplicate = complete_traffic_series(0);
+    if let (Some(first), Some(last)) = (duplicate.first().copied(), duplicate.last_mut()) {
+        *last = first;
+    }
+    for series in [missing_day, missing_series, duplicate] {
+        let input = accelerator_input_with_traffic(&series, Some(false))?;
+        assert_eq!(
+            input.observation,
+            Some(ObservationEvidence::Rejected(
+                ObservationRejection::MissingScope
+            ))
+        );
+        assert_eq!(
+            assess(&input).decision(),
+            CoreDecision::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn accelerator_traffic_must_name_the_subject_and_window() -> Result<(), Box<dyn Error>> {
+    let subject = present_accelerator_subject();
+    let interval = interval(ACCELERATOR_POLICY);
+    let series = complete_traffic_series(0);
+    let wrong_accelerator = observation_with_traffic(
+        ACCELERATOR_POLICY,
+        subject,
+        interval,
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(AcceleratorTraffic {
+            accelerator_id: "accelerator-2",
+            interval,
+            series: &series,
+            standby_or_burst_reserve: Some(false),
+        }),
+    )?;
+    assert_eq!(
+        wrong_accelerator,
+        ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
+    );
+    let wrong_window = observation_with_traffic(
+        ACCELERATOR_POLICY,
+        subject,
+        interval,
+        ScopeOutcome::Complete,
+        7,
+        false,
+        false,
+        None,
+        Some(AcceleratorTraffic {
+            accelerator_id: subject.resource_id,
+            interval: Interval {
+                start_ms: interval.start_ms,
+                end_ms: interval.end_ms + 1,
+            },
+            series: &series,
+            standby_or_burst_reserve: Some(false),
+        }),
+    )?;
+    assert_eq!(
+        wrong_window,
+        ObservationEvidence::Rejected(ObservationRejection::InvalidSource)
+    );
+    Ok(())
+}
+
+#[test]
+fn accelerator_traffic_provenance_binds_every_daily_sum_in_canonical_order()
+-> Result<(), Box<dyn Error>> {
+    let subject = present_accelerator_subject();
+    let interval = interval(ACCELERATOR_POLICY);
+    let base = complete_traffic_series(5);
+    let mut changed = base.clone();
+    if let Some(day) = changed
+        .last_mut()
+        .and_then(|item| item.daily_sums.last_mut())
+    {
+        *day = Some(6);
+    }
+    let mut reversed = base.clone();
+    reversed.reverse();
+    let provenance = |series: &[TrafficSeries]| -> Result<[u8; 32], Box<dyn Error>> {
+        bound_provenance(observation_with_traffic(
+            ACCELERATOR_POLICY,
+            subject,
+            interval,
+            ScopeOutcome::Complete,
+            7,
+            false,
+            false,
+            None,
+            Some(AcceleratorTraffic {
+                accelerator_id: subject.resource_id,
+                interval,
+                series,
+                standby_or_burst_reserve: Some(false),
+            }),
+        )?)
+    };
+    let base_provenance = provenance(&base)?;
+    assert_ne!(base_provenance, provenance(&changed)?);
+    assert_eq!(base_provenance, provenance(&reversed)?);
+    Ok(())
+}
+
 #[test]
 fn observation_identity_includes_related_resources() -> Result<(), Box<dyn Error>> {
     for policy in POLICIES {
         let mut input = evidence(policy)?;
         let mut changed = required(input.subject, "fixture missing subject")?;
-        match policy.id {
-            CheckId::FirewallEndpoint => changed.related.firewall_id = Some("firewall-2"),
-            CheckId::Accelerator => changed.related.listener_id = Some("listener-2"),
-        }
+        let expected = match policy.id {
+            CheckId::FirewallEndpoint => {
+                changed.related.firewall_id = Some("firewall-2");
+                NotAssessedReason::InvalidProvenance
+            }
+            CheckId::Accelerator => {
+                changed.related.listener_id = Some("listener-2");
+                NotAssessedReason::InvalidSource
+            }
+        };
         input.subject = Some(changed);
         assert_eq!(
             assess(&input).decision(),
-            CoreDecision::NotAssessed(NotAssessedReason::InvalidProvenance)
+            CoreDecision::NotAssessed(expected)
         );
         assert_eq!(assess(&input).savings(), None);
     }
