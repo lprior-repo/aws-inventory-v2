@@ -2552,7 +2552,7 @@ fn policy_table_binds_kind_source_units_lookback_exclusions_and_remediation()
         assert!(policy.lookback_ms > 0);
     }
     assert_eq!(FIREWALL_POLICY.lookback_ms, 86_400_000);
-    assert_eq!(ACCELERATOR_POLICY.lookback_ms, 604_800_000);
+    assert_eq!(ACCELERATOR_POLICY.lookback_ms, 2_592_000_000);
     Ok(())
 }
 

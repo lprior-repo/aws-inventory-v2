@@ -48,6 +48,7 @@ pub(super) fn core_signal(signal: Signal) -> CoreSignal {
             state: match state {
                 AcceleratorState::Unused => SignalState::Unused,
                 AcceleratorState::Active => SignalState::Active,
+                AcceleratorState::Reserved => SignalState::Reserved,
                 AcceleratorState::Unknown => SignalState::Unknown,
             },
         },
@@ -91,25 +92,7 @@ pub(super) fn effective_signal(
             && scope == Some(ScopeState::Complete)
         {
             match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => {
-                    let has_listeners = observation.endpoint_group_inventory_has_listeners();
-                    let has_items = observation.endpoint_group_inventory_has_items();
-                    let empty = observation.endpoint_group_inventory_empty();
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        reveal(super::effective_signal_spec);
-                        assert(has_listeners == observation.endpoint_inventory_has_listeners_spec());
-                        assert(has_items == observation.endpoint_inventory_has_items_spec());
-                        assert(empty == observation.endpoint_inventory_empty_spec());
-                    }
-                    if has_listeners || has_items {
-                        AcceleratorState::Active
-                    } else if empty {
-                        AcceleratorState::Unused
-                    } else {
-                        AcceleratorState::Unknown
-                    }
-                }
+                Some(ObservationEvidence::Bound(observation)) => observation.accelerator_state(),
                 _ => AcceleratorState::Unknown,
             }
         } else {
@@ -119,9 +102,7 @@ pub(super) fn effective_signal(
         #[cfg(inventory_verus)]
         proof! {
             reveal(super::effective_signal_spec);
-            reveal(BoundObservation::endpoint_inventory_empty_spec);
-            reveal(BoundObservation::endpoint_inventory_has_listeners_spec);
-            reveal(BoundObservation::endpoint_inventory_has_items_spec);
+            reveal(BoundObservation::accelerator_state_spec);
             assert(result == super::effective_signal_spec(*evidence, source, provenance, scope));
         }
         return result;

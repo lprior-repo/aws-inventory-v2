@@ -103,25 +103,31 @@ exec fn synthetic_observation_for(
         result matches ObservationEvidence::Bound(observation) && observation.identity_spec(
             policy.id,
             subject,
-        ) && observation.interval_spec() == interval && observation.source_mask_spec() == 7
-            && observation.scope_spec() == ScopeState::Complete
-            && observation.provenance_valid_spec() == provenance_valid
-            && observation.observed_attachment_spec() == if policy.id == CheckId::FirewallEndpoint {
-            Some(AttachmentState::Unattached)
+        ) && observation.interval_spec() == interval && observation.source_mask_spec() == if policy.id == CheckId::FirewallEndpoint {
+            15u8
         } else {
-            None
-        } && observation.endpoint_inventory_empty_spec() == (policy.id == CheckId::Accelerator),
+            7u8
+        } && observation.scope_spec() == ScopeState::Complete
+            && observation.provenance_valid_spec() == provenance_valid
+            && (policy.id matches CheckId::FirewallEndpoint ==> observation.observed_attachment_spec() matches Some(AttachmentState::Unattached))
+            && (policy.id matches CheckId::Accelerator ==> observation.observed_attachment_spec() matches None)
+            && (policy.id matches CheckId::Accelerator ==> observation.accelerator_state_spec() matches AcceleratorState::Unused)
+            && (policy.id matches CheckId::FirewallEndpoint ==> observation.accelerator_state_spec() matches AcceleratorState::Unknown),
 {
     let source_mask = required_source_mask_for_subject(policy.id, subject);
-    let observed_attachment = if policy.id == CheckId::FirewallEndpoint {
-        Some(AttachmentState::Unattached)
-    } else {
-        None
+    let observed_attachment = match policy.id {
+        CheckId::FirewallEndpoint => Some(AttachmentState::Unattached),
+        CheckId::Accelerator => None,
     };
-    let endpoint_inventory = if policy.id == CheckId::Accelerator {
-        Some(EndpointGroupInventoryEvidence::from_validated_counts(0, 0, 0))
-    } else {
-        None
+    let accelerator_traffic = match policy.id {
+        CheckId::Accelerator => {
+            let traffic = AcceleratorTrafficEvidence::from_validated(false, Some(false));
+            proof {
+                assert(traffic.state_spec() == AcceleratorState::Unused);
+            }
+            Some(traffic)
+        }
+        CheckId::FirewallEndpoint => None,
     };
     let result = ObservationEvidence::Bound(
         BoundObservation::witness(
@@ -132,7 +138,7 @@ exec fn synthetic_observation_for(
             ScopeState::Complete,
             provenance_valid,
             observed_attachment,
-            endpoint_inventory,
+            accelerator_traffic,
         ),
     );
     result
@@ -185,14 +191,16 @@ exec fn synthetic_evidence(policy: Policy, amount: i128) -> (result: NetworkEvid
         result.protection == Some(Protection::Unprotected),
         result.subject matches Some(subject) && result.observation matches Some(
             ObservationEvidence::Bound(observation),
-        ) && observation.identity_spec(policy.id, subject) && observation.source_mask_spec() == 7
+        ) && observation.identity_spec(policy.id, subject)
+            && (policy.id matches CheckId::FirewallEndpoint ==> observation.source_mask_spec() == 15)
+            && (policy.id matches CheckId::Accelerator ==> observation.source_mask_spec() == 7)
             && observation.scope_spec() == ScopeState::Complete
             && observation.provenance_valid_spec(),
         result.interval matches Some(interval) && result.observation matches Some(
             ObservationEvidence::Bound(observation),
-        ) && observation.interval_spec() == interval && (policy.id == CheckId::FirewallEndpoint
-            ==> observation.observed_attachment_spec() == Some(AttachmentState::Unattached)) && (
-        policy.id == CheckId::Accelerator ==> observation.endpoint_inventory_empty_spec()),
+        ) && observation.interval_spec() == interval
+            && (policy.id matches CheckId::FirewallEndpoint ==> observation.observed_attachment_spec() matches Some(AttachmentState::Unattached))
+            && (policy.id matches CheckId::Accelerator ==> observation.accelerator_state_spec() matches AcceleratorState::Unused),
         result.subject matches Some(subject) && result.price matches Some(
             PriceEvidence::Bound(price),
         ) && price.identity_spec(policy.id, subject) && price.amount_spec() == amount
@@ -264,7 +272,7 @@ exec fn synthetic_witness_id_isolation() {
         assert(firewall_input.interval matches Some(interval) && interval.start_ms == 0 && interval.end_ms == FIREWALL_POLICY.lookback_ms);
         assert(accelerator_input.interval matches Some(interval) && interval.start_ms == 0 && interval.end_ms == ACCELERATOR_POLICY.lookback_ms);
         assert(firewall_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: FIREWALL_POLICY.lookback_ms } && observation.observed_attachment_spec() == Some(AttachmentState::Unattached));
-        assert(accelerator_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: ACCELERATOR_POLICY.lookback_ms } && observation.endpoint_inventory_empty_spec());
+        assert(accelerator_input.observation matches Some(ObservationEvidence::Bound(observation)) && observation.interval_spec() == Interval { start_ms: 0, end_ms: ACCELERATOR_POLICY.lookback_ms } && observation.accelerator_state_spec() == AcceleratorState::Unused);
         reveal(core_interval_spec);
         reveal(valid_absolute_interval_spec);
         assert(core_interval_spec(FIREWALL_POLICY, firewall_input.interval, firewall_input.observation, firewall_input.price) matches Some(core_interval) && core_interval.start_ms == 0 && core_interval.end_ms == FIREWALL_POLICY.lookback_ms);

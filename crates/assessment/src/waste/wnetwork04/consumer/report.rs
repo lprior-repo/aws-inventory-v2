@@ -214,7 +214,7 @@ fn project_savings_batch(
     for row in &rows {
         let period = match row.check_id {
             super::CheckId::FirewallEndpoint => BillingPeriod::Daily,
-            super::CheckId::Accelerator => BillingPeriod::Weekly,
+            super::CheckId::Accelerator => BillingPeriod::Monthly,
         };
         recommendations.push(
             SavingsRecommendationInput::new(row.finding, Some(row.amount.as_str()), "USD", period)

@@ -64,6 +64,7 @@ impl Policy {
                 "network-firewall:ListFirewalls",
                 "network-firewall:ListVpcEndpointAssociations",
                 "ec2:DescribeVpcEndpoints",
+                "ec2:DescribeRouteTables",
             ],
             CheckId::Accelerator => &[
                 "global-accelerator:ListAccelerators",

@@ -18,6 +18,8 @@ use crate::evidence::view::ScopeOutcomeEvidence;
 use inventory_core::inventory::{Observation, ResourceKey, ScopeOutcome};
 #[cfg(not(inventory_verus))]
 use inventory_core::record::{FieldId, ValueRef};
+#[cfg(not(inventory_verus))]
+use crate::maps::vpc::{MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields};
 
 #[cfg(not(inventory_verus))]
 #[path = "consumer/batch.rs"]
@@ -139,6 +141,7 @@ pub enum AttachmentState {
 pub enum AcceleratorState {
     Unused,
     Active,
+    Reserved,
     Unknown,
 }
 
@@ -161,77 +164,56 @@ pub enum ObservationRejection {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EndpointGroupInventoryEvidence {
-    listeners: usize,
-    complete_endpoint_group_scopes: usize,
-    endpoint_groups: usize,
+pub struct AcceleratorTrafficEvidence {
+    pub traffic_observed: bool,
+    pub standby_or_burst_reserve: Option<bool>,
 }
 
 #[cfg(inventory_verus)]
 verus! {
 
-impl EndpointGroupInventoryEvidence {
-    pub closed spec fn complete_spec(&self) -> bool {
-        self.listeners == self.complete_endpoint_group_scopes
-    }
-
-    pub closed spec fn empty_spec(&self) -> bool {
-        self.complete_spec() && self.listeners == 0 && self.endpoint_groups == 0
-    }
-
-    pub closed spec fn has_listeners_spec(&self) -> bool {
-        self.complete_spec() && self.listeners > 0
-    }
-
-    pub closed spec fn has_items_spec(&self) -> bool {
-        self.complete_spec() && self.endpoint_groups > 0
+impl AcceleratorTrafficEvidence {
+    pub open spec fn state_spec(&self) -> AcceleratorState {
+        if self.traffic_observed {
+            AcceleratorState::Active
+        } else {
+            match self.standby_or_burst_reserve {
+                None => AcceleratorState::Unknown,
+                Some(true) => AcceleratorState::Reserved,
+                Some(false) => AcceleratorState::Unused,
+            }
+        }
     }
 }
 
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-impl EndpointGroupInventoryEvidence {
-    #[cfg_attr(inventory_verus, verus_spec(result =>
-        requires listeners == complete_endpoint_group_scopes,
-        ensures result.empty_spec() == (listeners == 0 && endpoint_groups == 0),
+impl AcceleratorTrafficEvidence {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.traffic_observed == traffic_observed,
+        result.standby_or_burst_reserve == standby_or_burst_reserve,
     ))]
-    pub(crate) const fn from_validated_counts(
-        listeners: usize,
-        complete_endpoint_group_scopes: usize,
-        endpoint_groups: usize,
+    pub(crate) const fn from_validated(
+        traffic_observed: bool,
+        standby_or_burst_reserve: Option<bool>,
     ) -> Self {
-        let result = Self {
-            listeners,
-            complete_endpoint_group_scopes,
-            endpoint_groups,
-        };
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(EndpointGroupInventoryEvidence::complete_spec);
-            reveal(EndpointGroupInventoryEvidence::empty_spec);
-            assert(result.empty_spec() == (listeners == 0 && endpoint_groups == 0));
+        Self {
+            traffic_observed,
+            standby_or_burst_reserve,
         }
-        result
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.complete_spec()))]
-    pub const fn is_complete(&self) -> bool {
-        self.listeners == self.complete_endpoint_group_scopes
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.empty_spec()))]
-    pub const fn is_empty(&self) -> bool {
-        self.is_complete() && self.listeners == 0 && self.endpoint_groups == 0
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.has_listeners_spec()))]
-    pub const fn has_listeners(&self) -> bool {
-        self.is_complete() && self.listeners > 0
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.has_items_spec()))]
-    pub const fn has_items(&self) -> bool {
-        self.is_complete() && self.endpoint_groups > 0
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.state_spec()))]
+    pub const fn state(&self) -> AcceleratorState {
+        if self.traffic_observed {
+            AcceleratorState::Active
+        } else {
+            match self.standby_or_burst_reserve {
+                None => AcceleratorState::Unknown,
+                Some(true) => AcceleratorState::Reserved,
+                Some(false) => AcceleratorState::Unused,
+            }
+        }
     }
 }
 
@@ -250,7 +232,7 @@ pub struct BoundObservation<'a> {
     provenance: [u8; 32],
     provenance_valid: bool,
     observed_attachment: Option<AttachmentState>,
-    endpoint_group_inventory: Option<EndpointGroupInventoryEvidence>,
+    accelerator_traffic: Option<AcceleratorTrafficEvidence>,
 }
 
 #[cfg(inventory_verus)]
@@ -278,28 +260,14 @@ impl<'a> BoundObservation<'a> {
         self.observed_attachment
     }
 
-    pub closed spec fn endpoint_inventory_spec(&self) -> Option<EndpointGroupInventoryEvidence> {
-        self.endpoint_group_inventory
+    pub closed spec fn accelerator_traffic_spec(&self) -> Option<AcceleratorTrafficEvidence> {
+        self.accelerator_traffic
     }
 
-    pub closed spec fn endpoint_inventory_empty_spec(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.empty_spec(),
-            None => false,
-        }
-    }
-
-    pub closed spec fn endpoint_inventory_has_listeners_spec(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.has_listeners_spec(),
-            None => false,
-        }
-    }
-
-    pub closed spec fn endpoint_inventory_has_items_spec(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.has_items_spec(),
-            None => false,
+    pub closed spec fn accelerator_state_spec(&self) -> AcceleratorState {
+        match self.accelerator_traffic {
+            Some(traffic) => traffic.state_spec(),
+            None => AcceleratorState::Unknown,
         }
     }
 
@@ -396,10 +364,10 @@ impl<'a> BoundObservation<'a> {
         result.scope_spec() == scope,
         result.provenance_valid_spec() == provenance_valid,
         result.observed_attachment_spec() == observed_attachment,
-        result.endpoint_inventory_spec() == endpoint_group_inventory,
-        result.endpoint_inventory_empty_spec() == match endpoint_group_inventory {
-            Some(inventory) => inventory.empty_spec(),
-            None => false,
+        result.accelerator_traffic_spec() == accelerator_traffic,
+        result.accelerator_state_spec() == match accelerator_traffic {
+            Some(traffic) => traffic.state_spec(),
+            None => AcceleratorState::Unknown,
         },
     )]
     pub(crate) const fn witness(
@@ -410,7 +378,7 @@ impl<'a> BoundObservation<'a> {
         scope: ScopeState,
         provenance_valid: bool,
         observed_attachment: Option<AttachmentState>,
-        endpoint_group_inventory: Option<EndpointGroupInventoryEvidence>,
+        accelerator_traffic: Option<AcceleratorTrafficEvidence>,
     ) -> Self {
         let result = Self {
             check_id,
@@ -425,15 +393,14 @@ impl<'a> BoundObservation<'a> {
             provenance: [1; 32],
             provenance_valid,
             observed_attachment,
-            endpoint_group_inventory,
+            accelerator_traffic,
         };
         proof! {
-            reveal(BoundObservation::endpoint_inventory_empty_spec);
-            reveal(EndpointGroupInventoryEvidence::empty_spec);
-            reveal(EndpointGroupInventoryEvidence::complete_spec);
-            assert(result.endpoint_inventory_empty_spec() == match endpoint_group_inventory {
-                Some(inventory) => inventory.empty_spec(),
-                None => false,
+            reveal(BoundObservation::accelerator_state_spec);
+            reveal(AcceleratorTrafficEvidence::state_spec);
+            assert(result.accelerator_state_spec() == match accelerator_traffic {
+                Some(traffic) => traffic.state_spec(),
+                None => AcceleratorState::Unknown,
             });
         }
         result
@@ -452,27 +419,11 @@ impl BoundObservation<'_> {
         self.provenance_valid
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.endpoint_inventory_empty_spec()))]
-    pub const fn endpoint_group_inventory_empty(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.is_empty(),
-            None => false,
-        }
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.endpoint_inventory_has_listeners_spec()))]
-    pub const fn endpoint_group_inventory_has_listeners(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.has_listeners(),
-            None => false,
-        }
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.endpoint_inventory_has_items_spec()))]
-    pub const fn endpoint_group_inventory_has_items(&self) -> bool {
-        match self.endpoint_group_inventory {
-            Some(inventory) => inventory.has_items(),
-            None => false,
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.accelerator_state_spec()))]
+    pub const fn accelerator_state(&self) -> AcceleratorState {
+        match self.accelerator_traffic {
+            Some(traffic) => traffic.state(),
+            None => AcceleratorState::Unknown,
         }
     }
 }
@@ -483,6 +434,95 @@ pub struct ObservationRecordFields {
     pub association_fields: Option<(FieldId, FieldId)>,
     pub accelerator_arn_field: Option<FieldId>,
     pub listener_arn_field: Option<FieldId>,
+    pub route_table_fields: Option<RouteTableFields>,
+}
+
+#[cfg(not(inventory_verus))]
+pub const TRAFFIC_DAYS: usize = 30;
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrafficMetric {
+    NewFlowCount,
+    ActiveFlowCount,
+    ProcessedBytesIn,
+    ProcessedBytesOut,
+}
+
+#[cfg(not(inventory_verus))]
+impl TrafficMetric {
+    const fn index(self) -> u32 {
+        match self {
+            Self::NewFlowCount => 0,
+            Self::ActiveFlowCount => 1,
+            Self::ProcessedBytesIn => 2,
+            Self::ProcessedBytesOut => 3,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrafficDimension {
+    Accelerator,
+    Listener,
+    EndpointGroup,
+}
+
+#[cfg(not(inventory_verus))]
+impl TrafficDimension {
+    const fn index(self) -> u32 {
+        match self {
+            Self::Accelerator => 0,
+            Self::Listener => 1,
+            Self::EndpointGroup => 2,
+        }
+    }
+}
+
+/// One CloudWatch series of the accelerator, as complete daily sums over the
+/// policy window. A `None` day means the series or that day is missing.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+pub struct TrafficSeries {
+    pub metric: TrafficMetric,
+    pub dimension: TrafficDimension,
+    pub daily_sums: [Option<u64>; TRAFFIC_DAYS],
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+pub struct AcceleratorTraffic<'a> {
+    pub series: &'a [TrafficSeries],
+    pub standby_or_burst_reserve: Option<bool>,
+}
+
+#[cfg(not(inventory_verus))]
+fn accelerator_traffic_evidence(
+    traffic: Option<AcceleratorTraffic<'_>>,
+) -> Option<AcceleratorTrafficEvidence> {
+    const ALL_SERIES: u32 = 0x0fff;
+    let traffic = traffic?;
+    let mut seen = 0u32;
+    let mut observed = false;
+    for series in traffic.series {
+        let bit = 1u32 << (series.metric.index() * 3 + series.dimension.index());
+        if seen & bit != 0 {
+            return None;
+        }
+        seen |= bit;
+        for day in series.daily_sums {
+            let sum = day?;
+            observed |= sum > 0;
+        }
+    }
+    if seen != ALL_SERIES {
+        return None;
+    }
+    Some(AcceleratorTrafficEvidence::from_validated(
+        observed,
+        traffic.standby_or_burst_reserve,
+    ))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -517,6 +557,7 @@ enum ParentIdentity {
     Firewall,
     VpcEndpoint,
     Listener,
+    Regional,
 }
 
 #[cfg(not(inventory_verus))]
@@ -535,7 +576,7 @@ fn records_have_complete_endpoint_group_scopes(
     accelerator_arn_field: Option<FieldId>,
     listener_arn_field: Option<FieldId>,
     scopes: &[ScopeOutcomeEvidence<'_>],
-) -> Option<EndpointGroupInventoryEvidence> {
+) -> Option<()> {
     let records = records?;
     let accelerator_arn_field = accelerator_arn_field?;
     let listener_arn_field = listener_arn_field?;
@@ -612,7 +653,6 @@ fn records_have_complete_endpoint_group_scopes(
         return None;
     }
 
-    let mut endpoint_group_count = 0usize;
     let mut subject_endpoint_group_present = false;
     for endpoint_group in records.iter().filter(|record| {
         let key = record.key();
@@ -659,7 +699,6 @@ fn records_have_complete_endpoint_group_scopes(
                 .listener_id
                 .is_none_or(|listener_id| listener_id == listener_arn)
         {
-            endpoint_group_count = endpoint_group_count.checked_add(1)?;
             subject_endpoint_group_present |=
                 subject.related.endpoint_group_id == Some(endpoint_group.key().id.as_str());
         }
@@ -667,11 +706,7 @@ fn records_have_complete_endpoint_group_scopes(
     if subject.related.endpoint_group_id.is_some() && !subject_endpoint_group_present {
         return None;
     }
-    Some(EndpointGroupInventoryEvidence::from_validated_counts(
-        listener_count,
-        child_scope_count,
-        endpoint_group_count,
-    ))
+    Some(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -696,6 +731,12 @@ fn source_spec(check_id: CheckId, service: &str, operation: &str) -> Option<Sour
             service: "ec2",
             kind: "AWS::EC2::VPCEndpoint",
             parent: ParentIdentity::VpcEndpoint,
+        },
+        (CheckId::FirewallEndpoint, "ec2", "DescribeRouteTables") => SourceSpec {
+            bit: 8,
+            service: "ec2",
+            kind: "AWS::EC2::RouteTable",
+            parent: ParentIdentity::Regional,
         },
         (CheckId::Accelerator, "global-accelerator", "ListAccelerators") => SourceSpec {
             bit: 1,
@@ -732,6 +773,7 @@ fn firewall_attachment_from_records(
     records: &[Observation],
     firewall_arn_field: FieldId,
     vpc_endpoint_id_field: FieldId,
+    route_table_fields: Option<RouteTableFields>,
 ) -> Option<AttachmentState> {
     if scope != ScopeState::Complete {
         return None;
@@ -770,8 +812,57 @@ fn firewall_attachment_from_records(
     if endpoint_count != 1 {
         return None;
     }
-    Some(if associated {
+    if associated {
+        return Some(AttachmentState::Attached);
+    }
+    route_attachment(subject, records, route_table_fields?, endpoint_id)
+}
+
+/// Route-table evidence for a firewall endpoint that has no firewall association.
+/// A route whose target is the endpoint attaches it. Inspection and failover
+/// routes (default destinations, or routes that are not active) are excluded
+/// from the finding and leave the attachment unknown.
+#[cfg(not(inventory_verus))]
+fn route_attachment(
+    subject: Subject<'_>,
+    records: &[Observation],
+    fields: RouteTableFields,
+    endpoint_id: &str,
+) -> Option<AttachmentState> {
+    let mut row_budget = MAX_ROUTE_ROWS;
+    let mut referenced = false;
+    let mut excluded = false;
+    for route_table in records.iter().filter(|record| {
+        let key = record.key();
+        key.account.as_str() == subject.account
+            && key.region.as_str() == subject.region
+            && key.kind.as_str() == "AWS::EC2::RouteTable"
+    }) {
+        let vpc_id = fields.route_table_vpc_id(route_table).ok()??;
+        let (_, routes, status) = fields.parse(route_table, vpc_id, &mut row_budget);
+        if routes != RouteCollection::Present {
+            return None;
+        }
+        let RouteFactStatus::Observed { routes, .. } = status else {
+            return None;
+        };
+        for route in routes.iter() {
+            if route.target_kind != "gateway" || route.target_id != endpoint_id {
+                continue;
+            }
+            if matches!(route.destination, "0.0.0.0/0" | "::/0")
+                || route.state != Some("active")
+            {
+                excluded = true;
+            } else {
+                referenced = true;
+            }
+        }
+    }
+    Some(if referenced {
         AttachmentState::Attached
+    } else if excluded {
+        AttachmentState::Unknown
     } else {
         AttachmentState::Unattached
     })
@@ -783,11 +874,15 @@ fn parent_id<'a>(subject: Subject<'a>, parent: ParentIdentity) -> Option<&'a str
         ParentIdentity::Firewall => subject.related.firewall_id,
         ParentIdentity::VpcEndpoint => subject.related.vpc_endpoint_id,
         ParentIdentity::Listener => subject.related.listener_id,
+        ParentIdentity::Regional => None,
     }
 }
 
 #[cfg(not(inventory_verus))]
 fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&ResourceKey>) -> bool {
+    if matches!(spec.parent, ParentIdentity::Regional) {
+        return parent.is_none();
+    }
     let (Some(parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent)) else {
         return false;
     };
@@ -800,23 +895,28 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
-        CheckId::FirewallEndpoint => 7,
+        CheckId::FirewallEndpoint => 15,
         CheckId::Accelerator => 15,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == 7))]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    ensures
+        (check_id == CheckId::Accelerator) ==> result == 7,
+        (check_id == CheckId::FirewallEndpoint) ==> result == 15,
+))]
 pub const fn required_source_mask_for_subject(check_id: CheckId, _subject: Subject<'_>) -> u8 {
     match check_id {
         CheckId::Accelerator => 7,
-        CheckId::FirewallEndpoint => 7,
+        CheckId::FirewallEndpoint => 15,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    subject.is_some() ==> result == 7
+    (subject.is_some() && check_id == CheckId::Accelerator) ==> result == 7,
+    (subject.is_some() && check_id == CheckId::FirewallEndpoint) ==> result == 15,
 ))]
 fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     match subject {
@@ -873,7 +973,9 @@ impl<'a> ObservationEvidence<'a> {
                 association_fields: None,
                 accelerator_arn_field: None,
                 listener_arn_field: None,
+                route_table_fields: None,
             },
+            None,
         )
     }
 
@@ -884,6 +986,7 @@ impl<'a> ObservationEvidence<'a> {
         scopes: &[ScopeOutcomeEvidence<'_>],
         records: &[Observation],
         record_fields: ObservationRecordFields,
+        accelerator_traffic: Option<AcceleratorTraffic<'_>>,
     ) -> Self {
         Self::from_scopes_inner(
             check_id,
@@ -892,6 +995,7 @@ impl<'a> ObservationEvidence<'a> {
             scopes,
             Some(records),
             record_fields,
+            accelerator_traffic,
         )
     }
 
@@ -902,6 +1006,7 @@ impl<'a> ObservationEvidence<'a> {
         scopes: &[ScopeOutcomeEvidence<'_>],
         records: Option<&[Observation]>,
         record_fields: ObservationRecordFields,
+        traffic: Option<AcceleratorTraffic<'_>>,
     ) -> Self {
         let policy = policy(check_id);
         if !valid_absolute_interval(policy, interval) {
@@ -912,18 +1017,22 @@ impl<'a> ObservationEvidence<'a> {
         }
         let required_sources = sources_for_subject(check_id, subject);
         let expected = required_source_mask_for_subject(check_id, subject);
-        #[cfg(not(inventory_verus))]
-        let endpoint_group_inventory = if check_id == CheckId::Accelerator {
-            let Some(inventory) = records_have_complete_endpoint_group_scopes(
+        let accelerator_traffic = if check_id == CheckId::Accelerator {
+            if records_have_complete_endpoint_group_scopes(
                 subject,
                 records,
                 record_fields.accelerator_arn_field,
                 record_fields.listener_arn_field,
                 scopes,
-            ) else {
+            )
+            .is_none()
+            {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            }
+            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
                 return Self::Rejected(ObservationRejection::MissingScope);
             };
-            Some(inventory)
+            Some(evidence)
         } else {
             None
         };
@@ -1000,6 +1109,7 @@ impl<'a> ObservationEvidence<'a> {
                         records,
                         firewall_arn_field,
                         vpc_endpoint_id_field,
+                        record_fields.route_table_fields,
                     )
                 }
                 _ => None,
@@ -1009,35 +1119,23 @@ impl<'a> ObservationEvidence<'a> {
         };
 
         let mut hasher = blake3::Hasher::new();
-        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v7\0");
+        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v8\0");
         hash_bytes(&mut hasher, check_id.stable_id().as_bytes());
         hash_bytes(&mut hasher, subject.account.as_bytes());
         hash_bytes(&mut hasher, subject.region.as_bytes());
         hash_bytes(&mut hasher, subject.kind.aws_kind().as_bytes());
         hash_bytes(&mut hasher, subject.resource_id.as_bytes());
-        match endpoint_group_inventory {
-            Some(inventory) => {
-                hash_bytes(&mut hasher, b"endpoint-group-inventory\0");
-                hash_bytes(
-                    &mut hasher,
-                    &u128::try_from(inventory.listeners)
-                        .unwrap_or(u128::MAX)
-                        .to_le_bytes(),
-                );
-                hash_bytes(
-                    &mut hasher,
-                    &u128::try_from(inventory.complete_endpoint_group_scopes)
-                        .unwrap_or(u128::MAX)
-                        .to_le_bytes(),
-                );
-                hash_bytes(
-                    &mut hasher,
-                    &u128::try_from(inventory.endpoint_groups)
-                        .unwrap_or(u128::MAX)
-                        .to_le_bytes(),
-                );
+        match accelerator_traffic {
+            Some(evidence) => {
+                hash_bytes(&mut hasher, b"accelerator-traffic\0");
+                hasher.update(&[u8::from(evidence.traffic_observed)]);
+                hasher.update(&[match evidence.standby_or_burst_reserve {
+                    None => 0,
+                    Some(false) => 1,
+                    Some(true) => 2,
+                }]);
             }
-            None => hash_bytes(&mut hasher, b"endpoint-group-inventory-missing\0"),
+            None => hash_bytes(&mut hasher, b"accelerator-traffic-missing\0"),
         }
         hash_optional(&mut hasher, subject.related.firewall_id);
         hash_optional(&mut hasher, subject.related.vpc_endpoint_id);
@@ -1095,7 +1193,7 @@ impl<'a> ObservationEvidence<'a> {
             provenance: *hasher.finalize().as_bytes(),
             provenance_valid: true,
             observed_attachment,
-            endpoint_group_inventory,
+            accelerator_traffic,
         })
     }
 }
@@ -1763,15 +1861,7 @@ pub open spec fn effective_signal_spec(
         } else {
             match evidence.observation {
                 Some(ObservationEvidence::Bound(observation)) => {
-                    if observation.endpoint_inventory_has_listeners_spec()
-                        || observation.endpoint_inventory_has_items_spec()
-                    {
-                        Some(Signal::Accelerator(AcceleratorState::Active))
-                    } else if observation.endpoint_inventory_empty_spec() {
-                        Some(Signal::Accelerator(AcceleratorState::Unused))
-                    } else {
-                        Some(Signal::Accelerator(AcceleratorState::Unknown))
-                    }
+                    Some(Signal::Accelerator(observation.accelerator_state_spec()))
                 },
                 _ => Some(Signal::Accelerator(AcceleratorState::Unknown)),
             }
@@ -1796,6 +1886,7 @@ pub open spec fn core_signal_spec(signal: Signal) -> CoreSignal {
             state: match state {
                 AcceleratorState::Unused => SignalState::Unused,
                 AcceleratorState::Active => SignalState::Active,
+                AcceleratorState::Reserved => SignalState::Reserved,
                 AcceleratorState::Unknown => SignalState::Unknown,
             },
         },

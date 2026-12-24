@@ -28,6 +28,7 @@ pub enum SignalState {
     Attached,
     Unused,
     Active,
+    Reserved,
     Unknown,
 }
 
@@ -113,7 +114,7 @@ pub const ACCELERATOR_POLICY: Policy = Policy {
     id: CheckId::Accelerator,
     kind: NetworkKind::Accelerator,
     threshold_minor: 100,
-    lookback_ms: 604_800_000,
+    lookback_ms: 2_592_000_000,
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
