@@ -579,9 +579,9 @@ fn production_rate_rejects_same_class_and_larger_alternative_offers() {
         dimensions: &[("regionCode", "us-east-1")],
         dimension_code: "SKU-RDS-ALT.term.hourly",
     };
-    for alternative in [&same_class, &larger_class, &incompatible_class] {
+    for alternative in [same_class, larger_class, incompatible_class] {
         assert_eq!(
-            RdsRates::from_price_index(&index, &resource, current, alternative.clone(), at),
+            RdsRates::from_price_index(&index, &resource, current, alternative, at),
             Err(RdsPriceError::MissingAlternativeOffer)
         );
     }

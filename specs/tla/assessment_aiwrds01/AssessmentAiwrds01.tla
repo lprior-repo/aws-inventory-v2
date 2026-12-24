@@ -1,6 +1,5 @@
 ---- MODULE AssessmentAiwrds01 ----
 EXTENDS Integers, Sequences, FiniteSets
-RECURSIVE SumSeq(_)
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "history", "batch", "retention", "accounting", "double-count"}
@@ -205,6 +204,7 @@ PublicationTotalDomain == {0} \cup {Savings(i) : i \in PublicationInputDomain}
                          \cup {Savings(i) + Savings(j) : i, j \in PublicationInputDomain}
 
 SeqToSet(seq) == {seq[i] : i \in 1..Len(seq)}
+RECURSIVE SumSeq(_)
 SumSeq(seq) == IF Len(seq) = 0 THEN 0 ELSE SumSeq(SubSeq(seq, 1, Len(seq) - 1)) + seq[Len(seq)]
 
 VARIABLES phase, call, public_result, consumer_result, history, publication,

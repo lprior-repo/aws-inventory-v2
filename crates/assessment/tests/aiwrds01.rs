@@ -478,7 +478,7 @@ fn exercise_public_consumer(
         let bytes = resolved_rate_bytes();
         let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, bytes)?;
         let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
-        for alternative in [&same_class_alt, &larger_alt, &incompatible_alt] {
+        for alternative in [same_class_alt, larger_alt, incompatible_alt] {
             let rejected_rates = RdsRates::from_price_index(
                 &index,
                 &key,
@@ -487,7 +487,7 @@ fn exercise_public_consumer(
                     dimensions: &[("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")],
                     dimension_code: "SKU-RDS.term.hourly",
                 },
-                alternative.clone(),
+                alternative,
                 at,
             );
             check!(rejected_rates.is_err());

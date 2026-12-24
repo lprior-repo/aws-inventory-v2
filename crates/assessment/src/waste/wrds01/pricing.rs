@@ -34,6 +34,7 @@ pub enum RdsPriceError {
     MissingAlternativeOffer,
 }
 
+#[derive(Clone, Copy)]
 pub struct RdsOfferQuery<'a> {
     pub sku: &'a str,
     pub dimensions: &'a [(&'a str, &'a str)],
