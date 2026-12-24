@@ -22,7 +22,7 @@ const AGGREGATE: &str = concat!(
     "WHERE expected.sweep_id=$1 AND NOT EXISTS(SELECT 1 FROM work_queue root_work ",
     "JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
     "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
-    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete'))), ",
+    "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 AND root_outcome.outcome='unobserved' AND root_outcome.detail=$2)))), ",
     "staged_lookup AS (",
     "INSERT INTO inventory_authority_lookup(planned_root_scope_key,source,work_scope_key,canonical) ",
     "SELECT planned_root_scope_key,source,work_scope_key,true FROM authority_work WHERE complete ",
@@ -57,8 +57,9 @@ const MISSES: &str = concat!(
     "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
     "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
     "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
-    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
-    "AND root_outcome.outcome='complete')))"
+    "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
+    "AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 ",
+    "AND root_outcome.outcome='unobserved' AND root_outcome.detail=$3))))"
 );
 const MEMBER_MISSES: &str = concat!(
     "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN sm.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN sm.missing_complete<2 THEN sm.missing_complete+1 ELSE sm.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
@@ -78,8 +79,9 @@ const MEMBER_MISSES: &str = concat!(
     "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
     "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
     "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
-    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
-    "AND root_outcome.outcome='complete')))"
+    "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
+    "AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 ",
+    "AND root_outcome.outcome='unobserved' AND root_outcome.detail=$3))))"
 );
 
 async fn validate_completion_roster(
@@ -118,6 +120,7 @@ pub(super) async fn stage(
     }
     sqlx::query(AGGREGATE)
         .bind(sweep.as_str())
+        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
         .execute(&mut **tx)
         .await?;
     stage_legacy(tx, sweep).await?;
@@ -289,6 +292,7 @@ pub(super) async fn misses(
     sqlx::query(MISSES)
         .bind(sweep.as_str())
         .bind(authority_fingerprint.as_slice())
+        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -313,6 +317,7 @@ pub(super) async fn member_misses(
     sqlx::query(MEMBER_MISSES)
         .bind(sweep.as_str())
         .bind(authority_fingerprint.as_slice())
+        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
         .execute(&mut **tx)
         .await?;
     Ok(())

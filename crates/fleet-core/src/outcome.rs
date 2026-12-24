@@ -14,7 +14,7 @@ pub enum Outcome {
     ContractMismatch,
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IncompleteScopes {
     pub partial: u64,
@@ -127,6 +127,8 @@ pub struct FleetTotals {
     pub pages: u64,
     pub scopes_complete: u64,
     pub scopes_incomplete: u64,
+    pub incomplete_scopes: IncompleteScopes,
+    pub scopes_incomplete_unclassified: u64,
     pub work_remaining: u64,
     pub api_attempts: u64,
     pub api_retries: u64,
@@ -196,6 +198,8 @@ impl FleetTotals {
             pages: self.pages,
             scopes_complete: self.scopes_complete,
             scopes_incomplete: self.scopes_incomplete,
+            incomplete_scopes: self.incomplete_scopes,
+            scopes_incomplete_unclassified: self.scopes_incomplete_unclassified,
             work_remaining: self.work_remaining,
             api_attempts: self.api_attempts,
             api_retries: self.api_retries,
@@ -240,6 +244,22 @@ impl FleetTotals {
         ] {
             add(target, value)?;
         }
+        match report.incomplete_scopes {
+            Some(scopes) => {
+                add(&mut self.incomplete_scopes.partial, scopes.partial)?;
+                add(
+                    &mut self.incomplete_scopes.inaccessible,
+                    scopes.inaccessible,
+                )?;
+                add(&mut self.incomplete_scopes.unsupported, scopes.unsupported)?;
+                add(&mut self.incomplete_scopes.failed, scopes.failed)?;
+                add(&mut self.incomplete_scopes.unobserved, scopes.unobserved)?;
+            }
+            None => add(
+                &mut self.scopes_incomplete_unclassified,
+                report.scopes_incomplete,
+            )?,
+        }
         Ok(())
     }
 }
@@ -249,4 +269,135 @@ fn add(target: &mut u64, value: u64) -> Result<()> {
         .checked_add(value)
         .ok_or(Error::Overflow("fleet totals"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Host;
+
+    fn plan() -> Result<FleetPlan> {
+        FleetPlan::from_toml(
+            br#"version = 1
+targets = [
+    { account = "111111111111", home_region = "us-east-1" },
+    { account = "222222222222", home_region = "us-east-1" },
+]"#,
+            &Host {
+                memory: crate::HostMemory {
+                    bytes: crate::FALLBACK_PAGE_MEMORY,
+                    source: crate::MemorySource::Fallback,
+                },
+                parallelism: crate::Parallelism::Unavailable,
+            },
+        )
+    }
+
+    fn report(
+        account: &str,
+        scopes_incomplete: u64,
+        incomplete_scopes: Option<IncompleteScopes>,
+    ) -> AccountReport {
+        AccountReport {
+            account: account.to_owned(),
+            outcome: Outcome::Partial,
+            elapsed_ms: 0,
+            counts_complete: true,
+            rows: 0,
+            resource_writes: 0,
+            pages: 0,
+            scopes_complete: 0,
+            scopes_incomplete,
+            incomplete_scopes,
+            work_remaining: 1,
+            api_attempts: 0,
+            api_retries: 0,
+            api_throttles: 0,
+            error_code: None,
+        }
+    }
+
+    fn breakdown(
+        partial: u64,
+        inaccessible: u64,
+        unsupported: u64,
+        failed: u64,
+        unobserved: u64,
+    ) -> IncompleteScopes {
+        IncompleteScopes {
+            partial,
+            inaccessible,
+            unsupported,
+            failed,
+            unobserved,
+        }
+    }
+
+    #[test]
+    fn breakdowns_sum_per_field_across_reports() -> Result<()> {
+        let plan = plan()?;
+        let mut totals = FleetTotals::default();
+        for (index, (scopes_incomplete, scopes)) in
+            [(3, breakdown(1, 2, 0, 0, 0)), (9, breakdown(0, 0, 4, 0, 5))]
+                .into_iter()
+                .enumerate()
+        {
+            let target = plan
+                .targets()
+                .get(index)
+                .ok_or_else(|| Error::Setting("missing test target"))?;
+            let outcome = AccountOutcome::new(
+                &plan,
+                target.id(),
+                report(target.account(), scopes_incomplete, Some(scopes)),
+            )?;
+            totals.record(&outcome)?;
+        }
+        assert_eq!(totals.incomplete_scopes, breakdown(1, 2, 4, 0, 5),);
+        assert_eq!(totals.scopes_incomplete, 12);
+        assert_eq!(totals.scopes_incomplete_unclassified, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn report_without_breakdown_counts_as_unclassified() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let mut totals = FleetTotals::default();
+        let outcome = AccountOutcome::new(&plan, target.id(), report(target.account(), 3, None))?;
+        totals.record(&outcome)?;
+        assert_eq!(totals.scopes_incomplete, 3);
+        assert_eq!(totals.scopes_incomplete_unclassified, 3);
+        assert_eq!(totals.incomplete_scopes, IncompleteScopes::default());
+        Ok(())
+    }
+
+    #[test]
+    fn overflow_in_breakdown_returns_error_and_leaves_totals_unchanged() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let mut totals = FleetTotals::default();
+        totals.incomplete_scopes.partial = u64::MAX;
+        let before = totals.clone();
+        let outcome = AccountOutcome::new(
+            &plan,
+            target.id(),
+            report(target.account(), 3, Some(breakdown(1, 0, 1, 1, 0))),
+        )?;
+        assert!(totals.record(&outcome).is_err());
+        assert_eq!(totals.incomplete_scopes.partial, u64::MAX);
+        assert_eq!(totals.scopes_incomplete, before.scopes_incomplete);
+        assert_eq!(
+            totals.scopes_incomplete_unclassified,
+            before.scopes_incomplete_unclassified,
+        );
+        assert_eq!(totals.reported_accounts(), before.reported_accounts());
+        Ok(())
+    }
 }
