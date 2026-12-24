@@ -11,7 +11,7 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::waste::wdynamodb03::{
     BillingMode, CheckId, Disposition, DynamoDbBinding, DynamoDbEvidence, DynamoDbInput,
     DynamoDbRates, DynamoDbRequest, EconomicEffect, EconomicUnit, FindingClass,
-    NoEconomicClaimReason, QuoteSource, assess_dynamodb,
+    NoEconomicClaimReason, QuoteSource, SavingsOutcome, assess_dynamodb, recommendations,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -178,6 +178,19 @@ fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
                 .iter()
                 .any(|item| &item.binding.resource == key)
         );
+    }
+    let savings = recommendations(&view, &assessment);
+    assert_eq!(savings.len(), 2);
+    for (key, finding) in [(&first_key, &first_finding), (&second_key, &second_finding)] {
+        let matching: Vec<_> = savings
+            .iter()
+            .filter(|recommendation| recommendation.finding.resource() == key)
+            .collect();
+        let [recommendation] = matching.as_slice() else {
+            return Err("expected one recommendation per account binding".into());
+        };
+        assert!(recommendation.finding.finding() == finding);
+        assert!(!matches!(recommendation.outcome, SavingsOutcome::NoFinding(_)));
     }
     Ok(())
 }

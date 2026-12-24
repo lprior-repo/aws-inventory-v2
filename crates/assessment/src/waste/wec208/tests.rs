@@ -176,7 +176,13 @@ fn valid_adverse_older_replay_and_newer_valid_recovery_replace_one_finding() {
     assert_eq!(log.entries()[0], adverse_retained);
 
     // An older valid replay must not displace the newer retained adverse finding.
-    let _older_replay = publish(check, &valid, first, &mut log);
+    let older_replay = publish(check, &valid, first, &mut log);
+    assert!(matches!(
+        older_replay,
+        Ok(_)
+            | Err(PublicationError::DuplicateObservation(_))
+            | Err(PublicationError::Fact(FactError::RevokedObservation))
+    ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0], adverse_retained);
 
