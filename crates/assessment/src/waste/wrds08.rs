@@ -10,7 +10,7 @@ verus! {
         left@ =~= right@
     }
 
-    pub open spec fn price_unit_is_gb_month_spec(unit: PriceUnit) -> bool {
+    pub closed spec fn price_unit_is_gb_month_spec(unit: PriceUnit) -> bool {
         match unit {
             PriceUnit::GbMonth => true,
             PriceUnit::Other => false,
@@ -1187,7 +1187,7 @@ verus! {
         start <= observation && effective_interval_covers_observation_spec(end, observation)
     }
 
-    pub open spec fn storage_type_eq_spec(left: StorageType, right: StorageType) -> bool {
+    pub closed spec fn storage_type_eq_spec(left: StorageType, right: StorageType) -> bool {
         match left {
             StorageType::Gp2 => match right { StorageType::Gp2 => true, _ => false },
             StorageType::Gp3 => match right { StorageType::Gp3 => true, _ => false },
@@ -1197,7 +1197,7 @@ verus! {
         }
     }
 
-    pub open spec fn database_engine_matches_spec(
+    pub closed spec fn database_engine_matches_spec(
         observed: Option<DatabaseEngine>,
         expected: DatabaseEngine,
     ) -> bool {
@@ -1207,7 +1207,7 @@ verus! {
         }
     }
 
-    pub open spec fn database_engine_eq_spec(left: DatabaseEngine, right: DatabaseEngine) -> bool {
+    pub closed spec fn database_engine_eq_spec(left: DatabaseEngine, right: DatabaseEngine) -> bool {
         match left {
             DatabaseEngine::AuroraMySql => match right { DatabaseEngine::AuroraMySql => true, _ => false },
             DatabaseEngine::AuroraPostgres => match right { DatabaseEngine::AuroraPostgres => true, _ => false },
@@ -1219,7 +1219,7 @@ verus! {
         }
     }
 
-    pub open spec fn deployment_matches_spec(
+    pub closed spec fn deployment_matches_spec(
         observed: Option<Deployment>,
         expected: Deployment,
     ) -> bool {
@@ -1229,7 +1229,7 @@ verus! {
         }
     }
 
-    pub open spec fn deployment_eq_spec(left: Deployment, right: Deployment) -> bool {
+    pub closed spec fn deployment_eq_spec(left: Deployment, right: Deployment) -> bool {
         match left {
             Deployment::Instance => match right { Deployment::Instance => true, _ => false },
             Deployment::MultiAzInstance => match right { Deployment::MultiAzInstance => true, _ => false },
@@ -1238,27 +1238,27 @@ verus! {
         }
     }
 
-    pub open spec fn resource_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
+    pub closed spec fn resource_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
         evidence.resource_digest == Some(price.resource_digest)
     }
 
-    pub open spec fn region_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
+    pub closed spec fn region_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
         evidence.region_digest == Some(price.region_digest)
     }
 
-    pub open spec fn scope_digest_bound_spec(price: PriceEvidence, scope: DependencyScope) -> bool {
+    pub closed spec fn scope_digest_bound_spec(price: PriceEvidence, scope: DependencyScope) -> bool {
         array_eq_spec(scope.scope_digest, price.scope_digest_spec())
             && array_eq_spec(scope.resource_digest, price.resource_digest_spec())
     }
 
-    pub open spec fn scope_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
+    pub closed spec fn scope_bound_spec(price: PriceEvidence, evidence: RdsEvidence) -> bool {
         match evidence.dependency_scope {
             Some(scope) => scope_digest_bound_spec(price, scope),
             None => false,
         }
     }
 
-    pub open spec fn quote_metadata_valid_spec(price: PriceEvidence) -> bool {
+    pub closed spec fn quote_metadata_valid_spec(price: PriceEvidence) -> bool {
         price.identity_verified_spec() && array_eq_spec(price.currency_spec(), *b"USD")
             && price_unit_is_gb_month_spec(price.unit_spec())
             && !digest_is_zero_spec(price.source_digest_spec())
@@ -1292,31 +1292,31 @@ verus! {
     }
 
     impl PriceEvidence {
-        pub open spec fn effective_at_observation_spec(self, observed_at: i64) -> bool {
+        pub closed spec fn effective_at_observation_spec(self, observed_at: i64) -> bool {
             self.effective_at <= observed_at
                 && effective_interval_covers_observation_spec(self.effective_until, observed_at)
         }
 
-        pub open spec fn identity_verified_spec(self) -> bool { self.identity_verified }
-        pub open spec fn resource_digest_spec(self) -> [u8; 32] { self.resource_digest }
-        pub open spec fn region_digest_spec(self) -> [u8; 32] { self.region_digest }
-        pub open spec fn unit_spec(self) -> PriceUnit { self.unit }
-        pub open spec fn storage_type_spec(self) -> StorageType { self.storage_type }
-        pub open spec fn currency_spec(self) -> [u8; 3] { self.currency }
-        pub open spec fn source_digest_spec(self) -> [u8; 32] { self.source_digest }
-        pub open spec fn source_date_spec(self) -> (u16, u8, u8) { self.source_date }
-        pub open spec fn effective_date_spec(self) -> (u16, u8, u8) { self.effective_date }
-        pub open spec fn effective_at_spec(self) -> i64 { self.effective_at }
-        pub open spec fn effective_until_spec(self) -> Option<i64> { self.effective_until }
-    pub open spec fn scope_digest_spec(self) -> [u8; 32] { self.scope_digest }
-    pub open spec fn database_engine_spec(self) -> DatabaseEngine { self.database_engine }
-        pub open spec fn deployment_spec(self) -> Deployment { self.deployment }
-        pub open spec fn rate_spec(self) -> Option<i128> { self.usd_micros_per_unit }
+        pub closed spec fn identity_verified_spec(self) -> bool { self.identity_verified }
+        pub closed spec fn resource_digest_spec(self) -> [u8; 32] { self.resource_digest }
+        pub closed spec fn region_digest_spec(self) -> [u8; 32] { self.region_digest }
+        pub closed spec fn unit_spec(self) -> PriceUnit { self.unit }
+        pub closed spec fn storage_type_spec(self) -> StorageType { self.storage_type }
+        pub closed spec fn currency_spec(self) -> [u8; 3] { self.currency }
+        pub closed spec fn source_digest_spec(self) -> [u8; 32] { self.source_digest }
+        pub closed spec fn source_date_spec(self) -> (u16, u8, u8) { self.source_date }
+        pub closed spec fn effective_date_spec(self) -> (u16, u8, u8) { self.effective_date }
+        pub closed spec fn effective_at_spec(self) -> i64 { self.effective_at }
+        pub closed spec fn effective_until_spec(self) -> Option<i64> { self.effective_until }
+    pub closed spec fn scope_digest_spec(self) -> [u8; 32] { self.scope_digest }
+    pub closed spec fn database_engine_spec(self) -> DatabaseEngine { self.database_engine }
+        pub closed spec fn deployment_spec(self) -> Deployment { self.deployment }
+        pub closed spec fn rate_spec(self) -> Option<i128> { self.usd_micros_per_unit }
 
     }
 
 
-    pub open spec fn price_rate_spec(price: PriceEvidence) -> Option<i128> {
+    pub closed spec fn price_rate_spec(price: PriceEvidence) -> Option<i128> {
         price.usd_micros_per_unit
     }
 
