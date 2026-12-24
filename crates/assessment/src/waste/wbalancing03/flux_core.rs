@@ -14,10 +14,6 @@ pub fn interval_fresh(start: u64, end: u64, now: u64) -> bool {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const LOOKBACK_SCALED_HOURS: i128 = 720 * SCALE;
-#[cfg_attr(inventory_verus, verus_verify)]
-pub const TARGET_GROUP_THRESHOLD: i128 = 0;
-#[cfg_attr(inventory_verus, verus_verify)]
-pub const CAPACITY_RESERVATION_THRESHOLD: i128 = 0;
 
 #[cfg_attr(
     flux,
@@ -106,45 +102,27 @@ pub fn capacity_reservation_inputs_admitted(
     kind_matches && source_matches && unit_matches && signal_matches
 }
 
-#[cfg_attr(
-    flux,
-    flux::sig(fn(quantity: i128) -> bool[quantity >= 0])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0)))]
-pub fn target_group_threshold_reached(quantity: i128) -> bool {
-    quantity >= 0
-}
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(quantity: i128) -> bool[quantity >= 0])
+    flux::sig(fn(max_attachments_present: bool, unattached_hours_present: bool, reference_count_present: bool) -> bool[max_attachments_present && unattached_hours_present && reference_count_present])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0)))]
-pub fn capacity_reservation_threshold_reached(quantity: i128) -> bool {
-    quantity >= 0
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(max_attachments_present: bool, unattached_hours_present: bool) -> bool[max_attachments_present && unattached_hours_present])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (max_attachments_present && unattached_hours_present)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (max_attachments_present && unattached_hours_present && reference_count_present)))]
 pub fn target_group_measurements_present(
     max_attachments_present: bool,
     unattached_hours_present: bool,
+    reference_count_present: bool,
 ) -> bool {
-    max_attachments_present && unattached_hours_present
+    max_attachments_present && unattached_hours_present && reference_count_present
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(total_instances_present: bool, available_instances_present: bool, unused_hours_present: bool, instance_type_present: bool, platform_present: bool, tenancy_present: bool) -> bool[total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present])
+    flux::sig(fn(total_instances_present: bool, available_instances_present: bool, unused_hours_present: bool, instance_type_present: bool, platform_present: bool, tenancy_present: bool, attached_targets_present: bool) -> bool[total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present && attached_targets_present])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present && attached_targets_present)))]
 pub fn capacity_reservation_measurements_present(
     total_instances_present: bool,
     available_instances_present: bool,
@@ -152,6 +130,7 @@ pub fn capacity_reservation_measurements_present(
     instance_type_present: bool,
     platform_present: bool,
     tenancy_present: bool,
+    attached_targets_present: bool,
 ) -> bool {
     total_instances_present
         && available_instances_present
@@ -159,6 +138,7 @@ pub fn capacity_reservation_measurements_present(
         && instance_type_present
         && platform_present
         && tenancy_present
+        && attached_targets_present
 }
 
 #[cfg_attr(

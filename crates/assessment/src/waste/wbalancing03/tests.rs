@@ -56,6 +56,7 @@ fn target(quantity: i128) -> Request {
             signal: Some(Signal::TargetGroup {
                 max_attachments: Some(0),
                 unattached_hours: Some(quantity),
+                reference_count: Some(0),
             }),
             protection: Protection::None,
         },
@@ -84,6 +85,7 @@ fn capacity(quantity: i128) -> Request {
 
                 platform: Some(InstancePlatform::Linux),
                 tenancy: Some(InstanceTenancy::Shared),
+                attached_targets: Some(0),
             }),
             protection: Protection::None,
         },
@@ -899,6 +901,7 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
             signal: Some(Signal::TargetGroup {
                 max_attachments: Some(1),
                 unattached_hours: Some(24 * SCALE),
+                reference_count: Some(0),
             }),
             ..target_request.evidence
         },
@@ -1470,7 +1473,7 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() -> Result<(), B
     let zero = evaluate(target(0), None);
     assert_eq!(
         zero.decision,
-        Decision::NoMatch(NoMatchReason::CredibleZero)
+        Decision::Unpriced(UnpricedReason::MissingRate)
     );
     let mut unknown = target(24 * SCALE);
     unknown.evidence.provenance = Some(Provenance::Estimated(1));
@@ -1530,6 +1533,65 @@ fn zero_unknown_conflicts_and_price_mismatches_remain_distinct() -> Result<(), B
     assert_eq!(
         evaluate(request, Some(quote(request, 24 * SCALE, 0)?)).decision,
         Decision::Unpriced(UnpricedReason::CredibleZeroAmount)
+    );
+    Ok(())
+}
+
+fn set_attachment_evidence(request: &mut Request, count: Option<u64>) -> Result<(), Box<dyn Error>> {
+    let signal = request
+        .evidence
+        .signal
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("attachment fixture lacks signal evidence"))?;
+    match signal {
+        Signal::TargetGroup {
+            reference_count, ..
+        } => *reference_count = count,
+        Signal::CapacityReservation {
+            attached_targets, ..
+        } => *attached_targets = count,
+    }
+    Ok(())
+}
+
+#[test]
+fn reference_and_attached_target_gates_are_exact() -> Result<(), Box<dyn Error>> {
+    let mut referenced = target(24 * SCALE);
+    set_attachment_evidence(&mut referenced, Some(1))?;
+    assert_eq!(
+        evaluate(referenced, None).decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+    let mut unreferenced = target(24 * SCALE);
+    set_attachment_evidence(&mut unreferenced, Some(0))?;
+    assert_eq!(
+        evaluate(unreferenced, None).decision,
+        Decision::Unpriced(UnpricedReason::MissingRate)
+    );
+    let mut missing_references = target(24 * SCALE);
+    set_attachment_evidence(&mut missing_references, None)?;
+    assert_eq!(
+        evaluate(missing_references, None).decision,
+        Decision::Unknown(UnknownReason::MissingSignal)
+    );
+
+    let mut attached = capacity(24 * SCALE);
+    set_attachment_evidence(&mut attached, Some(1))?;
+    assert_eq!(
+        evaluate(attached, None).decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
+    );
+    let mut detached = capacity(24 * SCALE);
+    set_attachment_evidence(&mut detached, Some(0))?;
+    assert_eq!(
+        evaluate(detached, None).decision,
+        Decision::Unpriced(UnpricedReason::MissingRate)
+    );
+    let mut missing_attachments = capacity(24 * SCALE);
+    set_attachment_evidence(&mut missing_attachments, None)?;
+    assert_eq!(
+        evaluate(missing_attachments, None).decision,
+        Decision::Unknown(UnknownReason::MissingSignal)
     );
     Ok(())
 }
@@ -2123,7 +2185,7 @@ fn one_hundred_sixty_independent_public_consumer_controls() -> Result<(), Box<dy
                         (_, 3) => Decision::Unknown(UnknownReason::InvalidQuantity),
                         (0, 4) => Decision::NoMatch(NoMatchReason::ActiveCounterexample),
                         (1, 4) => Decision::Unknown(UnknownReason::ConflictingEvidence),
-                        (0, 5) => Decision::NoMatch(NoMatchReason::CredibleZero),
+                        (0, 5) => Decision::Unpriced(UnpricedReason::MissingRate),
                         (1, 5) => Decision::Unknown(UnknownReason::ConflictingEvidence),
                         (_, 6 | 7 | 8) => Decision::NoMatch(NoMatchReason::NotEligible),
                         _ => Decision::Unknown(UnknownReason::UnverifiedProvenance),

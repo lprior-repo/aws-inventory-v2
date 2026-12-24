@@ -716,21 +716,13 @@ fn witness_failure_and_recovery() {
 }
 
 fn witness_threshold_and_price_boundaries() {
-    let target_threshold = TARGET_GROUP_THRESHOLD;
-    let target_below_quantity = target_threshold - 1;
-    let target_below = target_request(target_below_quantity, 0);
+    let target_below = target_request(-1, 0);
     let target_below_result = wbalancing03::evaluate_at(target_below, None, WITNESS_NOW_MS);
     assert(target_below_result.decision == Decision::Unknown(UnknownReason::InvalidQuantity));
-    let target_at_quantity = target_threshold;
-    let target_at = target_request(target_at_quantity, 0);
-    let target_at_quote = target_evaluator_quote(target_at_quantity, 1);
-    let target_at_result = wbalancing03::evaluate_at(
-        target_at,
-        Some(target_at_quote),
-        WITNESS_NOW_MS,
-    );
-    assert(target_at_result.decision == Decision::NoMatch(NoMatchReason::CredibleZero));
-    let target_above_quantity = target_threshold + SCALE as i128;
+    let target_zero = target_request(0, 0);
+    let target_zero_result = wbalancing03::evaluate_at(target_zero, None, WITNESS_NOW_MS);
+    assert(target_zero_result.decision == Decision::Unpriced(UnpricedReason::MissingRate));
+    let target_above_quantity = SCALE as i128;
     let target_above = target_request(target_above_quantity, 0);
     let target_above_quote = target_evaluator_quote(target_above_quantity, 1);
     let target_above_result = wbalancing03::evaluate_at(
@@ -748,15 +740,15 @@ fn witness_threshold_and_price_boundaries() {
         },
     ));
 
-    let capacity_below = capacity_request(CAPACITY_RESERVATION_THRESHOLD - 1, 1);
+    let capacity_below = capacity_request(-1, 1);
     let capacity_below_result = wbalancing03::evaluate_at(capacity_below, None, WITNESS_NOW_MS);
     assert(capacity_below_result.decision == Decision::Unknown(UnknownReason::InvalidQuantity));
-    let capacity_at = capacity_request(CAPACITY_RESERVATION_THRESHOLD, 1);
+    let capacity_at = capacity_request(0, 1);
     let capacity_at_result = wbalancing03::evaluate_at(capacity_at, None, WITNESS_NOW_MS);
     assert(capacity_at_result.decision == Decision::Unknown(UnknownReason::ConflictingEvidence));
-    let capacity_threshold_plus_one = CAPACITY_RESERVATION_THRESHOLD + SCALE as i128;
-    let capacity_above = capacity_request(capacity_threshold_plus_one, 1);
-    let capacity_above_quote = capacity_evaluator_quote(capacity_threshold_plus_one, 1);
+    let capacity_above_quantity = SCALE as i128;
+    let capacity_above = capacity_request(capacity_above_quantity, 1);
+    let capacity_above_quote = capacity_evaluator_quote(capacity_above_quantity, 1);
     let capacity_above_result = wbalancing03::evaluate_at(
         capacity_above,
         Some(capacity_above_quote),
@@ -764,7 +756,7 @@ fn witness_threshold_and_price_boundaries() {
     );
     assert(capacity_above_result.decision == Decision::Priced(
         PricedComponent {
-            quantity: capacity_threshold_plus_one,
+            quantity: capacity_above_quantity,
             amount_minor: 1,
             currency: [85, 83, 68],
             rate_date: PriceDate { year: 2026, month: 12, day: 21 },
@@ -789,14 +781,14 @@ fn witness_threshold_and_price_boundaries() {
         },
     ));
 
-    let zero_available_positive = capacity_request_with_total(CAPACITY_RESERVATION_THRESHOLD, 1, 0);
+    let zero_available_positive = capacity_request_with_total(SCALE as i128, 1, 0);
     let zero_available_positive_result = wbalancing03::evaluate_at(
         zero_available_positive,
         None,
         WITNESS_NOW_MS,
     );
     assert(zero_available_positive_result.decision == Decision::Unknown(
-        UnknownReason::ConflictingEvidence,
+        UnknownReason::InvalidQuantity,
     ));
 
     let excessive_available_hours = capacity_request(maximum + 1, 1);

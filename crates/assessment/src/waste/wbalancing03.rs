@@ -6,16 +6,14 @@ use vstd::prelude::{verus, verus_spec, verus_verify, *};
 #[path = "wbalancing03/flux_core.rs"]
 mod balancing_kernel;
 pub use balancing_kernel::{
-    CAPACITY_RESERVATION_THRESHOLD, LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE,
-    TARGET_GROUP_THRESHOLD, capacity_maximum,
+    LOOKBACK_MS, LOOKBACK_SCALED_HOURS, SCALE, capacity_maximum,
 };
 use balancing_kernel::{
     capacity_quantity_within, capacity_reservation_counts_agree, capacity_reservation_counts_valid,
     capacity_reservation_inputs_admitted, capacity_reservation_is_idle,
-    capacity_reservation_measurements_present, capacity_reservation_threshold_reached,
+    capacity_reservation_measurements_present,
     interval_fresh, interval_matches, scope_matches, target_group_inputs_admitted,
     target_group_is_unattached, target_group_measurements_present, target_group_quantity_within,
-    target_group_threshold_reached,
 };
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_BATCH_INPUTS: usize = 64;
@@ -168,6 +166,7 @@ pub enum Signal {
     TargetGroup {
         max_attachments: Option<u64>,
         unattached_hours: Option<i128>,
+        reference_count: Option<u64>,
     },
     CapacityReservation {
         total_instances: Option<u16>,
@@ -176,6 +175,7 @@ pub enum Signal {
         instance_type: Option<InstanceType>,
         platform: Option<InstancePlatform>,
         tenancy: Option<InstanceTenancy>,
+        attached_targets: Option<u64>,
     },
 }
 
@@ -265,8 +265,6 @@ pub enum UnknownReason {
 pub enum NoMatchReason {
     NotEligible,
     ActiveCounterexample,
-    BelowThreshold,
-    CredibleZero,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -326,7 +324,6 @@ pub struct Policy {
     pub kind: ResourceKind,
     pub source: AwsSource,
     pub unit: Unit,
-    pub threshold: i128,
     pub lookback_ms: u64,
     pub remediation: Remediation,
 }
@@ -338,7 +335,6 @@ pub const POLICIES: [Policy; 2] = [
         kind: ResourceKind::TargetGroup,
         source: AwsSource::Elbv2DescribeTargetGroups,
         unit: Unit::TargetGroupHours,
-        threshold: TARGET_GROUP_THRESHOLD,
         lookback_ms: LOOKBACK_MS,
         remediation: Remediation::ReviewDeleteUnattachedTargetGroup,
     },
@@ -347,7 +343,6 @@ pub const POLICIES: [Policy; 2] = [
         kind: ResourceKind::CapacityReservation,
         source: AwsSource::Ec2DescribeCapacityReservations,
         unit: Unit::InstanceHours,
-        threshold: CAPACITY_RESERVATION_THRESHOLD,
         lookback_ms: LOOKBACK_MS,
         remediation: Remediation::ReviewReleaseUnusedCapacity,
     },
@@ -469,7 +464,6 @@ verus! {
                 kind: ResourceKind::TargetGroup,
                 source: AwsSource::Elbv2DescribeTargetGroups,
                 unit: Unit::TargetGroupHours,
-                threshold: TARGET_GROUP_THRESHOLD,
                 lookback_ms: LOOKBACK_MS,
                 remediation: Remediation::ReviewDeleteUnattachedTargetGroup,
             },
@@ -478,7 +472,6 @@ verus! {
                 kind: ResourceKind::CapacityReservation,
                 source: AwsSource::Ec2DescribeCapacityReservations,
                 unit: Unit::InstanceHours,
-                threshold: CAPACITY_RESERVATION_THRESHOLD,
                 lookback_ms: LOOKBACK_MS,
                 remediation: Remediation::ReviewReleaseUnusedCapacity,
             },
@@ -565,18 +558,14 @@ verus! {
             Err(unknown_spec(request, UnknownReason::IntervalMismatch))
         } else {
             match signal {
-                Signal::TargetGroup { max_attachments, unattached_hours } => {
-                    match (max_attachments, unattached_hours) {
-                        (None, _) | (_, None) => Err(unknown_spec(request, UnknownReason::MissingSignal)),
-                        (Some(attachments), Some(hours)) => {
+                Signal::TargetGroup { max_attachments, unattached_hours, reference_count } => {
+                    match (max_attachments, unattached_hours, reference_count) {
+                        (None, _, _) | (_, None, _) | (_, _, None) => Err(unknown_spec(request, UnknownReason::MissingSignal)),
+                        (Some(attachments), Some(hours), Some(references)) => {
                             if hours < 0 || hours > LOOKBACK_SCALED_HOURS {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
-                            } else if attachments > 0 {
+                            } else if attachments > 0 || references > 0 {
                                 Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
-                            } else if hours == 0 {
-                                Err(no_match_spec(request, NoMatchReason::CredibleZero))
-                            } else if hours < policy.threshold {
-                                Err(no_match_spec(request, NoMatchReason::BelowThreshold))
                             } else {
                                 Ok(Validated { request, subject, interval, source, unit, provenance, evidence_reference: request.evidence.evidence_reference, quantity: hours })
                             }
@@ -590,6 +579,7 @@ verus! {
                     instance_type,
                     platform,
                     tenancy,
+                    attached_targets,
                 } => {
                     match (
                         total_instances,
@@ -598,13 +588,14 @@ verus! {
                         instance_type,
                         platform,
                         tenancy,
+                        attached_targets,
                     ) {
                         (None, ..) | (_, None, ..) | (_, _, None, ..)
                         | (_, _, _, None, ..) | (_, _, _, _, None, _)
-                        | (_, _, _, _, _, None) => {
+                        | (_, _, _, _, _, None, _) | (_, _, _, _, _, _, None) => {
                             Err(unknown_spec(request, UnknownReason::MissingSignal))
                         }
-                        (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) => {
+                        (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_), Some(attached)) => {
                             let maximum = LOOKBACK_SCALED_HOURS * available as int;
                             if total == 0 || available > total {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
@@ -616,8 +607,8 @@ verus! {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if available == 0 {
                                 Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
-                            } else if hours < policy.threshold {
-                                Err(no_match_spec(request, NoMatchReason::BelowThreshold))
+                            } else if attached > 0 {
+                                Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
                             } else {
                                 Ok(Validated { request, subject, interval, source, unit, provenance, evidence_reference: request.evidence.evidence_reference, quantity: hours })
                             }
@@ -999,19 +990,21 @@ fn validate_complete(
         Signal::TargetGroup {
             max_attachments,
             unattached_hours,
+            reference_count,
         } => {
             let measurements_present = target_group_measurements_present(
                 max_attachments.is_some(),
                 unattached_hours.is_some(),
+                reference_count.is_some(),
             );
             #[cfg(inventory_verus)]
             proof! {
-                assert(measurements_present == (max_attachments.is_some() && unattached_hours.is_some()));
+                assert(measurements_present == (max_attachments.is_some() && unattached_hours.is_some() && reference_count.is_some()));
             }
             if !measurements_present {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             }
-            let (Some(attachments), Some(hours)) = (max_attachments, unattached_hours) else {
+            let (Some(attachments), Some(hours), Some(references)) = (max_attachments, unattached_hours, reference_count) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
             #[cfg(inventory_verus)]
@@ -1042,13 +1035,21 @@ fn validate_complete(
                     assert(attachments > 0);
                     reveal(policy_spec);
                     reveal(signal_kind_spec);
-                    assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, Signal::TargetGroup { max_attachments, unattached_hours })
+                    assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, Signal::TargetGroup { max_attachments, unattached_hours, reference_count })
                         == Err(no_match_spec(request, NoMatchReason::ActiveCounterexample)));
                 }
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
-            if hours <= 0 {
-                return Err(no_match(request, NoMatchReason::CredibleZero));
+            if references > 0 {
+                #[cfg(inventory_verus)]
+                proof! {
+                    reveal(validate_complete_spec);
+                    reveal(policy_spec);
+                    reveal(signal_kind_spec);
+                    assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, Signal::TargetGroup { max_attachments, unattached_hours, reference_count })
+                        == Err(no_match_spec(request, NoMatchReason::ActiveCounterexample)));
+                }
+                return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             hours
         }
@@ -1059,6 +1060,7 @@ fn validate_complete(
             instance_type,
             platform,
             tenancy,
+            attached_targets,
         } => {
             let measurements_present = capacity_reservation_measurements_present(
                 total_instances.is_some(),
@@ -1067,6 +1069,7 @@ fn validate_complete(
                 instance_type.is_some(),
                 platform.is_some(),
                 tenancy.is_some(),
+                attached_targets.is_some(),
             );
             #[cfg(inventory_verus)]
             proof! {
@@ -1075,7 +1078,8 @@ fn validate_complete(
                     && unused_instance_hours.is_some()
                     && instance_type.is_some()
                     && platform.is_some()
-                    && tenancy.is_some()));
+                    && tenancy.is_some()
+                    && attached_targets.is_some()));
             }
             if !measurements_present {
                 #[cfg(inventory_verus)]
@@ -1083,19 +1087,20 @@ fn validate_complete(
                     reveal(validate_complete_spec);
                     assert(total_instances.is_none() || max_available_instances.is_none()
                         || unused_instance_hours.is_none() || instance_type.is_none()
-                        || platform.is_none() || tenancy.is_none());
+                        || platform.is_none() || tenancy.is_none() || attached_targets.is_none());
                     assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
                         == Err(unknown_spec(request, UnknownReason::MissingSignal)));
                 }
                 return Err(unknown(request, UnknownReason::MissingSignal));
             }
-            let (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) = (
+            let (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_), Some(attached)) = (
                 total_instances,
                 max_available_instances,
                 unused_instance_hours,
                 instance_type,
                 platform,
                 tenancy,
+                attached_targets,
             ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
@@ -1162,32 +1167,20 @@ fn validate_complete(
                 }
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
+            if attached > 0 {
+                #[cfg(inventory_verus)]
+                proof! {
+                    reveal(validate_complete_spec);
+                    reveal(policy_spec);
+                    reveal(signal_kind_spec);
+                    assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
+                        == Err(no_match_spec(request, NoMatchReason::ActiveCounterexample)));
+                }
+                return Err(no_match(request, NoMatchReason::ActiveCounterexample));
+            }
             hours
         }
     };
-    let threshold_reached = match request.check {
-        CheckId::UnattachedTargetGroup => target_group_threshold_reached(quantity),
-        CheckId::UnusedCapacityReservation => capacity_reservation_threshold_reached(quantity),
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(policy_spec);
-        assert(threshold_reached == match request.check {
-            CheckId::UnattachedTargetGroup => quantity >= TARGET_GROUP_THRESHOLD,
-            CheckId::UnusedCapacityReservation => quantity >= CAPACITY_RESERVATION_THRESHOLD,
-        });
-        assert(quantity >= 0);
-        assert(threshold_reached ==> quantity >= policy_spec(request.check).threshold);
-    }
-    if !threshold_reached {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(validate_complete_spec);
-            assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
-                == Err(no_match_spec(request, NoMatchReason::BelowThreshold)));
-        }
-        return Err(no_match(request, NoMatchReason::BelowThreshold));
-    }
     let evidence_reference = request.evidence.evidence_reference;
     #[cfg(inventory_verus)]
     proof! {

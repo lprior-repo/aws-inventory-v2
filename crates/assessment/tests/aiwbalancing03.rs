@@ -40,6 +40,7 @@ fn request(check: CheckId, kind: ResourceKind, id: u64) -> Request {
         CheckId::UnattachedTargetGroup => Signal::TargetGroup {
             max_attachments: Some(0),
             unattached_hours: Some(LOOKBACK_SCALED_HOURS),
+            reference_count: Some(0),
         },
         CheckId::UnusedCapacityReservation => Signal::CapacityReservation {
             total_instances: Some(4),
@@ -48,6 +49,7 @@ fn request(check: CheckId, kind: ResourceKind, id: u64) -> Request {
             instance_type: InstanceType::parse("m5.large"),
             platform: Some(InstancePlatform::Linux),
             tenancy: Some(InstanceTenancy::Shared),
+            attached_targets: Some(0),
         },
     };
     Request {
