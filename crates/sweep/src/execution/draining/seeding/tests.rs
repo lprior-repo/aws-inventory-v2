@@ -369,7 +369,7 @@ async fn seed_bounded_scenario(
     let mut context = resources.runtime(catalog, store, progress)?;
     context.account = account.clone();
     context.page_slots = Some(&slots);
-    let counts = seed_enumerations(&context, &sweep, regions, drop).await?;
+    let counts = seed_enumerations(&context, &sweep, regions, async |_| Ok(()), drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
     assert!(counts.retired.is_empty());
     verify_bounded_seed(
@@ -467,7 +467,7 @@ async fn seed_manifest_scenario(
     let mut context = resources.runtime(catalog, store, progress)?;
     context.account = account.clone();
     context.page_slots = None;
-    let counts = seed_enumerations(&context, &sweep, regions, drop).await?;
+    let counts = seed_enumerations(&context, &sweep, regions, async |_| Ok(()), drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
     assert!(counts.retired.is_empty());
     verify_seeded_claim_order(
@@ -501,7 +501,7 @@ async fn seed_fleet_roots(
     let mut context = resources.runtime(catalog, store, progress)?;
     context.account = account.clone();
     context.page_slots = Some(&slots);
-    let counts = seed_enumerations(&context, sweep, regions, drop).await?;
+    let counts = seed_enumerations(&context, sweep, regions, async |_| Ok(()), drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
     assert!(counts.retired.is_empty());
     let rows = work_rows(pool, sweep).await?;
