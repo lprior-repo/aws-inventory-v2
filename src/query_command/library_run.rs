@@ -91,13 +91,12 @@ pub(crate) async fn run_library(
     let scopes = covered_scopes(&projection, account, region);
     let schema = inventory_snapshot_schema().map_err(|_| Reason::InvalidStoredData)?;
     let library = InventoryLibrary::new(&schema).map_err(|_| Reason::InvalidStoredData)?;
-    let (tables, coverage) = projection.into_parts();
+    let bound_projection = projection.into_parts();
     let outcome = library
         .run(
             subject,
             question,
-            &tables,
-            &coverage,
+            &bound_projection,
             account.map(AccountId::as_str),
             region.map(Region::as_str),
             budget,

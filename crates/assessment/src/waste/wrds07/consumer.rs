@@ -283,7 +283,7 @@ pub(super) mod tests {
             subject: *key.digest().as_bytes(),
             scope: Some(scope()),
             lifecycle,
-            status_age_hours: Some(24),
+            status_age_hours: Some(721),
             continuously_stopped: Some(true),
             retained_storage_gib: Some(100),
             deletion_protected: Some(false),
@@ -332,8 +332,8 @@ pub(super) mod tests {
             &bound,
             &reservations,
             Some(ObservationWindow {
-                lookback_hours: 24,
-                observed_hours: 24,
+                lookback_hours: 720,
+                observed_hours: 720,
             }),
         )?;
         assert_eq!(accepted.items().len(), 2);
@@ -394,8 +394,8 @@ pub(super) mod tests {
                 &bound,
                 &reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 })
             )?
             .items(),
@@ -454,8 +454,8 @@ pub(super) mod tests {
             &[good],
             &reservations,
             Some(ObservationWindow {
-                lookback_hours: 24,
-                observed_hours: 24,
+                lookback_hours: 720,
+                observed_hours: 720,
             }),
         )?;
         assert_eq!(accepted.items().len(), 1);
@@ -464,8 +464,8 @@ pub(super) mod tests {
             &[good, good],
             &reservations,
             Some(ObservationWindow {
-                lookback_hours: 24,
-                observed_hours: 24,
+                lookback_hours: 720,
+                observed_hours: 720,
             }),
         )?;
         assert_eq!(exact_duplicate.items().len(), 1);
@@ -487,8 +487,8 @@ pub(super) mod tests {
                 &[good],
                 &excessive_reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 }),
             ),
             Err(ReportAssessmentError::TooManyRows),
@@ -501,8 +501,8 @@ pub(super) mod tests {
                 &[good, changed],
                 &reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 })
             ),
             Err(ReportAssessmentError::ConflictingDuplicate)
@@ -521,8 +521,8 @@ pub(super) mod tests {
                 &[wrong],
                 &reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 })
             ),
             Err(ReportAssessmentError::NotCurrentFinding)
@@ -541,8 +541,8 @@ pub(super) mod tests {
                 &[stale],
                 &reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 })
             ),
             Err(ReportAssessmentError::NotCurrentFinding)
@@ -553,8 +553,8 @@ pub(super) mod tests {
                 &[good],
                 &reservations,
                 Some(ObservationWindow {
-                    lookback_hours: 24,
-                    observed_hours: 24,
+                    lookback_hours: 720,
+                    observed_hours: 720,
                 }),
             )?
             .items(),
@@ -639,7 +639,7 @@ pub(super) mod tests {
                 &view,
                 &rows,
                 &reservations,
-                Some(ObservationWindow { lookback_hours: 24, observed_hours: 24 }),
+                Some(ObservationWindow { lookback_hours: 720, observed_hours: 720 }),
             ) {
                 Ok(assessment) => assessment,
                 Err(error) => return Err(TestCaseError::fail(format!("valid generated report rejected: {error}"))),
@@ -726,7 +726,7 @@ pub(super) mod tests {
                 &view,
                 &rows,
                 &reservations,
-                Some(ObservationWindow { lookback_hours: 24, observed_hours: 24 }),
+                Some(ObservationWindow { lookback_hours: 720, observed_hours: 720 }),
             );
             if row_count > MAX_RDS_REPORT_ROWS {
                 prop_assert_eq!(result, Err(ReportAssessmentError::TooManyRows));
@@ -793,8 +793,8 @@ pub(super) mod tests {
             continuously_unmatched: Some(true),
         }];
         let window = Some(ObservationWindow {
-            lookback_hours: 24,
-            observed_hours: 24,
+            lookback_hours: 720,
+            observed_hours: 720,
         });
         let forward = assess_report(&view, &rows, &reservations, window)?;
         rows.reverse();

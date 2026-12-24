@@ -2,7 +2,7 @@ use crate::cli::{MapArgs, MapFormat};
 use anyhow::{Context, Result, bail};
 use inventory_assessment::maps::{
     drawio,
-    graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence},
+    graph::{CanonicalGraph, MAX_GRAPH_EDGES, SnapshotCoverage, SnapshotEvidence},
     html, mermaid, scene, svg,
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
@@ -114,13 +114,25 @@ async fn read_scope(
                         node.id
                     );
                 }
-                edges.extend(all);
+                append_edges(&mut edges, all)?;
             } else {
-                edges.extend(node_edges);
+                append_edges(&mut edges, node_edges)?;
             }
         }
     }
     Ok(ScopeRead { nodes, edges })
+}
+
+fn append_edges(edges: &mut Vec<GraphEdge>, additional: Vec<GraphEdge>) -> Result<()> {
+    let total = edges
+        .len()
+        .checked_add(additional.len())
+        .context("map relationship count overflowed")?;
+    if total > MAX_GRAPH_EDGES {
+        bail!("map has more than {MAX_GRAPH_EDGES} relationships; narrow the scope with --kind");
+    }
+    edges.extend(additional);
+    Ok(())
 }
 
 fn graph_node(key: &ResourceKey) -> GraphNode {
@@ -232,7 +244,7 @@ fn outcome(edge: &GraphEdge) -> Result<ReferenceOutcome<'_>> {
     ReferenceOutcome::resolved(
         from,
         &edge.relation,
-        provenance(&edge.provenance),
+        provenance(&edge.provenance)?,
         reference,
         to,
         &[STORED_EDGE_EVIDENCE],
@@ -240,11 +252,12 @@ fn outcome(edge: &GraphEdge) -> Result<ReferenceOutcome<'_>> {
     .map_err(|error| anyhow::anyhow!("stored relationship {} is invalid: {error}", edge.relation))
 }
 
-fn provenance(value: &str) -> EdgeSource {
+fn provenance(value: &str) -> Result<EdgeSource> {
     match value {
-        "reviewed-rule" => EdgeSource::ReviewedRule,
-        "inferred-exact" => EdgeSource::InferredExact,
-        _ => EdgeSource::Model,
+        "model" => Ok(EdgeSource::Model),
+        "reviewed-rule" => Ok(EdgeSource::ReviewedRule),
+        "inferred-exact" => Ok(EdgeSource::InferredExact),
+        _ => bail!("stored relationship has unknown provenance {value:?}"),
     }
 }
 
@@ -304,6 +317,21 @@ mod tests {
     }
 
     #[test]
+    fn appending_relationships_enforces_the_graph_limit() -> anyhow::Result<()> {
+        let one = edge(
+            node("AWS::EC2::Instance", "i-0123456789abcdef0"),
+            node("AWS::EC2::Subnet", "subnet-0123456789abcdef0"),
+            "IN_SUBNET",
+        );
+        let mut edges = vec![one.clone(); MAX_GRAPH_EDGES - 1];
+        append_edges(&mut edges, vec![one.clone()])?;
+        anyhow::ensure!(edges.len() == MAX_GRAPH_EDGES);
+        anyhow::ensure!(append_edges(&mut edges, vec![one]).is_err());
+        anyhow::ensure!(edges.len() == MAX_GRAPH_EDGES);
+        Ok(())
+    }
+
+    #[test]
     fn every_format_draws_the_scope_and_counts_left_out_relationships() -> anyhow::Result<()> {
         let read = vpc_scope()?;
         for format in [
@@ -359,16 +387,18 @@ mod tests {
     }
 
     #[test]
-    fn provenance_names_match_the_stored_values() {
-        assert_eq!(provenance("model"), EdgeSource::Model);
-        assert_eq!(provenance("reviewed-rule"), EdgeSource::ReviewedRule);
-        assert_eq!(provenance("inferred-exact"), EdgeSource::InferredExact);
+    fn provenance_names_match_the_stored_values() -> anyhow::Result<()> {
+        assert_eq!(provenance("model")?, EdgeSource::Model);
+        assert_eq!(provenance("reviewed-rule")?, EdgeSource::ReviewedRule);
+        assert_eq!(provenance("inferred-exact")?, EdgeSource::InferredExact);
         for source in [
             EdgeSource::Model,
             EdgeSource::ReviewedRule,
             EdgeSource::InferredExact,
         ] {
-            assert_eq!(provenance(source.as_str()), source);
+            assert_eq!(provenance(source.as_str())?, source);
         }
+        anyhow::ensure!(provenance("unrecognized").is_err());
+        Ok(())
     }
 }
