@@ -73,6 +73,7 @@ pub mod waste {
     pub mod webs02;
     pub mod webs04;
     pub mod webs05;
+    pub mod webs06;
     pub mod wec202;
     pub mod wec203;
     pub mod wec205;
@@ -91,6 +92,7 @@ pub mod waste {
     pub mod wother07;
     pub mod wrds01;
     pub mod wrds03;
+    pub mod wrds05;
     pub mod wrds06;
     pub mod wrds07;
     pub mod ws301;

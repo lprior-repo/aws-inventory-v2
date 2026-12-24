@@ -61,6 +61,10 @@ name = "aib21"
 path = "tests/aib21.rs"
 
 [[test]]
+name = "aiwrds05"
+path = "tests/aiwrds05.rs"
+
+[[test]]
 name = "aib24"
 path = "tests/aib24.rs"
 [[test]]
