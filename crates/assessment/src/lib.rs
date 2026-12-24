@@ -125,6 +125,7 @@ pub mod iac {
     pub mod cloudformation_matching;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
+    pub mod config_comparison;
     pub mod declared_config;
     mod evidence_json;
     pub mod git_source;
