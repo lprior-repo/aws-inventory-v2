@@ -613,7 +613,7 @@ pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
 
 #[cfg(inventory_verus)]
 verus! {
-const fn core_protection(protection: Protection) -> flux_core::Protection {
+pub const fn core_protection(protection: Protection) -> flux_core::Protection {
     match protection {
         Protection::None => flux_core::Protection::None,
         Protection::RetentionHold => flux_core::Protection::RetentionHold,
@@ -622,7 +622,7 @@ const fn core_protection(protection: Protection) -> flux_core::Protection {
     }
 }
 
-const fn core_check(check: CheckId) -> flux_core::CheckId {
+pub const fn core_check(check: CheckId) -> flux_core::CheckId {
     match check {
         CheckId::UnusedDmsInstance => flux_core::CheckId::UnusedDmsInstance,
         CheckId::StaleCodepipeline => flux_core::CheckId::StaleCodepipeline,
@@ -631,7 +631,7 @@ const fn core_check(check: CheckId) -> flux_core::CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-const fn core_protection(protection: Protection) -> flux_core::Protection {
+pub const fn core_protection(protection: Protection) -> flux_core::Protection {
     match protection {
         Protection::None => flux_core::Protection::None,
         Protection::RetentionHold => flux_core::Protection::RetentionHold,
@@ -641,7 +641,7 @@ const fn core_protection(protection: Protection) -> flux_core::Protection {
 }
 
 #[cfg(not(inventory_verus))]
-const fn core_check(check: CheckId) -> flux_core::CheckId {
+pub const fn core_check(check: CheckId) -> flux_core::CheckId {
     match check {
         CheckId::UnusedDmsInstance => flux_core::CheckId::UnusedDmsInstance,
         CheckId::StaleCodepipeline => flux_core::CheckId::StaleCodepipeline,
