@@ -1776,7 +1776,9 @@ pub(crate) mod consumer_tests {
                 let valid = row(finding_for(findings, case.check)?, case)?;
                 Ok(project_savings_row(view, safe, &valid)?)
             })?;
-            assert!(withheld.contains(&format!(",,{}", case.amount)));
+            let digits = case.amount.split(',').next().unwrap_or("");
+            assert!(withheld.contains(",,USD,monthly,"));
+            assert!(!withheld.contains(digits));
             let consented = with_live_report(true, &[case], |view, safe, findings| {
                 let valid = row(finding_for(findings, case.check)?, case)?;
                 Ok(project_savings_row(view, safe, &valid)?)
