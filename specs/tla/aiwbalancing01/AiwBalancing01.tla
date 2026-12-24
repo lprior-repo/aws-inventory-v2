@@ -8,6 +8,7 @@ EmptyListeners == "balancing.empty_listener_set"
 IDs == {NoTargets, EmptyListeners}
 NoAmount == -1
 LOOKBACK_MS == 2592000000
+DAY_MS == 86400000
 InitialClassification == [
     kind |-> "none", id |-> "", amount |-> NoAmount,
     decision |-> "not_assessed", unpricedReason |-> "none"
@@ -17,7 +18,8 @@ Scenarios == {
     "excluded_failover", "excluded_warm_target", "excluded_health_check_listener",
     "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion", "short_interval",
     "dependency_recovery", "source_swap", "bad_source_pair",
-    "no_targets_missing_signal", "empty_listeners_missing_signal", "no_targets_missing_count"
+    "no_targets_missing_signal", "empty_listeners_missing_signal", "no_targets_missing_count",
+    "rate_as_total"
 }
 AdverseScenarios == {"no_targets", "empty_listeners"}
 NoTargetsScenarios == {"no_targets", "bad_source_pair", "no_targets_missing_signal", "no_targets_missing_count", "excluded_failover", "excluded_warm_target", "excluded_no_targets_unpriced", "invalid_exclusion"}
@@ -79,6 +81,7 @@ IntervalFault(e) ==
     ELSE IF ~e.intervalComplete THEN "incomplete_interval"
     ELSE IF e.intervalStart < 0 \/ e.intervalEnd <= e.intervalStart THEN "invalid_interval"
     ELSE IF e.intervalEnd - e.intervalStart < LOOKBACK_MS THEN "insufficient_lookback"
+    ELSE IF (e.intervalEnd - e.intervalStart # LOOKBACK_MS) \/ (e.intervalStart % DAY_MS # 0) THEN "invalid_interval"
     ELSE "none"
 
 Eligible(e) ==
@@ -86,6 +89,8 @@ Eligible(e) ==
     /\ e.signalUnit = ExpectedUnit(e.id)
 
 Priced(p) == p.present /\ p.bound
+
+PublishedAmount(p) == IF Scenario = "rate_as_total" THEN p.hourlyRate ELSE p.amount
 
 PolicySourcePair(e) ==
     /\ (e.id = NoTargets => e.source = "DescribeTargetGroups")
@@ -137,7 +142,7 @@ Classify(e, p) ==
     ] ELSE [
         kind |-> "match",
         id |-> e.id,
-        amount |-> IF Priced(p) THEN p.hourlyRate ELSE NoAmount,
+        amount |-> IF Priced(p) THEN PublishedAmount(p) ELSE NoAmount,
         decision |-> DecisionFor(e, p),
         unpricedReason |-> IF Priced(p) THEN "none" ELSE "missing_price"
     ]
@@ -326,7 +331,7 @@ ActivateCounterexample ==
     /\ UNCHANGED price
 
 Terminal ==
-    /\ step = IF Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion"} THEN 1
+    /\ step = IF Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion", "rate_as_total"} THEN 1
         ELSE IF Scenario = "short_interval" THEN 2
         ELSE IF Scenario = "no_targets_missing_count" THEN 2
         ELSE IF Scenario \in {"dependency_recovery", "source_swap", "no_targets_missing_signal", "empty_listeners_missing_signal"} THEN 3
@@ -335,7 +340,7 @@ Terminal ==
     /\ UNCHANGED vars
 
 Next ==
-    (CASE Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion"} -> PublishAt(0)
+    (CASE Scenario \in {"empty_listeners_unpriced", "excluded_failover", "excluded_warm_target", "excluded_health_check_listener", "excluded_shared_listener", "excluded_no_targets_unpriced", "invalid_exclusion", "rate_as_total"} -> PublishAt(0)
        [] Scenario = "dependency_recovery" ->
              PublishAt(0) \/ RemoveDependencySource \/ RestoreDependencySource
        [] Scenario = "source_swap" -> PublishAt(0) \/ SwapPolicySources \/ RestorePolicySources
@@ -364,7 +369,7 @@ RoleExclusionSafety ==
         /\ classification.kind = "match"
         /\ classification.decision = ExpectedExclusion
         /\ classification.unpricedReason = "none"
-        /\ classification.amount = 200
+        /\ classification.amount = 600
         /\ publication = classification
 
 ExcludedWithoutPriceSafety ==
@@ -502,11 +507,11 @@ CompleteAdverseNoTargets ==
     /\ Priced(price)
     /\ classification.kind = "match"
     /\ classification.id = NoTargets
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ classification.decision = "remediation_recommended"
     /\ publication.kind = "match"
     /\ publication.id = NoTargets
-    /\ publication.amount = 200
+    /\ publication.amount = 600
     /\ publication.decision = "remediation_recommended"
 NotReachedAdverseNoTargets == ~(Scenario = "no_targets" /\ step = 1 /\ CompleteAdverseNoTargets)
 CompleteAdverseNoTargetsSafety == (Scenario = "no_targets" /\ step = 1) => CompleteAdverseNoTargets
@@ -522,11 +527,11 @@ CompleteAdverseEmptyListeners ==
     /\ Priced(price)
     /\ classification.kind = "match"
     /\ classification.id = EmptyListeners
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ classification.decision = "remediation_recommended"
     /\ publication.kind = "match"
     /\ publication.id = EmptyListeners
-    /\ publication.amount = 200
+    /\ publication.amount = 600
     /\ publication.decision = "remediation_recommended"
 NotReachedAdverseEmptyListeners == ~(Scenario = "empty_listeners" /\ step = 1 /\ CompleteAdverseEmptyListeners)
 CompleteAdverseEmptyListenersSafety == (Scenario = "empty_listeners" /\ step = 1) => CompleteAdverseEmptyListeners
@@ -558,7 +563,7 @@ CompleteCrossResource ==
     /\ evidence.provenanceRef = 17
     /\ classification.kind = "match"
     /\ classification.id = NoTargets
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ publication = NoPublication
 NotReachedCrossResource == ~(Scenario = "no_targets" /\ step = 4 /\ CompleteCrossResource)
 CompleteCrossResourceSafety == (Scenario = "no_targets" /\ step = 4) => CompleteCrossResource
@@ -571,7 +576,7 @@ CompleteCrossPeriod ==
     /\ evidence.provenanceRef = 17
     /\ classification.kind = "match"
     /\ classification.id = NoTargets
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ publication = NoPublication
 NotReachedCrossPeriod == ~(Scenario = "no_targets" /\ step = 5 /\ CompleteCrossPeriod)
 CompleteCrossPeriodSafety == (Scenario = "no_targets" /\ step = 5) => CompleteCrossPeriod
@@ -583,7 +588,7 @@ CompleteReplacement ==
     /\ evidence.provenanceRef = 18
     /\ classification.kind = "match"
     /\ classification.id = NoTargets
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ publication = NoPublication
 NotReachedReplacement == ~(Scenario = "no_targets" /\ step = 7 /\ CompleteReplacement)
 CompleteReplacementSafety == (Scenario = "no_targets" /\ step = 7) => CompleteReplacement
@@ -594,7 +599,7 @@ CompleteDuplicate ==
     /\ evidence.resourceOrder \in {"ab", "ba"}
     /\ classification.kind = "match"
     /\ classification.id = NoTargets
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ publication = NoPublication
 NotReachedDuplicate == ~(Scenario = "no_targets" /\ step = 8 /\ CompleteDuplicate)
 CompleteDuplicateSafety == (Scenario = "no_targets" /\ step = 8) => CompleteDuplicate
@@ -614,7 +619,7 @@ CompleteDependencyRecovery ==
     /\ evidence.dependencySourcePresent
     /\ classification.kind = "match"
     /\ classification.id = evidence.id
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ classification.decision = "remediation_recommended"
     /\ publication = classification
 NotReachedDependencyRecovery == ~(Scenario = "dependency_recovery" /\ step = 3 /\ CompleteDependencyRecovery)
@@ -633,7 +638,7 @@ CompleteSourceRecovery ==
     /\ PolicySourcePair(evidence)
     /\ classification.kind = "match"
     /\ classification.id = evidence.id
-    /\ classification.amount = 200
+    /\ classification.amount = 600
     /\ classification.decision = "remediation_recommended"
     /\ publication = classification
 NotReachedSourceRecovery == ~(Scenario = "source_swap" /\ step = 3 /\ CompleteSourceRecovery)
@@ -717,6 +722,11 @@ NormalizedHourlyRate ==
     /\ price.hourlyRate = 200
     /\ price.amount = 600
 
+PublishedAmountIsBilledTotal ==
+    publication.kind = "match" /\ Priced(price) =>
+        /\ price.amount = price.quantity * price.hourlyRate
+        /\ publication.amount = price.amount
+
 UnknownHasNoSavings ==
     classification.kind = "unknown" =>
         /\ classification.amount = NoAmount
@@ -751,10 +761,10 @@ InitialAdverseSafety ==
     (Scenario \in AdverseScenarios) /\ step = 1 =>
         /\ classification.kind = "match"
         /\ classification.id = evidence.id
-        /\ classification.amount = 200
+        /\ classification.amount = 600
         /\ publication.kind = "match"
         /\ publication.id = evidence.id
-        /\ publication.amount = 200
+        /\ publication.amount = 600
         /\ publication.decision = "remediation_recommended"
 
 MissingIntervalSafety ==
@@ -772,20 +782,20 @@ RecoverySafety ==
     (Scenario \in AdverseScenarios) /\ step = 3 =>
         /\ classification.kind = "match"
         /\ classification.id = evidence.id
-        /\ classification.amount = 200
+        /\ classification.amount = 600
         /\ publication.kind = "match"
         /\ publication.id = evidence.id
-        /\ publication.amount = 200
+        /\ publication.amount = 600
         /\ publication.decision = "remediation_recommended"
 
 IdentityRecoverySafety ==
     (Scenario \in AdverseScenarios) /\ step = 6 =>
         /\ classification.kind = "match"
         /\ classification.id = evidence.id
-        /\ classification.amount = 200
+        /\ classification.amount = 600
         /\ publication.kind = "match"
         /\ publication.id = evidence.id
-        /\ publication.amount = 200
+        /\ publication.amount = 600
         /\ publication.decision = "remediation_recommended"
 
 ExactRecoverySafety ==
@@ -793,9 +803,9 @@ ExactRecoverySafety ==
         /\ evidence.viewCopies = 1
         /\ classification.kind = "match"
         /\ classification.id = evidence.id
-        /\ classification.amount = 200
+        /\ classification.amount = 600
         /\ publication.kind = "match"
-        /\ publication.amount = 200
+        /\ publication.amount = 600
         /\ publication.decision = "remediation_recommended"
 
 AdverseSafety ==

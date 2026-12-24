@@ -20,3 +20,4 @@ AiwBalancing01.no_targets_missing_signal.expect-violation.cfg	12	Invariant NotRe
 AiwBalancing01.empty_listeners_missing_signal.expect-violation.cfg	12	Invariant NotReachedEmptyListenersMissingSignal is violated.
 AiwBalancing01.short_interval.expect-violation.cfg	12	Invariant NotReachedShortInterval is violated.
 AiwBalancing01.missing_target_count.expect-violation.cfg	12	Invariant NotReachedMissingTargetCount is violated.
+AiwBalancing01.rate_as_total.expect-violation.cfg	12	Invariant PublishedAmountIsBilledTotal is violated.

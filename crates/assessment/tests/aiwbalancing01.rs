@@ -231,8 +231,8 @@ fn safe_report<'data>(
 
 fn interval() -> Interval {
     Interval {
-        start_ms: 100,
-        end_ms: 101 + LOOKBACK_MS,
+        start_ms: 0,
+        end_ms: LOOKBACK_MS,
         complete: true,
     }
 }
@@ -641,8 +641,17 @@ fn assert_boundaries<'data>(
             ..*deployed
         },
     };
-    let long_scoped = scoped_price(fixture, id, finding, view, log, &long)?;
-    assert_valid(fixture, id, finding, view, log, safe, &long, &long_scoped)?;
+    assert_adverse(
+        fixture,
+        id,
+        finding,
+        view,
+        log,
+        safe,
+        &long,
+        scoped,
+        NotAssessedReason::InvalidInterval,
+    )?;
     Ok(())
 }
 

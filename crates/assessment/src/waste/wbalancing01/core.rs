@@ -7,6 +7,8 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const LOOKBACK_MS: i128 = 30 * 24 * 60 * 60 * 1000;
 #[cfg_attr(inventory_verus, verus_verify)]
+pub const UTC_DAY_MS: i128 = 24 * 60 * 60 * 1000;
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const MONEY_SCALE: i128 = 10_000_000_000;
 
 pub const MAX_OBSERVATIONS: usize = 1024;
@@ -487,6 +489,10 @@ fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssesse
                             Some(NotAssessedReason::InvalidInterval)
                         } else if interval.end_ms - interval.start_ms < policy.lookback_ms {
                             Some(NotAssessedReason::InsufficientLookback)
+                        } else if interval.end_ms - interval.start_ms != policy.lookback_ms
+                            || interval.start_ms % UTC_DAY_MS != 0
+                        {
+                            Some(NotAssessedReason::InvalidInterval)
                         } else {
                             match observation.scope {
                                 EvidenceScope::Partial | EvidenceScope::Unknown => {
@@ -1012,6 +1018,10 @@ verus! {
                         Some(NotAssessedReason::InvalidInterval)
                     } else if interval.end_ms - interval.start_ms < policy.lookback_ms {
                         Some(NotAssessedReason::InsufficientLookback)
+                    } else if interval.end_ms - interval.start_ms != policy.lookback_ms
+                        || interval.start_ms % UTC_DAY_MS != 0
+                    {
+                        Some(NotAssessedReason::InvalidInterval)
                     } else if observation.scope == EvidenceScope::Partial || observation.scope == EvidenceScope::Unknown {
                         Some(NotAssessedReason::IncompleteScope)
                     } else {

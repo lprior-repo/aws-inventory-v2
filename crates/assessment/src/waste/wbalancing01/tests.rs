@@ -211,8 +211,8 @@ impl PricingFixture {
 
 fn interval() -> Interval {
     Interval {
-        start_ms: 100,
-        end_ms: 100 + core::LOOKBACK_MS,
+        start_ms: 0,
+        end_ms: core::LOOKBACK_MS,
         complete: true,
     }
 }
@@ -1358,6 +1358,20 @@ fn removed_required_fields_are_unknown_immediately_after_success()
             .end_ms -= 1;
         cases.push((changed, NotAssessedReason::InsufficientLookback));
         let mut changed = valid;
+        changed.interval = Some(Interval {
+            start_ms: 1,
+            end_ms: 1 + core::LOOKBACK_MS,
+            complete: true,
+        });
+        cases.push((changed, NotAssessedReason::InvalidInterval));
+        let mut changed = valid;
+        changed.interval = Some(Interval {
+            start_ms: 0,
+            end_ms: core::LOOKBACK_MS + 1,
+            complete: true,
+        });
+        cases.push((changed, NotAssessedReason::InvalidInterval));
+        let mut changed = valid;
         changed.scope = EvidenceScope::Partial;
         cases.push((changed, NotAssessedReason::IncompleteScope));
         let mut changed = valid;
@@ -1473,7 +1487,10 @@ fn exact_threshold_and_lookback_boundaries_are_deterministic()
             .as_mut()
             .ok_or_else(|| std::io::Error::other("counterexample interval is missing"))?
             .end_ms += 1;
-        assert!(matches!(classify(longer, None), Classification::Match(_)));
+        assert_eq!(
+            classify(longer, None),
+            Classification::Unknown(NotAssessedReason::InvalidInterval)
+        );
     }
     Ok(())
 }

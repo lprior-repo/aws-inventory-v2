@@ -18,11 +18,11 @@ verus! {
 
 fn witness_interval() -> (result: Interval)
     ensures
-        result.start_ms == 100,
-        result.end_ms == 2592000100,
+        result.start_ms == 0,
+        result.end_ms == 2592000000,
         result.complete,
 {
-    Interval { start_ms: 100i128, end_ms: 2592000100i128, complete: true }
+    Interval { start_ms: 0i128, end_ms: 2592000000i128, complete: true }
 }
 
 fn witness_provenance(value: u64) -> (result: Provenance)
@@ -56,8 +56,8 @@ fn witness_observation(id: CheckId, subject: u64) -> (result: Observation<u64>)
         result.provenance->Some_0.scope_digest == 7,
         result.provenance->Some_0.observation_digest == 7,
         result.interval.is_some(),
-        result.interval->Some_0.start_ms == 100,
-        result.interval->Some_0.end_ms == 2592000100,
+        result.interval->Some_0.start_ms == 0,
+        result.interval->Some_0.end_ms == 2592000000,
         result.interval->Some_0.complete,
         result.scope == EvidenceScope::Complete,
         result.signal == Some(
@@ -106,8 +106,8 @@ fn witness_price(observation: Observation<u64>) -> (result: Price<u64>)
     ensures
         result.id == observation.id,
         result.subject == observation.subject,
-        result.interval.start_ms == 100,
-        result.interval.end_ms == 2592000100,
+        result.interval.start_ms == 0,
+        result.interval.end_ms == 2592000000,
         result.interval.complete,
         result.unit == PriceUnit::LoadBalancerHours,
         result.source == PriceSource::AwsPriceList,
@@ -173,8 +173,8 @@ fn witness_key_price(observation: Observation<ObservationKey>) -> (result: Price
     ensures
         result.id == observation.id,
         result.subject == observation.subject,
-        result.interval.start_ms == 100,
-        result.interval.end_ms == 2592000100,
+        result.interval.start_ms == 0,
+        result.interval.end_ms == 2592000000,
         result.interval.complete,
         result.unit == PriceUnit::LoadBalancerHours,
         result.source == PriceSource::AwsPriceList,
