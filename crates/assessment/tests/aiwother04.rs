@@ -197,7 +197,7 @@ fn workspace_evidence_for(subject: &str, state: WorkspaceState) -> SubjectEviden
         workspace_state: state,
         workspace_sessions: (state == WorkspaceState::Running).then_some(
             WorkspaceSessionEvidence {
-                complete_daily_periods: true,
+                complete_daily_periods: 30,
                 connection_attempts: 0,
                 connection_successes: 0,
                 owner_standby: Some(false),
@@ -843,7 +843,7 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     );
     let complete_sessions = SubjectEvidence {
         workspace_sessions: Some(WorkspaceSessionEvidence {
-            complete_daily_periods: true,
+            complete_daily_periods: 30,
             connection_attempts: 0,
             connection_successes: 0,
             owner_standby: Some(false),
@@ -859,7 +859,7 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
             ..complete_sessions.workspace_sessions.unwrap()
         },
         WorkspaceSessionEvidence {
-            complete_daily_periods: false,
+            complete_daily_periods: 29,
             ..complete_sessions.workspace_sessions.unwrap()
         },
         WorkspaceSessionEvidence {

@@ -37,7 +37,7 @@ Evidence(ws, dir, days, deps, locked, scope) ==
     [ws_state |-> ws, dir_state |-> dir, days |-> days,
      deps |-> deps, locked |-> locked, scope |-> scope,
      pricing_scope |-> "account-region-period", identity_ref |-> "evidence-ref", period |-> 1, as_of |-> 120,
-     edition |-> "microsoft-ad"]
+     edition |-> "microsoft-ad", attempts |-> 0]
 
 Rates(hours, hourly, fee) ==
     [hours |-> hours, hourly |-> hourly, fee |-> fee,
@@ -87,66 +87,66 @@ Input(check, evidence, rates) ==
 
 UnresolvedQuoteInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), UnresolvedRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), UnresolvedRates)
 WrongCurrencyInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongCurrencyRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongCurrencyRates)
 StaleQuoteInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), StaleRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), StaleRates)
 StaleEffectiveQuoteInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), StaleEffectiveRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), StaleEffectiveRates)
 FutureSourceQuoteInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FutureSourceRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FutureSourceRates)
 WrongUnitInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongUnitRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongUnitRates)
 WrongServiceInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongServiceRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongServiceRates)
 WrongQuantityScopeInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongQuantityScopeRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongQuantityScopeRates)
 WrongQuotePeriodInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongQuotePeriodRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongQuotePeriodRates)
 WrongQuoteAsOfInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongQuoteAsOfRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongQuoteAsOfRates)
 WrongFeeUnitInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongFeeUnitRates)
 MissingQuoteSourceDateInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), MissingQuoteSourceDateRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), MissingQuoteSourceDateRates)
 MissingPricingEvidenceInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), NoPricingEvidenceRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), NoPricingEvidenceRates)
 MissingPriceScopeInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.evidence.pricing_scope = "unknown"]
 MissingPricingDateInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.evidence.as_of = MissingDays]
 WrongPriceScopeInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongScopeRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongScopeRates)
 MissingSourceInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), MissingSourceRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), MissingSourceRates)
 WrongAccountScopeInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), WrongAccountScopeRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), WrongAccountScopeRates)
 IdlePricedInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
 PublishableInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), PublishableRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), PublishableRates)
 PublishableExactWindowInput ==
     [PublishableInput EXCEPT !.evidence.days = IdleThreshold]
 DirectoryMissingEditionOfferInput ==
@@ -178,16 +178,16 @@ DirectoryActiveDependencyInput ==
     [DirectoryAfterPricedWorkspaceInput EXCEPT !.evidence.deps = 1]
 DirectoryMissingDependencyInput ==
     [DirectoryAfterPricedWorkspaceInput EXCEPT !.evidence.deps = MissingDeps]
-DirectoryBelowWindowInput ==
+DirectoryShortWindowInput ==
     [Input("unused-directory",
           Evidence("stopped", "active", 29, 0, FALSE, "directory-scope"), Rates(40, 25, 1500))
         EXCEPT !.evidence.edition = "simple-ad",
                !.rates.edition = "simple-ad",
                !.rates.pricing_evidence.directory_edition = "simple-ad"]
 DirectoryExactWindowInput ==
-    [DirectoryBelowWindowInput EXCEPT !.evidence.days = 30]
+    [DirectoryShortWindowInput EXCEPT !.evidence.days = 30]
 DirectoryRetentionLockedInput ==
-    [DirectoryBelowWindowInput EXCEPT !.evidence.days = 60, !.evidence.locked = TRUE]
+    [DirectoryShortWindowInput EXCEPT !.evidence.days = 60, !.evidence.locked = TRUE]
 DirectoryMismatchedEditionInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 45, 0, FALSE, "directory-scope"),
@@ -197,14 +197,15 @@ DirectoryMissingEditionInput ==
           Evidence("stopped", "active", 45, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.evidence.edition = "missing-edition"]
 RunningWorkspaceInput ==
-    Input("idle-workspace",
+    [Input("idle-workspace",
           Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+        EXCEPT !.evidence.attempts = 1]
 ActiveDependencyInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, 2, FALSE, "directory-scope"), FullRates)
 MissingObservationInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", MissingDays, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", MissingDays, 0, FALSE, "directory-scope"), FullRates)
 MissingObservationInputDirectory ==
     Input("unused-directory",
           Evidence("stopped", "active", MissingDays, 0, FALSE, "directory-scope"), FullRates)
@@ -214,18 +215,18 @@ MissingScopeInput ==
 MissingDependenciesInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, MissingDeps, FALSE, "directory-scope"), FullRates)
-BelowWindowInput ==
+ShortWindowInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 29, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 29, 0, FALSE, "directory-scope"), FullRates)
 ExactWindowInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 30, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 30, 0, FALSE, "directory-scope"), FullRates)
 RetentionLockedInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, TRUE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, TRUE, "directory-scope"), FullRates)
 NoHoursInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), NoHoursRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), NoHoursRates)
 NoFeeInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), NoFeeRates)
@@ -235,15 +236,15 @@ ZeroFeeInput ==
           Rates(40, 25, 0))
 NegativeRateInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"),
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"),
           NegativeHourRateRates)
 LargePricedInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"),
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"),
           Rates(10000, 1000, 1500))
 OverflowInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"),
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"),
           Rates(ModelIntegerLimit, 2, 1500))
 NegativeFeeInput ==
     Input("unused-directory",
@@ -257,25 +258,25 @@ DeletedDirectoryInput ==
           Evidence("stopped", "deleted", 60, 0, FALSE, "directory-scope"), FullRates)
 NegativeDaysInput ==
     Input("idle-workspace",
-          Evidence("stopped", "active", InvalidDays, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", InvalidDays, 0, FALSE, "directory-scope"), FullRates)
 NegativeDepsInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, InvalidDeps, FALSE, "directory-scope"), FullRates)
 MismatchedKindInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.kind = "directory"]
 MissingIdentityInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.identity = FALSE]
 MissingPeriodInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.period = MissingPeriod]
 ZeroPeriodInput ==
     [Input("idle-workspace",
-          Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), FullRates)
+          Evidence("running", "active", 60, 0, FALSE, "directory-scope"), FullRates)
         EXCEPT !.period = 0]
 AllInputs == {
     MissingPriceScopeInput, MissingPricingDateInput, MissingQuoteSourceDateInput,
@@ -289,7 +290,7 @@ AllInputs == {
     StaleEffectiveQuoteInput, FutureSourceQuoteInput,
     WrongPriceScopeInput, MissingSourceInput, WrongAccountScopeInput, RunningWorkspaceInput,
     ActiveDependencyInput, MissingObservationInput, MissingDependenciesInput, MissingScopeInput,
-    BelowWindowInput, ExactWindowInput, DirectoryBelowWindowInput, DirectoryExactWindowInput,
+    ShortWindowInput, ExactWindowInput, DirectoryShortWindowInput, DirectoryExactWindowInput,
     RetentionLockedInput, DirectoryRetentionLockedInput, NoHoursInput, NoFeeInput, ZeroFeeInput,
     LargePricedInput, OverflowInput,
     DirectoryMismatchedEditionInput, DirectoryMissingEditionInput,
@@ -352,7 +353,8 @@ Eligible(input) ==
     /\ input.identity
     /\ input.period # MissingPeriod
     /\ input.kind = IF input.check = "idle-workspace" THEN "workspace" ELSE "directory"
-    /\ CASE input.check = "idle-workspace" -> /\ input.evidence.ws_state = "stopped"
+    /\ CASE input.check = "idle-workspace" -> /\ input.evidence.ws_state = "running"
+                                               /\ input.evidence.attempts = 0
                                                /\ input.evidence.days >= 0
                                                /\ RatesPresent(input)
        [] input.check = "unused-directory" -> /\ input.evidence.scope # "unknown"
@@ -389,7 +391,9 @@ Classify(input) ==
     THEN "not-assessed"
     ELSE IF input.check = "unused-directory" /\ input.evidence.days = MissingDays
     THEN "not-assessed"
-    ELSE IF input.check = "idle-workspace" /\ input.evidence.ws_state = "running"
+    ELSE IF input.check = "idle-workspace" /\ input.evidence.ws_state = "stopped"
+    THEN "not-eligible"
+    ELSE IF input.check = "idle-workspace" /\ input.evidence.attempts > 0
     THEN "not-eligible"
     ELSE IF input.check = "unused-directory" /\ input.evidence.dir_state = "deleted"
     THEN "not-eligible"
@@ -415,8 +419,8 @@ Classify(input) ==
     THEN "not-assessed"
     ELSE IF input.check = "unused-directory" /\ input.rates.fee < 0
     THEN "not-assessed"
-    ELSE IF input.evidence.days < IdleThreshold
-    THEN "below-threshold"
+    ELSE IF input.check = "idle-workspace" /\ input.evidence.days < IdleThreshold
+    THEN "not-assessed"
     ELSE IF Delta(input) <= 0
     THEN "below-threshold"
     ELSE IF ~RepresentableI128(Delta(input))
@@ -615,19 +619,15 @@ PriceAuthorityRejectsUnprovenQuotes ==
     /\ Classify(MissingSourceInput) = "not-assessed"
     /\ Classify(WrongAccountScopeInput) = "not-assessed"
     /\ Classify(IdlePricedInput) = "priced"
-ThresholdEitherSide ==
-    ((Classify(ExactWindowInput) = "priced") <=>
-        (ExactWindowInput.evidence.days >= IdleThreshold /\ Delta(ExactWindowInput) > 0))
-    /\ ((Classify(BelowWindowInput) = "priced") <=>
-        (BelowWindowInput.evidence.days >= IdleThreshold /\ Delta(BelowWindowInput) > 0))
-    /\ ((Classify(DirectoryExactWindowInput) = "priced") <=>
-        (DirectoryExactWindowInput.evidence.days >= IdleThreshold /\ Delta(DirectoryExactWindowInput) > 0))
-    /\ ((Classify(DirectoryBelowWindowInput) = "priced") <=>
-        (DirectoryBelowWindowInput.evidence.days >= IdleThreshold /\ Delta(DirectoryBelowWindowInput) > 0))
-    /\ Delta(ExactWindowInput) = 1000
-    /\ Delta(BelowWindowInput) = 1000
-    /\ Delta(DirectoryExactWindowInput) = 1500
-    /\ Delta(DirectoryBelowWindowInput) = 1500
+ObservationWindowEitherSide ==
+    /\ Classify(ExactWindowInput) = "priced"
+    /\ PricedSavings(ExactWindowInput) = 1000
+    /\ Classify(ShortWindowInput) = "not-assessed"
+    /\ PricedSavings(ShortWindowInput) = NoSavings
+    /\ Classify(DirectoryExactWindowInput) = "priced"
+    /\ PricedSavings(DirectoryExactWindowInput) = 1500
+    /\ Classify(DirectoryShortWindowInput) = "priced"
+    /\ PricedSavings(DirectoryShortWindowInput) = 1500
 
 MissingEvidenceAndNoSavings ==
     \A input \in AllInputs :
@@ -794,20 +794,19 @@ DirectoryEditionBound ==
     /\ Classify(DirectoryAfterPricedWorkspaceInput) = "not-assessed"
     /\ PricedSavings(DirectoryAfterPricedWorkspaceInput) = NoSavings
     /\ PricedRemediation(DirectoryAfterPricedWorkspaceInput) = "none"
-    /\ Classify(DirectoryBelowWindowInput) = "below-threshold"
-    /\ PricedSavings(DirectoryBelowWindowInput) = NoSavings
+    /\ Classify(DirectoryShortWindowInput) = "priced"
+    /\ PricedSavings(DirectoryShortWindowInput) = 1500
 
 DirectoryWindowEitherSide ==
     /\ Classify(DirectoryMissingEditionOfferInput) = "not-assessed"
     /\ Classify(DirectoryExactWindowInput) = "priced"
     /\ PricedSavings(DirectoryExactWindowInput) = 1500
     /\ PricedSavings(DirectoryMissingEditionOfferInput) = NoSavings
-    /\ Classify(DirectoryBelowWindowInput) = "below-threshold"
-    /\ PricedSavings(DirectoryBelowWindowInput) = NoSavings
+    /\ Classify(DirectoryShortWindowInput) = "priced"
+    /\ PricedSavings(DirectoryShortWindowInput) = 1500
     /\ DirectoryExactWindowInput.evidence.days = IdleThreshold
     /\ DirectoryExactWindowInput.evidence.deps = 0
-    /\ DirectoryBelowWindowInput.evidence.days = IdleThreshold - 1
-    /\ PricedSavings(DirectoryBelowWindowInput) = NoSavings
+    /\ DirectoryShortWindowInput.evidence.days = IdleThreshold - 1
 
 OverflowStaysUnpriced ==
     /\ Classify(OverflowInput) = "not-assessed"

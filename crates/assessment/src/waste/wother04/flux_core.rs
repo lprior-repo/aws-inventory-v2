@@ -28,6 +28,13 @@ pub(crate) fn workspace_rate_state(has_hours: bool, hours: i128, has_rate: bool,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(complete_daily_periods: i128) -> bool{v: v == (complete_daily_periods >= 30)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete_daily_periods >= 30)))]
+pub(crate) fn workspace_observation_complete(complete_daily_periods: i128) -> bool {
+    complete_daily_periods >= 30
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(present: bool, dependency_count: i128) -> u8{v: v == if present { if dependency_count < 0 { 1 } else if dependency_count > 0 { 2 } else { 3 } } else { 0 }}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if present { if dependency_count < 0 { 1u8 } else if dependency_count > 0 { 2u8 } else { 3u8 } } else { 0u8 }))]
 pub(crate) fn directory_dependency_state(present: bool, dependency_count: i128) -> u8 {
