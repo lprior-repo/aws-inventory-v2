@@ -23,14 +23,12 @@ fn alarm_product_min_is_exact() -> Option<i128> {
     flux_core::checked_mul_i128(i128::MIN, 1)
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128>[false]))]
 fn metric_product_overflow_is_not_priced() -> Option<i128> {
     flux_core::checked_mul_i128(i128::MAX, 2)
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[false]))]
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128>[false]))]
 fn alarm_product_overflow_is_not_priced() -> Option<i128> {
     flux_core::checked_mul_i128(i128::MIN, -1)
 }

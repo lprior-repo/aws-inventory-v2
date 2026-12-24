@@ -748,6 +748,7 @@ fn invalid_price_failure_beats_missing_rate_and_recovers_without_cross_check_ble
     );
 }
 
+#[test]
 fn quote_authority_mismatch_fails_closed_and_recovers() {
     let mut m = metric(40, Some(0), Some(0));
     let mut wrong_currency = quote(CheckId::UnusedCustomMetrics, 2_000_000);
@@ -848,6 +849,7 @@ fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
     );
 }
 
+#[test]
 fn hygiene_flag_alone_makes_no_billing_claim() {
     // Signal satisfied (no datapoints, no references) but no rate resolved:
     // not assessed, never a zero-priced savings.
@@ -883,6 +885,115 @@ fn non_positive_threshold_never_prices_zero_or_loss() {
     );
 }
 
+// ---- contract P/N/I cases: query history and alarm target resolution ----
+
+#[test]
+fn metric_query_history_incomplete_is_not_assessed() {
+    // Contract I case: the 90-day query history is incomplete, so the zero-
+    // usage claim cannot be assessed even though the metric looks unused.
+    let mut evidence = metric(40, Some(0), Some(0));
+    evidence.metric_queries = None;
+    assert_eq!(
+        classify(CheckId::UnusedCustomMetrics, evidence, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+}
+
+#[test]
+fn metric_with_a_query_in_the_window_is_not_eligible() {
+    // Contract N case: one query within the 90-day window proves the metric
+    // is read, so it is not waste.
+    let mut evidence = metric(40, Some(0), Some(0));
+    evidence.metric_queries = Some(1);
+    assert_eq!(
+        classify(CheckId::UnusedCustomMetrics, evidence, policy()),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn alarm_with_existing_target_is_not_eligible() {
+    // Contract N case: the alarm's target resource still exists, so it is
+    // not orphaned.
+    let mut evidence = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    evidence.alarm_target_exists = Some(true);
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, evidence, policy()),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn unresolved_alarm_target_or_action_is_not_assessed() {
+    // Contract I cases: an unresolved target, action metric, or notification
+    // scope cannot support an orphaned-alarm claim.
+    let mut unresolved_target = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    unresolved_target.alarm_target_exists = None;
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, unresolved_target, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+
+    let mut unresolved_action = alarm(Some(AlarmKind::StandardResolution), None, Some(3), Some(0));
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, unresolved_action, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+
+    let mut unresolved_notification = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    unresolved_notification.required_notification = None;
+    assert_eq!(
+        classify(
+            CheckId::OrphanedPaidAlarms,
+            unresolved_notification,
+            policy()
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+}
+
+#[test]
+fn alarm_with_required_notification_or_indirect_dependency_is_not_eligible() {
+    // Contract line 146: alarms with a required notification or an indirect
+    // dependency are excluded from the orphaned-paid-alarm claim.
+    let mut required = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    required.required_notification = Some(true);
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, required, policy()),
+        Classification::NotEligible
+    );
+
+    let mut indirect = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(2),
+    );
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, indirect, policy()),
+        Classification::NotEligible
+    );
+}
 // ---- stable identity ----
 
 #[test]

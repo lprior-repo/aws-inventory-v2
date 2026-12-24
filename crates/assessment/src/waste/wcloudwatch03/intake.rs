@@ -46,25 +46,12 @@ use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
 use crate::waste::wcloudwatch03::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, NotAssessedReason, classify,
 };
-use sha2::{Digest, Sha256};
 
-/// Byte length of the fixed-width CloudWatch ledger subject key.
-pub const CLOUDWATCH_SUBJECT_KEY_BYTES: usize = 32;
-
-/// Hash the full resource identity into a domain-separated bounded ledger key.
-pub fn cloudwatch_subject_key(resource: &ResourceKey) -> [u8; CLOUDWATCH_SUBJECT_KEY_BYTES] {
-    let mut hash = Sha256::new();
-    hash.update(b"aws-inventory/cloudwatch-resource/v1:");
-    for part in [
-        resource.account.as_str().as_bytes(),
-        resource.region.as_str().as_bytes(),
-        resource.kind.as_str().as_bytes(),
-        resource.id.as_str().as_bytes(),
-    ] {
-        hash.update((part.len() as u64).to_be_bytes());
-        hash.update(part);
-    }
-    hash.finalize().into()
+/// The ledger subject identity is the AWS resource ID, matching the shared
+/// finding-resource binding contract. Account and region isolation is provided
+/// by one `FindingLog` per (account, region).
+pub fn cloudwatch_subject_key(resource: &ResourceKey) -> &[u8] {
+    resource.id.as_str().as_bytes()
 }
 
 fn cloudwatch_scope(resource: &ResourceKey) -> [u8; 16] {
@@ -126,7 +113,7 @@ pub enum CloudWatchIntakeError {
 fn finding_matches_observation(finding: &Finding, observation: &CloudWatchObservation<'_>) -> bool {
     finding.rule_id() == rule_id_for(observation.check)
         && finding.rule_version() == RULE_VERSION
-        && finding.subject_key() == &cloudwatch_subject_key(observation.resource)[..]
+        && finding.subject_key() == cloudwatch_subject_key(observation.resource)
         && finding.period() == observation.period
 }
 
@@ -175,6 +162,16 @@ fn classified_amount_basis(
     classification_amount_basis(validated_classification(observation)?)
 }
 
+fn is_pricing_failure(reason: NotAssessedReason) -> bool {
+    matches!(
+        reason,
+        NotAssessedReason::MissingRate
+            | NotAssessedReason::PriceUnavailable(_)
+            | NotAssessedReason::InvalidRate
+            | NotAssessedReason::ArithmeticOverflow
+    )
+}
+
 fn classified_observation_input<'a>(
     observation: &'a CloudWatchObservation<'_>,
     subject_key: &'a [u8],
@@ -197,6 +194,17 @@ fn classified_observation_input<'a>(
                 AmountBasis::KnownZero,
                 CloudWatchIntakeOutcome::Published,
             ),
+            Ok(Classification::NotAssessed(reason))
+            | Err(CloudWatchIntakeError::NotAssessed(reason))
+                if is_pricing_failure(reason) =>
+            {
+                (
+                    CoverageClass::Fresh,
+                    ReasonCode::None,
+                    AmountBasis::Uncertain { usd_micros: 0 },
+                    CloudWatchIntakeOutcome::NotAssessed(reason),
+                )
+            }
             Ok(Classification::NotAssessed(reason))
             | Err(CloudWatchIntakeError::NotAssessed(reason)) => (
                 CoverageClass::NoCoverage,
@@ -336,8 +344,7 @@ pub fn record_cloudwatch_observation(
         Eligibility::Eligible,
         &cloudwatch_scope(observation.resource),
     )?;
-    let (input, outcome) =
-        classified_observation_input(&observation, subject_key.as_slice(), context)?;
+    let (input, outcome) = classified_observation_input(&observation, subject_key, context)?;
     // Reject conflicts and accept identical valid replays before any ledger
     // mutation. Invalid replays fall through to the canonical recorder.
     if let Some(CloudWatchIntakeOutcome::Duplicate) =
@@ -363,15 +370,16 @@ pub fn cloudwatch_subject_findings(log: &FindingLog, resource: &ResourceKey) -> 
     let subject_key = cloudwatch_subject_key(resource);
     log.entries()
         .iter()
-        .filter(|finding| finding.subject_key() == &subject_key[..])
+        .filter(|finding| finding.subject_key() == subject_key)
         .filter(|finding| {
             !log.entries().iter().any(|newer| {
-                newer.subject_key() == &subject_key[..]
+                newer.subject_key() == subject_key
                     && newer.rule_id() == finding.rule_id()
                     && newer.rule_version() == finding.rule_version()
                     && newer.period() > finding.period()
             })
         })
+        .filter(|finding| finding.envelope().amount_basis() != AmountBasis::Absent)
         .copied()
         .collect()
 }
@@ -392,26 +400,45 @@ pub fn publish_cloudwatch_section<'view>(
         &cloudwatch_scope(observation.resource),
     )?;
     let subject_key = cloudwatch_subject_key(observation.resource);
-    let (expected, _outcome) =
-        classified_observation_input(&observation, subject_key.as_slice(), context)?;
+    let (expected, _outcome) = classified_observation_input(&observation, subject_key, context)?;
     let mut matching = snapshot
         .iter()
         .filter(|finding| finding_matches_observation(finding, &observation));
-    let finding = matching
-        .next()
-        .ok_or(CloudWatchIntakeError::ObservationNotRecorded)?;
-    if matching.next().is_some()
-        || finding.envelope().amount_basis() != expected.amount_basis
-        || finding.envelope().context() != context
-        || finding.envelope().coverage_class() != expected.coverage_class
-        || finding.envelope().reason_code() != expected.reason_code
-        || finding.evidence_source() != observation.evidence_source
-        || finding.selected_provenance().evidence_reference() != observation.evidence_reference
-        || finding.envelope().observed_at_ms() != observation.observed_at_ms
-    {
-        return Err(CloudWatchIntakeError::ObservationMismatch);
+    let finding = matching.next();
+    match (expected.amount_basis, finding) {
+        (AmountBasis::Absent, None) => {}
+        (AmountBasis::Absent, Some(_)) | (_, None) => {
+            return Err(CloudWatchIntakeError::ObservationNotRecorded);
+        }
+        (basis, Some(finding)) => {
+            if matching.next().is_some()
+                || finding.envelope().amount_basis() != basis
+                || finding.envelope().context() != context
+                || finding.envelope().coverage_class() != expected.coverage_class
+                || finding.envelope().reason_code() != expected.reason_code
+                || finding.evidence_source() != observation.evidence_source
+                || finding.selected_provenance().evidence_reference()
+                    != observation.evidence_reference
+                || finding.envelope().observed_at_ms() != observation.observed_at_ms
+            {
+                return Err(CloudWatchIntakeError::ObservationMismatch);
+            }
+        }
     }
     let findings: Vec<&Finding> = snapshot.iter().collect();
+    let incomplete_observation = expected.coverage_class != CoverageClass::Fresh
+        || expected.amount_basis == AmountBasis::Absent;
+    let uncertain_finding = findings.iter().any(|finding| {
+        matches!(
+            finding.envelope().amount_basis(),
+            AmountBasis::Uncertain { .. }
+        )
+    });
+    let section_status = if incomplete_observation || uncertain_finding {
+        SectionStatus::Partial
+    } else {
+        SectionStatus::Complete
+    };
     let resource_coverage = [ResourceCoverageEvidence::new(
         observation.resource,
         Eligibility::Eligible,
@@ -427,7 +454,7 @@ pub fn publish_cloudwatch_section<'view>(
         .collect();
     let input = SectionInput {
         id: section_id,
-        status: SectionStatus::Complete,
+        status: section_status,
         findings: &findings,
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
@@ -487,6 +514,7 @@ where
     if billing_period != BillingPeriod::Monthly {
         return Err(CloudWatchProjectionError::UnsupportedBillingPeriod);
     }
+    let expected = classified_amount_basis(observation)?;
     let section = builder
         .section(section_id)
         .filter(|section| section.status() == SectionStatus::Complete)
@@ -496,7 +524,6 @@ where
         .iter()
         .find(|finding| finding_matches_observation(finding.finding(), observation))
         .ok_or(CloudWatchProjectionError::FindingNotFound)?;
-    let expected = classified_amount_basis(observation)?;
     if finding.finding().envelope().amount_basis() != expected {
         return Err(CloudWatchProjectionError::ObservationMismatch);
     }
@@ -628,15 +655,33 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
     push_digits(text, whole);
     if fraction != 0 {
         text.push('.');
-        let mut digits = [0u32; FRACTION_DIGITS];
+        let mut digits = [b'0'; 6];
         let mut remaining = fraction;
         for slot in digits.iter_mut().rev() {
-            *slot = (remaining % 10) as u32;
+            *slot = match remaining % 10 {
+                0 => b'0',
+                1 => b'1',
+                2 => b'2',
+                3 => b'3',
+                4 => b'4',
+                5 => b'5',
+                6 => b'6',
+                7 => b'7',
+                8 => b'8',
+                9 => b'9',
+                _ => b'0',
+            };
             remaining /= 10;
         }
-        for digit in digits.iter().rev().skip_while(|digit| **digit == 0) {
-            if let Some(character) = char::from_digit(*digit, 10) {
-                text.push(character);
+        let significant = digits
+            .iter()
+            .rev()
+            .take_while(|digit| **digit == b'0')
+            .count();
+        let significant = FRACTION_DIGITS - significant;
+        if let Some(bytes) = digits.get(..significant) {
+            for byte in bytes {
+                text.push(char::from(*byte));
             }
         }
     }
@@ -649,20 +694,33 @@ fn push_digits(text: &mut String, value: u64) {
         text.push('0');
         return;
     }
-    let mut reversed = [0u32; MAX_DIGITS];
-    let mut len = 0usize;
+    let mut reversed = [0u8; MAX_DIGITS];
     let mut remaining = value;
-    while remaining > 0 {
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = (remaining % 10) as u32;
+    for slot in &mut reversed {
+        if remaining == 0 {
+            break;
         }
-        len += 1;
+        *slot = match remaining % 10 {
+            0 => b'0',
+            1 => b'1',
+            2 => b'2',
+            3 => b'3',
+            4 => b'4',
+            5 => b'5',
+            6 => b'6',
+            7 => b'7',
+            8 => b'8',
+            9 => b'9',
+            _ => b'0',
+        };
         remaining /= 10;
     }
+    let len = reversed
+        .iter()
+        .rposition(|digit| *digit != 0)
+        .map_or(0, |last| last + 1);
     for byte in reversed.iter().take(len).rev() {
-        if let Some(character) = char::from_digit(*byte, 10) {
-            text.push(character);
-        }
+        text.push(char::from(*byte));
     }
 }
 
@@ -740,7 +798,8 @@ mod tests {
                     CheckId::OrphanedPaidAlarms,
                     "us-east-1",
                     10_000_000,
-                ),
+                )
+                .resolve_for_test(1_735_689_600_000),
             ),
             rate_failure: None,
             protection: Some(false),
@@ -793,13 +852,9 @@ mod tests {
     }
 
     #[test]
-    fn subject_key_hashes_account_region_kind_and_id() {
+    fn subject_key_is_the_resource_id() {
         let key = key();
-        let first = cloudwatch_subject_key(&key);
-        let second = cloudwatch_subject_key(&key);
-        assert_eq!(first, second);
-        assert_eq!(first.len(), CLOUDWATCH_SUBJECT_KEY_BYTES);
-        assert_ne!(first, [0; CLOUDWATCH_SUBJECT_KEY_BYTES]);
+        assert_eq!(cloudwatch_subject_key(&key), b"alarm-1");
 
         let other_account = must(cloudwatch_resource_key(
             "210987654321",
@@ -825,10 +880,10 @@ mod tests {
             "AWS::CloudWatch::Alarm",
             "alarm/other",
         ));
-        assert_ne!(first, cloudwatch_subject_key(&other_account));
-        assert_ne!(first, cloudwatch_subject_key(&other_region));
-        assert_ne!(first, cloudwatch_subject_key(&other_kind));
-        assert_ne!(first, cloudwatch_subject_key(&other_id));
+        assert_eq!(cloudwatch_subject_key(&other_account), b"alarm/shared");
+        assert_eq!(cloudwatch_subject_key(&other_region), b"alarm/shared");
+        assert_eq!(cloudwatch_subject_key(&other_kind), b"alarm/shared");
+        assert_eq!(cloudwatch_subject_key(&other_id), b"alarm/other");
     }
 
     #[test]
@@ -901,7 +956,7 @@ mod tests {
             invalid,
             "cloudwatch",
         ));
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
         let missing_snapshot = cloudwatch_subject_findings(&log, &key);
         assert_eq!(missing_snapshot.len(), 1);
         assert!(matches!(
@@ -983,13 +1038,22 @@ mod tests {
         let mut snapshot = Vec::new();
         let mut amount_buffer = String::new();
         let mut builder = ViewBuilder::new();
-        // Cost 30 against a flag threshold of 100: measured and assessed, but
-        // below the flag threshold, so the finding is a known zero and no
-        // savings amount may be projected from it.
         let below = CloudWatchObservation {
             policy: CloudWatchPolicy {
                 alarms_flag_threshold: 100,
                 ..CloudWatchPolicy::default_policy()
+            },
+            evidence: {
+                let mut evidence = alarm_evidence(3);
+                evidence.rate_quote = Some(
+                    crate::waste::wcloudwatch03::CloudWatchRateQuote::test_fixture(
+                        CheckId::OrphanedPaidAlarms,
+                        "us-east-1",
+                        10,
+                    )
+                    .resolve_for_test(1_735_689_600_000),
+                );
+                evidence
             },
             ..observation(&key, 1, 3)
         };
@@ -997,6 +1061,23 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, below),
             Ok(CloudWatchIntakeOutcome::Published)
         );
+        let findings = cloudwatch_subject_findings(&log, &key);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(
+            findings[0].envelope().amount_basis(),
+            AmountBasis::KnownZero
+        );
+        assert_eq!(
+            builder
+                .section("cloudwatch")
+                .map(|section| section.status()),
+            Some(SectionStatus::Complete)
+        );
+        assert_eq!(
+            findings[0].envelope().coverage_class(),
+            CoverageClass::Fresh
+        );
+        assert_eq!(findings[0].envelope().reason_code(), ReasonCode::None);
         assert_eq!(
             current_savings_recommendation(
                 &builder,
@@ -1068,7 +1149,7 @@ mod tests {
         assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
-        assert_eq!(view.historical_sections().len(), 0);
+        assert_eq!(view.historical_sections().len(), 2);
     }
 
     #[test]
@@ -1090,19 +1171,19 @@ mod tests {
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().coverage_class()),
-            Some(CoverageClass::NoCoverage)
+            Some(CoverageClass::Fresh)
         );
         assert_eq!(
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().amount_basis()),
-            Some(AmountBasis::Absent)
+            Some(AmountBasis::Uncertain { usd_micros: 0 })
         );
         assert_eq!(
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().reason_code()),
-            Some(ReasonCode::FieldAbsent)
+            Some(ReasonCode::None)
         );
     }
 
@@ -1127,10 +1208,11 @@ mod tests {
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().amount_basis()),
-            Some(AmountBasis::Absent)
+            Some(AmountBasis::Uncertain { usd_micros: 0 })
         );
 
         let recovered = CloudWatchObservation {
+            period: 2,
             evidence: {
                 let mut evidence = alarm_evidence(3);
                 evidence.rate_quote = Some(
@@ -1148,7 +1230,7 @@ mod tests {
             record_cloudwatch_observation(&mut log, recovered),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
@@ -1205,7 +1287,7 @@ mod tests {
             record_cloudwatch_observation(&mut log, recovered),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
@@ -1239,7 +1321,7 @@ mod tests {
             turn(&mut log, &mut builder, &mut replaced_snapshot, recovered),
             Ok(CloudWatchIntakeOutcome::Published),
         );
-        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries().len(), 2);
     }
 
     #[test]
@@ -1265,13 +1347,13 @@ mod tests {
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().amount_basis()),
-            Some(AmountBasis::Absent)
+            Some(AmountBasis::Uncertain { usd_micros: 0 })
         );
         assert_eq!(
             log.entries()
                 .first()
                 .map(|entry| entry.envelope().reason_code()),
-            Some(ReasonCode::FieldAbsent)
+            Some(ReasonCode::None)
         );
         assert_eq!(
             builder
@@ -1288,10 +1370,12 @@ mod tests {
                 "USD",
                 BillingPeriod::Monthly,
             ),
-            Err(CloudWatchProjectionError::NoPricedAmount)
+            Err(CloudWatchProjectionError::Intake(
+                CloudWatchIntakeError::NotAssessed(NotAssessedReason::MissingRate),
+            ))
         );
         let view = builder.finish();
-        assert_eq!(view.sections().len(), 0);
+        assert_eq!(view.sections().len(), 1);
         assert_eq!(view.historical_sections().len(), 0);
     }
 

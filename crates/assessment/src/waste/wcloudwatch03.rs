@@ -30,6 +30,7 @@ pub mod pack;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wcloudwatch03/flux_core.rs"]
 mod flux_core;
 pub use flux_core::{
     Classification, CloudWatchPriceFailure, ExclusionReason, NotAssessedReason,
@@ -360,6 +361,17 @@ impl CloudWatchRateQuote {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn resolve_for_test(mut self, observed_at_ms: u64) -> Self {
+        let date = observed_at_price_date(observed_at_ms);
+        if let Some(date) = date {
+            self.resolved_on = date;
+            self.catalog_date = date;
+            self.effective_date = date;
+        }
+        self
+    }
+
     pub const fn check(self) -> CheckId {
         self.check
     }
@@ -469,17 +481,26 @@ pub(crate) fn observed_at_price_date(observed_at_ms: u64) -> Option<(u16, u8, u8
     let days = observed_at_ms / 86_400_000;
     let shifted = days.checked_add(719_468)?;
     let era = shifted / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let era_days = era.checked_mul(146_097)?;
+    let day_of_era = shifted.checked_sub(era_days)?;
+    let year_of_era = day_of_era
+        .checked_sub(day_of_era / 1_460)?
+        .checked_add(day_of_era / 36_524)?
+        .checked_sub(day_of_era / 146_096)?
+        / 365;
     let year = year_of_era.checked_add(era.checked_mul(400)?)?;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let year_days = 365u64
+        .checked_mul(year_of_era)?
+        .checked_add(year_of_era / 4)?
+        .checked_sub(year_of_era / 100)?;
+    let day_of_year = day_of_era.checked_sub(year_days)?;
+    let month_prime = 5u64.checked_mul(day_of_year)?.checked_add(2)? / 153;
+    let day_offset = 153u64.checked_mul(month_prime)?.checked_add(2)? / 5;
+    let day = day_of_year.checked_sub(day_offset)?.checked_add(1)?;
     let month = if month_prime < 10 {
-        month_prime + 3
+        month_prime.checked_add(3)?
     } else {
-        month_prime - 9
+        month_prime.checked_sub(9)?
     };
     let year = year.checked_add(u64::from(month <= 2))?;
     Some((
@@ -550,7 +571,7 @@ pub struct CloudWatchPolicy {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchPolicy {
-    /// Conservative starting policy: 30-day metric and 14-day alarm lookbacks,
+    /// Conservative starting policy: 90-day metric and 14-day alarm lookbacks,
     /// a 15-day retention floor, a 100 000-unit cap, and 1-cent gates in USD micros.
     pub const fn default_policy() -> Self {
         Self {
@@ -566,6 +587,26 @@ impl CloudWatchPolicy {
 
 #[cfg(inventory_verus)]
 verus! {
+pub open spec fn observed_at_price_date_spec(
+    resolved: (u16, u8, u8),
+    observed_at_ms: u64,
+) -> bool {
+    let days = (observed_at_ms / 86_400_000) as int;
+    let shifted = days + 719468;
+    let era = shifted / 146097;
+    let day_of_era = shifted - era * 146097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 };
+    let year = year + if month <= 2 { 1int } else { 0int };
+    resolved.0 as int == year
+        && resolved.1 as int == month
+        && resolved.2 as int == day
+}
 
 /// Mirrors cargo `CloudWatchPolicy::default_policy`.
 pub open spec fn policy_default() -> CloudWatchPolicy {
@@ -826,31 +867,35 @@ pub open spec fn either_side(cost: i128, threshold: i128) -> bool {
     }
 }
 
+pub open spec fn date_leq(left: (u16, u8, u8), right: (u16, u8, u8)) -> bool {
+    left.0 < right.0 || (left.0 == right.0 &&
+        (left.1 < right.1 || (left.1 == right.1 && left.2 <= right.2)))
+}
+
 pub open spec fn valid_price_date(date: (u16, u8, u8)) -> bool {
-    let max_day = match date.1 {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => if date.0 % 4 == 0 && (date.0 % 100 != 0 || date.0 % 400 == 0) { 29 } else { 28 },
-        _ => 0,
+    let max_day: int = match date.1 {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31int,
+        4 | 6 | 9 | 11 => 30int,
+        2 => if date.0 % 4 == 0 && (date.0 % 100 != 0 || date.0 % 400 == 0) { 29int } else { 28int },
+        _ => 0int,
     };
-    date.0 >= 1970 && date.2 >= 1 && date.2 <= max_day
+    date.0 >= 1970 && date.2 >= 1 && (date.2 as int) <= max_day
 }
 
 pub open spec fn quote_valid_for(check: CheckId, quote: CloudWatchRateQuote) -> bool {
     quote.check == check
-        && quote.source_sha256 != [0u8; 32]
+        && exists|index: int| 0 <= index < 32 && quote.source_sha256@[index] != 0
         && quote.region_len > 0
         && quote.region_len <= 32
         && quote.sku_len > 0
         && quote.sku_len <= 256
         && quote.dimension_len > 0
         && quote.dimension_len <= 256
-        && quote.source_sha256 != [0u8; 32]
         && quote.service_len == 16
         && quote.service_code@.subrange(0, quote.service_len as int) == b"AmazonCloudWatch"@
         && quote.unit_len == match check {
-            CheckId::UnusedCustomMetrics => 7,
-            CheckId::OrphanedPaidAlarms => 6,
+            CheckId::UnusedCustomMetrics => 7int,
+            CheckId::OrphanedPaidAlarms => 6int,
         }
         && quote.unit@.subrange(0, quote.unit_len as int) == match check {
             CheckId::UnusedCustomMetrics => b"Metrics"@,
@@ -860,8 +905,8 @@ pub open spec fn quote_valid_for(check: CheckId, quote: CloudWatchRateQuote) -> 
         && valid_price_date(quote.effective_date)
         && valid_price_date(quote.catalog_date)
         && valid_price_date(quote.resolved_on)
-        && quote.effective_date <= quote.resolved_on
-        && quote.catalog_date <= quote.resolved_on
+        &&  date_leq(quote.effective_date, quote.resolved_on)
+        &&  date_leq(quote.catalog_date, quote.resolved_on)
 }
 
 pub open spec fn priced_requires_proof(
