@@ -1,7 +1,7 @@
 use super::{
-    BlockReason, Decision, DependencyScope, Evaluation, Evidence, EvidenceSource, Interval, PolicyId,
-    PriceAmount, Protection, ProvenQuantity, Provenance, Publication, Remediation, Rule, Savings,
-    Unit, UnpricedReason, evaluate, rule_for,
+    BlockReason, Decision, DependencyScope, Evaluation, Evidence, EvidenceSource, Interval,
+    PolicyId, PriceAmount, Protection, ProvenQuantity, Provenance, Publication, Remediation, Rule,
+    Savings, Unit, UnpricedReason, evaluate, rule_for,
 };
 #[cfg(any(inventory_verus, flux))]
 #[path = "../../prices/p01/decision.rs"]
@@ -477,9 +477,18 @@ fn quantity_proven(
         && provenance_eq(quantity.provenance, rule.price_provenance)
         && opt_scope_eq(evidence.scope, Some(quantity.scope))
         && policy_eq(quantity.partition.policy, request.observation.policy)
-        && opt_u64_eq(request.observation.subject, Some(quantity.partition.subject))
-        && opt_interval_eq(request.observation.interval, Some(quantity.partition.interval))
-        && opt_scope_eq(request.observation.dependency_scope, Some(quantity.partition.scope))
+        && opt_u64_eq(
+            request.observation.subject,
+            Some(quantity.partition.subject),
+        )
+        && opt_interval_eq(
+            request.observation.interval,
+            Some(quantity.partition.interval),
+        )
+        && opt_scope_eq(
+            request.observation.dependency_scope,
+            Some(quantity.partition.scope),
+        )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -496,8 +505,12 @@ fn unit_eq(a: Unit, b: Unit) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
 fn source_eq(a: EvidenceSource, b: EvidenceSource) -> bool {
     match a {
-        EvidenceSource::Ec2TransitGatewayAttachments => matches!(b, EvidenceSource::Ec2TransitGatewayAttachments),
-        EvidenceSource::CloudWatchVpnTunnelMetrics => matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics),
+        EvidenceSource::Ec2TransitGatewayAttachments => {
+            matches!(b, EvidenceSource::Ec2TransitGatewayAttachments)
+        }
+        EvidenceSource::CloudWatchVpnTunnelMetrics => {
+            matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics)
+        }
         EvidenceSource::BillingHoursLedger => matches!(b, EvidenceSource::BillingHoursLedger),
     }
 }

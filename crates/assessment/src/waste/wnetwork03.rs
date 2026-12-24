@@ -733,8 +733,12 @@ fn opt_kind_is(o: Option<NetworkKind>, v: NetworkKind) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
 fn source_eq(a: EvidenceSource, b: EvidenceSource) -> bool {
     match a {
-        EvidenceSource::Ec2TransitGatewayAttachments => matches!(b, EvidenceSource::Ec2TransitGatewayAttachments),
-        EvidenceSource::CloudWatchVpnTunnelMetrics => matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics),
+        EvidenceSource::Ec2TransitGatewayAttachments => {
+            matches!(b, EvidenceSource::Ec2TransitGatewayAttachments)
+        }
+        EvidenceSource::CloudWatchVpnTunnelMetrics => {
+            matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics)
+        }
         EvidenceSource::BillingHoursLedger => matches!(b, EvidenceSource::BillingHoursLedger),
     }
 }
