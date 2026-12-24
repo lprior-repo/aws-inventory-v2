@@ -121,23 +121,23 @@ pub enum AlarmKind {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudWatchRateQuote {
-    check: CheckId,
-    region: [u8; 32],
-    region_len: u8,
-    usd_micros_per_unit_month: i128,
-    effective_date: (u16, u8, u8),
-    catalog_date: (u16, u8, u8),
-    resolved_on: (u16, u8, u8),
-    source_sha256: [u8; 32],
-    sku: [u8; 256],
-    sku_len: u16,
-    dimension_code: [u8; 256],
-    dimension_len: u16,
-    service_code: [u8; 32],
-    service_len: u8,
-    unit: [u8; 32],
-    unit_len: u8,
-    currency: [u8; 3],
+    pub check: CheckId,
+    pub region: [u8; 32],
+    pub region_len: u8,
+    pub usd_micros_per_unit_month: i128,
+    pub effective_date: (u16, u8, u8),
+    pub catalog_date: (u16, u8, u8),
+    pub resolved_on: (u16, u8, u8),
+    pub source_sha256: [u8; 32],
+    pub sku: [u8; 256],
+    pub sku_len: u16,
+    pub dimension_code: [u8; 256],
+    pub dimension_len: u16,
+    pub service_code: [u8; 32],
+    pub service_len: u8,
+    pub unit: [u8; 32],
+    pub unit_len: u8,
+    pub currency: [u8; 3],
 }
 
 #[cfg(not(inventory_verus))]
@@ -403,12 +403,14 @@ impl CloudWatchRateQuote {
             None => &[],
         }
     }
+    #[cfg_attr(inventory_verus, verus_verify)]
     pub fn service_code_bytes(&self) -> &[u8] {
         match self.service_code.get(..usize::from(self.service_len)) {
             Some(bytes) => bytes,
             None => &[],
         }
     }
+    #[cfg_attr(inventory_verus, verus_verify)]
     pub fn unit_bytes(&self) -> &[u8] {
         match self.unit.get(..usize::from(self.unit_len)) {
             Some(bytes) => bytes,

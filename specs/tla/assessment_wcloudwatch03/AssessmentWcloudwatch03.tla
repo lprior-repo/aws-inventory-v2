@@ -132,12 +132,6 @@ AllInputs == {MetricPricedInput, MetricSiblingPricedInput, AlarmPricedInput, Met
                MetricWrongSourceInput, MetricImpossibleDateInput,
                MetricWrongTermInput, AlarmAnnualProjectionInput}
 
-Cost(input) ==
-    IF input.check = "unused-custom-metrics"
-    THEN input.ev.count * input.ev.rate
-    ELSE input.ev.orphaned * input.ev.rate
-MonthlyCost(input) == IF RatesPresent(input) THEN Cost(input) ELSE 0
-
 \* The signal gates, mirroring cargo `classify` in wcloudwatch03.rs.
 ExclusionOf(input) ==
     IF input.ev.protection = 1
@@ -190,6 +184,12 @@ RateAuthorized(input) ==
       /\ input.ev.catalog_date <= input.ev.resolved_on
       /\ input.ev.resolved_on = 20261220
 RatesPresent(input) == RateAuthorized(input)
+
+Cost(input) ==
+    IF input.check = "unused-custom-metrics"
+    THEN input.ev.count * input.ev.rate
+    ELSE input.ev.orphaned * input.ev.rate
+MonthlyCost(input) == IF RatesPresent(input) THEN Cost(input) ELSE 0
 
 CountInRange(input) ==
     IF input.check = "unused-custom-metrics"
