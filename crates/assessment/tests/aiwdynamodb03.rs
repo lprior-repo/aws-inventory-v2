@@ -1,7 +1,19 @@
-use inventory_assessment::waste::wdynamodb03::{
-    BillingMode, CheckId, Disposition, DynamoDbEvidence, DynamoDbRates, EconomicEffect,
-    EconomicUnit, FindingClass, NoEconomicClaimReason, QuoteSource,
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
 };
+use inventory_assessment::evidence::view::{
+    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::waste::wdynamodb03::{
+    BillingMode, CheckId, Disposition, DynamoDbBinding, DynamoDbEvidence, DynamoDbInput,
+    DynamoDbRates, DynamoDbRequest, EconomicEffect, EconomicUnit, FindingClass,
+    NoEconomicClaimReason, QuoteSource, SavingsOutcome, assess_dynamodb, recommendations,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 fn evidence() -> DynamoDbEvidence {
     DynamoDbEvidence {
@@ -54,4 +66,137 @@ fn public_contract_vectors_are_observable() {
             source: QuoteSource::SyntheticFixture,
         }
     );
+}
+
+const TABLE: &str = "shared-table";
+const SOURCE: &str = "dynamodb://integration";
+const PERIOD: u64 = 19;
+const OBSERVED_AT_MS: u64 = 1_700_000_000_000;
+
+fn table_key(account: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::DynamoDB::Table")?,
+        id: ResourceId::parse(TABLE)?,
+    })
+}
+
+fn table_finding(check: CheckId, key: &ResourceKey) -> Result<Finding, Box<dyn Error>> {
+    let scope = format!("aws/{}", key.account.as_str());
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    Ok(Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        TABLE.as_bytes(),
+        SOURCE.as_bytes(),
+        EvidenceReference::from_bytes([41; 32]),
+        PERIOD,
+        envelope,
+    )?)
+}
+
+fn table_input(check: CheckId, key: &ResourceKey, finding: &Finding) -> DynamoDbInput {
+    DynamoDbInput {
+        binding: DynamoDbBinding {
+            resource: key.clone(),
+            source: SOURCE.to_owned(),
+            stable_id: finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([41; 32]),
+            period: PERIOD,
+        },
+        check,
+        evidence: evidence(),
+    }
+}
+
+#[test]
+fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
+-> Result<(), Box<dyn Error>> {
+    let check = CheckId::ProvisionedVsOnDemand;
+    let first_key = table_key("123456789012")?;
+    let second_key = table_key("210987654321")?;
+    let first_finding = table_finding(check, &first_key)?;
+    let second_finding = table_finding(check, &second_key)?;
+    assert_ne!(first_finding, second_finding);
+
+    let findings = [&first_finding, &second_finding];
+    let coverage = [
+        ResourceCoverageEvidence::new(&first_key, Eligibility::Eligible, true, SOURCE.as_bytes()),
+        ResourceCoverageEvidence::new(&second_key, Eligibility::Eligible, true, SOURCE.as_bytes()),
+    ];
+    let source_links = [
+        (&first_key, SOURCE.as_bytes()),
+        (&second_key, SOURCE.as_bytes()),
+    ];
+    let bindings = [
+        FindingResourceBinding::new(&first_finding, &first_key),
+        FindingResourceBinding::new(&second_finding, &second_key),
+    ];
+    let section = SectionInput {
+        id: "dynamodb-waste",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 2,
+            observed: 2,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
+    };
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(section, &bindings)?;
+    let view = builder.finish();
+
+    let first = table_input(check, &first_key, &first_finding);
+    let second = table_input(check, &second_key, &second_finding);
+    let request = DynamoDbRequest {
+        inputs: vec![first.clone(), second.clone(), first, second],
+        rates: DynamoDbRates::unresolved(),
+    };
+    let assessment = assess_dynamodb(&view, &request);
+    assert_eq!(assessment.items().len(), 2);
+    for key in [&first_key, &second_key] {
+        assert!(
+            assessment
+                .items()
+                .iter()
+                .any(|item| &item.binding.resource == key)
+        );
+    }
+    let savings = recommendations(&view, &assessment);
+    assert_eq!(savings.len(), 2);
+    for (key, finding) in [(&first_key, &first_finding), (&second_key, &second_finding)] {
+        let matching: Vec<_> = savings
+            .iter()
+            .filter(|recommendation| recommendation.finding.resource() == key)
+            .collect();
+        let [recommendation] = matching.as_slice() else {
+            return Err("expected one recommendation per account binding".into());
+        };
+        assert!(recommendation.finding.finding() == finding);
+        assert_eq!(
+            recommendation.outcome,
+            SavingsOutcome::Priced {
+                usd_micros: 2_000_000,
+                period_days: 30,
+            }
+        );
+    }
+    Ok(())
 }

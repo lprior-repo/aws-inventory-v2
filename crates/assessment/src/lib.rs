@@ -72,9 +72,11 @@ pub mod waste {
     pub mod wdynamodb03;
     pub mod wdynamodb04;
     pub mod webs02;
+    pub mod webs03;
     pub mod webs04;
     pub mod webs05;
     pub mod webs06;
+    pub mod wec201;
     pub mod wec202;
     pub mod wec203;
     pub mod wec205;
@@ -83,12 +85,15 @@ pub mod waste {
     pub mod wec208;
     pub mod wlambda01;
     pub mod wlambda03;
+    pub mod wml02;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
     pub mod wnetwork01;
     pub mod wnetwork07;
     pub mod wnetwork08;
+    pub mod wother01;
+    pub mod wother02;
     pub mod wother06;
     pub mod wother07;
     pub mod wrds03;
@@ -122,6 +127,7 @@ pub mod iac {
     pub mod cloudformation_matching;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
+    pub mod config_comparison;
     pub mod declared_config;
     mod evidence_json;
     pub mod git_source;
