@@ -1,3 +1,4 @@
+use super::LibraryRunError;
 use super::decision;
 pub use super::decision_core::{CapturedDetail, DetailMissingReason};
 use super::decision_core::{
@@ -84,11 +85,36 @@ impl Subject {
             Self::Queues => 13,
             Self::Topics => 14,
             Self::Containers => 15,
-            Self::LogGroups => 16,
+            Self::LogGroups => super::decision_core::LOG_GROUP_PACK_NUMBER,
             Self::Backups => 17,
             Self::Certificates => 18,
             Self::Endpoints => 19,
             Self::Stacks => 20,
+        }
+    }
+
+    pub(super) const fn query_id_base(self) -> u32 {
+        match self {
+            Self::Instances => 10,
+            Self::Volumes => 20,
+            Self::Snapshots => 30,
+            Self::Vpcs => 40,
+            Self::Subnets => 50,
+            Self::Addresses => 60,
+            Self::NatGateways => 70,
+            Self::LoadBalancers => 80,
+            Self::Databases => 90,
+            Self::Clusters => 100,
+            Self::Buckets => 110,
+            Self::Functions => 120,
+            Self::Queues => 130,
+            Self::Topics => 140,
+            Self::Containers => 150,
+            Self::LogGroups => 160,
+            Self::Backups => 170,
+            Self::Certificates => 180,
+            Self::Endpoints => 190,
+            Self::Stacks => 200,
         }
     }
 
@@ -119,7 +145,7 @@ impl Subject {
 
     pub const fn catalog_kind(self) -> &'static str {
         match self {
-            Self::Instances => "AWS::EC2::Instance",
+            Self::Instances => super::decision_core::EC2_INSTANCE_CATALOG_KIND,
             Self::Volumes => "AWS::EC2::Volume",
             Self::Snapshots => "AWS::EC2::Snapshot",
             Self::Vpcs => "AWS::EC2::VPC",
@@ -134,7 +160,7 @@ impl Subject {
             Self::Queues => "AWS::SQS::Queue",
             Self::Topics => "AWS::SNS::Topic",
             Self::Containers => "AWS::ECS::Cluster",
-            Self::LogGroups => "AWS::Logs::LogGroup",
+            Self::LogGroups => super::decision_core::LOG_GROUP_CATALOG_KIND,
             Self::Backups => "AWS::Backup::BackupVault",
             Self::Certificates => "AWS::ACM::Certificate",
             Self::Endpoints => "AWS::EC2::VPCEndpoint",
@@ -460,19 +486,58 @@ impl CoverageReport {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
+    pair: BoundProjection,
+}
+
+impl Projection {
+    pub const fn tables(&self) -> &SnapshotTables {
+        &self.pair.tables
+    }
+    pub const fn coverage(&self) -> &CoverageReport {
+        &self.pair.coverage
+    }
+    pub fn into_parts(self) -> BoundProjection {
+        self.pair
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundProjection {
     tables: SnapshotTables,
     coverage: CoverageReport,
 }
 
-impl Projection {
-    pub fn tables(&self) -> &SnapshotTables {
+impl BoundProjection {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+        admitted == decision::coverage_complete(self.coverage, subject, account, region),
+    ))]
+    #[cfg_attr(flux, flux::sig(fn(&BoundProjection, Subject, Option<&str>, Option<&str>) -> Result<bool, LibraryRunError>[decision::coverage_complete(self.coverage, subject, account, region)]))]
+    pub fn admitted(
+        &self,
+        subject: Subject,
+        account: Option<&str>,
+        region: Option<&str>,
+    ) -> Result<bool, LibraryRunError> {
+        match super::decision_core::coverage_admission(decision::coverage_complete(
+            &self.coverage,
+            subject,
+            account,
+            region,
+        )) {
+            Ok(()) => Ok(true),
+            Err(super::decision_core::CoverageAdmissionError::CoverageIncomplete) => {
+                Err(LibraryRunError::CoverageIncomplete)
+            }
+        }
+    }
+
+    pub const fn tables(&self) -> &SnapshotTables {
         &self.tables
     }
-    pub fn coverage(&self) -> &CoverageReport {
+
+    pub const fn coverage(&self) -> &CoverageReport {
         &self.coverage
-    }
-    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) {
-        (self.tables, self.coverage)
     }
 }
 
@@ -492,7 +557,9 @@ impl CapturedProjection {
         let table = SnapshotTable::new("inventory_resources", rows);
         let provenance = provenance(capture, subject, &coverage, &resources);
         let tables = SnapshotTables::new(schema, vec![table], provenance)?;
-        Ok(Projection { tables, coverage })
+        Ok(Projection {
+            pair: BoundProjection { tables, coverage },
+        })
     }
 }
 
@@ -913,16 +980,15 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.coverage != scope.coverage {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.coverage != scope.coverage {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }
@@ -940,16 +1006,15 @@ fn canonical_coverage_scopes(
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
-        if let Some(prior) = unique.last() {
-            if prior.account == scope.account
-                && prior.region == scope.region
-                && prior.kind == scope.kind
-            {
-                if prior.status != scope.status {
-                    return Err(ProjectionError::ConflictingScope);
-                }
-                continue;
+        if let Some(prior) = unique.last()
+            && prior.account == scope.account
+            && prior.region == scope.region
+            && prior.kind == scope.kind
+        {
+            if prior.status != scope.status {
+                return Err(ProjectionError::ConflictingScope);
             }
+            continue;
         }
         unique.push(scope);
     }
@@ -1375,6 +1440,18 @@ mod scope_completeness_tests {
 
     const STACK: &str = "AWS::CloudFormation::Stack";
 
+    fn instances_registration() -> (Arc<KindSchema>, SubjectFieldPath) {
+        use crate::query::library::subject_fields::subject_registration;
+        use inventory_core::catalog::runtime::RuntimeCatalog;
+
+        let catalog =
+            RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))
+                .expect("catalog loads");
+        let registration = subject_registration(&catalog, Subject::Instances)
+            .expect("instances subject registration resolves");
+        (registration.schema, registration.field)
+    }
+
     fn scope(
         account: &str,
         region: &str,
@@ -1432,5 +1509,226 @@ mod scope_completeness_tests {
         assert!(index.is_complete_for("111111111111", "us-east-1"));
         assert!(!index.is_complete_for("111111111111", "us-west-2"));
         assert!(!index.is_complete_for("333333333333", "us-east-1"));
+    }
+
+    /// The public admission gate must be bound to the production fold over the
+    /// actually enumerated scopes (`decision::coverage_complete_by_scopes`),
+    /// never to hand-built match flags: an enumerated Partial scope rejects,
+    /// the remaining complete scope for another account/region still admits,
+    /// and removing a scope from the enumeration removes its match entirely so
+    /// that exact scope still rejects with no cross-account recovery.
+    #[test]
+    fn coverage_gate_binds_enumerated_scopes_not_hand_built_flags() {
+        let instances_kind =
+            Kind::parse(Subject::Instances.catalog_kind()).expect("instances catalog kind parses");
+        let full = CoverageReport::from_scopes(vec![
+            ScopeCoverage::new(
+                AccountId::parse("111111111111").expect("account id parses"),
+                Region::parse("us-east-1").expect("region parses"),
+                instances_kind.clone(),
+                ScopeStatus::Unknown(CoverageFailure::Partial),
+            ),
+            ScopeCoverage::new(
+                AccountId::parse("222222222222").expect("account id parses"),
+                Region::parse("us-west-2").expect("region parses"),
+                instances_kind,
+                ScopeStatus::Complete,
+            ),
+        ])
+        .expect("canonical coverage scopes build a report");
+
+        // The public predicate is exactly the production fold over the
+        // enumerated scopes, for every filtered and unfiltered selection.
+        let gate = |account: Option<&str>, region: Option<&str>| {
+            assert_eq!(
+                full.is_complete_for(Subject::Instances, account, region),
+                decision::coverage_complete_by_scopes(&full, Subject::Instances, account, region,),
+                "is_complete_for must be coverage_complete_by_scopes",
+            );
+            full.is_complete_for(Subject::Instances, account, region)
+        };
+        assert!(!gate(None, None));
+        assert!(!gate(Some("111111111111"), Some("us-east-1")));
+        assert!(!gate(Some("111111111111"), Some("us-west-2")));
+        assert!(gate(Some("222222222222"), Some("us-west-2")));
+
+        // Remove the East-A scope from the enumeration: the previously Partial
+        // scope is no longer listed at all, so an A-east selection matches
+        // nothing and must still reject - only the enumerated complete B scope
+        // admits, with no cross-account recovery.
+        let removed = CoverageReport::from_scopes(vec![ScopeCoverage::new(
+            AccountId::parse("222222222222").expect("account id parses"),
+            Region::parse("us-west-2").expect("region parses"),
+            Kind::parse(Subject::Instances.catalog_kind()).expect("kind parses"),
+            ScopeStatus::Complete,
+        )])
+        .expect("canonical coverage scopes build a report");
+        assert_eq!(
+            removed.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")),
+            decision::coverage_complete_by_scopes(
+                &removed,
+                Subject::Instances,
+                Some("111111111111"),
+                Some("us-east-1"),
+            ),
+        );
+        assert!(!removed.is_complete_for(
+            Subject::Instances,
+            Some("111111111111"),
+            Some("us-east-1")
+        ));
+        assert!(removed.is_complete_for(Subject::Instances, None, None));
+        assert!(removed.is_complete_for(
+            Subject::Instances,
+            Some("222222222222"),
+            Some("us-west-2")
+        ));
+    }
+
+    /// The same gate must bind end to end through the public capture path:
+    /// building a `CapturedInventory` from enumerated scopes and projecting it
+    /// yields a `CoverageReport` that the production fold admits or rejects
+    /// from the real enumeration, including a scope dropped from the capture.
+    #[test]
+    fn captured_inventory_projection_binds_the_public_coverage_gate() {
+        use inventory_read::native::NativeReadContract;
+        let contract = NativeReadContract {
+            endpoint_host: "fixture".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [1; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let (instances_schema, instances_field) = instances_registration();
+        let instances_kind =
+            Kind::parse(Subject::Instances.catalog_kind()).expect("instances kind parses");
+        let capture = CapturedInventory::new(
+            contract,
+            vec![instances_schema.clone()],
+            vec![instances_field.clone()],
+            vec![
+                CapturedScope::new(
+                    AccountId::parse("111111111111").expect("account id parses"),
+                    Region::parse("us-east-1").expect("region parses"),
+                    instances_kind.clone(),
+                    CapturedCoverage::Unknown(CoverageFailure::Partial),
+                ),
+                CapturedScope::new(
+                    AccountId::parse("222222222222").expect("account id parses"),
+                    Region::parse("us-west-2").expect("region parses"),
+                    instances_kind,
+                    CapturedCoverage::Complete,
+                ),
+            ],
+            Vec::new(),
+        )
+        .expect("captured inventory with enumerated scopes builds");
+        let projection =
+            CapturedProjection::project(&capture, Subject::Instances).expect("projection succeeds");
+        let coverage = projection.coverage();
+        assert_eq!(
+            coverage.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")),
+            decision::coverage_complete_by_scopes(
+                &coverage,
+                Subject::Instances,
+                Some("111111111111"),
+                Some("us-east-1"),
+            ),
+        );
+        assert!(!coverage.is_complete_for(
+            Subject::Instances,
+            Some("111111111111"),
+            Some("us-east-1")
+        ));
+        assert!(coverage.is_complete_for(
+            Subject::Instances,
+            Some("222222222222"),
+            Some("us-west-2")
+        ));
+
+        let reduced_contract = NativeReadContract {
+            endpoint_host: "fixture-removed".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [2; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let removed = CapturedInventory::new(
+            reduced_contract,
+            vec![instances_schema],
+            vec![instances_field],
+            vec![CapturedScope::new(
+                AccountId::parse("222222222222").expect("account id parses"),
+                Region::parse("us-west-2").expect("region parses"),
+                Kind::parse(Subject::Instances.catalog_kind()).expect("instances kind parses"),
+                CapturedCoverage::Complete,
+            )],
+            Vec::new(),
+        )
+        .expect("captured inventory with the reduced scope set builds");
+        let removed_projection =
+            CapturedProjection::project(&removed, Subject::Instances).expect("projection succeeds");
+        let removed_coverage = removed_projection.coverage();
+        // The East-A scope is no longer enumerated at all: an exact A-east
+        // selection matches nothing and must still reject, while the complete
+        // B scope admits.
+        assert!(!removed_coverage.is_complete_for(
+            Subject::Instances,
+            Some("111111111111"),
+            Some("us-east-1")
+        ));
+        assert!(removed_coverage.is_complete_for(Subject::Instances, None, None));
+        assert!(removed_coverage.is_complete_for(
+            Subject::Instances,
+            Some("222222222222"),
+            Some("us-west-2")
+        ));
+    }
+
+    /// An explicit empty scope enumeration admits nothing: any selection
+    /// through the public gate rejects, so a capture with no coverage can
+    /// never masquerade as a complete run.
+    #[test]
+    fn empty_scope_enumeration_admits_nothing() {
+        let contract = NativeReadContract {
+            endpoint_host: "fixture-empty".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [3; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let (instances_schema, instances_field) = instances_registration();
+        let capture = CapturedInventory::new(
+            contract,
+            vec![instances_schema],
+            vec![instances_field],
+            Vec::new(),
+            Vec::new(),
+        )
+        .expect("empty capture builds");
+        let projection =
+            CapturedProjection::project(&capture, Subject::Instances).expect("projection succeeds");
+        let coverage = projection.coverage();
+        assert!(!coverage.is_complete_for(
+            Subject::Instances,
+            Some("111111111111"),
+            Some("us-east-1")
+        ));
+        assert!(!coverage.is_complete_for(Subject::Instances, None, None));
     }
 }
