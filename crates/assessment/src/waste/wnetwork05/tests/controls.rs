@@ -334,6 +334,10 @@ fn network_scope_controls_reject_incomplete_evidence() {
             Mutation::EndpointScopeIdentityMismatch,
             U::EndpointScopeIdentityMismatch,
         ),
+        (
+            Mutation::EndpointResourceIdentityMissing,
+            U::InvalidEndpointScopeEvidence,
+        ),
         (Mutation::EndpointScopeShort, U::EndpointScopeTooShort),
     ];
     for (mutation, expected) in cases {

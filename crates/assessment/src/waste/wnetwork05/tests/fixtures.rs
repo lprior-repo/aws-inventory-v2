@@ -51,6 +51,7 @@ pub enum Mutation {
     EndpointConsumersMissing,
     EndpointConsumersPartial,
     EndpointScopeIdentityMismatch,
+    EndpointResourceIdentityMissing,
     EndpointScopeShort,
     EndpointShared,
     EndpointPrivateDns,
@@ -534,6 +535,7 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
                 scope.account = "000000000000";
             }
         }
+        Mutation::EndpointResourceIdentityMissing => value.resource_identity = None,
         Mutation::EndpointScopeShort => {
             if let Some(scope) = value.endpoint_scope.as_mut() {
                 scope.interval.start_ms = scope

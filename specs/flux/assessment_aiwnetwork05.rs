@@ -25,4 +25,3 @@ pub fn exact_threshold_is_accepted() -> bool {
 pub fn above_threshold_is_accepted() -> bool {
     wnetwork05::threshold_met(1_000_001)
 }
-

@@ -1105,7 +1105,9 @@ verus! {
         match observation.endpoint_scope {
             None => Some(UnknownReason::MissingEndpointScope),
             Some(scope) => {
-                if observation.resource_identity != Some((scope.account, scope.region, scope.subject))
+                if observation.resource_identity.is_none() {
+                    Some(UnknownReason::InvalidEndpointScopeEvidence)
+                } else if observation.resource_identity != Some((scope.account, scope.region, scope.subject))
                     || subject != scope.subject {
                     Some(UnknownReason::EndpointScopeIdentityMismatch)
                 } else if scope.vpc_id == "" {
@@ -1689,10 +1691,12 @@ verus! {
                     if id == PolicyId::OrphanedInterfaceEndpoint => match observation.endpoint_scope {
                         None => Assessment::Unknown { id, reason: UnknownReason::MissingEndpointScope },
                         Some(scope) => {
-                            let identity_matches = observation.resource_identity
-                                == Some((scope.account, scope.region, scope.subject))
-                                && subject == scope.subject;
-                            if !identity_matches {
+                            if observation.resource_identity.is_none() {
+                                Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
+                            } else if observation.resource_identity
+                                != Some((scope.account, scope.region, scope.subject))
+                                || subject != scope.subject
+                            {
                                 Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIdentityMismatch }
                             } else if scope.vpc_id == "" {
                                 Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
