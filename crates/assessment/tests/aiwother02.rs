@@ -425,3 +425,51 @@ fn public_batch_boundaries_reject_conflicts_and_block_cleanup() -> TestResult<()
     }
     Ok(())
 }
+
+fn with_coverage(mut observation: ScopedEvidence, coverage: SignalCoverage) -> ScopedEvidence {
+    match &mut observation.evidence.signal {
+        PolicySignalEvidence::OpenSearch { coverage: slot, .. }
+        | PolicySignalEvidence::Efs { coverage: slot, .. } => *slot = Some(coverage),
+    }
+    observation
+}
+
+#[test]
+fn public_incomplete_or_missing_signal_is_not_assessed_without_savings() -> TestResult<()> {
+    let index = catalog()?;
+    for (policy, sku, _expected_rate, _expected_cost) in cases() {
+        let incomplete = with_coverage(observation(policy), SignalCoverage::Incomplete);
+        let report = report_for(policy, &[incomplete], threshold(100_000_000), &index, sku)?;
+        let entry = only_entry(&report);
+        assert_eq!(
+            entry.result.classification,
+            Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage)
+        );
+        assert_eq!(entry.result.guidance, Guidance::NotRecommended);
+        assert_eq!(entry.quote_failure, None);
+    }
+
+    let mut missing_p95 = observation(PolicyId::UnusedEfsThroughput);
+    if let PolicySignalEvidence::Efs {
+        p95_utilization_percent,
+        ..
+    } = &mut missing_p95.evidence.signal
+    {
+        *p95_utilization_percent = None;
+    }
+    let report = report_for(
+        PolicyId::UnusedEfsThroughput,
+        &[missing_p95],
+        threshold(100_000_000),
+        &index,
+        "EFS-SKU",
+    )?;
+    let entry = only_entry(&report);
+    assert_eq!(
+        entry.result.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingPolicySignal)
+    );
+    assert_eq!(entry.result.guidance, Guidance::NotRecommended);
+    assert_eq!(entry.quote_failure, None);
+    Ok(())
+}

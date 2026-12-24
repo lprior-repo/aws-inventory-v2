@@ -832,7 +832,7 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), Clas
             }
             if requests != 0 {
                 return Err(Classification::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: requests as i128,
+                    observed: i128::from(requests),
                     threshold: 0,
                 }));
             }
@@ -872,7 +872,7 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), Clas
             }
             if percent > 20 {
                 return Err(Classification::NoFinding(NoFindingReason::PredicateFalse {
-                    observed: percent as i128,
+                    observed: i128::from(percent),
                     threshold: 20,
                 }));
             }
@@ -1828,6 +1828,7 @@ mod tests {
                 p95_utilization_percent: Some(20),
                 active_mount_consumers: Some(false),
                 minimum_throughput_mbps: Some(40),
+                coverage: Some(SignalCoverage::Complete),
             },
             ..efs(Some(40), Some(64))
         };

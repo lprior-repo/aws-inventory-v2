@@ -153,6 +153,7 @@ OsIncompleteInput == AtSubject([OsInput EXCEPT !.signalCoverage = "incomplete"],
 EfsBusyInput == AtSubject([EfsInput EXCEPT !.p95 = 21], "efs:busy")
 EfsActiveInput == AtSubject([EfsInput EXCEPT !.activeMounts = TRUE], "efs:active")
 EfsMinimumInput == AtSubject([EfsInput EXCEPT !.minimum = 10, !.ev.meas.unused = 60], "efs:minimum")
+EfsZeroProvisionedInput == AtSubject([EfsInput EXCEPT !.ev.deployed = 0], "efs:zero-provisioned")
 ConflictInput == [OsInput EXCEPT !.ev.meas.unused = 3]
 BoundaryInput == [OsInput EXCEPT !.ev.meas.unused = 2, !.threshold = 116800000,
                   !.subject = "domain:boundary", !.rateSubject = "domain:boundary"]
@@ -197,7 +198,8 @@ AllInputs == <<OsInput, EfsInput, ConflictInput, NoRatesInput, NoIntervalInput, 
               EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
               EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
               EfsOverBoundInput, EfsNegativeInput, EfsNegativeMissingDeployedInput,
-              OsTrafficInput, OsIncompleteInput, EfsBusyInput, EfsActiveInput, EfsMinimumInput>>
+              OsTrafficInput, OsIncompleteInput, EfsBusyInput, EfsActiveInput, EfsMinimumInput,
+              EfsZeroProvisionedInput>>
 
 IsolatedSubjects ==
     {"efs:exact", "efs:missing-measurement", "efs:missing-deployed", "efs:short-lookback", "efs:excluded",
@@ -208,7 +210,7 @@ IsolatedSubjects ==
      "domain:zero-threshold", "domain:wrong-source", "domain:wrong-signal", "domain:missing-signal",
      "domain:quote-failure", "domain:quote-wrong-currency", "domain:quote-recovery", "domain:future-quote",
      "domain:active", "domain:unknown-control", "domain:other-kind",
-     "domain:traffic", "domain:incomplete", "efs:busy", "efs:active", "efs:minimum"}
+     "domain:traffic", "domain:incomplete", "efs:busy", "efs:active", "efs:minimum", "efs:zero-provisioned"}
 SubjectDomain ==
     {check : check \in Checks} \cup IsolatedSubjects \cup
       {"domain:boundary", "domain:below", "domain:above", "domain:protected", "domain:retention", Missing}
@@ -300,6 +302,7 @@ EfsPolicyFailure(input) ==
     ELSE IF input.activeMounts THEN "not-assessed"
     ELSE IF input.p95 > 20 THEN "no-finding"
     ELSE IF input.minimum < 0 \/ input.minimum > input.ev.deployed THEN "not-assessed"
+    ELSE IF input.ev.deployed = 0 THEN "no-finding"
     ELSE "none"
 
 PolicyFailure(input) ==
@@ -362,7 +365,8 @@ Calls ==
       [] Scenario = "edge" -> <<BoundaryInput, BelowBoundaryInput, AboveBoundaryInput, ProtectedInput,
           EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
            EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
-           EfsOverBoundInput, EfsNegativeInput, EfsNegativeMissingDeployedInput>>
+           EfsOverBoundInput, EfsNegativeInput, EfsNegativeMissingDeployedInput,
+           EfsZeroProvisionedInput>>
 CallLimit == Len(Calls)
 Identity(result) == <<result.id, result.scope, result.subject>>
 SameInputIdentity(left, right) ==
@@ -516,6 +520,9 @@ PolicySignalCheck ==
     /\ Classify(EfsBusyInput) = "no-finding"
     /\ Classify(EfsActiveInput) = "not-assessed"
     /\ Classify(EfsMinimumInput) = "not-assessed"
+    /\ Classify(EfsZeroProvisionedInput) = "no-finding"
+    /\ PricedSavings(EfsZeroProvisionedInput) = UnknownSavings
+    /\ Guidance(EfsZeroProvisionedInput) = "not-recommended"
     /\ Classify(ActiveInput) = "not-assessed"
     /\ PricedSavings(ActiveInput) = UnknownSavings
     /\ Classify(NoRatesInput) = "no-economic-claim"
@@ -764,7 +771,7 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 13
+    /\ Len(history) = 14
     /\ history[1] = Result(BoundaryInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 116800000
@@ -802,10 +809,14 @@ EdgeWitness ==
     /\ history[13] = Result(EfsNegativeMissingDeployedInput)
     /\ history[13].classification = "not-assessed"
     /\ history[13].savings = UnknownSavings
+    /\ history[14] = Result(EfsZeroProvisionedInput)
+    /\ history[14].classification = "no-finding"
+    /\ history[14].savings = UnknownSavings
+    /\ history[14].guidance = "not-recommended"
     /\ publication = <<>>
     /\ published = <<Result(BoundaryInput), Result(AboveBoundaryInput), Result(EfsExactBoundaryInput)>>
-    /\ public_result = history[13]
-    /\ consumer_result = history[13]
+    /\ public_result = history[14]
+    /\ consumer_result = history[14]
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
