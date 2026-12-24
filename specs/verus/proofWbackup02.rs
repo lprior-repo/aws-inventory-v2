@@ -5,16 +5,19 @@ mod wbackup02;
 use vstd::prelude::*;
 use wbackup02::*;
 
-verus! {
-
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccountId(pub i128);
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region(pub i128);
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kind(pub i128);
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourceId(pub i128);
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourceKey {
     pub account: AccountId,
@@ -22,6 +25,8 @@ pub struct ResourceKey {
     pub kind: Kind,
     pub id: ResourceId,
 }
+
+verus! {
 
 fn policy() -> BackupPolicy {
     BackupPolicy {

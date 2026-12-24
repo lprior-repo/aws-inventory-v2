@@ -7,20 +7,23 @@ use inventory_core::inventory::ResourceKey;
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
-verus! {
-
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     ExpiredRecoveryPoint,
     RedundantCrossRegionCopy,
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryPointKind {
     AwsBackupVault,
     ManualSnapshot,
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExclusionReason {
     LegalHold,
@@ -28,6 +31,8 @@ pub enum ExclusionReason {
     DrRole,
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     MissingLifecycleConfig,
@@ -40,8 +45,8 @@ pub enum NotAssessedReason {
     ResourceIdentityMismatch,
 }
 
-pub const EXPIRY_THRESHOLD_DAYS: i128 = 31;
-
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     Finding,
@@ -51,12 +56,16 @@ pub enum Classification {
     NotEligible,
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackupPolicy {
     pub expiry_threshold_days: i128,
     pub redundant_copy_policy_enabled: bool,
 }
 
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryPointEvidence {
     pub subject: ResourceKey,
@@ -69,6 +78,11 @@ pub struct RecoveryPointEvidence {
     pub lifecycle_configured: Option<bool>,
     pub days_since_expiry: Option<i128>,
 }
+
+#[cfg(inventory_verus)]
+verus! {
+
+pub const EXPIRY_THRESHOLD_DAYS: i128 = 31;
 
 pub open spec fn protection_outcome_spec(evidence: &RecoveryPointEvidence) -> Classification {
     if evidence.legal_hold == Some(true) {
@@ -407,13 +421,15 @@ fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> 
     } else {
         match evidence.days_since_expiry {
             None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
-            Some(days) => if days >= EXPIRY_THRESHOLD_DAYS {
-                Classification::Finding
-            } else {
-                Classification::BelowThreshold {
-                    days_since_expiry: days,
+            Some(days) => {
+                if days >= EXPIRY_THRESHOLD_DAYS {
+                    Classification::Finding
+                } else {
+                    Classification::BelowThreshold {
+                        days_since_expiry: days,
+                    }
                 }
-            },
+            }
         }
     }
 }

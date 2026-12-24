@@ -15,7 +15,10 @@ MissingDays == -1
 Evidence(check, kind, days, lifecycle, hold, lock, subjectPresent, subjectMatches,
          primaryRegion, copyRegion, drRole, inventoryComplete, redundantPolicy) ==
     [check |-> check, kind |-> kind, days |-> days, lifecycle |-> lifecycle,
-     hold |-> hold, lock |-> lock, subjectPresent |-> subjectPresent,
+     hold |-> (IF hold = NoValue THEN FALSE ELSE hold),
+     lock |-> (IF lock = NoValue THEN FALSE ELSE lock),
+     protectionKnown |-> (hold # NoValue /\ lock # NoValue),
+     subjectPresent |-> subjectPresent,
      subjectMatches |-> subjectMatches, primaryRegion |-> primaryRegion,
      copyRegion |-> copyRegion, drRole |-> drRole,
      inventoryComplete |-> inventoryComplete, redundantPolicy |-> redundantPolicy]
@@ -24,7 +27,7 @@ Expired(days, lifecycle, hold, lock, kind) == Evidence(ExpiredCheck, kind, days,
     lifecycle, hold, lock, TRUE, TRUE, 1, 1, FALSE, TRUE, TRUE)
 Redundant(subjectPresent, subjectMatches, primaryRegion, copyRegion, drRole, complete,
           enabled, hold, lock) ==
-    Evidence(RedundantCheck, VaultKind, NoValue, TRUE, hold, lock,
+    Evidence(RedundantCheck, VaultKind, MissingDays, TRUE, hold, lock,
         subjectPresent, subjectMatches, primaryRegion, copyRegion, drRole, complete, enabled)
 
 Expired31 == Expired(31, TRUE, FALSE, FALSE, VaultKind)
@@ -72,7 +75,7 @@ Classify(ev) ==
     ELSE IF ev.check = ExpiredCheck THEN
         IF ev.hold = TRUE THEN "excluded-legal-hold"
         ELSE IF ev.lock = TRUE THEN "excluded-vault-lock"
-        ELSE IF ev.hold # FALSE \/ ev.lock # FALSE THEN "not-assessed-protection"
+        ELSE IF ~ev.protectionKnown THEN "not-assessed-protection"
         ELSE IF ev.lifecycle # TRUE THEN "not-assessed-lifecycle"
         ELSE IF ev.days = MissingDays THEN "not-assessed-expiry"
         ELSE IF ev.days >= 31 THEN "finding"
@@ -86,7 +89,7 @@ Classify(ev) ==
     ELSE IF ev.inventoryComplete # TRUE THEN "not-assessed-coverage"
     ELSE IF ev.hold = TRUE THEN "excluded-legal-hold"
     ELSE IF ev.lock = TRUE THEN "excluded-vault-lock"
-    ELSE IF ev.hold # FALSE \/ ev.lock # FALSE THEN "not-assessed-protection"
+    ELSE IF ~ev.protectionKnown THEN "not-assessed-protection"
     ELSE "finding"
 
 Result(ev) == [evidence |-> ev, classification |-> Classify(ev),
@@ -142,8 +145,9 @@ EvidenceWellFormed ==
         /\ ev.subjectMatches \in {TRUE, FALSE}
         /\ ev.inventoryComplete \in {TRUE, FALSE}
         /\ ev.redundantPolicy \in {TRUE, FALSE}
-        /\ ev.hold \in {TRUE, FALSE, NoValue}
-        /\ ev.lock \in {TRUE, FALSE, NoValue}
+        /\ ev.hold \in {TRUE, FALSE}
+        /\ ev.lock \in {TRUE, FALSE}
+        /\ ev.protectionKnown \in {TRUE, FALSE}
 
 NoEconomicClaim ==
     /\ current.savingsMicros = NoValue
