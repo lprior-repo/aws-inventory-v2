@@ -371,9 +371,15 @@ fn resolve_monthly_rate(
     {
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
-    let monthly_micros =
-        super::decision::monthly_rate_from_scaled_amount(priced.amount().scaled_units())
+    let hourly_rate_scaled = rate.amount().scaled_units();
+    let priced_amount =
+        super::decision::priced_amount_from_hours(billed_hours, hourly_rate_scaled)
             .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
+    if priced_amount != priced.amount().scaled_units() {
+        return Err(NotAssessedReason::PriceQuoteUnavailable);
+    }
+    let monthly_micros = super::decision::monthly_rate_from_scaled_amount(priced_amount)
+        .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
     Ok(MonthlyRate::unbound(Some(monthly_micros)))
 }
 

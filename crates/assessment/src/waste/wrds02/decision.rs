@@ -94,23 +94,40 @@ impl MonthlyRate {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(reason: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[0]))]
     MissingConnections,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[1]))]
     MissingConnectionMetrics,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[2]))]
     MissingBilledQuantity,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[3]))]
     MissingLookbackHours,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[4]))]
     InvalidQuantity,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[5]))]
     MissingMonthlyRate,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[6]))]
     PriceQuoteUnavailable,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[7]))]
     PriceResourceMismatch,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[8]))]
     InvalidRate,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[9]))]
     RetentionProtected,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[10]))]
     MissingDeployedIdentity,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[11]))]
     MissingReaderRole,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[12]))]
     MissingReaderDutyEvidence,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[13]))]
     MissingProxyMetrics,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[14]))]
     MissingProxyReferences,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[15]))]
     MissingProxyConsumerEvidence,
 }
 
@@ -427,6 +444,21 @@ pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
     inventory_verus,
     verifier::when_used_as_spec(billed_hours_for_pricing_spec)
 )]
+#[cfg_attr(flux, flux::sig(fn(
+    e: RdsEvidence,
+    request_resource_digest: [u8; 32],
+) -> Result<i128, NotAssessedReason>[
+    if e.billed_resource_digest != Some(request_resource_digest) {
+        Err(NotAssessedReason::MissingBilledQuantity)
+    } else {
+        match e.billed_reader_hours_scaled {
+            None => Err(NotAssessedReason::MissingBilledQuantity),
+            Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
+            Some(hours) => Ok(hours),
+        }
+    }
+]
+))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == billed_hours_for_pricing_spec(e, request_resource_digest),
     result.is_ok() ==> result->Ok_0 >= 0,
@@ -435,14 +467,21 @@ pub(crate) fn billed_hours_for_pricing(
     e: RdsEvidence,
     request_resource_digest: [u8; 32],
 ) -> Result<i128, NotAssessedReason> {
-    match e.billed_resource_digest {
-        Some(digest) if digest == request_resource_digest => match e.billed_reader_hours_scaled {
+    let result = if e.billed_resource_digest != Some(request_resource_digest) {
+        Err(NotAssessedReason::MissingBilledQuantity)
+    } else {
+        match e.billed_reader_hours_scaled {
             None => Err(NotAssessedReason::MissingBilledQuantity),
             Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
             Some(hours) => Ok(hours),
-        },
-        _ => Err(NotAssessedReason::MissingBilledQuantity),
+        }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(billed_hours_for_pricing_spec);
+        assert(result == billed_hours_for_pricing_spec(e, request_resource_digest));
     }
+    result
 }
 #[cfg(inventory_verus)]
 verus! {
@@ -861,12 +900,57 @@ pub(crate) fn threshold_classification(delta: i128, threshold: i128) -> Classifi
         0
     },
 ))]
+#[cfg_attr(flux, flux::sig(fn(scaled_amount: i128[@a]) -> Option<i128>[
+    if a >= 0 && a % 10_000i128 == 0 { Some(a / 10_000i128) } else { None }
+]))]
 pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i128> {
     if scaled_amount < 0 || scaled_amount % 10_000i128 != 0 {
         None
     } else {
         Some(scaled_amount / 10_000i128)
     }
+}
+
+pub(crate) open spec fn priced_amount_from_hours_spec(
+    billed_hours_scaled: i128,
+    hourly_rate_scaled: i128,
+) -> Option<i128> {
+    match billed_hours_scaled.checked_mul(hourly_rate_scaled) {
+        None => None,
+        Some(product) => {
+            if product % 10_000_000_000i128 != 0 {
+                None
+            } else {
+                Some(product / 10_000_000_000i128)
+            }
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == priced_amount_from_hours_spec(billed_hours_scaled, hourly_rate_scaled),
+))]
+pub(crate) fn priced_amount_from_hours(
+    billed_hours_scaled: i128,
+    hourly_rate_scaled: i128,
+) -> Option<i128> {
+    let result = match billed_hours_scaled.checked_mul(hourly_rate_scaled) {
+        None => None,
+        Some(product) => {
+            if product % 10_000_000_000i128 != 0 {
+                None
+            } else {
+                Some(product / 10_000_000_000i128)
+            }
+        }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(priced_amount_from_hours_spec);
+        assert(result == priced_amount_from_hours_spec(billed_hours_scaled, hourly_rate_scaled));
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
