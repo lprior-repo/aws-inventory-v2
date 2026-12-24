@@ -7,3 +7,6 @@ AssessmentAiwrds01.batch-conflict.expect-violation.cfg	12	Invariant NotReachedBa
 AssessmentAiwrds01.batch-recovery.expect-violation.cfg	12	Invariant NotReachedBatchRecovery is violated.
 AssessmentAiwrds01.retention.expect-violation.cfg	12	Invariant NotReachedRetention is violated.
 AssessmentAiwrds01.double-count.expect-violation.cfg	12	Invariant PublicationAccountingSafety is violated.
+AssessmentAiwrds01.overlap.expect-violation.cfg	12	Invariant NotReachedOverlap is violated.
+AssessmentAiwrds01.first-wins.expect-violation.cfg	12	Invariant PublicationMaxRule is violated.
+AssessmentAiwrds01.full-rate.expect-violation.cfg	12	Invariant LowCpuSavingsIsBaselineMinusAlternative is violated.

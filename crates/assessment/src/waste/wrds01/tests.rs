@@ -212,6 +212,22 @@ fn test_price_index(
                     "regionCode": region,
                 },
             },
+            "SKU-RDS-ALT-SAME": {
+                "sku": "SKU-RDS-ALT-SAME",
+                "productFamily": "Database Instance",
+                "attributes": {
+                    "instanceType": "db.m6g.large",
+                    "regionCode": region,
+                },
+            },
+            "SKU-RDS-ALT-LARGER": {
+                "sku": "SKU-RDS-ALT-LARGER",
+                "productFamily": "Database Instance",
+                "attributes": {
+                    "instanceType": "db.m6g.xlarge",
+                    "regionCode": region,
+                },
+            },
         },
         "terms": {
             "OnDemand": {
@@ -249,6 +265,44 @@ fn test_price_index(
                                 "endRange": "Inf",
                                 "appliesTo": [],
                                 "pricePerUnit": { "USD": "0.05" },
+                            },
+                        },
+                    },
+                },
+                "SKU-RDS-ALT-SAME": {
+                    "SKU-RDS-ALT-SAME.term": {
+                        "sku": "SKU-RDS-ALT-SAME",
+                        "offerTermCode": "term",
+                        "effectiveDate": "2026-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "SKU-RDS-ALT-SAME.term.hourly": {
+                                "rateCode": "SKU-RDS-ALT-SAME.term.hourly",
+                                "description": "hourly",
+                                "unit": "Hrs",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": { "USD": "0.05" },
+                            },
+                        },
+                    },
+                },
+                "SKU-RDS-ALT-LARGER": {
+                    "SKU-RDS-ALT-LARGER.term": {
+                        "sku": "SKU-RDS-ALT-LARGER",
+                        "offerTermCode": "term",
+                        "effectiveDate": "2026-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "SKU-RDS-ALT-LARGER.term.hourly": {
+                                "rateCode": "SKU-RDS-ALT-LARGER.term.hourly",
+                                "description": "hourly",
+                                "unit": "Hrs",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": { "USD": "0.192" },
                             },
                         },
                     },
@@ -567,20 +621,20 @@ fn production_rate_rejects_same_class_and_larger_alternative_offers() {
         dimension_code: "SKU-RDS.term.hourly",
     };
     let same_class = RdsOfferQuery {
-        sku: "SKU-RDS-ALT",
+        sku: "SKU-RDS-ALT-SAME",
         dimensions: &[
             ("instanceType", "db.m6g.large"),
             ("regionCode", "us-east-1"),
         ],
-        dimension_code: "SKU-RDS-ALT.term.hourly",
+        dimension_code: "SKU-RDS-ALT-SAME.term.hourly",
     };
     let larger_class = RdsOfferQuery {
-        sku: "SKU-RDS-ALT",
+        sku: "SKU-RDS-ALT-LARGER",
         dimensions: &[
             ("instanceType", "db.m6g.xlarge"),
             ("regionCode", "us-east-1"),
         ],
-        dimension_code: "SKU-RDS-ALT.term.hourly",
+        dimension_code: "SKU-RDS-ALT-LARGER.term.hourly",
     };
     let incompatible_class = RdsOfferQuery {
         sku: "SKU-RDS-ALT",

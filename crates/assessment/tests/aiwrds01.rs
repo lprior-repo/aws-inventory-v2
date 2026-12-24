@@ -495,9 +495,25 @@ fn exercise_public_consumer(
                 at,
             );
             check!(rejected_rates.is_err());
-            let rejected = assess(vec![input(check, &key, &finding, valid.clone())]);
-            check_eq!(rejected.priced_total_monthly_savings(), 0);
-            check!(rejected.publication().is_empty());
+            let unpriced = assess_rds(
+                &view,
+                &RdsRequest {
+                    inputs: vec![input(check, &key, &finding, valid)],
+                    rates: RdsRates::unresolved(),
+                    policy,
+                },
+            );
+            check_eq!(unpriced.priced_total_monthly_savings(), 0);
+            check!(unpriced.publication().is_empty());
+            check_eq!(
+                consume(
+                    &view,
+                    &unpriced,
+                    Classification::NotAssessed(NotAssessedReason::MissingRate),
+                    1,
+                )?,
+                SAVINGS_CSV_HEADER
+            );
         }
     }
     let accepted_csv = consume(
