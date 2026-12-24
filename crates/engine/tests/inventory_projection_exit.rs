@@ -8,7 +8,7 @@ use postgres_support::{TestResult, registry};
     reason = "shared via #[path]; this target only needs terminal pages"
 )]
 mod pages;
-use pages::{key, observation, seed, terminal_page};
+use pages::{key, observation, planned_seed, terminal_page};
 
 async fn commit_sweep(
     store: &PgStore,
@@ -16,7 +16,7 @@ async fn commit_sweep(
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let lease = seed(store, sweep).await?;
+    let lease = pages::planned_seed(store, sweep).await?;
     store
         .commit_page(terminal_page(lease, observations, at))
         .await?;
