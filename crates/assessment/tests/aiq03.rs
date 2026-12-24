@@ -1102,6 +1102,7 @@ async fn deadline_expires_during_evaluation_and_recovers_after_release() -> Test
             return Err(format!("unexpected result after execution deadline: {other:?}").into());
         }
     }
+    tokio::time::resume();
     match q03::execute_snapshot(
         &snapshot,
         &compiled,

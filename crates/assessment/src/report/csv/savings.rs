@@ -326,7 +326,9 @@ fn matching_view_finding<'data>(
     view: &AssessmentView<'data>,
     recommendation: &SavingsRecommendationInput<'data>,
 ) -> Option<(usize, FindingView<'data>, bool)> {
-    view.sections()
+    let mut matched = None;
+    for (ordinal, (finding, is_current)) in view
+        .sections()
         .iter()
         .flat_map(|section| {
             section
@@ -344,18 +346,23 @@ fn matching_view_finding<'data>(
         }))
         .take(MAX_FINDING_SCAN)
         .enumerate()
-        .find(|(_, (finding, _))| {
-            decision::recommendation_matches_finding(
-                finding.stable_id() == recommendation.finding_id(),
-                finding.finding().selected_provenance().evidence_reference()
-                    == recommendation.evidence_reference(),
-                finding.finding().period() == recommendation.evidence_period(),
-                finding.finding() == recommendation.finding.finding(),
-                finding.resource() == recommendation.finding.resource(),
-                finding.rank() == recommendation.finding.rank(),
-            )
-        })
-        .map(|(ordinal, (finding, is_current))| (ordinal, finding, is_current))
+    {
+        if decision::recommendation_matches_finding(
+            finding.stable_id() == recommendation.finding_id(),
+            finding.finding().selected_provenance().evidence_reference()
+                == recommendation.evidence_reference(),
+            finding.finding().period() == recommendation.evidence_period(),
+            finding.finding() == recommendation.finding.finding(),
+            finding.resource() == recommendation.finding.resource(),
+            finding.rank() == recommendation.finding.rank(),
+        ) {
+            if matched.is_some() {
+                return None;
+            }
+            matched = Some((ordinal, finding, is_current));
+        }
+    }
+    matched
 }
 
 fn safe_finding_at_ordinal<'report, 'data>(
