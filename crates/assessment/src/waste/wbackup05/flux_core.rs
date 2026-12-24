@@ -21,7 +21,12 @@ pub(crate) fn observation_interval_covers(
     if lookback_days > 106_751_991_167 {
         return false;
     }
-    observed_at_ms - started_at_ms >= lookback_days * 86_400_000
+    match observed_at_ms.checked_sub(started_at_ms) {
+        Some(elapsed) => lookback_days
+            .checked_mul(86_400_000)
+            .is_some_and(|span| elapsed >= span),
+        None => false,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -45,7 +50,12 @@ pub(crate) fn observation_interval_covers_i128(
     if lookback_days > 106_751_991_167 {
         return false;
     }
-    observed_at_ms - started_at_ms >= lookback_days * 86_400_000
+    match observed_at_ms.checked_sub(started_at_ms) {
+        Some(elapsed) => lookback_days
+            .checked_mul(86_400_000)
+            .is_some_and(|span| elapsed >= span),
+        None => false,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -121,43 +131,6 @@ pub enum CheckId {
     OrphanedClusterSnapshot,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(source_nonempty: bool, currency_nonempty: bool, scope_nonempty: bool,
-    amount_nonnegative: bool, unit_is_gib_month: bool, currency_is_usd: bool,
-    precision_is_cents: bool, scope_matches: bool, observation_present: bool,
-    interval_covers: bool) -> bool{v:
-    v == (source_nonempty && currency_nonempty && scope_nonempty && amount_nonnegative
-        && unit_is_gib_month && currency_is_usd && precision_is_cents
-        && scope_matches && observation_present && interval_covers)
-}))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (source_nonempty && currency_nonempty && scope_nonempty && amount_nonnegative
-        && unit_is_gib_month && currency_is_usd && precision_is_cents
-        && scope_matches && observation_present && interval_covers),
-))]
-pub(crate) fn backup_rate_evidence_matches(
-    source_nonempty: bool,
-    currency_nonempty: bool,
-    scope_nonempty: bool,
-    amount_nonnegative: bool,
-    unit_is_gib_month: bool,
-    currency_is_usd: bool,
-    precision_is_cents: bool,
-    scope_matches: bool,
-    observation_present: bool,
-    interval_covers: bool,
-) -> bool {
-    source_nonempty
-        && currency_nonempty
-        && scope_nonempty
-        && amount_nonnegative
-        && unit_is_gib_month
-        && currency_is_usd
-        && precision_is_cents
-        && scope_matches
-        && observation_present
-        && interval_covers
-}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(rate_start_ms: i64, rate_end_ms: i64, observation_start_ms: i64, observation_end_ms: i64) -> bool{v:
@@ -185,6 +158,7 @@ pub(crate) fn rate_interval_covers_observation(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(flux)]
 #[cfg_attr(flux, flux::sig(fn(lock_known: bool, lock_disabled: bool, protection_none: bool, retention_none: bool) -> u8{v:
     v == if !lock_known { 0 } else if !lock_disabled || !protection_none || !retention_none { 1 } else { 2 }
 }))]

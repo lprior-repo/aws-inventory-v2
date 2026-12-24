@@ -347,8 +347,7 @@ fn priced_orphan() -> BackupEvidence<'static> {
                 2,
                 "USD",
                 "aws/123456789012/us-east-1",
-                0,
-                i64::MAX,
+                (0, i64::MAX),
                 "test-only:synthetic-projection-fixture",
             )
             .expect("test-only synthetic rate is valid"),
@@ -1757,8 +1756,7 @@ proptest! {
                     2,
                     "USD",
                     "aws/123456789012/us-east-1",
-                    0,
-                    i64::MAX,
+                    (0, i64::MAX),
                     "test-only:synthetic-projection-fixture",
                 )
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?,
@@ -2033,6 +2031,9 @@ fn tiered_price_cannot_promote_hygiene_to_a_billing_claim() -> Result<(), Box<dy
     let mut evidence = priced_orphan();
     evidence.stored_gib = Some(1);
     evidence.rate = None;
+    evidence.measured_monthly_charge_minor = None;
+    evidence.measured_monthly_charge_ref = None;
+    evidence.binding_quote_ref = None;
     let index = backup_price_index_with_tiers(
         "0.01",
         Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.01073741824", "1.00")),
@@ -2113,8 +2114,7 @@ fn a_price_index_cannot_replace_a_measured_charge() -> Result<(), Box<dyn Error>
             2,
             "USD",
             "aws/123456789012/us-east-1",
-            0,
-            i64::MAX,
+            (0, i64::MAX),
             "test-only:synthetic-price",
         )?);
         let mut amount_out = String::from("stale");

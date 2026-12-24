@@ -146,10 +146,10 @@ impl<'a> ScopedMonthlyRate<'a> {
         fractional_digits: u8,
         currency: &'a str,
         dependency_scope: &'a str,
-        effective_from_ms: i64,
-        effective_through_ms: i64,
+        effective: (i64, i64),
         source: &'a str,
     ) -> Result<Self, PricingEvidenceError> {
+        let (effective_from_ms, effective_through_ms) = effective;
         if scaled_usd_per_gigabyte_month < 0 {
             return Err(PricingEvidenceError::NegativeRate);
         }
@@ -2047,6 +2047,7 @@ mod tests {
                 CheckId::OrphanedClusterSnapshot,
                 BackupEvidence {
                     stored_gib: Some(stored),
+                    measured_monthly_charge_minor: Some(0),
                     rate: Some(ScopedMonthlyRate {
                         scaled_usd_per_gigabyte_month: rate,
                         unit: PriceUnit::GigabyteMonth,
@@ -2192,72 +2193,27 @@ mod tests {
     #[test]
     fn checked_price_constructor_rejects_invalid_binding() {
         assert!(matches!(
-            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 2, "", "scope", 0, 1, "source"),
+            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 2, "", "scope", (0, 1), "source"),
             Err(PricingEvidenceError::MissingBinding)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(
-                1,
-                PriceUnit::GigabyteMonth,
-                2,
-                "USD",
-                "scope",
-                2,
-                1,
-                "source"
-            ),
+            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 2, "USD", "scope", (2, 1), "source"),
             Err(PricingEvidenceError::InvalidInterval)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(
-                1,
-                PriceUnit::GigabyteMonth,
-                2,
-                "USD",
-                "scope",
-                -1,
-                1,
-                "source"
-            ),
+            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 2, "USD", "scope", (-1, 1), "source"),
             Err(PricingEvidenceError::InvalidInterval)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(
-                -1,
-                PriceUnit::GigabyteMonth,
-                2,
-                "USD",
-                "scope",
-                0,
-                1,
-                "source"
-            ),
+            ScopedMonthlyRate::new(-1, PriceUnit::GigabyteMonth, 2, "USD", "scope", (0, 1), "source"),
             Err(PricingEvidenceError::NegativeRate)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(
-                1,
-                PriceUnit::GigabyteMonth,
-                11,
-                "USD",
-                "scope",
-                0,
-                1,
-                "source"
-            ),
+            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 11, "USD", "scope", (0, 1), "source"),
             Err(PricingEvidenceError::InvalidPrecision)
         ));
         assert!(matches!(
-            ScopedMonthlyRate::new(
-                1,
-                PriceUnit::GigabyteMonth,
-                0,
-                "USD",
-                "scope",
-                0,
-                1,
-                "source"
-            ),
+            ScopedMonthlyRate::new(1, PriceUnit::GigabyteMonth, 0, "USD", "scope", (0, 1), "source"),
             Err(PricingEvidenceError::InvalidPrecision)
         ));
     }
