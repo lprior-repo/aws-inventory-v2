@@ -477,12 +477,17 @@ pub const fn free_iops_baseline(_volume_type: VolumeType) -> i128 {
     0
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == (volume_type == VolumeType::Io1 || volume_type == VolumeType::Io2)))]
+#[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == bills_iops(volume_type)))]
 #[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType[@kind]) -> bool{v: v == (kind == 2 || kind == 3)}))]
 pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
     match volume_type {
         VolumeType::Io1 | VolumeType::Io2 => true,
-        _ => false,
+        VolumeType::Gp2
+        | VolumeType::Gp3
+        | VolumeType::Standard
+        | VolumeType::Sc1
+        | VolumeType::St1
+        | VolumeType::Unknown => false,
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -546,15 +551,15 @@ pub(crate) fn checked_product(left: i128, right: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
-    if vol.scope == DependencyScope::Unknown {
+    if matches!(vol.scope, DependencyScope::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-    } else if vol.state == VolumeState::Unknown {
+    } else if matches!(vol.state, VolumeState::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::StateUnknown)
-    } else if vol.state == VolumeState::InUse {
+    } else if matches!(vol.state, VolumeState::InUse) {
         result == Classification::NotEligible
     } else if vol.unattached_days != Some(days) {
         result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
-    } else if vol.volume_type == VolumeType::Unknown {
+    } else if matches!(vol.volume_type, VolumeType::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
     } else if days < 0 || vol.provisioned_gib < 0 || match vol.provisioned_iops { Some(iops) => iops < 0, None => false } {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -582,19 +587,19 @@ pub(super) fn classify_unattached(
         reveal(invalid_quantity);
         reveal(product_fits);
     }
-    if vol.scope == DependencyScope::Unknown {
+    if matches!(vol.scope, DependencyScope::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
-    if vol.state == VolumeState::Unknown {
+    if matches!(vol.state, VolumeState::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::StateUnknown);
     }
-    if vol.state == VolumeState::InUse {
+    if matches!(vol.state, VolumeState::InUse) {
         return Classification::NotEligible;
     }
     if vol.unattached_days != Some(days) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationInterval);
     }
-    if vol.volume_type == VolumeType::Unknown {
+    if matches!(vol.volume_type, VolumeType::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::MissingVolumeType);
     }
     if days < 0
@@ -639,15 +644,15 @@ pub(super) fn classify_unattached(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
-    if vol.scope == DependencyScope::Unknown {
+    if matches!(vol.scope, DependencyScope::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-    } else if vol.state == VolumeState::Unknown {
+    } else if matches!(vol.state, VolumeState::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::StateUnknown)
-    } else if vol.state == VolumeState::InUse {
+    } else if matches!(vol.state, VolumeState::InUse) {
         result == Classification::NotEligible
     } else if vol.unattached_days != Some(days) {
         result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
-    } else if vol.volume_type == VolumeType::Unknown {
+    } else if matches!(vol.volume_type, VolumeType::Unknown) {
         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
     } else if days < 0 || vol.provisioned_gib < 0 || match vol.provisioned_iops { Some(iops) => iops < 0, None => false } {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
@@ -686,19 +691,19 @@ pub(super) fn classify_stale_iops(
         reveal(iops_baseline);
         reveal(bills_iops);
     }
-    if vol.scope == DependencyScope::Unknown {
+    if matches!(vol.scope, DependencyScope::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
-    if vol.state == VolumeState::Unknown {
+    if matches!(vol.state, VolumeState::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::StateUnknown);
     }
-    if vol.state == VolumeState::InUse {
+    if matches!(vol.state, VolumeState::InUse) {
         return Classification::NotEligible;
     }
     if vol.unattached_days != Some(days) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservationInterval);
     }
-    if vol.volume_type == VolumeType::Unknown {
+    if matches!(vol.volume_type, VolumeType::Unknown) {
         return Classification::NotAssessed(NotAssessedReason::MissingVolumeType);
     }
     if days < 0
@@ -767,7 +772,7 @@ pub(super) fn classify_stale_iops(
                 None => result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
                 Some(days) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 Some(days) => match check {
-                    CheckId::UnattachedVolume => if vol.volume_type == VolumeType::Unknown {
+                    CheckId::UnattachedVolume => if matches!(vol.volume_type, VolumeType::Unknown) {
                         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
                     } else { match storage_rate(rates) {
                         None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
@@ -777,7 +782,7 @@ pub(super) fn classify_stale_iops(
                         Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
                         Some(rate) => priced_matches(result, vol.provisioned_gib as int * rate as int, if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) }),
                     } },
-                    CheckId::DetachedStaleIops => if vol.volume_type == VolumeType::Unknown {
+                    CheckId::DetachedStaleIops => if matches!(vol.volume_type, VolumeType::Unknown) {
                         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
                     } else {
                         match vol.provisioned_iops {

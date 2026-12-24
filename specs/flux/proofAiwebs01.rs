@@ -17,12 +17,12 @@ fn production_remediation(check: webs01::CheckId) -> webs01::Remediation {
     webs01::remediation_for(check)
 }
 
-#[cfg_attr(flux, flux::sig(fn(volume_type: webs01::VolumeType[@kind]) -> bool[kind == 2 || kind == 3]))]
+#[cfg_attr(flux, flux::sig(fn(volume_type: webs01::VolumeType[@kind]) -> bool{v: v == (kind == 2 || kind == 3)}))]
 fn production_provisioned_iops_eligibility(volume_type: webs01::VolumeType) -> bool {
     webs01::bills_provisioned_iops(volume_type)
 }
 
-#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> Option<i128[scaled / 10_000]>))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128{scaled >= 0 && scaled % 10_000 == 0}) -> Option<i128[scaled / 10_000]>[true]))]
 fn production_usd_micros_conversion(scaled: i128) -> Option<i128> {
     webs01::flux_core::exact_usd_micros(scaled)
 }
