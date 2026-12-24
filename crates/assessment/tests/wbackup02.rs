@@ -20,7 +20,10 @@ fn subject(region: &str, id: &str) -> inventory_core::inventory::ResourceKey {
 }
 
 fn policy() -> BackupPolicy {
-    BackupPolicy::aws_default()
+    BackupPolicy {
+        redundant_copy_policy_enabled: true,
+        ..BackupPolicy::aws_default()
+    }
 }
 
 fn expired_evidence(days_since_expiry: Option<i128>) -> RecoveryPointEvidence {
@@ -105,6 +108,18 @@ fn expired_recovery_point_excludes_protection_and_wrong_resource_kind() {
     manual.kind = RecoveryPointKind::ManualSnapshot;
     assert_eq!(
         classify(CheckId::ExpiredRecoveryPoint, &manual, policy()),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn aws_default_does_not_enable_redundant_copy_policy() {
+    assert_eq!(
+        classify(
+            CheckId::RedundantCrossRegionCopy,
+            &redundant_evidence(),
+            BackupPolicy::aws_default()
+        ),
         Classification::NotEligible
     );
 }

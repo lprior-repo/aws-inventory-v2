@@ -151,7 +151,10 @@ fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
             ClassifiedRecord {
                 check: CheckId::RedundantCrossRegionCopy,
                 evidence: redundant,
-                policy: BackupPolicy::aws_default(),
+                policy: BackupPolicy {
+                    redundant_copy_policy_enabled: true,
+                    ..BackupPolicy::aws_default()
+                },
                 resource: &key,
                 evidence_source: b"backup:ListRecoveryPointsByBackupVault",
                 evidence_reference: EvidenceReference::from_bytes([7; 32]),

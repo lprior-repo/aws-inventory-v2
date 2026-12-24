@@ -382,7 +382,7 @@ impl BackupPolicy {
     pub const fn aws_default() -> Self {
         Self {
             expiry_threshold_days: EXPIRY_THRESHOLD_DAYS,
-            redundant_copy_policy_enabled: true,
+            redundant_copy_policy_enabled: false,
         }
     }
 }
