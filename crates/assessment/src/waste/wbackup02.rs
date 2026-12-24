@@ -442,7 +442,7 @@ fn classify_redundant(evidence: &RecoveryPointEvidence, policy: BackupPolicy) ->
     if evidence.kind == RecoveryPointKind::ManualSnapshot || !policy.redundant_copy_policy_enabled {
         Classification::NotEligible
     } else {
-        match evidence.copy_subject {
+        match &evidence.copy_subject {
             None => Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity),
             Some(copy) => redundant_copy(evidence, copy),
         }
@@ -450,7 +450,7 @@ fn classify_redundant(evidence: &RecoveryPointEvidence, policy: BackupPolicy) ->
 }
 
 #[cfg(not(inventory_verus))]
-fn redundant_copy(evidence: &RecoveryPointEvidence, copy: ResourceKey) -> Classification {
+fn redundant_copy(evidence: &RecoveryPointEvidence, copy: &ResourceKey) -> Classification {
     if copy.account != evidence.subject.account
         || copy.kind != evidence.subject.kind
         || copy.id != evidence.subject.id
