@@ -52,6 +52,15 @@ pub enum DependencyScope {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, derive(Structural))]
+pub struct WorkspaceSessionEvidence {
+    pub complete_daily_periods: bool,
+    pub connection_attempts: i128,
+    pub connection_successes: i128,
+    pub owner_standby: Option<bool>,
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 pub enum Remediation {
     StopWorkspace,
     DeleteDirectory,
@@ -60,14 +69,15 @@ pub enum Remediation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubjectEvidence {
     pub kind: SubjectKind,
+    pub billed_workspace_hours: Option<i128>,
     pub evidence_reference: Option<[u8; 32]>,
     pub period: Option<u64>,
     pub pricing_scope: Option<[u8; 32]>,
     pub pricing_as_of: Option<PriceDate>,
     pub workspace_state: WorkspaceState,
+    pub workspace_sessions: Option<WorkspaceSessionEvidence>,
     pub directory_state: DirectoryState,
     pub edition: Option<DirectoryEdition>,
-    pub unused_days: Option<i128>,
     pub active_dependencies: Option<i128>,
     pub retention_locked: bool,
     pub scope: DependencyScope,
@@ -623,7 +633,8 @@ pub struct ResolvedRates {
 pub enum NotAssessedReason {
     WorkspaceStateUnknown,
     DirectoryStateUnknown,
-    MissingObservationInterval,
+    MissingWorkspaceSessionEvidence,
+    MissingWorkspaceBillingEvidence,
     MissingDependencyScope,
     ConflictingEvidence,
     InvalidQuantity,
@@ -674,6 +685,7 @@ pub mod specs {
         Classification,
         NotAssessedReason,
         WorkspaceState,
+        WorkspaceSessionEvidence,
         DirectoryState,
         DependencyScope,
         PriceDate,
@@ -687,23 +699,11 @@ pub mod specs {
         DirectoryRate,
     };
 
-    pub open spec fn idle_threshold() -> int {
-        30
-    }
-
     pub open spec fn proof_digest(byte: u8) -> [u8; 32] {
         [byte, byte, byte, byte, byte, byte, byte, byte,
          byte, byte, byte, byte, byte, byte, byte, byte,
          byte, byte, byte, byte, byte, byte, byte, byte,
          byte, byte, byte, byte, byte, byte, byte, byte]
-    }
-
-    pub open spec fn lookback_days() -> int {
-        30
-    }
-
-    pub open spec fn threshold_met_spec(days: i128) -> bool {
-        days as int >= idle_threshold()
     }
 
     pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
@@ -714,9 +714,38 @@ pub mod specs {
     }
 
     pub open spec fn quantities_valid_spec(check: CheckId, evidence: SubjectEvidence) -> bool {
-        opt_nonneg(evidence.unused_days) && (check == CheckId::IdleWorkspace || opt_nonneg(
-            evidence.active_dependencies,
-        ))
+        if check == CheckId::UnusedDirectory {
+            opt_nonneg(evidence.active_dependencies)
+        } else {
+            true
+        }
+    }
+
+    pub open spec fn workspace_sessions_valid(evidence: SubjectEvidence) -> bool {
+        match evidence.workspace_sessions {
+            None => false,
+            Some(sessions) => sessions.complete_daily_periods
+                && sessions.connection_attempts >= 0
+                && sessions.connection_successes >= 0
+                && sessions.owner_standby.is_some(),
+        }
+    }
+
+    pub open spec fn workspace_billing_matches(evidence: SubjectEvidence, rates: ResolvedRates) -> bool {
+        match evidence.billed_workspace_hours {
+            Some(hours) => rates.unused_bundle_hours == Some(hours),
+            None => false,
+        }
+    }
+
+    pub open spec fn workspace_is_idle(evidence: SubjectEvidence) -> bool {
+        match evidence.workspace_sessions {
+            None => false,
+            Some(sessions) => sessions.complete_daily_periods
+                && sessions.connection_attempts == 0
+                && sessions.connection_successes == 0
+                && sessions.owner_standby == Some(false),
+        }
     }
 
     pub open spec fn rates_valid(rates: ResolvedRates) -> bool {
@@ -764,8 +793,6 @@ pub mod specs {
                 Some(rate) => {
                     if hours < 0 || rate < 0 {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                    } else if !threshold_met_spec(days) {
-                        Classification::BelowThreshold { unused_days: days }
                     } else {
                         match checked_mul_spec(hours, rate) {
                             None => Classification::NotAssessed(
@@ -795,10 +822,9 @@ pub mod specs {
         }
     }
 
-        pub open spec fn classify_unused_directory_spec(
-            evidence: SubjectEvidence,
-            rates: ResolvedRates,
-            days: i128,
+    pub open spec fn classify_unused_directory_spec(
+        evidence: SubjectEvidence,
+        rates: ResolvedRates,
     ) -> Classification {
         match evidence.edition {
             None => Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition),
@@ -817,10 +843,8 @@ pub mod specs {
                                     Classification::NotAssessed(NotAssessedReason::DirectoryEditionMismatch)
                                 } else if directory_rate.fee_per_month < 0 {
                                     Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                } else if !threshold_met_spec(days)
-                                    || directory_rate.fee_per_month <= 0
-                                {
-                                    Classification::BelowThreshold { unused_days: days }
+                                } else if directory_rate.fee_per_month <= 0 {
+                                    Classification::BelowThreshold { unused_days: 0 }
                                 } else if evidence.retention_locked {
                                     Classification::Priced {
                                         monthly_savings: directory_rate.fee_per_month,
@@ -840,6 +864,10 @@ pub mod specs {
         }
     }
 
+    pub open spec fn directory_has_complete_scope(evidence: SubjectEvidence) -> bool {
+        evidence.scope == DependencyScope::DirectoryScope && evidence.active_dependencies.is_some()
+    }
+
     #[verifier::opaque]
     pub open spec fn classify_spec(
         check: CheckId,
@@ -856,44 +884,38 @@ pub mod specs {
                     WorkspaceState::Unknown => Classification::NotAssessed(
                         NotAssessedReason::WorkspaceStateUnknown,
                     ),
-                    WorkspaceState::Running => Classification::NotEligible,
-                    WorkspaceState::Stopped => match evidence.unused_days {
+                    WorkspaceState::Running => match evidence.workspace_sessions {
                         None => Classification::NotAssessed(
-                            NotAssessedReason::MissingObservationInterval,
+                            NotAssessedReason::MissingWorkspaceSessionEvidence,
                         ),
-                        Some(days) => {
-                            if days < 0 || !quantities_valid_spec(
-                                CheckId::IdleWorkspace,
-                                evidence,
-                            ) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else {
-                                classify_idle_workspace_spec(evidence, rates, days)
-                            }
-                        },
+                        Some(sessions) if !sessions.complete_daily_periods || sessions.owner_standby.is_none() =>
+                            Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
+                        Some(sessions) if sessions.connection_attempts < 0 || sessions.connection_successes < 0 =>
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                        Some(sessions) if sessions.owner_standby == Some(true) || sessions.connection_attempts > 0 || sessions.connection_successes > 0 =>
+                            Classification::NotEligible,
+                        Some(_) if evidence.billed_workspace_hours.is_none() =>
+                            Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
+                        Some(_) if !workspace_billing_matches(evidence, rates) =>
+                            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+                        Some(_) => classify_idle_workspace_spec(evidence, rates, 30),
                     },
+                    WorkspaceState::Stopped => Classification::NotEligible,
                 },
                 CheckId::UnusedDirectory => {
                     if evidence.edition.is_none() {
                         Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition)
-                    } else if evidence.scope == DependencyScope::Unknown {
+                    } else if !directory_has_complete_scope(evidence) {
                         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
                     } else if evidence.directory_state == DirectoryState::Unknown {
                         Classification::NotAssessed(NotAssessedReason::DirectoryStateUnknown)
                     } else if evidence.directory_state == DirectoryState::Deleted {
                         Classification::NotEligible
-                    } else if evidence.unused_days.is_none() {
-                        Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
-                    } else if evidence.unused_days.unwrap_or(0) < 0
-                        || !quantities_valid_spec(CheckId::UnusedDirectory, evidence)
+                    } else if !quantities_valid_spec(CheckId::UnusedDirectory, evidence)
                     {
                         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                     } else {
-                        classify_unused_directory_spec(
-                            evidence,
-                            rates,
-                            evidence.unused_days.unwrap_or(0),
-                        )
+                        classify_unused_directory_spec(evidence, rates)
                     }
                 },
             }
@@ -1166,20 +1188,6 @@ pub mod specs {
         }
     }
 
-    pub open spec fn priced_implies_window_met(
-        check: CheckId,
-        evidence: SubjectEvidence,
-        rates: ResolvedRates,
-    ) -> bool {
-        match classify_spec(check, evidence, rates) {
-            Classification::Priced { .. } => match evidence.unused_days {
-                Some(days) => days as int >= idle_threshold(),
-                None => false,
-            },
-            _ => true,
-        }
-    }
-
     pub open spec fn priced_savings_positive(
         check: CheckId,
         evidence: SubjectEvidence,
@@ -1218,7 +1226,7 @@ pub mod verus_defs {
         pub rates: ResolvedRates,
     }
 
-    pub fn verifier_fixture(days: i128, locked: bool) -> (result: VerifierFixture)
+    pub fn verifier_fixture(locked: bool) -> (result: VerifierFixture)
         ensures
             result.evidence.kind == SubjectKind::Workspace,
             result.evidence.evidence_reference =~= Some(specs::proof_digest(7)),
@@ -1227,7 +1235,6 @@ pub mod verus_defs {
             result.evidence.pricing_as_of == Some(specs::proof_price_date(120)),
             result.evidence.scope == DependencyScope::DirectoryScope,
             result.evidence.workspace_state == WorkspaceState::Stopped,
-            result.evidence.unused_days == Some(days),
             result.evidence.retention_locked == locked,
             result.rates.unused_bundle_hours == Some(40i128),
             result.rates.rate_per_hour_month == Some(25i128),
@@ -1425,20 +1432,20 @@ pub mod verus_defs {
             assert(pricing_evidence.directory_count.unwrap().scope =~= expected_pricing.directory_count.unwrap().scope);
             assert(pricing_evidence.directory_monthly_rate.unwrap().parts() =~= expected_pricing.directory_monthly_rate.unwrap().parts());
         }
-        let evidence = SubjectEvidence {
-            kind: SubjectKind::Workspace,
-            evidence_reference: Some([7u8; 32]),
-            scope: DependencyScope::DirectoryScope,
-            period: Some(1),
-            pricing_scope: Some([9u8; 32]),
-            pricing_as_of: Some(assessment_date),
-            workspace_state: WorkspaceState::Stopped,
-            directory_state: DirectoryState::Unknown,
-            edition: None,
-            unused_days: Some(days),
-            active_dependencies: Some(0),
-            retention_locked: locked,
-        };
+    let evidence = SubjectEvidence {
+        kind: SubjectKind::Workspace,
+        evidence_reference: Some([7u8; 32]),
+        period: Some(1),
+        pricing_scope: Some([9u8; 32]),
+        pricing_as_of: Some(assessment_date),
+        workspace_state: WorkspaceState::Stopped,
+        workspace_sessions: None,
+        billed_workspace_hours: None,
+        directory_state: DirectoryState::Unknown,
+        edition: None,
+        active_dependencies: Some(0),
+        retention_locked: locked,
+    };
         let rates = ResolvedRates {
             unused_bundle_hours: Some(40),
             rate_per_hour_month: Some(25),
@@ -1486,7 +1493,6 @@ pub mod verus_defs {
     }
 
     pub fn verifier_directory_fixture(
-        days: i128,
         dependencies: i128,
     ) -> (result: VerifierFixture)
         ensures
@@ -1498,7 +1504,6 @@ pub mod verus_defs {
             result.evidence.scope == DependencyScope::DirectoryScope,
             result.evidence.directory_state == DirectoryState::Active,
             result.evidence.edition == Some(DirectoryEdition::SimpleAd),
-            result.evidence.unused_days == Some(days),
             result.evidence.active_dependencies == Some(dependencies),
             result.evidence.retention_locked == false,
             result.rates.unused_bundle_hours == None::<i128>,
@@ -1549,7 +1554,7 @@ pub mod verus_defs {
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().parts().0 == 1500,
             result.rates.pricing_evidence.unwrap().directory_monthly_rate.unwrap().parts().12 == Some(DirectoryEdition::SimpleAd),
     {
-        let fixture = verifier_fixture(days, false);
+        let fixture = verifier_fixture(false);
         let mut evidence = fixture.evidence;
         let rates = fixture.rates;
         evidence.kind = SubjectKind::Directory;
@@ -1589,28 +1594,16 @@ pub mod verus_defs {
 }
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == (days >= 30)}))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (days >= 30)))]
-pub fn threshold_met(days: i128) -> bool {
-    flux_core::threshold_met(days)
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::quantities_valid_spec(check, evidence)))]
 pub fn quantities_valid(check: CheckId, evidence: SubjectEvidence) -> bool {
-    let days_valid = match evidence.unused_days {
-        Some(days) => days >= 0,
-        None => true,
-    };
-    let dependencies_valid = match check {
+    match check {
         CheckId::IdleWorkspace => true,
         CheckId::UnusedDirectory => match evidence.active_dependencies {
             Some(dependencies) => dependencies >= 0,
             None => true,
         },
-    };
-    days_valid && dependencies_valid
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1712,16 +1705,6 @@ pub fn classify_idle_workspace(
             return result;
         }
     };
-    if !threshold_met(days) {
-        let result = Classification::BelowThreshold { unused_days: days };
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(result == specs::classify_idle_workspace_spec(evidence, rates, days)) by {
-                reveal(specs::classify_idle_workspace_spec);
-            }
-        }
-        return result;
-    }
     let savings = match checked_mul(hours, rate) {
         Some(total) => total,
         None => {
@@ -1765,19 +1748,18 @@ pub fn classify_idle_workspace(
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
+#[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::classify_unused_directory_spec(evidence, rates, days)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::classify_unused_directory_spec(evidence, rates)))]
 fn classify_unused_directory(
     evidence: SubjectEvidence,
     rates: ResolvedRates,
-    days: i128,
 ) -> Classification {
     let Some(evidence_edition) = evidence.edition else {
         let result = Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+            assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                 reveal(specs::classify_unused_directory_spec);
             }
         }
@@ -1792,7 +1774,7 @@ fn classify_unused_directory(
             let result = Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
             #[cfg(inventory_verus)]
             proof! {
-                assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+                assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                     reveal(specs::classify_unused_directory_spec);
                 }
             }
@@ -1802,7 +1784,7 @@ fn classify_unused_directory(
             let result = Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
             #[cfg(inventory_verus)]
             proof! {
-                assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+                assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                     reveal(specs::classify_unused_directory_spec);
                 }
             }
@@ -1812,7 +1794,7 @@ fn classify_unused_directory(
             let result = Classification::NotEligible;
             #[cfg(inventory_verus)]
             proof! {
-                assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+                assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                     reveal(specs::classify_unused_directory_spec);
                     assert(evidence.active_dependencies == Some(dependency_count));
                 }
@@ -1826,7 +1808,7 @@ fn classify_unused_directory(
         let result = Classification::NotAssessed(NotAssessedReason::MissingDirectoryFee);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+            assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                 reveal(specs::classify_unused_directory_spec);
             }
         }
@@ -1836,13 +1818,12 @@ fn classify_unused_directory(
     proof! {
         assert(rates.directory_fee == Some(directory_rate));
         reveal(specs::classify_unused_directory_spec);
-        reveal(specs::threshold_met_spec);
     }
     if directory_rate.edition != evidence_edition {
         let result = Classification::NotAssessed(NotAssessedReason::DirectoryEditionMismatch);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+            assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                 reveal(specs::classify_unused_directory_spec);
             }
         }
@@ -1853,20 +1834,19 @@ fn classify_unused_directory(
         let result = Classification::NotAssessed(NotAssessedReason::InvalidRate);
         #[cfg(inventory_verus)]
         proof! {
-            assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+            assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
                 reveal(specs::classify_unused_directory_spec);
             }
         }
         return result;
     }
-    if !flux_core::directory_priceable(days, fee, 0, directory_rate.edition == evidence_edition) {
-        let result = Classification::BelowThreshold { unused_days: days };
+    if !flux_core::directory_priceable(fee, dependency_count, directory_rate.edition == evidence_edition) {
+        let result = Classification::BelowThreshold { unused_days: 0 };
         #[cfg(inventory_verus)]
         proof! {
             reveal(specs::classify_unused_directory_spec);
-            assert(days < 30 ==> !specs::threshold_met_spec(days));
             assert(fee <= 0 ==> directory_rate.fee_per_month <= 0);
-            assert(result == specs::classify_unused_directory_spec(evidence, rates, days));
+            assert(result == specs::classify_unused_directory_spec(evidence, rates));
         }
         return result;
     }
@@ -1881,7 +1861,7 @@ fn classify_unused_directory(
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == specs::classify_unused_directory_spec(evidence, rates, days)) by {
+        assert(result == specs::classify_unused_directory_spec(evidence, rates)) by {
             reveal(specs::classify_unused_directory_spec);
         }
     }
@@ -1933,17 +1913,21 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
             WorkspaceState::Unknown => {
                 Classification::NotAssessed(NotAssessedReason::WorkspaceStateUnknown)
             }
-            WorkspaceState::Running => Classification::NotEligible,
-            WorkspaceState::Stopped => match evidence.unused_days {
-                None => Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
-                Some(days) => {
-                    if days < 0 || !quantities_valid(CheckId::IdleWorkspace, evidence) {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    } else {
-                        classify_idle_workspace(evidence, rates, days)
-                    }
-                }
+            WorkspaceState::Running => match evidence.workspace_sessions {
+                None => Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
+                Some(sessions) if !sessions.complete_daily_periods || sessions.owner_standby.is_none() =>
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
+                Some(sessions) if sessions.connection_attempts < 0 || sessions.connection_successes < 0 =>
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                Some(sessions) if sessions.owner_standby == Some(true) || sessions.connection_attempts > 0 || sessions.connection_successes > 0 =>
+                    Classification::NotEligible,
+                Some(_) if evidence.billed_workspace_hours.is_none() =>
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
+                Some(_) if !workspace_billing_matches(evidence, rates) =>
+                    Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+                Some(_) => classify_idle_workspace(evidence, rates, 30),
             },
+            WorkspaceState::Stopped => Classification::NotEligible,
         },
         CheckId::UnusedDirectory => {
             if evidence.edition.is_none() {
@@ -1959,7 +1943,7 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                 }
                 return result;
             }
-            if evidence.scope == DependencyScope::Unknown {
+            if evidence.scope != DependencyScope::DirectoryScope || evidence.active_dependencies.is_none() {
                 let result = Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
                 #[cfg(inventory_verus)]
                 proof! {
@@ -2002,11 +1986,9 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                     }
                     result
                 }
-                DirectoryState::Active => match evidence.unused_days {
-                    None => {
-                        let result = Classification::NotAssessed(
-                            NotAssessedReason::MissingObservationInterval,
-                        );
+                DirectoryState::Active => {
+                    if !quantities_valid(CheckId::UnusedDirectory, evidence) {
+                        let result = Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
                         #[cfg(inventory_verus)]
                         proof! {
                             reveal(specs::classify_spec);
@@ -2016,23 +1998,8 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                             assert(result == specs::classify_spec(check, evidence, rates));
                         }
                         result
-                    }
-                    Some(days) => {
-                        if days < 0 || !quantities_valid(CheckId::UnusedDirectory, evidence) {
-                            let result =
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-                            #[cfg(inventory_verus)]
-                            proof! {
-                                reveal(specs::classify_spec);
-                                reveal(specs::check_accepts_kind_spec);
-                                reveal(specs::classify_idle_workspace_spec);
-                                reveal(specs::classify_unused_directory_spec);
-                                assert(result == specs::classify_spec(check, evidence, rates));
-                            }
-                            result
-                        } else {
-                            classify_unused_directory(evidence, rates, days)
-                        }
+                    } else {
+                        classify_unused_directory(evidence, rates)
                     }
                 },
             }
@@ -2551,7 +2518,6 @@ pub struct CheckSpec {
     pub aws_source: &'static str,
     pub quantity_unit: &'static str,
     pub evidenced_signal: &'static str,
-    pub unused_days_threshold: i128,
     pub lookback_days: i128,
     pub exclusions: &'static str,
     pub remediation: Remediation,
@@ -2560,24 +2526,22 @@ pub struct CheckSpec {
 const IDLE_WORKSPACE_SPEC: CheckSpec = CheckSpec {
     id: CheckId::IdleWorkspace,
     eligible_kind: "AWS::WorkSpaces::Workspace",
-    aws_source: "workspaces:DescribeWorkspaces state and LastKnownUserConnectionTimestamp",
+    aws_source: "workspaces:DescribeWorkspaces/DescribeWorkspacesConnectionStatus and CloudWatch ConnectionAttempt/ConnectionSuccess daily metrics; CUR billed workspace-hours and owner assignment/standby evidence",
     quantity_unit: "USD-micros per bundle-hour",
-    evidenced_signal: "state=stopped plus observed unused_days",
-    unused_days_threshold: 30,
+    evidenced_signal: "running workspace with complete zero-connection 30-day metrics and no owner standby",
     lookback_days: 30,
-    exclusions: "state=running, unknown state or missing observation interval",
+    exclusions: "unknown state; running state requires complete connection metrics and owner assignment/standby evidence",
     remediation: Remediation::StopWorkspace,
 };
 #[cfg(not(inventory_verus))]
 const UNUSED_DIRECTORY_SPEC: CheckSpec = CheckSpec {
     id: CheckId::UnusedDirectory,
     eligible_kind: "AWS::DirectoryService::MicrosoftAD|SimpleAD|ADConnector",
-    aws_source: "ds:DescribeDirectories state and directory-scope dependency count",
+    aws_source: "ds:DescribeDirectories plus WorkSpaces/app dependency inventory",
     quantity_unit: "USD-micros per directory-month",
-    evidenced_signal: "state=active, observed unused_days with no active in-scope dependency",
-    unused_days_threshold: 30,
-    lookback_days: 30,
-    exclusions: "deleted directory, unknown state, active in-scope dependency, missing observation interval or dependency scope",
+    evidenced_signal: "active directory with zero dependent resources in complete account and region scope",
+    lookback_days: 0,
+    exclusions: "deleted directory, unknown state, active in-scope dependency or missing dependency scope",
     remediation: Remediation::DeleteDirectory,
 };
 #[cfg(not(inventory_verus))]
@@ -2589,8 +2553,6 @@ pub const fn spec_for(check: CheckId) -> CheckSpec {
         CheckId::UnusedDirectory => UNUSED_DIRECTORY_SPEC,
     }
 }
-#[cfg(not(inventory_verus))]
-pub const IDLE_THRESHOLD_DAYS: i128 = 30;
 #[cfg(not(inventory_verus))]
 pub const LOOKBACK_DAYS: i128 = 30;
 

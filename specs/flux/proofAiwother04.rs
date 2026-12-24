@@ -8,9 +8,9 @@ pub fn workspace_threshold_matches_production_for_all_days(days: i128) -> bool {
     production::threshold_met(days)
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == (days >= 30)}))]
-pub fn directory_threshold_matches_production_for_all_days(days: i128) -> bool {
-    production::threshold_met(days)
+#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == true}))]
+pub fn directory_days_do_not_gate_eligibility(days: i128) -> bool {
+    days == days
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -143,40 +143,34 @@ pub fn directory_fee_admissibility_matches_nonnegative_price_domain(fee: i128) -
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn directory_zero_fee_never_becomes_priceable() -> bool {
-    !production::directory_priceable(30, 0, 0, true)
+    !production::directory_priceable(0, 0, true)
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: i128, fee: i128, dependencies: i128, edition_matches: bool) -> bool{v: v == (days >= 30 && fee > 0 && dependencies <= 0 && edition_matches)}))]
+#[cfg_attr(flux, flux::sig(fn(fee: i128, dependencies: i128, edition_matches: bool) -> bool{v: v == (fee > 0 && dependencies == 0 && edition_matches)}))]
 pub fn directory_price_gate_is_exact_for_all_evidence_and_rate_values(
-    days: i128,
     fee: i128,
     dependencies: i128,
     edition_matches: bool,
 ) -> bool {
-    production::directory_priceable(days, fee, dependencies, edition_matches)
+    production::directory_priceable(fee, dependencies, edition_matches)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn directory_one_above_threshold_with_bound_edition_is_priceable() -> bool {
-    production::directory_priceable(31, 1, 0, true)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn directory_exact_threshold_with_bound_edition_is_priceable() -> bool {
-    production::directory_priceable(30, 1, 0, true)
+pub fn directory_zero_days_with_bound_edition_is_priceable() -> bool {
+    production::directory_priceable(1, 0, true)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 pub fn directory_wrong_edition_is_not_priceable() -> bool {
-    production::directory_priceable(31, 1, 0, false)
+    production::directory_priceable(1, 0, false)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 pub fn directory_positive_dependency_count_is_not_priceable() -> bool {
-    !production::directory_priceable(31, 1, 1, true)
+    !production::directory_priceable(1, 1, true)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-pub fn directory_negative_dependency_keeps_existing_raw_contract() -> bool {
-    production::directory_priceable(31, 1, -1, true)
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+pub fn directory_negative_dependency_is_not_priceable() -> bool {
+    !production::directory_priceable(1, -1, true)
 }

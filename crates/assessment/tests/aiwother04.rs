@@ -15,8 +15,8 @@ use inventory_assessment::waste::wother04::{
     BatchReportAmount, CheckId, Classification, DependencyScope, DirectoryEdition, DirectoryRate,
     DirectoryState, EVIDENCE_SOURCE, NotAssessedReason, PriceDate, PriceQuote, PriceService,
     PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit, Remediation,
-    ResolvedRates, SubjectEvidence, SubjectKind, WorkspaceState, assess_other, assess_other_csv,
-    project_assessment_csv,
+    ResolvedRates, SubjectEvidence, SubjectKind, WorkspaceSessionEvidence, WorkspaceState,
+    assess_other, assess_other_csv, project_assessment_csv,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -182,33 +182,37 @@ fn indexed_workspace_quote(index: &PriceIndex, subject: &str) -> PriceQuote {
     .expect("exact indexed hourly quote")
 }
 
-fn workspace_evidence_with_state(days: Option<i128>, state: WorkspaceState) -> SubjectEvidence {
-    workspace_evidence_for(SUBJECT, days, state)
+fn workspace_evidence_with_state(state: WorkspaceState) -> SubjectEvidence {
+    workspace_evidence_for(SUBJECT, state)
 }
 
-fn workspace_evidence_for(
-    subject: &str,
-    days: Option<i128>,
-    state: WorkspaceState,
-) -> SubjectEvidence {
+fn workspace_evidence_for(subject: &str, state: WorkspaceState) -> SubjectEvidence {
     SubjectEvidence {
         kind: SubjectKind::Workspace,
+        billed_workspace_hours: Some(40),
         evidence_reference: Some(REFERENCE),
         period: Some(PERIOD),
         pricing_scope: Some(resource_scope(subject, "AWS::WorkSpaces::Workspace")),
         pricing_as_of: Some(PriceDate::new(ASSESSMENT_DAY).expect("assessment date")),
         workspace_state: state,
+        workspace_sessions: (state == WorkspaceState::Running).then_some(
+            WorkspaceSessionEvidence {
+                complete_daily_periods: true,
+                connection_attempts: 0,
+                connection_successes: 0,
+                owner_standby: Some(false),
+            },
+        ),
         directory_state: DirectoryState::Active,
         edition: None,
-        unused_days: days,
         active_dependencies: None,
         retention_locked: false,
         scope: DependencyScope::Unknown,
     }
 }
 
-fn workspace_evidence(days: Option<i128>) -> SubjectEvidence {
-    workspace_evidence_with_state(days, WorkspaceState::Stopped)
+fn workspace_evidence() -> SubjectEvidence {
+    workspace_evidence_with_state(WorkspaceState::Running)
 }
 
 fn workspace_rates(quote: PriceQuote) -> ResolvedRates {
@@ -231,15 +235,11 @@ fn workspace_rates(quote: PriceQuote) -> ResolvedRates {
     }
 }
 
-fn directory_evidence(days: Option<i128>) -> SubjectEvidence {
-    directory_evidence_for(DIRECTORY, days, DirectoryEdition::MicrosoftAd)
+fn directory_evidence() -> SubjectEvidence {
+    directory_evidence_for(DIRECTORY, DirectoryEdition::MicrosoftAd)
 }
 
-fn directory_evidence_for(
-    subject: &str,
-    days: Option<i128>,
-    edition: DirectoryEdition,
-) -> SubjectEvidence {
+fn directory_evidence_for(subject: &str, edition: DirectoryEdition) -> SubjectEvidence {
     let kind = match edition {
         DirectoryEdition::MicrosoftAd => "AWS::DirectoryService::MicrosoftAD",
         DirectoryEdition::SimpleAd => "AWS::DirectoryService::SimpleAD",
@@ -247,14 +247,15 @@ fn directory_evidence_for(
     };
     SubjectEvidence {
         kind: SubjectKind::Directory,
+        billed_workspace_hours: None,
         evidence_reference: Some(REFERENCE),
         period: Some(PERIOD),
         pricing_scope: Some(resource_scope(subject, kind)),
         pricing_as_of: Some(PriceDate::new(ASSESSMENT_DAY).expect("assessment date")),
         workspace_state: WorkspaceState::Unknown,
+        workspace_sessions: None,
         directory_state: DirectoryState::Active,
         edition: Some(edition),
-        unused_days: days,
         active_dependencies: Some(0),
         retention_locked: false,
         scope: DependencyScope::DirectoryScope,
@@ -472,8 +473,8 @@ fn amount_for_kind<'a>(
 #[test]
 fn same_local_name_across_other_kinds_survives_order_replay_and_projection() {
     let subject = "shared-local-name";
-    let workspace = workspace_evidence_for(subject, Some(30), WorkspaceState::Stopped);
-    let directory = directory_evidence_for(subject, Some(60), DirectoryEdition::MicrosoftAd);
+    let workspace = workspace_evidence_for(subject, WorkspaceState::Stopped);
+    let directory = directory_evidence_for(subject, DirectoryEdition::MicrosoftAd);
     let workspace_quote = indexed_workspace_quote(&workspace_index(), subject);
     let mut rates = workspace_rates(workspace_quote);
     rates.directory_fee = Some(DirectoryRate {
@@ -635,11 +636,11 @@ fn same_local_name_across_other_kinds_survives_order_replay_and_projection() {
     for rows in [
         [
             scoped(subject, workspace),
-            scoped(subject, workspace_evidence(Some(31))),
+            scoped(subject, workspace_evidence()),
             scoped(subject, directory),
         ],
         [
-            scoped(subject, workspace_evidence(Some(31))),
+            scoped(subject, workspace_evidence()),
             scoped(subject, workspace),
             scoped(subject, directory),
         ],
@@ -708,7 +709,7 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     assert_eq!(quote.assessment_date().ordinal(), ASSESSMENT_DAY);
 
     let rates = workspace_rates(quote);
-    let valid = workspace_evidence(Some(30));
+    let valid = workspace_evidence();
     let rows = [scoped(SUBJECT, valid)];
     let mut assessments = assess_other(&rows, rates).expect("consumer assessment");
     assert_eq!(assessments.len(), 1);
@@ -754,27 +755,6 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
         report.csv,
     );
 
-    for (days, expected) in [
-        (Some(29), Classification::BelowThreshold { unused_days: 29 }),
-        (
-            None,
-            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
-        ),
-    ] {
-        let adverse_rows = [scoped(SUBJECT, workspace_evidence(days))];
-        let adverse = assess_other(&adverse_rows, rates).expect("adverse assessment");
-        assert_eq!(adverse.len(), 1);
-        assert_eq!(adverse[0].classification, expected);
-        assert_eq!(
-            project_assessment_csv(&adverse[0], &view, &safe, "0.001"),
-            Err(ProjectionError::NotPriced),
-        );
-        let adverse_report = assess_other_csv(&adverse_rows, rates, &view, &safe, &amount_rows)
-            .expect("adverse evidence remains explicitly unpriced");
-        assert_eq!(adverse_report.assessments[0].classification, expected);
-        assert_eq!(adverse_report.csv.matches("\r\n").count(), 1);
-        assert!(!adverse_report.csv.contains("0.001"));
-    }
     let wrong_resource_scope = SubjectEvidence {
         pricing_scope: Some(resource_scope(
             "another-workspace",
@@ -831,22 +811,12 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     );
     assert_eq!(missing_identity_report.csv.matches("\r\n").count(), 1);
     assert!(!missing_identity_report.csv.contains("0.001"));
-    for days in [30, 31] {
-        let threshold_rows = [scoped(SUBJECT, workspace_evidence(Some(days)))];
-        let threshold_assessment = assess_other(&threshold_rows, rates).expect("threshold case");
-        assert_eq!(threshold_assessment, [accepted]);
-        assert_eq!(
-            project_assessment_csv(&threshold_assessment[0], &view, &safe, "0.001")
-                .expect("threshold quote projects"),
-            report.csv,
-        );
-    }
     let duplicate = [scoped(SUBJECT, valid), scoped(SUBJECT, valid)];
     let deduplicated = assess_other(&duplicate, rates).expect("duplicate evidence");
     assert_eq!(deduplicated, [accepted]);
     let conflict = [
         scoped(SUBJECT, valid),
-        scoped(SUBJECT, workspace_evidence(Some(31))),
+        scoped(SUBJECT, workspace_evidence()),
     ];
     let conflicted = assess_other(&conflict, rates).expect("conflicting duplicate evidence");
     assert_eq!(conflicted.len(), 1);
@@ -859,13 +829,55 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     assert_eq!(conflict_report.assessments, conflicted);
     assert_eq!(conflict_report.csv.matches("\r\n").count(), 1);
     assert!(!conflict_report.csv.contains("0.001"));
-    let rejected_rows = [scoped(
+    let running_without_sessions = [scoped(
         SUBJECT,
-        workspace_evidence_with_state(Some(30), WorkspaceState::Running),
+        SubjectEvidence {
+            workspace_sessions: None,
+            ..workspace_evidence_with_state(WorkspaceState::Running)
+        },
     )];
-    let rejected = assess_other(&rejected_rows, rates).expect("workspace running counterexample");
-    assert_eq!(rejected.len(), 1);
-    assert_eq!(rejected[0].classification, Classification::NotEligible);
+    let rejected = assess_other(&running_without_sessions, rates).expect("missing session metrics");
+    assert_eq!(
+        rejected[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence)
+    );
+    let complete_sessions = SubjectEvidence {
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            complete_daily_periods: true,
+            connection_attempts: 0,
+            connection_successes: 0,
+            owner_standby: Some(false),
+        }),
+        ..workspace_evidence_with_state(WorkspaceState::Running)
+    };
+    let running_rows = [scoped(SUBJECT, complete_sessions)];
+    let running = assess_other(&running_rows, rates).expect("zero sessions and no standby");
+    assert_eq!(running, [accepted]);
+    for sessions in [
+        WorkspaceSessionEvidence {
+            connection_attempts: 1,
+            ..complete_sessions.workspace_sessions.unwrap()
+        },
+        WorkspaceSessionEvidence {
+            complete_daily_periods: false,
+            ..complete_sessions.workspace_sessions.unwrap()
+        },
+        WorkspaceSessionEvidence {
+            owner_standby: Some(true),
+            ..complete_sessions.workspace_sessions.unwrap()
+        },
+    ] {
+        let evidence = SubjectEvidence {
+            workspace_sessions: Some(sessions),
+            ..complete_sessions
+        };
+        let rows = [scoped(SUBJECT, evidence)];
+        let result = assess_other(&rows, rates).expect("adverse session evidence");
+        assert!(!matches!(
+            result[0].classification,
+            Classification::Priced { .. }
+        ));
+    }
     assert_eq!(
         assess_other_csv(&rejected_rows, rates, &view, &safe, &amount_rows)
             .expect("running workspace has no projected savings")
@@ -972,7 +984,7 @@ fn indexed_directory_edition_prices_projects_and_recovers_at_consumer_boundary()
                 directory_monthly_rate: Some(quote),
             }),
         };
-        let evidence = directory_evidence_for(subject, Some(30), edition);
+        let evidence = directory_evidence_for(subject, edition);
         let rows = [scoped(subject, evidence)];
         let mut assessments =
             assess_other(&rows, configured_rates).expect("directory consumer assessment");
@@ -1064,10 +1076,10 @@ fn indexed_directory_edition_prices_projects_and_recovers_at_consumer_boundary()
         for (rejected_evidence, expected) in [
             (
                 SubjectEvidence {
-                    unused_days: None,
+                    active_dependencies: None,
                     ..evidence
                 },
-                Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+                Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
             ),
             (
                 SubjectEvidence {
@@ -1106,27 +1118,6 @@ fn indexed_directory_edition_prices_projects_and_recovers_at_consumer_boundary()
             );
         }
 
-        for (days, expected) in [
-            (29, Classification::BelowThreshold { unused_days: 29 }),
-            (
-                31,
-                Classification::Priced {
-                    monthly_savings: 1_000,
-                    remediation: Some(
-                        inventory_assessment::waste::wother04::Remediation::DeleteDirectory,
-                    ),
-                },
-            ),
-        ] {
-            let boundary_rows = [scoped(
-                subject,
-                directory_evidence_for(subject, Some(days), edition),
-            )];
-            let boundary =
-                assess_other(&boundary_rows, configured_rates).expect("directory threshold");
-            assert_eq!(boundary.len(), 1);
-            assert_eq!(boundary[0].classification, expected);
-        }
         let duplicate_rows = [scoped(subject, evidence), scoped(subject, evidence)];
         assert_eq!(
             assess_other(&duplicate_rows, configured_rates).expect("duplicate directory evidence"),
@@ -1160,7 +1151,7 @@ fn indexed_directory_edition_prices_projects_and_recovers_at_consumer_boundary()
 
 #[test]
 fn directory_public_boundary_deduplicates_and_rejects_stale_results() {
-    let workspace_rows = [scoped(WORKSPACE, workspace_evidence(Some(30)))];
+    let workspace_rows = [scoped(WORKSPACE, workspace_evidence())];
     let workspace_price_index = workspace_index();
     let workspace_rates =
         workspace_rates(indexed_workspace_quote(&workspace_price_index, WORKSPACE));
@@ -1175,7 +1166,7 @@ fn directory_public_boundary_deduplicates_and_rejects_stale_results() {
         }
     );
 
-    let evidence = directory_evidence(Some(30));
+    let evidence = directory_evidence();
     let duplicate_rows = [scoped(DIRECTORY, evidence), scoped(DIRECTORY, evidence)];
     let assessed = assess_other(&duplicate_rows, directory_rates()).expect("directory boundary");
     assert_eq!(assessed.len(), 1);
@@ -1200,24 +1191,6 @@ fn directory_public_boundary_deduplicates_and_rejects_stale_results() {
     assert_eq!(active_assessed[0].subject, DIRECTORY);
     assert!(!matches!(
         active_assessed[0].classification,
-        Classification::Priced { .. }
-    ));
-
-    let missing_interval = SubjectEvidence {
-        unused_days: None,
-        ..evidence
-    };
-    let missing_rows = [scoped(DIRECTORY, missing_interval)];
-    let missing_assessed =
-        assess_other(&missing_rows, directory_rates()).expect("missing interval");
-    assert_eq!(missing_assessed.len(), 1);
-    assert_eq!(
-        missing_assessed[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
-    );
-    assert_eq!(missing_assessed[0].subject, DIRECTORY);
-    assert!(!matches!(
-        missing_assessed[0].classification,
         Classification::Priced { .. }
     ));
 
@@ -1282,7 +1255,7 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
         edition: DirectoryEdition::MicrosoftAd,
         fee_per_month: directory_month.amount_micros(),
     });
-    let valid = directory_evidence(Some(30));
+    let valid = directory_evidence();
     let rows = [scoped(DIRECTORY, valid)];
     let assessment = assess_other(&rows, rates).expect("directory assessment");
     assert_eq!(assessment.len(), 1);
@@ -1311,24 +1284,11 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
         Err(ProjectionError::NotPriced),
     );
 
-    let below_rows = [scoped(DIRECTORY, directory_evidence(Some(29)))];
-    let below = assess_other(&below_rows, rates).expect("below-threshold directory");
-    let threshold_rows = [scoped(DIRECTORY, directory_evidence(Some(30)))];
+    let threshold_rows = [scoped(DIRECTORY, directory_evidence())];
     let at_threshold = assess_other(&threshold_rows, rates).expect("threshold directory");
     assert_eq!(
         at_threshold[0].classification,
         Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
-    );
-    let above_threshold_rows = [scoped(DIRECTORY, directory_evidence(Some(31)))];
-    let above_threshold =
-        assess_other(&above_threshold_rows, rates).expect("above-threshold directory");
-    assert_eq!(
-        above_threshold[0].classification,
-        Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
-    );
-    assert_eq!(
-        below[0].classification,
-        Classification::BelowThreshold { unused_days: 29 }
     );
     let missing_scope = SubjectEvidence {
         scope: DependencyScope::Unknown,
@@ -1383,7 +1343,7 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
             "AWS::DirectoryService::ADConnector",
         ),
     ] {
-        let directory = directory_evidence_for(subject, Some(30), edition);
+        let directory = directory_evidence_for(subject, edition);
         let directory_rows = [scoped(subject, directory)];
         let results = assess_other(&directory_rows, rates).expect("deployed directory ID");
         assert_eq!(results.len(), 1);
@@ -1464,13 +1424,6 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
             missing_report,
         );
         for (rejected_evidence, expected) in [
-            (
-                SubjectEvidence {
-                    unused_days: None,
-                    ..directory
-                },
-                Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
-            ),
             (
                 SubjectEvidence {
                     scope: DependencyScope::Unknown,
