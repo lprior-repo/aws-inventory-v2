@@ -380,6 +380,20 @@ pub enum EndpointZoneEvidenceError {
         && !spec::resource_id_eq_spec(subnets[1].availability_zone_id, "")
         && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, subnets[1].availability_zone_id) ==>
             result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 2)),
+    declared_subnet_ids.len() == 2 && subnets.len() == 2
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], declared_subnet_ids[1])
+        && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
+        && spec::resource_id_eq_spec(declared_subnet_ids[1], subnets[1].subnet_id)
+        && spec::subject_eq_spec(subnets[0].subject, subject)
+        && spec::subject_eq_spec(subnets[1].subject, subject)
+        && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
+        && !spec::resource_id_eq_spec(declared_subnet_ids[1], "")
+        && !spec::resource_id_eq_spec(subnets[0].subnet_id, "")
+        && !spec::resource_id_eq_spec(subnets[1].subnet_id, "")
+        && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "")
+        && !spec::resource_id_eq_spec(subnets[1].availability_zone_id, "")
+        && spec::resource_id_eq_spec(subnets[0].availability_zone_id, subnets[1].availability_zone_id) ==>
+            result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 1)),
     declared_subnet_ids.len() == 1 && subnets.len() == 1
         && spec::resource_id_eq_spec(declared_subnet_ids[0], subnets[0].subnet_id)
         && !spec::resource_id_eq_spec(declared_subnet_ids[0], "")
@@ -486,7 +500,14 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
         {
             return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
         }
-        let availability_zone_count = 2;
+        let availability_zone_count = if same_resource_id(
+            first_subnet.availability_zone_id,
+            second_subnet.availability_zone_id,
+        ) {
+            1
+        } else {
+            2
+        };
         return Ok(EndpointZoneEvidence {
             subject,
             availability_zone_count,

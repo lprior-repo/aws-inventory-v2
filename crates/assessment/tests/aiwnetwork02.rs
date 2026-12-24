@@ -476,6 +476,49 @@ fn missing_or_adverse_network_reference_evidence_is_non_actionable() {
 }
 
 #[test]
+fn nat_route_flag_absent_or_network_usage_from_another_subject_is_non_actionable() {
+    let mut route_unknown = observation(NAT);
+    if let Some(usage) = route_unknown.network_usage.as_mut() {
+        usage.no_route_or_dr_need = None;
+    }
+    let result = evaluate(NAT, route_unknown, Some(price(NAT)));
+    assert_eq!(
+        result,
+        Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence)
+    );
+    assert_eq!(result.savings_minor(), None);
+
+    let foreign_subjects = [
+        Subject {
+            account: "210987654321",
+            ..SUBJECT
+        },
+        Subject {
+            region: "us-west-2",
+            ..SUBJECT
+        },
+        Subject {
+            resource_id: "nat-9876543210fedcba0",
+            ..SUBJECT
+        },
+    ];
+    for id in [NAT, ENDPOINT] {
+        for foreign in foreign_subjects {
+            let mut obs = observation(id);
+            if let Some(usage) = obs.network_usage.as_mut() {
+                usage.subject = foreign;
+            }
+            let result = evaluate(id, obs, Some(price(id)));
+            assert_eq!(
+                result,
+                Evaluation::Unknown(UnknownReason::NetworkUsageSubjectMismatch)
+            );
+            assert_eq!(result.savings_minor(), None);
+        }
+    }
+}
+
+#[test]
 fn missing_connection_or_request_metric_is_not_assessed() {
     let mut nat = observation(NAT);
     if let Some(MetricEvidence::Nat {

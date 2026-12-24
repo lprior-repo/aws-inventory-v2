@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "zones"}
+Scenarios == {"happy", "failure", "edge", "recovery", "zones", "network"}
 ASSUME Scenario \in Scenarios
 
 NatID == "network.nat_zero_traffic"
@@ -185,6 +185,11 @@ EndpointWrongZoneSubject == [EndpointZeroPriced EXCEPT
 EndpointTwoZones == [EndpointZeroPriced EXCEPT
     !.endpoint_zone_evidence = EndpointZoneEvidence(Subject(EndpointID), {"use1-az1", "use1-az2"}),
     !.price.quantity = LookbackHours(EndpointID) * 2 * Scale]
+NatMissingNetworkEvidence == [NatZeroPriced EXCEPT !.network_usage.no_route_or_dr_need = "missing"]
+NatForeignNetworkUsage == [NatZeroPriced EXCEPT !.network_usage.subject = Subject(EndpointID)]
+NatRouteOrDrNeed == [NatZeroPriced EXCEPT !.network_usage.no_route_or_dr_need = "no"]
+EndpointMissingNetworkEvidence == [EndpointZeroPriced EXCEPT !.network_usage.not_shared = "missing"]
+EndpointNetworkInUse == [EndpointZeroPriced EXCEPT !.network_usage.not_shared = "no"]
 NatSkuAbsent == [NatZeroPriced EXCEPT
     !.price.status = "sku-absent",
     !.price.rate_identity = "none",
@@ -285,6 +290,8 @@ Calls ==
                                      EndpointNonzeroTraffic, EndpointZeroPriced,
                                      EndpointStaleRateIdentity, EndpointZeroPriced>>
       [] Scenario = "zones" -> <<EndpointZeroUnpriced, EndpointZeroZeroZones, EndpointWrongZoneSubject, EndpointZeroPriced, EndpointTwoZones, EndpointNonzeroTraffic, EndpointZeroPriced>>
+      [] Scenario = "network" -> <<NatMissingNetworkEvidence, NatForeignNetworkUsage, NatRouteOrDrNeed,
+                                   EndpointMissingNetworkEvidence, EndpointNetworkInUse>>
 CallLimit == Len(Calls)
 
 ExpectedKind(id) == IF id = NatID THEN "nat" ELSE "endpoint"
@@ -916,4 +923,55 @@ NotReachedEndpointZeroZones == ~EndpointZeroZonesWitness
 NotReachedEndpointMultiZones == ~EndpointMultiZonesWitness
 NotReachedEndpointWrongZoneSubject == ~EndpointWrongZoneSubjectWitness
 NotReachedEndpointZoneRecovery == ~EndpointZoneRecoveryWitness
+
+NetworkNatMissingEvidenceWitness ==
+    /\ Scenario = "network"
+    /\ phase = "ready"
+    /\ call = 2
+    /\ result.id = NatID
+    /\ result.status = "unknown"
+    /\ result.reason = "MissingNetworkUsageEvidence"
+    /\ ~result.amount_known
+
+NetworkNatForeignUsageWitness ==
+    /\ Scenario = "network"
+    /\ phase = "ready"
+    /\ call = 3
+    /\ result.id = NatID
+    /\ result.status = "unknown"
+    /\ result.reason = "NetworkUsageSubjectMismatch"
+    /\ ~result.amount_known
+
+NetworkNatRouteOrDrNeedWitness ==
+    /\ Scenario = "network"
+    /\ phase = "ready"
+    /\ call = 4
+    /\ result.id = NatID
+    /\ result.status = "no-match"
+    /\ result.reason = "RouteOrDisasterRecoveryNeed"
+    /\ ~result.amount_known
+
+NetworkEndpointMissingEvidenceWitness ==
+    /\ Scenario = "network"
+    /\ phase = "ready"
+    /\ call = 5
+    /\ result.id = EndpointID
+    /\ result.status = "unknown"
+    /\ result.reason = "MissingNetworkUsageEvidence"
+    /\ ~result.amount_known
+
+NetworkEndpointInUseWitness ==
+    /\ Scenario = "network"
+    /\ phase = "done"
+    /\ call = 5
+    /\ result.id = EndpointID
+    /\ result.status = "no-match"
+    /\ result.reason = "EndpointInUseOrExcluded"
+    /\ ~result.amount_known
+
+NotReachedNetworkNatMissingEvidence == ~NetworkNatMissingEvidenceWitness
+NotReachedNetworkNatForeignUsage == ~NetworkNatForeignUsageWitness
+NotReachedNetworkNatRouteOrDrNeed == ~NetworkNatRouteOrDrNeedWitness
+NotReachedNetworkEndpointMissingEvidence == ~NetworkEndpointMissingEvidenceWitness
+NotReachedNetworkEndpointInUse == ~NetworkEndpointInUseWitness
 ====

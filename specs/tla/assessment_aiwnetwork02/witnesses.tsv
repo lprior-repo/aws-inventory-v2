@@ -32,3 +32,8 @@ AssessmentAiwnetwork02.zones-zero.expect-violation.cfg	12	Invariant NotReachedEn
 AssessmentAiwnetwork02.zones-multi.expect-violation.cfg	12	Invariant NotReachedEndpointMultiZones is violated.
 AssessmentAiwnetwork02.zones-wrong-subject.expect-violation.cfg	12	Invariant NotReachedEndpointWrongZoneSubject is violated.
 AssessmentAiwnetwork02.zones-recovery.expect-violation.cfg	12	Invariant NotReachedEndpointZoneRecovery is violated.
+AssessmentAiwnetwork02.network-nat-missing.expect-violation.cfg	12	Invariant NotReachedNetworkNatMissingEvidence is violated.
+AssessmentAiwnetwork02.network-nat-foreign.expect-violation.cfg	12	Invariant NotReachedNetworkNatForeignUsage is violated.
+AssessmentAiwnetwork02.network-nat-route.expect-violation.cfg	12	Invariant NotReachedNetworkNatRouteOrDrNeed is violated.
+AssessmentAiwnetwork02.network-endpoint-missing.expect-violation.cfg	12	Invariant NotReachedNetworkEndpointMissingEvidence is violated.
+AssessmentAiwnetwork02.network-endpoint-in-use.expect-violation.cfg	12	Invariant NotReachedNetworkEndpointInUse is violated.
