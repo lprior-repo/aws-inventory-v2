@@ -646,6 +646,24 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_iops_window_is_not_assessed() {
+        let ev = iops_evidence(Some(16_000), Some(incomplete_obs(4_000)));
+        assert_eq!(
+            classify(CheckId::ExcessGp3Iops, &ev),
+            Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete)
+        );
+    }
+
+    #[test]
+    fn missing_iops_observation_is_not_assessed() {
+        let ev = iops_evidence(Some(16_000), None);
+        assert_eq!(
+            classify(CheckId::ExcessGp3Iops, &ev),
+            Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence)
+        );
+    }
+
+    #[test]
     fn missing_observation_is_not_assessed() {
         let ev = throughput_evidence(Some(500), None);
         assert_eq!(
@@ -711,9 +729,8 @@ mod tests {
     }
 
     #[test]
-    fn zero_removable_has_no_economic_claim_path() {
-        let mut ev = throughput_evidence(Some(500), Some(obs(400)));
-        ev.throughput_rate_per_excess_mbps = Some(2);
+    fn zero_removable_without_quote_is_no_finding_not_no_economic_claim() {
+        let ev = throughput_evidence(Some(500), Some(obs(400)));
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
@@ -865,6 +882,67 @@ mod tests {
         assert!(items.iter().all(|item| item.volume_id == VolumeId(9)));
         assert_eq!(items[0].check, CheckId::ExcessGp3Throughput);
         assert_eq!(items[1].check, CheckId::ExcessGp3Iops);
+    }
+
+    #[test]
+    fn conflict_on_one_volume_does_not_taint_another_and_output_is_ordered() {
+        let first = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let second = quote_throughput(throughput_evidence(Some(600), Some(obs(125))), 343);
+        let clean = Gp3VolumeEvidence {
+            volume_id: VolumeId(2),
+            provisioned_iops: Some(16_000),
+            observed_iops_p95: Some(obs(4_000)),
+            iops_rate_per_excess_unit: Some(1),
+            iops_quote_quantity_units: Some(11_000),
+            ..first
+        };
+        let items = evaluate_webs03(&[clean, first, second]);
+        let keys: Vec<(VolumeId, CheckId)> = items
+            .iter()
+            .map(|item| (item.volume_id, item.check))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                (VolumeId(1), CheckId::ExcessGp3Throughput),
+                (VolumeId(1), CheckId::ExcessGp3Iops),
+                (VolumeId(2), CheckId::ExcessGp3Throughput),
+                (VolumeId(2), CheckId::ExcessGp3Iops),
+            ]
+        );
+        assert_eq!(
+            items[0].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+        assert_eq!(
+            items[1].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+        assert_eq!(
+            items[2].disposition,
+            Disposition::Finding {
+                removable_quantity: 343,
+                monthly_savings: 686,
+                guidance: Guidance::Available,
+            }
+        );
+        assert_eq!(
+            items[3].disposition,
+            Disposition::Finding {
+                removable_quantity: 11_000,
+                monthly_savings: 11_000,
+                guidance: Guidance::Available,
+            }
+        );
+    }
+
+    #[test]
+    fn boundary_one_unit_without_quote_has_no_economic_claim() {
+        let ev = throughput_evidence(Some(500), Some(obs(399)));
+        assert_eq!(
+            classify(CheckId::ExcessGp3Throughput, &ev),
+            Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote)
+        );
     }
 
     #[test]
