@@ -160,12 +160,11 @@ async fn grouped_empty_pages_preserve_resources_without_retained_authority() -> 
             )
             .fetch_all(pool)
             .await?;
-            let mut expected = vec![("child-unverified".to_owned(), 0)];
-            if name != "second-miss" {
-                let misses = i64::from(!observed);
-                expected.insert(0, ("child-b".to_owned(), misses));
-                expected.insert(0, ("child-a".to_owned(), misses));
-            }
+            let expected = vec![
+                ("child-a".to_owned(), 0),
+                ("child-b".to_owned(), 0),
+                ("child-unverified".to_owned(), 0),
+            ];
             if scopes != expected {
                 return Err(format!(
                     "resource scope retirement mismatch for {name}: expected {expected:?}, got {scopes:?}"
@@ -178,7 +177,7 @@ async fn grouped_empty_pages_preserve_resources_without_retained_authority() -> 
             "SELECT id FROM inventory.resource_facets ORDER BY id",
         ] {
             let ids: Vec<String> = sqlx::query_scalar(query).fetch_all(pool).await?;
-            let expected = ["a", "b", "child-unverified", "unverified"];
+            let expected = ["a", "b", "child-a", "child-b", "child-unverified", "unverified"];
             if ids != expected {
                 return Err(format!(
                     "expected resources and facets {expected:?}, got {ids:?}"

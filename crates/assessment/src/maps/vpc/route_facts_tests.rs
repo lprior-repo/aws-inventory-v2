@@ -353,7 +353,9 @@ fn test_association_state_values(
         Err(RouteFactReason::InvalidAssociationStateValue),
     );
 
-    let ambiguous_state = Record::encode(&item([
+    // Only the catalog-resolved State field is authoritative. An extra value
+    // under an unconfigured field must not combine with it to invent ambiguity.
+    let competing_state = Record::encode(&item([
         (20, text("subnet-2")),
         (
             22,
@@ -364,17 +366,17 @@ fn test_association_state_values(
         ),
         (24, Value::Bool(false)),
     ])?)?;
-    let mut fields_with_state_collision = fields;
-    fields_with_state_collision.state = Some(id(25)?);
-    let evidence =
-        RouteAssociationItemEvidence::extract(fields_with_state_collision, ambiguous_state.root());
+    let evidence = RouteAssociationItemEvidence::extract(fields, competing_state.root());
     assert_eq!(
         evidence.association_state,
-        RouteAssociationStateEvidence::AmbiguousState
+        RouteAssociationStateEvidence::Value("associated")
     );
     assert_eq!(
-        evidence.subnet_association(),
-        Err(RouteFactReason::AssociationStateAmbiguous),
+        evidence.subnet_association().unwrap(),
+        Some(SubnetAssociation {
+            subnet_id: "subnet-2",
+            association_id: None,
+        })
     );
     Ok(())
 }
