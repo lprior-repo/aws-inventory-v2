@@ -1371,6 +1371,7 @@ mod tests {
         assert!(accepted.total_contributions(0).is_some());
     }
 
+    #[test]
     fn repeated_source_identifier_with_changed_content_is_rejected_deterministically() {
         let first_row = row(1, "1.0000000000");
         let changed_row = row(1, "2.0000000000");

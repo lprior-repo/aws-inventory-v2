@@ -1,3 +1,4 @@
+use super::LibraryRunError;
 use super::decision;
 pub use super::decision_core::{CapturedDetail, DetailMissingReason};
 use super::decision_core::{
@@ -84,7 +85,7 @@ impl Subject {
             Self::Queues => 13,
             Self::Topics => 14,
             Self::Containers => 15,
-            Self::LogGroups => 16,
+            Self::LogGroups => super::decision_core::LOG_GROUP_PACK_NUMBER,
             Self::Backups => 17,
             Self::Certificates => 18,
             Self::Endpoints => 19,
@@ -144,7 +145,7 @@ impl Subject {
 
     pub const fn catalog_kind(self) -> &'static str {
         match self {
-            Self::Instances => "AWS::EC2::Instance",
+            Self::Instances => super::decision_core::EC2_INSTANCE_CATALOG_KIND,
             Self::Volumes => "AWS::EC2::Volume",
             Self::Snapshots => "AWS::EC2::Snapshot",
             Self::Vpcs => "AWS::EC2::VPC",
@@ -159,7 +160,7 @@ impl Subject {
             Self::Queues => "AWS::SQS::Queue",
             Self::Topics => "AWS::SNS::Topic",
             Self::Containers => "AWS::ECS::Cluster",
-            Self::LogGroups => "AWS::Logs::LogGroup",
+            Self::LogGroups => super::decision_core::LOG_GROUP_CATALOG_KIND,
             Self::Backups => "AWS::Backup::BackupVault",
             Self::Certificates => "AWS::ACM::Certificate",
             Self::Endpoints => "AWS::EC2::VPCEndpoint",
@@ -485,19 +486,58 @@ impl CoverageReport {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
+    pair: BoundProjection,
+}
+
+impl Projection {
+    pub const fn tables(&self) -> &SnapshotTables {
+        &self.pair.tables
+    }
+    pub const fn coverage(&self) -> &CoverageReport {
+        &self.pair.coverage
+    }
+    pub fn into_parts(self) -> BoundProjection {
+        self.pair
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundProjection {
     tables: SnapshotTables,
     coverage: CoverageReport,
 }
 
-impl Projection {
-    pub fn tables(&self) -> &SnapshotTables {
+impl BoundProjection {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+        admitted == decision::coverage_complete(self.coverage, subject, account, region),
+    ))]
+    #[cfg_attr(flux, flux::sig(fn(&BoundProjection, Subject, Option<&str>, Option<&str>) -> Result<bool, LibraryRunError>[decision::coverage_complete(self.coverage, subject, account, region)]))]
+    pub fn admitted(
+        &self,
+        subject: Subject,
+        account: Option<&str>,
+        region: Option<&str>,
+    ) -> Result<bool, LibraryRunError> {
+        match super::decision_core::coverage_admission(decision::coverage_complete(
+            &self.coverage,
+            subject,
+            account,
+            region,
+        )) {
+            Ok(()) => Ok(true),
+            Err(super::decision_core::CoverageAdmissionError::CoverageIncomplete) => {
+                Err(LibraryRunError::CoverageIncomplete)
+            }
+        }
+    }
+
+    pub const fn tables(&self) -> &SnapshotTables {
         &self.tables
     }
-    pub fn coverage(&self) -> &CoverageReport {
+
+    pub const fn coverage(&self) -> &CoverageReport {
         &self.coverage
-    }
-    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) {
-        (self.tables, self.coverage)
     }
 }
 
@@ -517,7 +557,9 @@ impl CapturedProjection {
         let table = SnapshotTable::new("inventory_resources", rows);
         let provenance = provenance(capture, subject, &coverage, &resources);
         let tables = SnapshotTables::new(schema, vec![table], provenance)?;
-        Ok(Projection { tables, coverage })
+        Ok(Projection {
+            pair: BoundProjection { tables, coverage },
+        })
     }
 }
 

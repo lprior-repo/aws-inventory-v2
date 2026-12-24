@@ -30,7 +30,7 @@ pub mod projection;
 pub mod subject_fields;
 
 use crate::query::{
-    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema},
     q07::{
         self, NamedParameterType, NamedQueryDefinition, NamedQueryExample, NamedQueryInput,
         NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId,
@@ -54,6 +54,7 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
 ];
 
 impl Question {
+    #[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
         value == subject.query_id_base().saturating_add(self.ordinal()),
@@ -227,11 +228,14 @@ impl Question {
             (Subject::Certificates, Self::ByState) => {
                 "Groups observed ACM certificate Status lifecycle values (ISSUED, PENDING_VALIDATION, EXPIRED); absent or unavailable status evidence is excluded."
             }
+            (Subject::LoadBalancers, Self::ByState) => {
+                "Groups observed native ELB State.Code lifecycle text values projected from the catalog-validated nested text path; unavailable state evidence is excluded, while a complete capture with an absent State.Code produces an observed NULL state group."
+            }
             (Subject::Endpoints, Self::ByState) => {
                 "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
             }
             (Subject::NatGateways, Self::ByState) => {
-                "Groups observed native EC2 NAT gateway State values projected from the catalog-validated State field (for example available, pending, failed); unavailable state evidence is excluded, while an observed absent field may produce a NULL state group."
+                "Groups observed native EC2 NAT gateway State values projected from the catalog-validated State field (for example available, pending, failed); unavailable state evidence is excluded, while a complete capture with an absent State field produces an observed NULL state group."
             }
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
@@ -250,6 +254,9 @@ impl Question {
             }
             Subject::Addresses => {
                 "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units."
+            }
+            Subject::LoadBalancers => {
+                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; resource identity is the captured native LoadBalancerArn text; empty binding means no filter. No numeric units."
             }
             _ => {
                 "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units."
@@ -340,24 +347,13 @@ impl<'schema> InventoryPack<'schema> {
     pub async fn run(
         &self,
         question: Question,
-        tables: &SnapshotTables,
-        coverage: &CoverageReport,
+        projection: &projection::BoundProjection,
         account: Option<&str>,
         region: Option<&str>,
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, LibraryRunError> {
-        match decision_core::coverage_admission(coverage_admitted(
-            coverage,
-            self.subject,
-            account,
-            region,
-        )) {
-            Ok(()) => {}
-            Err(decision_core::CoverageAdmissionError::CoverageIncomplete) => {
-                return Err(LibraryRunError::CoverageIncomplete);
-            }
-        }
+        projection.admitted(self.subject, account, region)?;
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();
         supplied
@@ -368,7 +364,7 @@ impl<'schema> InventoryPack<'schema> {
         supplied.push(NamedValue::text("kind", self.subject.catalog_kind()));
         Ok(self
             .catalog
-            .run(id, &supplied, tables, budget, cancel)
+            .run(id, &supplied, projection.tables(), budget, cancel)
             .await?)
     }
 }
@@ -403,10 +399,8 @@ impl<'schema> InventoryLibrary<'schema> {
     pub async fn run(
         &self,
         subject: Subject,
-
         question: Question,
-        tables: &SnapshotTables,
-        coverage: &CoverageReport,
+        projection: &projection::BoundProjection,
         account: Option<&str>,
         region: Option<&str>,
         budget: QueryBudget,
@@ -415,21 +409,9 @@ impl<'schema> InventoryLibrary<'schema> {
         let pack = self
             .pack(subject)
             .ok_or(LibraryRunError::UnknownSubject(subject))?;
-        pack.run(question, tables, coverage, account, region, budget, cancel)
+        pack.run(question, projection, account, region, budget, cancel)
             .await
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == decision::coverage_complete(coverage, subject, account, region),))]
-#[cfg_attr(flux, flux::sig(fn(coverage: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool[decision::coverage_complete(coverage, subject, account, region)]))]
-pub(crate) fn coverage_admitted(
-    coverage: &CoverageReport,
-    subject: Subject,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> bool {
-    decision::coverage_complete(coverage, subject, account, region)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

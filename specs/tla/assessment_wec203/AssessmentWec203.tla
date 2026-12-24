@@ -49,6 +49,9 @@ BurstableFull ==
 BurstCallerQuote ==
     Input("burstable-premium", "burst-b", "burstable", "current", "small", "current-general", "small", 720, 0, Missing, Missing,
           40 * Scale, 40 * Scale, 2 * Scale, "none")
+BurstCallerQuoteBelow == [BurstCallerQuote EXCEPT !.subject = "burst-below", !.creditCharge = Scale - 1]
+BurstCallerQuoteAtThreshold == [BurstCallerQuote EXCEPT !.subject = "burst-at", !.creditCharge = Scale]
+BurstCallerQuoteAboveThreshold == [BurstCallerQuote EXCEPT !.subject = "burst-above", !.creditCharge = Scale + 1]
 
 BurstMissingTarget ==
     [BurstableFull EXCEPT !.subject = "burst-missing-target", !.targetKind = "missing", !.targetSize = "missing"]
@@ -74,7 +77,8 @@ LegacyWrongSize == [LegacyFull EXCEPT !.subject = "legacy-wrong-size", !.targetS
 LegacyWrongType == [LegacyFull EXCEPT !.subject = "legacy-wrong-type", !.targetKind = "current-burstable"]
 AnnualRequest == [LegacyFull EXCEPT !.requestedPeriod = "annual"]
 AllInputs == {LegacyFull, LegacyNoTarget, LegacyNoWindow, LegacyProtected, LegacyConflict,
-              BurstableFull, BurstCallerQuote, BurstMissingTarget, BurstMissingCharge, BurstNoAlternative,
+              BurstableFull, BurstCallerQuote, BurstCallerQuoteBelow, BurstCallerQuoteAtThreshold,
+              BurstCallerQuoteAboveThreshold, BurstMissingTarget, BurstMissingCharge, BurstNoAlternative,
               BurstInvalidHours, BurstableRetained, BoundaryExact, BoundaryBelow,
               LegacyWrongSize, LegacyWrongType, AnnualRequest}
 
@@ -164,7 +168,8 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<LegacyFull, BurstableFull>>
       [] Scenario = "failure" -> <<LegacyFull, LegacyNoTarget, LegacyNoWindow>>
-      [] Scenario = "edge" -> <<BoundaryExact, BoundaryBelow, BurstCallerQuote, BurstCallerQuote, LegacyProtected, BurstableRetained>>
+      [] Scenario = "edge" -> <<BoundaryExact, BoundaryBelow, BurstCallerQuoteBelow, BurstCallerQuoteAtThreshold,
+                                  BurstCallerQuoteAboveThreshold, LegacyProtected, BurstableRetained>>
       [] Scenario = "conflict" -> <<LegacyFull, LegacyConflict>>
       [] Scenario = "annual" -> <<AnnualRequest>>
 RecoveryCalls == <<LegacyFull>>
@@ -277,15 +282,15 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ Scenario \in Scenarios
     /\ phase \in {"ready", "accepted", "rejected"}
-    /\ call \in 1..((IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "edge" THEN 6 ELSE IF Scenario = "annual" THEN 1 ELSE 2) + 1)
+    /\ call \in 1..((IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "edge" THEN 7 ELSE IF Scenario = "annual" THEN 1 ELSE 2) + 1)
     /\ seen \in Seq(AllInputs)
     /\ staged \in Seq(ResultDomain)
     /\ Calls \in Seq(AllInputs)
-    /\ Len(Calls) = (IF Scenario = "conflict" THEN 2 ELSE IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "annual" THEN 1 ELSE 6)
+    /\ Len(Calls) = (IF Scenario = "conflict" THEN 2 ELSE IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "annual" THEN 1 ELSE 7)
     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
-    /\ Len(history) <= (IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "edge" THEN 6 ELSE IF Scenario = "annual" THEN 1 ELSE 2)
+    /\ Len(history) <= (IF Scenario = "happy" THEN 2 ELSE IF Scenario = "failure" THEN 3 ELSE IF Scenario = "edge" THEN 7 ELSE IF Scenario = "annual" THEN 1 ELSE 2)
     /\ publication \in Seq({0, Threshold, 2 * Scale, 1850})
     /\ batchAccepted \in BOOLEAN
     /\ recovering \in BOOLEAN
@@ -298,7 +303,12 @@ EligibilityIsolatesCheck ==
     /\     Classify(LegacyFull) = "priced"
     /\ Classify(BurstableFull) = "not-assessed"
     /\ Classify(BurstCallerQuote) = "not-assessed"
-     /\ Classify(BurstMissingTarget) = "not-assessed"
+    /\ Classify(BurstCallerQuoteBelow) = "not-assessed"
+    /\ Classify(BurstCallerQuoteAtThreshold) = "not-assessed"
+    /\ Classify(BurstCallerQuoteAboveThreshold) = "not-assessed"
+    /\ NotAssessedReason(BurstCallerQuoteBelow) = "missing-authoritative-credit-source"
+    /\ NotAssessedReason(BurstCallerQuoteAtThreshold) = "missing-authoritative-credit-source"
+    /\ NotAssessedReason(BurstCallerQuoteAboveThreshold) = "missing-authoritative-credit-source"
      /\ NotAssessedReason(BurstMissingTarget) = "missing-target"
      /\ NotAssessedReason(BurstNoAlternative) = "invalid-target"
      /\ NotAssessedReason(BurstableFull) = "missing-credit-hours"
@@ -334,15 +344,20 @@ TargetTypeAndSizeAreRequired ==
      /\ ~TargetMatches(BurstNoAlternative)
      /\ Classify(BurstNoAlternative) = "not-assessed"
      /\ Classify(BurstCallerQuote) = "not-assessed"
+     /\ Classify(BurstCallerQuoteBelow) = "not-assessed"
+     /\ Classify(BurstCallerQuoteAtThreshold) = "not-assessed"
+     /\ Classify(BurstCallerQuoteAboveThreshold) = "not-assessed"
      /\ PricedSavings(BurstCallerQuote) = 0
+     /\ PricedSavings(BurstCallerQuoteBelow) = 0
+     /\ PricedSavings(BurstCallerQuoteAtThreshold) = 0
+     /\ PricedSavings(BurstCallerQuoteAboveThreshold) = 0
      /\ Classify(BurstMissingTarget) = "not-assessed"
      /\ PricedSavings(BurstMissingTarget) = 0
      /\ TargetMatches(BurstableFull)
-     /\ TargetTypeIsCurrentGeneral(BurstCallerQuote)
+    /\ TargetTypeIsCurrentGeneral(BurstCallerQuote)
      /\ TargetMatches(BurstCallerQuote)
      /\ ~TargetMatches(BurstMissingTarget)
      /\ ~TargetMatches(BurstNoAlternative)
-     /\ NotAssessedReason(BurstCallerQuote) = "missing-authoritative-credit-source"
      /\ Classify(BurstableFull) = "not-assessed"
      /\ Classify(BurstMissingCharge) = "not-assessed"
      /\ Classify(BurstInvalidHours) = "not-assessed"
@@ -367,12 +382,18 @@ NotAssessedHasNoSavings ==
     /\ PricedSavings(LegacyWrongType) = 0
     /\ Classify(LegacyNoWindow) = "not-assessed"
     /\ Classify(BurstCallerQuote) = "not-assessed"
-    /\ Classify(BurstMissingTarget) = "not-assessed"
+    /\ Classify(BurstCallerQuoteBelow) = "not-assessed"
+    /\ Classify(BurstCallerQuoteAtThreshold) = "not-assessed"
+    /\ Classify(BurstCallerQuoteAboveThreshold) = "not-assessed"
+     /\ Classify(BurstMissingTarget) = "not-assessed"
     /\ Classify(BurstMissingCharge) = "not-assessed"
     /\ Classify(BurstNoAlternative) = "not-assessed"
     /\ PricedSavings(LegacyNoTarget) = 0
     /\ PricedSavings(LegacyNoWindow) = 0
     /\ PricedSavings(BurstCallerQuote) = 0
+    /\ PricedSavings(BurstCallerQuoteBelow) = 0
+    /\ PricedSavings(BurstCallerQuoteAtThreshold) = 0
+    /\ PricedSavings(BurstCallerQuoteAboveThreshold) = 0
     /\ PricedSavings(BurstMissingTarget) = 0
     /\ PricedSavings(BurstMissingCharge) = 0
     /\ PricedSavings(BurstNoAlternative) = 0
@@ -391,11 +412,15 @@ PricedSavingsEqualsDelta ==
             PricedSavings(input) = LegacyDelta(input))
 
 DuplicateEvidenceOneItemPerID ==
-    /\ (Scenario = "edge" /\ phase = "accepted" => Len(Calls) = 6
-        /\ Calls[3] = Calls[4] /\ Len(seen) = 5 /\ Len(staged) = 5
-        /\ Len(history) = 5
+    /\ (Scenario = "edge" /\ phase = "accepted" => Len(Calls) = 7
+        /\ Calls[3] = BurstCallerQuoteBelow
+        /\ Calls[4] = BurstCallerQuoteAtThreshold
+        /\ Calls[5] = BurstCallerQuoteAboveThreshold
+        /\ Len(seen) = 7 /\ Len(staged) = 7
+        /\ Len(history) = 7
         /\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
-                       Result(BurstCallerQuote), Result(LegacyProtected),
+                       Result(BurstCallerQuoteBelow), Result(BurstCallerQuoteAtThreshold),
+                       Result(BurstCallerQuoteAboveThreshold), Result(LegacyProtected),
                        Result(BurstableRetained)>>)
     /\ (Scenario = "conflict" /\ phase = "rejected" =>
         ~recovering /\ Calls = <<LegacyFull, LegacyConflict>>
@@ -482,22 +507,28 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "accepted"
     /\ call = InputCallLimit(recovering) + 1
-    /\ Len(history) = 5
+    /\ Len(history) = 7
     /\ history[1] = Result(BoundaryExact)
     /\ history[1].classification = "priced"
     /\ history[1].savings = Threshold
     /\ history[2] = Result(BoundaryBelow)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
-    /\ history[3] = Result(BurstCallerQuote)
+    /\ history[3] = Result(BurstCallerQuoteBelow)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
-    /\ history[4].classification = "excluded"
-    /\ history[4].guidance = ""
-    /\ history[5].classification = "excluded"
-    /\ history[5].guidance = ""
-    /\ public_result = history[5]
-    /\ consumer_result = history[5]
+    /\ history[4] = Result(BurstCallerQuoteAtThreshold)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
+    /\ history[5] = Result(BurstCallerQuoteAboveThreshold)
+    /\ history[5].classification = "not-assessed"
+    /\ history[5].savings = 0
+    /\ history[6].classification = "excluded"
+    /\ history[6].guidance = ""
+    /\ history[7].classification = "excluded"
+    /\ history[7].guidance = ""
+    /\ public_result = history[7]
+    /\ consumer_result = history[7]
     /\ publication = <<Threshold>>
 
 ConflictWitness ==

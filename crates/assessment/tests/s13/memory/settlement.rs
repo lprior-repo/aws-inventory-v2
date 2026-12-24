@@ -7,7 +7,8 @@ use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, DatabaseUrl, InventoryStore, MemorySweep, MemorySweepLimits,
     MemoryTrace, PgStore, PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, StoreError,
-    SweepId, SweepSummary, WorkCommit, WorkLease, WorkSpec, last_completed_sweep,
+    SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, SweepSummary,
+    WorkCommit, WorkLease, WorkSpec, last_completed_sweep,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};
@@ -25,7 +26,8 @@ async fn populated_queue_rejection_discards_stage_and_preserves_child_for_retry(
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("s13-memory-continuation".to_owned())?;
     let store = memory(&account, registry)?;
-    let [child, root] = first_page_successors(&store, &account, &sweep, ColdStart::Root).await?;
+    let [child, root] =
+        first_page_successors(&store, &account, &sweep, ColdStart::Root, None).await?;
     let root = empty_page_successor(&store, &sweep, root).await?;
     commit_repeat(&store, &account, root).await?;
     assert_eq!(
@@ -400,7 +402,7 @@ async fn assert_cancelled_retry_order(
         },
         cancel.clone(),
     );
-    let [_, root] = first_page_successors(&store, &account, &sweep, cold_start).await?;
+    let [_, root] = first_page_successors(&store, &account, &sweep, cold_start, None).await?;
 
     cancel.cancel();
     assert!(matches!(
@@ -462,8 +464,15 @@ async fn drained_memory_traces_distinguish_terminal_page_from_repeat() -> TestRe
     let (registry, _) = super::super::postgres_support::registry(3, None)?;
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("s13-memory-settlement".to_owned())?;
-    settled_trace(registry.clone(), &account, &sweep, RootSettlement::Complete).await?;
-    settled_trace(registry, &account, &sweep, RootSettlement::Repeated).await?;
+    settled_trace(
+        registry.clone(),
+        &account,
+        &sweep,
+        RootSettlement::Complete,
+        None,
+    )
+    .await?;
+    settled_trace(registry, &account, &sweep, RootSettlement::Repeated, None).await?;
     Ok(())
 }
 
@@ -500,6 +509,7 @@ async fn compare_publication(
         &accepted_account,
         &accepted_sweep,
         RootSettlement::Complete,
+        None,
     )
     .await?;
     let partial = settled_trace(
@@ -507,12 +517,26 @@ async fn compare_publication(
         &rejected_account,
         &rejected_sweep,
         RootSettlement::Repeated,
+        None,
     )
     .await?;
     let mut fixture = PgConnection::connect(fixture_url).await?;
     let accepted_summary = complete.summary();
+    let complete_sweep = complete.sweep().clone();
     let stats = store.publish_memory_shadow(complete).await?;
     assert_eq!(stats.resources_inserted, 2);
+    let plan_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.sweep_plans WHERE sweep_id=$1")
+            .bind(complete_sweep.as_str())
+            .fetch_one(&mut fixture)
+            .await?;
+    let retained_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(complete_sweep.as_str())
+            .fetch_one(&mut fixture)
+            .await?;
+    assert_eq!(plan_count, 0);
+    assert_eq!(retained_count, 0);
     assert_eq!(
         store.sweep_summary(&accepted_sweep).await?,
         accepted_summary
@@ -541,6 +565,74 @@ async fn compare_publication(
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL for a disposable PostgreSQL 18+ database"]
+async fn memory_shadow_publishes_selected_plan_without_full_authority() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
+        let url = DatabaseUrl::parse(database.url())?;
+        let (registry, _) = super::super::postgres_support::registry(3, None)?;
+        let store = PgStore::create_fresh(&url, registry.clone(), PgWriteConfig::new(2)?).await?;
+        let pool = sqlx::PgPool::connect(database.url()).await?;
+        let result = publish_selected_plan(&store, &pool, registry).await;
+        pool.close().await;
+        store.close().await;
+        result
+    })
+    .await;
+    let cleanup = database.finish().await;
+    result??;
+    cleanup?;
+    Ok(())
+}
+
+async fn publish_selected_plan(
+    store: &PgStore,
+    pool: &sqlx::PgPool,
+    registry: SchemaRegistry,
+) -> TestResult {
+    let account = AccountId::parse("123456789015")?;
+    let sweep = SweepId::new("s13-memory-publish-selected-cn".to_owned())?;
+    let root = scope(&account, "ListThings1")?;
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Selected,
+        account.clone(),
+        SweepPartition::AwsCn,
+        Vec::new(),
+        &["example".to_owned()],
+    )?;
+    let plan = SweepPlan::new(selection, *registry.digest(), [&root])?;
+    let trace = settled_trace(
+        registry,
+        &account,
+        &sweep,
+        RootSettlement::Complete,
+        Some(plan),
+    )
+    .await?;
+    let stats = store.publish_memory_shadow(trace).await?;
+    assert_eq!(stats.resources_inserted, 2);
+    let (mode, status, partition): (String, String, String) = sqlx::query_as(
+        "SELECT selection_mode,status,partition FROM inventory.retained_sweeps WHERE sweep_id=$1",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(
+        (mode.as_str(), status.as_str(), partition.as_str()),
+        ("selected", "selected", "aws-cn")
+    );
+    let (scope_count, promoted_scopes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(*) FILTER (WHERE missing_complete<>0) \
+         FROM inventory.resource_scopes WHERE account=$1",
+    )
+    .bind(account.as_str())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!((scope_count, promoted_scopes), (2, 0));
+    Ok(())
+}
+
 async fn reject_replay_time_repeat(
     store: &PgStore,
     fixture: &mut PgConnection,
@@ -548,7 +640,8 @@ async fn reject_replay_time_repeat(
 ) -> TestResult {
     let account = AccountId::parse("123456789014")?;
     let sweep = SweepId::new("s13-memory-publish-replay-repeat".to_owned())?;
-    let complete = settled_trace(registry, &account, &sweep, RootSettlement::Complete).await?;
+    let complete =
+        settled_trace(registry, &account, &sweep, RootSettlement::Complete, None).await?;
     sqlx::raw_sql(
         "CREATE FUNCTION inventory.seed_replay_digest() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -610,9 +703,11 @@ async fn settled_trace(
     account: &AccountId,
     sweep: &SweepId,
     settlement: RootSettlement,
+    plan: Option<SweepPlan>,
 ) -> TestResult<MemoryTrace> {
     let store = memory(account, registry)?;
-    let [child, root] = first_page_successors(&store, account, sweep, ColdStart::Root).await?;
+    let [child, root] =
+        first_page_successors(&store, account, sweep, ColdStart::Root, plan.as_ref()).await?;
     let root = empty_page_successor(&store, sweep, root).await?;
     let (root_complete, root_partial, total_complete) = match settlement {
         RootSettlement::Complete => {
@@ -697,6 +792,7 @@ async fn first_page_successors(
     account: &AccountId,
     sweep: &SweepId,
     cold_start: ColdStart,
+    plan: Option<&SweepPlan>,
 ) -> TestResult<[WorkLease; 2]> {
     let root = scope(account, "ListThings1")?;
     let child_scope = scope(account, "ListThings0")?;
@@ -704,7 +800,13 @@ async fn first_page_successors(
     if matches!(cold_start, ColdStart::Root) {
         seed.prioritize_cold_start();
     }
-    store.create_sweep_manifest(sweep, account).await?;
+    if let Some(plan) = plan {
+        store
+            .create_sweep_manifest_with_plan(sweep, account, plan)
+            .await?;
+    } else {
+        store.create_sweep_manifest(sweep, account).await?;
+    }
     store.seed_works(&[seed]).await?;
 
     let initial = store
