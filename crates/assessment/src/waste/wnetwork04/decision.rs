@@ -446,7 +446,6 @@ pub fn amount_has_savings(amount: i128, threshold: i128) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[allow(dead_code)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(guidance_allowed_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_allowed_spec(protection)))]
 #[cfg_attr(flux, flux::sig(fn(protection: Protection) -> bool{result:
@@ -462,11 +461,13 @@ pub fn guidance_allowed(protection: Protection) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_spec(protection)))]
 pub fn guidance(protection: Protection) -> CoreGuidance {
+    if guidance_allowed(protection) {
+        return CoreGuidance::Allowed;
+    }
     match protection {
-        Protection::Unprotected => CoreGuidance::Allowed,
         Protection::Protected => CoreGuidance::Protected,
         Protection::Retained => CoreGuidance::Retained,
-        Protection::Unknown => CoreGuidance::Unknown,
+        Protection::Unknown | Protection::Unprotected => CoreGuidance::Unknown,
     }
 }
 
