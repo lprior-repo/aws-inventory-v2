@@ -147,8 +147,8 @@ tasks:
   formal-control-recovery:
     command: [python3, specs/verus/control_recovery_bridge/check.py]
   formal-shared-verus-visibility:
-    command: [bash, specs/verus/shared_verus_visibility.sh]
-    inputs: [specs/verus/shared_verus_visibility.sh, specs/verus/proofSharedVerusVisibility.rs, crates/assessment/src/evidence/fact/decision.rs]
+    command: [bash, specs/verus/shared_visibility/check.sh]
+    inputs: [specs/verus/shared_visibility/check.sh, specs/verus/shared_visibility/library.rs, specs/verus/shared_visibility/consumer.rs, crates/assessment/src/evidence/fact/decision.rs, crates/assessment/src/evidence/fact/identity.rs, crates/assessment/src/evidence/fact/decision/lookup.rs]
     options:
       cache: false
   formal-sweep-release:

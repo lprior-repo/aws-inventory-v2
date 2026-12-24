@@ -1187,17 +1187,27 @@ fn read_state<'a>(
             instance_id,
             network_interface_id,
         } => {
-            let associated = read_text_path(root, association_id)?
-                .is_some_and(|value| !value.is_empty())
-                || read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty())
-                || read_text_path(root, network_interface_id)?
+            // Later paths are read only while earlier ones are absent, so the
+            // error and read behaviour matches the prior short-circuit chain.
+            let association_present = read_text_path(root, association_id)?
+                .is_some_and(|value| !value.is_empty());
+            let instance_present = !association_present
+                && read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty());
+            let interface_present = !association_present
+                && !instance_present
+                && read_text_path(root, network_interface_id)?
                     .is_some_and(|value| !value.is_empty());
-            if associated {
-                (Some("associated"), true)
-            } else if complete {
-                (Some("unassociated"), true)
-            } else {
-                (None, false)
+            let associated = super::decision_core::eip_has_association_evidence(
+                association_present,
+                instance_present,
+                interface_present,
+            );
+            match super::decision_core::eip_association_state(associated, complete) {
+                super::decision_core::EipAssociationState::Associated => (Some("associated"), true),
+                super::decision_core::EipAssociationState::Unassociated => {
+                    (Some("unassociated"), true)
+                }
+                super::decision_core::EipAssociationState::Unknown => (None, false),
             }
         }
     };
