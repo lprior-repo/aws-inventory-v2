@@ -12,22 +12,21 @@ ManualKind == "manual-snapshot"
 NoValue == "absent"
 MissingDays == -1
 
-Evidence(check, kind, days, lifecycle, hold, lock, subjectPresent, subjectMatches,
-         primaryRegion, copyRegion, drRole, inventoryComplete, redundantPolicy) ==
+Evidence(check, kind, days, lifecycle, hold, lock, protectionKnown, subjectPresent,
+         subjectMatches, primaryRegion, copyRegion, drRole, inventoryComplete,
+         redundantPolicy) ==
     [check |-> check, kind |-> kind, days |-> days, lifecycle |-> lifecycle,
-     hold |-> (IF hold \in BOOLEAN THEN hold ELSE FALSE),
-     lock |-> (IF lock \in BOOLEAN THEN lock ELSE FALSE),
-     protectionKnown |-> (hold \in BOOLEAN /\ lock \in BOOLEAN),
+     hold |-> hold, lock |-> lock, protectionKnown |-> protectionKnown,
      subjectPresent |-> subjectPresent,
      subjectMatches |-> subjectMatches, primaryRegion |-> primaryRegion,
      copyRegion |-> copyRegion, drRole |-> drRole,
      inventoryComplete |-> inventoryComplete, redundantPolicy |-> redundantPolicy]
 
 Expired(days, lifecycle, hold, lock, kind) == Evidence(ExpiredCheck, kind, days,
-    lifecycle, hold, lock, TRUE, TRUE, 1, 1, FALSE, TRUE, TRUE)
+    lifecycle, hold, lock, TRUE, TRUE, TRUE, 1, 1, FALSE, TRUE, TRUE)
 Redundant(subjectPresent, subjectMatches, primaryRegion, copyRegion, drRole, complete,
           enabled, hold, lock) ==
-    Evidence(RedundantCheck, VaultKind, MissingDays, TRUE, hold, lock,
+    Evidence(RedundantCheck, VaultKind, MissingDays, TRUE, hold, lock, TRUE,
         subjectPresent, subjectMatches, primaryRegion, copyRegion, drRole, complete, enabled)
 
 Expired31 == Expired(31, TRUE, FALSE, FALSE, VaultKind)
@@ -44,7 +43,8 @@ RedundantSameRegion == Redundant(TRUE, TRUE, 1, 1, FALSE, TRUE, TRUE, FALSE, FAL
 RedundantDr == Redundant(TRUE, TRUE, 1, 2, TRUE, TRUE, TRUE, FALSE, FALSE)
 RedundantIncomplete == Redundant(TRUE, TRUE, 1, 2, FALSE, FALSE, TRUE, FALSE, FALSE)
 RedundantHeld == Redundant(TRUE, TRUE, 1, 2, FALSE, TRUE, TRUE, TRUE, FALSE)
-RedundantMissingProtection == Redundant(TRUE, TRUE, 1, 2, FALSE, TRUE, TRUE, NoValue, FALSE)
+RedundantMissingProtection == Evidence(RedundantCheck, VaultKind, MissingDays, TRUE,
+    FALSE, FALSE, FALSE, TRUE, TRUE, 1, 2, FALSE, TRUE, TRUE)
 RedundantLocked == Redundant(TRUE, TRUE, 1, 2, FALSE, TRUE, TRUE, FALSE, TRUE)
 RedundantPolicyOff == Redundant(TRUE, TRUE, 1, 2, FALSE, TRUE, FALSE, FALSE, FALSE)
 
