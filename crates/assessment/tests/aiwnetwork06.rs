@@ -545,6 +545,30 @@ proptest! {
 }
 
 #[test]
+fn hosted_zone_without_associations_or_queries_still_matches() -> TestResult {
+    let mut item = observation(PolicyId::UnusedPrivateHostedZone)?;
+    item.evidence.quantity_scaled = Some(0);
+    let result = assess(&item);
+    ensure_eq!(result.decision, Decision::Match);
+    ensure_eq!(result.unpriced_reason, Some(UnpricedReason::MissingPrice));
+    Ok(())
+}
+
+#[test]
+fn hosted_zone_with_one_association_or_query_is_not_a_match() -> TestResult {
+    let mut item = observation(PolicyId::UnusedPrivateHostedZone)?;
+    item.evidence.quantity_scaled = Some(1);
+    let result = assess(&item);
+    ensure_eq!(result.decision, Decision::NoMatch);
+    ensure_eq!(
+        result.no_match_reason,
+        Some(NoMatchReason::DependencyObserved)
+    );
+    ensure_no_savings(&result)?;
+    Ok(())
+}
+
+#[test]
 fn preserves_160_independent_positive_near_miss_and_insufficient_controls() -> TestResult {
     let mut controls = 0;
     for id in [
@@ -572,14 +596,21 @@ fn preserves_160_independent_positive_near_miss_and_insufficient_controls() -> T
                         price.interval_ms = interval;
                     }
                     let result = assess(&item);
-                    ensure_eq!(result.decision, Decision::Match, "control {id:?} {control}");
-                    ensure_eq!(
-                        result.priced.is_some(),
-                        id == PolicyId::UnreferencedResolverEndpoint,
-                        "control {id:?} {control}"
-                    );
                     if id == PolicyId::UnusedPrivateHostedZone {
-                        ensure_eq!(result.unpriced_reason, Some(UnpricedReason::MissingPrice));
+                        ensure_eq!(
+                            result.decision,
+                            Decision::NoMatch,
+                            "control {id:?} {control}"
+                        );
+                        ensure_eq!(
+                            result.no_match_reason,
+                            Some(NoMatchReason::DependencyObserved),
+                            "control {id:?} {control}"
+                        );
+                        ensure_no_savings(&result)?;
+                    } else {
+                        ensure_eq!(result.decision, Decision::Match, "control {id:?} {control}");
+                        ensure!(result.priced.is_some(), "control {id:?} {control}");
                     }
                 }
                 12 => {

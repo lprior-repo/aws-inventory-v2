@@ -52,6 +52,8 @@ ResolverActiveMissingScope == [ResolverValid EXCEPT !.dependency_scope = "missin
 HostedActiveMissingScope == [HostedZoneValid EXCEPT !.dependency_scope = "missing",
                              !.signal = "active"]
 ShortResolverInterval == [ResolverValid EXCEPT !.interval_ms = 0]
+\* A hosted zone with a VPC association or query log is in use, so it must never match.
+HostedZoneInUse == [HostedZoneValid EXCEPT !.quantity_scaled = 1, !.price.quantity = 1]
 ShortHostedZoneWindow == [HostedZoneValid EXCEPT !.interval_ms = Lookback - 1,
                           !.lookback_ms = Lookback - 1]
 LongHostedZoneWindow == [HostedZoneValid EXCEPT !.interval_ms = Lookback + 1,
@@ -70,7 +72,7 @@ AllInputs == {ResolverValid, HostedZoneValid, MissingRequired, MissingInterval,
               MissingScope, ZeroTimeResolver, ZeroTimeHostedZone, MissingUsage, Active,
               ResolverActiveMissingScope, HostedActiveMissingScope,
               ShortResolverInterval, ShortHostedZoneWindow, LongHostedZoneWindow,
-              AboveQuantity, Protected,
+              AboveQuantity, Protected, HostedZoneInUse,
               WrongUnit, LowercaseHours, ForgedSuccess}
 
 ExpectedKind(id) == IF id = ResolverID THEN "resolver-endpoint" ELSE "private-hosted-zone"
@@ -107,6 +109,8 @@ Classify(input) ==
             \/ input.source # ExpectedSource(input.id)
          THEN "no-match"
     ELSE IF input.signal = "active"
+         THEN "no-match"
+    ELSE IF input.id = HostedZoneID /\ input.quantity_scaled > 0
          THEN "no-match"
     ELSE IF input.dependency_scope = "missing"
          THEN "unknown"
@@ -154,7 +158,7 @@ Reason(input) ==
     IF Classify(input) = "unknown"
     THEN "invalid-or-incomplete-evidence"
     ELSE IF Classify(input) = "no-match"
-         THEN IF input.signal = "active"
+          THEN IF input.signal = "active" \/ (input.id = HostedZoneID /\ input.quantity_scaled > 0)
               THEN "active-counterexample"
               ELSE IF \/ input.kind # ExpectedKind(input.id)
                       \/ input.source # ExpectedSource(input.id)

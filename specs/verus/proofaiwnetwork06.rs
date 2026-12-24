@@ -358,6 +358,23 @@ fn verify_evidence_boundaries() {
     ));
     assert(rejected.amount_minor.is_none());
     assert(rejected.evidence.is_none());
+
+    let mut hosted_in_use = network06_decision::witness_evidence(
+        network06_decision::PolicyId::UnusedPrivateHostedZone,
+    );
+    hosted_in_use.quantity_scaled = Some(1i128);
+    let in_use = network06_decision::evaluate(
+        network06_decision::PolicyId::UnusedPrivateHostedZone,
+        hosted_in_use,
+        Some(network06_decision::witness_price(
+            network06_decision::PolicyId::UnusedPrivateHostedZone,
+        )),
+    );
+    assert(in_use.decision == network06_decision::Decision::NoMatch);
+    assert(in_use.no_match_reason == Some(
+        network06_decision::NoMatchReason::DependencyObserved,
+    ));
+    assert(in_use.amount_minor.is_none());
 }
 
 }

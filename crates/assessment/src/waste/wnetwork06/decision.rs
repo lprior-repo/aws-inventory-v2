@@ -615,19 +615,23 @@ pub fn evaluate(
         }
         return result;
     }
-    let active = network_signal_matches(evidence.signal, NetworkSignal::Active);
+    // A hosted zone with any VPC association or query log is in use, so it is not a candidate.
+    let dependency_observed = network_signal_matches(evidence.signal, NetworkSignal::Active)
+        || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0);
     #[cfg(inventory_verus)]
     proof! {
-        assert(active == network_signal_matches_spec(evidence.signal, NetworkSignal::Active));
+        assert(dependency_observed == (network_signal_matches_spec(evidence.signal, NetworkSignal::Active)
+            || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0)));
     }
-    if active {
+    if dependency_observed {
         #[cfg(inventory_verus)]
         proof! {
-            if kind_matches && source_matches && active {
+            if kind_matches && source_matches && dependency_observed {
                 reveal(evaluate_spec);
                 assert(kind_matches == network_kind_matches_spec(kind, policy.kind));
                 assert(source_matches == aws_source_matches_spec(source, policy.source));
-                assert(active == network_signal_matches_spec(evidence.signal, NetworkSignal::Active));
+                assert(dependency_observed == (network_signal_matches_spec(evidence.signal, NetworkSignal::Active)
+                    || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0)));
                 assert(policy.kind == policy_spec(id).kind);
                 assert(policy.source == policy_spec(id).source);
                 assert(evidence.kind == Some(kind));
@@ -1194,7 +1198,9 @@ verus! {
                 no_match_spec(id, subject, NoMatchReason::KindMismatch)
             } else if !aws_source_matches_spec(source, policy.source) {
                 no_match_spec(id, subject, NoMatchReason::SourceMismatch)
-            } else if network_signal_matches_spec(evidence.signal, NetworkSignal::Active) {
+            } else if network_signal_matches_spec(evidence.signal, NetworkSignal::Active)
+                || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0)
+            {
                 no_match_spec(id, subject, NoMatchReason::DependencyObserved)
             } else if evidence.dependency_scope.is_none() {
                 unknown_spec(id, subject, UnknownReason::MissingDependencyScope)
