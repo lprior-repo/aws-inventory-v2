@@ -123,7 +123,7 @@ fn publication(observed_at_ms: u64, reference: u8) -> PublicationMetadata {
 }
 
 #[test]
-fn valid_adverse_older_replay_and_newer_valid_recovery_replace_one_finding() {
+fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
     let resource = resource();
     let valid = evidence(&resource, 0);
     let adverse = Evidence {
@@ -193,12 +193,22 @@ fn valid_adverse_older_replay_and_newer_valid_recovery_replace_one_finding() {
     assert_eq!(log.len(), 1);
     let recovered = log.entries()[0];
     assert_eq!(recovered.stable_id(), initial.stable_id());
-    assert_eq!(recovered.envelope().observed_at_ms(), 3);
-    assert_eq!(recovered.envelope().coverage_class(), CoverageClass::Fresh);
+    // Without a revocation, an absence is sticky: merge keeps the NoCoverage/Absent
+    // envelope against a newer Fresh observation (decision.rs merge contract), while
+    // the newer valid observation is still retained as provenance.
+    assert_eq!(recovered.envelope().observed_at_ms(), 2);
     assert_eq!(
-        recovered.envelope().amount_basis(),
-        AmountBasis::Uncertain { usd_micros: 0 }
+        recovered.envelope().coverage_class(),
+        CoverageClass::NoCoverage
     );
+    assert_eq!(recovered.envelope().amount_basis(), AmountBasis::Absent);
+    let mut observed: Vec<u64> = recovered
+        .provenance()
+        .iter()
+        .map(|source| source.observation().observed_at_ms())
+        .collect();
+    observed.sort_unstable();
+    assert_eq!(observed, [1, 2, 3]);
 
     assert!(matches!(
         publish(check, &valid, third, &mut log),
