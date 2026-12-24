@@ -162,7 +162,7 @@ async fn given_a_startup_read_timeout_when_estate_refreshes_then_the_deployed_ma
     let fixture = Fixture::empty().await?;
     seed_deployed_bucket(&fixture).await?;
     let mut blocked = fixture.pool.begin().await?;
-    sqlx::query("LOCK TABLE inventory.resource_parents IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocked)
         .await?;
     run_offscreen(&fixture, TIMEOUT, Some(blocked)).await?;

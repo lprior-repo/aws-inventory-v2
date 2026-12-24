@@ -132,8 +132,12 @@ async fn wait_for_quiet(
     // Counter snapshots are outside the collector timer. Wait for a quiet database
     // even when an automatic vacuum starts just after the collector exits.
     let start = Instant::now();
-    let clients = start + Duration::from_secs(5);
-    let maintenance = start + Duration::from_secs(60);
+    let clients = start
+        .checked_add(Duration::from_secs(5))
+        .ok_or("client deadline is out of range")?;
+    let maintenance = start
+        .checked_add(Duration::from_secs(60))
+        .ok_or("maintenance deadline is out of range")?;
     let mut deadline = clients;
     let mut error = SESSION_TIMEOUT;
     while Instant::now() < deadline {
@@ -148,7 +152,10 @@ async fn wait_for_quiet(
         } else {
             (clients, SESSION_TIMEOUT)
         };
-        sleep_until(deadline.min(Instant::now() + Duration::from_millis(100))).await;
+        let next_check = Instant::now()
+            .checked_add(Duration::from_millis(100))
+            .unwrap_or(deadline);
+        sleep_until(deadline.min(next_check)).await;
     }
     Err(error.into())
 }

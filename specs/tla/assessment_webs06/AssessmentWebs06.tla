@@ -19,9 +19,9 @@ MaxModeledObservationHours == 720
 
 ProtectionStates == {"unprotected", "deletion-protected", "retained", "unobserved"}
 
-StandardVol(gib, lookback) == [type |-> "standard", subject |-> "vol-0abc1234", gib |-> gib, used |-> -1, allocated |-> -1, window |-> FALSE, lookback |-> lookback, protection |-> "unprotected", documented_performance |-> TRUE]
-Gp3Vol(gib, used, allocated, window, protection, lookback) ==
-    [type |-> "gp3", subject |-> "vol-0abc1234", gib |-> gib, used |-> used, allocated |-> allocated, window |-> window, lookback |-> lookback, protection |-> protection, supported_target |-> IF used < 0 THEN -1 ELSE used]
+StandardVol(gib, lookback, performance) == [type |-> "standard", subject |-> "vol-0abc1234", gib |-> gib, used |-> -1, allocated |-> -1, window |-> FALSE, lookback |-> lookback, protection |-> "unprotected", supported_target |-> -1, documented_performance |-> performance, exclusion_observations |-> <<"no", "no", "no", "no", "no", "no">>]
+Gp3Vol(gib, used, allocated, window, protection, lookback, supported_target, exclusions) ==
+    [type |-> "gp3", subject |-> "vol-0abc1234", gib |-> gib, used |-> used, allocated |-> allocated, window |-> window, lookback |-> lookback, protection |-> protection, supported_target |-> supported_target, documented_performance |-> "yes", exclusion_observations |-> exclusions]
 
 PriceIndexDigest == "price-index-sha256"
 PricePublicationTimestamp == "2026-12-20T00:00:00Z"
@@ -50,8 +50,13 @@ Eligible(input) ==
     \/ input.check = "ebs.oversized_filesystem_guest" /\ input.vol.type = "gp3"
 
 GuestObserved(input) == input.vol.used >= 0
+GuestUsage(input) == input.vol.used
 WindowComplete(input) == input.vol.window
 CompleteThirtyDayWindow(input) == input.check = "ebs.legacy_magnetic_rate_gap" \/ (input.vol.lookback = 720 /\ WindowComplete(input))
+ExclusionsComplete(input) == \A i \in 1..Len(input.vol.exclusion_observations) : input.vol.exclusion_observations[i] \in {"yes", "no"}
+Excluded(input) == \E i \in 1..Len(input.vol.exclusion_observations) : input.vol.exclusion_observations[i] = "yes"
+DocumentedPerformanceAdmissible(input) ==
+    input.check = "ebs.oversized_filesystem_guest" \/ input.vol.documented_performance = "yes"
 RatesPresent(input) ==
     PriceInputQualified(input) /\
     IF input.check = "ebs.legacy_magnetic_rate_gap"
@@ -62,8 +67,7 @@ RatesPresent(input) ==
 LegacyDelta(input) == input.vol.gib * (input.rates.magnetic - input.rates.gp3)
 
 MaxOf(a, b) == IF a >= b THEN a ELSE b
-Target(used) == used
-Removable(input) == MaxOf(input.vol.gib - Target(input.vol.used), 0)
+Removable(input) == MaxOf(input.vol.gib - input.vol.supported_target, 0)
 OversizedDelta(input) == Removable(input) * input.rates.gp3
 
 Delta(input) ==
@@ -78,6 +82,14 @@ Classify(input) ==
          THEN "not-assessed"
     ELSE IF input.vol.protection # "unprotected"
          THEN "not-eligible"
+    ELSE IF ~ExclusionsComplete(input)
+         THEN "not-assessed"
+    ELSE IF Excluded(input)
+         THEN "not-eligible"
+    ELSE IF input.check = "ebs.legacy_magnetic_rate_gap" /\ input.vol.documented_performance = "unknown"
+         THEN "not-assessed"
+    ELSE IF input.check = "ebs.legacy_magnetic_rate_gap" /\ ~DocumentedPerformanceAdmissible(input)
+         THEN "not-eligible"
     ELSE IF input.vol.lookback < 1
          THEN "not-assessed"
     ELSE IF input.check = "ebs.oversized_filesystem_guest" /\ ~GuestObserved(input)
@@ -88,7 +100,10 @@ Classify(input) ==
          THEN "not-assessed"
     ELSE IF ~GuestUtilizationAdmissible(input)
          THEN "not-eligible"
-    ELSE IF input.check = "ebs.oversized_filesystem_guest" /\ input.vol.supported_target = -1
+    ELSE IF input.check = "ebs.oversized_filesystem_guest"
+              /\ (input.vol.supported_target < GuestUsage(input)
+                   \/ input.vol.supported_target <= 0
+                   \/ input.vol.supported_target > input.vol.gib)
          THEN "not-assessed"
     ELSE IF input.check = "ebs.oversized_filesystem_guest" /\ Removable(input) = 0
          THEN "no-finding"
@@ -126,10 +141,13 @@ Input(check, vol, rates) ==
                      amount_kind |-> amount_kind,
                      gross |-> IF amount_kind = "gross" THEN PricedSavings(raw) ELSE 0]]
 
-MagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), FullRates)
-BoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), FullRates)
-BelowBoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), [FullRates EXCEPT !.magnetic = 8])
-NoMagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), NoMagneticRates)
+ClearExclusions == <<"no", "no", "no", "no", "no", "no">>
+IncompleteExclusions == <<"no", "unknown", "no", "no", "no", "no">>
+ExcludedResource == <<"no", "no", "no", "no", "no", "yes">>
+MagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), FullRates)
+BoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), FullRates)
+BelowBoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), [FullRates EXCEPT !.magnetic = 8])
+NoMagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), NoMagneticRates)
 UnboundMagneticInput == [MagneticInput EXCEPT !.finding.subject = "vol-other"]
 WrongDigestInput == [MagneticInput EXCEPT !.finding.evidence_reference = "different-price-index-sha256"]
 WrongSourceNamespaceInput == [MagneticInput EXCEPT !.finding.source_namespace = "other-index"]
@@ -138,21 +156,32 @@ WrongSourceDateInput == [MagneticInput EXCEPT !.finding.source_date = "2026-12-1
 WrongSourceRegionInput == [MagneticInput EXCEPT !.finding.source_region = "us-west-2"]
 WrongSourceCheckInput == [MagneticInput EXCEPT !.finding.source_check = "ebs.oversized_filesystem_guest"]
 WrongSourceScopeInput == [MagneticInput EXCEPT !.finding.source_uri_prefix = "s3://"]
-WrongCurrencyInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), WrongCurrencyRates)
-WrongUnitInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24), WrongUnitRates)
-Gp2Input == Input("ebs.legacy_magnetic_rate_gap", Gp3Vol(100, 0, 100, TRUE, "unprotected", 24), FullRates)
-OversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 720), FullRates)
-IncompleteWindowInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, FALSE, "unprotected", 720), FullRates)
-NoUsageInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, -1, 1000, TRUE, "unprotected", 720), FullRates)
+WrongCurrencyInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), WrongCurrencyRates)
+WrongUnitInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), WrongUnitRates)
+Gp2Input == Input("ebs.legacy_magnetic_rate_gap", Gp3Vol(100, 0, 100, TRUE, "unprotected", 24, 0, ClearExclusions), FullRates)
+OversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 720, 200, ClearExclusions), FullRates)
+IncompleteWindowInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, FALSE, "unprotected", 720, 200, ClearExclusions), FullRates)
+NoUsageInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, -1, 1000, TRUE, "unprotected", 720, -1, ClearExclusions), FullRates)
+UnderProvisionedTargetInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 720, 1200, ClearExclusions), FullRates)
+BelowUsedTargetInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 720, 99, ClearExclusions), FullRates)
+ZeroTargetInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 720, 0, ClearExclusions), FullRates)
+IncompleteLegacyVol == [StandardVol(100, 24, "yes") EXCEPT !.exclusion_observations = IncompleteExclusions]
+ExcludedLegacyVol == [StandardVol(100, 24, "yes") EXCEPT !.exclusion_observations = ExcludedResource]
+UnknownPerformanceVol == StandardVol(100, 24, "unknown")
+IncompatiblePerformanceVol == StandardVol(100, 24, "no")
+IncompleteExclusionInput == Input("ebs.legacy_magnetic_rate_gap", IncompleteLegacyVol, FullRates)
+ExcludedLegacyInput == Input("ebs.legacy_magnetic_rate_gap", ExcludedLegacyVol, FullRates)
+UnknownPerformanceInput == Input("ebs.legacy_magnetic_rate_gap", UnknownPerformanceVol, FullRates)
+IncompatiblePerformanceInput == Input("ebs.legacy_magnetic_rate_gap", IncompatiblePerformanceVol, FullRates)
 DuplicateEvidenceInput == [MagneticInput EXCEPT !.finding.count = 2]
 IncompleteFindingInput == [MagneticInput EXCEPT !.finding.complete = FALSE]
 MalformedIdentityInput == [MagneticInput EXCEPT !.finding.version = "wrong"]
-MissingIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 0), FullRates)
-MaxIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, MaxModeledObservationHours), FullRates)
-AboveModeledIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, MaxModeledObservationHours + 1), FullRates)
-AboveModeledOversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", MaxModeledObservationHours + 1), FullRates)
-MissingOversizedIntervalInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 719), FullRates)
-ProtectedOversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "retained", 720), FullRates)
+MissingIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 0, "yes"), FullRates)
+MaxIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, MaxModeledObservationHours, "yes"), FullRates)
+AboveModeledIntervalInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, MaxModeledObservationHours + 1, "yes"), FullRates)
+AboveModeledOversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", MaxModeledObservationHours + 1, 200, ClearExclusions), FullRates)
+MissingOversizedIntervalInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "unprotected", 719, 200, ClearExclusions), FullRates)
+ProtectedOversizedInput == Input("ebs.oversized_filesystem_guest", Gp3Vol(1000, 100, 1000, TRUE, "retained", 720, 200, ClearExclusions), FullRates)
 AllInputs == {
     MagneticInput, BoundaryInput, BelowBoundaryInput, NoMagneticInput,
     UnboundMagneticInput, WrongDigestInput, WrongSourceNamespaceInput,
@@ -162,7 +191,10 @@ AllInputs == {
     OversizedInput, IncompleteWindowInput, NoUsageInput, DuplicateEvidenceInput,
     IncompleteFindingInput, MalformedIdentityInput, MissingIntervalInput,
     MaxIntervalInput, AboveModeledIntervalInput, AboveModeledOversizedInput,
-    MissingOversizedIntervalInput, ProtectedOversizedInput
+    MissingOversizedIntervalInput, ProtectedOversizedInput,
+    UnderProvisionedTargetInput, BelowUsedTargetInput, ZeroTargetInput,
+    IncompleteExclusionInput, ExcludedLegacyInput,
+    UnknownPerformanceInput, IncompatiblePerformanceInput
 }
 GuidanceOf(input) ==
     IF Classify(input) = "priced"
@@ -210,7 +242,7 @@ NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      guidance |-> "none",
-     input |-> [check |-> "", vol |-> Gp3Vol(0, 0, 0, TRUE, "unprotected", 24), rates |-> Rates(MissingRate, MissingRate), threshold |-> Threshold,
+     input |-> [check |-> "", vol |-> Gp3Vol(0, 0, 0, TRUE, "unprotected", 24, 0, ClearExclusions), rates |-> Rates(MissingRate, MissingRate), threshold |-> Threshold,
           finding |-> [complete |-> FALSE,
                        count |-> 0,
                        rule |-> "",
@@ -294,6 +326,9 @@ EvidenceTypes ==
          /\ input.vol.allocated \in -1..1000
          /\ input.vol.lookback \in 0..(MaxModeledObservationHours + 1)
          /\ input.vol.protection \in ProtectionStates
+         /\ input.vol.documented_performance \in {"yes", "no", "unknown"}
+         /\ input.vol.exclusion_observations \in [1..6 -> {"yes", "no", "unknown"}]
+         /\ input.vol.supported_target \in -1..1200
          /\ input.rates.magnetic \in RateDomain
          /\ input.rates.gp3 \in RateDomain
          /\ input.rates.currency \in {"USD", "EUR"}
@@ -333,8 +368,14 @@ EligibilityIsolatesCheck ==
     /\ Classify(Gp2Input) = "not-eligible"
     /\ Classify(OversizedInput) = "priced"
     /\ Classify(MagneticInput) = "priced"
-    /\ Classify(ProtectedOversizedInput) = "not-eligible"
-    /\ GuidanceOf(ProtectedOversizedInput) = "none"
+     /\ Classify(ProtectedOversizedInput) = "not-eligible"
+     /\ GuidanceOf(ProtectedOversizedInput) = "none"
+     /\ Classify(UnderProvisionedTargetInput) = "not-assessed"
+     /\ Classify(BelowUsedTargetInput) = "not-assessed"
+     /\ Classify(ZeroTargetInput) = "not-assessed"
+     /\ Removable(UnderProvisionedTargetInput) = 0
+     /\ Removable(BelowUsedTargetInput) = 901
+     /\ Removable(ZeroTargetInput) = 1000
 
 ThresholdEitherSide ==
     \A input \in AllInputs :
@@ -346,12 +387,14 @@ ThresholdEitherSide ==
     /\ LegacyDelta(MagneticInput) = 200
     /\ LegacyDelta(BoundaryInput) = 200
     /\ LegacyDelta(BelowBoundaryInput) = 0
-    /\ OversizedDelta(OversizedInput) = 7200
+    /\ OversizedDelta(OversizedInput) = 6400
     /\ Classify(MagneticInput) = "priced"
     /\ Classify(BoundaryInput) = "priced"
-    /\ Classify(BelowBoundaryInput) = "below-threshold"
-    /\ PricedSavings(BelowBoundaryInput) = 0
-    /\ Classify(OversizedInput) = "priced"
+     /\ Classify(BelowBoundaryInput) = "below-threshold"
+     /\ PricedSavings(BelowBoundaryInput) = 0
+     /\ Classify(OversizedInput) = "priced"
+     /\ Delta(OversizedInput) = Removable(OversizedInput) * FullRates.gp3
+     /\ PricedSavings(OversizedInput) = 6400
 
 PriceEvidenceRejectsInvalidOffers ==
     /\ Classify(WrongCurrencyInput) = "not-assessed"
@@ -418,7 +461,7 @@ GuidanceFollowsProtection ==
 RemovableNeverNegative ==
     \A input \in AllInputs :
         input.check = "ebs.oversized_filesystem_guest" => Removable(input) >= 0
-    /\ Removable(OversizedInput) = 900
+    /\ Removable(OversizedInput) = 800
 
 ModeledObservationRangeIsBounded ==
     \A input \in AllInputs : ModeledObservationRange(input)
@@ -431,11 +474,26 @@ ModeledObservationRangeIsBounded ==
     /\ Classify(AboveModeledOversizedInput) = "not-assessed"
     /\ PricedSavings(AboveModeledOversizedInput) = 0
 
-SupportedTargetNeverShrinks ==
-    \A used \in 0..1000 :
-        Target(used) >= used
-    /\ Target(100) = 100
-    /\ Target(0) = 0
+SupportedTargetIsAnIndependentAdmissibleInput ==
+    /\ OversizedInput.vol.supported_target = 200
+    /\ OversizedInput.vol.supported_target # OversizedInput.vol.used
+    /\ OversizedInput.vol.supported_target >= OversizedInput.vol.used
+    /\ OversizedInput.vol.supported_target <= OversizedInput.vol.gib
+    /\ Classify(OversizedInput) = "priced"
+    /\ BelowUsedTargetInput.vol.supported_target < BelowUsedTargetInput.vol.used
+    /\ Classify(BelowUsedTargetInput) = "not-assessed"
+    /\ UnderProvisionedTargetInput.vol.supported_target > UnderProvisionedTargetInput.vol.gib
+    /\ Classify(UnderProvisionedTargetInput) = "not-assessed"
+    /\ ZeroTargetInput.vol.supported_target = 0
+    /\ Classify(ZeroTargetInput) = "not-assessed"
+
+ControlEvidenceGatesHold ==
+    /\ Classify(IncompleteExclusionInput) = "not-assessed"
+    /\ Classify(ExcludedLegacyInput) = "not-eligible"
+    /\ Classify(UnknownPerformanceInput) = "not-assessed"
+    /\ Classify(IncompatiblePerformanceInput) = "not-eligible"
+    /\ Classify(IncompleteWindowInput) = "not-assessed"
+    /\ Classify(NoUsageInput) = "not-assessed"
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -469,12 +527,12 @@ HappyWitness ==
     /\ history[1].guidance = "actionable"
     /\ history[2] = Result(OversizedInput)
     /\ history[2].classification = "priced"
-    /\ history[2].savings = 7200
+    /\ history[2].savings = 6400
     /\ history[2].guidance = "actionable"
     /\ public_result = history[2]
     /\ consumer_result = IntakeResult(OversizedInput)
     /\ consumer_result.classification = "priced"
-    /\ publication = <<7200>>
+    /\ publication = <<6400>>
 
 FailureWitness ==
     /\ Scenario = "failure"
