@@ -1236,7 +1236,7 @@ pub mod verus_defs {
             result.evidence.period == Some(1u64),
             result.evidence.pricing_scope =~= Some(specs::proof_digest(9)),
             result.evidence.pricing_as_of == Some(specs::proof_price_date(120)),
-            result.evidence.scope == DependencyScope::DirectoryScope,
+            result.evidence.scope == DependencyScope::Unknown,
             result.evidence.workspace_state == WorkspaceState::Stopped,
             result.evidence.retention_locked == locked,
             result.rates.unused_bundle_hours == Some(40i128),
