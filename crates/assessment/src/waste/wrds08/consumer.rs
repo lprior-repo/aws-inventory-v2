@@ -1,6 +1,6 @@
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 
-use super::{AssessmentItem, Classification, NoSavingsReason, POLICY};
+use super::{AssessmentItem, Classification, Guidance, NoSavingsReason, POLICY};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, MAX_CONFIDENCE_PERMILLE, ReasonCode,
@@ -63,6 +63,8 @@ pub enum PublishError {
     SubjectMismatch,
     #[error("RDS unpriced finding is not bound in its assessment view")]
     UnboundFinding,
+    #[error("RDS unpriced finding is blocked ({0:?}) and is not published as waste")]
+    Blocked(Guidance),
     #[error("RDS unpriced publication has no section")]
     MissingSection,
     #[error(transparent)]
@@ -81,9 +83,12 @@ pub fn publish_unpriced(
     observation: UnpricedObservation<'_>,
     item: &AssessmentItem,
 ) -> Result<UnpricedPublication, PublishError> {
-    let Classification::FindingUnpriced { reason, .. } = item.classification else {
+    let Classification::FindingUnpriced { guidance, reason } = item.classification else {
         return Err(PublishError::NotUnpriced);
     };
+    if guidance != Guidance::ReviewAndCleanupEligible {
+        return Err(PublishError::Blocked(guidance));
+    }
     if item.subject_digest != Some(*observation.resource.digest().as_bytes()) {
         return Err(PublishError::SubjectMismatch);
     }

@@ -361,6 +361,45 @@ fn unpriced_item_for_another_resource_is_not_published() {
 }
 
 #[test]
+fn blocked_unpriced_item_is_not_published_as_waste() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let clone = rds_clone_key(&region, "clone-7");
+    let subject = *clone.digest().as_bytes();
+    let mut protected = evidence(subject);
+    protected.deletion_protection = Some(true);
+    let mut retained = evidence(subject);
+    retained.retention_until = Some(observation_end() + 1);
+    let observation = UnpricedObservation {
+        resource: &clone,
+        scope: b"aws/123456789012",
+        source: POLICY.aws_source.as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([3; 32]),
+        period: 1,
+        observed_at_ms: 1_800_000_000_000,
+    };
+    for (blocked, guidance) in [
+        (protected, Guidance::BlockedByProtection),
+        (retained, Guidance::BlockedByRetention),
+    ] {
+        let result = assess(blocked, &region, rate);
+        let item = &result.publication()[0];
+        assert_eq!(
+            item.classification,
+            Classification::FindingUnpriced {
+                guidance,
+                reason: NoSavingsReason::InstanceQuoteUnavailable,
+            }
+        );
+        assert!(matches!(
+            publish_unpriced(observation, item),
+            Err(PublishError::Blocked(found)) if found == guidance
+        ));
+    }
+}
+
+#[test]
 fn stopped_temporary_clone_remains_eligible_for_storage_cost_assessment() {
     let region = Region::parse("us-east-1").expect("valid fixture region");
     let index = offer_index(region.clone());
