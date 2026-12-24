@@ -43,6 +43,7 @@ pub enum StackState {
 }
 
 impl StackState {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == is_terminal_spec(*self),))]
     pub const fn is_terminal(&self) -> bool {
         matches!(
             self,
@@ -148,8 +149,78 @@ pub struct Assessment<'a> {
     pub classification: Classification,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+pub open spec fn is_terminal_spec(status: StackState) -> bool {
+    match status {
+        StackState::CreateComplete
+        | StackState::UpdateComplete
+        | StackState::RollbackComplete
+        | StackState::UpdateRollbackComplete
+        | StackState::CreateFailed
+        | StackState::RollbackFailed
+        | StackState::UpdateFailed => true,
+        StackState::InProgress | StackState::Deleted => false,
+    }
+}
+
+pub open spec fn cutoff_spec(assessed_at: i128, grace: i128) -> Option<i128> {
+    let diff = assessed_at as int - grace as int;
+    if i128::MIN as int <= diff && diff <= i128::MAX as int {
+        Some(diff as i128)
+    } else {
+        None
+    }
+}
+
+pub open spec fn classify_spec(evidence: StackEvidence, grace: i128) -> Classification {
+    match evidence.environment {
+        None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
+        Some(Environment::Production) => Classification::NotEligible,
+        Some(Environment::Sandbox) => match evidence.status {
+            None => Classification::NotAssessed(NotAssessedReason::MissingStatus),
+            Some(status) => if !is_terminal_spec(status) {
+                Classification::NotEligible
+            } else {
+                match evidence.expires_at_unix_seconds {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingExpiry),
+                    Some(expiry) => match evidence.assessed_at_unix_seconds {
+                        None => Classification::NotAssessed(
+                            NotAssessedReason::MissingAssessmentTime,
+                        ),
+                        Some(assessed_at) => match cutoff_spec(assessed_at, grace) {
+                            None => Classification::NotAssessed(
+                                NotAssessedReason::InvalidAssessmentTime,
+                            ),
+                            Some(cutoff) => if expiry > cutoff {
+                                Classification::NotEligible
+                            } else {
+                                match evidence.retention_protected {
+                                    None => Classification::NotAssessed(
+                                        NotAssessedReason::MissingProtection,
+                                    ),
+                                    Some(protected) => if protected {
+                                        Classification::Retained
+                                    } else {
+                                        Classification::Finding
+                                    },
+                                }
+                            },
+                        },
+                    },
+                }
+            },
+        },
+    }
+}
+}
+
 /// Classifies one stack from its stack-level evidence alone. Inventory and owner
 /// checks are applied by `assess` to stacks that would otherwise be findings.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(evidence, policy.grace_seconds),
+))]
 pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     match evidence.environment {
         None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
@@ -184,6 +255,10 @@ pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     }
 }
 
+fn is_actionable(evidence: StackEvidence) -> bool {
+    classify(evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
+}
+
 fn inventory_failure(record: Record<'_>) -> Option<NotAssessedReason> {
     let inventory = record.inventory;
     if inventory.stack_id != record.stack_id
@@ -207,10 +282,12 @@ fn inventory_failure(record: Record<'_>) -> Option<NotAssessedReason> {
 
 /// All records for one stack. Conflicts are detected against the first record; the
 /// first inventory failure across every record is kept, so out-of-scope resource rows
-/// fail closed even when they arrive after an in-scope row.
+/// fail closed even when they arrive after an in-scope row. A conflict is reported only
+/// when some record is assessable; a conflict where every record is not eligible is silent.
 struct Group<'a> {
     first: Record<'a>,
     conflicting: bool,
+    actionable: bool,
     inventory_failure: Option<NotAssessedReason>,
 }
 
@@ -219,6 +296,7 @@ impl<'a> Group<'a> {
         Self {
             first: record,
             conflicting: false,
+            actionable: is_actionable(record.evidence),
             inventory_failure: inventory_failure(record),
         }
     }
@@ -226,12 +304,17 @@ impl<'a> Group<'a> {
     fn absorb(&mut self, record: Record<'a>) {
         self.conflicting |=
             record.evidence != self.first.evidence || record.inventory != self.first.inventory;
+        self.actionable |= is_actionable(record.evidence);
         self.inventory_failure = self.inventory_failure.or_else(|| inventory_failure(record));
     }
 
     fn classification(&self) -> Classification {
         if self.conflicting {
-            return Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+            return if self.actionable {
+                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            } else {
+                Classification::NotEligible
+            };
         }
         match classify(self.first.evidence, PolicyRow::EXPIRED_SANDBOX_STACK) {
             Classification::Finding => self

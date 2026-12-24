@@ -5,7 +5,8 @@ Stack-level model of other.expired_sandbox_stack.
 Mirrors crates/assessment/src/waste/wother08.rs:
   classify  : environment -> status -> expiry (one day past the assessment instant)
               -> retention protection; Finding and Retained are the only eligible outcomes
-  assess    : records are grouped per stack; conflicting records fail closed; the
+  assess    : records are grouped per stack; a conflict fails closed when some record
+              is actionable and is silent when every record is NotEligible; the
               inventory/owner overlay applies only to would-be findings; NotEligible
               is never recorded.
 
@@ -27,7 +28,7 @@ Protections == {"protected", "unprotected", "unobserved"}
 Inventories == {"complete", "missing", "incomplete"}
 Owners == {"clear", "exempt", "missing", "incomplete"}
 Scopes == {"in_scope", "wrong_scope"}
-Conflicts == {"none", "conflict"}
+Conflicts == {"none", "conflict", "conflict_silent"}
 
 Case(env, status, expiry, prot, inv, owner, scope, conflict) ==
   [env |-> env, status |-> status, expiry |-> expiry, prot |-> prot,
@@ -52,7 +53,8 @@ CaseList == <<
   Case("sandbox", "terminal", 8, "unprotected", "complete", "exempt", "in_scope", "none"),
   Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "wrong_scope", "none"),
   Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "in_scope", "conflict"),
-  Case("sandbox", "terminal", 8, "protected", "missing", "clear", "in_scope", "none")
+  Case("sandbox", "terminal", 8, "protected", "missing", "clear", "in_scope", "none"),
+  Case("sandbox", "terminal", 11, "unprotected", "complete", "clear", "in_scope", "conflict_silent")
 >>
 CaseSet == {CaseList[i] : i \in 1..Len(CaseList)}
 
@@ -96,7 +98,8 @@ InventoryOutcome(c) ==
   ELSE Finding
 
 Classify(c) ==
-  IF c.conflict = "conflict" THEN NA_Conflict
+  IF c.conflict = "conflict_silent" THEN NotEligible
+  ELSE IF c.conflict = "conflict" THEN NA_Conflict
   ELSE LET e == ClassifyEvidence(c) IN
     IF e = Finding THEN InventoryOutcome(c) ELSE e
 

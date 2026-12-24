@@ -210,6 +210,18 @@ fn resource_outside_the_stack_inventory_fails_the_whole_stack() {
 }
 
 #[test]
+fn conflicting_records_that_are_all_not_eligible_stay_silent() {
+    let future = record(RESOURCE_A, evidence(Some(NOW + DAY)));
+    let later = record(RESOURCE_B, evidence(Some(NOW + 2 * DAY)));
+    assert!(assess(&[future, later]).is_empty());
+
+    let mut production = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    production.evidence.environment = Some(Environment::Production);
+    let future_sandbox = record(RESOURCE_A, evidence(Some(NOW + DAY)));
+    assert!(assess(&[future_sandbox, production]).is_empty());
+}
+
+#[test]
 fn missing_status_fails_closed_even_when_expired() {
     let mut no_status = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     no_status.evidence.status = None;
