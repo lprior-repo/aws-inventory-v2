@@ -994,6 +994,37 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     ) == None::<i128>);
 }
 
+fn production_notebook_billing_row_contracts() {
+    assert(wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, true, true, true, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        false, true, true, true, true, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, false, true, true, true, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, false, true, true, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, true, false, true, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, true, true, false, true, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, true, true, true, false, true,
+    ));
+    assert(!wml02::consumer::notebook_billing_row_matches_spec(
+        true, true, true, true, true, true, false,
+    ));
+    assert(wml02::consumer::notebook_usage_encoding_matches_spec(true, true, true));
+    assert(wml02::consumer::notebook_usage_encoding_matches_spec(true, false, false));
+    assert(!wml02::consumer::notebook_usage_encoding_matches_spec(false, false, false));
+    assert(!wml02::consumer::notebook_usage_encoding_matches_spec(true, true, false));
+}
+
 fn main() {
 }
 

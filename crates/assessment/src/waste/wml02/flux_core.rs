@@ -121,19 +121,19 @@ pub(crate) fn monthly_spend_usd_micros(scaled_amount: i128) -> Option<i128> {
     result.is_some() ==> result.unwrap() * scaled_usage == scaled_amount * 1000000,
     result.is_some() ==> result.unwrap() > 0,
 ))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Flux proves scaled_amount * 1_000_000 fits, scaled_usage > 0 and the remainder is zero before the division"
+)]
 pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> Option<i128> {
-    if scaled_amount <= 0
-        || scaled_usage <= 0
-        || scaled_amount > i128::MAX / 1_000_000
-        || scaled_usage > scaled_amount.checked_mul(1_000_000).unwrap_or(i128::MAX)
-    {
+    if scaled_amount <= 0 || scaled_usage <= 0 || scaled_amount > i128::MAX / 1_000_000 {
         return None;
     }
-    let numerator = scaled_amount.checked_mul(1_000_000)?;
-    if numerator.checked_rem(scaled_usage)? != 0 {
+    let numerator = scaled_amount * 1_000_000;
+    if scaled_usage > numerator || numerator % scaled_usage != 0 {
         return None;
     }
-    let rate = numerator.checked_div(scaled_usage)?;
+    let rate = numerator / scaled_usage;
     if rate <= 0 {
         return None;
     }
@@ -157,6 +157,60 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
                 numerator % scaled_usage == 0;
     }
     Some(rate)
+}
+
+#[cfg_attr(flux, flux::sig(fn(
+    usage_is_timed_storage: bool,
+    has_region_prefix: bool,
+    prefix_matches_region: bool,
+) -> bool[
+    usage_is_timed_storage && (!has_region_prefix || prefix_matches_region)
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (usage_is_timed_storage && (!has_region_prefix || prefix_matches_region)),
+))]
+pub(crate) fn notebook_usage_matches(
+    usage_is_timed_storage: bool,
+    has_region_prefix: bool,
+    prefix_matches_region: bool,
+) -> bool {
+    usage_is_timed_storage && (!has_region_prefix || prefix_matches_region)
+}
+
+#[cfg_attr(flux, flux::sig(fn(
+    usage_line: bool,
+    quantity_matches: bool,
+    resource_matches: bool,
+    service_matches: bool,
+    region_matches: bool,
+    account_matches: bool,
+    usage_matches: bool,
+) -> bool[
+    usage_line && quantity_matches && resource_matches && service_matches
+        && region_matches && account_matches && usage_matches
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (usage_line && quantity_matches && resource_matches && service_matches
+        && region_matches && account_matches && usage_matches),
+))]
+pub(crate) fn notebook_billing_row_matches(
+    usage_line: bool,
+    quantity_matches: bool,
+    resource_matches: bool,
+    service_matches: bool,
+    region_matches: bool,
+    account_matches: bool,
+    usage_matches: bool,
+) -> bool {
+    usage_line
+        && quantity_matches
+        && resource_matches
+        && service_matches
+        && region_matches
+        && account_matches
+        && usage_matches
 }
 
 #[cfg_attr(flux, flux::sig(fn(check: u8, kind: u8) -> bool[(check == 1 && kind == 1) || (check == 2 && kind == 2)]))]

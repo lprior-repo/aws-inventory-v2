@@ -320,6 +320,22 @@ pub fn production_monthly_spend_exact_usd_micro() -> bool {
 }
 
 #[flux::sig(fn() -> bool[true])]
+pub fn production_notebook_billing_row_contracts() -> bool {
+    wml02_flux_core::notebook_billing_row_matches(true, true, true, true, true, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(false, true, true, true, true, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, false, true, true, true, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, true, false, true, true, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, true, true, false, true, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, true, true, true, false, true, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, true, true, true, true, false, true)
+        && !wml02_flux_core::notebook_billing_row_matches(true, true, true, true, true, true, false)
+        && wml02_flux_core::notebook_usage_matches(true, true, true)
+        && wml02_flux_core::notebook_usage_matches(true, false, false)
+        && !wml02_flux_core::notebook_usage_matches(false, false, false)
+        && !wml02_flux_core::notebook_usage_matches(true, true, false)
+}
+
+#[flux::sig(fn() -> bool[true])]
 pub fn production_kind_eligibility_contracts() -> bool {
     production_kind_eligible(1, 1)
         && production_kind_eligible(2, 2)

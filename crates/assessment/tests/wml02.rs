@@ -193,6 +193,36 @@ fn monthly_evidence_with_usage(
     usage_start: &str,
     usage_end: &str,
 ) -> Result<MonthlyEvidence, SavingsProjectionError> {
+    monthly_evidence_with_row_overrides(
+        check,
+        finding,
+        key,
+        spend,
+        usage_amount,
+        usage,
+        usage_start,
+        usage_end,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+fn monthly_evidence_with_row_overrides(
+    check: CheckId,
+    finding: inventory_assessment::evidence::view::FindingView<'_>,
+    key: &ResourceKey,
+    spend: i128,
+    usage_amount: &str,
+    usage: &str,
+    usage_start: &str,
+    usage_end: &str,
+    service_override: Option<&str>,
+    region_override: Option<&str>,
+    account_override: Option<&str>,
+    resource_id_override: Option<&str>,
+) -> Result<MonthlyEvidence, SavingsProjectionError> {
     let amount = format!("{}.{:010}", spend / 1_000_000, (spend % 1_000_000) * 10_000);
     let storage_byte_hours = 1i128;
     let storage_usage_amount = "1";
@@ -221,9 +251,9 @@ fn monthly_evidence_with_usage(
         reservation_arn: None,
         bill_billing_period_start_date: Some("2026-01-01T00:00:00Z"),
         payer_account: Some(key.account.as_str()),
-        usage_account: Some(key.account.as_str()),
-        region: Some(key.region.as_str()),
-        service: Some(service),
+        usage_account: Some(account_override.unwrap_or(key.account.as_str())),
+        region: Some(region_override.unwrap_or(key.region.as_str())),
+        service: Some(service_override.unwrap_or(service)),
         usage: Some(usage),
         usage_start: Some(usage_start),
         usage_end: Some(usage_end),
@@ -234,7 +264,7 @@ fn monthly_evidence_with_usage(
         }),
         amount: Some(amount.as_str()),
         currency: Some("USD"),
-        resource_id: Some(row_resource_id),
+        resource_id: Some(resource_id_override.unwrap_or(row_resource_id)),
         bedrock_model: None,
     };
     let file = BillFile::ingest("ml-monthly", &[row])
@@ -1122,6 +1152,67 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities()
                 "2026-02-01T00:00:00Z",
             ),
             Err(SavingsProjectionError::EvidenceBindingMismatch),
+        );
+    }
+    let prefixed_storage = monthly_evidence_with_usage(
+        check,
+        finding_view,
+        one(&keys),
+        12_340_000,
+        "100",
+        "USE1-TimedStorage-ByteHrs",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )?;
+    let mut prefixed_signal = valid;
+    prefixed_signal.monthly_evidence = Some(prefixed_storage);
+    assert_eq!(
+        project_savings_row(&view, &safe, prefixed_signal),
+        Ok(initial.clone()),
+        "valid region-prefixed storage usage must remain bound to its exact notebook volume",
+    );
+    for (usage, service, region, account, resource) in [
+        ("USW2-TimedStorage-ByteHrs", None, None, None, None),
+        (
+            "TimedStorage-ByteHrs",
+            Some("AWS Data Transfer"),
+            None,
+            None,
+            None,
+        ),
+        ("TimedStorage-ByteHrs", None, Some("us-west-2"), None, None),
+        (
+            "TimedStorage-ByteHrs",
+            None,
+            None,
+            Some("999999999999"),
+            None,
+        ),
+        (
+            "TimedStorage-ByteHrs",
+            None,
+            None,
+            None,
+            Some("vol-0deadbeef"),
+        ),
+    ] {
+        assert_eq!(
+            monthly_evidence_with_row_overrides(
+                check,
+                finding_view,
+                one(&keys),
+                12_340_000,
+                "100",
+                usage,
+                "2026-01-01T00:00:00Z",
+                "2026-02-01T00:00:00Z",
+                service,
+                region,
+                account,
+                resource,
+            ),
+            Err(SavingsProjectionError::EvidenceBindingMismatch),
+            "billing row must reject wrong usage/service/region/account/storage identity",
         );
     }
     for wrong_usage in [

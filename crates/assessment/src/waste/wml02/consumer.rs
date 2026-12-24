@@ -34,8 +34,74 @@ pub struct MonthlyEvidence {
 #[cfg(inventory_verus)]
 verus! {
 
+pub open spec fn notebook_usage_encoding_matches_spec(
+    usage_is_timed_storage: bool,
+    has_region_prefix: bool,
+    prefix_matches_region: bool,
+) -> bool {
+    usage_is_timed_storage && (!has_region_prefix || prefix_matches_region)
+}
+
+pub open spec fn notebook_billing_row_matches_spec(
+    usage_line: bool,
+    quantity_matches: bool,
+    resource_matches: bool,
+    service_matches: bool,
+    region_matches: bool,
+    account_matches: bool,
+    usage_matches: bool,
+) -> bool {
+    usage_line && quantity_matches && resource_matches && service_matches
+        && region_matches && account_matches && usage_matches
+}
+
 pub open spec fn digests_equal_spec(left: [u8; 32], right: [u8; 32]) -> bool {
     super::digest_equal_spec(left, right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == notebook_usage_encoding_matches_spec(
+        usage_is_timed_storage, has_region_prefix, prefix_matches_region,
+    ),
+))]
+pub(crate) fn notebook_usage_encoding_matches(
+    usage_is_timed_storage: bool,
+    has_region_prefix: bool,
+    prefix_matches_region: bool,
+) -> bool {
+    super::flux_core::notebook_usage_matches(
+        usage_is_timed_storage,
+        has_region_prefix,
+        prefix_matches_region,
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == notebook_billing_row_matches_spec(
+        usage_line, quantity_matches, resource_matches, service_matches,
+        region_matches, account_matches, usage_matches,
+    ),
+))]
+pub(crate) fn notebook_billing_row_matches(
+    usage_line: bool,
+    quantity_matches: bool,
+    resource_matches: bool,
+    service_matches: bool,
+    region_matches: bool,
+    account_matches: bool,
+    usage_matches: bool,
+) -> bool {
+    super::flux_core::notebook_billing_row_matches(
+        usage_line,
+        quantity_matches,
+        resource_matches,
+        service_matches,
+        region_matches,
+        account_matches,
+        usage_matches,
+    )
 }
 
 pub open spec fn digest_is_nonzero_spec(digest: [u8; 32]) -> bool {
@@ -420,15 +486,53 @@ fn is_region_code(prefix: &str) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+fn notebook_usage_encoding_matches(
+    usage_is_timed_storage: bool,
+    has_region_prefix: bool,
+    prefix_matches_region: bool,
+) -> bool {
+    super::flux_core::notebook_usage_matches(
+        usage_is_timed_storage,
+        has_region_prefix,
+        prefix_matches_region,
+    )
+}
+
+#[cfg(not(inventory_verus))]
+fn notebook_billing_row_matches(
+    usage_line: bool,
+    quantity_matches: bool,
+    resource_matches: bool,
+    service_matches: bool,
+    region_matches: bool,
+    account_matches: bool,
+    usage_matches: bool,
+) -> bool {
+    super::flux_core::notebook_billing_row_matches(
+        usage_line,
+        quantity_matches,
+        resource_matches,
+        service_matches,
+        region_matches,
+        account_matches,
+        usage_matches,
+    )
+}
+
+#[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
-    let usage = match usage.split_once('-') {
-        Some((prefix, suffix)) if has_usage_region_prefix(prefix, region) => suffix,
-        Some((prefix, _)) if is_region_code(prefix) => return false,
-        _ => usage,
+    let (usage, has_region_prefix, prefix_matches_region) = match usage.split_once('-') {
+        Some((prefix, suffix)) if has_usage_region_prefix(prefix, region) => (suffix, true, true),
+        Some((prefix, _)) if is_region_code(prefix) => ("", true, false),
+        _ => (usage, false, false),
     };
     match check {
         CheckId::UnusedProvisionedBedrockThroughput => usage == "ProvisionedModelUnits",
-        CheckId::InactiveNotebook => usage == "TimedStorage-ByteHrs",
+        CheckId::InactiveNotebook => notebook_usage_encoding_matches(
+            usage == "TimedStorage-ByteHrs",
+            has_region_prefix,
+            prefix_matches_region,
+        ),
     }
 }
 
@@ -744,17 +848,23 @@ impl MonthlyEvidence {
         let expected_byte_hours = evidence
             .attached_storage_byte_hours
             .and_then(|hours| hours.checked_mul(10_000_000_000));
-        if line.line_item_type() != "Usage"
-            || expected_byte_hours != Some(line.usage_amount().scaled_units())
-            || line.resource_id() != Some(storage.id.as_str())
-            || normalized.usage() != "TimedStorage-ByteHrs"
-            || !matches!(normalized.service(), "Amazon SageMaker" | "AmazonSageMaker")
-            || normalized.region() != storage.region.as_str()
-            || normalized
+        let billing_row_matches = notebook_billing_row_matches(
+            line.line_item_type() == "Usage",
+            expected_byte_hours == Some(line.usage_amount().scaled_units()),
+            line.resource_id() == Some(storage.id.as_str()),
+            matches!(normalized.service(), "Amazon SageMaker" | "AmazonSageMaker"),
+            normalized.region() == storage.region.as_str(),
+            normalized
                 .usage_account()
                 .unwrap_or_else(|| normalized.payer_account())
-                != storage.account.as_str()
-        {
+                == storage.account.as_str(),
+            source_usage_matches(
+                CheckId::InactiveNotebook,
+                normalized.usage(),
+                storage.region.as_str(),
+            ),
+        );
+        if !billing_row_matches {
             return Err(SavingsProjectionError::EvidenceBindingMismatch);
         }
         Self::from_bill_line_for_resource(
