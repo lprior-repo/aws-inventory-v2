@@ -231,6 +231,7 @@ pub enum UnpricedReason {
     MissingPrice,
     MissingProvenance,
     InvalidPrice,
+    UnadmittedProvenance,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -274,7 +275,6 @@ pub struct CoreAssessment {
     pub remediation: Remediation,
 }
 
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == verified_savings_admitted_spec(
@@ -892,6 +892,18 @@ pub fn evaluate(
         result.unpriced_reason = Some(UnpricedReason::InvalidPrice);
         return result;
     }
+    if !verified_savings_admitted(
+        result.decision,
+        id,
+        id,
+        subject,
+        summary.subject,
+        Some(provenance),
+        amount,
+    ) {
+        result.unpriced_reason = Some(UnpricedReason::UnadmittedProvenance);
+        return result;
+    }
     result.amount_minor = Some(amount);
     result.provenance = Some(provenance);
     result.unpriced_reason = None;
@@ -1108,6 +1120,8 @@ verus! {
                     unpriced_spec(base, UnpricedReason::MissingProvenance)
                 } else if price.amount_minor.is_none() || price.amount_minor.unwrap() < 0 {
                     unpriced_spec(base, UnpricedReason::InvalidPrice)
+                } else if price.provenance != Some(PriceProvenance::AwsPriceList) {
+                    unpriced_spec(base, UnpricedReason::UnadmittedProvenance)
                 } else {
                     priced_spec(base, price)
                 }
@@ -1375,6 +1389,53 @@ verus! {
         assert(result.evidence.is_some());
         assert(result.amount_minor == Some(42));
         assert(result.provenance == Some(PriceProvenance::AwsPriceList));
+        result
+    }
+
+    /// Every amount the production evaluation can publish is backed by AWS price-list provenance.
+    pub proof fn published_implies_aws_provenance(
+        id: PolicyId,
+        evidence: NetworkEvidence,
+        price: CorePrice,
+    )
+        requires
+            evaluate_spec(id, evidence, Some(price)).amount_minor.is_some(),
+        ensures
+            price.provenance == Some(PriceProvenance::AwsPriceList),
+    {
+        reveal(evaluate_spec);
+        reveal(match_spec);
+        reveal(match_base_spec);
+        reveal(summary_spec);
+        reveal(unpriced_spec);
+        reveal(conflicting_price_spec);
+    }
+
+    pub fn unadmitted_provenance_witness() -> (result: CoreAssessment)
+        ensures
+            result.policy_id == PolicyId::UnreferencedResolverEndpoint,
+            result.subject == Some(SubjectId(7)),
+            result.decision == Decision::Match,
+            result.evidence.is_some(),
+            result.amount_minor.is_none(),
+            result.provenance.is_none(),
+            result.unpriced_reason == Some(UnpricedReason::UnadmittedProvenance),
+    {
+        let evidence = witness_evidence(PolicyId::UnreferencedResolverEndpoint);
+        let mut price = witness_price(PolicyId::UnreferencedResolverEndpoint);
+        price.provenance = Some(PriceProvenance::CostAndUsageReport);
+        let result = evaluate(
+            PolicyId::UnreferencedResolverEndpoint,
+            evidence,
+            Some(price),
+        );
+        assert(result.policy_id == PolicyId::UnreferencedResolverEndpoint);
+        assert(result.subject == Some(SubjectId(7)));
+        assert(result.decision == Decision::Match);
+        assert(result.evidence.is_some());
+        assert(result.amount_minor.is_none());
+        assert(result.provenance.is_none());
+        assert(result.unpriced_reason == Some(UnpricedReason::UnadmittedProvenance));
         result
     }
 

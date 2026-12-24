@@ -18,6 +18,17 @@ fn main() {
     assert(resolver.amount_minor == Some(42));
     assert(resolver.provenance == Some(network06_decision::PriceProvenance::AwsPriceList));
 
+    let unadmitted = network06_decision::unadmitted_provenance_witness();
+    assert(unadmitted.policy_id == network06_decision::PolicyId::UnreferencedResolverEndpoint);
+    assert(unadmitted.decision == network06_decision::Decision::Match);
+    assert(unadmitted.evidence.is_some());
+    assert(unadmitted.amount_minor.is_none());
+    assert(unadmitted.provenance.is_none());
+    assert(
+        unadmitted.unpriced_reason
+            == Some(network06_decision::UnpricedReason::UnadmittedProvenance)
+    );
+
     let accepted_again = network06_decision::resolver_priced_witness();
     assert(accepted_again.subject == Some(network06_decision::SubjectId(7)));
     assert(accepted_again.policy_id == network06_decision::PolicyId::UnreferencedResolverEndpoint);

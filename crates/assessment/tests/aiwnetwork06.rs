@@ -545,6 +545,18 @@ proptest! {
 }
 
 #[test]
+fn cost_and_usage_report_quote_is_not_published() -> TestResult {
+    let mut item = observation(PolicyId::UnreferencedResolverEndpoint)?;
+    price_mut(&mut item)?.provenance = Some(PriceProvenance::CostAndUsageReport);
+    let result = assess(&item);
+    ensure_eq!(result.decision, Decision::Match);
+    ensure!(result.evidence.is_some(), "matched evidence must be retained");
+    ensure_eq!(result.unpriced_reason, Some(UnpricedReason::UnadmittedProvenance));
+    ensure_no_savings(&result)?;
+    Ok(())
+}
+
+#[test]
 fn hosted_zone_without_associations_or_queries_still_matches() -> TestResult {
     let mut item = observation(PolicyId::UnusedPrivateHostedZone)?;
     item.evidence.quantity_scaled = Some(0);

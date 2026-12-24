@@ -67,13 +67,16 @@ WrongUnit == [ResolverValid EXCEPT !.price.unit = "fortnights"]
 LowercaseHours == [ResolverValid EXCEPT !.price.unit = "hours"]
 ForgedSuccess == [ResolverValid EXCEPT !.price.provenance = "caller",
                   !.price.amount_minor = 999, !.price.binding = FALSE]
+\* A genuine AWS-bound quote whose provenance is the cost-and-usage report: it is a match
+\* with evidence, but its quote is not admitted as published savings.
+CostUsageReportQuote == [ResolverValid EXCEPT !.price.provenance = "cost-and-usage-report"]
 
 AllInputs == {ResolverValid, HostedZoneValid, MissingRequired, MissingInterval,
               MissingScope, ZeroTimeResolver, ZeroTimeHostedZone, MissingUsage, Active,
               ResolverActiveMissingScope, HostedActiveMissingScope,
               ShortResolverInterval, ShortHostedZoneWindow, LongHostedZoneWindow,
               AboveQuantity, Protected, HostedZoneInUse,
-              WrongUnit, LowercaseHours, ForgedSuccess}
+              WrongUnit, LowercaseHours, ForgedSuccess, CostUsageReportQuote}
 
 ExpectedKind(id) == IF id = ResolverID THEN "resolver-endpoint" ELSE "private-hosted-zone"
 ExpectedSource(id) == IF id = ResolverID THEN "route53-resolver" ELSE "route53-hosted-zones"
@@ -85,20 +88,23 @@ PriceConflicts(input) ==
        \/ input.price.interval_ms # input.interval_ms
        \/ input.price.source # input.source
 
-PriceVerified(input) ==
+PriceBound(input) ==
     /\ input.id = ResolverID
     /\ input.price.binding
     /\ input.price.subject = input.subject
     /\ input.price.interval_ms = input.interval_ms
     /\ input.price.source = input.source
     /\ input.price.unit \in {"Hrs", "Hours", "hours"}
-    /\ input.price.provenance = "aws-price-list"
     /\ input.price.amount_minor = input.quantity_scaled * 42
     /\ input.price.service = "route53"
     /\ input.price.region = input.region
     /\ input.price.resource = input.subject
     /\ input.price.quantity = input.quantity_scaled
     /\ input.price.amount_minor = input.price.quantity * 42
+
+PriceVerified(input) ==
+    /\ PriceBound(input)
+    /\ input.price.provenance = "aws-price-list"
 
 Classify(input) ==
     IF \/ input.subject = 0
@@ -131,7 +137,7 @@ Classify(input) ==
             /\ input.price.unit \notin {"Hrs", "Hours", "hours"}
          THEN "unknown"
     ELSE IF input.price.present
-            /\ ~PriceVerified(input)
+            /\ ~PriceBound(input)
          THEN "unknown"
     ELSE "match"
 
@@ -152,6 +158,8 @@ UnpricedReason(input) ==
          THEN "missing-price"
     ELSE IF input.price.provenance = ""
          THEN "missing-provenance"
+    ELSE IF input.price.provenance # "aws-price-list"
+         THEN "unadmitted-provenance"
     ELSE "invalid-price"
 
 Reason(input) ==
@@ -195,13 +203,19 @@ Calls ==
                                     ZeroTimeResolver, ZeroTimeHostedZone, Active,
                                     ResolverActiveMissingScope, HostedActiveMissingScope,
                                     ResolverValid, ForgedSuccess,
-                                    WrongUnit, LowercaseHours>>
+                                    WrongUnit, LowercaseHours, CostUsageReportQuote>>
       [] Scenario = "boundary" -> <<ResolverValid, ShortResolverInterval,
                                      ShortHostedZoneWindow, HostedZoneValid,
                                      LongHostedZoneWindow, Protected>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult}
                \cup {Result(input) : input \in AllInputs}
+
+\* A result is published exactly when the public surface admits it as AWS-price-list savings.
+Published(r) ==
+    /\ r.classification = "match"
+    /\ r.provenance = "aws-price-list"
+    /\ r.amount_minor >= 0
 
 VARIABLES phase, call, public_result, history, publication
 vars == <<phase, call, public_result, history, publication>>
@@ -218,7 +232,9 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ public_result' = Result(Calls[call])
     /\ history' = Append(history, Result(Calls[call]))
-    /\ publication' = <<>>
+    /\ publication' = IF Amount(Calls[call]) >= 0
+                      THEN Append(publication, Result(Calls[call]))
+                      ELSE publication
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -266,14 +282,12 @@ UnknownAndRejectedHaveNoSavings ==
          /\ Result(input).unpriced_reason = ""
     /\ public_result.classification # "match" =>
          /\ public_result.amount_minor = NoAmount
-         /\ publication = <<>>
 
 MissingUsageNeverSavings ==
     /\ Classify(MissingUsage) = "unknown"
     /\ Amount(MissingUsage) = NoAmount
     /\ Result(MissingUsage).amount_minor = NoAmount
     /\ ~Result(MissingUsage).evidence
-    /\ publication = <<>>
 
 MissingObservationsRejected ==
     /\ Classify(MissingRequired) = "unknown"
@@ -316,8 +330,7 @@ HostedZoneInUseNeverMatches ==
     /\ Amount(HostedZoneInUse) = NoAmount
 
 NoUnverifiedOrDuplicatePublication ==
-    /\ Len(publication) <= 1
-    /\ publication = <<>>
+    publication = SelectSeq(history, Published)
 
 WindowAndProtectionBoundaries ==
     /\ Classify(ResolverValid) = "match"
@@ -346,7 +359,6 @@ UnpricedAndRecovered ==
         /\ (Len(history) < 10 \/ history[10].amount_minor = NoAmount)
         /\ (Len(history) < 12 \/ history[12].classification = "match")
         /\ (Len(history) < 12 \/ history[12].amount_minor = 42)
-        /\ publication = <<>>
 
 \* Valid resolver evidence with a valid AWS price list quote is published as priced savings.
 ResolverWitness ==
@@ -360,7 +372,7 @@ ResolverWitness ==
     /\ public_result.evidence
     /\ public_result.amount_minor = 42
     /\ public_result.provenance = "aws-price-list"
-    /\ publication = <<>>
+    /\ publication = <<Result(ResolverValid), Result(ResolverValid)>>
 
 \* Valid hosted-zone evidence without a quote is published as explicit unpriced.
 HostedZoneWitness ==
@@ -383,7 +395,7 @@ HostedZoneWitness ==
 AdverseWitness ==
     /\ Scenario = "adverse"
     /\ phase = "done"
-    /\ Len(history) = 12
+    /\ Len(history) = 13
     /\ \A i \in 1..3 :
          /\ history[i].classification = "unknown"
          /\ history[i].amount_minor = NoAmount
@@ -414,8 +426,12 @@ AdverseWitness ==
     /\ history[12].classification = "match"
     /\ history[12].amount_minor = 42
     /\ history[12].evidence
-    /\ public_result = history[12]
-    /\ publication = <<>>
+    /\ history[13].classification = "match"
+    /\ history[13].amount_minor = NoAmount
+    /\ history[13].unpriced_reason = "unadmitted-provenance"
+    /\ history[13].evidence
+    /\ public_result = history[13]
+    /\ publication = <<Result(ResolverValid), Result(LowercaseHours)>>
 
 BoundaryWitness ==
     /\ Scenario = "boundary"
@@ -437,7 +453,7 @@ BoundaryWitness ==
     /\ history[6].classification = "excluded"
     /\ history[6].remediation = "blocked"
     /\ public_result = history[6]
-    /\ publication = <<>>
+    /\ publication = <<Result(ResolverValid)>>
 
 NotReachedResolver == ~ResolverWitness
 NotReachedHostedZone == ~HostedZoneWitness
