@@ -36,6 +36,8 @@ const SNAPSHOT: Identity = Identity::Snapshot {
     finished_at_ms: 1_735_689_600_000,
 };
 const DIGEST: [u8; 32] = [9; 32];
+static EMPTY_WASTE: crate::report_command::waste::Waste<'static> =
+    crate::report_command::waste::Waste::EMPTY;
 
 fn keys(count: usize) -> Boxed<Vec<ResourceKey>> {
     (0..count)
@@ -93,6 +95,7 @@ fn report<'a>(
         selected,
         counts: decision::count(selected.iter().map(|item| item.disposition)).ok_or("overflow")?,
         scopes,
+        waste: &EMPTY_WASTE,
         cost,
         queries,
     })
@@ -239,6 +242,13 @@ fn denominators_are_known_only_when_everything_is_classified() {
     );
 }
 
+fn section_green(sections: &[serde_json::Value], id: &str) -> Option<bool> {
+    sections
+        .iter()
+        .find(|section| section["id"] == id)
+        .and_then(|section| section["is_green"].as_bool())
+}
+
 #[test]
 fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
     let keys = keys(3)?;
@@ -252,10 +262,9 @@ fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
     let bytes = render_json(&view, &report)?.map_err(|refusal| refusal.to_string())?;
     let text = String::from_utf8(bytes)?;
     let decoded = decode(&text)?;
-    assert!(
-        decoded.is_green(),
-        "a complete section with every resource classified"
-    );
+    assert_eq!(section_green(decoded.sections(), "inventory"), Some(true));
+    assert_eq!(section_green(decoded.sections(), "waste"), Some(false));
+    assert!(!decoded.is_green(), "waste evidence is incomplete");
     let client = decoded
         .extensions()
         .get("client_report")
@@ -321,7 +330,8 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
             "estate.csv",
             "scopes.csv",
             "cost.csv",
-            "queries.csv"
+            "queries.csv",
+            "waste.csv"
         ]
     );
     let text = |index: usize| -> Boxed<String> {
@@ -347,7 +357,16 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
     );
     let without = report_of_nothing_optional(&selected, &scopes)?;
     let files = render_csv(&view, &without)?.map_err(|refusal| refusal.to_string())?;
-    assert_eq!(files.len(), 4);
+    assert_eq!(
+        files.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [
+            "report.csv",
+            "inventory.csv",
+            "estate.csv",
+            "scopes.csv",
+            "waste.csv"
+        ]
+    );
     Ok(())
 }
 
@@ -530,7 +549,9 @@ proptest! {
             .map_err(|refusal| TestCaseError::fail(refusal.to_string()))?;
         let text = String::from_utf8(bytes.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let decoded = decode(&text).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        prop_assert_eq!(decoded.is_green(), complete);
+        prop_assert_eq!(section_green(decoded.sections(), "inventory"), Some(complete));
+        prop_assert_eq!(section_green(decoded.sections(), "waste"), Some(false));
+        prop_assert!(!decoded.is_green());
         let estate = decoded.extensions().get("client_report").and_then(|value| value.get("estate")).cloned().unwrap_or_default();
         let sum = ["deployed", "excluded", "unknown", "unreadable"].iter().filter_map(|key| estate.get(*key).and_then(serde_json::Value::as_u64)).sum::<u64>();
         prop_assert_eq!(sum, u64::try_from(dispositions.len()).unwrap_or(u64::MAX));

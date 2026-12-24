@@ -1,0 +1,9 @@
+AssessmentWContainers07.happy.expect-violation.cfg	12	Invariant NotReachedHappyWitness is violated.
+AssessmentWContainers07.failure.expect-violation.cfg	12	Invariant NotReachedFailureWitness is violated.
+AssessmentWContainers07.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicateWitness is violated.
+AssessmentWContainers07.recovery.expect-violation.cfg	12	Invariant NotReachedRecoveryWitness is violated.
+AssessmentWContainers07.edge.expect-violation.cfg	12	Invariant NotReachedNearMissWitness is violated.
+AssessmentWContainers07.missing-scope.expect-violation.cfg	12	Invariant NotReachedMissingScopeWitness is violated.
+AssessmentWContainers07.missing-observation.expect-violation.cfg	12	Invariant NotReachedMissingObservationWitness is violated.
+AssessmentWContainers07.scheduled-exclusion.expect-violation.cfg	12	Invariant NotReachedScheduledExclusionWitness is violated.
+AssessmentWContainers07.standby-exclusion.expect-violation.cfg	12	Invariant NotReachedStandbyExclusionWitness is violated.
