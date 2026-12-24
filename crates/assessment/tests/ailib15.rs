@@ -48,33 +48,25 @@ fn container_subject_binding_matches_production_catalog() {
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
     let kind = Kind::parse(KIND)?;
-    let schema = Arc::new(inventory_core::inventory::KindSchema::new(
-        kind.clone(),
-        inventory_core::inventory::SqlName::parse("cluster")?,
-        vec![inventory_core::inventory::Column::new(
-            vec![FieldId::new(26_218)?],
-            ScalarType::Text,
-        )?],
-    )?);
-    if schema.kind().as_str() != Subject::Containers.catalog_kind() {
+    if kind.as_str() != Subject::Containers.catalog_kind() {
         return Err(std::io::Error::other(
             "catalog ECS cluster kind differs from production subject kind",
         )
         .into());
     }
-    let state_path = schema
-        .columns()
-        .iter()
-        .find_map(|column| {
-            let [field] = column.path() else {
-                return None;
-            };
-            let is_status = catalog.catalog().field_name(*field).ok() == Some("Status");
-            (is_status && column.scalar() == ScalarType::Text).then_some(vec![*field])
-        })
-        .ok_or_else(|| {
-            std::io::Error::other("catalog has no direct text ECS cluster status field")
-        })?;
+    let status = catalog
+        .catalog()
+        .field_id(ailib15::STATE_FIELD_NAME)?
+        .ok_or_else(|| std::io::Error::other("catalog has no native ECS cluster status field"))?;
+    let schema = Arc::new(inventory_core::inventory::KindSchema::new(
+        kind,
+        inventory_core::inventory::SqlName::parse("cluster")?,
+        vec![inventory_core::inventory::Column::new(
+            vec![status],
+            ScalarType::Text,
+        )?],
+    )?);
+    let state_path = vec![status];
     Ok((schema, state_path))
 }
 
@@ -318,15 +310,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -338,8 +328,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -347,8 +336,7 @@ async fn run_consumer(
         .run(
             Subject::Containers,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -418,12 +406,12 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert!(
         example
             .description
-            .contains("complete detail with absent Status forms a NULL group")
+            .contains("complete detail with absent `status` forms a NULL group")
     );
     assert!(
         example
             .description
-            .contains("absent Status with incomplete detail is unobserved and excluded")
+            .contains("absent `status` with incomplete detail is unobserved and excluded")
     );
     Ok(())
 }
@@ -469,11 +457,11 @@ fn assert_projection(tables: &SnapshotTables) -> TestResult {
 }
 
 async fn assert_all_answers(
-    pack: &InventoryPack<'_>,
+    direct: &InventoryPack<'_>,
     library: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult {
+    let pack = direct;
     for question in Question::ALL {
         let documentation = pack.documentation(question);
         assert_eq!(documentation.stable_name, expected_name(question));
@@ -502,22 +490,22 @@ async fn assert_all_answers(
             assert!(
                 documentation
                     .eligibility
-                    .contains("complete detail with absent Status forms a NULL group")
+                    .contains("complete detail with absent `status` forms a NULL group")
             );
             assert!(
                 documentation
                     .eligibility
-                    .contains("absent Status with incomplete detail is unobserved and excluded")
+                    .contains("absent `status` with incomplete detail is unobserved and excluded")
             );
         }
         let rows = expected(question);
         assert_rows(
-            run_pack(pack, question, tables, coverage, None, None).await?,
+            run_pack(pack, question, projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(library, question, tables, coverage, None, None).await?,
+            run_consumer(library, question, projection, None, None).await?,
             question,
             rows,
         )?;
@@ -529,10 +517,10 @@ async fn assert_all_answers(
 async fn all_five_container_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Containers)?.into_parts();
+    let projection = fixture.project(Subject::Containers)?.into_parts();
     let direct = ailib15::new(&schema)?;
     let consumer = InventoryLibrary::new(&schema)?;
-    assert_projection(&tables)?;
+    assert_projection(projection.tables())?;
     assert_registration(&direct)?;
     let registered = ailib15::register(&schema)?;
     assert_registration(&registered)?;
@@ -541,7 +529,7 @@ async fn all_five_container_questions_match_independent_native_fixture_answers()
             .pack(Subject::Containers)
             .ok_or_else(|| std::io::Error::other("ECS container pack is not registered"))?,
     )?;
-    assert_all_answers(&direct, &consumer, &tables, &coverage).await
+    assert_all_answers(&direct, &consumer, &projection).await
 }
 
 #[tokio::test]
@@ -556,8 +544,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -571,11 +558,11 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&consumer, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&consumer, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -583,8 +570,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -595,8 +581,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -607,8 +592,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -620,8 +604,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -639,15 +622,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(
-                &consumer,
-                question,
-                &single_scope.0,
-                &single_scope.1,
-                None,
-                None
-            )
-            .await,
+            run_consumer(&consumer, question, &single_scope, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -655,8 +630,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &single_scope.0,
-            &single_scope.1,
+            &single_scope,
             Some(ACCOUNT_A),
             None,
         )
@@ -669,7 +643,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .recovered()
         .project(Subject::Containers)?
         .into_parts();
-    assert_all_answers(&direct, &consumer, &recovered.0, &recovered.1).await
+    assert_all_answers(&direct, &consumer, &recovered).await
 }
 
 fn assert_conflicting_container_identity(capture: &CapturedInventory) {
@@ -726,11 +700,11 @@ proptest! {
             let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question);
-                let before = run_pack(&pack, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&pack, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&pack, question, &changed.0, &changed.1, None, None).await
+                let after = run_pack(&pack, question, &changed, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&consumer, question, &changed.0, &changed.1, None, None).await
+                let consumed = run_consumer(&consumer, question, &changed, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

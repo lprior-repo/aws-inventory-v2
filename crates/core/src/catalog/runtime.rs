@@ -21,6 +21,10 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
+
+#[cfg(test)]
+#[path = "../../tests/support/base_catalog.rs"]
+pub(crate) mod test_support;
 pub use types::{
     ArnOwnerRule, ArnRegionRule, ArnResourceKind, BindingAlternativePlan, BindingPlan,
     BindingSource, BindingTransform, BindingValue, CallablePlan, CatalogSourceProvenance,

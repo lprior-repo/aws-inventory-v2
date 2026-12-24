@@ -47,9 +47,9 @@ fn unmatched_lookback_one_above_is_admitted() -> bool {
     )
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn stopped_age_at_threshold_is_admitted() -> bool {
-    rds_decision::observation_meets_threshold(
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn stopped_age_at_threshold_is_rejected() -> bool {
+    rds_decision::stopped_age_exceeds_threshold(
         rds_decision::STOPPED_THRESHOLD_HOURS,
         rds_decision::STOPPED_THRESHOLD_HOURS,
     )
@@ -57,7 +57,7 @@ fn stopped_age_at_threshold_is_admitted() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn stopped_age_one_below_is_rejected() -> bool {
-    rds_decision::observation_meets_threshold(
+    rds_decision::stopped_age_exceeds_threshold(
         rds_decision::STOPPED_THRESHOLD_HOURS - 1,
         rds_decision::STOPPED_THRESHOLD_HOURS,
     )
@@ -65,7 +65,7 @@ fn stopped_age_one_below_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn stopped_age_one_above_is_admitted() -> bool {
-    rds_decision::observation_meets_threshold(
+    rds_decision::stopped_age_exceeds_threshold(
         rds_decision::STOPPED_THRESHOLD_HOURS + 1,
         rds_decision::STOPPED_THRESHOLD_HOURS,
     )

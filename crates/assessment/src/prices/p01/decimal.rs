@@ -168,30 +168,46 @@ pub(crate) fn parse_digits(bytes: &[u8], start: usize, end: usize) -> Result<u12
     }
     let mut index = start;
     let mut value = 0u128;
-    #[cfg_attr(inventory_verus, verus_spec(
+    macro_rules! parse_digit_loop {
+        ($emit:ident $($spec:tt)*) => {
+            $emit! {
+                while index < end $($spec)* {
+                    let byte = *bytes.get(index).ok_or(DecimalError::Invalid)?;
+                    if !is_ascii_digit(byte) {
+                        return Err(DecimalError::Invalid);
+                    }
+                    let digit = byte.checked_sub(b'0').ok_or(DecimalError::Invalid)?;
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        if decimal_digits(bytes@, start as int, end as int) {
+                            prefix_bound(bytes@, start as int, index as int + 1, end as int);
+                            assert(digits(bytes@, start as int, index as int + 1) == value as int * 10 + digit as int);
+                        }
+                    }
+                    value = checked_decimal_step(value, digit).ok_or(DecimalError::Overflow)?;
+                    #[cfg(inventory_verus)]
+                    proof! { assert(digits(bytes@, start as int, index as int + 1) == value as int); }
+                    index = index.saturating_add(1);
+                }
+            }
+        };
+    }
+    #[cfg(inventory_verus)]
+    parse_digit_loop!(verus_exec_expr
         invariant
             start <= index <= end <= bytes.len(),
             decimal_digits(bytes@, start as int, index as int),
             value as int == digits(bytes@, start as int, index as int),
         decreases end - index,
-    ))]
-    while index < end {
-        let byte = *bytes.get(index).ok_or(DecimalError::Invalid)?;
-        if !is_ascii_digit(byte) {
-            return Err(DecimalError::Invalid);
+    );
+    #[cfg(not(inventory_verus))]
+    {
+        macro_rules! rust_expr {
+            ($expr:expr) => {
+                $expr
+            };
         }
-        let digit = byte.checked_sub(b'0').ok_or(DecimalError::Invalid)?;
-        #[cfg(inventory_verus)]
-        proof! {
-            if decimal_digits(bytes@, start as int, end as int) {
-                prefix_bound(bytes@, start as int, index as int + 1, end as int);
-                assert(digits(bytes@, start as int, index as int + 1) == value as int * 10 + digit as int);
-            }
-        }
-        value = checked_decimal_step(value, digit).ok_or(DecimalError::Overflow)?;
-        #[cfg(inventory_verus)]
-        proof! { assert(digits(bytes@, start as int, index as int + 1) == value as int); }
-        index = index.saturating_add(1);
+        parse_digit_loop!(rust_expr);
     }
     Ok(value)
 }
@@ -215,7 +231,56 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
     let start = if negative || first == b'+' { 1usize } else { 0 };
     let mut point = bytes.len();
     let mut index = start;
-    #[cfg_attr(inventory_verus, verus_spec(
+    macro_rules! parse_units_loop {
+        ($emit:ident $($spec:tt)*) => {
+            $emit! {
+                while index < bytes.len() $($spec)* {
+                    #[cfg(inventory_verus)]
+                    proof! {
+                        if valid(bytes@) {
+                            let p = separator(bytes@);
+                            if index < p {
+                                assert(decimal_digits(bytes@, start as int, p));
+                                assert(48 <= bytes@[index as int] <= 57);
+                            } else if index > p {
+                                assert(decimal_digits(bytes@, p + 1, bytes@.len() as int));
+                                assert(48 <= bytes@[index as int] <= 57);
+                            }
+                        }
+                    }
+                    let byte = *bytes.get(index).ok_or(DecimalError::Invalid)?;
+                    #[cfg(inventory_verus)]
+                    proof! { reveal_with_fuel(scan, 2); }
+                    if byte == b'.' {
+                        if point != bytes.len() || index == start {
+                            #[cfg(inventory_verus)]
+                            proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
+                            return Err(DecimalError::Invalid);
+                        }
+                        point = index;
+                    } else {
+                        if !is_ascii_digit(byte) {
+                            #[cfg(inventory_verus)]
+                            proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
+                            return Err(DecimalError::Invalid);
+                        }
+                        #[cfg(inventory_verus)]
+                        proof! {
+                            if valid(bytes@) {
+                                assert(valid_at(bytes@, separator(bytes@)));
+                                assert(byte == bytes@[index as int]);
+                                assert((index < separator(bytes@) ==> byte != 46)
+                                    && (index > separator(bytes@) ==> byte != 46));
+                            }
+                        }
+                    }
+                    index = index.saturating_add(1);
+                }
+            }
+        };
+    }
+    #[cfg(inventory_verus)]
+    parse_units_loop!(verus_exec_expr
         invariant
             0 < bytes.len(), first == bytes@[0], negative == (first == 45),
             start <= index <= bytes.len(), start == number_start(bytes@),
@@ -228,49 +293,15 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
             point < bytes.len() ==> start < point < index && bytes@[point as int] == 46
                 && decimal_digits(bytes@, point as int + 1, index as int),
         decreases bytes.len() - index,
-    ))]
-    while index < bytes.len() {
-        #[cfg(inventory_verus)]
-        proof! {
-            if valid(bytes@) {
-                let p = separator(bytes@);
-                if index < p {
-                    assert(decimal_digits(bytes@, start as int, p));
-                    assert(48 <= bytes@[index as int] <= 57);
-                } else if index > p {
-                    assert(decimal_digits(bytes@, p + 1, bytes@.len() as int));
-                    assert(48 <= bytes@[index as int] <= 57);
-                }
-            }
+    );
+    #[cfg(not(inventory_verus))]
+    {
+        macro_rules! rust_expr {
+            ($expr:expr) => {
+                $expr
+            };
         }
-        let byte = *bytes.get(index).ok_or(DecimalError::Invalid)?;
-        #[cfg(inventory_verus)]
-        proof! { reveal_with_fuel(scan, 2); }
-        if byte == b'.' {
-            if point != bytes.len() || index == start {
-                #[cfg(inventory_verus)]
-                proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
-                return Err(DecimalError::Invalid);
-            }
-            point = index;
-        } else {
-            if !is_ascii_digit(byte) {
-                #[cfg(inventory_verus)]
-                proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
-                return Err(DecimalError::Invalid);
-            }
-            #[cfg(inventory_verus)]
-            proof! {
-                let lo = if index <= point { start as int } else { point as int + 1 };
-                assert(decimal_digits(bytes@, lo, index as int));
-                assert forall|j: int| lo <= j < index as int + 1 implies 48 <= #[trigger] bytes@[j] <= 57 by {
-                    if j < index {
-                        assert(48 <= bytes@[j] <= 57);
-                    }
-                }
-            }
-        }
-        index = index.saturating_add(1);
+        parse_units_loop!(rust_expr);
     }
     #[cfg(inventory_verus)]
     proof! {

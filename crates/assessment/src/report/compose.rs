@@ -817,7 +817,7 @@ fn compose_report_internal<'data>(
     let mut ownership_tracker = RedactionTracker::new(policy);
     let ownership_coverage = ownership_bindings
         .map(|bindings| -> Result<String, ComposeError> {
-            let report = ownership_coverage_report(view, &selected, &filtered, bindings)?;
+            let report = ownership_coverage_report(view, &selected, &filtered, metadata, bindings)?;
             report
                 .render_with_labels(|label| redact_ownership_label(label, &mut ownership_tracker))
                 .map_err(ComposeError::from)

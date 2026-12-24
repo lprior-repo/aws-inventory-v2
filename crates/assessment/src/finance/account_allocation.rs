@@ -17,6 +17,10 @@ pub use snapshot::{
 };
 #[path = "account_allocation/decision.rs"]
 mod decision;
+pub use decision::AccountIdentity;
+#[cfg(inventory_verus)]
+#[path = "account_allocation/verus_proofs.rs"]
+mod verus_proofs;
 
 pub const MAX_ACCOUNT_ALLOCATION_LINES: usize = 100_000;
 pub const MAX_ACCOUNT_SOURCE_ID_BYTES: usize = 4096;
@@ -157,25 +161,6 @@ pub enum AccountAllocationError {
     AllocationFailure,
     #[error("account allocation total exceeds the supported amount range")]
     Overflow,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AccountIdentity<'a> {
-    Account(&'a str),
-    UnallocatedAccount,
-}
-
-impl<'a> AccountIdentity<'a> {
-    pub const fn account_id(self) -> Option<&'a str> {
-        match self {
-            Self::Account(account) => Some(account),
-            Self::UnallocatedAccount => None,
-        }
-    }
-
-    pub const fn is_unallocated(self) -> bool {
-        matches!(self, Self::UnallocatedAccount)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,10 +427,7 @@ fn valid_grouping_identity(value: &str) -> bool {
 }
 
 fn entry_for<'data, 'source>(charge: &AccountCharge<'source, 'data>) -> Entry<'data, 'source> {
-    let account = match charge.account_id {
-        Some(account) => AccountIdentity::Account(account),
-        None => AccountIdentity::UnallocatedAccount,
-    };
+    let account = decision::identity_for_account_id(charge.account_id);
     Entry {
         key: BucketKey {
             scope: ScopeKey {
@@ -666,7 +648,7 @@ fn push_scope<'data, 'source>(
             .filter(|total| total.account.is_unallocated())
             .map(|total| total.amount.scaled_units()),
     )?;
-    if !decision::checked_add_matches(attributed_total, unallocated_total, source_total) {
+    if !decision::scope_totals_conserve(attributed_total, unallocated_total, source_total) {
         return Err(AccountAllocationError::Overflow);
     }
     let mut source_line_count = 0usize;
