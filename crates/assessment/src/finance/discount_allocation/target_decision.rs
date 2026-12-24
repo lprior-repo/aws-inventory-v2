@@ -292,10 +292,7 @@ pub(super) fn classify_unallocated_target(
     result as int == 0int - capacity as int,
 ))]
 fn checked_negative_capacity(capacity: i128) -> i128 {
-    match 0i128.checked_sub(capacity) {
-        Some(negative) => negative,
-        None => 0,
-    }
+    0i128.checked_sub(capacity).unwrap_or_default()
 }
 
 #[cfg_attr(flux, flux::sig(fn(remaining: i128, capacity: i128, eligible: Option<EligibleLinkedUsage>) -> i128[

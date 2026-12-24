@@ -61,6 +61,10 @@ name = "aib21"
 path = "tests/aib21.rs"
 
 [[test]]
+name = "aiwrds05"
+path = "tests/aiwrds05.rs"
+
+[[test]]
 name = "aib24"
 path = "tests/aib24.rs"
 
@@ -69,12 +73,64 @@ name = "aiwrds04"
 path = "tests/aiwrds04.rs"
 
 [[test]]
+name = "wec203"
+path = "tests/wec203.rs"
+
+[[test]]
 name = "aiwbalancing04"
 path = "tests/aiwbalancing04.rs"
 
 [[test]]
 name = "aio26"
 path = "tests/aio26.rs"
+
+[[test]]
+name = "aiws308"
+path = "tests/waste_ws308.rs"
+
+[[test]]
+name = "aiwcontainers01"
+path = "tests/aiwcontainers01.rs"
+
+[[test]]
+name = "aiwcontainers04"
+path = "tests/aiwcontainers04.rs"
+
+[[test]]
+name = "aiwcontainers08"
+path = "tests/aiwcontainers08.rs"
+
+[[test]]
+name = "aiwec206"
+path = "tests/aiwec206.rs"
+
+[[test]]
+name = "aiws307_consumer"
+path = "tests/aiws307_consumer.rs"
+
+[[test]]
+name = "wcontainers02"
+path = "tests/wcontainers02.rs"
+
+[[test]]
+name = "wcontainers05"
+path = "tests/wcontainers05.rs"
+
+[[test]]
+name = "aiws306"
+path = "tests/aiws306.rs"
+
+[[test]]
+name = "aiwcontainers07"
+path = "tests/aiwcontainers07.rs"
+
+[[test]]
+name = "aiwebs04"
+path = "tests/aiwebs04.rs"
+
+[[test]]
+name = "aiwlambda03"
+path = "tests/aiwlambda03.rs"
 
 [lints]
 workspace = true
