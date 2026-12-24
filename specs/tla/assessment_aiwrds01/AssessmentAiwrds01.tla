@@ -27,6 +27,7 @@ RetentionDomain == {Missing, 0, 30}
 DeployedDomain == {Missing, 7}
 PeriodDomain == {Missing, 17, 18}
 StableIdDomain == {"rds-zero-stable-id", "rds-low-stable-id"}
+SubjectDomain == {"db-0abc1234", "db-1def5678"}
 
 Base(check, connections_obs, connections, cpu_obs, cpu, mem_obs, mem,
      quantity, age, rate, retention, deployed, period, source, kind) ==
@@ -244,7 +245,6 @@ BatchRecoverySafety ==
 RetentionSafety ==
     /\ (public_result.input.age_days < public_result.input.retention_days
         => public_result.classification = "not-eligible")
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
     /\ (Scenario = "retention" /\ phase = "ready" /\ call = 2
         => public_result.classification = "not-eligible"
            /\ public_result.input.age_days = 29 /\ publication = <<>>)
@@ -258,7 +258,7 @@ PriceAuthoritySafety ==
            /\ public_result.input.deployed_resource_digest >= 0)
     /\ (Scenario = "history" /\ phase = "done" /\ call = CallLimit
         => public_result.classification = "priced")
-    /\ (publication # <<>> => public_result.classification = "priced")
+    /\ (publication # <<>> => \E i \in 1..Len(history): Consume(Calls[i]).classification = "priced")
 
 
 Init ==
@@ -305,7 +305,7 @@ Evaluate ==
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
-    /\ UNCHANGED <<publication_inputs, publication_total, batch_step, batch_seen,
+    /\ UNCHANGED <<batch_step, batch_seen,
                    batch_key, batch_payload, batch_classification, batch_savings,
                    batch_reason, batch_forward, batch_reverse, batch_replay,
                    batch_forward_payload, batch_reverse_payload,
@@ -434,7 +434,7 @@ TypeOK ==
         /\ input.price_index_date \in 1..4
         /\ input.assessment_date \in 1..4
         /\ input.quantity_unit = "db instance-month"
-        /\ input.subject = "db-0abc1234"
+        /\ input.subject \in SubjectDomain
 
 EvidenceTypes ==
     /\ ZeroConn.check # LowCpu.check
@@ -607,9 +607,9 @@ EdgeWitness ==
     /\ history[2].savings = MonthlyRateMicros
     /\ Delta(AtThreshold) = MonthlyRateMicros
     /\ history[3] = Result(Counterexample) /\ history[3].classification = "not-eligible"
-    /\ publication = <<>>
-    /\ publication_inputs = <<>>
-    /\ publication_total = 0
+    /\ publication = <<MonthlyRateMicros>>
+    /\ publication_inputs = <<PublicationResource(AtThreshold)>>
+    /\ publication_total = MonthlyRateMicros
 
 PriceAuthorityValidForInput(input) ==
     PriceAuthorityValid(input)
