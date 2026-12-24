@@ -79,6 +79,7 @@ fn observation(policy: PolicyId) -> Observation {
         provenance: Some(rule.provenance),
         attachments: (policy == PolicyId::EmptyTransitGateway).then_some(0),
         routes: (policy == PolicyId::EmptyTransitGateway).then_some(0),
+        bytes: (policy == PolicyId::EmptyTransitGateway).then_some(0),
         series: (policy == PolicyId::VpnSustainedIdle).then(|| series(0)),
         protection: Some(Protection::Unprotected),
         quantity: Some(ProvenQuantity {
@@ -402,6 +403,7 @@ fn vpn_requires_exact_complete_thirty_day_series() {
 
 #[test]
 fn vpn_rejects_invalid_or_later_active_samples() {
+    let exact = observation(PolicyId::VpnSustainedIdle);
     let mut down_tunnels = exact;
     let mut down_series = series(0);
     assert!(set_tunnels(&mut down_series, VPN_SERIES_DAYS - 1, 0));
@@ -558,6 +560,12 @@ fn transit_gateway_threshold_is_exact_and_active_attachment_is_no_match() {
     let at_threshold = observation(PolicyId::EmptyTransitGateway);
     let mut missing_routes = at_threshold;
     missing_routes.routes = None;
+    let mut missing_bytes = at_threshold;
+    missing_bytes.bytes = None;
+    assert_eq!(
+        assess(Request::new(missing_bytes, None)).decision,
+        Decision::Unknown(UnknownReason::MissingSignal)
+    );
     assert_eq!(
         assess(Request::new(missing_routes, None)).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
@@ -565,6 +573,12 @@ fn transit_gateway_threshold_is_exact_and_active_attachment_is_no_match() {
 
     let mut active_route = at_threshold;
     active_route.routes = Some(1);
+    let mut active_bytes = at_threshold;
+    active_bytes.bytes = Some(1);
+    assert_eq!(
+        assess(Request::new(active_bytes, None)).decision,
+        Decision::NoMatch
+    );
     assert_eq!(
         assess(Request::new(active_route, None)).decision,
         Decision::NoMatch

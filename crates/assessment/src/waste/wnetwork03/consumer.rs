@@ -543,6 +543,8 @@ fn publish(evaluation: Evaluation, price: PriceInput) -> Publication {
         provenance: request.observation.provenance,
         protection: request.observation.protection,
         attachments: request.observation.attachments,
+        routes: request.observation.routes,
+        bytes: request.observation.bytes,
         series: request.observation.series,
     }),
     result.decision matches Decision::Unknown(_) ==> result.savings == Savings::NotAssessed,

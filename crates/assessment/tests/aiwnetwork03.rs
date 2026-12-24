@@ -131,6 +131,7 @@ fn observation(policy: PolicyId, resource: &ResourceKey) -> TestResult<Observati
         provenance: Some(provenance),
         attachments: (policy == PolicyId::EmptyTransitGateway).then_some(0),
         routes: (policy == PolicyId::EmptyTransitGateway).then_some(0),
+        bytes: (policy == PolicyId::EmptyTransitGateway).then_some(0),
         series: (policy == PolicyId::VpnSustainedIdle).then(|| series(0)),
         protection: Some(Protection::Unprotected),
         quantity: Some(ProvenQuantity {

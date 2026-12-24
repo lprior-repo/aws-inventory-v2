@@ -290,11 +290,13 @@ pub open spec fn transit_spec() -> production::Observation {
         kind: Some(NetworkKind::TransitGateway),
         source: Some(EvidenceSource::Ec2TransitGatewayAttachments),
         unit: Some(Unit::Attachments),
-        interval: Some(Interval { start_ms: 1_000, end_ms: 604_801_000 }),
+        interval: Some(Interval { start_ms: 1_000, end_ms: 2_592_001_000 }),
         subject_scope: Some(scope_spec()),
         dependency_scope: Some(scope_spec()),
         provenance: Some(Provenance::AwsEc2Api),
         attachments: Some(0),
+        routes: Some(0),
+        bytes: Some(0),
         series: None,
         protection: Some(Protection::Unprotected),
         quantity: Some(
@@ -317,11 +319,13 @@ fn transit() -> (result: production::Observation)
         kind: Some(NetworkKind::TransitGateway),
         source: Some(EvidenceSource::Ec2TransitGatewayAttachments),
         unit: Some(Unit::Attachments),
-        interval: Some(Interval { start_ms: 1_000, end_ms: 604_801_000 }),
+        interval: Some(Interval { start_ms: 1_000, end_ms: 2_592_001_000 }),
         subject_scope: Some(scope()),
         dependency_scope: Some(scope()),
         provenance: Some(Provenance::AwsEc2Api),
         attachments: Some(0),
+        routes: Some(0),
+        bytes: Some(0),
         series: None,
         protection: Some(Protection::Unprotected),
         quantity: Some(
@@ -346,6 +350,8 @@ pub open spec fn vpn_spec() -> production::Observation {
         dependency_scope: Some(scope_spec()),
         provenance: Some(Provenance::AwsCloudWatch),
         attachments: None,
+        routes: None,
+        bytes: None,
         series: Some(idle_series_spec()),
         protection: Some(Protection::Unprotected),
         quantity: Some(
@@ -373,6 +379,8 @@ fn vpn() -> (result: production::Observation)
         dependency_scope: Some(scope()),
         provenance: Some(Provenance::AwsCloudWatch),
         attachments: None,
+        routes: None,
+        bytes: None,
         series: Some(idle_series()),
         protection: Some(Protection::Unprotected),
         quantity: Some(
@@ -459,14 +467,16 @@ fn real_assess_derives_transit_price_from_independent_billing_rate() {
         assert(request.observation.unit == Some(rule.signal_unit));
         assert(request.observation.interval.is_some());
         assert(request.observation.interval.get_Some_0().end_ms as int
-            - request.observation.interval.get_Some_0().start_ms as int == 604_800_000int);
-        assert(rule.lookback_ms as int == 604_800_000int);
-        assert(production::interval_admits_spec(604_800_000int, rule.lookback_ms as int));
+            - request.observation.interval.get_Some_0().start_ms as int == 2_592_000_000int);
+        assert(rule.lookback_ms as int == 2_592_000_000int);
+        assert(production::interval_admits_spec(2_592_000_000int, rule.lookback_ms as int));
         assert(request.observation.subject_scope == request.observation.dependency_scope);
         assert(request.observation.provenance == Some(rule.provenance));
         assert(request.observation.protection.is_some());
         assert(rule.signal == RuleSignal::EmptyAttachments);
         assert(request.observation.attachments == Some(0));
+        assert(request.observation.routes == Some(0));
+        assert(request.observation.bytes == Some(0));
         assert(request.observation.quantity.is_some());
         assert(request.rate.is_some());
         assert(request.observation.quantity.get_Some_0().scope == scope_spec());

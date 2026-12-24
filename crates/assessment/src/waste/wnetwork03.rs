@@ -126,7 +126,7 @@ pub const RULES: [Rule; 2] = [
         rate_day: 19,
         signal: RuleSignal::EmptyAttachments,
         threshold: 0,
-        lookback_ms: 604_800_000,
+        lookback_ms: 2_592_000_000,
     },
     Rule {
         id: PolicyId::VpnSustainedIdle,
@@ -158,7 +158,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == rule_for_spec(id),
-    id == PolicyId::EmptyTransitGateway ==> result.lookback_ms == 604_800_000,
+    id == PolicyId::EmptyTransitGateway ==> result.lookback_ms == 2_592_000_000,
     id == PolicyId::VpnSustainedIdle ==> result.lookback_ms == 2_592_000_000,
     result.threshold >= 0,
 ))]
@@ -171,7 +171,7 @@ pub const fn rule_for(id: PolicyId) -> Rule {
     proof! {
         reveal(RULES);
         if id == PolicyId::EmptyTransitGateway {
-            assert(result.lookback_ms == 7 * DAY_MS);
+            assert(result.lookback_ms == 30 * DAY_MS);
         } else {
             assert(result.lookback_ms == 30 * DAY_MS);
         }
@@ -243,6 +243,8 @@ pub struct Observation {
     pub dependency_scope: Option<DependencyScope>,
     pub provenance: Option<Provenance>,
     pub attachments: Option<u32>,
+    pub routes: Option<u32>,
+    pub bytes: Option<i128>,
     pub series: Option<VpnSeries>,
     pub protection: Option<Protection>,
     pub quantity: Option<ProvenQuantity>,
@@ -285,6 +287,8 @@ pub struct Evidence {
     pub provenance: Option<Provenance>,
     pub protection: Option<Protection>,
     pub attachments: Option<u32>,
+    pub routes: Option<u32>,
+    pub bytes: Option<i128>,
     pub series: Option<VpnSeries>,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -322,6 +326,8 @@ verus! {
                     provenance: observation.provenance,
                     protection: observation.protection,
                     attachments: observation.attachments,
+                    routes: observation.routes,
+                    bytes: observation.bytes,
                     series: observation.series,
                 }))
                 && (self.decision_spec() != Decision::Match ==> self.evidence_spec().is_none())
@@ -433,7 +439,7 @@ verus! {
                 Decision::Unknown(UnknownReason::InvalidInterval)
             } else if !interval_admits_spec(duration, rule.lookback_ms as int) {
                 Decision::Unknown(UnknownReason::InsufficientLookback)
-            } else if rule.signal == RuleSignal::SustainedIdleVpn && duration != rule.lookback_ms as int {
+            } else if duration != rule.lookback_ms as int {
                 Decision::Unknown(UnknownReason::IncompleteSeries)
             } else if observation.subject_scope.is_none() || observation.dependency_scope.is_none() {
                 Decision::Unknown(UnknownReason::MissingDependencyScope)
@@ -446,9 +452,12 @@ verus! {
             } else if observation.protection.is_none() {
                 Decision::Unknown(UnknownReason::MissingProtection)
             } else if rule.signal == RuleSignal::EmptyAttachments {
-                if observation.attachments.is_none() {
+                if observation.attachments.is_none() || observation.routes.is_none() || observation.bytes.is_none() {
                     Decision::Unknown(UnknownReason::MissingSignal)
-                } else if observation.attachments.get_Some_0() > 0 {
+                } else if observation.attachments.get_Some_0() > 0
+                    || observation.routes.get_Some_0() > 0
+                    || observation.bytes.get_Some_0() > 0
+                {
                     Decision::NoMatch
                 } else {
                     Decision::Match
@@ -710,7 +719,7 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
             Decision::Unknown(UnknownReason::InvalidInterval)
         } else if !interval_admits(duration, rule.lookback_ms) {
             Decision::Unknown(UnknownReason::InsufficientLookback)
-        } else if rule.signal == RuleSignal::SustainedIdleVpn && duration != rule.lookback_ms {
+        } else if duration != rule.lookback_ms {
             Decision::Unknown(UnknownReason::IncompleteSeries)
         } else if observation.subject_scope.is_none() || observation.dependency_scope.is_none() {
             Decision::Unknown(UnknownReason::MissingDependencyScope)
@@ -723,9 +732,9 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
         } else if observation.protection.is_none() {
             Decision::Unknown(UnknownReason::MissingProtection)
         } else if rule.signal == RuleSignal::EmptyAttachments {
-            if observation.attachments.is_none() {
+            if observation.attachments.is_none() || observation.routes.is_none() || observation.bytes.is_none() {
                 Decision::Unknown(UnknownReason::MissingSignal)
-            } else if observation.attachments.unwrap() > 0 {
+            } else if observation.attachments.unwrap() > 0 || observation.routes.unwrap() > 0 || observation.bytes.unwrap() > 0 {
                 Decision::NoMatch
             } else {
                 Decision::Match
@@ -823,6 +832,8 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
             provenance: observation.provenance,
             protection: observation.protection,
             attachments: observation.attachments,
+            routes: observation.routes,
+            bytes: observation.bytes,
             series: observation.series,
         })
     } else {
@@ -843,6 +854,8 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
                 provenance: observation.provenance,
                 protection: observation.protection,
                 attachments: observation.attachments,
+                routes: observation.routes,
+                bytes: observation.bytes,
                 series: observation.series,
             }));
             assert(evidence.get_Some_0().source == observation.source);
@@ -850,6 +863,7 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
             assert(evidence.get_Some_0().interval == observation.interval);
             assert(evidence.get_Some_0().provenance == observation.provenance);
             assert(evidence.get_Some_0().attachments == observation.attachments);
+            assert(evidence.get_Some_0().routes == observation.routes);
             assert(evidence.get_Some_0().series == observation.series);
             assert(evidence.get_Some_0().protection == observation.protection);
             assert(evidence.get_Some_0().scope == observation.dependency_scope);
@@ -1004,11 +1018,11 @@ pub const POLICIES: [PolicyDetails; 2] = [
     PolicyDetails {
         id: "wnetwork03.empty_transit_gateway",
         eligible_kind: "AWS::EC2::TransitGateway",
-        aws_source: "EC2 DescribeTransitGatewayAttachments",
-        units: "attachments; independently proven billed hours; USD/hour",
-        evidenced_signal: "zero attachments in the same account and region",
-        threshold: "attachments == 0",
-        lookback: "7 days",
+        aws_source: "EC2 DescribeTransitGatewayAttachments, DescribeTransitGatewayRouteTables, and 30-day byte evidence",
+        units: "attachments, routes, bytes/30d; independently proven billed hours; USD/hour",
+        evidenced_signal: "zero active attachments, zero routes, and zero bytes in the same account and region",
+        threshold: "attachments == 0 && routes == 0 && bytes == 0",
+        lookback: "exactly 30 days",
         exclusions: "any attachment; wrong kind; incomplete or mismatched scope",
         remediation: "review then remove only when unprotected and not retention-locked",
         billing: "verified billed hours and proven rate derive price; hygiene creates no charge",
@@ -1017,8 +1031,8 @@ pub const POLICIES: [PolicyDetails; 2] = [
         id: "wnetwork03.vpn_sustained_idle",
         eligible_kind: "AWS::EC2::VPNConnection",
         aws_source: "CloudWatch VPN tunnel metrics",
-        units: "14 daily tunnel/traffic samples; independently proven billed hours; USD/hour",
-        evidenced_signal: "complete 14-day series with both tunnels up and zero traffic bytes",
+        units: "30 daily tunnel/traffic samples; independently proven billed hours; USD/hour",
+        evidenced_signal: "complete 30-day series with both tunnels up and zero traffic bytes",
         threshold: "series traffic total == 0 and every tunnels_up == 2",
         lookback: "exactly 30 complete daily buckets",
         exclusions: "missing/reordered days; either tunnel down; any traffic; wrong kind or scope",

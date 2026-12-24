@@ -425,6 +425,7 @@ fn evidence_reference(request: &Request) -> EvidenceReference {
     hash.update(&[protection_code(observation.protection)]);
     hash.update(&observation.attachments.unwrap_or(u32::MAX).to_be_bytes());
     hash.update(&observation.routes.unwrap_or(u32::MAX).to_be_bytes());
+    hash.update(&observation.bytes.unwrap_or(i128::MIN).to_be_bytes());
     if let Some(series) = observation.series {
         for sample in series.samples {
             hash.update(&sample.day_offset.to_be_bytes());
@@ -444,6 +445,8 @@ fn evidence_reference(request: &Request) -> EvidenceReference {
         hash.update(&scope.region.to_be_bytes());
     }
     hash.update(&observation.attachments.unwrap_or(u32::MAX).to_be_bytes());
+    hash.update(&observation.routes.unwrap_or(u32::MAX).to_be_bytes());
+    hash.update(&observation.bytes.unwrap_or(i128::MIN).to_be_bytes());
     if let Some(series) = observation.series {
         for (sample, present) in series.samples.iter().zip(series.present.iter()) {
             hash.update(&[*present as u8]);
