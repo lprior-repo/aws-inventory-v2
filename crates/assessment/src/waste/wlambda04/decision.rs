@@ -256,8 +256,10 @@ impl LambdaRates {
     }
 }
 
-#[cfg(test)]
+#[cfg(not(inventory_verus))]
 impl LambdaRates {
+    /// Resolved billed rate in USD micros per GB-second. A negative rate is
+    /// rejected by `classify` as `MissingRate`, so no published amount is priced.
     pub const fn resolved(usd_micros_per_gb_second: i128) -> Self {
         Self {
             usd_micros_per_gb_second: Some(usd_micros_per_gb_second),

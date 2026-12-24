@@ -85,6 +85,19 @@ pub enum LambdaTelemetryError {
     MissingProvenance,
 }
 
+/// Facts that telemetry alone cannot supply. `None` means not observed, which
+/// classifies as `NotAssessed`; a caller must never assume a value.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LambdaSupplementalFacts {
+    /// DLQ/async-metric completeness, read by the retry check.
+    pub dlq_async_complete: Option<bool>,
+    /// Lambda recursion-guard completeness, read by the recursion check.
+    pub recursion_guard_complete: Option<bool>,
+    /// Billed GB-seconds of the evidenced window, read by the check it is supplied for.
+    pub billed_gb_seconds: Option<i128>,
+}
+
 #[cfg(not(inventory_verus))]
 fn hash_length(hasher: &mut blake3::Hasher, length: usize) -> Result<(), LambdaTelemetryError> {
     let length = u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
@@ -250,6 +263,7 @@ impl LambdaTelemetryObservation {
         self,
         check: CheckId,
         finding: FindingView<'_>,
+        facts: LambdaSupplementalFacts,
     ) -> Result<LambdaEvidence, LambdaTelemetryError> {
         let record = finding.finding();
         if record.rule_id() != check.as_str().as_bytes()
@@ -374,12 +388,14 @@ impl LambdaTelemetryObservation {
             CheckId::HighRetrySpend => {
                 evidence.retries_observed = Some(peak_count > 0);
                 evidence.retry_count = peak_count;
-                evidence.retry_gb_seconds = None;
+                evidence.dlq_async_complete = facts.dlq_async_complete;
+                evidence.retry_gb_seconds = facts.billed_gb_seconds;
             }
             CheckId::RecursiveInvocationCost => {
                 evidence.recursion_observed = Some(peak_count > 0);
                 evidence.recursive_chain_depth = peak_count;
-                evidence.recursive_gb_seconds = None;
+                evidence.recursion_guard_complete = facts.recursion_guard_complete;
+                evidence.recursive_gb_seconds = facts.billed_gb_seconds;
             }
         }
         evidence.lookback_days = Some(i128::from(record.period()));
