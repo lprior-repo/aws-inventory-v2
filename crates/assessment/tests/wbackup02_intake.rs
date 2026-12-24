@@ -327,6 +327,45 @@ fn mismatched_recovery_point_is_rejected_then_exact_key_recovers() {
 }
 
 #[test]
+fn identity_mismatch_on_account_or_kind_is_rejected() {
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let other_account = resource_key(
+        "210987654321",
+        "us-east-1",
+        "AWS::Backup::RecoveryPoint",
+        "rp-1",
+    )
+    .must("other account key");
+    let other_kind = resource_key("123456789012", "us-east-1", "AWS::EC2::Snapshot", "rp-1")
+        .must("other kind key");
+    for resource in [&other_account, &other_kind] {
+        let rejected = intake
+            .record_classified(
+                &mut builder,
+                ClassifiedRecord {
+                    check: CheckId::ExpiredRecoveryPoint,
+                    evidence: evidence(),
+                    policy: BackupPolicy::aws_default(),
+                    resource,
+                    evidence_source: b"backup:DescribeRecoveryPoint",
+                    evidence_reference: EvidenceReference::from_bytes([31; 32]),
+                    period: 1,
+                    observed_at_ms: 1_000,
+                    section_id: "wbackup02.identity",
+                },
+            )
+            .must("reject identity mismatch");
+        assert_eq!(
+            rejected.classification(),
+            Classification::NotAssessed(NotAssessedReason::ResourceIdentityMismatch)
+        );
+        assert_eq!(rejected.intake_outcome(), BackupIntakeOutcome::NotPublished);
+        assert!(builder.section("wbackup02.identity").is_none());
+    }
+}
+
+#[test]
 fn current_savings_projection_requires_a_published_matching_finding() {
     let key = key();
     let builder = ViewBuilder::new();

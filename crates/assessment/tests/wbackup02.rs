@@ -166,6 +166,29 @@ fn redundant_copy_requires_same_identity_complete_inventory_and_no_dr_role() {
         classify(CheckId::RedundantCrossRegionCopy, &same_region, policy()),
         Classification::NotEligible
     );
+    let mut other_account = redundant_evidence();
+    other_account.copy_subject = Some(
+        resource_key(
+            "210987654321",
+            "us-west-2",
+            "AWS::Backup::RecoveryPoint",
+            "rp-1",
+        )
+        .must("other account copy key"),
+    );
+    assert_eq!(
+        classify(CheckId::RedundantCrossRegionCopy, &other_account, policy()),
+        Classification::NotEligible
+    );
+    let mut other_kind = redundant_evidence();
+    other_kind.copy_subject = Some(
+        resource_key("123456789012", "us-west-2", "AWS::EC2::Snapshot", "rp-1")
+            .must("other kind copy key"),
+    );
+    assert_eq!(
+        classify(CheckId::RedundantCrossRegionCopy, &other_kind, policy()),
+        Classification::NotEligible
+    );
 }
 
 #[test]
