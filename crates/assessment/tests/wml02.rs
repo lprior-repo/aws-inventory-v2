@@ -671,6 +671,50 @@ fn notebook_publication_rejects_compute_spend_beyond_bound_storage_bill()
 }
 
 #[test]
+fn bedrock_publication_rejects_bill_spend_different_from_committed_spend()
+-> Result<(), Box<dyn std::error::Error>> {
+    let check = CheckId::UnusedProvisionedBedrockThroughput;
+    let key = resource_key(
+        "AWS::Bedrock::ProvisionedThroughput",
+        "bedrock-bill-0abc1234",
+    )?;
+    let finding = ml_finding(check, "bedrock-bill-0abc1234", 50_000_000, 42, 202601)?;
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys)?;
+    let safe = safe_ml_report(&view)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("Bedrock bill-spend finding view missing"))?;
+    let mut signal = ml_signal(
+        check,
+        finding_view,
+        one(&keys),
+        50_000_000,
+        Some(0),
+        202601,
+        42,
+    )
+    .map_err(|error| std::io::Error::other(format!("monthly evidence: {error:?}")))?;
+    signal.monthly_evidence = Some(monthly_evidence(
+        check,
+        finding_view,
+        one(&keys),
+        40_000_000,
+        "1",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )?);
+    assert_eq!(
+        project_savings_row(&view, &safe, signal),
+        Err(SavingsProjectionError::QuantityMismatch),
+        "published Bedrock savings must equal the authenticated monthly bill, not committed spend",
+    );
+    Ok(())
+}
+
+#[test]
 fn mixed_finding_consumer_projects_only_the_selected_check_and_resource()
 -> Result<(), Box<dyn std::error::Error>> {
     let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;

@@ -348,7 +348,7 @@ pub(crate) open spec fn candidate_quantity_spec(
                         })
                         && (match (evidence.kind, evidence.attached_storage_resource_digest) {
                             (super::MlKind::BedrockProvisionedThroughput, _) => {
-                                digests_equal_spec(parts.1, digest)
+                                quantity == parts.8 && digests_equal_spec(parts.1, digest)
                             }
                             (super::MlKind::SageMakerNotebook, Some(storage_digest)) => {
                                 quantity == parts.8
@@ -969,7 +969,8 @@ pub(crate) fn candidate_quantity(
                         && digests_equal(monthly.billed_owner_digest, digest)
                         && match evidence.kind {
                             super::MlKind::BedrockProvisionedThroughput => {
-                                digests_equal(monthly.billed_resource_digest, digest)
+                                quantity == monthly.monthly_spend_usd_micros
+                                    && digests_equal(monthly.billed_resource_digest, digest)
                             }
                             super::MlKind::SageMakerNotebook => {
                                 quantity == monthly.monthly_spend_usd_micros
