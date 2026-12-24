@@ -55,11 +55,12 @@ pub(crate) fn sort_assessments<'a>(
                 (rows@, subjects@) == insert_to_spec(
                     before.0, before.1, item_index as int, current as int,
                 ),
-            decreases item_index - current,
+            decreases current,
         ))]
         while current > 0 {
             #[cfg(inventory_verus)]
             proof! {
+                reveal(insert_to_spec);
                 assert(0 < current && current <= item_index);
                 assert(item_index < before.0.len() && item_index < before.1.len());
                 assert(rows@.len() == before.0.len());

@@ -1298,13 +1298,13 @@ pub(crate) proof fn consume_conflict_nonactive_spec<'a>(
         consume_spec(seq![first, second]) == seq![conflict_result_spec(first)],
 {
     reveal(consume_spec);
-    reveal(publish_spec);
+    reveal_with_fuel(publish_spec, 3);
     reveal(publish_subjects_spec);
     reveal(insertion_sort_spec);
-    reveal(any_missing_before_spec);
-    reveal(any_scoped_spec);
-    reveal(prior_key_spec);
-    reveal(conflict_spec);
+    reveal_with_fuel(any_missing_before_spec, 3);
+    reveal_with_fuel(any_scoped_spec, 3);
+    reveal_with_fuel(prior_key_spec, 3);
+    reveal_with_fuel(conflict_spec, 3);
     reveal(same_key_spec);
     reveal(conflict_state_spec);
     reveal(conflicting_assessment_spec);

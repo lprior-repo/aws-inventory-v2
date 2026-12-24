@@ -1290,7 +1290,7 @@ verus! {
         }
     }
 
-    pub closed spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
+    pub open spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         let id = observation.id;
         match observation.subject {
             None => Assessment::Unknown { id, reason: UnknownReason::MissingSubject },
