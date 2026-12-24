@@ -15,9 +15,9 @@ MissingDays == -1
 Evidence(check, kind, days, lifecycle, hold, lock, subjectPresent, subjectMatches,
          primaryRegion, copyRegion, drRole, inventoryComplete, redundantPolicy) ==
     [check |-> check, kind |-> kind, days |-> days, lifecycle |-> lifecycle,
-     hold |-> (IF hold = NoValue THEN FALSE ELSE hold),
-     lock |-> (IF lock = NoValue THEN FALSE ELSE lock),
-     protectionKnown |-> (hold # NoValue /\ lock # NoValue),
+     hold |-> (IF hold \in BOOLEAN THEN hold ELSE FALSE),
+     lock |-> (IF lock \in BOOLEAN THEN lock ELSE FALSE),
+     protectionKnown |-> (hold \in BOOLEAN /\ lock \in BOOLEAN),
      subjectPresent |-> subjectPresent,
      subjectMatches |-> subjectMatches, primaryRegion |-> primaryRegion,
      copyRegion |-> copyRegion, drRole |-> drRole,

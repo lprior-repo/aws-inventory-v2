@@ -241,7 +241,7 @@ fn redundant_copy(evidence: &RecoveryPointEvidence, copy: ResourceKey) -> (resul
         || copy.region == evidence.subject.region
     {
         Classification::NotEligible
-    } else if evidence.copy_region_dr_role.is_none() {
+    } else if evidence.copy_region_dr_role == None {
         Classification::NotAssessed(NotAssessedReason::MissingDrRole)
     } else if evidence.copy_region_dr_role == Some(true) {
         Classification::Excluded(ExclusionReason::DrRole)
