@@ -116,11 +116,31 @@ fn observed_abort_rule_excludes_policy_gap() -> u8 {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 2}))]
-fn absent_abort_rule_is_the_unpriced_policy_gap() -> u8 {
+fn absent_abort_rule_with_upload_older_than_seven_days_is_the_unpriced_policy_gap() -> u8 {
+    flux_core::policy_gap_outcome(5)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
+fn upload_exactly_seven_days_old_is_not_a_policy_gap() -> u8 {
+    flux_core::policy_gap_outcome(4)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]
+fn no_incomplete_upload_is_not_a_policy_gap() -> u8 {
+    flux_core::policy_gap_outcome(3)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 3}))]
+fn absent_abort_rule_without_upload_age_is_not_assessed() -> u8 {
     flux_core::policy_gap_outcome(2)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 1}))]
 fn unknown_abort_rule_is_not_a_confirmed_policy_gap() -> u8 {
     flux_core::policy_gap_outcome(0)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 4}))]
+fn invalid_upload_age_quantity_is_invalid() -> u8 {
+    flux_core::policy_gap_outcome(6)
 }
