@@ -8,7 +8,7 @@ use crate::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FX_SCALE, ObservationWindow, SeriesAnnualization,
     SeriesUnavailable, recompute_annualized_units,
 };
-use crate::finance::attribution_coverage::AttributionCoverageState;
+use crate::finance::attribution_coverage::{AttributionCoverageState, attribution_state_for};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
 use crate::finance::cost_trend::TrendScope;
 use crate::finance::gpu_sagemaker_spend::{
@@ -444,12 +444,11 @@ fn state_matches_counts(
     unresolved: usize,
     graph_coverage: Option<&str>,
 ) -> bool {
-    match state {
-        "unknown" => observed == 0,
-        "partial" => observed > 0 && (unresolved > 0 || graph_coverage == Some("partial")),
-        "complete" => observed > 0 && unresolved == 0 && graph_coverage == Some("complete"),
-        _ => false,
-    }
+    coverage_state(attribution_state_for(
+        graph_coverage == Some("complete"),
+        observed,
+        unresolved,
+    )) == state
 }
 
 fn known_graph_status(value: &str) -> bool {

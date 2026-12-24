@@ -3,6 +3,7 @@ use crate::finance::annualized_cost::{
 };
 use crate::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageState, AttributionCoverageTotals, BillKeyCoverage,
+    attribution_state_for,
 };
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
 use crate::finance::cost_trend::{
@@ -323,8 +324,11 @@ impl<'key> FinanceAttributionReport<'key> {
             .try_reserve_exact(files.len())
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
         source_files.extend(files.into_iter().map(|(_, file)| file));
-        let state =
-            compute_coverage_state(observed_lines, unresolved_lines, coverage.graph_coverage());
+        let state = attribution_state_for(
+            coverage.graph_coverage() == SnapshotCoverage::Complete,
+            observed_lines,
+            unresolved_lines,
+        );
         Ok(FinanceAttributionReport {
             state,
             observed_lines,
@@ -670,20 +674,6 @@ fn append_compute_source_file(
         },
     ));
     Ok(())
-}
-
-fn compute_coverage_state(
-    observed: usize,
-    unresolved: usize,
-    graph_coverage: SnapshotCoverage,
-) -> AttributionCoverageState {
-    if observed == 0 {
-        AttributionCoverageState::Unknown
-    } else if unresolved == 0 && graph_coverage == SnapshotCoverage::Complete {
-        AttributionCoverageState::Complete
-    } else {
-        AttributionCoverageState::Partial
-    }
 }
 
 fn checked_report_count(left: usize, right: usize) -> Result<usize, FinanceAttributionReportError> {

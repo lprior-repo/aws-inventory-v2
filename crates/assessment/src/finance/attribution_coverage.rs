@@ -17,6 +17,7 @@ mod decision;
 pub const MAX_ATTRIBUTION_COVERAGE_LINES: usize = MAX_BILL_LINES;
 
 pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
+pub(crate) use decision::attribution_state_for;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,7 +125,7 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
     ))]
     pub fn totals(&self) -> Result<Vec<AttributionCoverageTotals>, AttributionCoverageError> {
         let mut totals = decision::aggregate_totals(&self.key_totals)?;
-        if self.graph_coverage == Some(SnapshotCoverage::Partial) {
+        if matches!(self.graph_coverage, Some(graph) if graph != SnapshotCoverage::Complete) {
             for total in &mut totals {
                 if total.evidence().observed_lines() > 0 {
                     total.state = AttributionCoverageState::Partial;
@@ -258,11 +259,11 @@ fn assess_reconciled_report<'source, 'bill: 'source, 'rows, 'line, 'snapshot>(
         return Err(AttributionCoverageError::InconsistentReport);
     }
     let graph_coverage = report.graph_coverage();
-    let state = if evidence.observed_lines > 0 && graph_coverage == SnapshotCoverage::Partial {
-        AttributionCoverageState::Partial
-    } else {
-        decision::coverage_state(evidence.observed_lines, evidence.unresolved_lines)
-    };
+    let state = decision::attribution_state_for(
+        graph_coverage == SnapshotCoverage::Complete,
+        evidence.observed_lines,
+        evidence.unresolved_lines,
+    );
     if report.is_complete_attribution() != (state == AttributionCoverageState::Complete) {
         return Err(AttributionCoverageError::InconsistentReport);
     }
@@ -312,16 +313,13 @@ fn append_line_total<'line>(
 }
 
 fn set_key_states(key_totals: &mut [BillKeyCoverage<'_>], graph_coverage: SnapshotCoverage) {
+    let graph_complete = graph_coverage == SnapshotCoverage::Complete;
     for totals in key_totals {
-        totals.state =
-            if totals.evidence.observed_lines > 0 && graph_coverage == SnapshotCoverage::Partial {
-                AttributionCoverageState::Partial
-            } else {
-                decision::coverage_state(
-                    totals.evidence.observed_lines,
-                    totals.evidence.unresolved_lines,
-                )
-            };
+        totals.state = decision::attribution_state_for(
+            graph_complete,
+            totals.evidence.observed_lines,
+            totals.evidence.unresolved_lines,
+        );
     }
 }
 

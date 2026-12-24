@@ -3,6 +3,10 @@
 #[path = "../../crates/assessment/src/maps/financial/decision.rs"]
 mod production_decision;
 
+#[path = "../../crates/assessment/src/finance/attribution_coverage/decision/state.rs"]
+mod production_coverage_state;
+
+use production_coverage_state::{AttributionCoverageState, attribution_state_for};
 use production_decision::{
     AmountError, AmountInput, CurLineAttribution, FinancialAvailability, FinancialDelta,
     class_for_attribution,
@@ -72,6 +76,35 @@ fn present_cur_lines_are_available(line_count: usize) -> (availability: Financia
         availability == FinancialAvailability::Available,
 {
     production_decision::availability(line_count)
+}
+
+fn incomplete_graph_with_matched_lines_is_partial(
+    observed: usize,
+) -> (state: AttributionCoverageState)
+    requires
+        observed > 0,
+    ensures
+        state == AttributionCoverageState::Partial,
+{
+    attribution_state_for(false, observed, 0)
+}
+
+fn complete_graph_without_unresolved_lines_is_complete(
+    observed: usize,
+) -> (state: AttributionCoverageState)
+    requires
+        observed > 0,
+    ensures
+        state == AttributionCoverageState::Complete,
+{
+    attribution_state_for(true, observed, 0)
+}
+
+fn no_observed_lines_are_unknown(unresolved: usize) -> (state: AttributionCoverageState)
+    ensures
+        state == AttributionCoverageState::Unknown,
+{
+    attribution_state_for(false, 0, unresolved)
 }
 
 fn main() {
