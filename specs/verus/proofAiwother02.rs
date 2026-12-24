@@ -14,6 +14,7 @@ pub open spec fn opensearch_ev_view(unused: i128, deployed: i128, control: Contr
     ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(0), standby: Some(false), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::OpenSearchDomain,
         deployed: DeployedQuantity { nodes: Some(deployed), provisioned_throughput_mbps: None },
@@ -25,7 +26,7 @@ pub open spec fn efs_ev_view(unused: i128, deployed: i128, control: ControlScope
     ResourceEvidence {
         signal: PolicySignalEvidence::Efs {
             p95_utilization_percent: Some(20), active_mount_consumers: Some(false),
-            minimum_throughput_mbps: Some(24),
+            minimum_throughput_mbps: Some(24), coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::EfsFileSystem,
         deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: Some(deployed) },
@@ -78,6 +79,7 @@ pub fn opensearch_ev(unused: i128, deployed: i128, control: ControlScope) -> Res
     ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(0), standby: Some(false), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::OpenSearchDomain,
         deployed: DeployedQuantity { nodes: Some(deployed), provisioned_throughput_mbps: None },
@@ -92,7 +94,7 @@ pub fn efs_ev(unused: i128, deployed: i128, control: ControlScope) -> ResourceEv
     ResourceEvidence {
         signal: PolicySignalEvidence::Efs {
             p95_utilization_percent: Some(20), active_mount_consumers: Some(false),
-            minimum_throughput_mbps: Some(24),
+            minimum_throughput_mbps: Some(24), coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::EfsFileSystem,
         deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: Some(deployed) },
@@ -207,6 +209,7 @@ fn witness_missing_measurement_not_assessed() {
     let ev = ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(0), standby: Some(false), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::OpenSearchDomain,
         deployed: DeployedQuantity { nodes: Some(5), provisioned_throughput_mbps: None },
@@ -230,6 +233,7 @@ fn witness_missing_lookback_not_assessed() {
     let ev = ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(0), standby: Some(false), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::OpenSearchDomain,
         deployed: DeployedQuantity { nodes: Some(5), provisioned_throughput_mbps: None },
@@ -349,7 +353,7 @@ fn witness_quote_rejection_then_recovery() {
         None,
         threshold(100_000_000),
     );
-    assert(rejected.classification == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert(rejected.classification == Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote));
     assert(rejected.guidance == Guidance::NotRecommended);
 
     let recovered = assess_scoped(
@@ -364,24 +368,33 @@ fn witness_quote_rejection_then_recovery() {
 }
 
 fn witness_legacy_hourly_rate_rejected() {
-    let legacy = ScopedRate { amount_micros: 8_000_000, ..node_rate() };
-    assert(classify_scoped(
+    let legacy = scoped_rate_from_quote_amount(
+        dependency(),
+        42,
+        RateUnit::NodeMonth,
+        QuoteUsageUnit::Hours,
+        10_000_000_000,
+        Currency::Usd,
+        800_000_000,
+    );
+    assert(legacy.is_None());
+    assert(classify_scoped_optional(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::None),
         opensearch_scope(),
         legacy,
         threshold(100_000_000),
-    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    ) == Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote));
 }
 
-fn witness_missing_rate_not_assessed() {
+fn witness_missing_price_quote_no_economic_claim() {
     assert(classify_scoped_optional(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::None),
         opensearch_scope(),
         None,
         threshold(100_000_000),
-    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    ) == Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote));
 }
 
 fn witness_active_counterexample_does_not_match() {
@@ -597,7 +610,7 @@ fn witness_efs_exact_lookback_and_measurement_boundary() {
     let exact = ResourceEvidence {
         signal: PolicySignalEvidence::Efs {
             p95_utilization_percent: Some(20), active_mount_consumers: Some(false),
-            minimum_throughput_mbps: Some(24),
+            minimum_throughput_mbps: Some(24), coverage: Some(SignalCoverage::Complete),
         },
         kind: ResourceKind::EfsFileSystem,
         deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: Some(64) },
@@ -727,6 +740,7 @@ fn witness_policy_signal_thresholds_and_exclusions() {
     let standby = ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(0), standby: Some(true), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         ..opensearch
     };
@@ -737,17 +751,40 @@ fn witness_policy_signal_thresholds_and_exclusions() {
     let traffic = ResourceEvidence {
         signal: PolicySignalEvidence::OpenSearch {
             request_count: Some(1), standby: Some(false), search_index_retention: Some(false),
+            coverage: Some(SignalCoverage::Complete),
         },
         ..opensearch
     };
     assert(classify_scoped(
         CheckId::IdleOpenSearchDomain, traffic, opensearch_scope(), node_rate(), threshold(0),
-    ) == Classification::NotAssessed(NotAssessedReason::PolicySignalDoesNotQualify));
+    ) == Classification::NoFinding(NoFindingReason::PredicateFalse { observed: 1, threshold: 0 }));
+
+    let incomplete_opensearch = ResourceEvidence {
+        signal: PolicySignalEvidence::OpenSearch {
+            request_count: None, standby: None, search_index_retention: None,
+            coverage: Some(SignalCoverage::Incomplete),
+        },
+        ..opensearch
+    };
+    assert(classify_scoped(
+        CheckId::IdleOpenSearchDomain, incomplete_opensearch, opensearch_scope(), node_rate(), threshold(0),
+    ) == Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage));
+
+    let busy_efs = ResourceEvidence {
+        signal: PolicySignalEvidence::Efs {
+            p95_utilization_percent: Some(21), active_mount_consumers: Some(false),
+            minimum_throughput_mbps: Some(24), coverage: Some(SignalCoverage::Complete),
+        },
+        ..efs_ev(40, 64, ControlScope::None)
+    };
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput, busy_efs, efs_scope(), mbps_rate(), threshold(0),
+    ) == Classification::NoFinding(NoFindingReason::PredicateFalse { observed: 21, threshold: 20 }));
 
     let floor_exceeds_unused = ResourceEvidence {
         signal: PolicySignalEvidence::Efs {
             p95_utilization_percent: Some(20), active_mount_consumers: Some(false),
-            minimum_throughput_mbps: Some(40),
+            minimum_throughput_mbps: Some(40), coverage: Some(SignalCoverage::Complete),
         },
         ..efs_ev(40, 64, ControlScope::None)
     };

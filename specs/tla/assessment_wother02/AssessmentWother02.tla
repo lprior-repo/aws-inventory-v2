@@ -10,7 +10,7 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"idle-opensearch", "unused-efs"}
 Kinds == {"opensearch", "efs", "other"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
+Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "no-finding", "no-economic-claim"}
 Reasons == {"none", "conflicting-evidence"}
 ConflictingEvidence == "conflicting-evidence"
 MissingRate == -1
@@ -103,7 +103,14 @@ Input(check, ev, rates) ==
      effectiveDate |-> "2026-12-01",
      quoteCurrency |-> USD,
      quoteResolved |-> TRUE,
-     quoteFailure |-> "none"]
+     quoteFailure |-> "none",
+     requests |-> 0,
+     standby |-> FALSE,
+     retained |-> FALSE,
+     p95 |-> 10,
+     activeMounts |-> FALSE,
+     minimum |-> 0,
+     signalCoverage |-> "complete"]
 
 AtSubject(input, subject) ==
     [input EXCEPT !.subject = subject, !.rateSubject = subject]
@@ -140,7 +147,12 @@ ZeroThresholdInput == AtSubject([OsInput EXCEPT !.threshold = 0, !.ev.meas.unuse
 WrongSourceInput == AtSubject([OsInput EXCEPT !.signalSource = "unaccepted-source"], "domain:wrong-source")
 WrongSignalInput == AtSubject([OsInput EXCEPT !.signal = EfsSignal], "domain:wrong-signal")
 MissingSignalInput == AtSubject([OsInput EXCEPT !.signal = MissingSignal], "domain:missing-signal")
-ActiveInput == AtSubject([OsInput EXCEPT !.ev.meas.unused = 0], "domain:active")
+ActiveInput == AtSubject([OsInput EXCEPT !.standby = TRUE], "domain:active")
+OsTrafficInput == AtSubject([OsInput EXCEPT !.requests = 5], "domain:traffic")
+OsIncompleteInput == AtSubject([OsInput EXCEPT !.signalCoverage = "incomplete"], "domain:incomplete")
+EfsBusyInput == AtSubject([EfsInput EXCEPT !.p95 = 21], "efs:busy")
+EfsActiveInput == AtSubject([EfsInput EXCEPT !.activeMounts = TRUE], "efs:active")
+EfsMinimumInput == AtSubject([EfsInput EXCEPT !.minimum = 10, !.ev.meas.unused = 60], "efs:minimum")
 ConflictInput == [OsInput EXCEPT !.ev.meas.unused = 3]
 BoundaryInput == [OsInput EXCEPT !.ev.meas.unused = 2, !.threshold = 116800000,
                   !.subject = "domain:boundary", !.rateSubject = "domain:boundary"]
@@ -184,7 +196,8 @@ AllInputs == <<OsInput, EfsInput, ConflictInput, NoRatesInput, NoIntervalInput, 
               ProtectedInput, RetentionInput, UnknownControlInput, OtherKindInput,
               EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
               EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
-              EfsOverBoundInput, EfsNegativeInput, EfsNegativeMissingDeployedInput>>
+              EfsOverBoundInput, EfsNegativeInput, EfsNegativeMissingDeployedInput,
+              OsTrafficInput, OsIncompleteInput, EfsBusyInput, EfsActiveInput, EfsMinimumInput>>
 
 IsolatedSubjects ==
     {"efs:exact", "efs:missing-measurement", "efs:missing-deployed", "efs:short-lookback", "efs:excluded",
@@ -194,7 +207,8 @@ IsolatedSubjects ==
      "domain:wrong-currency", "domain:wrong-unit", "domain:negative-rate", "domain:negative-threshold",
      "domain:zero-threshold", "domain:wrong-source", "domain:wrong-signal", "domain:missing-signal",
      "domain:quote-failure", "domain:quote-wrong-currency", "domain:quote-recovery", "domain:future-quote",
-     "domain:active", "domain:unknown-control", "domain:other-kind"}
+     "domain:active", "domain:unknown-control", "domain:other-kind",
+     "domain:traffic", "domain:incomplete", "efs:busy", "efs:active", "efs:minimum"}
 SubjectDomain ==
     {check : check \in Checks} \cup IsolatedSubjects \cup
       {"domain:boundary", "domain:below", "domain:above", "domain:protected", "domain:retention", Missing}
@@ -249,7 +263,7 @@ MeasurementProven(input) ==
     THEN IF input.ev.meas.unused \in 0..100
          THEN IF input.ev.deployed \in 0..100
               THEN ~input.ev.meas.excluded
-                   /\ input.ev.meas.unused <= input.ev.deployed
+                   /\ input.ev.meas.unused <= input.ev.deployed - input.minimum
               ELSE FALSE
          ELSE FALSE
     ELSE FALSE
@@ -263,7 +277,7 @@ MeasurementFailure(input) ==
          THEN IF input.ev.meas.unused < 0 THEN "invalid-quantity"
               ELSE IF input.ev.deployed = MissingMeasurement THEN "missing-deployed"
                    ELSE IF input.ev.deployed \in 0..100
-                        THEN IF input.ev.meas.unused > input.ev.deployed
+                        THEN IF input.ev.meas.unused > input.ev.deployed - input.minimum
                              THEN "invalid-quantity"
                              ELSE "none"
                         ELSE "invalid-quantity"
@@ -274,22 +288,36 @@ UnusedCost(input) ==
          THEN input.ev.meas.unused * input.quoteMonthlyMicros
     ELSE "unknown"
 
+OsPolicyFailure(input) ==
+    IF input.signalCoverage # "complete" THEN "not-assessed"
+    ELSE IF input.standby \/ input.retained THEN "not-assessed"
+    ELSE IF input.requests # 0 THEN "no-finding"
+    ELSE "none"
+
+EfsPolicyFailure(input) ==
+    IF input.signalCoverage # "complete" THEN "not-assessed"
+    ELSE IF input.ev.deployed = MissingMeasurement THEN "not-assessed"
+    ELSE IF input.activeMounts THEN "not-assessed"
+    ELSE IF input.p95 > 20 THEN "no-finding"
+    ELSE IF input.minimum < 0 \/ input.minimum > input.ev.deployed THEN "not-assessed"
+    ELSE "none"
+
+PolicyFailure(input) ==
+    IF input.check = "idle-opensearch" THEN OsPolicyFailure(input) ELSE EfsPolicyFailure(input)
+
+PriceMissing(input) == CheckRate(input.rates, input.check) = MissingRate \/ ~input.quoteResolved
+
 Classify(input) ==
-    IF ~Eligible(input)
-    THEN "not-eligible"
-    ELSE IF input.ev.control = Unknown
-         THEN "not-assessed"
-         ELSE IF ~DependencyProven(input)
-              THEN "not-assessed"
-                 ELSE IF ~MeasurementProven(input)
-                    THEN "not-assessed"
-                   ELSE IF ~RatesPresent(input) \/ ~QuoteResolved(input) \/ ~QuoteBridgeValid(input)
-                        THEN "not-assessed"
-                        ELSE IF input.threshold < 0
-                             THEN "not-assessed"
-                             ELSE IF UnusedCost(input) > 0 /\ UnusedCost(input) >= input.threshold
-                                  THEN "priced"
-                                  ELSE "below-threshold"
+    IF ~Eligible(input) THEN "not-eligible"
+    ELSE IF input.ev.control = Unknown THEN "not-assessed"
+    ELSE IF PolicyFailure(input) # "none" THEN PolicyFailure(input)
+    ELSE IF ~MeasurementProven(input) THEN "not-assessed"
+    ELSE IF ~DependencyProven(input) THEN "not-assessed"
+    ELSE IF PriceMissing(input) THEN "no-economic-claim"
+    ELSE IF ~RatesPresent(input) \/ ~QuoteResolved(input) \/ ~QuoteBridgeValid(input) THEN "not-assessed"
+    ELSE IF input.threshold < 0 THEN "not-assessed"
+    ELSE IF UnusedCost(input) > 0 /\ UnusedCost(input) >= input.threshold THEN "priced"
+    ELSE "below-threshold"
 
 \* Unknown evidence is explicitly unknown, never a zero savings observation.
 PricedSavings(input) ==
@@ -330,7 +358,7 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<OsInput, EfsInput, OsInput>>
-              [] Scenario = "failure" -> <<OsInput, ConflictInput, NoIntervalInput, NoScopeInput, CrossAccountInput, CrossSubjectInput, ActiveInput, OtherKindInput, QuoteFailureInput, QuoteRecoveryInput, WrongQuoteCurrencyInput>>
+              [] Scenario = "failure" -> <<OsInput, ConflictInput, NoIntervalInput, NoScopeInput, CrossAccountInput, CrossSubjectInput, ActiveInput, OtherKindInput, QuoteFailureInput, QuoteRecoveryInput, WrongQuoteCurrencyInput, OsTrafficInput, OsIncompleteInput, EfsBusyInput, NoRatesInput>>
       [] Scenario = "edge" -> <<BoundaryInput, BelowBoundaryInput, AboveBoundaryInput, ProtectedInput,
           EfsExactBoundaryInput, EfsMissingMeasurementInput, EfsMissingDeployedInput,
            EfsShortLookbackInput, EfsExcludedInput, EfsMissingLookbackInput,
@@ -356,6 +384,12 @@ HasConflict(input, priorResults) ==
         /\ SameInputIdentity(input, priorResults[i].input)
         /\ ~SameObservation(input, priorResults[i].input)
 
+ConsumerProjection(result) ==
+    [result EXCEPT !.savings =
+        IF result.classification \in {"priced", "below-threshold"} /\ result.reason = "none"
+        THEN result.input.ev.meas.unused * result.input.quoteMonthlyMicros
+        ELSE UnknownSavings]
+
 VARIABLES phase, call, public_result, consumer_result, history, publication, published
 vars == <<phase, call, public_result, consumer_result, history, publication, published>>
 
@@ -376,7 +410,7 @@ Evaluate ==
                      THEN ConflictResult(input)
                      ELSE Result(input)
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = ConsumerProjection(result)
           /\ history' = Append(history, result)
           /\ publication' = IF result.classification = "priced" /\ result.guidance = "cleanup"
                             THEN <<result.savings>>
@@ -462,6 +496,33 @@ InputTypesC10 == \A i \in 1..Len(AllInputs) : AllInputs[i].effectiveDate \in Quo
 InputTypesC11 == \A i \in 1..Len(AllInputs) : AllInputs[i].quoteCurrency \in QuoteCurrencies
 InputTypesC12 == \A i \in 1..Len(AllInputs) : AllInputs[i].quoteResolved \in BOOLEAN
 InputTypesC13 == \A i \in 1..Len(AllInputs) : AllInputs[i].quoteFailure \in {"none", QuoteFailure}
+InputTypesD ==
+    \A i \in 1..Len(AllInputs) :
+        LET input == AllInputs[i] IN
+            /\ input.requests \in {0, 5}
+            /\ input.standby \in BOOLEAN
+            /\ input.retained \in BOOLEAN
+            /\ input.p95 \in {10, 21}
+            /\ input.activeMounts \in BOOLEAN
+            /\ input.minimum \in {0, 10}
+            /\ input.signalCoverage \in {"complete", "incomplete"}
+
+PolicySignalCheck ==
+    /\ Classify(OsTrafficInput) = "no-finding"
+    /\ Classify(OsIncompleteInput) = "not-assessed"
+    /\ Classify(OsTrafficInput) # Classify(OsIncompleteInput)
+    /\ PricedSavings(OsTrafficInput) = UnknownSavings
+    /\ Guidance(OsTrafficInput) = "not-recommended"
+    /\ Classify(EfsBusyInput) = "no-finding"
+    /\ Classify(EfsActiveInput) = "not-assessed"
+    /\ Classify(EfsMinimumInput) = "not-assessed"
+    /\ Classify(ActiveInput) = "not-assessed"
+    /\ PricedSavings(ActiveInput) = UnknownSavings
+    /\ Classify(NoRatesInput) = "no-economic-claim"
+    /\ Classify(QuoteFailureInput) = "no-economic-claim"
+    /\ PricedSavings(NoRatesInput) = UnknownSavings
+    /\ Guidance(NoRatesInput) = "not-recommended"
+    /\ Classify(NegativeRateInput) = "not-assessed"
 
 EligibilityIsolatesCheck ==
     /\ (Len(history) > 0 =>
@@ -469,7 +530,7 @@ EligibilityIsolatesCheck ==
     /\ Classify(OtherKindInput) = "not-eligible"
     /\ Classify(OsInput) = "priced"
     /\ Classify(EfsInput) = "priced"
-    /\ Classify(ActiveInput) = "below-threshold"
+    /\ Classify(ActiveInput) = "not-assessed"
     /\ UnusedCost(OsInput) = 4 * 58400000
     /\ UnusedCost(OsInput) # 5 * 58400000
     /\ UnusedCost(EfsInput) = 40 * 3000000
@@ -479,6 +540,7 @@ ThresholdEitherSide ==
     /\ (Len(history) > 0 =>
          IF public_result.reason # ConflictingEvidence
             /\ Eligible(public_result.input)
+            /\ PolicyFailure(public_result.input) = "none"
             /\ DependencyProven(public_result.input)
             /\ MeasurementProven(public_result.input)
             /\ RatesPresent(public_result.input)
@@ -521,20 +583,20 @@ NotAssessedCheckA ==
     /\ MeasurementFailure(EfsNegativeMissingDeployedInput) = "invalid-quantity"
 
 NotAssessedCheckB ==
-    /\ Classify(QuoteFailureInput) = "not-assessed"
-    /\ Classify(WrongQuoteCurrencyInput) = "not-assessed"
+    /\ Classify(QuoteFailureInput) = "no-economic-claim"
+    /\ Classify(WrongQuoteCurrencyInput) = "no-economic-claim"
     /\ ~QuoteResolved(WrongQuoteCurrencyInput)
     /\ WrongQuoteCurrencyInput.quoteCurrency = "EUR"
     /\ PricedSavings(WrongQuoteCurrencyInput) = UnknownSavings
     /\ Classify(QuoteRecoveryInput) = "priced"
     /\ PricedSavings(QuoteRecoveryInput) = 233600000
     /\ PricedSavings(QuoteFailureInput) = UnknownSavings
-    /\ Classify(FutureQuoteInput) = "not-assessed"
+    /\ Classify(FutureQuoteInput) = "no-economic-claim"
     /\ \A i \in 1..Len(AllInputs) :
-         Classify(AllInputs[i]) = "not-assessed" => PricedSavings(AllInputs[i]) = UnknownSavings
+         Classify(AllInputs[i]) \in {"not-assessed", "no-finding", "no-economic-claim"} => PricedSavings(AllInputs[i]) = UnknownSavings
 
 NotAssessedCheckC ==
-    /\ Classify(NoRatesInput) = "not-assessed"
+    /\ Classify(NoRatesInput) = "no-economic-claim"
     /\ Classify(NoScopeInput) = "not-assessed"
     /\ Classify(NoPriceScopeInput) = "not-assessed"
     /\ Classify(NoSubjectInput) = "not-assessed"
@@ -641,7 +703,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 11
+    /\ Len(history) = 15
     /\ ValidThenConflictWitness
     /\ history[1].savings = 233600000
     /\ history[3] = Result(NoIntervalInput)
@@ -657,14 +719,14 @@ FailureWitness ==
     /\ history[6].classification = "not-assessed"
     /\ history[6].savings = UnknownSavings
     /\ history[7] = Result(ActiveInput)
-    /\ history[7].classification = "below-threshold"
-    /\ history[7].savings = 0
+    /\ history[7].classification = "not-assessed"
+    /\ history[7].savings = UnknownSavings
     /\ history[8] = Result(OtherKindInput)
     /\ history[8].classification = "not-eligible"
     /\ history[8].savings = UnknownSavings
     /\ history[9] = Result(QuoteFailureInput)
     /\ history[9].input.quoteMonthlyMicros = MissingRate
-    /\ history[9].classification = "not-assessed"
+    /\ history[9].classification = "no-economic-claim"
     /\ history[9].savings = UnknownSavings
     /\ history[9].guidance = "not-recommended"
     /\ history[10] = Result(QuoteRecoveryInput)
@@ -672,7 +734,7 @@ FailureWitness ==
     /\ history[10].savings = 233600000
     /\ history[10].subject = history[9].subject
     /\ history[11] = Result(WrongQuoteCurrencyInput)
-    /\ history[11].classification = "not-assessed"
+    /\ history[11].classification = "no-economic-claim"
     /\ history[11].savings = UnknownSavings
     /\ history[11].guidance = "not-recommended"
     /\ history[11].subject = history[10].subject
@@ -681,8 +743,20 @@ FailureWitness ==
     /\ history[11].input.quoteCurrency = "EUR"
     /\ history[11].input.quoteMonthlyMicros = MissingRate
     /\ ~QuoteBridgeValid(history[11].input)
-    /\ public_result = history[11]
-    /\ consumer_result = history[11]
+    /\ history[12] = Result(OsTrafficInput)
+    /\ history[12].classification = "no-finding"
+    /\ history[12].savings = UnknownSavings
+    /\ history[13] = Result(OsIncompleteInput)
+    /\ history[13].classification = "not-assessed"
+    /\ history[13].savings = UnknownSavings
+    /\ history[14] = Result(EfsBusyInput)
+    /\ history[14].classification = "no-finding"
+    /\ history[14].savings = UnknownSavings
+    /\ history[15] = Result(NoRatesInput)
+    /\ history[15].classification = "no-economic-claim"
+    /\ history[15].savings = UnknownSavings
+    /\ public_result = history[15]
+    /\ consumer_result = history[15]
     /\ publication = <<>>
     /\ published = <<>>
 

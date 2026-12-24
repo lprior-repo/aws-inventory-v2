@@ -476,7 +476,8 @@ mod tests {
         quote::{ItemRateError, RateCandidate, UnpricedReason},
     };
     use crate::waste::wother02::{
-        DeployedQuantity, Measurement, PolicySignalEvidence, ResourceKind,
+        DeployedQuantity, Measurement, NoEconomicClaimReason, PolicySignalEvidence, ResourceKind,
+        SignalCoverage,
     };
     use inventory_core::inventory::Region as PriceRegion;
     use inventory_fleet_core::Partition;
@@ -530,6 +531,7 @@ mod tests {
                     request_count: Some(0),
                     standby: Some(false),
                     search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Complete),
                 },
                 deployed: DeployedQuantity {
                     nodes: Some(5),
@@ -556,6 +558,7 @@ mod tests {
                     p95_utilization_percent: Some(20),
                     active_mount_consumers: Some(false),
                     minimum_throughput_mbps: Some(0),
+                    coverage: Some(SignalCoverage::Complete),
                 },
                 deployed: DeployedQuantity {
                     nodes: None,
@@ -731,7 +734,7 @@ mod tests {
             assert!(missed.quote_failure.is_some());
             assert_eq!(
                 missed.result.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
             );
             assert_eq!(missed.result.guidance, Guidance::NotRecommended);
 
@@ -855,7 +858,7 @@ mod tests {
         assert_eq!(eur.quote_failure, Some(QuoteFailure::UnsupportedCurrency));
         assert_eq!(
             eur.result.classification,
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
 
         let inexact_bytes = serde_json::to_vec(&json!({
@@ -891,7 +894,7 @@ mod tests {
         assert_eq!(inexact.quote_failure, Some(QuoteFailure::InexactMicros));
         assert_eq!(
             inexact.result.classification,
-            Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote),
         );
         Ok(())
     }
@@ -1034,7 +1037,7 @@ mod tests {
             );
             assert_eq!(
                 report_entry(&failed)?.result.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate),
+                Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote),
             );
             assert_eq!(
                 report_entry(&failed)?.result.guidance,
@@ -1123,7 +1126,7 @@ mod tests {
             assert!(report_entry(&rejected)?.quote_failure.is_some());
             assert_eq!(
                 report_entry(&rejected)?.result.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
             );
             assert_eq!(
                 report_entry(&rejected)?.result.guidance,
@@ -1333,7 +1336,7 @@ mod tests {
             assert_eq!(unpriced_result.policy_id, policy.as_str());
             assert_eq!(
                 unpriced_result.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
             );
             assert_eq!(unpriced_result.guidance, Guidance::NotRecommended);
 
@@ -1672,7 +1675,7 @@ mod tests {
             let result = evaluate(policy, observation, usd_threshold(0));
             assert_eq!(
                 result.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
             );
             assert_eq!(result.guidance, Guidance::NotRecommended);
         }

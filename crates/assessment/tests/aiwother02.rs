@@ -12,8 +12,9 @@ use inventory_assessment::{
     },
     waste::wother02::{
         AwsSource, Classification, ControlScope, Currency, DependencyScope, DeployedQuantity,
-        Guidance, Measurement, MoneyThreshold, NotAssessedReason, PolicySignalEvidence, RateUnit,
-        Region, ResourceEvidence, ResourceKind, ScopedRate, SignalKind,
+        Guidance, Measurement, MoneyThreshold, NoEconomicClaimReason, NotAssessedReason,
+        PolicySignalEvidence, RateUnit, Region, ResourceEvidence, ResourceKind, ScopedRate,
+        SignalCoverage, SignalKind,
         consumer::{
             PolicyId, PolicyPriceSelection, PolicyReport, QuoteFailure, ReportEntry,
             ScopedEvidence, evaluate, evaluate_batch, evaluate_observations,
@@ -84,11 +85,13 @@ fn observation(policy: PolicyId) -> ScopedEvidence {
                     request_count: Some(0),
                     standby: Some(false),
                     search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Complete),
                 },
                 PolicyId::UnusedEfsThroughput => PolicySignalEvidence::Efs {
                     p95_utilization_percent: Some(20),
                     active_mount_consumers: Some(false),
                     minimum_throughput_mbps: Some(0),
+                    coverage: Some(SignalCoverage::Complete),
                 },
             },
             measurement: Measurement {
@@ -328,7 +331,7 @@ fn deployed_quote_consumers_isolate_ids_and_recover_after_adverse_evidence() -> 
         );
         assert_eq!(
             missed_entry.result.classification,
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
         assert_eq!(missed_entry.result.guidance, Guidance::NotRecommended);
 

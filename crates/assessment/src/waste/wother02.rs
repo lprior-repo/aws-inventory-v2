@@ -49,8 +49,8 @@ impl CheckId {
     /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
-            CheckId::IdleOpenSearchDomain => "wother02.idle_opensearch_domain",
-            CheckId::UnusedEfsThroughput => "wother02.unused_efs_throughput",
+            CheckId::IdleOpenSearchDomain => "other.idle_opensearch_domain",
+            CheckId::UnusedEfsThroughput => "other.unused_efs_throughput",
         }
     }
 }
@@ -74,6 +74,13 @@ pub struct DeployedQuantity {
     pub provisioned_throughput_mbps: Option<i128>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalCoverage {
+    Complete,
+    Incomplete,
+}
+
 /// Per-policy signal facts needed to distinguish waste from protected capacity.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,11 +89,13 @@ pub enum PolicySignalEvidence {
         request_count: Option<u64>,
         standby: Option<bool>,
         search_index_retention: Option<bool>,
+        coverage: Option<SignalCoverage>,
     },
     Efs {
         p95_utilization_percent: Option<u8>,
         active_mount_consumers: Option<bool>,
         minimum_throughput_mbps: Option<i128>,
+        coverage: Option<SignalCoverage>,
     },
 }
 
@@ -140,8 +149,6 @@ pub enum NotAssessedReason {
     InvalidQuantity,
     /// A resolved per-unit rate is negative.
     InvalidRate,
-    /// The check's per-unit rate was not resolved.
-    MissingRate,
     /// The unused quantity was not observed (unknown, not zero).
     MissingMeasurement,
     /// No observation interval was recorded.
@@ -150,8 +157,8 @@ pub enum NotAssessedReason {
     LookbackTooShort,
     /// Required service-specific signal or exclusion evidence is absent.
     MissingPolicySignal,
-    /// Usage does not satisfy the policy's idle/low-utilization predicate.
-    PolicySignalDoesNotQualify,
+    /// Signal samples or request metrics cover less than the full lookback.
+    IncompleteSignalCoverage,
     /// Retained search indices, standby, EFS throughput floor or active mount excludes action.
     PolicyExclusion,
     /// Excluded windows inside the interval: sustained idleness is unproven.
@@ -198,6 +205,22 @@ pub enum Classification {
     NotAssessed(NotAssessedReason),
     /// Resource kind does not match this check's subject kind.
     NotEligible,
+    /// The waste predicate was evaluated and is false: there is no finding.
+    NoFinding(NoFindingReason),
+    /// A qualified finding whose exact price is absent: no savings claim.
+    NoEconomicClaim(NoEconomicClaimReason),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoFindingReason {
+    PredicateFalse { observed: i128, threshold: i128 },
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoEconomicClaimReason {
+    MissingPriceQuote,
 }
 
 /// Whether the emitted cleanup guidance may recommend deletion.
@@ -504,31 +527,44 @@ pub open spec fn measurement_failure(check: CheckId, ev: ResourceEvidence) -> Op
     }
 }
 
-pub open spec fn policy_signal_failure(check: CheckId, ev: ResourceEvidence) -> Option<NotAssessedReason> {
+pub open spec fn policy_signal_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classification> {
     match (check, ev.signal) {
         (CheckId::IdleOpenSearchDomain, PolicySignalEvidence::OpenSearch {
-            request_count: Some(requests), standby: Some(standby), search_index_retention: Some(retained)
+            request_count: Some(requests), standby: Some(standby), search_index_retention: Some(retained),
+            coverage: Some(SignalCoverage::Complete),
         }) => {
-            if standby || retained { Some(NotAssessedReason::PolicyExclusion) }
-            else if requests != 0 { Some(NotAssessedReason::PolicySignalDoesNotQualify) }
+            if standby || retained { Some(Classification::NotAssessed(NotAssessedReason::PolicyExclusion)) }
+            else if requests != 0 {
+                Some(Classification::NoFinding(NoFindingReason::PredicateFalse { observed: requests as i128, threshold: 0 }))
+            }
             else { None }
         },
+        (CheckId::IdleOpenSearchDomain, PolicySignalEvidence::OpenSearch {
+            request_count: _, standby: _, search_index_retention: _,
+            coverage: Some(SignalCoverage::Incomplete),
+        }) => Some(Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage)),
         (CheckId::UnusedEfsThroughput, PolicySignalEvidence::Efs {
             p95_utilization_percent: Some(percent), active_mount_consumers: Some(active),
-            minimum_throughput_mbps: Some(minimum)
+            minimum_throughput_mbps: Some(minimum), coverage: Some(SignalCoverage::Complete),
         }) => {
             if ev.deployed.provisioned_throughput_mbps.is_None() {
-                Some(NotAssessedReason::MissingDeployedQuantity)
-            } else if active { Some(NotAssessedReason::PolicyExclusion) }
-            else if percent > 20 { Some(NotAssessedReason::PolicySignalDoesNotQualify) }
+                Some(Classification::NotAssessed(NotAssessedReason::MissingDeployedQuantity))
+            } else if active { Some(Classification::NotAssessed(NotAssessedReason::PolicyExclusion)) }
+            else if percent > 20 {
+                Some(Classification::NoFinding(NoFindingReason::PredicateFalse { observed: percent as i128, threshold: 20 }))
+            }
             else if minimum < 0 || minimum > ev.deployed.provisioned_throughput_mbps.unwrap() {
-                Some(NotAssessedReason::InvalidQuantity)
+                Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
             } else if ev.measurement.unused_quantity.is_Some()
                 && ev.measurement.unused_quantity.unwrap() > ev.deployed.provisioned_throughput_mbps.unwrap() - minimum {
-                Some(NotAssessedReason::InvalidQuantity)
+                Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
             } else { None }
         },
-        _ => Some(NotAssessedReason::MissingPolicySignal),
+        (CheckId::UnusedEfsThroughput, PolicySignalEvidence::Efs {
+            p95_utilization_percent: _, active_mount_consumers: _, minimum_throughput_mbps: _,
+            coverage: Some(SignalCoverage::Incomplete),
+        }) => Some(Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage)),
+        _ => Some(Classification::NotAssessed(NotAssessedReason::MissingPolicySignal)),
     }
 }
 
@@ -538,7 +574,7 @@ pub open spec fn evidence_failure_view(check: CheckId, ev: ResourceEvidence) -> 
     } else if ev.control == ControlScope::Unknown {
         Some(Classification::NotAssessed(NotAssessedReason::UnknownControlScope))
     } else if policy_signal_failure(check, ev).is_Some() {
-        Some(Classification::NotAssessed(policy_signal_failure(check, ev).unwrap()))
+        policy_signal_failure(check, ev)
     } else {
         match measurement_failure(check, ev) {
             Some(reason) => Some(Classification::NotAssessed(reason)),
@@ -737,7 +773,7 @@ pub open spec fn classify_scoped_view(
         None => match scope_failure_view(check, scope) {
             Some(reason) => Classification::NotAssessed(reason),
             None => match rate {
-                None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                None => Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote),
                 Some(resolved) => match rate_failure_view(check, scope, resolved, threshold) {
                     Some(reason) => Classification::NotAssessed(reason),
                     None => if threshold.amount_micros < 0 {
@@ -772,10 +808,10 @@ fn deployed_quantity(check: CheckId, ev: ResourceEvidence) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
         Ok(()) => policy_signal_failure(check, ev).is_None(),
-        Err(reason) => policy_signal_failure(check, ev) == Some(reason),
+        Err(classification) => policy_signal_failure(check, ev) == Some(classification),
     },
 ))]
-fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotAssessedReason> {
+fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), Classification> {
     match (check, ev.signal) {
         (
             CheckId::IdleOpenSearchDomain,
@@ -783,14 +819,33 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotA
                 request_count: Some(requests),
                 standby: Some(standby),
                 search_index_retention: Some(retained),
+                coverage: Some(SignalCoverage::Complete),
             },
         ) => {
             if standby || retained {
-                return Err(NotAssessedReason::PolicyExclusion);
+                return Err(Classification::NotAssessed(
+                    NotAssessedReason::PolicyExclusion,
+                ));
             }
             if requests != 0 {
-                return Err(NotAssessedReason::PolicySignalDoesNotQualify);
+                return Err(Classification::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: requests as i128,
+                    threshold: 0,
+                }));
             }
+        }
+        (
+            CheckId::IdleOpenSearchDomain,
+            PolicySignalEvidence::OpenSearch {
+                request_count: _,
+                standby: _,
+                search_index_retention: _,
+                coverage: Some(SignalCoverage::Incomplete),
+            },
+        ) => {
+            return Err(Classification::NotAssessed(
+                NotAssessedReason::IncompleteSignalCoverage,
+            ));
         }
         (
             CheckId::UnusedEfsThroughput,
@@ -798,32 +853,64 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotA
                 p95_utilization_percent: Some(percent),
                 active_mount_consumers: Some(active_mounts),
                 minimum_throughput_mbps: Some(minimum),
+                coverage: Some(SignalCoverage::Complete),
             },
         ) => {
-            let provisioned = ev
-                .deployed
-                .provisioned_throughput_mbps
-                .ok_or(NotAssessedReason::MissingDeployedQuantity)?;
+            let provisioned =
+                ev.deployed
+                    .provisioned_throughput_mbps
+                    .ok_or(Classification::NotAssessed(
+                        NotAssessedReason::MissingDeployedQuantity,
+                    ))?;
             if active_mounts {
-                return Err(NotAssessedReason::PolicyExclusion);
+                return Err(Classification::NotAssessed(
+                    NotAssessedReason::PolicyExclusion,
+                ));
             }
             if percent > 20 {
-                return Err(NotAssessedReason::PolicySignalDoesNotQualify);
+                return Err(Classification::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: percent as i128,
+                    threshold: 20,
+                }));
             }
             if minimum < 0 || minimum > provisioned {
-                return Err(NotAssessedReason::InvalidQuantity);
+                return Err(Classification::NotAssessed(
+                    NotAssessedReason::InvalidQuantity,
+                ));
             }
-            let max_unused = provisioned
-                .checked_sub(minimum)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+            let max_unused =
+                provisioned
+                    .checked_sub(minimum)
+                    .ok_or(Classification::NotAssessed(
+                        NotAssessedReason::ArithmeticOverflow,
+                    ))?;
             match ev.measurement.unused_quantity {
                 Some(unused) if unused > max_unused => {
-                    return Err(NotAssessedReason::InvalidQuantity);
+                    return Err(Classification::NotAssessed(
+                        NotAssessedReason::InvalidQuantity,
+                    ));
                 }
                 _ => {}
             }
         }
-        _ => return Err(NotAssessedReason::MissingPolicySignal),
+        (
+            CheckId::UnusedEfsThroughput,
+            PolicySignalEvidence::Efs {
+                p95_utilization_percent: _,
+                active_mount_consumers: _,
+                minimum_throughput_mbps: _,
+                coverage: Some(SignalCoverage::Incomplete),
+            },
+        ) => {
+            return Err(Classification::NotAssessed(
+                NotAssessedReason::IncompleteSignalCoverage,
+            ));
+        }
+        _ => {
+            return Err(Classification::NotAssessed(
+                NotAssessedReason::MissingPolicySignal,
+            ));
+        }
     }
     Ok(())
 }
@@ -905,8 +992,8 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
             NotAssessedReason::UnknownControlScope,
         ));
     }
-    if let Err(reason) = policy_signal_proven(check, ev) {
-        return Some(Classification::NotAssessed(reason));
+    if let Err(classification) = policy_signal_proven(check, ev) {
+        return Some(classification);
     }
     match measurement_proven(check, ev) {
         Ok(()) => None,
@@ -1003,7 +1090,9 @@ pub fn classify_scoped_optional(
     }
     let rate = match rate {
         Some(rate) => rate,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+        None => {
+            return Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote);
+        }
     };
     if let Some(reason) = rate_failure(check, scope, rate, threshold) {
         return Classification::NotAssessed(reason);
@@ -1282,6 +1371,7 @@ mod tests {
                 request_count: Some(0),
                 standby: Some(false),
                 search_index_retention: Some(false),
+                coverage: Some(SignalCoverage::Complete),
             },
             deployed: DeployedQuantity {
                 nodes: deployed_nodes,
@@ -1299,6 +1389,7 @@ mod tests {
                 p95_utilization_percent: Some(20),
                 active_mount_consumers: Some(false),
                 minimum_throughput_mbps: Some(24),
+                coverage: Some(SignalCoverage::Complete),
             },
             deployed: DeployedQuantity {
                 nodes: None,
@@ -1514,7 +1605,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_rate_is_not_assessed() {
+    fn missing_price_quote_is_a_qualified_finding_without_savings() {
         let r = KindRates {
             per_node_month: None,
             per_mbps_month: Some(3_000_000),
@@ -1526,7 +1617,7 @@ mod tests {
                 r,
                 THRESHOLD
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
         let r = KindRates {
             per_node_month: Some(58_400_000),
@@ -1539,7 +1630,7 @@ mod tests {
                 r,
                 THRESHOLD
             ),
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
     }
 
@@ -1552,39 +1643,55 @@ mod tests {
                     request_count: None,
                     standby: Some(false),
                     search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::MissingPolicySignal,
+                Classification::NotAssessed(NotAssessedReason::MissingPolicySignal),
             ),
             (
                 PolicySignalEvidence::OpenSearch {
                     request_count: Some(1),
                     standby: Some(false),
                     search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::PolicySignalDoesNotQualify,
+                Classification::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: 1,
+                    threshold: 0,
+                }),
             ),
             (
                 PolicySignalEvidence::OpenSearch {
                     request_count: Some(0),
                     standby: Some(true),
                     search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::PolicyExclusion,
+                Classification::NotAssessed(NotAssessedReason::PolicyExclusion),
             ),
             (
                 PolicySignalEvidence::OpenSearch {
                     request_count: Some(0),
                     standby: Some(false),
                     search_index_retention: Some(true),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::PolicyExclusion,
+                Classification::NotAssessed(NotAssessedReason::PolicyExclusion),
+            ),
+            (
+                PolicySignalEvidence::OpenSearch {
+                    request_count: Some(0),
+                    standby: Some(false),
+                    search_index_retention: Some(false),
+                    coverage: Some(SignalCoverage::Incomplete),
+                },
+                Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage),
             ),
         ] {
             let mut evidence = opensearch(Some(4), Some(5));
             evidence.signal = signal;
             assert_eq!(
                 classify(CheckId::IdleOpenSearchDomain, evidence, rates(), threshold),
-                Classification::NotAssessed(expected),
+                expected,
             );
         }
 
@@ -1594,31 +1701,46 @@ mod tests {
                     p95_utilization_percent: None,
                     active_mount_consumers: Some(false),
                     minimum_throughput_mbps: Some(24),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::MissingPolicySignal,
+                Classification::NotAssessed(NotAssessedReason::MissingPolicySignal),
             ),
             (
                 PolicySignalEvidence::Efs {
                     p95_utilization_percent: Some(21),
                     active_mount_consumers: Some(false),
                     minimum_throughput_mbps: Some(24),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::PolicySignalDoesNotQualify,
+                Classification::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: 21,
+                    threshold: 20,
+                }),
             ),
             (
                 PolicySignalEvidence::Efs {
                     p95_utilization_percent: Some(20),
                     active_mount_consumers: Some(true),
                     minimum_throughput_mbps: Some(24),
+                    coverage: Some(SignalCoverage::Complete),
                 },
-                NotAssessedReason::PolicyExclusion,
+                Classification::NotAssessed(NotAssessedReason::PolicyExclusion),
+            ),
+            (
+                PolicySignalEvidence::Efs {
+                    p95_utilization_percent: Some(20),
+                    active_mount_consumers: Some(false),
+                    minimum_throughput_mbps: Some(24),
+                    coverage: Some(SignalCoverage::Incomplete),
+                },
+                Classification::NotAssessed(NotAssessedReason::IncompleteSignalCoverage),
             ),
         ] {
             let mut evidence = efs(Some(40), Some(64));
             evidence.signal = signal;
             assert_eq!(
                 classify(CheckId::UnusedEfsThroughput, evidence, rates(), threshold),
-                Classification::NotAssessed(expected),
+                expected,
             );
         }
 
@@ -1920,7 +2042,7 @@ mod tests {
         );
         assert_eq!(
             c,
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
         assert_ne!(c, Classification::BelowThreshold { cost: 0 });
     }
