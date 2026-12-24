@@ -9,6 +9,26 @@ use catalog_tool::{
 use serde_json::Value;
 use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
+fn pinned_services() -> Result<BTreeSet<String>> {
+    let models = source().join("models");
+    let mut services = BTreeSet::new();
+    for entry in std::fs::read_dir(&models)? {
+        let path = entry?.path();
+        if !path.join("service").is_dir() {
+            continue;
+        }
+        let service = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("invalid pinned service directory name")?;
+        services.insert(service.to_owned());
+    }
+    if services.is_empty() {
+        return Err("pinned service roster is empty".into());
+    }
+    Ok(services)
+}
+
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 static MODELS: LazyLock<std::result::Result<Generator, String>> = LazyLock::new(|| {
     Generator::read(&source(), |values| Ok(values.keys().cloned().collect()))
@@ -40,12 +60,15 @@ fn generate_all() -> Result<Generated> {
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_pinned_models_when_generated_then_no_denied_operation_is_callable() -> Result {
     let generator = generator()?;
     let generated = generated()?;
-    assert_eq!(generator.values().len(), 436);
-    assert_eq!(generated.files().len(), 436);
+    let expected = pinned_services()?;
+    let model_services = generator.values().keys().cloned().collect::<BTreeSet<_>>();
+    let generated_services = generated.files().keys().cloned().collect::<BTreeSet<_>>();
+    assert_eq!(model_services, expected);
+    assert_eq!(generated_services, model_services);
     let deny = DenyList::builtin();
     for (service, value) in generator.values() {
         assert_denied_absent(service, value, generated, &deny)?;
@@ -91,7 +114,7 @@ fn assert_denied_operation(service: &str, id: &str, policy: &ServiceOverlay, den
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_generated_file_when_denied_operation_is_promoted_then_checker_rejects_it() -> Result {
     let mut text = generated()?
         .files()
@@ -115,7 +138,7 @@ fn given_generated_file_when_denied_operation_is_promoted_then_checker_rejects_i
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_new_deny_when_regenerated_then_previous_callable_disappears_and_check_passes() -> Result {
     let (service, name) = first_callable()?;
     let text = format!("{service}/{name}\tsecret\n");
@@ -158,7 +181,7 @@ fn first_callable() -> Result<(&'static str, &'static str)> {
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_generated_services_when_merged_then_embedded_callable_plans_are_unchanged() -> Result {
     let baseline = generator()?.check(&overlay::embedded()?, &DenyList::builtin())?;
     let merged = overlay::with_generated(generated()?.policies().to_vec())?;
@@ -220,7 +243,7 @@ fn assert_comprehend_dataset_binding(checked: &overlay::CheckedOverlays) -> Resu
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_comprehend_expansion_when_denied_then_catalog_check_succeeds_without_it() -> Result {
     let root = tempfile::tempdir()?;
     std::fs::create_dir_all(root.path().join("catalog/overlay"))?;
@@ -300,14 +323,14 @@ fn assert_secret(disposition: &ReviewDisposition) {
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_all_pinned_models_when_generated_again_then_every_file_is_byte_identical() -> Result {
     assert_eq!(generated()?.files(), generate_all()?.files());
     Ok(())
 }
 
 #[test]
-#[ignore = "reads all 436 pinned models; run the documented overlay-safety gate"]
+#[ignore = "reads all pinned models; run the documented overlay-safety gate"]
 fn given_reviewed_denials_and_defers_when_generated_then_safety_decisions_remain_authoritative()
 -> Result {
     let proposals = generated()?;

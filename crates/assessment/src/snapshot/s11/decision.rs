@@ -359,20 +359,6 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match result {
-        Some(decoded) => decoded.same_as(&identity),
-        None => true,
-    },
-))]
-pub(super) fn edge_wire_identity_roundtrip<'a>(
-    identity: EdgeWireIdentity<'a>,
-) -> Option<EdgeWireIdentity<'a>> {
-    let (fields, source) = encode_edge_frame_fields(identity)?;
-    Some(decode_edge_frame_fields(fields, source))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == value.spec_bytes()))]
 pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
     value.as_bytes()
