@@ -16,8 +16,8 @@ mod decision;
 
 pub const MAX_ATTRIBUTION_COVERAGE_LINES: usize = MAX_BILL_LINES;
 
-pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
 pub(crate) use decision::attribution_state_for;
+pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
