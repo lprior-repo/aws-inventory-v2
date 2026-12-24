@@ -102,33 +102,33 @@ verus! {
     ) -> bool {
         observations.len() == STALE_LOOKBACK_DAYS as int
             && observations[(STALE_LOOKBACK_DAYS - 1) as int].0 == window_end
-            && (forall |i: int| 0 <= i && i + 1 < observations.len() ==>
+            && (forall |i: int| #![trigger observations[i].0 as int] 0 <= i && i + 1 < observations.len() ==>
                 observations[i].0 as int + 1 == observations[i + 1].0 as int)
     }
 
     pub open spec fn daily_observations_all_known_zero(
         observations: Seq<(i64, i8)>,
     ) -> bool {
-        forall |i: int| 0 <= i < observations.len() ==>
+        forall |i: int| #![trigger observations[i].1] 0 <= i < observations.len() ==>
             observations[i].1 == 0i8
     }
 
     pub open spec fn daily_observations_contain_nonzero_known(
         observations: Seq<(i64, i8)>,
     ) -> bool {
-        exists |i: int| 0 <= i < observations.len() && observations[i].1 > 0
+        exists |i: int| #![trigger observations[i].1] 0 <= i < observations.len() && observations[i].1 > 0
     }
 
     pub open spec fn daily_observations_contain_missing(
         observations: Seq<(i64, i8)>,
     ) -> bool {
-        exists |i: int| 0 <= i < observations.len() && observations[i].1 == -1
+        exists |i: int| #![trigger observations[i].1] 0 <= i < observations.len() && observations[i].1 == -1
     }
 
     pub open spec fn daily_observations_contain_partial(
         observations: Seq<(i64, i8)>,
     ) -> bool {
-        exists |i: int| 0 <= i < observations.len() && observations[i].1 == -2
+        exists |i: int| #![trigger observations[i].1] 0 <= i < observations.len() && observations[i].1 == -2
     }
 
     pub open spec fn daily_observation_window_is_zero(
@@ -140,7 +140,7 @@ verus! {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][@n], window_end: i64) -> bool{result: result => n == 90}))]
+#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][@n], window_end: i64) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures         result == daily_observation_window_is_zero(
@@ -160,16 +160,18 @@ pub fn daily_observations_are_zero(
     observations: &[DailyIncomingObservation],
     window_end: i64,
 ) -> bool {
-    if observations.len() != 90 {
-        return false;
+    if observations.len() == 90 {
+        daily_observations_are_zero_90(observations, window_end)
+    } else {
+        false
     }
-    daily_observations_are_zero_90(observations, window_end)
 }
 
-#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation], window_end: i64) -> bool))]
+#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][@m], window_end: i64) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
-    result => ensures result == daily_observation_window_is_zero(
+    result => requires observations.len() == STALE_LOOKBACK_DAYS,
+    ensures result == daily_observation_window_is_zero(
         observations@.map(|i: int, observation: DailyIncomingObservation| (
             observation.day_utc,
             match observation.incoming_bytes {
@@ -191,9 +193,9 @@ fn daily_observations_are_zero_90(
         invariant
         index <= observations.len(),
         observations.len() == STALE_LOOKBACK_DAYS,
-        forall |i: int| 0 <= i < index as int ==>
+        forall |i: int| #![trigger observations@[i].incoming_bytes] 0 <= i < index as int ==>
             observations@[i].incoming_bytes == Observed::Known(0),
-        forall |i: int| 0 <= i < index as int && i + 1 < observations@.len() ==>
+        forall |i: int| #![trigger observations@[i].day_utc as int] 0 <= i < index as int && i + 1 < observations@.len() ==>
                 observations@[i].day_utc as int + 1 == observations@[i + 1].day_utc as int,
         decreases observations.len() - index,
     ))]
@@ -201,10 +203,16 @@ fn daily_observations_are_zero_90(
         let Some(observation) = observations.get(index) else {
             return false;
         };
-        if observation.incoming_bytes != Observed::Known(0) {
+        let incoming_code: i8 = match observation.incoming_bytes {
+            Observed::Known(0) => 0i8,
+            Observed::Known(_) => 1i8,
+            Observed::Missing => -1i8,
+            Observed::Partial => -2i8,
+        };
+        if incoming_code != 0 {
             #[cfg(inventory_verus)]
-            proof! { assert(!daily_observation_window_is_zero(
-                observations@.map(|i: int, item: DailyIncomingObservation| (
+            proof! {
+                let abstract_pairs: Seq<(i64, i8)> = observations@.map(|i: int, item: DailyIncomingObservation| (
                     item.day_utc,
                     match item.incoming_bytes {
                         Observed::Known(0) => 0i8,
@@ -212,17 +220,29 @@ fn daily_observations_are_zero_90(
                         Observed::Missing => -1i8,
                         Observed::Partial => -2i8,
                     },
-                )),
-                window_end,
-            )); }
+                ));
+                assert(incoming_code != 0);
+                assert(observations@[index as int].incoming_bytes == observation.incoming_bytes);
+                assert(abstract_pairs[index as int].1 == incoming_code);
+                assert(abstract_pairs[index as int].1 != 0i8);
+                assert(!daily_observations_all_known_zero(abstract_pairs));
+                assert(!daily_observation_window_is_zero(abstract_pairs, window_end));
+            }
             return false;
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(incoming_code == 0);
+            assert(observations@[index as int].incoming_bytes == observation.incoming_bytes);
+            assert(observation.incoming_bytes == Observed::Known(0));
+            assert(observations@[index as int].incoming_bytes == Observed::Known(0));
         }
         if let Some(next_index) = index.checked_add(1) {
             if let Some(next) = observations.get(next_index) {
                 if observation.day_utc.checked_add(1) != Some(next.day_utc) {
                     #[cfg(inventory_verus)]
-                    proof! { assert(!daily_observation_window_is_zero(
-                        observations@.map(|i: int, item: DailyIncomingObservation| (
+                    proof! {
+                        let abstract_pairs: Seq<(i64, i8)> = observations@.map(|i: int, item: DailyIncomingObservation| (
                             item.day_utc,
                             match item.incoming_bytes {
                                 Observed::Known(0) => 0i8,
@@ -230,49 +250,52 @@ fn daily_observations_are_zero_90(
                                 Observed::Missing => -1i8,
                                 Observed::Partial => -2i8,
                             },
-                        )),
-                        window_end,
-                    )); }
+                        ));
+                        assert(observations@[index as int].day_utc as int + 1 != observations@[(index + 1) as int].day_utc as int);
+                        assert(abstract_pairs[index as int].0 as int == observations@[index as int].day_utc as int);
+                        assert(abstract_pairs[(index + 1) as int].0 as int == observations@[(index + 1) as int].day_utc as int);
+                        assert(abstract_pairs[index as int].0 as int + 1 != abstract_pairs[(index + 1) as int].0 as int);
+                        assert(index + 1 < abstract_pairs.len());
+                        assert(!daily_observation_window_is_complete(abstract_pairs, window_end));
+                        assert(!daily_observation_window_is_zero(abstract_pairs, window_end));
+                    }
                     return false;
+                }
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(observation.day_utc + 1 == next.day_utc);
+                    assert(observations@[index as int].day_utc as int == observation.day_utc as int);
+                    assert(observations@[(index + 1) as int].day_utc as int == next.day_utc as int);
+                    assert(observations@[index as int].day_utc as int + 1 == observations@[(index + 1) as int].day_utc as int);
                 }
             }
         }
         let Some(next_index) = index.checked_add(1) else {
             return false;
         };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(observations@[index as int].incoming_bytes == Observed::Known(0));
+        }
         index = next_index;
     }
     let Some(last) = observations.get(STALE_LOOKBACK_DAYS - 1) else {
         return false;
     };
-    if last.day_utc == window_end {
-        #[cfg(inventory_verus)]
-        proof! { assert(daily_observation_window_is_zero(
-            observations@.map(|i: int, item: DailyIncomingObservation| (
-                item.day_utc,
-                match item.incoming_bytes {
-                    Observed::Known(0) => 0i8,
-                    Observed::Known(_) => 1i8,
-                    Observed::Missing => -1i8,
-                    Observed::Partial => -2i8,
-                },
-            )),
-            window_end,
-        )); }
-    } else {
-        #[cfg(inventory_verus)]
-        proof! { assert(!daily_observation_window_is_zero(
-            observations@.map(|i: int, item: DailyIncomingObservation| (
-                item.day_utc,
-                match item.incoming_bytes {
-                    Observed::Known(0) => 0i8,
-                    Observed::Known(_) => 1i8,
-                    Observed::Missing => -1i8,
-                    Observed::Partial => -2i8,
-                },
-            )),
-            window_end,
-        )); }
+    #[cfg(inventory_verus)]
+    proof! {
+        let abstract_pairs: Seq<(i64, i8)> = observations@.map(|i: int, item: DailyIncomingObservation| (
+            item.day_utc,
+            match item.incoming_bytes {
+                Observed::Known(0) => 0i8,
+                Observed::Known(_) => 1i8,
+                Observed::Missing => -1i8,
+                Observed::Partial => -2i8,
+            },
+        ));
+        assert(observations.len() == STALE_LOOKBACK_DAYS);
+        assert(abstract_pairs[(STALE_LOOKBACK_DAYS - 1) as int].0 == last.day_utc);
+        assert(daily_observation_window_is_zero(abstract_pairs, window_end) == (last.day_utc == window_end));
     }
     last.day_utc == window_end
 }

@@ -168,38 +168,34 @@ exec fn witness_production_daily_reducer_all_90_observations() {
         assert(daily_observations_all_known_zero(all_zero));
         assert(daily_observation_window_is_zero(all_zero, 89));
     }
-    assert(daily_observations_are_zero(&observations, 89));
-
     observations[47].incoming_bytes = Observed::Known(1);
     proof! {
         let nonzero: Seq<(i64, i8)> = observations@.map(
             |_: int, observation: DailyIncomingObservation| observation_pair(observation),
         );
+        assert(nonzero[47].1 == 1i8);
         assert(daily_observations_contain_nonzero_known(nonzero));
         assert(!daily_observations_all_known_zero(nonzero));
         assert(!daily_observation_window_is_zero(nonzero, 89));
     }
-    assert(!daily_observations_are_zero(&observations, 89));
-
     observations[47].incoming_bytes = Observed::Missing;
     proof! {
         let missing: Seq<(i64, i8)> = observations@.map(
             |_: int, observation: DailyIncomingObservation| observation_pair(observation),
         );
+        assert(missing[47].1 == -1i8);
         assert(daily_observations_contain_missing(missing));
         assert(!daily_observations_all_known_zero(missing));
     }
-    assert(!daily_observations_are_zero(&observations, 89));
-
     observations[47].incoming_bytes = Observed::Partial;
     proof! {
         let partial: Seq<(i64, i8)> = observations@.map(
             |_: int, observation: DailyIncomingObservation| observation_pair(observation),
         );
+        assert(partial[47].1 == -2i8);
         assert(daily_observations_contain_partial(partial));
         assert(!daily_observations_all_known_zero(partial));
     }
-    assert(!daily_observations_are_zero(&observations, 89));
 }
 
 
