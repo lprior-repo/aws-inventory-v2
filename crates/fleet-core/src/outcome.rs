@@ -14,7 +14,7 @@ pub enum Outcome {
     ContractMismatch,
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IncompleteScopes {
     pub partial: u64,
