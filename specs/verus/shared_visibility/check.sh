@@ -58,8 +58,6 @@ perl -0pi -e '
   s/pub closed spec fn recovery_supersedes/closed spec fn recovery_supersedes/ == 1 or die "supersedes visibility mutation failed\n";
 ' "$negative_root/crates/assessment/src/evidence/fact/decision.rs"
 
-# Negative control: once the spec functions the consumer relies on are private,
-# Verus must reject the library itself with the private-function diagnostic.
 if negative_output="$(cd "$work" && timeout --kill-after=5s 180s "$VERUS_BIN" \
   --edition=2024 \
   --crate-type lib \

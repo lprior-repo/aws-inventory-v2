@@ -258,6 +258,11 @@ tasks:
     options:
       cache: false
 
+  formal-aiv08-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiv08-verus]
+    options:
+      cache: false
+
   formal-aiwec206-tla:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-tla]
     options:

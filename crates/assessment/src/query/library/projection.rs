@@ -1187,8 +1187,6 @@ fn read_state<'a>(
             instance_id,
             network_interface_id,
         } => {
-            // Later paths are read only while earlier ones are absent, so the
-            // error and read behaviour matches the prior short-circuit chain.
             let association_present =
                 read_text_path(root, association_id)?.is_some_and(|value| !value.is_empty());
             let instance_present = !association_present

@@ -90,8 +90,6 @@ fn native_kind_comparison_is_exact() {
     assert(!other_kind);
 }
 
-/// EIP association evidence from any association field makes the address
-/// associated; complete absence is unassociated; incomplete absence is unknown.
 fn eip_association_classification() {
     let by_association = decision_core::eip_has_association_evidence(true, false, false);
     let by_instance = decision_core::eip_has_association_evidence(false, true, false);
@@ -114,7 +112,13 @@ fn eip_association_classification() {
         decision_core::EipAssociationState::Unassociated => false,
         decision_core::EipAssociationState::Unknown => true,
     };
+    let both = match decision_core::eip_association_state(true, true) {
+        decision_core::EipAssociationState::Associated => true,
+        decision_core::EipAssociationState::Unassociated => false,
+        decision_core::EipAssociationState::Unknown => false,
+    };
     assert(linked);
+    assert(both);
     assert(unlinked);
     assert(unknown);
 }
