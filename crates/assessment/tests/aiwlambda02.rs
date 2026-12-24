@@ -657,6 +657,17 @@ fn public_boundary_scope_protection_and_invalid_size_fail_closed() -> Result<(),
         SAVINGS_CSV_HEADER
     );
 
+    let mut latest = accepted_version;
+    latest.evidence.resource_kind = ResourceKind::LatestVersion;
+    let (latest_assessment, latest_bound, latest_publication) =
+        assess_view(&version_view, &[latest], 30);
+    assert_eq!(
+        latest_assessment.results()[0].classification,
+        Classification::NotEligible
+    );
+    assert!(latest_publication.is_empty());
+    assert!(latest_bound.is_empty());
+
     let mut protected = accepted_version;
     protected.evidence.protected = true;
     let (protected_assessment, protected_bound, protected_publication) =

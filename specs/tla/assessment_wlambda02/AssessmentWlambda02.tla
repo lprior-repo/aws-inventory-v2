@@ -12,7 +12,7 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 \* Completeness of closures and invocation targets is fixed complete in this
 \* model; their gates are pinned by the Rust tests and the Verus/Flux specs.
 Checks == {"hygiene", "version"}
-Kinds == {"function", "version"}
+Kinds == {"function", "version", "latest"}
 Classifications == {"flagged", "not-assessed", "not-eligible"}
 Missing == -1
 EvidenceFields == {"kind", "invocations", "lookback", "references", "size", "protected"}
@@ -51,6 +51,7 @@ NoLookbackFn == Input("hygiene", Evidence("function", 0, Missing, 0, Missing, FA
 NoRefsFn == Input("hygiene", Evidence("function", 0, 90, Missing, Missing, FALSE))
 ProtectedFn == Input("hygiene", Evidence("function", 0, 90, 0, Missing, TRUE))
 UnrefVersion == Input("version", Evidence("version", Missing, Missing, 0, 262144, FALSE))
+LatestVersion == Input("version", Evidence("latest", Missing, Missing, 0, 262144, FALSE))
 RefVersion == Input("version", Evidence("version", Missing, Missing, 1, 262144, FALSE))
 NoRefsVersion == Input("version", Evidence("version", Missing, Missing, Missing, 262144, FALSE))
 ZeroSizeVersion == Input("version", Evidence("version", Missing, Missing, 0, 0, FALSE))
@@ -64,7 +65,7 @@ WrongFindingPeriod == [UnrefVersion EXCEPT !.finding_period = 18]
 AmbiguousFinding == [UnrefVersion EXCEPT !.finding_unique = FALSE]
 AllInputs == {UnusedFn, InvokedFn, ShortLookbackFn, NoInvocationsFn, NoLookbackFn,
               NoRefsFn, ProtectedFn, UnrefVersion, RefVersion, NoRefsVersion,
-              ZeroSizeVersion, ProtectedVersion, NoInput,
+              ZeroSizeVersion, ProtectedVersion, LatestVersion, NoInput,
               WrongDeployedIdentity, WrongFindingIdentity, WrongFindingSource,
               WrongFindingReference, WrongFindingPeriod, AmbiguousFinding}
 
@@ -261,6 +262,7 @@ NotAssessedHasNoSavings ==
     /\ Classify(RefVersion) = "not-eligible"
     /\ Classify(ProtectedFn) = "not-eligible"
     /\ Classify(ProtectedVersion) = "not-eligible"
+    /\ Classify(LatestVersion) = "not-eligible"
     /\ Classify(ShortLookbackFn) = "not-assessed"
 
 NoClaimWithoutAssessment ==

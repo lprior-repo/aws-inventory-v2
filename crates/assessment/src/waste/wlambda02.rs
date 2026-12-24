@@ -8,7 +8,8 @@
 //!   flag hygiene (cleanup guidance). A hygiene flag NEVER produces a billing
 //!   claim: the result is [`Classification::Flagged`], never `Priced`.
 //! - `wlambda02.unreferenced_published_version`: a deployed
-//!   `AWS::Lambda::Version` referenced by no alias, event mapping or API target
+//!   published `AWS::Lambda::Version` (never `$LATEST`) referenced by no alias,
+//!   event mapping or API target
 //!   in a complete reference scope. The flag is cleanup guidance for owner
 //!   retention review; no storage size, price or savings is claimed.
 //!
@@ -39,7 +40,11 @@ pub enum CheckId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
     Function,
+    /// A published, immutable version: the only version kind this check flags.
     Version,
+    /// `$LATEST`, the mutable unpublished version. It is never eligible for
+    /// version retention guidance.
+    LatestVersion,
 }
 
 /// Per-subject evidence. Absence means unknown, never zero.
@@ -274,7 +279,11 @@ impl CheckId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
     Function,
+    /// A published, immutable version: the only version kind this check flags.
     Version,
+    /// `$LATEST`, the mutable unpublished version. It is never eligible for
+    /// version retention guidance.
+    LatestVersion,
 }
 
 /// Per-subject evidence. Absence means unknown, never zero.
@@ -417,7 +426,7 @@ pub fn classify(check: CheckId, e: LambdaEvidence, min_lookback_days: i128) -> C
 fn is_function(kind: ResourceKind) -> bool {
     match kind {
         ResourceKind::Function => true,
-        ResourceKind::Version => false,
+        ResourceKind::Version | ResourceKind::LatestVersion => false,
     }
 }
 
@@ -429,7 +438,7 @@ fn is_function(kind: ResourceKind) -> bool {
 fn is_version(kind: ResourceKind) -> bool {
     match kind {
         ResourceKind::Version => true,
-        ResourceKind::Function => false,
+        ResourceKind::Function | ResourceKind::LatestVersion => false,
     }
 }
 
@@ -748,6 +757,15 @@ mod tests {
             assess_hygiene(unreferenced_version()),
             Classification::NotEligible
         );
+    }
+
+    #[test]
+    fn latest_version_is_never_eligible_even_with_no_references() {
+        let latest = LambdaEvidence {
+            resource_kind: ResourceKind::LatestVersion,
+            ..unreferenced_version()
+        };
+        assert_eq!(assess_version(latest), Classification::NotEligible);
     }
 
     #[test]

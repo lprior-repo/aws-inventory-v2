@@ -247,6 +247,16 @@ proof fn witness_referenced_version_not_eligible() {
     ) == Classification::NotEligible);
 }
 
+/// `$LATEST` with zero references is never a published-version flag.
+proof fn witness_latest_version_not_eligible() {
+    let latest = LambdaEvidence {
+        resource_kind: ResourceKind::LatestVersion,
+        ..ver_evidence_spec(Some(0), Some(262_144))
+    };
+    assert(classify_spec(CheckId::UnreferencedPublishedVersion, latest, 90)
+        == Classification::NotEligible);
+}
+
 /// Check isolation: one subject matches only its own ID; the version check
 /// is NotEligible for a function subject and vice versa.
 proof fn witness_check_isolation() {
