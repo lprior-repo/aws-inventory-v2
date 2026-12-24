@@ -856,7 +856,7 @@ pub(crate) open spec fn swapped<'a>(
         0 <= current && current <= item_index && item_index < initial.len(),
     decreases item_index - current,
 {
-    if current == item_index {
+    if current >= item_index {
         (initial, subjects)
     } else {
         let next = insert_to_spec(initial, subjects, item_index, current + 1);
