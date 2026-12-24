@@ -96,7 +96,7 @@ fn content_md5(parts: &mut RestParts, operation: &OperationIr) -> Result<(), Enc
         return Ok(());
     }
     let digest = Md5::digest(&parts.body);
-    let encoded = aws_smithy_types::base64::encode(&digest);
+    let encoded = aws_smithy_types::base64::encode(digest);
     let value = HeaderValue::from_maybe_shared(Bytes::from(encoded)).map_err(|error| {
         WireError::Request {
             operation: operation.name.clone(),

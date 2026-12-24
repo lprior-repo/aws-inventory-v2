@@ -34,8 +34,8 @@ fn ids(values: &[u32]) -> TestResult<Vec<FieldId>> {
         .collect::<Result<_, _>>()?)
 }
 
-/// The field path each `tests/ailibNN.rs` pack builds, by its pinned ids.
-fn pinned(subject: Subject) -> TestResult<SubjectFieldPath> {
+/// The field path each `tests/ailibNN.rs` pack builds, by its catalog id.
+fn pinned(subject: Subject, catalog: &RuntimeCatalog<'_>) -> TestResult<SubjectFieldPath> {
     Ok(match subject {
         Subject::Instances => SubjectFieldPath::new(subject, ids(&[26_130, 17_136])?),
         Subject::Volumes
@@ -50,9 +50,10 @@ fn pinned(subject: Subject) -> TestResult<SubjectFieldPath> {
         }
         Subject::LoadBalancers => SubjectFieldPath::new(subject, ids(&[26_130, 4_497])?),
         Subject::Databases => SubjectFieldPath::new(subject, ids(&[6_442])?),
-        Subject::Clusters | Subject::Containers | Subject::Certificates => {
-            SubjectFieldPath::new(subject, ids(&[26_218])?)
+        Subject::Clusters | Subject::Containers => {
+            SubjectFieldPath::new(subject, path(catalog, &["status"])?)
         }
+        Subject::Certificates => SubjectFieldPath::new(subject, ids(&[26_218])?),
         Subject::Buckets => SubjectFieldPath::new(subject, ids(&[3_222])?),
         // Read by name from the map, not the pack tests' stand-in field.
         Subject::Queues => SubjectFieldPath::queue_fifo_attribute(ids(&[2_003])?),
@@ -84,7 +85,11 @@ fn every_subject_resolves_to_the_path_its_pack_tests_pin() -> TestResult {
     let registrations = subject_fields(&catalog)?;
     assert_eq!(registrations.len(), Subject::ALL.len());
     for (subject, registration) in Subject::ALL.into_iter().zip(&registrations) {
-        assert_eq!(registration.field, pinned(subject)?, "{subject:?}");
+        assert_eq!(
+            registration.field,
+            pinned(subject, &catalog)?,
+            "{subject:?}"
+        );
         assert_eq!(registration.field.subject(), subject);
         assert_eq!(registration.schema.kind().as_str(), subject.catalog_kind());
         assert_eq!(
@@ -144,6 +149,13 @@ fn a_catalog_name_that_is_missing_refuses_unsupported_schema() -> TestResult {
         Err(ProjectionError::UnsupportedSchema)
     );
     assert_eq!(path(&catalog, &["State"])?, ids(&[26_130])?);
+    let status = catalog
+        .catalog()
+        .field_id("status")
+        .ok()
+        .flatten()
+        .ok_or(ProjectionError::UnsupportedSchema)?;
+    assert_eq!(path(&catalog, &["status"])?, vec![status]);
     assert_eq!(path(&catalog, &[])?, Vec::new());
     Ok(())
 }
@@ -198,15 +210,14 @@ async fn state_rows_with(
             detail,
         )],
     )?;
-    let (tables, coverage) = CapturedProjection::project(&capture, subject)?.into_parts();
+    let projection = CapturedProjection::project(&capture, subject)?.into_parts();
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
     match library
         .run(
             subject,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -243,6 +254,28 @@ async fn registered_paths_read_the_state_the_pack_tests_expect() -> TestResult {
         Ok(())
     })?;
     assert_eq!(state_rows(&instances, running).await?, vec![row("running")]);
+
+    for (subject, status) in [
+        (Subject::Clusters, "ACTIVE"),
+        (Subject::Containers, "RUNNING"),
+    ] {
+        let registration = subject_registration(&catalog, subject)?;
+        let [status_field] = registration.field.path() else {
+            return Err("cluster status path is not direct".into());
+        };
+        let expected = catalog
+            .catalog()
+            .field_id("status")
+            .ok()
+            .flatten()
+            .ok_or(ProjectionError::UnsupportedSchema)?;
+        assert_eq!(*status_field, expected);
+        let cluster = record(|builder| {
+            builder.scalar(Some(KeyRef::Field(*status_field)), ValueRef::Text(status))?;
+            Ok(())
+        })?;
+        assert_eq!(state_rows(&registration, cluster).await?, vec![row(status)]);
+    }
 
     // SQS `Attributes` is a string map: the sweep stores its entries under
     // name keys (`Key::Name("FifoQueue")`), never as catalog fields.

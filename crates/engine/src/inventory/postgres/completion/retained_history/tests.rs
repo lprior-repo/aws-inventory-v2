@@ -214,7 +214,7 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     record_terminal(&mut tx, &full_sweep, 2).await?;
     tx.commit().await?;
     assert_eq!(terminal_status(&store, &full_sweep).await?, "authoritative");
-    assert!(!grants_authority(&store, &full_sweep).await?);
+    assert!(grants_authority(&store, &full_sweep).await?);
 
     let selected_sweep = SweepId::new("history-selected-complete".to_owned())?;
     store
@@ -431,6 +431,12 @@ async fn an_unfinished_prior_sweep_blocks_miss_authority_but_future_sweeps_do_no
     assert_eq!(terminal_status(&store, &open).await?, "open");
     assert_eq!(terminal_status(&store, &current).await?, "authoritative");
     assert!(!grants_authority(&store, &current).await?);
+    let mut tx = store.pool.begin().await?;
+    add_terminal_root(&mut tx, &open, root, Some("failed")).await?;
+    record_terminal(&mut tx, &open, 12).await?;
+    tx.commit().await?;
+    assert_eq!(terminal_status(&store, &open).await?, "failed");
+    assert!(grants_authority(&store, &current).await?);
     let future = SweepId::new("history-future-sweep".to_owned())?;
     store
         .create_sweep_manifest_with_plan(&future, &account, &plan)
