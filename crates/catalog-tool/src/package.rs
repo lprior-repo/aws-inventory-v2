@@ -5,7 +5,7 @@ mod selection;
 
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde_json::{Map, Value};
@@ -16,7 +16,7 @@ use selection::{MANIFEST_NAME, slash_path, walk};
 
 use crate::hash::{encode_sha256, sha256_hex};
 
-pub use destination::atomic_write;
+pub use destination::{atomic_write, begin_publish};
 
 const ARCHIVE_PREFIX: &str = "aws-inventory-rs/";
 
@@ -81,12 +81,15 @@ fn collect_payloads(
     root: &Path,
     limits: Limits,
 ) -> Result<Vec<Payload>, Box<dyn std::error::Error>> {
-    let mut paths = walk(root, limits)?;
-    paths.sort_by_cached_key(|path| slash_path(path));
-    let mut payloads = Vec::new();
-    payloads.try_reserve_exact(paths.len())?;
-    paths.iter().try_fold(0, |total, relative| {
-        let (payload, next) = read_payload(root, relative, total, limits)?;
+    let paths = walk(root, limits)?;
+    let mut keyed: Vec<(String, PathBuf)> = Vec::with_capacity(paths.len());
+    for path in paths {
+        keyed.push((slash_path(&path)?, path));
+    }
+    keyed.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut payloads = Vec::with_capacity(keyed.len());
+    keyed.into_iter().try_fold(0, |total, (_, relative)| {
+        let (payload, next) = read_payload(root, &relative, total, limits)?;
         payloads.push(payload);
         Ok::<_, Box<dyn std::error::Error>>(next)
     })?;
@@ -112,7 +115,7 @@ fn read_payload(
     }
     Ok((
         Payload {
-            name: slash_path(relative),
+            name: slash_path(relative)?,
             data,
             mode: package_mode(&before),
         },

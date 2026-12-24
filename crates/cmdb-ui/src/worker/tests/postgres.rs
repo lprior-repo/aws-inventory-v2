@@ -5,6 +5,7 @@ mod pg;
 
 use super::super::*;
 use super::real::fixtures::{NativeGraph, assert_edges, graph, snapshot};
+use crate::worker::tests::real::fixtures;
 use crate::worker::tests::real::fixtures::everything_deployed;
 use pg::TestResult;
 
@@ -57,6 +58,58 @@ async fn postgres_given_swept_rows_when_worker_refreshes_then_table_counts_and_m
             .ok_or("missing updated resource")?;
         assert_eq!(updated.first_seen_ms, Some(10));
         assert_eq!(updated.last_changed_ms, Some(50));
+        Ok(())
+    }
+    .await;
+    drop(worker);
+    fixture.finish().await?;
+    result
+}
+
+async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::model::OntologyModel> {
+    let waited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        for _ in 0..20_000_000 {
+            for event in worker.drain() {
+                if let WorkerEvent::Ontology { model, error: None } = event {
+                    return Ok(model);
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+        Err::<crate::ontology::model::OntologyModel, _>("ontology event poll budget exhausted".into())
+    })
+    .await;
+    waited
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear() -> TestResult {
+    let fixture = fixtures::Fixture::new().await?;
+    let worker = fixture.worker(None);
+    let result: TestResult = async {
+        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "self-ref");
+        let link = fixtures::edge(&root, &root, "references", "model");
+        fixture
+            .commit(
+                "ontology-self",
+                fixtures::ACCOUNT,
+                fixtures::REGION,
+                &[("self-ref", "Self")],
+                &[link],
+                1,
+            )
+            .await?;
+        worker.ontology(vec![])?;
+        let model = await_ontology(&worker).await?;
+        let relation = model
+            .relations
+            .iter()
+            .find(|relation| relation.relation == "references")
+            .ok_or("the self-edge relation is missing from the ontology")?;
+        assert_eq!(relation.from_kind, fixtures::KIND);
+        assert_eq!(relation.to_kind, fixtures::KIND, "a self edge folds kind onto itself");
+        assert!(relation.count >= 1, "the self edge must be counted");
         Ok(())
     }
     .await;

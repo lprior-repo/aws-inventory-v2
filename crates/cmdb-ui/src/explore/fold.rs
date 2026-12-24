@@ -1,5 +1,4 @@
-//! Merging neighbourhoods into the explorer, folding crowded groups into stack
-//! nodes, unfolding them again, and collapsing an expansion back out.
+
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,24 +9,20 @@ use super::{
     WIDE_GROUPS, WIDE_KEEP,
 };
 
-/// Id of the stack holding the folded `kind` neighbours of `root` reached by `relation`.
 fn stack_id(root: &str, relation: &str, outgoing: bool, kind: &str) -> String {
     let direction = if outgoing { "out" } else { "in" };
     format!("stack:{root}:{relation}:{direction}:{kind}")
 }
 
-/// Relation, direction and neighbour kind: one neighbour group of a root.
 type GroupKey = (String, bool, String);
 
-/// New neighbours sharing one relation, direction and kind, in the order found.
 struct Group<'a> {
     source: String,
     members: Vec<&'a HoodNode>,
 }
 
 impl ExploreGraph {
-    /// Replaces the explorer with one neighbourhood. The root is expanded and first on the trail.
-    /// Hidden kinds and relations are kept: they are the user's filters, not graph content.
+
     pub fn seed(&mut self, hood: &Hood) {
         self.nodes.clear();
         self.stacks.clear();
@@ -42,28 +37,21 @@ impl ExploreGraph {
         self.trail.push(hood.root.clone());
     }
 
-    /// Merges one expansion. Stored resources and edges are not duplicated.
-    ///
-    /// Before the budget is applied: a root that is folded is brought out, and so is any
-    /// neighbour this hood names that is only a folded stack member. A neighbour group
-    /// folds when it has more than `FOLD_OVER` new members, or when its true total is
-    /// larger than what was loaded (so a stack can page the rest). A folding group keeps
-    /// its first `FOLD_KEEP` members by name visible, or `WIDE_KEEP` when the root has more
-    /// than `WIDE_GROUPS` groups; every other member goes into one stack. The budget then
-    /// decides only what is shown: a stack costs one node and its members cost none until
-    /// unfolded.
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
         let incoming = self.unheld(&hood.nodes);
-        if admit(self.nodes.len(), incoming, MAX_HELD) < incoming {
+
+        let held_room = admit(self.nodes.len(), incoming, MAX_HELD);
+        if held_room < incoming {
             result.limit_reached = true;
-            return result;
+            self.truncated = true;
         }
+        let mut held_room = held_room;
         self.truncated |= hood.truncated;
         self.expanded.insert(hood.root.clone());
         self.release(root);
-        // Budget is counted once here and decremented per promotion, not rescanned per member.
+
         let mut room = MAX_NODES.saturating_sub(self.node_count());
         let mut promoted = false;
         for node in &hood.nodes {
@@ -104,7 +92,7 @@ impl ExploreGraph {
             .collect();
         let mut assigned: BTreeSet<&str> = BTreeSet::new();
         let mut groups: BTreeMap<GroupKey, Group<'_>> = BTreeMap::new();
-        // Neighbours of the root per group, stored or not: the store's offset for paging.
+
         let mut loaded: BTreeMap<GroupKey, usize> = BTreeMap::new();
         let mut counted: BTreeSet<(GroupKey, &str)> = BTreeSet::new();
         for edge in &hood.edges {
@@ -157,7 +145,12 @@ impl ExploreGraph {
                 result.limit_reached = true;
                 break;
             }
-            self.admit(node, root, None, None);
+            if held_room == 0 {
+                result.limit_reached = true;
+                self.truncated = true;
+                break;
+            }
+            self.admit_fresh(node, root, None, None, &mut held_room);
             budget = budget.saturating_sub(1);
             result.added_nodes = result.added_nodes.saturating_add(1);
         }
@@ -189,7 +182,12 @@ impl ExploreGraph {
                         result.limit_reached = true;
                         break;
                     }
-                    self.admit(node, root, None, Some(id.clone()));
+                    if held_room == 0 {
+                        result.limit_reached = true;
+                        self.truncated = true;
+                        break;
+                    }
+                    self.admit_fresh(node, root, None, Some(id.clone()), &mut held_room);
                     budget = budget.saturating_sub(1);
                     result.added_nodes = result.added_nodes.saturating_add(1);
                 }
@@ -238,15 +236,26 @@ impl ExploreGraph {
             };
             let mut folded_ids = Vec::new();
             for (index, node) in members.iter().enumerate() {
-                if index < keep && budget > 0 {
-                    self.admit(node, root, None, Some(id.clone()));
+                if index < keep && budget > 0 && held_room > 0 {
+                    self.admit_fresh(node, root, None, Some(id.clone()), &mut held_room);
                     budget = budget.saturating_sub(1);
                 } else {
                     if index < keep {
                         result.limit_reached = true;
                     }
-                    self.admit(node, root, Some(id.clone()), Some(id.clone()));
-                    folded_ids.push(node.id.clone());
+                    if held_room > 0 {
+                        self.admit_fresh(
+                            node,
+                            root,
+                            Some(id.clone()),
+                            Some(id.clone()),
+                            &mut held_room,
+                        );
+                        folded_ids.push(node.id.clone());
+                    } else {
+                        result.limit_reached = true;
+                        self.truncated = true;
+                    }
                 }
             }
             if let Some(stack) = self.stacks.get_mut(&id) {
@@ -267,9 +276,6 @@ impl ExploreGraph {
         result
     }
 
-    /// Moves up to `UNFOLD_STEP` members out of a stack, stopping early when the node budget
-    /// is full; the stack goes when it empties. Returns how many members moved. When the step
-    /// was cut short by the budget, `at_limit` reports it.
     pub fn unfold(&mut self, stack_id: &str) -> usize {
         self.at_limit = false;
         let room = MAX_NODES.saturating_sub(self.node_count());
@@ -289,13 +295,6 @@ impl ExploreGraph {
         moved.len()
     }
 
-    /// Un-expands `id` and removes the resources that lose their last introducer.
-    ///
-    /// After every collapse, sweeps for orphans: stored resources that no still-expanded node
-    /// introduced. An orphan goes with its edges, and stacks it belonged to shrink or vanish,
-    /// unless it is the seed, pinned, expanded, last on the trail, or `id` itself. `id` stays
-    /// for this call and becomes collectable on a later collapse. The sweep repeats until
-    /// nothing changes. Returns the number of resources removed, sweep included.
     pub fn collapse(&mut self, id: &str) -> usize {
         self.expanded.remove(id);
         for node in self.nodes.values_mut() {
@@ -325,7 +324,6 @@ impl ExploreGraph {
         }
     }
 
-    /// Whether some still-expanded node introduced `node`.
     fn live(&self, node: &Node) -> bool {
         node.seen_from.iter().any(|id| self.expanded.contains(id))
     }
@@ -356,7 +354,18 @@ impl ExploreGraph {
         );
     }
 
-    /// Brings a folded resource back out of its stack, without tidying.
+    fn admit_fresh(
+        &mut self,
+        node: &HoodNode,
+        root: &str,
+        stack: Option<String>,
+        group: Option<String>,
+        held_room: &mut usize,
+    ) {
+        self.admit(node, root, stack, group);
+        *held_room = held_room.saturating_sub(1);
+    }
+
     fn detach(&mut self, id: &str) {
         let Some(stack_id) = self.nodes.get_mut(id).and_then(|node| node.stack.take()) else {
             return;
@@ -366,14 +375,11 @@ impl ExploreGraph {
         }
     }
 
-    /// Brings a folded resource back out of its stack and tidies.
     fn release(&mut self, id: &str) {
         self.detach(id);
         self.tidy();
     }
 
-    /// Drops stack members that are no longer stored, stacks left empty, and edges
-    /// whose endpoint is no longer stored.
     fn tidy(&mut self) {
         let nodes = &self.nodes;
         for (id, stack) in &mut self.stacks {
@@ -420,7 +426,6 @@ mod tests {
             .collect()
     }
 
-    /// Small deterministic generator so the property test needs no new dependency.
     struct Lcg(u64);
 
     impl Lcg {
@@ -583,7 +588,7 @@ mod tests {
 
         assert_eq!(merge.folded, 492);
         assert!(!merge.limit_reached);
-        // Folded members count as zero: the hub, eight shown and one stack.
+
         assert_eq!(graph.node_count(), 10);
         let view = graph.visible();
         assert_eq!(view.nodes.len(), 10);
@@ -615,6 +620,42 @@ mod tests {
             .ok_or("stack not drawn")?;
         assert_eq!(stack.stack, Some(692));
         Ok(())
+    }
+
+    #[test]
+    fn given_held_cap_nearly_full_when_merged_then_part_admitted_and_cut_reported() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "base", "Node", 3));
+
+        let pad_to = MAX_HELD - 3;
+        for index in 0..pad_to.saturating_sub(graph.held()) {
+            graph.nodes.insert(
+                format!("pad{index:05}"),
+                Node {
+                    name: format!("pad{index:05}"),
+                    kind: "Pad".to_owned(),
+                    seen_from: BTreeSet::from(["hub".to_owned()]),
+                    stack: None,
+                    group: None,
+                },
+            );
+        }
+        assert_eq!(graph.held(), pad_to);
+
+        let hood = fan("hub", "new", "Node", 20);
+        let merge = graph.merge(&hood);
+
+        assert!(merge.limit_reached, "the load exceeded the held room");
+        assert!(graph.truncated, "partial admission must report truncation");
+        assert_eq!(graph.held(), MAX_HELD, "partial admission fills the cap");
+        assert!(
+            graph.nodes.contains_key("new000"),
+            "the room that existed must be used"
+        );
+        assert!(
+            !graph.nodes.contains_key("new003"),
+            "the remainder past the cap must not be stored"
+        );
     }
 
     #[test]
@@ -928,11 +969,10 @@ mod tests {
 
     #[test]
     fn given_cap_nearly_full_when_hood_brings_only_held_nodes_then_root_is_expanded() {
-        // Seed: root plus MAX_HELD - 2 members, one under the cap.
+
         let mut graph = seeded(&fan("root", "a", "Svc", MAX_HELD - 2));
         assert_eq!(graph.held(), MAX_HELD - 1);
 
-        // Expanding a held member: the answer carries only ids already held.
         let merge = graph.merge(&neighbourhood(
             "a000",
             vec![node("a000", "Svc"), node("root", "Root")],
@@ -947,7 +987,6 @@ mod tests {
         assert_eq!(graph.held(), MAX_HELD - 1);
     }
 
-    /// After a collapse of `just`, no unprotected orphan may remain except `just` itself.
     fn assert_no_stray_orphan(graph: &ExploreGraph, just: &str) {
         let focus = graph.trail.last().map(String::as_str);
         for (id, node) in &graph.nodes {
@@ -994,7 +1033,7 @@ mod tests {
                         }
                     }
                     6 => {
-                        // Back: the target is the newest drawn entry; it must be on the canvas.
+
                         let drawn: BTreeSet<String> = graph
                             .visible()
                             .nodes
@@ -1013,7 +1052,7 @@ mod tests {
                         }
                     }
                     _ => {
-                        // Start over: the seed alone, and history goes with it.
+
                         let hood = random_hood(&mut rng);
                         graph.seed(&hood);
                         history.clear();
