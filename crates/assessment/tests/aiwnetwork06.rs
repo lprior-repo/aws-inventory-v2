@@ -292,6 +292,29 @@ fn usage_quantity_and_protection_boundaries() -> TestResult {
 }
 
 #[test]
+fn hosted_zone_never_takes_an_hourly_quote() -> TestResult {
+    let mut zone = observation(PolicyId::UnusedPrivateHostedZone)?;
+    let evidence = zone.evidence;
+    zone.price = Some(NetworkPrice {
+        subject: evidence.subject.ok_or("missing subject in test fixture")?,
+        interval_ms: evidence
+            .interval_ms
+            .ok_or("missing interval in test fixture")?,
+        source: evidence.source.ok_or("missing source in test fixture")?,
+        provenance: Some(PriceProvenance::AwsPriceList),
+        rate: Rate::new(
+            Money::new(RESOLVER_RATE_SCALED, Currency::USD),
+            Unit::Hours,
+            PriceDate::new(2026, 1, 1)?,
+        ),
+    });
+    let result = assess(&zone);
+    ensure_eq!(result.decision, Decision::Match);
+    ensure_eq!(result.unpriced_reason, Some(UnpricedReason::MissingPrice));
+    ensure_no_savings(&result)
+}
+
+#[test]
 fn zero_observation_time_is_unknown_for_each_policy() -> TestResult {
     for id in [
         PolicyId::UnreferencedResolverEndpoint,
