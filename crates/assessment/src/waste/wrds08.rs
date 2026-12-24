@@ -2376,5 +2376,8 @@ pub fn assess_resolved_observation(
     project_consumer(&[AssessmentInput { evidence, price }])
 }
 
+#[cfg(not(inventory_verus))]
+pub mod consumer;
+
 #[cfg(test)]
 mod tests;

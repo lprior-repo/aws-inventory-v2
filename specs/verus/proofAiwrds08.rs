@@ -358,5 +358,54 @@ fn admitted_price_constructor_is_linked_to_the_admission_gate() {
     assert(no_price.is_none());
 }
 
+fn admitted_storage_quote_is_unpriced_without_savings() {
+    let evidence = valid_evidence([7u8;32], [8u8;32], [10u8;32]);
+    let price = wrds08::construct_admitted_price_evidence(
+        [7u8;32],
+        [8u8;32],
+        [4u8;32],
+        (2026, 1, 1),
+        (2026, 1, 1),
+        100,
+        None,
+        wrds08::StorageType::Gp3,
+        wrds08::DatabaseEngine::MySql,
+        wrds08::Deployment::Instance,
+        [10u8;32],
+        1_000_000,
+    );
+    let result = wrds08::classify(evidence, Some(price));
+    proof! { reveal(wrds08::classify_trusted_price_evidence_spec); }
+    assert(result == Classification::FindingUnpriced {
+        guidance: wrds08::Guidance::ReviewAndCleanupEligible,
+        reason: wrds08::NoSavingsReason::InstanceQuoteUnavailable,
+    });
+}
+
+fn protected_storage_quote_is_blocked_without_savings() {
+    let evidence = valid_evidence([7u8;32], [8u8;32], [10u8;32]);
+    let price = wrds08::construct_admitted_price_evidence(
+        [7u8;32],
+        [8u8;32],
+        [4u8;32],
+        (2026, 1, 1),
+        (2026, 1, 1),
+        100,
+        None,
+        wrds08::StorageType::Gp3,
+        wrds08::DatabaseEngine::MySql,
+        wrds08::Deployment::Instance,
+        [10u8;32],
+        1_000_000,
+    );
+    let protected = RdsEvidence { deletion_protection: Some(true), ..evidence };
+    let result = wrds08::classify(protected, Some(price));
+    proof! { reveal(wrds08::classify_trusted_price_evidence_spec); }
+    assert(result == Classification::FindingUnpriced {
+        guidance: wrds08::Guidance::BlockedByProtection,
+        reason: wrds08::NoSavingsReason::InstanceQuoteUnavailable,
+    });
+}
+
 } // verus!
 fn main() {}

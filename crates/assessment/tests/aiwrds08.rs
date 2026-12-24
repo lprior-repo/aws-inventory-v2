@@ -1,13 +1,21 @@
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
+};
+use inventory_assessment::evidence::status::SectionStatus;
 use inventory_assessment::prices::p01::{Currency, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
+use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
+use inventory_assessment::waste::wrds08::consumer::{
+    PublishError, UnpricedObservation, publish_unpriced,
+};
 use inventory_assessment::waste::wrds08::{
     AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
     DbState, DependencyScope, Deployment, EXPIRY_THRESHOLD_SECONDS, ExpiryEvidence, ExpirySource,
     Guidance, NoSavingsReason, NotAssessedReason, ObservationInterval, POLICY, RdsEvidence,
     ResourceKind, StorageType, assess_resolved_observation, project_consumer,
 };
-use inventory_core::inventory::Region;
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 
@@ -249,6 +257,54 @@ fn public_resolved_boundary_is_subject_local_and_recovers_after_rejections() {
             expected,
         );
     }
+}
+
+#[test]
+fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let accepted_evidence = evidence([7; 32]);
+    let result = assess(accepted_evidence, &region, rate);
+    let item = &result.publication()[0];
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid fixture account"),
+        region: region.clone(),
+        kind: Kind::parse("aws::rds::dbinstance").expect("valid fixture kind"),
+        id: ResourceId::parse("clone-7").expect("valid fixture resource id"),
+    };
+    let observation = UnpricedObservation {
+        resource: &resource,
+        scope: b"aws/123456789012",
+        source: POLICY.aws_source.as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([3; 32]),
+        period: 1,
+        observed_at_ms: 1_800_000_000_000,
+    };
+    let published =
+        publish_unpriced(observation, item).expect("storage-only unpriced finding publishes");
+    assert_eq!(published.section_status, SectionStatus::Partial);
+    assert_eq!(published.finding.rule_id(), POLICY.id.as_str().as_bytes());
+    assert_eq!(published.finding.subject_key(), b"clone-7");
+    assert_eq!(
+        published.finding.envelope().amount_basis(),
+        AmountBasis::Uncertain { usd_micros: 0 }
+    );
+    assert_eq!(
+        published.finding.envelope().coverage_class(),
+        CoverageClass::Fresh
+    );
+    assert_eq!(published.finding.envelope().reason_code(), ReasonCode::None);
+    assert_eq!(
+        published.savings_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let rejected = assess_resolved_observation(accepted_evidence, &region, None);
+    assert!(matches!(
+        publish_unpriced(observation, &rejected.items()[0]),
+        Err(PublishError::NotUnpriced)
+    ));
 }
 
 #[test]
