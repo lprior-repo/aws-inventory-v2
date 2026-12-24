@@ -1,0 +1,4 @@
+# Expected counterexample configurations are recorded here as: config.cfg<TAB>exit-code<TAB>expected Error diagnostic.
+AssessmentBalancing04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentBalancing04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentBalancing04.missing.expect-violation.cfg	12	Invariant NotReachedMissing is violated.

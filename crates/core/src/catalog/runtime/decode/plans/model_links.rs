@@ -15,10 +15,6 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(test)]
-#[path = "../../../../../tests/support/base_catalog.rs"]
-mod base_catalog;
-
 type Sources<'p, 'a> = BTreeMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
 
 impl CallablePlan<'_> {
@@ -392,8 +388,8 @@ fn optional_target(
 
 #[cfg(test)]
 mod tests {
-    use super::base_catalog;
     use super::*;
+    use crate::catalog::runtime::test_support as base_catalog;
     use crate::{
         catalog::{
             Target,

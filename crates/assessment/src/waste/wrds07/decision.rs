@@ -177,7 +177,7 @@ pub const POLICIES: [Policy; 2] = [
         eligible_kind: ResourceKind::RdsDbInstance,
         aws_source: "RDS DescribeDBInstances DBInstanceStatus + AllocatedStorage",
         units: "DB status age (hours); retained allocated storage (GiB)",
-        evidenced_signal: "DBInstanceStatus=stopped continuously for the policy threshold while allocated storage remains",
+        evidenced_signal: "DBInstanceStatus=stopped continuously for more than 30 days while allocated storage remains",
         threshold_hours: STOPPED_THRESHOLD_HOURS,
         lookback_hours: STOPPED_THRESHOLD_HOURS,
         exclusions: STOPPED_EXCLUSIONS,
@@ -213,9 +213,9 @@ pub enum UnpricedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
+pub const UNMATCHED_THRESHOLD_HOURS: i128 = 720;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const STOPPED_THRESHOLD_HOURS: i128 = 24;
+pub const STOPPED_THRESHOLD_HOURS: i128 = 720;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> bool{v: v == (value >= 0)}))]
@@ -231,6 +231,12 @@ pub(crate) fn observation_meets_threshold(observed: i128, threshold: i128) -> bo
     observed >= threshold
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool{v: v == (observed > threshold)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed > threshold),))]
+pub(crate) fn stopped_age_exceeds_threshold(observed: i128, threshold: i128) -> bool {
+    observed > threshold
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(lookback: i128, observed: i128, threshold: i128) -> bool{v: v == (lookback >= threshold && observed >= threshold)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback >= threshold && observed >= threshold),))]
@@ -349,7 +355,7 @@ verus! {
                         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
                     } else if lookback < threshold || observed < threshold {
                         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-                    } else if status_age < threshold || !continuously_stopped {
+                    } else if status_age <= threshold || !continuously_stopped {
                         Classification::NotEligible
                     } else {
                         match e.retained_storage_gib {
@@ -544,10 +550,10 @@ fn classify_stopped(e: Evidence, threshold: i128) -> Classification {
                     if !observation_window_valid {
                         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
                     } else {
-                        let status_age_valid = observation_meets_threshold(status_age, threshold);
+                        let status_age_valid = stopped_age_exceeds_threshold(status_age, threshold);
                         #[cfg(inventory_verus)]
                         proof! {
-                            assert(status_age_valid == (status_age >= threshold));
+                            assert(status_age_valid == (status_age > threshold));
                         }
                         if !status_age_valid || !continuously_stopped {
                             Classification::NotEligible
@@ -613,7 +619,7 @@ mod tests {
             scope_complete: true,
             lookback_hours: Some(720),
             observed_hours: Some(720),
-            status_age_hours: Some(720),
+            status_age_hours: Some(721),
             continuously_stopped: Some(true),
             continuously_unmatched: Some(true),
             reservation_scope: Some(scope()),
@@ -636,8 +642,8 @@ mod tests {
                 .iter()
                 .all(|policy| policy.eligible_kind == ResourceKind::RdsDbInstance)
         );
-        assert_eq!(POLICIES[0].threshold_hours, 24);
-        assert_eq!(POLICIES[1].threshold_hours, 24);
+        assert_eq!(POLICIES[0].threshold_hours, 720);
+        assert_eq!(POLICIES[1].threshold_hours, 720);
     }
 
     #[test]
@@ -658,22 +664,22 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         let mut below_threshold = e;
-        below_threshold.lookback_hours = Some(23);
-        below_threshold.observed_hours = Some(24);
+        below_threshold.lookback_hours = Some(719);
+        below_threshold.observed_hours = Some(720);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, below_threshold),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut below_observation = e;
-        below_observation.lookback_hours = Some(24);
-        below_observation.observed_hours = Some(23);
+        below_observation.lookback_hours = Some(720);
+        below_observation.observed_hours = Some(719);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, below_observation),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut exact_threshold = e;
-        exact_threshold.lookback_hours = Some(24);
-        exact_threshold.observed_hours = Some(24);
+        exact_threshold.lookback_hours = Some(720);
+        exact_threshold.observed_hours = Some(720);
         assert_eq!(
             classify(CheckId::UnmatchedReservedDb, exact_threshold),
             Classification::Unpriced {
@@ -710,11 +716,23 @@ mod tests {
     }
 
     #[test]
+    fn stopped_at_exactly_thirty_days_is_not_a_finding() {
+        let mut e = evidence(Lifecycle::Stopped);
+        e.lookback_hours = Some(STOPPED_THRESHOLD_HOURS);
+        e.observed_hours = Some(STOPPED_THRESHOLD_HOURS);
+        e.status_age_hours = Some(STOPPED_THRESHOLD_HOURS);
+        assert_eq!(
+            classify(CheckId::StoppedRetainedCapacity, e),
+            Classification::NotEligible
+        );
+    }
+
+    #[test]
     fn stopped_retained_storage_is_unpriced_until_a_quote_is_bound_and_respects_boundaries() {
         let mut e = evidence(Lifecycle::Stopped);
-        e.lookback_hours = Some(24);
-        e.observed_hours = Some(24);
-        e.status_age_hours = Some(24);
+        e.lookback_hours = Some(720);
+        e.observed_hours = Some(720);
+        e.status_age_hours = Some(721);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, e),
             Classification::Unpriced {
@@ -722,19 +740,19 @@ mod tests {
             }
         );
         let mut before = e;
-        before.status_age_hours = Some(23);
+        before.status_age_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, before),
             Classification::NotEligible
         );
         let mut below_lookback = e;
-        below_lookback.lookback_hours = Some(23);
+        below_lookback.lookback_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, below_lookback),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
         );
         let mut short_lookback = e;
-        short_lookback.observed_hours = Some(23);
+        short_lookback.observed_hours = Some(719);
         assert_eq!(
             classify(CheckId::StoppedRetainedCapacity, short_lookback),
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
@@ -768,6 +786,7 @@ mod tests {
     #[test]
     fn protection_and_retention_are_cleanup_gates_not_price_evidence() {
         let mut e = evidence(Lifecycle::Stopped);
+        e.status_age_hours = Some(STOPPED_THRESHOLD_HOURS + 1);
         e.deletion_protected = Some(true);
         e.backup_retention_blocks_deletion = Some(true);
         assert_eq!(

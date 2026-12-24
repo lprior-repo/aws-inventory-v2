@@ -1,6 +1,8 @@
 mod manifest;
 pub(super) use manifest::load_full_sweep_plan_authority;
 pub use manifest::load_work_scope_lineage;
+#[cfg(feature = "memory-shadow")]
+pub(super) use manifest::record_memory_plan;
 mod resume;
 pub(super) mod seed;
 pub(super) mod statistics;
