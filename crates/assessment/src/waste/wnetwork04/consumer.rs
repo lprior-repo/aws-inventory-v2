@@ -6,11 +6,11 @@ use super::decision::{
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::ScopeOutcomeEvidence;
 #[cfg(not(inventory_verus))]
+use crate::maps::vpc::{MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields};
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::{Observation, ResourceKey, ScopeOutcome};
 #[cfg(not(inventory_verus))]
 use inventory_core::record::{FieldId, ValueRef};
-#[cfg(not(inventory_verus))]
-use crate::maps::vpc::{MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields};
 
 #[cfg(not(inventory_verus))]
 #[path = "consumer/batch.rs"]
@@ -268,7 +268,12 @@ fn accelerator_traffic_evidence(
     let mut seen = 0u32;
     let mut observed = false;
     for series in traffic.series {
-        let bit = 1u32 << (series.metric.index() * 3 + series.dimension.index());
+        let slot = series
+            .metric
+            .index()
+            .checked_mul(3)?
+            .checked_add(series.dimension.index())?;
+        let bit = 1u32.checked_shl(slot)?;
         if seen & bit != 0 {
             return None;
         }
@@ -610,9 +615,7 @@ fn route_attachment(
             if route.target_kind != "gateway" || route.target_id != endpoint_id {
                 continue;
             }
-            if matches!(route.destination, "0.0.0.0/0" | "::/0")
-                || route.state != Some("active")
-            {
+            if matches!(route.destination, "0.0.0.0/0" | "::/0") || route.state != Some("active") {
                 excluded = true;
             } else {
                 referenced = true;

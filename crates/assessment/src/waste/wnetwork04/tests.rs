@@ -453,7 +453,9 @@ fn observation_with_service_override(
             association_fields: None,
             accelerator_arn_field,
             listener_arn_field,
+            route_table_fields: None,
         },
+        None,
     ))
 }
 
@@ -518,7 +520,9 @@ fn firewall_observation_with_records(
             association_fields: Some((FieldId::new(101)?, FieldId::new(102)?)),
             accelerator_arn_field: None,
             listener_arn_field: None,
+            route_table_fields: None,
         },
+        None,
     ))
 }
 

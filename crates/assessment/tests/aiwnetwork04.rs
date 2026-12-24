@@ -17,8 +17,9 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_assessment::waste::wnetwork04::{
     ACCELERATOR_POLICY, AcceleratorState, Assessment, AttachmentState, CheckId, CleanupGuidance,
     CoreDecision, FIREWALL_POLICY, Interval, NetworkEvidence, NoMatchReason, NotAssessedReason,
-    ObservationEvidence, ObservationRejection, Policy, PriceEvidence, Protection, ProtectionBlock,
-    RelatedResources, Signal, Subject, assess, evaluate, evaluate_savings_batch,
+    ObservationEvidence, ObservationRecordFields, ObservationRejection, Policy, PriceEvidence,
+    Protection, ProtectionBlock, RelatedResources, Signal, Subject, assess, evaluate,
+    evaluate_savings_batch,
 };
 use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
@@ -381,7 +382,9 @@ fn observation_with_listener_records(
             association_fields,
             accelerator_arn_field: arn_field,
             listener_arn_field,
+            route_table_fields: None,
         },
+        None,
     ))
 }
 
@@ -838,7 +841,9 @@ fn assert_binding_fails_closed(input: NetworkEvidence<'static>) -> Result<(), Bo
     let result = at(&assessed, 0)?;
     assert!(!matches!(
         result.decision(),
-        CoreDecision::Priced { .. } | CoreDecision::BelowThreshold { .. } | CoreDecision::CredibleZero
+        CoreDecision::Priced { .. }
+            | CoreDecision::BelowThreshold { .. }
+            | CoreDecision::CredibleZero
     ));
     assert_no_savings(result);
     Ok(())

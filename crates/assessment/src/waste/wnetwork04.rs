@@ -14,7 +14,8 @@ mod consumer;
 pub use consumer::*;
 #[cfg(inventory_verus)]
 pub use decision::{
-    CoreInput, CoreInterval, PriceState, QuantityState, evaluate_core, evaluate_spec, savings_amount,
+    CoreInput, CoreInterval, PriceState, QuantityState, evaluate_core, evaluate_spec,
+    savings_amount,
 };
 
 #[cfg(all(test, not(inventory_verus)))]

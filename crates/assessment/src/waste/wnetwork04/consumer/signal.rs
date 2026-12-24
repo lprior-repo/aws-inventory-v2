@@ -44,7 +44,11 @@ fn evidence_complete(
 ) -> bool {
     matches!(
         (source, provenance, scope),
-        (EvidenceState::Valid, EvidenceState::Valid, Some(ScopeState::Complete))
+        (
+            EvidenceState::Valid,
+            EvidenceState::Valid,
+            Some(ScopeState::Complete)
+        )
     )
 }
 
