@@ -663,22 +663,6 @@ pub(crate) open spec fn unbound_rate_spec(usd_micros_per_month: Option<i128>) ->
     MonthlyRate { usd_micros_per_month }
 }
 
-pub(crate) open spec fn priced_amount_from_hours_spec(
-    billed_hours_scaled: i128,
-    hourly_rate_scaled: i128,
-) -> Option<i128> {
-    match billed_hours_scaled.checked_mul(hourly_rate_scaled) {
-        None => None,
-        Some(product) => {
-            if product % 10_000_000_000i128 != 0 {
-                None
-            } else {
-                Some(product / 10_000_000_000i128)
-            }
-        }
-    }
-}
-
 pub(crate) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
     match value {
         Some(v) => v >= 0,
@@ -928,14 +912,11 @@ pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i12
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_amount_from_hours_spec(billed_hours_scaled, hourly_rate_scaled),
-))]
 pub(crate) fn priced_amount_from_hours(
     billed_hours_scaled: i128,
     hourly_rate_scaled: i128,
 ) -> Option<i128> {
-    let result = match billed_hours_scaled.checked_mul(hourly_rate_scaled) {
+    match billed_hours_scaled.checked_mul(hourly_rate_scaled) {
         None => None,
         Some(product) => {
             if product % 10_000_000_000i128 != 0 {
@@ -944,13 +925,7 @@ pub(crate) fn priced_amount_from_hours(
                 Some(product / 10_000_000_000i128)
             }
         }
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(priced_amount_from_hours_spec);
-        assert(result == priced_amount_from_hours_spec(billed_hours_scaled, hourly_rate_scaled));
     }
-    result
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

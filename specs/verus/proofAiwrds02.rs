@@ -471,7 +471,6 @@ proof fn witness_production_pricing_chain()
             THRESHOLD,
         ),
 {
-    reveal(decision::priced_amount_from_hours_spec);
     assert(decision::priced_amount_from_hours(3_650_000_000_000, 10_000_000_000) == Some(3_650_000_000_000));
     assert(decision::priced_amount_from_hours(1_825_000_000_000, 10_000_000_000) == Some(1_825_000_000_000));
     assert(decision::monthly_rate_from_scaled_amount(3_650_000_000_000) == Some(365_000_000));
@@ -518,7 +517,7 @@ proof fn witness_quantity_rejection_precedes_pricing(digest: ResourceDigest)
         ) == Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity),
         decision::classify_spec(
             CheckId::IdleReader,
-            RdsEvidence { billed_reader_hours_scaled: Some(-1), ..spec_reader_evidence(0, digest) },
+            RdsEvidence { billed_reader_hours_scaled: Some(-1i128), ..spec_reader_evidence(0, digest) },
             spec_supplied_monthly_rate(365_000_000),
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
@@ -537,7 +536,7 @@ proof fn witness_quantity_rejection_precedes_pricing(digest: ResourceDigest)
     reveal(decision::quantities_valid_spec);
     assert(decision::classify_spec(
         CheckId::IdleReader,
-        RdsEvidence { billed_reader_hours_scaled: Some(-1), ..spec_reader_evidence(0, digest) },
+        RdsEvidence { billed_reader_hours_scaled: Some(-1i128), ..spec_reader_evidence(0, digest) },
         spec_supplied_monthly_rate(365_000_000),
         THRESHOLD,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -1214,7 +1213,7 @@ fn exec_witness_negative_rate_invalid() -> (result: Classification)
     let result = decision::classify(
         CheckId::IdleReader,
         reader_evidence(0, digest),
-        MonthlyRate::unbound(Some(-1)),
+        MonthlyRate::unbound(Some(-1i128)),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
