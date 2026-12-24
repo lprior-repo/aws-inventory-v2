@@ -76,7 +76,9 @@ pub struct RdsEvidence {
     #[cfg(not(inventory_verus))]
     pub role: RdsRole,
     #[cfg(not(inventory_verus))]
-    pub alternative_class_compatible: bool,
+    pub alternative_instance_class_digest: Option<[u8; 32]>,
+    #[cfg(not(inventory_verus))]
+    pub instance_class_digest: Option<[u8; 32]>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -399,7 +401,7 @@ fn classify_with_eligibility(
         Classification::NotEligible => return Classification::NotEligible,
         Classification::Priced { .. } | Classification::BelowThreshold { .. } => {}
     }
-    if !ev.alternative_class_compatible {
+    if ev.alternative_instance_class_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
     }
     let alternative_rate = rates
@@ -440,6 +442,18 @@ fn classify_for_resource(
     rates: RdsRates,
     resource: &ResourceKey,
 ) -> Classification {
+    if check == CheckId::LowCpuMemoryHeadroom && rates.authority.is_some() {
+        let Some(instance_class_digest) = ev.instance_class_digest else {
+            return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+        };
+        if !rates.applies_to_instance_class(
+            resource,
+            &instance_class_digest,
+            ev.alternative_instance_class_digest,
+        ) {
+            return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+        }
+    }
     let classification = classify_with_eligibility(check, ev, policy, rates.clone());
     if rates.authority.is_some()
         && !rates.applies_to(resource)
@@ -654,7 +668,8 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
             || left.instance_running != right.instance_running
             || left.role_observed != right.role_observed
             || left.role != right.role
-            || left.alternative_class_compatible != right.alternative_class_compatible
+            || left.alternative_instance_class_digest != right.alternative_instance_class_digest
+            || left.instance_class_digest != right.instance_class_digest
     }
     #[cfg(inventory_verus)]
     {

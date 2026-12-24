@@ -9,6 +9,8 @@ pub struct RdsPriceAuthority {
     region: String,
     sku: String,
     dimensions: Vec<(String, String)>,
+    instance_type_digest: [u8; 32],
+    alternative_instance_type_digest: [u8; 32],
     currency: [u8; 3],
     unit: crate::prices::p01::Unit,
     rate_date: crate::prices::p01::PriceDate,
@@ -129,6 +131,12 @@ impl RdsRates {
         if !exact_dimensions {
             return Err(RdsPriceError::UnresolvedOffer);
         }
+        let current_instance_type = offer
+            .dimensions()
+            .iter()
+            .find(|(key, _)| key == "instanceType")
+            .map(|(_, value)| value.as_str())
+            .ok_or(RdsPriceError::MissingInstanceType)?;
         let rate = resolved
             .rate()
             .as_rate()
@@ -164,6 +172,13 @@ impl RdsRates {
         )
         .map_err(|_| RdsPriceError::MissingAlternativeOffer)?;
         let alternative_offer = alternative_resolved.offer();
+        let alternative_instance_type = alternative_offer
+            .dimensions()
+            .iter()
+            .find(|(key, _)| key == "instanceType")
+            .map(|(_, value)| value.as_str())
+            .filter(|value| !value.is_empty() && *value != current_instance_type)
+            .ok_or(RdsPriceError::MissingAlternativeOffer)?;
         let alternative_exact_dimensions = alternative_dimensions.len()
             == alternative_offer.dimensions().len()
             && alternative_dimensions.iter().all(|(key, value)| {
@@ -192,6 +207,9 @@ impl RdsRates {
             .checked_div(10_000)
             .filter(|_| alternative_monthly % 10_000 == 0 && alternative_monthly > 0)
             .ok_or(RdsPriceError::InvalidMonthlyConversion)?;
+        if alternative_micros >= micros {
+            return Err(RdsPriceError::MissingAlternativeOffer);
+        }
         let selected_dimensions = offer
             .dimensions()
             .iter()
@@ -205,6 +223,9 @@ impl RdsRates {
                 region: resource.region.as_str().to_owned(),
                 sku: sku.to_owned(),
                 dimensions: selected_dimensions,
+                instance_type_digest: *blake3::hash(current_instance_type.as_bytes()).as_bytes(),
+                alternative_instance_type_digest: *blake3::hash(alternative_instance_type.as_bytes())
+                    .as_bytes(),
                 currency: Currency::USD.code(),
                 unit: rate.unit(),
                 rate_date: rate.rate_date(),
@@ -223,6 +244,20 @@ impl RdsRates {
             alternative_rate_per_unit: None,
             authority: None,
         }
+    }
+
+    pub fn applies_to_instance_class(
+        &self,
+        resource: &ResourceKey,
+        instance_type_digest: &[u8; 32],
+        alternative_instance_type_digest: Option<[u8; 32]>,
+    ) -> bool {
+        self.applies_to(resource)
+            && self.authority.as_ref().is_some_and(|authority| {
+                authority.instance_type_digest == *instance_type_digest
+                    && alternative_instance_type_digest
+                        == Some(authority.alternative_instance_type_digest)
+            })
     }
 
     pub fn applies_to(&self, resource: &ResourceKey) -> bool {

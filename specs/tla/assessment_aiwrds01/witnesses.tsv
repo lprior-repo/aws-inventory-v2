@@ -1,3 +1,4 @@
+AssessmentAiwrds01.accounting.expect-violation.cfg	12	Invariant NotReachedAccounting is violated.
 AssessmentAiwrds01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentAiwrds01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentAiwrds01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
@@ -5,3 +6,4 @@ AssessmentAiwrds01.history.expect-violation.cfg	12	Invariant NotReachedRecovery 
 AssessmentAiwrds01.batch-conflict.expect-violation.cfg	12	Invariant NotReachedBatchConflict is violated.
 AssessmentAiwrds01.batch-recovery.expect-violation.cfg	12	Invariant NotReachedBatchRecovery is violated.
 AssessmentAiwrds01.retention.expect-violation.cfg	12	Invariant NotReachedRetention is violated.
+AssessmentAiwrds01.double-count.expect-violation.cfg	12	Invariant PublicationAccountingSafety is violated.

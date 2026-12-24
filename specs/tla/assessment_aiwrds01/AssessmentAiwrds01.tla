@@ -1,8 +1,9 @@
 ---- MODULE AssessmentAiwrds01 ----
 EXTENDS Integers, Sequences, FiniteSets
+RECURSIVE SumSeq(_)
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "history", "batch", "retention"}
+Scenarios == {"happy", "failure", "edge", "history", "batch", "retention", "accounting", "double-count"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwrds01"
@@ -58,6 +59,7 @@ LowCpu == Base("rds.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 20,
                1, 45, MonthlyRateMicros, 30, 7, 18, "cur://rds", "AWS::RDS::DBInstance")
 
 CpuBoundary == [LowCpu EXCEPT !.cpu_p95_pct = 10]
+OtherSubjectLowCpu == [LowCpu EXCEPT !.subject = "db-1def5678"]
 RetainedZero == [ZeroConn EXCEPT !.age_days = 29]
 RetentionEligible == [ZeroConn EXCEPT !.age_days = 30]
 
@@ -82,7 +84,7 @@ BelowThreshold == [ZeroConn EXCEPT !.rate = MonthlyRateMicros - 1, !.age_days = 
 
 AllInputs == {ZeroConn, LowCpu, RetainedZero, RetentionEligible, BelowThreshold, AtThreshold, Counterexample, ConflictingZero, NoRate, NoMatchingFinding, NoConsumerEvidence, InflatedQuantity, ZeroQuantity, NegativeQuantity,
               NoObservation, NoScope, NoPriceAuthority, WrongPriceUnit,
-              FuturePrice, NegativeAge, ZeroDigest}
+              FuturePrice, NegativeAge, ZeroDigest, OtherSubjectLowCpu}
 Calls == CASE Scenario = "happy" -> <<ZeroConn, LowCpu>>
           [] Scenario = "failure" ->
               <<ZeroConn, NoConsumerEvidence, NoRate, NoObservation, NoScope, Counterexample,
@@ -93,6 +95,8 @@ Calls == CASE Scenario = "happy" -> <<ZeroConn, LowCpu>>
                 NoPriceAuthority, WrongPriceUnit, FuturePrice, ZeroDigest, ZeroConn>>
           [] Scenario = "batch" -> <<ZeroConn>>
           [] Scenario = "retention" -> <<RetainedZero, RetentionEligible>>
+          [] Scenario = "accounting" -> <<ZeroConn, OtherSubjectLowCpu>>
+          [] Scenario = "double-count" -> <<ZeroConn, LowCpu>>
 CallLimit == Len(Calls)
 
 Eligible(input) ==
@@ -189,19 +193,29 @@ NoResult == [classification |-> "not-eligible", reason |-> "none", savings |-> 0
              input |-> Counterexample]
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 ConsumerResultDomain == ResultDomain \cup {ConsumerRejected(i) : i \in AllInputs}
-PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs}
 
 EvidencePayload(input) == <<input.connections_observed, input.lookback_days,
     input.connections, input.cpu_observed, input.cpu_p95_pct, input.memory_observed,
     input.memory_p95_used_pct, input.quantity, input.age_days>>
 
+PublicationInputDomain == {input \in AllInputs : Consume(input).classification = "priced"}
+PublicationResource(input) == <<input.account, input.region, input.kind, input.source, input.subject>>
+PublicationResources == {PublicationResource(input) : input \in PublicationInputDomain}
+PublicationTotalDomain == {0} \cup {Savings(i) : i \in PublicationInputDomain}
+                         \cup {Savings(i) + Savings(j) : i, j \in PublicationInputDomain}
+
+SeqToSet(seq) == {seq[i] : i \in 1..Len(seq)}
+SumSeq(seq) == IF Len(seq) = 0 THEN 0 ELSE SumSeq(SubSeq(seq, 1, Len(seq) - 1)) + seq[Len(seq)]
+
 VARIABLES phase, call, public_result, consumer_result, history, publication,
-          batch_step, batch_seen, batch_key, batch_payload, batch_classification,
-          batch_savings, batch_reason, batch_forward, batch_reverse, batch_replay,
+          publication_inputs, publication_total, batch_step, batch_seen, batch_key,
+          batch_payload, batch_classification, batch_savings, batch_reason,
+          batch_forward, batch_reverse, batch_replay,
           batch_forward_payload, batch_reverse_payload, batch_replay_payload
 vars == <<phase, call, public_result, consumer_result, history, publication,
-          batch_step, batch_seen, batch_key, batch_payload, batch_classification,
-          batch_savings, batch_reason, batch_forward, batch_reverse, batch_replay,
+          publication_inputs, publication_total, batch_step, batch_seen, batch_key,
+          batch_payload, batch_classification, batch_savings, batch_reason,
+          batch_forward, batch_reverse, batch_replay,
           batch_forward_payload, batch_reverse_payload, batch_replay_payload>>
 
 BatchConflictSafety ==
@@ -255,6 +269,8 @@ Init ==
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ publication_inputs = <<>>
+    /\ publication_total = 0
     /\ batch_step = 1
     /\ batch_seen = FALSE
     /\ batch_key = <<>>
@@ -277,14 +293,21 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = consumed
           /\ history' = Append(history, result)
-          /\ publication' = IF consumed.classification = "priced"
-                            THEN <<consumed.savings>> ELSE <<>>
+          /\ IF consumed.classification = "priced"
+                /\ (Scenario = "double-count" \/ PublicationResource(consumed.input) \notin SeqToSet(publication_inputs))
+             THEN /\ publication_inputs' = Append(publication_inputs,
+                                                     PublicationResource(consumed.input))
+                  /\ publication_total' = publication_total + consumed.savings
+                  /\ publication' = Append(publication, consumed.savings)
+             ELSE /\ publication_inputs' = publication_inputs
+                  /\ publication_total' = publication_total
+                  /\ publication' = publication
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
-    /\ UNCHANGED <<batch_step, batch_seen, batch_key, batch_payload,
-                   batch_classification, batch_savings, batch_reason,
-                   batch_forward, batch_reverse, batch_replay,
+    /\ UNCHANGED <<publication_inputs, publication_total, batch_step, batch_seen,
+                   batch_key, batch_payload, batch_classification, batch_savings,
+                   batch_reason, batch_forward, batch_reverse, batch_replay,
                    batch_forward_payload, batch_reverse_payload,
                    batch_replay_payload>>
 
@@ -345,7 +368,7 @@ BatchObserve ==
        ELSE batch_reverse_payload' = batch_reverse_payload
     /\ batch_step' = batch_step + 1
     /\ UNCHANGED <<phase, call, public_result, consumer_result,
-                   history, publication>>
+                   history, publication, publication_inputs, publication_total>>
 
 BatchTerminal == /\ batch_step = 7 /\ UNCHANGED vars
 Terminal == /\ phase = "done" /\ UNCHANGED vars
@@ -360,7 +383,9 @@ TypeOK ==
     /\ public_result \in ResultDomain
     /\ consumer_result \in ConsumerResultDomain
     /\ history \in Seq(ResultDomain)
-    /\ publication \in PublicationDomain
+    /\ publication \in Seq({MonthlyRateMicros})
+    /\ publication_inputs \in Seq(PublicationResources)
+    /\ publication_total \in PublicationTotalDomain
     /\ batch_forward_payload \in {<<>>, EvidencePayload(ConflictingZero)}
     /\ batch_reverse_payload \in {<<>>, EvidencePayload(ConflictingZero)}
     /\ batch_replay_payload \in {<<>>, EvidencePayload(ZeroConn)}
@@ -502,10 +527,23 @@ ConsumerBoundaryMatchesPublic ==
         public_result.classification = "priced" /\ consumer_result.savings = public_result.savings)
 
 NoUnverifiedPublication ==
-    /\ (consumer_result.classification # "priced" => publication = <<>>)
-    /\ (publication # <<>> => consumer_result.classification = "priced")
-    /\ (consumer_result.classification = "priced" => publication = <<consumer_result.savings>>)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (publication # <<>> => \A i \in 1..Len(publication): publication[i] > 0)
+    /\ (phase = "ready" /\ call = 1 => publication = <<>> /\ publication_total = 0)
+    /\ \A i \in 1..Len(publication_inputs): \E input \in PublicationInputDomain: PublicationResource(input) = publication_inputs[i]
+
+PublicationAccountingSafety ==
+    /\ Cardinality(SeqToSet(publication_inputs)) = Len(publication_inputs)
+    /\ Len(publication) = Len(publication_inputs)
+    /\ publication_total = SumSeq(publication)
+    /\ (publication_total = 0 <=> publication = <<>>)
+    /\ (Scenario = "happy" /\ phase = "done"
+        => publication_inputs = <<PublicationResource(ZeroConn)>>
+           /\ publication = <<MonthlyRateMicros>>
+           /\ publication_total = MonthlyRateMicros)
+    /\ (Scenario = "history" /\ phase = "done"
+        => publication_inputs = <<PublicationResource(ZeroConn)>>
+           /\ publication = <<MonthlyRateMicros>>
+           /\ publication_total = MonthlyRateMicros)
 
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
@@ -516,7 +554,17 @@ HappyWitness ==
     /\ history[2] = Result(LowCpu) /\ history[2].savings = MonthlyRateMicros
     /\ history[2].input.check = "rds.low_cpu_memory_headroom"
     /\ public_result = history[2] /\ consumer_result = Consume(LowCpu)
+    /\ publication_inputs = <<PublicationResource(ZeroConn)>>
     /\ publication = <<MonthlyRateMicros>>
+    /\ publication_total = MonthlyRateMicros
+
+DistinctResourceAccountingWitness ==
+    /\ Scenario = "accounting" /\ phase = "done" /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ PublicationResource(ZeroConn) # PublicationResource(OtherSubjectLowCpu)
+    /\ publication_inputs = <<PublicationResource(ZeroConn), PublicationResource(OtherSubjectLowCpu)>>
+    /\ publication = <<MonthlyRateMicros, MonthlyRateMicros>>
+    /\ publication_total = 2 * MonthlyRateMicros
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
@@ -546,6 +594,8 @@ FailureWitness ==
     /\ history[11].savings = MonthlyRateMicros
     /\ public_result = history[11] /\ consumer_result = Consume(ZeroConn)
     /\ publication = <<MonthlyRateMicros>>
+    /\ publication_inputs = <<PublicationResource(ZeroConn)>>
+    /\ publication_total = MonthlyRateMicros
 
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
@@ -558,6 +608,8 @@ EdgeWitness ==
     /\ Delta(AtThreshold) = MonthlyRateMicros
     /\ history[3] = Result(Counterexample) /\ history[3].classification = "not-eligible"
     /\ publication = <<>>
+    /\ publication_inputs = <<>>
+    /\ publication_total = 0
 
 PriceAuthorityValidForInput(input) ==
     PriceAuthorityValid(input)
@@ -631,6 +683,7 @@ RecoveryNoStalePublication ==
     /\ publication = <<MonthlyRateMicros>>
 
 NotReachedHappy == ~HappyWitness
+NotReachedAccounting == ~DistinctResourceAccountingWitness
 NotReachedFailure == ~FailureWitness
 NotReachedRecovery == ~RecoveryNoStalePublication
 NotReachedEdge == ~EdgeWitness

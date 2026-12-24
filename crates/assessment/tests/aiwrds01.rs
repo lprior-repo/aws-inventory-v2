@@ -19,6 +19,7 @@ use inventory_fleet_core::Partition;
 
 const SOURCE: &str = "cur://rds";
 const INSTANCE_TYPE: &str = "db.m6g.large";
+const ALTERNATIVE_INSTANCE_TYPE: &str = "db.m6g.medium";
 const MONTHLY_MICROS: i128 = 69_120_000;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -148,8 +149,12 @@ fn input(
     }
 }
 
+fn resolved_rate_bytes() -> &'static [u8] {
+    br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}"#
+}
+
 fn resolved_rates(resource: &ResourceKey) -> TestResult<RdsRates> {
-    let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}}"#;
+    let bytes = resolved_rate_bytes();
     let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, bytes)?;
     let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
     let dimensions = [("instanceType", INSTANCE_TYPE), ("regionCode", "us-east-1")];
@@ -190,7 +195,10 @@ fn zero_evidence(connections: i128, quantity: i128) -> RdsEvidence {
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
-        alternative_class_compatible: true,
+        alternative_instance_class_digest: Some(
+            *blake3::hash(ALTERNATIVE_INSTANCE_TYPE.as_bytes()).as_bytes(),
+        ),
+        instance_class_digest: Some(*blake3::hash(INSTANCE_TYPE.as_bytes()).as_bytes()),
     }
 }
 
@@ -209,7 +217,10 @@ fn low_cpu_evidence(cpu_p95_pct: i128, memory_observed: bool, quantity: i128) ->
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
-        alternative_class_compatible: true,
+        alternative_instance_class_digest: Some(
+            *blake3::hash(ALTERNATIVE_INSTANCE_TYPE.as_bytes()).as_bytes(),
+        ),
+        instance_class_digest: Some(*blake3::hash(INSTANCE_TYPE.as_bytes()).as_bytes()),
     }
 }
 
@@ -338,6 +349,48 @@ fn exercise_public_consumer(
 
     let accepted = assess(vec![valid_input.clone()]);
     check_eq!(accepted.priced_total_monthly_savings(), expected_cost);
+    if check == CheckId::LowCpuMemoryHeadroom {
+        let mut unbound_class = valid;
+        unbound_class.instance_class_digest = None;
+        let missing_class = assess(vec![input(check, &key, &finding, unbound_class)]);
+        check_eq!(missing_class.priced_total_monthly_savings(), 0);
+        check!(missing_class.publication().is_empty());
+        check_eq!(missing_class.items().len(), 1);
+        check_eq!(
+            missing_class.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+        check_eq!(
+            consume(
+                &view,
+                &missing_class,
+                Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                1,
+            )?,
+            SAVINGS_CSV_HEADER
+        );
+
+        let mut wrong_class = valid;
+        wrong_class.instance_class_digest =
+            Some(*blake3::hash(b"db.m6g.xlarge").as_bytes());
+        let mismatched_class = assess(vec![input(check, &key, &finding, wrong_class)]);
+        check_eq!(mismatched_class.priced_total_monthly_savings(), 0);
+        check!(mismatched_class.publication().is_empty());
+        check_eq!(mismatched_class.items().len(), 1);
+        check_eq!(
+            mismatched_class.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+        check_eq!(
+            consume(
+                &view,
+                &mismatched_class,
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+                1,
+            )?,
+            SAVINGS_CSV_HEADER
+        );
+    }
     for role in [
         RdsRole::Read,
         RdsRole::Standby,
@@ -387,19 +440,67 @@ fn exercise_public_consumer(
     let accepted = assess(vec![valid_input.clone()]);
     check_eq!(accepted.priced_total_monthly_savings(), expected_cost);
     if check == CheckId::LowCpuMemoryHeadroom {
-        for (compatible, expected_class) in [(
-            false,
-            Classification::NotAssessed(NotAssessedReason::InvalidBinding),
-        )] {
+        for alternative_digest in [None, Some(*blake3::hash(b"db.m6g.xlarge").as_bytes())] {
             let mut adverse = valid;
-            adverse.alternative_class_compatible = compatible;
+            adverse.alternative_instance_class_digest = alternative_digest;
             let rejected = assess(vec![input(check, &key, &finding, adverse)]);
             check_eq!(rejected.priced_total_monthly_savings(), 0);
             check!(rejected.publication().is_empty());
             check_eq!(
-                consume(&view, &rejected, expected_class, 1)?,
+                consume(
+                    &view,
+                    &rejected,
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+                    1,
+                )?,
                 SAVINGS_CSV_HEADER
             );
+        }
+    }
+    if check == CheckId::LowCpuMemoryHeadroom {
+        let same_class_alt = RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[
+                ("instanceType", INSTANCE_TYPE),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        };
+        let larger_alt = RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[
+                ("instanceType", "db.m6g.xlarge"),
+                ("regionCode", "us-east-1"),
+            ],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        };
+        let incompatible_alt = RdsOfferQuery {
+            sku: "SKU-RDS-ALT",
+            dimensions: &[("regionCode", "us-east-1")],
+            dimension_code: "SKU-RDS-ALT.term.hourly",
+        };
+        let bytes = resolved_rate_bytes();
+        let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, bytes)?;
+        let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
+        for alternative in [&same_class_alt, &larger_alt, &incompatible_alt] {
+            let rejected_rates = RdsRates::from_price_index(
+                &index,
+                &key,
+                RdsOfferQuery {
+                    sku: "SKU-RDS",
+                    dimensions: &[
+                        ("instanceType", INSTANCE_TYPE),
+                        ("regionCode", "us-east-1"),
+                    ],
+                    dimension_code: "SKU-RDS.term.hourly",
+                },
+                alternative.clone(),
+                at,
+            );
+            check!(rejected_rates.is_err());
+            let rejected = assess(vec![input(check, &key, &finding, valid.clone())]);
+            check_eq!(rejected.priced_total_monthly_savings(), 0);
+            check!(rejected.publication().is_empty());
         }
     }
     let accepted_csv = consume(
