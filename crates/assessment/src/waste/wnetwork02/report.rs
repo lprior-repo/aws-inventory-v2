@@ -215,15 +215,13 @@ fn project_assessment<'a>(
         .transpose()?;
     let source = evidence_source(&input, priced.is_some())?;
     let period = match assessment {
-        Assessment::Match { matched, .. } if priced.is_some() => {
-            matched
-                .evidence
-                .interval
-                .end_hour
-                .checked_sub(matched.evidence.interval.start_hour)
-                .and_then(|hours| u64::try_from(hours).ok())
-                .ok_or(ReportError::InvalidPeriod)?
-        }
+        Assessment::Match { matched, .. } if priced.is_some() => matched
+            .evidence
+            .interval
+            .end_hour
+            .checked_sub(matched.evidence.interval.start_hour)
+            .and_then(|hours| u64::try_from(hours).ok())
+            .ok_or(ReportError::InvalidPeriod)?,
         _ => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
