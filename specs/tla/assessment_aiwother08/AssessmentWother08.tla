@@ -148,16 +148,20 @@ TypeOK ==
   /\ done \in [Stacks -> BOOLEAN]
 
 Init ==
-  /\ cases \in [Stacks -> Pairs]
+  /\ cases = [s \in Stacks |-> <<Base, Base>>]
   /\ records = [s \in Stacks |-> <<>>]
   /\ done = [s \in Stacks |-> FALSE]
 
+\* The case pair of a stack is chosen when that stack is assessed. Choosing it in Init would
+\* enumerate every pair of both stacks as a separate initial state; choosing it here reaches
+\* the same (pair, outcome) combinations with a single initial state.
 Assess(s) ==
   /\ ~done[s]
+  /\ \E p \in Pairs :
+       /\ cases' = [cases EXCEPT ![s] = p]
+       /\ records' = [records EXCEPT ![s] =
+            IF Classify(p) = NotEligible THEN <<>> ELSE <<Classify(p)>>]
   /\ done' = [done EXCEPT ![s] = TRUE]
-  /\ records' = [records EXCEPT ![s] =
-       IF Classify(cases[s]) = NotEligible THEN <<>> ELSE <<Classify(cases[s])>>]
-  /\ UNCHANGED cases
 
 Settle == UNCHANGED vars
 
