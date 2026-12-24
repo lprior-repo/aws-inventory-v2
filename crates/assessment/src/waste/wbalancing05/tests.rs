@@ -883,6 +883,7 @@ fn unknown_no_match_and_credible_zero_remain_distinct() {
 }
 
 include!("tests/production.rs");
+include!("tests/subject_facts.rs");
 
 #[test]
 fn observations_with_reused_local_subject_ids_remain_region_scoped() {

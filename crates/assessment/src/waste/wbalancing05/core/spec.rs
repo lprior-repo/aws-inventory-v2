@@ -91,7 +91,10 @@ pub open spec fn quantity_within_interval_spec(interval: Interval, quantity_scal
             || (quantity_hours == whole_hours && quantity_remainder <= max_remainder))
 }
 
-pub open spec fn observation_fault_spec<S: PartialEq>(observation: Observation<S>) -> Option<
+pub open spec fn observation_fault_spec<S: PartialEq>(
+    observation: Observation<S>,
+    facts: SubjectFacts,
+) -> Option<
     NotAssessedReason,
 > {
     let policy = policy_core_spec(observation.id);
@@ -145,9 +148,8 @@ pub open spec fn observation_fault_spec<S: PartialEq>(observation: Observation<S
                         CheckId::DuplicateOverlappingLoadBalancer => match signal.duplicate_pair {
                             None => Some(NotAssessedReason::MissingPairConfiguration),
                             Some(pair)
-                                if pair.first_load_balancer == pair.second_load_balancer
-                                    || (pair.first_load_balancer != observation.subject
-                                        && pair.second_load_balancer != observation.subject)
+                                if facts.pair_ids_equal
+                                    || !facts.subject_in_pair
                                     || pair.first_configuration.is_none()
                                     || pair.second_configuration.is_none()
                                     || pair.configuration_window != observation.interval =>
@@ -170,7 +172,7 @@ pub open spec fn eligible_signal_spec<S: PartialEq>(
     signal: Option<Signal<S>>,
     policy: PolicyCore,
     interval: Option<Interval>,
-    subject: S,
+    facts: SubjectFacts,
 ) -> bool {
     match signal {
         None => false,
@@ -198,11 +200,10 @@ pub open spec fn eligible_signal_spec<S: PartialEq>(
                 }
                 (SignalUnit::OverlappingLoadBalancers, None, Some(pair)) => {
                     match (pair.first_configuration, pair.second_configuration) {
-                        (Some(first), Some(second)) => {
-                            pair.first_load_balancer != pair.second_load_balancer
-                                && (subject == pair.first_load_balancer
-                                    || subject == pair.second_load_balancer)
-                                && first == second
+                        (Some(_), Some(_)) => {
+                            !facts.pair_ids_equal
+                                && facts.subject_in_pair
+                                && facts.configurations_equal
                                 && pair.configuration_window == interval
                                 && pair.ownership == PairOwnership::Redundant
                         }
@@ -222,7 +223,10 @@ pub open spec fn eligible_signal_spec<S: PartialEq>(
     }
 }
 
-pub open spec fn eligible_spec<S: Copy + Ord + PartialEq>(observation: Observation<S>) -> bool {
+pub open spec fn eligible_spec<S: Copy + Ord + PartialEq>(
+    observation: Observation<S>,
+    facts: SubjectFacts,
+) -> bool {
     let policy = policy_core_spec(observation.id);
     observation.kind == policy.kind && observation.source == Some(policy.source)
         && observation.dependency_source == Some(policy.dependency_source)
@@ -230,47 +234,19 @@ pub open spec fn eligible_spec<S: Copy + Ord + PartialEq>(observation: Observati
             observation.signal,
             policy,
             observation.interval,
-            observation.subject,
+            facts,
         )
 }
 
-pub open spec fn legacy_eligible_spec<S: PartialEq>(observation: Observation<S>) -> bool {
-    let policy = policy_core_spec(observation.id);
-    observation.kind == policy.kind && observation.source == Some(policy.source)
-        && observation.dependency_source == Some(policy.dependency_source)
-    && match observation.signal {
-        None => false,
-        Some(signal) => signal.unit == policy.unit && signal.state == policy.state
-            && match observation.id {
-                CheckId::UnreferencedSharedListener => match signal.listener_references {
-                    Some(references) => {
-                        references.rule_count == Some(0)
-                            && references.target_count == Some(0)
-                            && references.service_count == Some(0)
-                            && references.owner_verified == Some(true)
-                            && !references.shared
-                            && !references.health_check
-                    }
-                    None => false,
-                },
-                CheckId::DuplicateOverlappingLoadBalancer => match signal.duplicate_pair {
-                    Some(pair) => match (pair.first_configuration, pair.second_configuration) {
-                        (Some(first), Some(second)) => {
-                            pair.first_load_balancer != pair.second_load_balancer
-                                && first == second
-                                && pair.ownership == PairOwnership::Redundant
-                        }
-                        _ => false,
-                    },
-                    None => false,
-                },
-            }
-                && !signal.active_counterexample && decision::threshold_met_spec(
-                signal.count as int,
-                policy.threshold as int,
-                policy.at_least,
-            ),
-        }
+pub open spec fn sha256_zero_spec(sha: [u8; 32]) -> bool {
+    sha[0] == 0u8 && sha[1] == 0u8 && sha[2] == 0u8 && sha[3] == 0u8 &&
+    sha[4] == 0u8 && sha[5] == 0u8 && sha[6] == 0u8 && sha[7] == 0u8 &&
+    sha[8] == 0u8 && sha[9] == 0u8 && sha[10] == 0u8 && sha[11] == 0u8 &&
+    sha[12] == 0u8 && sha[13] == 0u8 && sha[14] == 0u8 && sha[15] == 0u8 &&
+    sha[16] == 0u8 && sha[17] == 0u8 && sha[18] == 0u8 && sha[19] == 0u8 &&
+    sha[20] == 0u8 && sha[21] == 0u8 && sha[22] == 0u8 && sha[23] == 0u8 &&
+    sha[24] == 0u8 && sha[25] == 0u8 && sha[26] == 0u8 && sha[27] == 0u8 &&
+    sha[28] == 0u8 && sha[29] == 0u8 && sha[30] == 0u8 && sha[31] == 0u8
 }
 
 pub open spec fn date_agrees_spec(left: RateDate, right: RateDate) -> bool {
@@ -339,11 +315,15 @@ pub open spec fn post_amount_fault_spec<S>(
     }
 }
 
-pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S>) -> Option<
+pub open spec fn price_fault_spec<S>(
+    observation: Observation<S>,
+    price: Price<S>,
+    facts: SubjectFacts,
+) -> Option<
     UnpricedReason,
 > {
     let interval_dates = interval_dates_spec(price.interval);
-    if price.subject != observation.subject {
+    if !facts.price_subject_matches {
         Some(UnpricedReason::SubjectMismatch)
     } else if match (price.id, observation.id) {
         (CheckId::UnreferencedSharedListener, CheckId::UnreferencedSharedListener) => false,
@@ -375,22 +355,7 @@ pub open spec fn price_fault_spec<S>(observation: Observation<S>, price: Price<S
         let provenance = price.rate_provenance->Some_0;
         if provenance.verification != RateVerification::Verified {
             Some(UnpricedReason::UnverifiedRate)
-        } else if provenance.source_sha256[0] == 0u8 && provenance.source_sha256[1] == 0u8
-            && provenance.source_sha256[2] == 0u8 && provenance.source_sha256[3] == 0u8
-            && provenance.source_sha256[4] == 0u8 && provenance.source_sha256[5] == 0u8
-            && provenance.source_sha256[6] == 0u8 && provenance.source_sha256[7] == 0u8
-            && provenance.source_sha256[8] == 0u8 && provenance.source_sha256[9] == 0u8
-            && provenance.source_sha256[10] == 0u8 && provenance.source_sha256[11] == 0u8
-            && provenance.source_sha256[12] == 0u8 && provenance.source_sha256[13] == 0u8
-            && provenance.source_sha256[14] == 0u8 && provenance.source_sha256[15] == 0u8
-            && provenance.source_sha256[16] == 0u8 && provenance.source_sha256[17] == 0u8
-            && provenance.source_sha256[18] == 0u8 && provenance.source_sha256[19] == 0u8
-            && provenance.source_sha256[20] == 0u8 && provenance.source_sha256[21] == 0u8
-            && provenance.source_sha256[22] == 0u8 && provenance.source_sha256[23] == 0u8
-            && provenance.source_sha256[24] == 0u8 && provenance.source_sha256[25] == 0u8
-            && provenance.source_sha256[26] == 0u8 && provenance.source_sha256[27] == 0u8
-            && provenance.source_sha256[28] == 0u8 && provenance.source_sha256[29] == 0u8
-            && provenance.source_sha256[30] == 0u8 && provenance.source_sha256[31] == 0u8 {
+        } else if sha256_zero_spec(provenance.source_sha256) {
             Some(UnpricedReason::MissingProvenance)
         } else if provenance.product != price.unit || provenance.product != policy_core_spec(
             observation.id,
@@ -437,6 +402,7 @@ pub open spec fn decision_spec<S>(observation: Observation<S>, amount_minor: i12
 pub open spec fn matched_selection_spec<S>(
     observation: Observation<S>,
     selection: PriceSelection<S>,
+    facts: SubjectFacts,
 ) -> Classification<S> {
     let pricing = match selection {
         PriceSelection::Missing => Pricing::Unpriced(match observation.id {
@@ -444,7 +410,7 @@ pub open spec fn matched_selection_spec<S>(
             CheckId::DuplicateOverlappingLoadBalancer => UnpricedReason::MissingQuantityEvidence,
         }),
         PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
-        PriceSelection::One(price) => match price_fault_spec(observation, price) {
+        PriceSelection::One(price) => match price_fault_spec(observation, price, facts) {
             Some(reason) => Pricing::Unpriced(reason),
             None => Pricing::Priced(price),
         },
@@ -464,29 +430,54 @@ pub open spec fn matched_selection_spec<S>(
     )
 }
 
-pub open spec fn matched_spec<S>(
-    observation: Observation<S>,
-    price: Option<Price<S>>,
-) -> Classification<S> {
-    matched_selection_spec(
-        observation,
-        match price {
-            None => PriceSelection::Missing,
-            Some(price) => PriceSelection::One(price),
-        },
-    )
-}
-
 pub open spec fn classify_selection_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     selection: PriceSelection<S>,
+    facts: SubjectFacts,
 ) -> Classification<S> {
-    match observation_fault_spec(observation) {
+    match observation_fault_spec(observation, facts) {
         Some(reason) => Classification::Unknown(reason),
-        None => if !eligible_spec(observation) {
+        None => if !eligible_spec(observation, facts) {
             Classification::NoMatch
         } else {
-            matched_selection_spec(observation, selection)
+            matched_selection_spec(observation, selection, facts)
+        },
+    }
+}
+
+pub open spec fn subject_facts_spec<S: PartialEq>(
+    observation: Observation<S>,
+    price_subject: Option<S>,
+) -> SubjectFacts {
+    SubjectFacts {
+        pair_ids_equal: match observation.signal {
+            Some(signal) => match signal.duplicate_pair {
+                Some(pair) => pair.first_load_balancer == pair.second_load_balancer,
+                None => false,
+            },
+            None => false,
+        },
+        subject_in_pair: match observation.signal {
+            Some(signal) => match signal.duplicate_pair {
+                Some(pair) => observation.subject == pair.first_load_balancer
+                    || observation.subject == pair.second_load_balancer,
+                None => false,
+            },
+            None => false,
+        },
+        configurations_equal: match observation.signal {
+            Some(signal) => match signal.duplicate_pair {
+                Some(pair) => match (pair.first_configuration, pair.second_configuration) {
+                    (Some(first), Some(second)) => first == second,
+                    _ => false,
+                },
+                None => false,
+            },
+            None => false,
+        },
+        price_subject_matches: match price_subject {
+            Some(subject) => subject == observation.subject,
+            None => true,
         },
     }
 }
@@ -495,27 +486,33 @@ pub open spec fn classify_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Classification<S> {
-    match observation_fault_spec(observation) {
-        Some(reason) => Classification::Unknown(reason),
-        None => if !eligible_spec(observation) {
-            Classification::NoMatch
-        } else {
-            matched_selection_spec(
-                observation,
-                match price {
-                    None => PriceSelection::Missing,
-                    Some(price) => PriceSelection::One(price),
-                },
-            )
+    classify_selection_spec(
+        observation,
+        match price {
+            None => PriceSelection::Missing,
+            Some(price) => PriceSelection::One(price),
         },
-    }
+        subject_facts_spec(
+            observation,
+            match price {
+                None => None,
+                Some(price) => Some(price.subject),
+            },
+        ),
+    )
 }
 
 pub open spec fn publication_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Option<Publication<S>> {
-    match classify_spec(observation, price) {
+    publication_of_spec(classify_spec(observation, price))
+}
+
+pub open spec fn publication_of_spec<S: Copy + Ord + PartialEq>(
+    classification: Classification<S>,
+) -> Option<Publication<S>> {
+    match classification {
         Classification::Match(
             Assessment {
                 id,

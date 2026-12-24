@@ -288,6 +288,115 @@ pub struct Interval {
     pub date: RateDate,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn rate_date_eq(left: RateDate, right: RateDate) -> bool {
+    left.year == right.year && left.month == right.month && left.day == right.day
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == date_gt(left, right)))]
+fn rate_date_gt(left: RateDate, right: RateDate) -> bool {
+    left.year > right.year
+        || (left.year == right.year
+            && (left.month > right.month || (left.month == right.month && left.day > right.day)))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == date_le(left, right)))]
+fn rate_date_le(left: RateDate, right: RateDate) -> bool {
+    left.year < right.year
+        || (left.year == right.year
+            && (left.month < right.month || (left.month == right.month && left.day <= right.day)))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn byte_array_eq<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
+    let result = left == right;
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result ==> left =~= right);
+        assert(left == right ==> result);
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == sha256_zero_spec(sha)))]
+fn sha256_all_zero(sha: [u8; 32]) -> bool {
+    sha[0] == 0 && sha[1] == 0 && sha[2] == 0 && sha[3] == 0
+        && sha[4] == 0 && sha[5] == 0 && sha[6] == 0 && sha[7] == 0
+        && sha[8] == 0 && sha[9] == 0 && sha[10] == 0 && sha[11] == 0
+        && sha[12] == 0 && sha[13] == 0 && sha[14] == 0 && sha[15] == 0
+        && sha[16] == 0 && sha[17] == 0 && sha[18] == 0 && sha[19] == 0
+        && sha[20] == 0 && sha[21] == 0 && sha[22] == 0 && sha[23] == 0
+        && sha[24] == 0 && sha[25] == 0 && sha[26] == 0 && sha[27] == 0
+        && sha[28] == 0 && sha[29] == 0 && sha[30] == 0 && sha[31] == 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn price_unit_eq(left: PriceUnit, right: PriceUnit) -> bool {
+    match (left, right) {
+        (PriceUnit::ListenerHours, PriceUnit::ListenerHours) => true,
+        (PriceUnit::LoadBalancerHours, PriceUnit::LoadBalancerHours) => true,
+        (PriceUnit::Other, PriceUnit::Other) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn region_binding_eq(left: RegionBinding, right: RegionBinding) -> bool {
+    let result = left.length == right.length && byte_array_eq(left.bytes, right.bytes);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result ==> left =~= right);
+        assert(left == right ==> result);
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConfiguration) -> bool {
+    let scheme_eq = match (left.scheme, right.scheme) {
+        (LoadBalancerScheme::Internal, LoadBalancerScheme::Internal) => true,
+        (LoadBalancerScheme::InternetFacing, LoadBalancerScheme::InternetFacing) => true,
+        _ => false,
+    };
+    let result = scheme_eq
+        && byte_array_eq(left.availability_zones_digest, right.availability_zones_digest)
+        && byte_array_eq(left.listener_rules_digest, right.listener_rules_digest)
+        && byte_array_eq(left.target_set_digest, right.target_set_digest);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result ==> left =~= right);
+        assert(left == right ==> result);
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn interval_eq(left: Interval, right: Interval) -> bool {
+    left.start_ms == right.start_ms
+        && left.end_ms == right.end_ms
+        && left.complete == right.complete
+        && rate_date_eq(left.date, right.date)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+fn option_interval_eq(left: Option<Interval>, right: Option<Interval>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => interval_eq(left, right),
+        _ => false,
+    }
+}
+
 #[cfg(not(inventory_verus))]
 const MILLIS_PER_DAY: i128 = 86_400_000;
 
@@ -601,6 +710,44 @@ pub struct Price<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
+pub struct SubjectFacts {
+    pub pair_ids_equal: bool,
+    pub subject_in_pair: bool,
+    pub configurations_equal: bool,
+    pub price_subject_matches: bool,
+}
+
+// Unverified consumer code: the verified kernel never compares subjects or
+// configurations itself, it decides over these precomputed bools. The kernel
+// takes these four bools plus the integer and Option fields of the observation
+// as its inputs; the proof harness in specs/verus/proofAiwbalancing05.rs mirrors
+// this function as subject_facts_h and proves it equal to subject_facts_spec.
+#[cfg(not(inventory_verus))]
+pub fn subject_facts<S: Copy + Ord + PartialEq>(
+    observation: &Observation<S>,
+    price_subject: Option<S>,
+) -> SubjectFacts {
+    let pair = observation.signal.and_then(|signal| signal.duplicate_pair);
+    SubjectFacts {
+        pair_ids_equal: pair.is_some_and(|pair| pair.first_load_balancer == pair.second_load_balancer),
+        subject_in_pair: pair.is_some_and(|pair| {
+            observation.subject == pair.first_load_balancer
+                || observation.subject == pair.second_load_balancer
+        }),
+        configurations_equal: match pair {
+            Some(DuplicatePairEvidence {
+                first_configuration: Some(first),
+                second_configuration: Some(second),
+                ..
+            }) => first == second,
+            _ => false,
+        },
+        price_subject_matches: price_subject.is_none_or(|subject| subject == observation.subject),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub struct PolicyCore {
     pub kind: Kind,
     pub source: AwsSource,
@@ -848,16 +995,17 @@ pub enum PriceSelection<S> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_fault_spec(*observation)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_fault_spec(*observation, facts)))]
 fn observation_fault<S: Copy + Ord + PartialEq>(
     observation: &Observation<S>,
+    facts: SubjectFacts,
 ) -> Option<NotAssessedReason> {
     let policy = observation.id.core();
     if observation.source.is_none() {
         #[cfg(inventory_verus)]
         proof! {
             reveal(observation_fault_spec);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingSource));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingSource));
         }
         return Some(NotAssessedReason::MissingSource);
     }
@@ -865,7 +1013,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
         #[cfg(inventory_verus)]
         proof! {
             reveal(observation_fault_spec);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingDependencySource));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingDependencySource));
         }
         return Some(NotAssessedReason::MissingDependencySource);
     }
@@ -873,7 +1021,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
         #[cfg(inventory_verus)]
         proof! {
             reveal(observation_fault_spec);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingProvenance));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingProvenance));
         }
         return Some(NotAssessedReason::MissingProvenance);
     }
@@ -882,7 +1030,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
             #[cfg(inventory_verus)]
             proof! {
                 reveal(observation_fault_spec);
-                assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingInterval));
+                assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingInterval));
             }
             return Some(NotAssessedReason::MissingInterval);
         }
@@ -892,7 +1040,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
         #[cfg(inventory_verus)]
         proof! {
             reveal(observation_fault_spec);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::IncompleteInterval));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::IncompleteInterval));
         }
         return Some(NotAssessedReason::IncompleteInterval);
     }
@@ -900,7 +1048,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
         #[cfg(inventory_verus)]
         proof! {
             reveal(observation_fault_spec);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::InvalidInterval));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::InvalidInterval));
         }
         return Some(NotAssessedReason::InvalidInterval);
     }
@@ -916,7 +1064,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
             reveal(policy_core_spec);
             reveal(lookback_ms_spec);
             assert(policy == policy_core_spec(observation.id));
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::InsufficientLookback));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::InsufficientLookback));
         }
         return Some(NotAssessedReason::InsufficientLookback);
     }
@@ -945,7 +1093,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 assert(interval.end_ms > interval.start_ms);
                 assert(policy == policy_core_spec(observation.id));
                 assert(interval.end_ms - interval.start_ms >= policy.lookback_ms);
-                assert(observation_fault_spec(*observation) == Some(NotAssessedReason::IncompleteScope));
+                assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::IncompleteScope));
             }
             return Some(NotAssessedReason::IncompleteScope);
         }
@@ -967,7 +1115,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 assert(interval.end_ms > interval.start_ms);
                 assert(policy == policy_core_spec(observation.id));
                 assert(interval.end_ms - interval.start_ms >= policy.lookback_ms);
-                assert(observation_fault_spec(*observation) == Some(NotAssessedReason::IncompleteScope));
+                assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::IncompleteScope));
             }
             return Some(NotAssessedReason::IncompleteScope);
         }
@@ -987,7 +1135,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 assert(policy == policy_core_spec(observation.id));
                 assert(interval.end_ms - interval.start_ms >= policy.lookback_ms);
                 assert(observation.scope == EvidenceScope::Complete);
-                assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingSignal));
+                assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingSignal));
             }
             return Some(NotAssessedReason::MissingSignal);
         }
@@ -1006,7 +1154,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
             assert(interval.end_ms - interval.start_ms >= policy.lookback_ms);
             assert(observation.scope == EvidenceScope::Complete);
             assert(signal.count < 0);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::InvalidSignal));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::InvalidSignal));
         }
         return Some(NotAssessedReason::InvalidSignal);
     }
@@ -1025,7 +1173,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 assert(observation.scope == EvidenceScope::Complete);
                 assert(signal.count >= 0);
                 assert(signal.billable_quantity_scaled.is_none());
-                assert(observation_fault_spec(*observation) == Some(NotAssessedReason::MissingQuantity));
+                assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::MissingQuantity));
             }
             return Some(NotAssessedReason::MissingQuantity);
         }
@@ -1047,7 +1195,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
             assert(signal.count >= 0);
             assert(signal.billable_quantity_scaled == Some(quantity_scaled));
             assert(quantity_scaled < 0);
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::InvalidSignal));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::InvalidSignal));
         }
         return Some(NotAssessedReason::InvalidSignal);
     }
@@ -1064,7 +1212,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
             reveal(observation_fault_spec);
             reveal(quantity_within_interval_spec);
             assert(quantity_valid == quantity_within_interval_spec(interval, quantity_scaled));
-            assert(observation_fault_spec(*observation) == Some(NotAssessedReason::InvalidSignal));
+            assert(observation_fault_spec(*observation, facts) == Some(NotAssessedReason::InvalidSignal));
         }
         return Some(NotAssessedReason::InvalidSignal);
     }
@@ -1074,7 +1222,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 #[cfg(inventory_verus)]
                 proof! {
                     reveal(observation_fault_spec);
-                    assert(observation_fault_spec(*observation)
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::IncompleteReferenceClosure));
                 }
                 return Some(NotAssessedReason::IncompleteReferenceClosure);
@@ -1089,7 +1237,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(references.rule_count.is_none()
                         || references.target_count.is_none()
                         || references.service_count.is_none());
-                    assert(observation_fault_spec(*observation)
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::IncompleteReferenceClosure));
                 }
                 return Some(NotAssessedReason::IncompleteReferenceClosure);
@@ -1102,7 +1250,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(references.target_count.is_some());
                     assert(references.service_count.is_some());
                     assert(references.owner_verified.is_none());
-                    assert(observation_fault_spec(*observation)
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::MissingOwnerVerification));
                 }
                 return Some(NotAssessedReason::MissingOwnerVerification);
@@ -1116,19 +1264,17 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(signal.billable_quantity_scaled == Some(quantity_scaled));
                     assert(signal.count >= 0);
                     assert(quantity_valid);
-                    assert(observation_fault_spec(*observation)
+                    assert(observation.id == CheckId::DuplicateOverlappingLoadBalancer);
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::MissingPairConfiguration));
                 }
                 return Some(NotAssessedReason::MissingPairConfiguration);
             };
-            let pair_distinct_ids = pair.first_load_balancer != pair.second_load_balancer;
-            let pair_contains_subject = pair.first_load_balancer == observation.subject
-                || pair.second_load_balancer == observation.subject;
-            let pair_configuration_invalid = !pair_distinct_ids
-                || !pair_contains_subject
+            let pair_configuration_invalid = facts.pair_ids_equal
+                || !facts.subject_in_pair
                 || pair.first_configuration.is_none()
                 || pair.second_configuration.is_none()
-                || pair.configuration_window != observation.interval;
+                || !option_interval_eq(pair.configuration_window, observation.interval);
             if pair_configuration_invalid {
                 #[cfg(inventory_verus)]
                 proof! {
@@ -1137,8 +1283,9 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(signal.billable_quantity_scaled == Some(quantity_scaled));
                     assert(signal.count >= 0);
                     assert(quantity_valid);
+                    assert(observation.id == CheckId::DuplicateOverlappingLoadBalancer);
                     assert(pair_configuration_invalid);
-                    assert(observation_fault_spec(*observation)
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::MissingPairConfiguration));
                 }
                 return Some(NotAssessedReason::MissingPairConfiguration);
@@ -1154,13 +1301,10 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(!pair_configuration_invalid);
                     assert(pair.ownership == PairOwnership::Unverified);
                     assert(observation.id == CheckId::DuplicateOverlappingLoadBalancer);
-                    assert(pair.first_load_balancer != pair.second_load_balancer);
-                    assert(pair.first_load_balancer == observation.subject
-                        || pair.second_load_balancer == observation.subject);
                     assert(pair.first_configuration.is_some());
                     assert(pair.second_configuration.is_some());
                     assert(pair.configuration_window == observation.interval);
-                    assert(observation_fault_spec(*observation)
+                    assert(observation_fault_spec(*observation, facts)
                         == Some(NotAssessedReason::MissingPairOwnership));
                 }
                 return Some(NotAssessedReason::MissingPairOwnership);
@@ -1170,7 +1314,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
     #[cfg(inventory_verus)]
     proof! {
         reveal(observation_fault_spec);
-        assert(observation_fault_spec(*observation) == None);
+        assert(observation_fault_spec(*observation, facts) == None);
     }
     None
 }
@@ -1237,12 +1381,12 @@ fn eligible_core_matches<S: Copy + Ord + PartialEq>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_signal_spec(signal, policy, interval, subject)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_signal_spec(signal, policy, interval, facts)))]
 fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
     signal: Option<Signal<S>>,
     policy: PolicyCore,
     interval: Option<Interval>,
-    subject: S,
+    facts: SubjectFacts,
 ) -> bool {
     let result = match signal {
         Some(signal) => {
@@ -1273,13 +1417,12 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
                 }
                 (SignalUnit::OverlappingLoadBalancers, None, Some(pair)) => {
                     match (pair.first_configuration, pair.second_configuration) {
-                        (Some(first), Some(second)) => {
-                            pair.first_load_balancer != pair.second_load_balancer
-                                && (subject == pair.first_load_balancer
-                                    || subject == pair.second_load_balancer)
-                                && first == second
-                                && pair.configuration_window == interval
-                                && pair.ownership == PairOwnership::Redundant
+                        (Some(_), Some(_)) => {
+                            !facts.pair_ids_equal
+                                && facts.subject_in_pair
+                                && facts.configurations_equal
+                                && option_interval_eq(pair.configuration_window, interval)
+                                && matches!(pair.ownership, PairOwnership::Redundant)
                         }
                         _ => false,
                     }
@@ -1308,21 +1451,24 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
     proof! {
         reveal(decision::threshold_met_spec);
         reveal(eligible_signal_spec);
-        assert(result == eligible_signal_spec(signal, policy, interval, subject));
+        assert(result == eligible_signal_spec(signal, policy, interval, facts));
     }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(*observation)))]
-fn eligible<S: Copy + Ord + PartialEq>(observation: &Observation<S>) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(*observation, facts)))]
+fn eligible<S: Copy + Ord + PartialEq>(
+    observation: &Observation<S>,
+    facts: SubjectFacts,
+) -> bool {
     let policy = observation.id.core();
     let core_matches = eligible_core_matches(observation, policy);
     let signal_matches = eligible_signal_matches(
         observation.signal,
         policy,
         observation.interval,
-        observation.subject,
+        facts,
     );
     let result = core_matches && signal_matches;
     #[cfg(inventory_verus)]
@@ -1339,7 +1485,7 @@ fn eligible<S: Copy + Ord + PartialEq>(observation: &Observation<S>) -> bool {
         assert(policy.threshold as int == expected_policy.threshold as int);
         assert(policy.at_least == expected_policy.at_least);
         assert(policy.price_unit == expected_policy.price_unit);
-        assert(result == eligible_spec(*observation)) by {
+        assert(result == eligible_spec(*observation, facts)) by {
             reveal(eligible_spec);
             reveal(policy_core_spec);
             reveal(decision::threshold_met_spec);
@@ -1440,14 +1586,15 @@ proof fn price_fault_head_mismatch<S: Copy>(
     observation: Observation<S>,
     price: Price<S>,
     interval: Interval,
+    facts: SubjectFacts,
 )
     requires
-        price.subject == observation.subject,
+        facts.price_subject_matches,
         price.id == observation.id,
         observation.interval == Some(interval),
         !interval_head_agrees_spec(price.interval, interval),
     ensures
-        price_fault_spec(observation, price) == Some(UnpricedReason::IntervalMismatch),
+        price_fault_spec(observation, price, facts) == Some(UnpricedReason::IntervalMismatch),
 {
     reveal(price_fault_spec);
     assert(!interval_head_agrees_spec(price.interval, interval));
@@ -1458,9 +1605,10 @@ proof fn price_fault_date_mismatch<S: Copy>(
     observation: Observation<S>,
     price: Price<S>,
     interval: Interval,
+    facts: SubjectFacts,
 )
     requires
-        price.subject == observation.subject,
+        facts.price_subject_matches,
         price.id == observation.id,
         observation.interval == Some(interval),
         price.interval.start_ms == interval.start_ms,
@@ -1468,7 +1616,7 @@ proof fn price_fault_date_mismatch<S: Copy>(
         price.interval.complete == interval.complete,
         price.interval.date != interval.date,
     ensures
-        price_fault_spec(observation, price) == Some(UnpricedReason::IntervalMismatch),
+        price_fault_spec(observation, price, facts) == Some(UnpricedReason::IntervalMismatch),
 {
     reveal(price_fault_spec);
     assert(!date_agrees_spec(price.interval.date, interval.date)) by {
@@ -1477,13 +1625,13 @@ proof fn price_fault_date_mismatch<S: Copy>(
 }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::rlimit(200000))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_fault_spec(*observation, *price)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_fault_spec(*observation, *price, facts)))]
 fn price_fault<S: Copy + PartialEq>(
     observation: &Observation<S>,
     price: &Price<S>,
+    facts: SubjectFacts,
 ) -> Option<UnpricedReason> {
-    let result = if price.subject != observation.subject {
+    let result = if !facts.price_subject_matches {
         Some(UnpricedReason::SubjectMismatch)
     } else if !matches!(
         (price.id, observation.id),
@@ -1507,28 +1655,28 @@ fn price_fault<S: Copy + PartialEq>(
                 if price.interval.start_ms != interval.start_ms {
                     #[cfg(inventory_verus)]
                     proof! {
-                        price_fault_head_mismatch(*observation, *price, interval);
+                        price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
                 if price.interval.end_ms != interval.end_ms {
                     #[cfg(inventory_verus)]
                     proof! {
-                        price_fault_head_mismatch(*observation, *price, interval);
+                        price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
                 if price.interval.complete != interval.complete {
                     #[cfg(inventory_verus)]
                     proof! {
-                        price_fault_head_mismatch(*observation, *price, interval);
+                        price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
-                if price.interval.date != interval.date {
+                if !rate_date_eq(price.interval.date, interval.date) {
                     #[cfg(inventory_verus)]
                     proof! {
-                        price_fault_date_mismatch(*observation, *price, interval);
+                        price_fault_date_mismatch(*observation, *price, interval, facts);
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
@@ -1542,11 +1690,11 @@ fn price_fault<S: Copy + PartialEq>(
                         assert(price.interval.complete == interval.complete);
                         assert(price.interval.date == interval.date);
                         assert(dates.is_none());
-                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                        assert(price_fault_spec(*observation, *price, facts) == Some(UnpricedReason::IntervalMismatch));
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 };
-                if interval.date != start_date {
+                if !rate_date_eq(interval.date, start_date) {
                     #[cfg(inventory_verus)]
                     proof! {
                         reveal(price_fault_spec);
@@ -1561,14 +1709,14 @@ fn price_fault<S: Copy + PartialEq>(
                         reveal(date_agrees_spec);
                         assert(interval.date != start_date);
                         assert(!date_agrees_spec(interval.date, start_date));
-                        assert(price_fault_spec(*observation, *price) == Some(UnpricedReason::IntervalMismatch));
+                        assert(price_fault_spec(*observation, *price, facts) == Some(UnpricedReason::IntervalMismatch));
                     }
                     return Some(UnpricedReason::IntervalMismatch);
                 }
-                if price.unit != observation.id.core().price_unit {
+                if !price_unit_eq(price.unit, observation.id.core().price_unit) {
                     return Some(UnpricedReason::UnitMismatch);
                 }
-                if price.source != PriceSource::AwsPriceList {
+                if !matches!(price.source, PriceSource::AwsPriceList) {
                     return Some(UnpricedReason::UnknownSource);
                 }
                 if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
@@ -1580,30 +1728,30 @@ fn price_fault<S: Copy + PartialEq>(
                 let Some(provenance) = price.rate_provenance else {
                     return Some(UnpricedReason::MissingProvenance);
                 };
-                if provenance.verification != RateVerification::Verified {
+                if !matches!(provenance.verification, RateVerification::Verified) {
                     return Some(UnpricedReason::UnverifiedRate);
                 }
-                if provenance.source_sha256 == [0; 32] {
+                if sha256_all_zero(provenance.source_sha256) {
                     return Some(UnpricedReason::MissingProvenance);
                 }
-                if provenance.product != price.unit
-                    || provenance.product != observation.id.core().price_unit
+                if !price_unit_eq(provenance.product, price.unit)
+                    || !price_unit_eq(provenance.product, observation.id.core().price_unit)
                 {
                     return Some(UnpricedReason::ProductMismatch);
                 }
-                if provenance.region != observation.region {
+                if !region_binding_eq(provenance.region, observation.region) {
                     return Some(UnpricedReason::RegionMismatch);
                 }
-                if provenance.currency != *b"USD" {
+                if !byte_array_eq(provenance.currency, *b"USD") {
                     return Some(UnpricedReason::CurrencyMismatch);
                 }
-                if provenance.interval != price.interval {
+                if !interval_eq(provenance.interval, price.interval) {
                     return Some(UnpricedReason::IntervalMismatch);
                 }
-                if provenance.rate_date != start_date
-                    || provenance.effective_start > start_date
+                if !rate_date_eq(provenance.rate_date, start_date)
+                    || rate_date_gt(provenance.effective_start, start_date)
                     || match provenance.effective_end {
-                        Some(end) => end <= end_date,
+                        Some(end) => rate_date_le(end, end_date),
                         None => false,
                     }
                 {
@@ -1622,7 +1770,7 @@ fn price_fault<S: Copy + PartialEq>(
     #[cfg(inventory_verus)]
     proof! {
         reveal(price_fault_spec);
-        assert(result == price_fault_spec(*observation, *price)) by { };
+        assert(result == price_fault_spec(*observation, *price, facts)) by { };
     }
     result
 }
@@ -1643,10 +1791,11 @@ fn decision<S: Copy>(observation: &Observation<S>, amount_minor: i128) -> Decisi
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matched_selection_spec(observation, selection)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == matched_selection_spec(observation, selection, facts)))]
 fn matched<S: Copy + PartialEq>(
     observation: Observation<S>,
     selection: PriceSelection<S>,
+    facts: SubjectFacts,
 ) -> Classification<S> {
     #[cfg(inventory_verus)]
     proof! {
@@ -1662,7 +1811,7 @@ fn matched<S: Copy + PartialEq>(
         PriceSelection::One(price) => {
             #[cfg(not(any(inventory_verus, flux)))]
             let price = *price;
-            match price_fault(&observation, &price) {
+            match price_fault(&observation, &price, facts) {
                 Some(reason) => Pricing::Unpriced(reason),
                 None => {
                     #[cfg(any(inventory_verus, flux))]
@@ -1701,17 +1850,18 @@ fn matched<S: Copy + PartialEq>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_selection_spec(observation, selection)))]
-fn classify_selection<S: Copy + Ord + PartialEq>(
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_selection_spec(observation, selection, facts)))]
+pub fn classify_selection<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     selection: PriceSelection<S>,
+    facts: SubjectFacts,
 ) -> Classification<S> {
-    let result = if let Some(reason) = observation_fault(&observation) {
+    let result = if let Some(reason) = observation_fault(&observation, facts) {
         Classification::Unknown(reason)
-    } else if !eligible(&observation) {
+    } else if !eligible(&observation, facts) {
         Classification::NoMatch
     } else {
-        matched(observation, selection)
+        matched(observation, selection, facts)
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -1719,17 +1869,21 @@ fn classify_selection<S: Copy + Ord + PartialEq>(
         reveal(observation_fault_spec);
         reveal(eligible_spec);
         reveal(matched_selection_spec);
-        assert(result == classify_selection_spec(observation, selection));
+        assert(result == classify_selection_spec(observation, selection, facts));
     }
     result
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(observation, price)))]
+#[cfg(not(inventory_verus))]
 pub fn classify<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Classification<S> {
+    let price_subject = match price {
+        None => None,
+        Some(price) => Some(price.subject),
+    };
+    let facts = subject_facts(&observation, price_subject);
     let selection = match price {
         #[cfg(any(inventory_verus, flux))]
         Some(price) => PriceSelection::One(price),
@@ -1737,19 +1891,26 @@ pub fn classify<S: Copy + Ord + PartialEq>(
         Some(price) => PriceSelection::One(Box::new(price)),
         None => PriceSelection::Missing,
     };
-    classify_selection(observation, selection)
+    classify_selection(observation, selection, facts)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == publication_spec(observation, price)))]
+#[cfg(not(inventory_verus))]
 pub fn publication<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Option<Publication<S>> {
-    let Classification::Match(assessment) = classify(observation, price) else {
+    publication_of(classify(observation, price))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == publication_of_spec(classification)))]
+pub fn publication_of<S: Copy + Ord + PartialEq>(
+    classification: Classification<S>,
+) -> Option<Publication<S>> {
+    let Classification::Match(assessment) = classification else {
         return None;
     };
-    if assessment.decision != Decision::RemediationRecommended {
+    if !matches!(assessment.decision, Decision::RemediationRecommended) {
         return None;
     }
     let Pricing::Priced(price) = &assessment.pricing else {
@@ -1992,7 +2153,8 @@ pub fn assess_batch<S: Copy + Ord + PartialEq>(
                 None => PriceSelection::Missing,
             }
         };
-        match classify_selection(*observation, selection) {
+        let facts = subject_facts(observation, selected.map(|price| price.subject));
+        match classify_selection(*observation, selection, facts) {
             Classification::Match(assessment) => push(&mut items, Item::Assessed(assessment))?,
             Classification::Unknown(reason) => push(
                 &mut items,
@@ -2048,4 +2210,4 @@ pub mod spec {
 #[cfg(inventory_verus)]
 use spec::*;
 #[cfg(inventory_verus)]
-pub use spec::{classify_spec, publication_spec};
+pub use spec::{classify_spec, publication_of_spec, publication_spec};

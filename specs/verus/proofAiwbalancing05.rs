@@ -342,6 +342,13 @@ fn make_region() -> (result: RegionBinding)
 fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
     ensures result == evidence(id, subject),
 {
+    proof! {
+        reveal(evidence);
+        reveal(interval);
+        reveal(provenance);
+        reveal(region);
+        reveal(repeated_digest);
+    }
     let core = id.core();
     assert(core.kind == balancing_core::spec::policy_core_spec(id).kind);
     assert(core.source == balancing_core::spec::policy_core_spec(id).source);
@@ -402,10 +409,10 @@ fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
                 count: core.threshold,
                 billable_quantity_scaled: Some(10_000_000_000),
                 active_counterexample: false,
-                listener_references: if id == CheckId::UnreferencedSharedListener {
+                listener_references: if matches!(id, CheckId::UnreferencedSharedListener) {
                     Some(listener_references)
                 } else { None },
-                duplicate_pair: if id == CheckId::DuplicateOverlappingLoadBalancer {
+                duplicate_pair: if matches!(id, CheckId::DuplicateOverlappingLoadBalancer) {
                     Some(duplicate_pair)
                 } else { None },
             },
@@ -501,6 +508,61 @@ fn make_price(id: CheckId, subject: u64) -> (result: Price<u64>)
     }
 }
 
+// Verified harness copies of the unverified consumer fact computation. They
+// compare u64 subjects and whole configurations here, so the kernel only ever
+// sees the resulting bools.
+fn subject_facts_h(observation: &Observation<u64>, price_subject: Option<u64>) -> (result: SubjectFacts)
+    ensures result == balancing_core::spec::subject_facts_spec(*observation, price_subject),
+{
+    let pair = match observation.signal {
+        Some(signal) => signal.duplicate_pair,
+        None => None,
+    };
+    let (pair_ids_equal, subject_in_pair, configurations_equal) = match pair {
+        Some(pair) => (
+            pair.first_load_balancer == pair.second_load_balancer,
+            observation.subject == pair.first_load_balancer
+                || observation.subject == pair.second_load_balancer,
+            match (pair.first_configuration, pair.second_configuration) {
+                (Some(first), Some(second)) => balancing_core::configuration_eq(first, second),
+                _ => false,
+            },
+        ),
+        None => (false, false, false),
+    };
+    let price_subject_matches = match price_subject {
+        Some(subject) => subject == observation.subject,
+        None => true,
+    };
+    SubjectFacts {
+        pair_ids_equal,
+        subject_in_pair,
+        configurations_equal,
+        price_subject_matches,
+    }
+}
+
+fn classify_h(observation: Observation<u64>, price: Option<Price<u64>>) -> (result: Classification<u64>)
+    ensures result == balancing_core::classify_spec(observation, price),
+{
+    let price_subject = match price {
+        None => None,
+        Some(price) => Some(price.subject),
+    };
+    let facts = subject_facts_h(&observation, price_subject);
+    let selection = match price {
+        Some(price) => PriceSelection::One(price),
+        None => PriceSelection::Missing,
+    };
+    balancing_core::classify_selection(observation, selection, facts)
+}
+
+fn publication_h(observation: Observation<u64>, price: Option<Price<u64>>) -> (result: Option<Publication<u64>>)
+    ensures result == balancing_core::publication_spec(observation, price),
+{
+    balancing_core::publication_of(classify_h(observation, price))
+}
+
 fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u64>)
     ensures
         result == balancing_core::classify_spec(
@@ -518,7 +580,7 @@ fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u6
 {
     let observed = make_evidence(CheckId::UnreferencedSharedListener, 7);
     let own_price = make_price(CheckId::UnreferencedSharedListener, 7);
-    let result = balancing_core::classify(observed, Some(own_price));
+    let result = classify_h(observed, Some(own_price));
     proof! {
         reveal(balancing_core::classify_spec);
         assert(result == balancing_core::classify_spec(observed, Some(own_price)));
@@ -552,7 +614,7 @@ fn witness_duplicate_overlapping_load_balancer_unpriced() -> (result: Classifica
 {
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     let own_price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
-    let result = balancing_core::classify(observed, Some(own_price));
+    let result = classify_h(observed, Some(own_price));
     proof! {
         reveal(balancing_core::classify_spec);
         assert(result == balancing_core::classify_spec(observed, Some(own_price)));
@@ -586,7 +648,7 @@ fn witness_other_id_price_is_not_joined() -> (result: Classification<u64>)
 {
     let observed = make_evidence(CheckId::UnreferencedSharedListener, 7);
     let wrong = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);
-    let result = balancing_core::classify(observed, Some(wrong));
+    let result = classify_h(observed, Some(wrong));
     proof! {
         reveal(balancing_core::classify_spec);
         assert(result == balancing_core::classify_spec(observed, Some(wrong)));
@@ -610,7 +672,7 @@ fn witness_missing_required_field_unknown() -> (result: Classification<u64>)
     let mut observed = make_evidence(CheckId::UnreferencedSharedListener, 7);
     observed.source = None;
     let own_price = make_price(CheckId::UnreferencedSharedListener, 7);
-    let result = balancing_core::classify(observed, Some(own_price));
+    let result = classify_h(observed, Some(own_price));
     proof! {
         reveal(balancing_core::classify_spec);
         assert(result == balancing_core::classify_spec(observed, Some(own_price)));
@@ -636,11 +698,11 @@ fn witness_missing_interval_unknown_after_success() -> (result: (
 {
     let valid = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     let price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
-    let accepted = balancing_core::classify(valid, Some(price));
+    let accepted = classify_h(valid, Some(price));
     let missing_interval_result = {
         let mut missing = valid;
         missing.interval = None;
-        let result = balancing_core::classify(missing, Some(price));
+        let result = classify_h(missing, Some(price));
         result
     };
     assert(accepted == Classification::Match(
@@ -675,7 +737,7 @@ fn witness_missing_quantity_unknown() -> (result: Classification<u64>)
         },
     );
     let own_price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
-    let result = balancing_core::classify(observed, Some(own_price));
+    let result = classify_h(observed, Some(own_price));
     assert(result == Classification::Unknown(NotAssessedReason::MissingQuantity));
     result
 }
@@ -686,7 +748,7 @@ fn witness_partial_dependency_scope_unknown() -> (result: Classification<u64>)
 {
     let mut observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     observed.scope = EvidenceScope::Partial;
-    let result = balancing_core::classify(
+    let result = classify_h(
         observed,
         Some(make_price(CheckId::DuplicateOverlappingLoadBalancer, 8)),
     );
@@ -711,7 +773,7 @@ fn witness_active_counterexample_no_match() -> (result: Classification<u64>)
             ..base_signal
         },
     );
-    let result = balancing_core::classify(
+    let result = classify_h(
         observed,
         Some(make_price(CheckId::UnreferencedSharedListener, 7)),
     );
@@ -755,7 +817,7 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
         ),
 {
     let observed = make_evidence(CheckId::UnreferencedSharedListener, 7);
-    let result = balancing_core::classify(observed, None);
+    let result = classify_h(observed, None);
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
@@ -935,7 +997,7 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
             ..make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer)
         },
     );
-    let result = balancing_core::classify(observed, Some(zero));
+    let result = classify_h(observed, Some(zero));
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
@@ -996,7 +1058,7 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
     let mut protected = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     protected.protection = Protection::Protected;
     let own_price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
-    let protected_result = balancing_core::classify(protected, Some(own_price));
+    let protected_result = classify_h(protected, Some(own_price));
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
@@ -1015,7 +1077,7 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
     ));
     let mut retained = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     retained.protection = Protection::RetentionLocked;
-    let retained_result = balancing_core::classify(retained, Some(own_price));
+    let retained_result = classify_h(retained, Some(own_price));
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
@@ -1055,14 +1117,14 @@ fn witness_publication_rejects_forged_rate_and_recovers() -> (result: (
 {
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
     let valid = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);
-    let accepted = balancing_core::publication(observed, Some(valid));
+    let accepted = publication_h(observed, Some(valid));
     assert(accepted.is_none());
     let mut forged = valid;
     forged.rate_minor_per_scaled_hour = 26;
     forged.amount_minor = 26;
-    let rejected = balancing_core::publication(observed, Some(forged));
+    let rejected = publication_h(observed, Some(forged));
     assert(rejected.is_none());
-    let adverse = balancing_core::classify(observed, Some(forged));
+    let adverse = classify_h(observed, Some(forged));
     assert(adverse == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
@@ -1072,7 +1134,7 @@ fn witness_publication_rejects_forged_rate_and_recovers() -> (result: (
             decision: Decision::NotAssessed,
         },
     ));
-    let recovered = balancing_core::publication(observed, Some(valid));
+    let recovered = publication_h(observed, Some(valid));
     assert(recovered == accepted);
     (accepted, rejected, recovered, adverse)
 }
@@ -1101,9 +1163,9 @@ fn witness_region_binding_rejects_foreign_rate_and_recovers() -> (result: (
     foreign_provenance.region.bytes[8] = b'2';
     let mut foreign = valid;
     foreign.rate_provenance = Some(foreign_provenance);
-    let rejected = balancing_core::publication(observed, Some(foreign));
+    let rejected = publication_h(observed, Some(foreign));
     assert(rejected.is_none());
-    let adverse = balancing_core::classify(observed, Some(foreign));
+    let adverse = classify_h(observed, Some(foreign));
     assert(adverse == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
@@ -1113,7 +1175,7 @@ fn witness_region_binding_rejects_foreign_rate_and_recovers() -> (result: (
             decision: Decision::NotAssessed,
         },
     ));
-    let recovered = balancing_core::publication(observed, Some(valid));
+    let recovered = publication_h(observed, Some(valid));
     assert(recovered.is_none());
     (rejected, recovered, adverse)
 }
@@ -1154,9 +1216,9 @@ fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
             ..make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer)
         },
     );
-    let stale_result = balancing_core::publication(observed, Some(stale));
+    let stale_result = publication_h(observed, Some(stale));
     assert(stale_result.is_none());
-    let stale_classification = balancing_core::classify(observed, Some(stale));
+    let stale_classification = classify_h(observed, Some(stale));
     assert(stale_classification == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
@@ -1174,9 +1236,9 @@ fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
             ..make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer)
         },
     );
-    let unverified_result = balancing_core::publication(observed, Some(unverified));
+    let unverified_result = publication_h(observed, Some(unverified));
     assert(unverified_result.is_none());
-    let unverified_classification = balancing_core::classify(observed, Some(unverified));
+    let unverified_classification = classify_h(observed, Some(unverified));
     assert(unverified_classification == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
@@ -1189,7 +1251,7 @@ fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
 
     let mut protected = observed;
     protected.protection = Protection::Protected;
-    let protected_result = balancing_core::publication(protected, Some(valid));
+    let protected_result = publication_h(protected, Some(valid));
     assert(protected_result.is_none());
     (
         stale_result,
