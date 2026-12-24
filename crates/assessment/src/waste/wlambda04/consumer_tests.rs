@@ -196,7 +196,7 @@ fn missing_observation_after_priced_case_stays_unassessed_and_recovers() {
         ..valid.clone()
     };
     let policy = LambdaPolicy::default_policy();
-    let rates = LambdaRates::resolved(1_000);
+    let rates = LambdaRates::resolved(1_000 * 10_000);
     let accepted = assess_lambda_bound(&view, &[valid.clone()], policy, rates);
     assert_eq!(accepted.publication().len(), 1);
     let adverse = assess_lambda_bound(&view, &[valid.clone(), unknown.clone()], policy, rates);
@@ -308,7 +308,7 @@ proptest! {
                 &view,
                 &[input],
                 LambdaPolicy::default_policy(),
-                LambdaRates::resolved(RATE),
+                LambdaRates::resolved(RATE * 10_000),
             );
             let cost = expected_quantity * RATE;
             let expected = if cost > 0 {
@@ -369,7 +369,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
             &report,
             &inputs,
             LambdaPolicy::default_policy(),
-            LambdaRates::resolved(1_000),
+            LambdaRates::resolved(1_000 * 10_000),
         )
         .expect("production savings projection");
         assert_eq!(
@@ -380,7 +380,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
             &view,
             &inputs,
             LambdaPolicy::default_policy(),
-            LambdaRates::resolved(1_000),
+            LambdaRates::resolved(1_000 * 10_000),
         );
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(assessment.publication()[0].input.check, check);
@@ -403,7 +403,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
         evidence: evidence(),
         binding: LambdaBinding::from_finding(finding_view),
     };
-    let rates = LambdaRates::resolved(1_000);
+    let rates = LambdaRates::resolved(1_000 * 10_000);
     let accepted = assess_lambda_bound(
         &view,
         &[valid.clone()],
@@ -591,7 +591,7 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         let redaction = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
         let report = share_view(&view, &redaction).expect("share-safe report");
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let valid_csv = assess_lambda_savings_csv(&view, &report, &[valid.clone()], policy, rates)
             .expect("valid CSV");
         let mut other_check = valid.clone();
@@ -714,7 +714,7 @@ fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
         let mut authentic = mismatched.clone();
         authentic.evidence.deployed_identity = Some(*key.digest().as_bytes());
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let rejected = assess_lambda_bound(&view, &[mismatched.clone()], policy, rates);
         assert!(rejected.publication().is_empty());
         assert_eq!(rejected.priced_total_window_savings(), 0);
@@ -792,7 +792,7 @@ fn recursion_result_reaches_savings_consumer_and_report() {
         &view,
         &[input],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     );
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(assessment.priced_total_window_savings(), 12_000_000);
@@ -838,7 +838,7 @@ fn recursion_repeated_accepted_case_has_stable_consumer_projection() {
         binding: LambdaBinding::from_finding(finding_view),
     };
     let policy = LambdaPolicy::default_policy();
-    let rates = LambdaRates::resolved(1_000);
+    let rates = LambdaRates::resolved(1_000 * 10_000);
     let first = assess_lambda_bound(&view, &[input.clone()], policy, rates);
     let second = assess_lambda_bound(&view, &[input], policy, rates);
     assert_eq!(first, second);
@@ -870,7 +870,7 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
         binding: LambdaBinding::from_finding(finding_view),
     };
     let policy = LambdaPolicy::default_policy();
-    let rates = LambdaRates::resolved(1_000);
+    let rates = LambdaRates::resolved(1_000 * 10_000);
     let accepted = assess_lambda_bound(&view, &[valid.clone()], policy, rates);
     let accepted_csv = project_single_priced_csv(
         &view,
@@ -965,7 +965,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
             &view,
             &[input.clone(), input],
             LambdaPolicy::default_policy(),
-            LambdaRates::resolved(1_000),
+            LambdaRates::resolved(1_000 * 10_000),
         );
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.priced_total_window_savings(), expected_micros);
@@ -984,13 +984,13 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                     &view,
                     &[assessment.items()[0].input.clone(), conflicting.clone()],
                     LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000),
+                    LambdaRates::resolved(1_000 * 10_000),
                 ),
                 assess_lambda_bound(
                     &view,
                     &[conflicting, assessment.items()[0].input.clone()],
                     LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000),
+                    LambdaRates::resolved(1_000 * 10_000),
                 ),
             ];
             assert_eq!(conflict_orders[0], conflict_orders[1]);
@@ -1015,7 +1015,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 &view,
                 &[zero_duplicate.clone()],
                 LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000),
+                LambdaRates::resolved(1_000 * 10_000),
             );
             assert_eq!(zero_standalone.priced_total_window_savings(), 0);
             assert!(zero_standalone.publication().is_empty());
@@ -1031,13 +1031,13 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                         lower_priced_duplicate.clone(),
                     ],
                     LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000),
+                    LambdaRates::resolved(1_000 * 10_000),
                 ),
                 assess_lambda_bound(
                     &view,
                     &[lower_priced_duplicate, assessment.items()[0].input.clone()],
                     LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000),
+                    LambdaRates::resolved(1_000 * 10_000),
                 ),
             ];
             assert_eq!(priced_conflict_orders[0], priced_conflict_orders[1]);
@@ -1063,7 +1063,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                     &view,
                     &ordered_inputs,
                     default_policy,
-                    LambdaRates::resolved(1_000),
+                    LambdaRates::resolved(1_000 * 10_000),
                 );
                 assert_eq!(
                     order_independent.priced_total_window_savings(),
@@ -1097,7 +1097,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                     adverse_duplicate.clone(),
                 ],
                 LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000),
+                LambdaRates::resolved(1_000 * 10_000),
             );
             assert_eq!(rejected_duplicate.priced_total_window_savings(), 0);
             assert!(rejected_duplicate.publication().is_empty());
@@ -1117,7 +1117,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 &view,
                 &[adverse_duplicate, assessment.items()[0].input.clone()],
                 LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000),
+                LambdaRates::resolved(1_000 * 10_000),
             );
             assert_eq!(
                 recovered_duplicate.priced_total_window_savings(),
@@ -1151,7 +1151,7 @@ fn inactive_retry_signal_does_not_surface_as_a_recommendation() {
         &view,
         &[input],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     );
     assert!(matches!(
         assessment.items()[0].classification,
@@ -1197,7 +1197,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
         &shared_view,
         &[retry_input, recursion_input],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     );
     assert_eq!(assessment.items().len(), 2);
     assert_eq!(assessment.items()[0].input.check, CheckId::HighRetrySpend);
@@ -1247,7 +1247,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
             .map(|result| result.input.clone())
             .collect::<Vec<_>>(),
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     )
     .expect("both finding-bound check recommendations project");
     assert_eq!(
@@ -1275,7 +1275,7 @@ fn deployed_function_invalid_period_blocks_publication() {
         &view,
         &[input],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     );
     assert!(matches!(
         assessment.items()[0].classification,
@@ -1309,7 +1309,7 @@ fn other_function_class_preserves_not_eligible_with_invalid_binding() {
         &view,
         &[input],
         LambdaPolicy::default_policy(),
-        LambdaRates::resolved(1_000),
+        LambdaRates::resolved(1_000 * 10_000),
     );
     assert!(matches!(
         assessment.items()[0].classification,
@@ -1333,7 +1333,7 @@ fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
         binding: LambdaBinding::from_finding(finding_view),
     };
     let policy = LambdaPolicy::default_policy();
-    let rates = LambdaRates::resolved(1_000);
+    let rates = LambdaRates::resolved(1_000 * 10_000);
     let accepted = assess_lambda_bound(&view, &[accepted_input.clone()], policy, rates);
     let accepted_recommendation = lambda_recommendations(&view, &accepted)[0].clone();
     let mut changed_evidence = evidence();

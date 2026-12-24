@@ -223,7 +223,7 @@ impl LambdaPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
-    pub(crate) usd_micros_per_gb_second: Option<i128>,
+    pub(crate) usd_scaled_per_gb_second: Option<i128>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -231,27 +231,27 @@ impl LambdaRates {
     #[cfg(not(inventory_verus))]
     pub const fn unresolved() -> Self {
         Self {
-            usd_micros_per_gb_second: None,
+            usd_scaled_per_gb_second: None,
         }
     }
 
     #[cfg(inventory_verus)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_gb_second == None,
+        result.usd_scaled_per_gb_second == None,
     ))]
     pub(super) const fn unresolved() -> Self {
         Self {
-            usd_micros_per_gb_second: None,
+            usd_scaled_per_gb_second: None,
         }
     }
 
     #[cfg(inventory_verus)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_gb_second == Some(usd_micros_per_gb_second),
+        result.usd_scaled_per_gb_second == Some(usd_scaled_per_gb_second),
     ))]
-    pub(super) const fn resolved(usd_micros_per_gb_second: i128) -> Self {
+    pub(super) const fn resolved(usd_scaled_per_gb_second: i128) -> Self {
         Self {
-            usd_micros_per_gb_second: Some(usd_micros_per_gb_second),
+            usd_scaled_per_gb_second: Some(usd_scaled_per_gb_second),
         }
     }
 }
@@ -260,9 +260,9 @@ impl LambdaRates {
 impl LambdaRates {
     /// Resolved billed rate in USD micros per GB-second. Only
     /// `resolve_published_rate` builds one from a published quote.
-    pub(super) const fn resolved(usd_micros_per_gb_second: i128) -> Self {
+    pub(super) const fn resolved(usd_scaled_per_gb_second: i128) -> Self {
         Self {
-            usd_micros_per_gb_second: Some(usd_micros_per_gb_second),
+            usd_scaled_per_gb_second: Some(usd_scaled_per_gb_second),
         }
     }
 }
@@ -315,7 +315,7 @@ pub(super) open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
 }
 
 pub(super) open spec fn resolved_rate_spec(rates: LambdaRates) -> Option<i128> {
-    match rates.usd_micros_per_gb_second {
+    match rates.usd_scaled_per_gb_second {
         Some(r) if r >= 0 => Some(r),
         _ => None,
     }
@@ -329,9 +329,14 @@ pub open spec fn savings_classification_spec(cost: i128) -> Classification {
     }
 }
 
+/// Multiply at full scaled precision, then round down to whole USD micros
+/// (`10_000` scaled units per micro at `MONEY_SCALE` 10). Zero rounds to zero.
 #[verifier::opaque]
 pub open spec fn priced_cost_spec(quantity: i128, rate: i128) -> Option<i128> {
-    quantity.checked_mul(rate)
+    match quantity.checked_mul(rate) {
+        Some(product) => Some(product / 10_000),
+        None => None,
+    }
 }
 
 pub(super) open spec fn signal_gate_spec(
@@ -490,7 +495,7 @@ fn quantities_are_valid(e: LambdaEvidence) -> bool {
     result == resolved_rate_spec(rates),
 ))]
 fn resolved_rate(rates: LambdaRates) -> Option<i128> {
-    let result = match rates.usd_micros_per_gb_second {
+    let result = match rates.usd_scaled_per_gb_second {
         Some(r) if r >= 0 => Some(r),
         _ => None,
     };
@@ -510,7 +515,10 @@ fn resolved_rate(rates: LambdaRates) -> Option<i128> {
 fn priced_cost(quantity: i128, rate: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(priced_cost_spec); }
-    quantity.checked_mul(rate)
+    match quantity.checked_mul(rate) {
+        Some(product) => Some(product / 10_000),
+        None => None,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

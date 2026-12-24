@@ -85,6 +85,22 @@ pub enum LambdaTelemetryError {
     MissingProvenance,
 }
 
+/// Billed quantities and DLQ/recursion-guard state that no production
+/// collector supplies yet. Every fact is bound to the finding's function ARN,
+/// region, window and the observation's evidence id; any mismatch is rejected.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaSupplementalFacts {
+    pub function_arn: String,
+    pub region: Region,
+    pub window_start_ms: u64,
+    pub evidence_id: String,
+    pub dlq_async_complete: bool,
+    pub recursion_guard_complete: bool,
+    pub retry_gb_seconds: i128,
+    pub recursive_gb_seconds: i128,
+}
+
 /// Resolves the billed AWS Lambda GB-second rate from a published quote. Any
 /// mismatch (partition, region, product, currency, unit, range, date, scale or
 /// ambiguity) yields an unresolved rate, which classifies as
@@ -106,11 +122,10 @@ pub fn resolve_published_rate(
     }
     let mut selected = None;
     for offer in index.products() {
-        if offer.product_family() != Some("AWSLambda")
-            || !offer
-                .dimensions()
-                .iter()
-                .any(|(key, value)| key == "regionCode" && value == region.as_str())
+        let attributes = offer.dimensions();
+        if !has_attribute(attributes, "servicecode", "AWSLambda")
+            || !has_attribute(attributes, "group", "AWS-Lambda-Duration")
+            || !has_attribute(attributes, "regionCode", region.as_str())
         {
             continue;
         }
@@ -119,7 +134,6 @@ pub fn resolve_published_rate(
                 || rate.unit() != "Lambda-GB-Second"
                 || rate.amount().currency() != Currency::USD
                 || !rate.effective_interval().contains_instant(at)
-                || !rate.begin_range().bytes().all(|byte| byte == b'0')
                 || rate.end_range() != "Inf"
             {
                 continue;
@@ -136,13 +150,17 @@ pub fn resolve_published_rate(
             selected = Some(rate.amount().scaled_units());
         }
     }
-    let Some(scaled) = selected else {
-        return unresolved;
-    };
-    if scaled <= 0 || scaled % 10_000 != 0 {
-        return unresolved;
+    match selected {
+        Some(scaled) if scaled > 0 => LambdaRates::resolved(scaled),
+        _ => unresolved,
     }
-    LambdaRates::resolved(scaled / 10_000)
+}
+
+#[cfg(not(inventory_verus))]
+fn has_attribute(attributes: &[(String, String)], key: &str, value: &str) -> bool {
+    attributes
+        .iter()
+        .any(|(attribute, found)| attribute == key && found == value)
 }
 
 #[cfg(not(inventory_verus))]
@@ -310,6 +328,7 @@ impl LambdaTelemetryObservation {
         self,
         check: CheckId,
         finding: FindingView<'_>,
+        facts: Option<LambdaSupplementalFacts>,
     ) -> Result<LambdaEvidence, LambdaTelemetryError> {
         let record = finding.finding();
         if record.rule_id() != check.as_str().as_bytes()
@@ -438,6 +457,26 @@ impl LambdaTelemetryObservation {
             CheckId::RecursiveInvocationCost => {
                 evidence.recursion_observed = Some(peak_count > 0);
                 evidence.recursive_chain_depth = peak_count;
+            }
+        }
+        // Facts bound to another function, region, window or evidence are
+        // treated as absent, so the finding stays NotAssessed.
+        let bound_facts = facts.filter(|facts| {
+            facts.function_arn == self.resource.id.as_str()
+                && facts.region == self.resource.region
+                && facts.window_start_ms == self.window_start_ms
+                && facts.evidence_id == self.provenance.source_evidence_id
+        });
+        if let Some(facts) = bound_facts {
+            match check {
+                CheckId::HighRetrySpend => {
+                    evidence.dlq_async_complete = Some(facts.dlq_async_complete);
+                    evidence.retry_gb_seconds = Some(facts.retry_gb_seconds);
+                }
+                CheckId::RecursiveInvocationCost => {
+                    evidence.recursion_guard_complete = Some(facts.recursion_guard_complete);
+                    evidence.recursive_gb_seconds = Some(facts.recursive_gb_seconds);
+                }
             }
         }
         evidence.lookback_days = Some(i128::from(record.period()));
@@ -1047,7 +1086,7 @@ mod boundary_tests {
     #[test]
     fn repeat_accepted_case_through_boundary_is_stable() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let inputs = [LambdaInput {
             check: CheckId::HighRetrySpend,
             resource: key("retry-fn"),
@@ -1065,7 +1104,7 @@ mod boundary_tests {
     #[test]
     fn adverse_after_valid_leaves_no_stale_result() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let valid = [LambdaInput {
             check: CheckId::HighRetrySpend,
             resource: key("retry-fn"),
@@ -1096,7 +1135,7 @@ mod boundary_tests {
     #[test]
     fn duplicate_evidence_yields_one_item_per_subject_and_check() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let input = LambdaInput {
             check: CheckId::HighRetrySpend,
             resource: key("retry-fn"),
@@ -1116,7 +1155,7 @@ mod boundary_tests {
     #[test]
     fn same_bare_id_in_another_account_is_a_distinct_subject() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let input = |resource| LambdaInput {
             check: CheckId::HighRetrySpend,
             resource,
@@ -1138,7 +1177,7 @@ mod boundary_tests {
     #[test]
     fn unbound_mixed_classification_duplicates_revoke_and_recover() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let mut not_assessed = evidence();
         not_assessed.retries_observed = None;
         let priced = LambdaInput {
@@ -1170,7 +1209,7 @@ mod boundary_tests {
     #[test]
     fn unbound_not_eligible_duplicate_cannot_preserve_priced_result() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let priced = LambdaInput {
             check: CheckId::HighRetrySpend,
             resource: key("retry-fn"),
@@ -1197,7 +1236,7 @@ mod boundary_tests {
     #[test]
     fn same_bare_id_in_other_account_is_distinct() {
         let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000);
+        let rates = LambdaRates::resolved(1_000 * 10_000);
         let inputs = [
             LambdaInput {
                 check: CheckId::HighRetrySpend,

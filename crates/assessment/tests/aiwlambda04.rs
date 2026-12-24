@@ -14,9 +14,9 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wlambda04::{
     CheckId, Classification, LambdaAssessment, LambdaBinding, LambdaDailyTelemetrySample,
     LambdaEvidence, LambdaInput, LambdaPolicy, LambdaRates, LambdaRetryAttempt,
-    LambdaTelemetryError, LambdaTelemetryMetric, LambdaTelemetryObservation,
-    LambdaTelemetrySource, NotAssessedReason, assess_lambda_bound, assess_lambda_savings_csv,
-    resolve_published_rate,
+    LambdaSupplementalFacts, LambdaTelemetryError, LambdaTelemetryMetric,
+    LambdaTelemetryObservation, LambdaTelemetrySource, NotAssessedReason, assess_lambda_bound,
+    assess_lambda_savings_csv, resolve_published_rate,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -30,33 +30,54 @@ const RECURSION_DEPTH: i128 = 10;
 const REGION: &str = "us-east-1";
 const SKU: &str = "PMC9N5C923BP22G8";
 
-/// A published on-demand Lambda GB-second quote for `REGION`, dated 2026-03-01.
+/// Billed GB-seconds in the test window; at the open-ended tier rate they
+/// price to `INF_TIER_MICROS`.
+const BILLED_GB_SECONDS: i128 = 10_000;
+const INF_TIER_MICROS: i128 = 133_334;
+
+/// A published on-demand Lambda GB-second offer for `REGION`, dated 2026-03-01,
+/// shaped like the AWS price list: three tiers, the last one open-ended (`Inf`).
 fn published_index() -> Result<PriceIndex, Box<dyn Error>> {
-    let dimension = format!("{SKU}.JRTCKXETXF.SharedRate");
     let attributes = json!({
         "location": "US East (N. Virginia)",
         "regionCode": REGION,
         "servicecode": "AWSLambda",
+        "group": "AWS-Lambda-Duration",
     });
+    let tiers = [
+        ("0", "6000000000", "0.0000166667"),
+        ("6000000000", "15000000000", "0.0000150001"),
+        ("15000000000", "Inf", "0.0000133334"),
+    ];
+    let dimensions: serde_json::Map<String, serde_json::Value> = tiers
+        .into_iter()
+        .map(|(begin, end, usd)| {
+            let rate_code = format!("{SKU}.JRTCKXETXF.{end}");
+            (
+                rate_code.clone(),
+                json!({
+                    "rateCode": rate_code,
+                    "description": "Lambda-GB-Second",
+                    "unit": "Lambda-GB-Second",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": usd},
+                }),
+            )
+        })
+        .collect();
     let bytes = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T00:00:00Z",
-        "products": {(SKU): {"sku": SKU, "productFamily": "AWSLambda", "attributes": attributes}},
+        "products": {(SKU): {"sku": SKU, "productFamily": "Serverless", "attributes": attributes}},
         "terms": {"OnDemand": {(SKU): {
             (format!("{SKU}.JRTCKXETXF")): {
                 "sku": SKU,
                 "offerTermCode": "JRTCKXETXF",
                 "effectiveDate": "2026-01-01T00:00:00Z",
                 "termAttributes": {"operation": "", "purchaseOption": "Standard"},
-                "priceDimensions": {(dimension.clone()): {
-                    "rateCode": dimension,
-                    "description": "Lambda GB-Second",
-                    "unit": "Lambda-GB-Second",
-                    "beginRange": "0",
-                    "endRange": "Inf",
-                    "appliesTo": [],
-                    "pricePerUnit": {"USD": "0.0000010000"}
-                }}
+                "priceDimensions": dimensions,
             }
         }}}
     }))?;
@@ -145,16 +166,36 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
+fn window_start_ms() -> Result<u64, Box<dyn Error>> {
+    PERIOD
+        .checked_mul(86_400_000)
+        .and_then(|span| OBSERVED_AT_MS.checked_sub(span))
+        .ok_or_else(|| "telemetry window exceeds the timestamp range".into())
+}
+
+fn supplemental_facts(
+    key: &ResourceKey,
+    observation: &LambdaTelemetryObservation,
+) -> Result<LambdaSupplementalFacts, Box<dyn Error>> {
+    Ok(LambdaSupplementalFacts {
+        function_arn: key.id.as_str().to_owned(),
+        region: key.region.clone(),
+        window_start_ms: window_start_ms()?,
+        evidence_id: observation.provenance.source_evidence_id.clone(),
+        dlq_async_complete: true,
+        recursion_guard_complete: true,
+        retry_gb_seconds: BILLED_GB_SECONDS,
+        recursive_gb_seconds: BILLED_GB_SECONDS,
+    })
+}
+
 fn observation_for(
     check: CheckId,
     key: &ResourceKey,
     source_evidence_id: &str,
     complete: bool,
 ) -> Result<LambdaTelemetryObservation, Box<dyn Error>> {
-    let window_start_ms = PERIOD
-        .checked_mul(86_400_000)
-        .and_then(|span| OBSERVED_AT_MS.checked_sub(span))
-        .ok_or("telemetry window exceeds the timestamp range")?;
+    let window_start_ms = window_start_ms()?;
     let samples = (0..PERIOD)
         .map(|day| {
             let day_start_ms = day
@@ -410,7 +451,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         let finding = finding_for_observation(check, &key, &observation)?;
         let view = view_for(&finding, &key)?;
         let finding_view = view.findings().next().ok_or("finding missing")?;
-        let evidence = observation.clone().into_evidence(check, finding_view)?;
+        let evidence = observation.clone().into_evidence(check, finding_view, None)?;
         let input = LambdaInput {
             check,
             resource: key.clone(),
@@ -432,28 +473,28 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
                 explanation: "incomplete interval".to_owned(),
                 evidence_id: "records/partial".to_owned(),
             };
-        if partial.clone().into_evidence(check, finding_view)
+        if partial.clone().into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::IncompleteSamples)
         {
             return Err("partial telemetry was accepted".into());
         }
         let mut wrong_resource = observation.clone();
         wrong_resource.resource = deployed_resource("different-fn")?;
-        if wrong_resource.into_evidence(check, finding_view)
+        if wrong_resource.into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::WrongResource)
         {
             return Err("mismatched telemetry resource was accepted".into());
         }
         let mut stale_window = observation.clone();
         stale_window.window_start_ms = stale_window.window_start_ms.saturating_add(1);
-        if stale_window.into_evidence(check, finding_view)
+        if stale_window.into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::InvalidWindow)
         {
             return Err("stale telemetry interval was accepted".into());
         }
         let mut incomplete_interval = observation.clone();
         incomplete_interval.samples.pop();
-        if incomplete_interval.into_evidence(check, finding_view)
+        if incomplete_interval.into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::IncompleteSamples)
         {
             return Err("truncated telemetry interval was accepted".into());
@@ -462,7 +503,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         let mut wrong_unit = observation.clone();
         wrong_unit.provenance.metric_unit =
             inventory_assessment::evidence::meter::MetricUnit::Milliseconds;
-        if wrong_unit.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongUnit) {
+        if wrong_unit.into_evidence(check, finding_view, None) != Err(LambdaTelemetryError::WrongUnit) {
             return Err("mismatched telemetry unit was accepted".into());
         }
 
@@ -475,7 +516,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
                 "correlated-invocation-records:RetryAttemptCount".to_owned()
             }
         };
-        if other_metric_source.into_evidence(check, finding_view)
+        if other_metric_source.into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::MissingProvenance)
         {
             return Err("telemetry from the other check's metric was accepted".into());
@@ -485,13 +526,13 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             CheckId::HighRetrySpend => LambdaTelemetryMetric::RecursiveChainDepth,
             CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RetryAttemptCount,
         };
-        if wrong_metric.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongMetric)
+        if wrong_metric.into_evidence(check, finding_view, None) != Err(LambdaTelemetryError::WrongMetric)
         {
             return Err("mismatched telemetry metric was accepted".into());
         }
         let mut wrong_reference = observation.clone();
         wrong_reference.provenance.source_evidence_id = "records/forged".to_owned();
-        if wrong_reference.into_evidence(check, finding_view)
+        if wrong_reference.into_evidence(check, finding_view, None)
             != Err(LambdaTelemetryError::MissingProvenance)
         {
             return Err("unbound telemetry provenance was accepted".into());
@@ -505,7 +546,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
                 return Err("retry telemetry attempt is missing".into());
             };
             attempt.attempt_number = 1;
-            if first_attempt.into_evidence(check, finding_view)
+            if first_attempt.into_evidence(check, finding_view, None)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
                 return Err("initial invocation was counted as a retry".into());
@@ -515,7 +556,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
                 return Err("retry telemetry sample is missing".into());
             };
             sample.invocation_denominator = 0;
-            if missing_denominator.into_evidence(check, finding_view)
+            if missing_denominator.into_evidence(check, finding_view, None)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
                 return Err("retry attempts without a denominator were accepted".into());
@@ -528,13 +569,13 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
                 return Err("retry telemetry attempt is missing".into());
             };
             attempt.invocation_id.clear();
-            if wrong_identity.into_evidence(check, finding_view)
+            if wrong_identity.into_evidence(check, finding_view, None)
                 != Err(LambdaTelemetryError::InvalidCounts)
             {
                 return Err("retry without an invocation identity was accepted".into());
             }
         }
-        let recovered = observation.into_evidence(check, finding_view)?;
+        let recovered = observation.into_evidence(check, finding_view, None)?;
         if recovered != evidence {
             return Err("valid telemetry did not recover after rejected observations".into());
         }
@@ -573,7 +614,7 @@ fn telemetry_alone_is_not_priced() -> Result<(), Box<dyn Error>> {
         let finding = finding_for_observation(check, &key, &observation)?;
         let view = view_for(&finding, &key)?;
         let finding_view = view.findings().next().ok_or("finding missing")?;
-        let evidence = observation.into_evidence(check, finding_view)?;
+        let evidence = observation.into_evidence(check, finding_view, None)?;
         let input = LambdaInput {
             check,
             resource: key.clone(),
@@ -614,6 +655,101 @@ fn published_rate_resolves_only_for_its_quoted_region() -> Result<(), Box<dyn Er
 }
 
 #[test]
+fn supplied_billed_facts_price_both_checks_through_the_public_api() -> Result<(), Box<dyn Error>> {
+    let index = published_index()?;
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
+    let rates = resolve_published_rate(&index, Partition::Aws, &Region::parse(REGION)?, at);
+    for (check, id) in [
+        (CheckId::HighRetrySpend, "priced-retry-fn"),
+        (CheckId::RecursiveInvocationCost, "priced-recursion-fn"),
+    ] {
+        let key = deployed_resource(id)?;
+        let observation = observation_for(check, &key, "records/priced/2026-12", true)?;
+        let finding = finding_for_observation(check, &key, &observation)?;
+        let view = view_for(&finding, &key)?;
+        let finding_view = view.findings().next().ok_or("finding missing")?;
+        let facts = supplemental_facts(&key, &observation)?;
+        let evidence = observation.into_evidence(check, finding_view, Some(facts))?;
+        let input = LambdaInput {
+            check,
+            resource: key.clone(),
+            evidence,
+            binding: LambdaBinding::from_finding(finding_view),
+        };
+        let assessment = assess_lambda_bound(
+            &view,
+            std::slice::from_ref(&input),
+            LambdaPolicy::default_policy(),
+            rates,
+        );
+        let Some(item) = assessment.items().first() else {
+            return Err("assessment has no result".into());
+        };
+        if item.classification
+            != (Classification::Priced {
+                window_savings: INF_TIER_MICROS,
+            })
+            || assessment.priced_total_window_savings() != INF_TIER_MICROS
+        {
+            return Err("billed facts at the open-ended tier did not price the finding".into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mismatched_or_missing_billed_facts_stay_not_assessed() -> Result<(), Box<dyn Error>> {
+    let index = published_index()?;
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z")?;
+    let rates = resolve_published_rate(&index, Partition::Aws, &Region::parse(REGION)?, at);
+    for (check, id) in [
+        (CheckId::HighRetrySpend, "unbound-retry-fn"),
+        (CheckId::RecursiveInvocationCost, "unbound-recursion-fn"),
+    ] {
+        let key = deployed_resource(id)?;
+        let observation = observation_for(check, &key, "records/unbound/2026-12", true)?;
+        let finding = finding_for_observation(check, &key, &observation)?;
+        let view = view_for(&finding, &key)?;
+        let finding_view = view.findings().next().ok_or("finding missing")?;
+        let base = supplemental_facts(&key, &observation)?;
+        let wrong_region = LambdaSupplementalFacts {
+            region: Region::parse("us-west-2")?,
+            ..base.clone()
+        };
+        let wrong_arn = LambdaSupplementalFacts {
+            function_arn: format!("{id}-other"),
+            ..base
+        };
+        for facts in [Some(wrong_region), Some(wrong_arn), None] {
+            let evidence = observation
+                .clone()
+                .into_evidence(check, finding_view, facts)?;
+            let input = LambdaInput {
+                check,
+                resource: key.clone(),
+                evidence,
+                binding: LambdaBinding::from_finding(finding_view),
+            };
+            let assessment = assess_lambda_bound(
+                &view,
+                std::slice::from_ref(&input),
+                LambdaPolicy::default_policy(),
+                rates,
+            );
+            let Some(item) = assessment.items().first() else {
+                return Err("assessment has no result".into());
+            };
+            if !matches!(item.classification, Classification::NotAssessed(_))
+                || assessment.priced_total_window_savings() != 0
+            {
+                return Err("unbound or missing billed facts were priced".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Error>> {
     let check = CheckId::HighRetrySpend;
     let key = deployed_resource("retry-gate-fn")?;
@@ -621,7 +757,7 @@ fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Erro
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
-    let accepted = observation.clone().into_evidence(check, finding_view)?;
+    let accepted = observation.clone().into_evidence(check, finding_view, None)?;
 
     let mut below_gate = observation;
     let Some(sample) = below_gate.samples.get_mut(0) else {
@@ -631,7 +767,7 @@ fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Erro
     let below_finding = finding_for_observation(check, &key, &below_gate)?;
     let below_view = view_for(&below_finding, &key)?;
     let below_finding_view = below_view.findings().next().ok_or("finding missing")?;
-    let below_evidence = below_gate.into_evidence(check, below_finding_view)?;
+    let below_evidence = below_gate.into_evidence(check, below_finding_view, None)?;
     if below_evidence == accepted {
         return Err("retry count below the gate did not change the evidence".into());
     }
@@ -664,7 +800,7 @@ fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), 
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
-    let evidence = observation.clone().into_evidence(check, finding_view)?;
+    let evidence = observation.clone().into_evidence(check, finding_view, None)?;
     let accepted = LambdaInput {
         check,
         resource: key.clone(),
@@ -689,7 +825,7 @@ fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), 
     let shallow_finding = finding_for_observation(check, &key, &shallow)?;
     let shallow_view = view_for(&shallow_finding, &key)?;
     let shallow_finding_view = shallow_view.findings().next().ok_or("finding missing")?;
-    let shallow_evidence = shallow.into_evidence(check, shallow_finding_view)?;
+    let shallow_evidence = shallow.into_evidence(check, shallow_finding_view, None)?;
     if shallow_evidence == evidence {
         return Err("chain depth below the gate did not change the evidence".into());
     }

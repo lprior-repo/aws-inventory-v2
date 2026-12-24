@@ -10,7 +10,7 @@ fn policy() -> LambdaPolicy {
 }
 
 fn resolved() -> LambdaRates {
-    LambdaRates::resolved(RATE)
+    LambdaRates::resolved(RATE * 10_000)
 }
 
 fn retry_priced() -> LambdaEvidence {
@@ -548,7 +548,7 @@ fn unresolved_rate_is_not_resolved() {
 #[test]
 fn negative_rate_is_not_resolved() {
     let rates = LambdaRates {
-        usd_micros_per_gb_second: Some(-1),
+        usd_scaled_per_gb_second: Some(-1),
     };
     assert_eq!(
         classify(CheckId::HighRetrySpend, retry_priced(), policy(), rates),
