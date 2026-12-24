@@ -513,8 +513,8 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
     let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-report")?;
     let accepted = input(check, &key, false);
-    let finding = finding(&accepted, &key, AmountBasis::Absent)?;
-    let view = view_for(&finding, &key)?;
+    let accepted_finding = finding(&accepted, &key, AmountBasis::Absent)?;
+    let view = view_for(&accepted_finding, &key)?;
     let safe = safe_report(&view)?;
 
     let success = assess_view_and_project(&view, &safe, &[accepted, accepted], 30)?;
