@@ -25,6 +25,20 @@ pub closed spec fn interval() -> Interval {
 pub closed spec fn provenance() -> Provenance {
     Provenance { evidence_id: 41, scope_digest: 42, observation_digest: 43 }
 }
+pub closed spec fn repeated_digest(value: u8) -> [u8; 32] {
+    [value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value]
+}
+pub fn repeated_digest_exec(value: u8) -> (result: [u8; 32])
+    ensures result == repeated_digest(value)
+{
+    [value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value,
+     value, value, value, value, value, value, value, value]
+}
 
 pub closed spec fn region() -> RegionBinding {
     RegionBinding {
@@ -117,6 +131,36 @@ pub closed spec fn evidence(id: CheckId, subject: u64) -> Observation<u64> {
                 count: core.threshold,
                 billable_quantity_scaled: Some(10_000_000_000),
                 active_counterexample: false,
+                listener_references: if id == CheckId::UnreferencedSharedListener {
+                    Some(ListenerReferenceEvidence {
+                        rule_count: Some(0),
+                        target_count: Some(0),
+                        service_count: Some(0),
+                        owner_verified: Some(true),
+                        shared: false,
+                        health_check: false,
+                    })
+                } else { None },
+                duplicate_pair: if id == CheckId::DuplicateOverlappingLoadBalancer {
+                    Some(DuplicatePairEvidence {
+                        first_load_balancer: if subject == 8 { 7 } else { subject },
+                        second_load_balancer: if subject == 8 { 8u64 } else if subject == u64::MAX { subject } else { (subject + 1) as u64 },
+                        first_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: repeated_digest(1u8),
+                            listener_rules_digest: repeated_digest(2u8),
+                            target_set_digest: repeated_digest(3u8),
+                        }),
+                        second_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: repeated_digest(1u8),
+                            listener_rules_digest: repeated_digest(2u8),
+                            target_set_digest: repeated_digest(3u8),
+                        }),
+                        configuration_window: Some(interval()),
+                        ownership: PairOwnership::Redundant,
+                    })
+                } else { None },
             },
         ),
         protection: Protection::None,
@@ -201,7 +245,7 @@ fn make_rate_date() -> (result: RateDate)
     result
 }
 
-fn make_interval() -> (result: Interval)
+pub fn make_interval() -> (result: Interval)
     ensures
         result == interval(),
 {
@@ -296,11 +340,19 @@ fn make_region() -> (result: RegionBinding)
 }
 
 fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
-    ensures
-        result == evidence(id, subject),
+    ensures result == evidence(id, subject),
 {
     let core = id.core();
-    Observation {
+    assert(core.kind == balancing_core::spec::policy_core_spec(id).kind);
+    assert(core.source == balancing_core::spec::policy_core_spec(id).source);
+    assert(core.dependency_source == balancing_core::spec::policy_core_spec(id).dependency_source);
+    assert(core.unit == balancing_core::spec::policy_core_spec(id).unit);
+    assert(core.state == balancing_core::spec::policy_core_spec(id).state);
+    assert(core.threshold == balancing_core::spec::policy_core_spec(id).threshold);
+    assert(core.at_least == balancing_core::spec::policy_core_spec(id).at_least);
+    assert(core.price_unit == balancing_core::spec::policy_core_spec(id).price_unit);
+    // Executable construction pairs each spec witness with its exec counterpart.
+    let result = Observation {
         id,
         subject,
         region: make_region(),
@@ -317,10 +369,41 @@ fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
                 count: core.threshold,
                 billable_quantity_scaled: Some(10_000_000_000),
                 active_counterexample: false,
+                listener_references: if id == CheckId::UnreferencedSharedListener {
+                    Some(ListenerReferenceEvidence {
+                        rule_count: Some(0),
+                        target_count: Some(0),
+                        service_count: Some(0),
+                        owner_verified: Some(true),
+                        shared: false,
+                        health_check: false,
+                    })
+                } else { None },
+                duplicate_pair: if id == CheckId::DuplicateOverlappingLoadBalancer {
+                    Some(DuplicatePairEvidence {
+                        first_load_balancer: if subject == 8 { 7 } else { subject },
+                        second_load_balancer: if subject == 8 { 8u64 } else if subject == u64::MAX { subject } else { (subject + 1) as u64 },
+                        first_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: repeated_digest_exec(1u8),
+                            listener_rules_digest: repeated_digest_exec(2u8),
+                            target_set_digest: repeated_digest_exec(3u8),
+                        }),
+                        second_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: repeated_digest_exec(1u8),
+                            listener_rules_digest: repeated_digest_exec(2u8),
+                            target_set_digest: repeated_digest_exec(3u8),
+                        }),
+                        configuration_window: Some(make_interval()),
+                        ownership: PairOwnership::Redundant,
+                    })
+                } else { None },
             },
         ),
         protection: Protection::None,
-    }
+    };
+    result
 }
 
 fn make_rate_provenance(id: CheckId) -> (result: RateProvenance)
@@ -436,7 +519,10 @@ fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u6
 
 fn witness_duplicate_overlapping_load_balancer_unpriced() -> (result: Classification<u64>)
     ensures
-        result == Classification::Match(
+        result == balancing_core::classify_spec(
+            evidence(CheckId::DuplicateOverlappingLoadBalancer, 8),
+            Some(sample_price(CheckId::DuplicateOverlappingLoadBalancer, 8)),
+        ) && result == Classification::Match(
             Assessment {
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 8,
@@ -449,6 +535,10 @@ fn witness_duplicate_overlapping_load_balancer_unpriced() -> (result: Classifica
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     let own_price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
     let result = balancing_core::classify(observed, Some(own_price));
+    proof! {
+        reveal(balancing_core::classify_spec);
+        assert(result == balancing_core::classify_spec(observed, Some(own_price)));
+    }
     assert(result == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
@@ -555,6 +645,7 @@ fn witness_missing_quantity_unknown() -> (result: Classification<u64>)
 {
     let mut observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
     let core = observed.id.core();
+    let base_signal = observed.signal.unwrap();
     observed.signal = Some(
         Signal {
             unit: core.unit,
@@ -562,6 +653,7 @@ fn witness_missing_quantity_unknown() -> (result: Classification<u64>)
             count: core.threshold,
             billable_quantity_scaled: None,
             active_counterexample: false,
+            ..base_signal
         },
     );
     let own_price = make_price(CheckId::DuplicateOverlappingLoadBalancer, 8);
@@ -590,6 +682,7 @@ fn witness_active_counterexample_no_match() -> (result: Classification<u64>)
 {
     let mut observed = make_evidence(CheckId::UnreferencedSharedListener, 7);
     let core = observed.id.core();
+    let base_signal = observed.signal.unwrap();
     observed.signal = Some(
         Signal {
             unit: core.unit,
@@ -597,6 +690,7 @@ fn witness_active_counterexample_no_match() -> (result: Classification<u64>)
             count: core.threshold,
             billable_quantity_scaled: Some(10_000_000_000),
             active_counterexample: true,
+            ..base_signal
         },
     );
     let result = balancing_core::classify(
@@ -661,6 +755,41 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
     result
 }
 
+fn witness_duplicate_pair_membership_and_single_publication() -> (result: bool)
+    ensures result,
+{
+    let first = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
+    let second = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
+    assert(matches!(balancing_core::classify_spec(first, None), Classification::Match(_)));
+    assert(matches!(balancing_core::classify_spec(second, None), Classification::Match(_)));
+
+    let mut unrelated = first;
+    unrelated.subject = 9;
+    assert(balancing_core::classify_spec(unrelated, None) == Classification::Unknown(
+        NotAssessedReason::MissingPairConfiguration,
+    ));
+
+    let mut changed = first;
+    let mut changed_signal = first.signal.unwrap();
+    changed_signal.duplicate_pair = Some(DuplicatePairEvidence {
+        second_configuration: Some(LoadBalancerConfiguration {
+            scheme: LoadBalancerScheme::InternetFacing,
+            availability_zones_digest: repeated_digest_exec(1u8),
+            listener_rules_digest: repeated_digest_exec(2u8),
+            target_set_digest: repeated_digest_exec(4u8),
+        }),
+        ..first.signal.unwrap().duplicate_pair.unwrap()
+    });
+    changed.signal = Some(changed_signal);
+    assert(balancing_core::classify_spec(changed, None) == Classification::NoMatch);
+
+    let first_pair = first.signal.unwrap().duplicate_pair.unwrap();
+    let second_pair = second.signal.unwrap().duplicate_pair.unwrap();
+    assert(first_pair.first_load_balancer == second_pair.first_load_balancer);
+    assert(first_pair.second_load_balancer == second_pair.second_load_balancer);
+    true
+}
+
 fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
     ensures
         result == balancing_core::classify_spec(
@@ -672,6 +801,25 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
                         count: 1,
                         billable_quantity_scaled: Some(0),
                         active_counterexample: false,
+                        listener_references: None,
+                        duplicate_pair: Some(DuplicatePairEvidence {
+                            first_load_balancer: 7,
+                            second_load_balancer: 8,
+                            first_configuration: Some(LoadBalancerConfiguration {
+                                scheme: LoadBalancerScheme::InternetFacing,
+                                availability_zones_digest: repeated_digest(1u8),
+                                listener_rules_digest: repeated_digest(2u8),
+                                target_set_digest: repeated_digest(3u8),
+                            }),
+                            second_configuration: Some(LoadBalancerConfiguration {
+                                scheme: LoadBalancerScheme::InternetFacing,
+                                availability_zones_digest: repeated_digest(1u8),
+                                listener_rules_digest: repeated_digest(2u8),
+                                target_set_digest: repeated_digest(3u8),
+                            }),
+                            configuration_window: Some(interval()),
+                            ownership: PairOwnership::Redundant,
+                        }),
                     },
                 ),
                 ..evidence(CheckId::DuplicateOverlappingLoadBalancer, 7)
@@ -698,9 +846,28 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
                         Signal {
                             unit: SignalUnit::OverlappingLoadBalancers,
                             state: SignalState::Overlapping,
-                            count: 1,
-                            billable_quantity_scaled: Some(0),
-                            active_counterexample: false,
+                        count: 1,
+                        billable_quantity_scaled: Some(0),
+                        active_counterexample: false,
+                        listener_references: None,
+                        duplicate_pair: Some(DuplicatePairEvidence {
+                            first_load_balancer: 7,
+                            second_load_balancer: 8,
+                            first_configuration: Some(LoadBalancerConfiguration {
+                                scheme: LoadBalancerScheme::InternetFacing,
+                                availability_zones_digest: repeated_digest(1u8),
+                                listener_rules_digest: repeated_digest(2u8),
+                                target_set_digest: repeated_digest(3u8),
+                            }),
+                            second_configuration: Some(LoadBalancerConfiguration {
+                                scheme: LoadBalancerScheme::InternetFacing,
+                                availability_zones_digest: repeated_digest(1u8),
+                                listener_rules_digest: repeated_digest(2u8),
+                                target_set_digest: repeated_digest(3u8),
+                            }),
+                            configuration_window: Some(interval()),
+                            ownership: PairOwnership::Redundant,
+                        }),
                         },
                     ),
                     ..evidence(CheckId::DuplicateOverlappingLoadBalancer, 7)
@@ -712,6 +879,7 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
 {
     let mut observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
     let core = observed.id.core();
+    let base_signal = observed.signal.unwrap();
     observed.signal = Some(
         Signal {
             unit: core.unit,
@@ -719,6 +887,25 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
             count: core.threshold,
             billable_quantity_scaled: Some(0),
             active_counterexample: false,
+            listener_references: None,
+            duplicate_pair: Some(DuplicatePairEvidence {
+                first_load_balancer: 7,
+                second_load_balancer: 8,
+                first_configuration: Some(LoadBalancerConfiguration {
+                    scheme: LoadBalancerScheme::InternetFacing,
+                    availability_zones_digest: repeated_digest_exec(1u8),
+                    listener_rules_digest: repeated_digest_exec(2u8),
+                    target_set_digest: repeated_digest_exec(3u8),
+                }),
+                second_configuration: Some(LoadBalancerConfiguration {
+                    scheme: LoadBalancerScheme::InternetFacing,
+                    availability_zones_digest: repeated_digest_exec(1u8),
+                    listener_rules_digest: repeated_digest_exec(2u8),
+                    target_set_digest: repeated_digest_exec(3u8),
+                }),
+                configuration_window: Some(make_interval()),
+                ownership: PairOwnership::Redundant,
+            }),
         },
     );
     let mut zero = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);

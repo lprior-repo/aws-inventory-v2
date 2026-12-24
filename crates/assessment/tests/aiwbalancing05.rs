@@ -3,9 +3,10 @@ use std::{error::Error, fmt::Debug};
 use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
 use inventory_assessment::waste::wbalancing05::{
     Assessment, BalancingLog, BalancingLogError, BalancingReport, CheckId, Decision,
-    EvidenceReference, EvidenceScope, Interval, Item, MONEY_SCALE, NotAssessedReason, Observation,
-    Pricing, Protection, Provenance, RateDate, RegionBinding, ScopedObservation, Signal,
-    UnpricedReason, assess_priced_report,
+    EvidenceReference, EvidenceScope, Interval, Item, LoadBalancerConfiguration,
+    LoadBalancerScheme, MONEY_SCALE, NotAssessedReason, Observation, PairOwnership, Pricing,
+    Protection, Provenance, RateDate, RegionBinding, ScopedObservation, Signal, UnpricedReason,
+    assess_priced_report,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -59,7 +60,23 @@ fn assess(
     assess_priced_report(observations, index).map_err(|error| format!("{error:?}"))
 }
 
-fn observation<S>(id: CheckId, subject: S) -> TestResult<Observation<S>> {
+trait FixturePair: Copy {
+    fn pair(subject: Self) -> Option<(Self, Self)>;
+}
+
+impl FixturePair for u64 {
+    fn pair(subject: Self) -> Option<(Self, Self)> {
+        Some((subject, subject.saturating_add(1)))
+    }
+}
+
+impl FixturePair for &ResourceId {
+    fn pair(_subject: Self) -> Option<(Self, Self)> {
+        None
+    }
+}
+
+fn observation<S: FixturePair>(id: CheckId, subject: S) -> TestResult<Observation<S>> {
     let region = Region::parse(REGION_NAME)?;
     let region = RegionBinding::from_region(&region).ok_or("invalid fixture region")?;
     let core = id.core();
@@ -79,6 +96,40 @@ fn observation<S>(id: CheckId, subject: S) -> TestResult<Observation<S>> {
             count: core.threshold,
             billable_quantity_scaled: Some(MONEY_SCALE),
             active_counterexample: false,
+            listener_references: (id == CheckId::UnreferencedSharedListener).then_some(
+                inventory_assessment::waste::wbalancing05::ListenerReferenceEvidence {
+                    rule_count: Some(0),
+                    target_count: Some(0),
+                    service_count: Some(0),
+                    owner_verified: Some(true),
+                    shared: false,
+                    health_check: false,
+                },
+            ),
+            duplicate_pair: if id == CheckId::DuplicateOverlappingLoadBalancer {
+                S::pair(subject).map(|(first_load_balancer, second_load_balancer)| {
+                    inventory_assessment::waste::wbalancing05::DuplicatePairEvidence {
+                        first_load_balancer,
+                        second_load_balancer,
+                        first_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: [1; 32],
+                            listener_rules_digest: [2; 32],
+                            target_set_digest: [3; 32],
+                        }),
+                        second_configuration: Some(LoadBalancerConfiguration {
+                            scheme: LoadBalancerScheme::InternetFacing,
+                            availability_zones_digest: [1; 32],
+                            listener_rules_digest: [2; 32],
+                            target_set_digest: [3; 32],
+                        }),
+                        configuration_window: Some(INTERVAL),
+                        ownership: PairOwnership::Redundant,
+                    }
+                })
+            } else {
+                None
+            },
         }),
         protection: Protection::None,
     })
@@ -334,7 +385,7 @@ fn public_report_isolates_both_deployed_ids_and_real_price_provenance() -> TestR
     require_eq(
         &duplicate_assessment.pricing,
         &Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-        "duplicate pricing requires an independently evidenced billable quantity",
+        "duplicate evidence has no independently evidenced billable quantity",
     )?;
     require_eq(
         &duplicate_assessment.decision,
@@ -349,7 +400,7 @@ fn public_report_isolates_both_deployed_ids_and_real_price_provenance() -> TestR
     require_eq(
         &duplicate_assessment.remediation(),
         &None,
-        "duplicate remediation requires independently evidenced quantity",
+        "duplicate remediation requires pair-level quantity evidence",
     )?;
     Ok(())
 }
@@ -376,7 +427,7 @@ fn public_duplicate_consumer_repeats_and_recovers_without_stale_publication() ->
     require_eq(
         &valid_assessment.pricing,
         &Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-        "duplicate has no separately evidenced billable quantity",
+        "duplicate evidence has no independently evidenced billable quantity",
     )?;
     require_eq(
         &valid_assessment.decision,

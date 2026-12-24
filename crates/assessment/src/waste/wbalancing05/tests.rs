@@ -93,6 +93,40 @@ fn observation(id: CheckId, subject: u64) -> Observation<u64> {
             count: core.threshold,
             billable_quantity_scaled: Some(MONEY_SCALE),
             active_counterexample: false,
+            listener_references: (id == Listener).then_some(ListenerReferenceEvidence {
+                rule_count: Some(0),
+                target_count: Some(0),
+                service_count: Some(0),
+                owner_verified: Some(true),
+                shared: false,
+                health_check: false,
+            }),
+            duplicate_pair: (id == Duplicate).then_some(DuplicatePairEvidence {
+                first_load_balancer: if subject % 2 == 0 {
+                    subject - 1
+                } else {
+                    subject
+                },
+                second_load_balancer: if subject % 2 == 0 {
+                    subject
+                } else {
+                    subject + 1
+                },
+                first_configuration: Some(LoadBalancerConfiguration {
+                    scheme: LoadBalancerScheme::InternetFacing,
+                    availability_zones_digest: [1; 32],
+                    listener_rules_digest: [2; 32],
+                    target_set_digest: [3; 32],
+                }),
+                second_configuration: Some(LoadBalancerConfiguration {
+                    scheme: LoadBalancerScheme::InternetFacing,
+                    availability_zones_digest: [1; 32],
+                    listener_rules_digest: [2; 32],
+                    target_set_digest: [3; 32],
+                }),
+                configuration_window: Some(INTERVAL),
+                ownership: PairOwnership::Redundant,
+            }),
         }),
         protection: Prot::None,
     }
@@ -404,6 +438,161 @@ independent_controls! {
     control_146: 145, control_147: 146, control_148: 147, control_149: 148, control_150: 149,
     control_151: 150, control_152: 151, control_153: 152, control_154: 153, control_155: 154,
     control_156: 155, control_157: 156, control_158: 157, control_159: 158, control_160: 159,
+}
+
+#[test]
+fn listener_closure_and_pair_configuration_fail_closed() {
+    let listener = observation(Listener, 7);
+    for mutate in 0..4 {
+        let mut incomplete = listener;
+        let references = incomplete
+            .signal
+            .as_mut()
+            .required()
+            .listener_references
+            .as_mut()
+            .required();
+        match mutate {
+            0 => references.rule_count = None,
+            1 => references.target_count = None,
+            2 => references.service_count = None,
+            _ => references.owner_verified = None,
+        }
+        let expected = if mutate == 3 {
+            N::MissingOwnerVerification
+        } else {
+            N::IncompleteReferenceClosure
+        };
+        assert_eq!(
+            classify(incomplete, None),
+            Classification::Unknown(expected)
+        );
+        let report = assess_report(&[incomplete], &[]).required();
+        assert_eq!(report.recommended_savings_minor, 0);
+        assert!(
+            matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
+        );
+    }
+    for (shared, health_check, references) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut excluded = listener;
+        let evidence = excluded
+            .signal
+            .as_mut()
+            .required()
+            .listener_references
+            .as_mut()
+            .required();
+        evidence.shared = shared;
+        evidence.health_check = health_check;
+        if references {
+            evidence.rule_count = Some(1);
+        }
+        assert_eq!(classify(excluded, None), Classification::NoMatch);
+    }
+
+    let first = observation(Duplicate, 7);
+    let mut second = observation(Duplicate, 8);
+    let pair = DuplicatePairEvidence {
+        first_load_balancer: 7,
+        second_load_balancer: 8,
+        first_configuration: Some(LoadBalancerConfiguration {
+            scheme: LoadBalancerScheme::InternetFacing,
+            availability_zones_digest: [1; 32],
+            listener_rules_digest: [2; 32],
+            target_set_digest: [3; 32],
+        }),
+        second_configuration: Some(LoadBalancerConfiguration {
+            scheme: LoadBalancerScheme::InternetFacing,
+            availability_zones_digest: [1; 32],
+            listener_rules_digest: [2; 32],
+            target_set_digest: [3; 32],
+        }),
+        configuration_window: Some(INTERVAL),
+        ownership: PairOwnership::Redundant,
+    };
+    let mut first = first;
+    first.signal.as_mut().required().duplicate_pair = Some(pair);
+    second.signal.as_mut().required().duplicate_pair = Some(pair);
+    assert_eq!(
+        classify(first, None),
+        Classification::Match(Box::new(Assessment {
+            id: Duplicate,
+            subject: 7,
+            evidence: first,
+            pricing: Pricing::Unpriced(U::MissingQuantityEvidence),
+            decision: Decision::NotAssessed,
+        }))
+    );
+    assert_eq!(
+        classify(second, None),
+        Classification::Match(Box::new(Assessment {
+            id: Duplicate,
+            subject: 8,
+            evidence: second,
+            pricing: Pricing::Unpriced(U::MissingQuantityEvidence),
+            decision: Decision::NotAssessed,
+        }))
+    );
+    let report = assess_report(&[first, second], &[]).required();
+    assert_eq!(report.items.len(), 1);
+    assert_eq!(report.recommended_savings_minor, 0);
+
+    let mut changed_targets = first;
+    changed_targets
+        .signal
+        .as_mut()
+        .required()
+        .duplicate_pair
+        .as_mut()
+        .required()
+        .second_configuration
+        .as_mut()
+        .required()
+        .target_set_digest = [4; 32];
+    assert_eq!(classify(changed_targets, None), Classification::NoMatch);
+    let mut distinct_owner = first;
+    distinct_owner
+        .signal
+        .as_mut()
+        .required()
+        .duplicate_pair
+        .as_mut()
+        .required()
+        .ownership = PairOwnership::DistinctFunctions;
+    assert_eq!(classify(distinct_owner, None), Classification::NoMatch);
+    for mutate in 0..3 {
+        let mut incomplete = first;
+        let pair = incomplete
+            .signal
+            .as_mut()
+            .required()
+            .duplicate_pair
+            .as_mut()
+            .required();
+        match mutate {
+            0 => pair.second_configuration = None,
+            1 => pair.ownership = PairOwnership::Unverified,
+            _ => pair.configuration_window = None,
+        }
+        let expected = if mutate == 1 {
+            N::MissingPairOwnership
+        } else {
+            N::MissingPairConfiguration
+        };
+        assert_eq!(
+            classify(incomplete, None),
+            Classification::Unknown(expected)
+        );
+        let report = assess_report(&[incomplete], &[]).required();
+        assert_eq!(report.recommended_savings_minor, 0);
+        assert!(
+            matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
+        );
+    }
 }
 
 #[test]

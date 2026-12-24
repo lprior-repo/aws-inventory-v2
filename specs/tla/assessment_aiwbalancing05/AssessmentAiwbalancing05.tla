@@ -49,13 +49,29 @@ RateProvenanceFor(id) ==
         rate_date |-> Interval.date, interval |-> Interval,
         effective_start |-> 20260101, effective_end |-> NoEffectiveEnd]
 
+PairConfiguration(scheme, zones, rules, targets) ==
+    [scheme |-> scheme, availability_zones |-> zones,
+     listener_rules |-> rules, target_set |-> targets]
+
+PairEvidenceFor(subject) ==
+    [first |-> subject, second |-> subject + 1,
+     first_configuration |-> PairConfiguration("internet-facing", "azs-a", "rules-a", "targets-a"),
+     second_configuration |-> PairConfiguration("internet-facing", "azs-a", "rules-a", "targets-a"),
+     window |-> Interval, ownership |-> "redundant"]
+
+ListenerReferences ==
+    [rules |-> 0, targets |-> 0, services |-> 0, owner_verified |-> TRUE,
+     shared |-> FALSE, health_check |-> FALSE]
+
 Obs(id, subject) ==
     LET core == Core(id)
     IN [id |-> id, subject |-> subject, region |-> "us-east-1", kind |-> core.kind,
         source |-> core.source, dependency_source |-> core.dependency_source,
         provenance |-> Provenance, interval |-> Interval, scope |-> "complete",
         signal |-> [kind |-> "signal", unit |-> core.unit, state |-> core.state,
-                    count |-> core.threshold, quantity |-> MoneyScale, active |-> FALSE],
+                    count |-> core.threshold, quantity |-> MoneyScale, active |-> FALSE,
+                    listener_refs |-> IF id = ListenerID THEN ListenerReferences ELSE Missing,
+                    pair |-> IF id = DuplicateID THEN PairEvidenceFor(subject) ELSE Missing],
         protection |-> "none"]
 
 PriceFor(id, subject) ==

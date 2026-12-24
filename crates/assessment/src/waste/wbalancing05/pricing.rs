@@ -145,7 +145,6 @@ pub fn proven_price<S: Copy>(
                 ProvenPriceError::UnverifiedRate
             });
         }
-        Err(_) => return Err(ProvenPriceError::UnverifiedRate),
     };
     let offer = resolved.offer();
     let indexed_rate = resolved.rate();

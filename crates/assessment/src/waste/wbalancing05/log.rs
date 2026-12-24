@@ -201,7 +201,11 @@ fn fact_coverage(reason: NotAssessedReason) -> (CoverageClass, ReasonCode, u16, 
         NotAssessedReason::MissingInterval
         | NotAssessedReason::IncompleteInterval
         | NotAssessedReason::InsufficientLookback
-        | NotAssessedReason::IncompleteScope => (
+        | NotAssessedReason::IncompleteScope
+        | NotAssessedReason::IncompleteReferenceClosure
+        | NotAssessedReason::MissingOwnerVerification
+        | NotAssessedReason::MissingPairConfiguration
+        | NotAssessedReason::MissingPairOwnership => (
             CoverageClass::Partial,
             ReasonCode::PartialCoverage,
             500,

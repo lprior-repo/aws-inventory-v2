@@ -91,7 +91,7 @@ pub open spec fn quantity_within_interval_spec(interval: Interval, quantity_scal
             || (quantity_hours == whole_hours && quantity_remainder <= max_remainder))
 }
 
-pub open spec fn observation_fault_spec<S>(observation: Observation<S>) -> Option<
+pub open spec fn observation_fault_spec<S: PartialEq>(observation: Observation<S>) -> Option<
     NotAssessedReason,
 > {
     let policy = policy_core_spec(observation.id);
@@ -127,20 +127,144 @@ pub open spec fn observation_fault_spec<S>(observation: Observation<S>) -> Optio
                     {
                         Some(NotAssessedReason::InvalidSignal)
                     }
-                    Some(_) => None,
+                    Some(_) => match observation.id {
+                        CheckId::UnreferencedSharedListener => match signal.listener_references {
+                            None => Some(NotAssessedReason::IncompleteReferenceClosure),
+                            Some(references)
+                                if references.rule_count.is_none()
+                                    || references.target_count.is_none()
+                                    || references.service_count.is_none() =>
+                            {
+                                Some(NotAssessedReason::IncompleteReferenceClosure)
+                            }
+                            Some(references) if references.owner_verified.is_none() => {
+                                Some(NotAssessedReason::MissingOwnerVerification)
+                            }
+                            Some(_) => None,
+                        },
+                        CheckId::DuplicateOverlappingLoadBalancer => match signal.duplicate_pair {
+                            None => Some(NotAssessedReason::MissingPairConfiguration),
+                            Some(pair)
+                                if pair.first_load_balancer == pair.second_load_balancer
+                                    || (pair.first_load_balancer != observation.subject
+                                        && pair.second_load_balancer != observation.subject)
+                                    || pair.first_configuration.is_none()
+                                    || pair.second_configuration.is_none()
+                                    || pair.configuration_window != observation.interval =>
+                            {
+                                Some(NotAssessedReason::MissingPairConfiguration)
+                            }
+                            Some(pair) if pair.ownership == PairOwnership::Unverified => {
+                                Some(NotAssessedReason::MissingPairOwnership)
+                            }
+                            Some(_) => None,
+                        },
+                    },
                 },
             },
         }
     }
 }
 
-pub open spec fn eligible_spec<S>(observation: Observation<S>) -> bool {
+pub open spec fn eligible_signal_spec<S: PartialEq>(
+    signal: Option<Signal<S>>,
+    policy: PolicyCore,
+    interval: Option<Interval>,
+    subject: S,
+) -> bool {
+    match signal {
+        None => false,
+        Some(signal) => {
+            let unit_matches = match (signal.unit, policy.unit) {
+                (SignalUnit::ListenerReferences, SignalUnit::ListenerReferences) => true,
+                (SignalUnit::OverlappingLoadBalancers, SignalUnit::OverlappingLoadBalancers) => true,
+                _ => false,
+            };
+            let state_matches = match (signal.state, policy.state) {
+                (SignalState::Shared, SignalState::Shared) => true,
+                (SignalState::Unshared, SignalState::Unshared) => true,
+                (SignalState::Overlapping, SignalState::Overlapping) => true,
+                (SignalState::Disjoint, SignalState::Disjoint) => true,
+                _ => false,
+            };
+            let evidence_matches = match (policy.unit, signal.listener_references, signal.duplicate_pair) {
+                (SignalUnit::ListenerReferences, Some(references), None) => {
+                    references.rule_count == Some(0)
+                        && references.target_count == Some(0)
+                        && references.service_count == Some(0)
+                        && references.owner_verified == Some(true)
+                        && !references.shared
+                        && !references.health_check
+                }
+                (SignalUnit::OverlappingLoadBalancers, None, Some(pair)) => {
+                    match (pair.first_configuration, pair.second_configuration) {
+                        (Some(first), Some(second)) => {
+                            pair.first_load_balancer != pair.second_load_balancer
+                                && (subject == pair.first_load_balancer
+                                    || subject == pair.second_load_balancer)
+                                && first == second
+                                && pair.configuration_window == interval
+                                && pair.ownership == PairOwnership::Redundant
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            unit_matches && state_matches && evidence_matches
+                && !signal.active_counterexample
+                && decision::threshold_met_spec(
+                    signal.count as int,
+                    policy.threshold as int,
+                    policy.at_least,
+                )
+        }
+    }
+}
+
+pub open spec fn eligible_spec<S: Copy + Ord + PartialEq>(observation: Observation<S>) -> bool {
     let policy = policy_core_spec(observation.id);
     observation.kind == policy.kind && observation.source == Some(policy.source)
         && observation.dependency_source == Some(policy.dependency_source)
-        && match observation.signal {
-            None => false,
-            Some(signal) => signal.unit == policy.unit && signal.state == policy.state
+        && eligible_signal_spec(
+            observation.signal,
+            policy,
+            observation.interval,
+            observation.subject,
+        )
+}
+
+pub open spec fn legacy_eligible_spec<S: PartialEq>(observation: Observation<S>) -> bool {
+    let policy = policy_core_spec(observation.id);
+    observation.kind == policy.kind && observation.source == Some(policy.source)
+        && observation.dependency_source == Some(policy.dependency_source)
+    && match observation.signal {
+        None => false,
+        Some(signal) => signal.unit == policy.unit && signal.state == policy.state
+            && match observation.id {
+                CheckId::UnreferencedSharedListener => match signal.listener_references {
+                    Some(references) => {
+                        references.rule_count == Some(0)
+                            && references.target_count == Some(0)
+                            && references.service_count == Some(0)
+                            && references.owner_verified == Some(true)
+                            && !references.shared
+                            && !references.health_check
+                    }
+                    None => false,
+                },
+                CheckId::DuplicateOverlappingLoadBalancer => match signal.duplicate_pair {
+                    Some(pair) => match (pair.first_configuration, pair.second_configuration) {
+                        (Some(first), Some(second)) => {
+                            pair.first_load_balancer != pair.second_load_balancer
+                                && first == second
+                                && pair.ownership == PairOwnership::Redundant
+                        }
+                        _ => false,
+                    },
+                    None => false,
+                },
+            }
                 && !signal.active_counterexample && decision::threshold_met_spec(
                 signal.count as int,
                 policy.threshold as int,
@@ -353,7 +477,7 @@ pub open spec fn matched_spec<S>(
     )
 }
 
-pub open spec fn classify_selection_spec<S>(
+pub open spec fn classify_selection_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     selection: PriceSelection<S>,
 ) -> Classification<S> {
@@ -367,7 +491,7 @@ pub open spec fn classify_selection_spec<S>(
     }
 }
 
-pub open spec fn classify_spec<S>(
+pub open spec fn classify_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Classification<S> {
@@ -387,7 +511,7 @@ pub open spec fn classify_spec<S>(
     }
 }
 
-pub open spec fn publication_spec<S>(
+pub open spec fn publication_spec<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Option<Publication<S>> {

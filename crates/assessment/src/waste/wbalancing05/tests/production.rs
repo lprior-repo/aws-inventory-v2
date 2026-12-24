@@ -202,7 +202,7 @@ fn production_pricing_adapter_binds_real_offer_product_date_currency_and_amount(
             fixture_failure("production price did not join");
         };
         assert_eq!(assessment.decision, RemediationRecommended);
-        assert_eq!(assessment.pricing, Pricing::Priced(adapted));
+        assert_eq!(assessment.pricing, Pricing::Priced(Box::new(adapted)));
         let published = publication(evidence, Some(adapted)).required();
         assert_eq!(published.amount_minor, 250);
         assert_eq!(published.rate_provenance, provenance);
@@ -276,13 +276,13 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
     stale.rate_provenance.as_mut().required().effective_end = Some(RATE_DATE);
     assert_eq!(
         classify(evidence, Some(stale)),
-        Classification::Match(Assessment {
+        Classification::Match(Box::new(Assessment {
             id: Duplicate,
             subject: 7,
             evidence,
             pricing: Pricing::Unpriced(U::StaleRate),
             decision: Decision::NotAssessed,
-        })
+        }))
     );
     assert_eq!(publication(evidence, Some(stale)), None);
 
@@ -452,9 +452,30 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
         Some((RATE_DATE, RateDate::new(2027, 1, 17)))
     );
 
-    let evidence = observation(Duplicate, 7);
+    let mut evidence = observation(Duplicate, 7);
+    let pair = evidence
+        .signal
+        .as_mut()
+        .required()
+        .duplicate_pair
+        .as_mut()
+        .required();
+    pair.configuration_window = Some(Interval {
+        date: RateDate::new(2026, 12, 19),
+        ..INTERVAL
+    });
+    let pair = *pair;
+    evidence.signal.as_mut().required().duplicate_pair = Some(pair);
     let mut mislabeled = evidence;
     mislabeled.interval.as_mut().required().date = RateDate::new(2026, 12, 20);
+    let pair = mislabeled
+        .signal
+        .as_mut()
+        .required()
+        .duplicate_pair
+        .as_mut()
+        .required();
+    pair.configuration_window = mislabeled.interval;
     let mut mislabeled_price = price(Duplicate, 7);
     mislabeled_price.interval = mislabeled.interval.required();
     mislabeled_price
@@ -464,13 +485,13 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
         .interval = mislabeled_price.interval;
     assert_eq!(
         classify(mislabeled, Some(mislabeled_price)),
-        Classification::Match(Assessment {
+        Classification::Match(Box::new(Assessment {
             id: Duplicate,
             subject: 7,
             evidence: mislabeled,
             pricing: Pricing::Unpriced(U::IntervalMismatch),
             decision: Decision::NotAssessed,
-        })
+        }))
     );
     assert_eq!(publication(mislabeled, Some(mislabeled_price)), None);
     assert_eq!(
@@ -623,10 +644,10 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     assert_eq!(listener_at_report.items.get(0).required().id(), Listener);
     assert!(matches!(
         listener_at_report.items.get(0).required(),
-        Item::Assessed(Assessment {
-            pricing: Pricing::Unpriced(U::NoAvoidableCharge),
-            ..
-        })
+        Item::Assessed(assessment) if matches!(
+            assessment.pricing,
+            Pricing::Unpriced(U::NoAvoidableCharge)
+        )
     ));
     let mut listener_above = listener_at;
     listener_above.signal.as_mut().required().count = 1;
@@ -716,8 +737,8 @@ proptest::proptest! {
         match id {
             Listener => {
                 proptest::prop_assert_eq!(
-                    assessment.pricing,
-                    Pricing::Unpriced(U::NoAvoidableCharge),
+                    &assessment.pricing,
+                    &Pricing::Unpriced(U::NoAvoidableCharge),
                     "listener policy remains unpriced",
                 );
                 proptest::prop_assert_eq!(assessment.decision, Decision::NotAssessed);
@@ -726,8 +747,8 @@ proptest::proptest! {
             }
             Duplicate => {
                 proptest::prop_assert_eq!(
-                    assessment.pricing,
-                    Pricing::Unpriced(U::MissingQuantityEvidence),
+                    &assessment.pricing,
+                    &Pricing::Unpriced(U::MissingQuantityEvidence),
                     "duplicate policy remains unpriced",
                 );
                 proptest::prop_assert_eq!(assessment.decision, Decision::NotAssessed);
