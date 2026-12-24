@@ -521,10 +521,8 @@ fn resolved_rate(rates: LambdaRates) -> Option<i128> {
 fn priced_cost(quantity: i128, rate: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(priced_cost_spec); }
-    match quantity.checked_mul(rate) {
-        Some(product) => Some(product / 10_000),
-        None => None,
-    }
+    let product = quantity.checked_mul(rate)?;
+    Some(product / 10_000)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
