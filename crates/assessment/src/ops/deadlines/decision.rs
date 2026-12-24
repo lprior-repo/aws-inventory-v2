@@ -50,14 +50,15 @@ pub enum DeadlineClass {
         None => !difference_fits(as_of_epoch_day, deadline_epoch_day),
     },
 ))]
-#[cfg_attr(flux, flux::sig(fn(as_of_epoch_day: i64, deadline_epoch_day: i64) -> Option<i64>))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(as_of_epoch_day: i64, deadline_epoch_day: i64) -> Option<i64[deadline_epoch_day - as_of_epoch_day]>[i64::MIN <= deadline_epoch_day - as_of_epoch_day && deadline_epoch_day - as_of_epoch_day <= i64::MAX]))]
 pub fn days_remaining(as_of_epoch_day: i64, deadline_epoch_day: i64) -> Option<i64> {
     deadline_epoch_day.checked_sub(as_of_epoch_day)
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn difference_fits(as_of_epoch_day: i64, deadline_epoch_day: i64) -> bool {
+    pub open spec fn difference_fits(as_of_epoch_day: i64, deadline_epoch_day: i64) -> bool {
         i64::MIN as int <= deadline_epoch_day as int - as_of_epoch_day as int
             <= i64::MAX as int
     }

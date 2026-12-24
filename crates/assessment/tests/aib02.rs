@@ -560,6 +560,7 @@ const CHARGES: &[(&str, ChargeCategory)] = &[
     ("Tax", ChargeCategory::Tax),
     ("Fee", ChargeCategory::Fee),
     ("FlatRateSubscription", ChargeCategory::Fee),
+    ("FlateRateSubscription", ChargeCategory::Fee),
     ("Discount", ChargeCategory::Discount),
     ("EdpDiscount", ChargeCategory::Discount),
     ("PrivateRateDiscount", ChargeCategory::Discount),

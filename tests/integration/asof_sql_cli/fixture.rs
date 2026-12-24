@@ -81,13 +81,8 @@ pub(super) fn snapshot(
         completion: SweepCompletion::Complete,
         sweep_id: ResourceId::parse("aiq01-sweep")?,
     })?;
-    let sweep_coverage = ScopeCoverage::new(
-        account,
-        region,
-        service,
-        operation,
-        ScopeOutcome::Complete,
-    );
+    let sweep_coverage =
+        ScopeCoverage::new(account, region, service, operation, ScopeOutcome::Complete);
     let sweep = SweepSnapshot::new(sweep_identity, vec![sweep_coverage])?.to_bytes()?;
 
     let mut history = Vec::new();
@@ -128,11 +123,7 @@ pub(super) fn snapshot(
         (SectionKind::Tags, 0, tags),
         (SectionKind::Edges, 0, edges),
         (SectionKind::Authority, 0, authority),
-        (
-            SectionKind::Records,
-            u32::try_from(rows.len())?,
-            records,
-        ),
+        (SectionKind::Records, u32::try_from(rows.len())?, records),
     ];
     seal(sections)
 }
