@@ -14,7 +14,7 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_assessment::waste::wother04::{
     BatchReportAmount, CheckId, Classification, DependencyScope, DirectoryEdition, DirectoryRate,
     DirectoryState, EVIDENCE_SOURCE, NotAssessedReason, PriceDate, PriceQuote, PriceService,
-    PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit, Remediation,
+    PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit,
     ResolvedRates, SubjectEvidence, SubjectKind, WorkspaceSessionEvidence, WorkspaceState,
     assess_other, assess_other_csv, project_assessment_csv,
 };
@@ -879,7 +879,7 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
         ));
     }
     assert_eq!(
-        assess_other_csv(&rejected_rows, rates, &view, &safe, &amount_rows)
+        assess_other_csv(&running_without_sessions, rates, &view, &safe, &amount_rows)
             .expect("running workspace has no projected savings")
             .csv
             .matches("\r\n")

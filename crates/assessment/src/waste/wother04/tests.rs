@@ -838,7 +838,7 @@ fn negative_dependency_count_is_invalid_quantity_for_the_directory_id() {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     assert_eq!(
-        classify_unused_directory(evidence, rates(), 60),
+        classify_unused_directory(evidence, rates()),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         "the private kernel rejects invalid dependency counts"
     );
@@ -1021,7 +1021,7 @@ fn directory_retention_suppresses_cleanup_guidance_when_rate_is_supplied() {
         ..unlocked
     };
     assert_eq!(
-        classify_unused_directory(locked, rates(), 60),
+        classify_unused_directory(locked, rates()),
         priced(1500, None)
     );
 }
@@ -1219,7 +1219,7 @@ fn batch_report_binds_independent_ids_currency_unit_and_period() {
     let directory = unused_directory();
     let rows = [scoped("ws-1", workspace), scoped("dir-1", directory)];
     let scope = *rows[0].0.digest().as_bytes();
-    let mut rates = with_pricing(
+    let rates = with_pricing(
         rates_for_scope(scope),
         Some(10_000_000),
         Some(1),
