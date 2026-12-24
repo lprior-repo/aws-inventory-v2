@@ -11,7 +11,7 @@ Checks == {"rds.oversized_serverless_minimum", "rds.provisioned_iops_headroom"}
 Classes == {"serverless", "provisioned"}
 Kinds == {"AWS::RDS::DBCluster", "AWS::RDS::DBInstance", "other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "protected", "invalid-query", "unpriced", "not-current-finding"}
-UtilDomain == {-1, 0, 40, 96, 120, 121, 2500, 3200, 7999, 8000, 8001, 47617, 1000000000}
+UtilDomain == {-1, 0, 40, 96, 120, 121, 2500, 3200, 7999, 8000, 8001, 47617, 400000000}
 LookbackDomain == {-1, 0, 1, 719, 720}
 ScaledRateDomain == {0, 1, 10000000}
 RateDomain == {-1, 0, 720000, 1000}
@@ -78,7 +78,7 @@ ZeroLookback == [Serverless EXCEPT !.lookback = 0]
 ZeroConfigured == [Serverless EXCEPT !.configured = 0]
 OverInterval == [Serverless EXCEPT !.observed = 47617]
 NegativeObserved == [Serverless EXCEPT !.observed = -1]
-BigObserved == [Iops EXCEPT !.observed = 1000000000]
+BigObserved == [Iops EXCEPT !.observed = 400000000]
 WrongProductDimensions == [Serverless EXCEPT !.product_dimensions_match = FALSE]
 LateSameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 18]
 EarlySameDayOffer == [Serverless EXCEPT !.effective_day = 31, !.effective_hour = 11]
@@ -243,7 +243,7 @@ TypeOK ==
     /\ \A input \in AllInputs:
         /\ input.check \in Checks
         /\ input.kind \in Kinds
-        /\ input.observed \in UtilDomain \cup {1000000000}
+        /\ input.observed \in UtilDomain
         /\ input.lookback \in LookbackDomain
         /\ input.configured \in ConfiguredDomain
         /\ input.rate \in RateDomain
@@ -314,13 +314,13 @@ EvidenceTypes ==
     /\ ZeroLookback.lookback = 0
     /\ ZeroConfigured.configured = 0
     /\ OverInterval.observed = 47617
-    /\ OverInterval.configured = 64
+    /\ OverInterval.configured = 16
     /\ OverInterval.threshold = Threshold(OverInterval.check)
     /\ Excess(OverInterval) < 0
     /\ Classify(OverInterval) = "below-threshold"
     /\ Savings(OverInterval) = 0
     /\ NegativeObserved.observed = -1
-    /\ BigObserved.observed = 1000000000
+    /\ BigObserved.observed = 400000000
 
 EligibilityIsolatesCheck ==
     /\ Classify(Serverless) = "priced"

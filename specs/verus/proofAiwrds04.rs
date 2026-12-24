@@ -109,7 +109,7 @@ proof fn threshold_boundary_exact(observed: i128, configured: i128, threshold: i
     assert(decision::checked_product_spec(observed, threshold).is_some());
     assert(observed * threshold <= i128::MAX);
     assert(observed * threshold >= i128::MIN);
-    assert(decision::checked_difference_spec(configured, observed * threshold).is_some());
+    assert(decision::checked_difference_spec(configured, (observed * threshold) as i128).is_some());
     assert(decision::either_side_spec(CheckId::OversizedServerlessMinimum, observed, configured, threshold));
 }
 
@@ -228,7 +228,7 @@ pub open spec fn consumer_unit_price_spec(check: CheckId, scaled: i128) -> Optio
         Some(scaled)
     };
     match monthly_scaled {
-        Some(value) if value > 0 && value % 10_000 == 0 => Some(value / 10_000),
+        Some(value) if value > 0 && value % 10_000 == 0 => Some((value / 10_000) as i128),
         _ => None,
     }
 }
@@ -1399,18 +1399,21 @@ fn exec_witness_stale_observation_is_not_priced() -> (result: Classification)
 {
     let evidence = exec_witness_serverless_evidence(WITNESS_DIGEST);
     let rate = SavingsRate::unbound(Some(720_000));
+    let binding = decision::ObservationBinding {
+        expected_reference: WITNESS_DIGEST,
+        evidence_reference: Some(WITNESS_OTHER_DIGEST),
+        provenance_observed_at_ms: 604_800_000,
+        envelope_observed_at_ms: 604_800_000,
+        evidence_observed_at_ms: Some(604_800_000),
+        start_ms: Some(0),
+        end_ms: Some(604_800_000),
+        aggregation: Some(decision::ObservationAggregation::Average),
+    };
     let result = decision::classify_with_observation(
         CheckId::OversizedServerlessMinimum,
         evidence,
         rate,
-        WITNESS_DIGEST,
-        Some(WITNESS_OTHER_DIGEST),
-        604_800_000,
-        604_800_000,
-        Some(604_800_000),
-        Some(0),
-        Some(604_800_000),
-        Some(decision::ObservationAggregation::Average),
+        binding,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::StaleObservationBinding));
     assert(consumer_boundary_savings_spec(result) == 0);
@@ -1427,18 +1430,21 @@ fn exec_witness_stale_observation_is_not_priced() -> (result: Classification)
         Some(604_800_000),
         Some(decision::ObservationAggregation::Average),
     ) == result);
+    let binding = decision::ObservationBinding {
+        expected_reference: WITNESS_DIGEST,
+        evidence_reference: Some(WITNESS_DIGEST),
+        provenance_observed_at_ms: 604_800_000,
+        envelope_observed_at_ms: 604_800_000,
+        evidence_observed_at_ms: Some(604_800_000),
+        start_ms: Some(0),
+        end_ms: Some(604_800_000),
+        aggregation: Some(decision::ObservationAggregation::Average),
+    };
     let recovered = decision::classify_with_observation(
         CheckId::OversizedServerlessMinimum,
         evidence,
         rate,
-        WITNESS_DIGEST,
-        Some(WITNESS_DIGEST),
-        604_800_000,
-        604_800_000,
-        Some(604_800_000),
-        Some(0),
-        Some(604_800_000),
-        Some(decision::ObservationAggregation::Average),
+        binding,
     );
     assert(recovered == (Classification::Priced { excess_units: 56, monthly_savings: 40_320_000 }));
     result

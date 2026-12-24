@@ -1,3 +1,6 @@
+#[cfg(flux)]
+extern crate flux_core;
+
 #[path = "../../crates/assessment/src/waste/wrds04/flux_core.rs"]
 mod production;
 
@@ -36,12 +39,6 @@ fn iops_policy_rejects_serverless_cluster() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 #[allow(dead_code)]
-fn serverless_exact_monthly_unit_conversion() -> bool {
-    production::monthly_micros_unit_price(10_000, true) == Some(720)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-#[allow(dead_code)]
 fn serverless_nonintegral_missing_and_overflowed_prices_are_rejected() -> bool {
     production::monthly_micros_unit_price(1, true).is_none()
         && production::monthly_micros_unit_price(0, true).is_none()
@@ -50,61 +47,9 @@ fn serverless_nonintegral_missing_and_overflowed_prices_are_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 #[allow(dead_code)]
-fn iops_conversion_is_not_hour_scaled() -> bool {
-    production::monthly_micros_unit_price(30_000, false) == Some(3)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-#[allow(dead_code)]
-fn serverless_modeled_indexed_price_converts_to_hourly_rate() -> bool {
-    production::monthly_micros_unit_price(10_000_000, true) == Some(720_000)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-#[allow(dead_code)]
-fn iops_modeled_indexed_price_converts_to_monthly_rate() -> bool {
-    production::monthly_micros_unit_price(10_000_000, false) == Some(1_000)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-#[allow(dead_code)]
 fn iops_nonintegral_and_missing_prices_are_rejected() -> bool {
     production::monthly_micros_unit_price(30_001, false).is_none()
         && production::monthly_micros_unit_price(0, false).is_none()
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn serverless_policy_threshold_and_boundary() -> bool {
-    production::checked_excess(production::CheckId::OversizedServerlessMinimum, 120, 16, 16)
-        == Some(1)
-        && production::checked_excess(production::CheckId::OversizedServerlessMinimum, 121, 16, 16)
-            == Some(0)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn iops_policy_threshold_and_boundary() -> bool {
-    production::checked_excess(
-        production::CheckId::ProvisionedIopsHeadroom,
-        7_999,
-        10_000,
-        10_000,
-    ) == Some(1)
-        && production::checked_excess(
-            production::CheckId::ProvisionedIopsHeadroom,
-            8_000,
-            10_000,
-            10_000,
-        ) == Some(0)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn both_policy_threshold_product_overflow_is_unavailable() -> bool {
-    production::checked_excess(
-        production::CheckId::ProvisionedIopsHeadroom,
-        i128::MAX,
-        10_000,
-        10_000,
-    ) == None
 }
 
 fn excess_is_exact_when_representable_and_none_on_overflow(

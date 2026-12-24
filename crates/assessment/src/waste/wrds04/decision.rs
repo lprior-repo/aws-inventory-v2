@@ -422,8 +422,15 @@ pub open spec fn either_side_spec(check: CheckId, observed: i128, configured: i1
     }
 }
 
+pub open spec fn policy_threshold_spec(check: CheckId) -> i128 {
+    match check {
+        CheckId::OversizedServerlessMinimum => 16,
+        CheckId::ProvisionedIopsHeadroom => 10_000,
+    }
+}
+
 pub open spec fn checked_excess_spec(check: CheckId, observed: i128, configured: i128, target: i128) -> Option<i128> {
-    if observed < 0 || target != flux_core::policy_threshold(check) || configured != target {
+    if observed < 0 || target != policy_threshold_spec(check) || configured != target {
         None
     } else {
         match check {
@@ -467,7 +474,7 @@ pub open spec fn classify_spec(
         Classification::NotEligible
     } else if e.protected_duty {
         Classification::Protected
-    } else if threshold != flux_core::policy_threshold(check) {
+    } else if threshold != policy_threshold_spec(check) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
         match e.lookback_hours {
@@ -586,22 +593,8 @@ pub(crate) fn observation_window_error(
     }
     None
 }
+
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_with_observation_spec(
-        check,
-        evidence,
-        rate,
-        expected_reference,
-        evidence_reference,
-        provenance_observed_at_ms,
-        envelope_observed_at_ms,
-        evidence_observed_at_ms,
-        start_ms,
-        end_ms,
-        aggregation,
-    ),
-))]
 pub(crate) struct ObservationBinding {
     pub expected_reference: [u8; 32],
     pub evidence_reference: Option<[u8; 32]>,
@@ -613,6 +606,22 @@ pub(crate) struct ObservationBinding {
     pub aggregation: Option<ObservationAggregation>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_with_observation_spec(
+        check,
+        evidence,
+        rate,
+        binding.expected_reference,
+        binding.evidence_reference,
+        binding.provenance_observed_at_ms,
+        binding.envelope_observed_at_ms,
+        binding.evidence_observed_at_ms,
+        binding.start_ms,
+        binding.end_ms,
+        binding.aggregation,
+    ),
+))]
 pub(crate) fn classify_with_observation(
     check: CheckId,
     evidence: WorkloadEvidence,

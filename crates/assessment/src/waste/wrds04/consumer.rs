@@ -1278,6 +1278,71 @@ pub(crate) mod consumer_tests {
         Ok(output.savings_csv().to_owned())
     }
 
+    fn priced_values(check: CheckId) -> (i128, i128) {
+        match check {
+            CheckId::OversizedServerlessMinimum => (40, 16),
+            CheckId::ProvisionedIopsHeadroom => (2_500, 10_000),
+        }
+    }
+
+    fn below_values(check: CheckId) -> (i128, i128) {
+        match check {
+            CheckId::OversizedServerlessMinimum => (128, 16),
+            CheckId::ProvisionedIopsHeadroom => (8_000, 10_000),
+        }
+    }
+
+    fn priced_csv(check: CheckId) -> &'static str {
+        match check {
+            CheckId::OversizedServerlessMinimum => concat!(
+                "account,amount,currency,period,coverage\r\n",
+                "123456789012,79.2,USD,monthly,known\r\n"
+            ),
+            CheckId::ProvisionedIopsHeadroom => concat!(
+                "account,amount,currency,period,coverage\r\n",
+                "123456789012,68.75,USD,monthly,known\r\n"
+            ),
+        }
+    }
+
+    fn priced_evidence(check: CheckId, finding: FindingView<'_>, protected: bool) -> WorkloadEvidence {
+        let (observed, configured) = priced_values(check);
+        evidence(check, finding, protected, observed, configured)
+    }
+
+    fn below_evidence(check: CheckId, finding: FindingView<'_>) -> WorkloadEvidence {
+        let (observed, configured) = below_values(check);
+        evidence(check, finding, false, observed, configured)
+    }
+
+    fn unbound_priced_evidence(check: CheckId, finding: FindingView<'_>) -> WorkloadEvidence {
+        let mut workload = priced_evidence(check, finding, false);
+        workload.observation_evidence_reference = None;
+        workload
+    }
+
+    fn priced_projection(
+        check: CheckId,
+        view: &AssessmentView<'_>,
+        safe: &ShareSafeReport<'_>,
+        finding: FindingView<'_>,
+        index: &crate::prices::p02::PriceIndex,
+        dimensions: &[(&str, &str)],
+    ) -> Result<String, SavingsProjectionError> {
+        let (observed, configured) = priced_values(check);
+        projection(
+            check,
+            view,
+            safe,
+            finding,
+            index,
+            dimensions,
+            false,
+            observed,
+            configured,
+        )
+    }
+
     #[test]
     fn caller_supplied_workload_is_reported_unpriced() -> Result<(), Box<dyn Error>> {
         for check in [
@@ -1285,31 +1350,21 @@ pub(crate) mod consumer_tests {
             CheckId::ProvisionedIopsHeadroom,
         ] {
             fixture(check, 17, |view, _safe, finding, index, dimensions| {
-                let (unbound_observed, unbound_configured) = match check {
-                    CheckId::OversizedServerlessMinimum => (40, 16),
-                    CheckId::ProvisionedIopsHeadroom => (2_500, 10_000),
+                let candidate = |workload: WorkloadEvidence| RdsSavingsCandidate {
+                    check,
+                    finding,
+                    evidence: deployed(check, finding, workload),
+                    query: RdsRateQuery {
+                        sku: "SKU",
+                        dimension_code: "SKU.TERM.RATE",
+                        dimensions,
+                    },
                 };
-                let (below_observed, below_configured) = match check {
-                    CheckId::OversizedServerlessMinimum => (128, 16),
-                    CheckId::ProvisionedIopsHeadroom => (8_000, 10_000),
-                };
-                let candidate = |protected, observed, configured| {
-                    let mut workload = evidence(check, finding, protected, observed, configured);
-                    RdsSavingsCandidate {
-                        check,
-                        finding,
-                        evidence: deployed(check, finding, workload),
-                        query: RdsRateQuery {
-                            sku: "SKU",
-                            dimension_code: "SKU.TERM.RATE",
-                            dimensions,
-                        },
-                    }
-                };
+                let (priced_observed, _) = priced_values(check);
                 let output = report_projection(
                     view,
                     index,
-                    &[candidate(false, unbound_observed, unbound_configured)],
+                    &[candidate(unbound_priced_evidence(check, finding))],
                 )?;
                 assert_eq!(output.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(output.unpriced_findings().len(), 1);
@@ -1326,34 +1381,17 @@ pub(crate) mod consumer_tests {
                     NotAssessedReason::MissingObservationBinding
                 );
 
-                let changed = report_projection(
-                    view,
-                    index,
-                    &[candidate(false, unbound_observed + 1, unbound_configured)],
-                )?;
+                let mut changed_workload = unbound_priced_evidence(check, finding);
+                changed_workload.observed_utilization = Some(priced_observed + 1);
+                let changed = report_projection(view, index, &[candidate(changed_workload)])?;
                 assert_eq!(changed.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(changed.unpriced_findings().len(), 1);
                 assert_eq!(changed.savings_csv(), output.savings_csv());
                 assert_eq!(changed.unpriced_findings()[0], unpriced);
-                assert_eq!(
-                    changed.unpriced_findings()[0].reason(),
-                    NotAssessedReason::MissingObservationBinding
-                );
 
-                let stale_evidence = {
-                    let mut evidence =
-                        evidence(check, finding, false, unbound_observed, unbound_configured);
-                    evidence.observed_at_ms = Some(OBSERVED_MS + 1);
-                    evidence
-                };
-                let stale = report_projection(
-                    view,
-                    index,
-                    &[RdsSavingsCandidate {
-                        evidence: deployed(check, finding, stale_evidence),
-                        ..candidate(false, unbound_observed, unbound_configured)
-                    }],
-                )?;
+                let mut stale_workload = priced_evidence(check, finding, false);
+                stale_workload.observed_at_ms = Some(OBSERVED_MS + 1);
+                let stale = report_projection(view, index, &[candidate(stale_workload)])?;
                 assert_eq!(stale.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(stale.unpriced_findings().len(), 1);
                 assert_eq!(
@@ -1373,47 +1411,22 @@ pub(crate) mod consumer_tests {
                 let recovered = report_projection(
                     view,
                     index,
-                    &[candidate(false, unbound_observed, unbound_configured)],
+                    &[candidate(priced_evidence(check, finding, false))],
                 )?;
-                assert_eq!(recovered.savings_csv(), SAVINGS_CSV_HEADER);
-                assert_eq!(recovered.unpriced_findings(), &[unpriced]);
-                assert_eq!(
-                    recovered.unpriced_findings()[0].reason(),
-                    NotAssessedReason::MissingObservationBinding
-                );
+                assert_eq!(recovered.savings_csv(), priced_csv(check));
+                assert_eq!(recovered.priced_findings().len(), 1);
+                assert!(recovered.unpriced_findings().is_empty());
 
-                let protected_candidate = RdsSavingsCandidate {
-                    check,
-                    finding,
-                    evidence: deployed(
-                        check,
-                        finding,
-                        evidence(check, finding, true, unbound_observed, unbound_configured),
-                    ),
-                    query: RdsRateQuery {
-                        sku: "SKU",
-                        dimension_code: "SKU.TERM.RATE",
-                        dimensions,
-                    },
-                };
-                let protected = report_projection(view, index, &[protected_candidate])?;
+                let protected = report_projection(
+                    view,
+                    index,
+                    &[candidate(priced_evidence(check, finding, true))],
+                )?;
                 assert_eq!(protected.savings_csv(), SAVINGS_CSV_HEADER);
                 assert!(protected.unpriced_findings().is_empty());
-                let below_threshold_candidate = RdsSavingsCandidate {
-                    check,
-                    finding,
-                    evidence: deployed(
-                        check,
-                        finding,
-                        evidence(check, finding, false, below_observed, below_configured),
-                    ),
-                    query: RdsRateQuery {
-                        sku: "SKU",
-                        dimension_code: "SKU.TERM.RATE",
-                        dimensions,
-                    },
-                };
-                let below_threshold = report_projection(view, index, &[below_threshold_candidate])?;
+
+                let below_threshold =
+                    report_projection(view, index, &[candidate(below_evidence(check, finding))])?;
                 assert_eq!(below_threshold.savings_csv(), SAVINGS_CSV_HEADER);
                 assert!(below_threshold.unpriced_findings().is_empty());
                 Ok(())

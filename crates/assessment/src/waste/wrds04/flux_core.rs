@@ -47,7 +47,7 @@ impl WorkloadKind {
 }
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy]) -> i128{v: if policy == 0 { v == 16 } else { v == 10_000 }}))]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(super) const fn policy_threshold(check: CheckId) -> i128 {
+pub const fn policy_threshold(check: CheckId) -> i128 {
     match check {
         CheckId::OversizedServerlessMinimum => 16,
         CheckId::ProvisionedIopsHeadroom => 10_000,
@@ -134,7 +134,7 @@ pub(super) fn checked_savings(units: i128, rate: i128) -> Option<i128> {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(scaled: i128, serverless: bool) -> Option<i128[(if serverless { scaled * 720 } else { scaled }) / 10_000]>[i128::MIN <= (if serverless { scaled * 720 } else { scaled }) && (if serverless { scaled * 720 } else { scaled }) <= i128::MAX]))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128, serverless: bool) -> Option<i128{v: v == (if serverless { scaled * 720 } else { scaled }) / 10_000}>[(if serverless { scaled * 720 } else { scaled }) > 0 && (if serverless { scaled * 720 } else { scaled }) % 10_000 == 0 && (!serverless || (i128::MIN <= scaled * 720 && scaled * 720 <= i128::MAX))]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (scaled > 0
