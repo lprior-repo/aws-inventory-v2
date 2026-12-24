@@ -9,13 +9,21 @@ Mirrors crates/assessment/src/waste/wother08.rs:
   assess    : records are grouped per stack. A stack is modelled as the pair of its first
               two records (a single-record stack repeats its record); three or more records
               are not modelled. Two records conflict when they differ in any field that
-              Group::absorb compares: the evidence (including the assessment instant), the
-              inventory's resource list, or the stack the inventory names. A conflict fails
-              closed when some record is actionable (its stack-level classification is not
-              NotEligible) and is silent otherwise. Whether the record's own resource is
-              listed is a per-record overlay and is not compared.
-              The inventory/owner overlay applies only to would-be findings, using the
-              first failing record. NotEligible is never recorded.
+              Group::absorb compares: the evidence (including the assessment instant and
+              the stack status), the inventory's resource list, or the stack the inventory
+              names. A conflict fails closed when some record is actionable (its
+              stack-level classification is not NotEligible) and is silent otherwise.
+              Whether the record's own resource is listed is a per-record overlay and is
+              not compared. The inventory/owner overlay applies only to would-be findings,
+              using the first failing record. NotEligible is never recorded.
+
+Abstraction of the compared values. absorb compares by equality, and classify reads the
+status only through is_terminal. The model keeps two terminal symbols (terminal_a,
+terminal_b), two non-terminal symbols (in_progress, deleted), and three resource lists
+(full, alt, partial). Any two distinct production states that are both terminal, or both
+non-terminal, produce the same classification, so the model's distinct symbols decide the
+same conflict and eligibility outcomes as the production states they stand for. Two
+distinct full resource lists produce the same outcome as the two symbols full and alt.
 
 Each stack is assessed exactly once.
 *)
@@ -25,7 +33,8 @@ Stacks == {"s1", "s2"}
 GraceSeconds == 1
 
 Envs == {"sandbox", "production", "unobserved"}
-Statuses == {"terminal", "active", "unobserved"}
+TerminalStatuses == {"terminal_a", "terminal_b"}
+Statuses == TerminalStatuses \cup {"in_progress", "deleted", "unobserved"}
 ExpiryMissing == -9999
 Expiries == {ExpiryMissing, 8, 9, 10, 11}
 Assessments == {10, 11}
@@ -52,9 +61,10 @@ Outcomes == {NotEligible, Finding, Retained, NA_MissingEnv, NA_MissingStatus, NA
 
 \* assessed: the record's assessment instant.
 \* stack:    "same" when inventory.stack_id names the record's stack; otherwise a foreign id.
-\* ids:      the inventory's resource list, "full" or "partial".
+\* ids:      the inventory's resource list: "full" and "alt" both list the record's own
+\*           resource and differ in content; "partial" is an incomplete list.
 \* member:   "in_scope" when the record's own resource is listed, "wrong_scope" otherwise.
-Base == [env |-> "sandbox", status |-> "terminal", expiry |-> 8, prot |-> "unprotected",
+Base == [env |-> "sandbox", status |-> "terminal_a", expiry |-> 8, prot |-> "unprotected",
          inv |-> "complete", owner |-> "clear", assessed |-> 10, stack |-> "same",
          ids |-> "full", member |-> "in_scope"]
 
@@ -64,7 +74,9 @@ CaseList == <<
   [Base EXCEPT !.env = "production"],
   [Base EXCEPT !.env = "unobserved"],
   [Base EXCEPT !.status = "unobserved"],
-  [Base EXCEPT !.status = "active"],
+  [Base EXCEPT !.status = "in_progress"],
+  [Base EXCEPT !.status = "deleted"],
+  [Base EXCEPT !.status = "terminal_b"],
   [Base EXCEPT !.expiry = ExpiryMissing],
   [Base EXCEPT !.expiry = 11],
   [Base EXCEPT !.expiry = 9],
@@ -79,6 +91,7 @@ CaseList == <<
   [Base EXCEPT !.stack = "other1"],
   [Base EXCEPT !.stack = "other2"],
   [Base EXCEPT !.ids = "partial"],
+  [Base EXCEPT !.ids = "alt"],
   [Base EXCEPT !.assessed = 11],
   [Base EXCEPT !.assessed = 11, !.expiry = 10],
   [Base EXCEPT !.prot = "protected", !.inv = "missing"]
@@ -92,7 +105,7 @@ ClassifyEvidence(c) ==
   IF c.env = "unobserved" THEN NA_MissingEnv
   ELSE IF c.env = "production" THEN NotEligible
   ELSE IF c.status = "unobserved" THEN NA_MissingStatus
-  ELSE IF c.status = "active" THEN NotEligible
+  ELSE IF c.status \notin TerminalStatuses THEN NotEligible
   ELSE IF c.expiry = ExpiryMissing THEN NA_MissingExpiry
   ELSE IF c.expiry > Cutoff(c) THEN NotEligible
   ELSE IF c.prot = "unobserved" THEN NA_MissingProtection
@@ -162,7 +175,7 @@ FindingRequiresEligibility ==
     records[s] = <<Finding>> =>
       /\ ~Conflicting(cases[s])
       /\ cases[s][1].env = "sandbox"
-      /\ cases[s][1].status = "terminal"
+      /\ cases[s][1].status \in TerminalStatuses
       /\ cases[s][1].expiry # ExpiryMissing
       /\ cases[s][1].expiry <= Cutoff(cases[s][1])
       /\ cases[s][1].prot = "unprotected"

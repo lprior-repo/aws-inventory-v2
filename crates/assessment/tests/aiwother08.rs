@@ -218,6 +218,78 @@ fn records_with_different_resource_lists_conflict() {
 }
 
 #[test]
+fn records_differing_in_retention_protection_conflict_in_either_order() {
+    let unprotected = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut protected = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    protected.evidence.retention_protected = Some(true);
+    for records in [
+        [unprotected.clone(), protected.clone()],
+        [protected, unprotected],
+    ] {
+        assert_eq!(
+            assess(&records),
+            vec![result(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))]
+        );
+    }
+}
+
+#[test]
+fn records_differing_in_stack_state_conflict_in_either_order() {
+    let complete = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut in_progress = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    in_progress.evidence.status = Some(StackState::InProgress);
+    for records in [
+        [complete.clone(), in_progress.clone()],
+        [in_progress, complete],
+    ] {
+        assert_eq!(
+            assess(&records),
+            vec![result(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))]
+        );
+    }
+}
+
+#[test]
+fn distinct_terminal_states_conflict_in_either_order() {
+    let create_complete = {
+        let mut r = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+        r.evidence.status = Some(StackState::CreateComplete);
+        r
+    };
+    let update_complete = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    for records in [
+        [create_complete.clone(), update_complete.clone()],
+        [update_complete, create_complete],
+    ] {
+        assert_eq!(
+            assess(&records),
+            vec![result(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))]
+        );
+    }
+}
+
+#[test]
+fn distinct_full_resource_lists_conflict_in_either_order() {
+    let listed = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut other_list = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    other_list.inventory.resource_ids = &[RESOURCE_A, OUTSIDE_RESOURCE];
+    for records in [[listed.clone(), other_list.clone()], [other_list, listed]] {
+        assert_eq!(
+            assess(&records),
+            vec![result(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))]
+        );
+    }
+}
+
+#[test]
 fn inventory_for_another_stack_or_unlisted_resource_fails_closed() {
     let mut wrong_stack = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     wrong_stack.inventory.stack_id =
