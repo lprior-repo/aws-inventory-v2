@@ -34,6 +34,9 @@ pub struct FalkorDb {
     graph: String,
     requests: Semaphore,
     endpoint: String,
+    /// Serializes concurrent projection claims so a delayed older claim can
+    /// never overwrite a locally installed newer session.
+    claims: Mutex<()>,
     session: Mutex<Option<crate::fence::Session>>,
 }
 
@@ -54,6 +57,7 @@ impl FalkorDb {
             graph: graph.to_owned(),
             requests: Semaphore::new(16),
             endpoint: endpoint.to_owned(),
+            claims: Mutex::new(()),
             session: Mutex::new(None),
         })
     }
@@ -167,6 +171,11 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn claim_projection(&self, generation: i64) -> Result<(), GraphError> {
+        // Hold `claims` across the Redis ownership update and the local install
+        // so a delayed older claim cannot replace a newer session: the claim
+        // script only accepts monotonically increasing generations, so the last
+        // claim to run under this lock necessarily wins.
+        let _claims = self.claims.lock().await;
         let session = tokio::time::timeout(Duration::from_secs(5), async {
             let connection = self
                 .client

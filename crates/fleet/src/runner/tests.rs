@@ -1,4 +1,4 @@
-use super::{AccountSweepSummary, FleetPlan, Instant, Outcome, Target, record_aws_limits, report};
+use super::{AccountSweepSummary, FleetPlan, Outcome, Target, record_aws_limits, report};
 use inventory_sweep::ScopeOutcomes;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -32,8 +32,9 @@ fn unobserved_scopes_and_pending_work_remain_partial_in_fleet_reports() -> TestR
             work_remaining,
             ..AccountSweepSummary::default()
         };
-        let result = report(&target, summary, Instant::now())?;
+        let result = report(&target, summary, ELAPSED_MS)?;
         assert_eq!(result.outcome, expected);
+        assert_eq!(result.elapsed_ms, ELAPSED_MS);
         assert_eq!(result.scopes_incomplete, unobserved);
         assert_eq!(result.work_remaining, work_remaining);
         assert_eq!(
@@ -54,7 +55,7 @@ fn overflowing_incomplete_counts_preserve_the_fleet_failure_code() -> TestResult
         },
         ..AccountSweepSummary::default()
     };
-    let error = report(&target()?, summary, Instant::now())
+    let error = report(&target()?, summary, ELAPSED_MS)
         .err()
         .ok_or("overflow was not rejected")?;
     assert_eq!(error.outcome, Outcome::Failed);
@@ -77,14 +78,65 @@ fn mixed_incomplete_scopes_keep_valid_counts_and_a_partial_outcome() -> TestResu
         work_remaining: 19,
         ..AccountSweepSummary::default()
     };
-    let result = report(&target()?, summary, Instant::now())?;
+    let result = report(&target()?, summary, ELAPSED_MS)?;
     assert_eq!(result.outcome, Outcome::Partial);
+    assert_eq!(result.elapsed_ms, ELAPSED_MS);
     assert!(result.counts_complete);
     assert_eq!(result.rows, 17);
     assert_eq!(result.scopes_complete, 13);
     assert_eq!(result.scopes_incomplete, 28);
     assert_eq!(result.work_remaining, 19);
     assert_eq!(result.error_code.as_deref(), Some("incomplete_scopes"));
+    Ok(())
+}
+
+#[test]
+fn report_mapping_passes_the_supplied_elapsed_value_and_settles_every_outcome() -> TestResult {
+    let target = target()?;
+    for (outcomes, work_remaining, expected) in [
+        (
+            ScopeOutcomes {
+                complete: 2,
+                ..ScopeOutcomes::default()
+            },
+            0,
+            Outcome::Complete,
+        ),
+        (
+            ScopeOutcomes {
+                complete: 2,
+                partial: 1,
+                ..ScopeOutcomes::default()
+            },
+            0,
+            Outcome::Partial,
+        ),
+        (ScopeOutcomes::default(), 5, Outcome::Partial),
+    ] {
+        let summary = AccountSweepSummary {
+            outcomes,
+            work_remaining,
+            ..AccountSweepSummary::default()
+        };
+        let mapped = report(&target, summary, u64::MAX)?;
+        assert_eq!(mapped.elapsed_ms, u64::MAX);
+        assert_eq!(mapped.outcome, expected);
+        assert_eq!(mapped.scopes_complete, outcomes.complete);
+        assert_eq!(mapped.scopes_incomplete, outcomes.incomplete_count().ok_or("count overflow")?);
+    }
+    let overflow = AccountSweepSummary {
+        outcomes: ScopeOutcomes {
+            partial: u64::MAX,
+            unobserved: 1,
+            ..ScopeOutcomes::default()
+        },
+        ..AccountSweepSummary::default()
+    };
+    let error = report(&target, overflow, 17)
+        .err()
+        .ok_or("overflow was not rejected")?;
+    assert_eq!(error.outcome, Outcome::Failed);
+    assert_eq!(error.code, "scope_count_overflow");
     Ok(())
 }
 
@@ -131,6 +183,9 @@ const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     },
     parallelism: inventory_fleet_core::Parallelism::Unavailable,
 };
+
+/// A supplied wall-clock value keeps the pure report mapping deterministic.
+const ELAPSED_MS: u64 = 4_321;
 
 #[tokio::test]
 #[ignore = "requires a disposable empty PostgreSQL 18 database and a reviewed catalog"]

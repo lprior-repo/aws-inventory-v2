@@ -239,7 +239,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             &self.aws_limits,
             &summary.aws_limits,
         )?;
-        report(target, summary, started)
+        claim_path(&summary);
+        report(target, summary, crate::report::elapsed(started))
     }
 
     fn sweep_config(&self) -> SweepConfig {
@@ -416,26 +417,13 @@ fn store_failure(error: StoreError) -> RunFailure {
 fn report(
     target: &Target,
     summary: AccountSweepSummary,
-    started: Instant,
+    elapsed_ms: u64,
 ) -> Result<AccountReport, RunFailure> {
     let outcomes = summary.outcomes;
     let incomplete = outcomes
         .incomplete_count()
         .ok_or(RunFailure::failed("scope_count_overflow"))?;
     let complete = outcomes.is_collection_complete(summary.work_remaining);
-    let metrics = &summary.metrics;
-    tracing::info!(
-        target: "inventory::claim_path",
-        claim_calls = metrics.claim_calls,
-        claim_empty = metrics.claim_empty,
-        claims = metrics.claims,
-        claim_reserve_ns = metrics.claim_reserve_ns,
-        claim_store_ns = metrics.claim_store_ns,
-        store_commits = metrics.store_commits,
-        store_commit_ns = metrics.store_commit_ns,
-        drain_ms = metrics.drain_ms,
-        "claim path"
-    );
     Ok(AccountReport {
         account: target.account().to_owned(),
         outcome: if complete {
@@ -443,7 +431,7 @@ fn report(
         } else {
             Outcome::Partial
         },
-        elapsed_ms: crate::report::elapsed(started),
+        elapsed_ms,
         counts_complete: true,
         rows: summary.rows,
         resource_writes: summary.resource_writes,
@@ -463,4 +451,22 @@ fn report(
         api_throttles: summary.metrics.api_throttles,
         error_code: (!complete).then(|| "incomplete_scopes".to_owned()),
     })
+}
+
+/// Claim-path telemetry stays at the caller so `report` remains a pure
+/// outcome mapping over the sweep summary and a supplied elapsed value.
+fn claim_path(summary: &AccountSweepSummary) {
+    let metrics = &summary.metrics;
+    tracing::info!(
+        target: "inventory::claim_path",
+        claim_calls = metrics.claim_calls,
+        claim_empty = metrics.claim_empty,
+        claims = metrics.claims,
+        claim_reserve_ns = metrics.claim_reserve_ns,
+        claim_store_ns = metrics.claim_store_ns,
+        store_commits = metrics.store_commits,
+        store_commit_ns = metrics.store_commit_ns,
+        drain_ms = metrics.drain_ms,
+        "claim path"
+    );
 }
