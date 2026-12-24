@@ -218,19 +218,22 @@ fn record_volume_observation_inner(
         DependencyScope::Ec2DescribeVolumes => {
             let account = observation.resource.account.as_str();
             let region = observation.resource.region.as_str();
-            let capacity = account
+            let scope_id = account
                 .len()
                 .checked_add(1)
                 .and_then(|capacity| capacity.checked_add(region.len()))
-                .ok_or(FactError::Allocation)?;
-            let mut scope_id = Vec::new();
-            scope_id
-                .try_reserve_exact(capacity)
-                .map_err(|_| FactError::Allocation)?;
-            scope_id.extend_from_slice(account.as_bytes());
-            scope_id.push(b'/');
-            scope_id.extend_from_slice(region.as_bytes());
-            EvidenceContext::known(Eligibility::Eligible, &scope_id)
+                .ok_or(FactError::AllocationFailed)
+                .and_then(|capacity| {
+                    let mut scope_id = Vec::new();
+                    scope_id
+                        .try_reserve_exact(capacity)
+                        .map_err(|_| FactError::AllocationFailed)?;
+                    scope_id.extend_from_slice(account.as_bytes());
+                    scope_id.push(b'/');
+                    scope_id.extend_from_slice(region.as_bytes());
+                    Ok(scope_id)
+                });
+            scope_id.and_then(|scope_id| EvidenceContext::known(Eligibility::Eligible, &scope_id))
         }
         DependencyScope::Unknown => Ok(EvidenceContext::unknown_scope(Eligibility::Unknown)),
     };
@@ -338,7 +341,9 @@ fn publish_recorded_section<'a>(
         if update.action != PublicationAction::Skip
             && !final_updates
                 .iter()
-                .any(|latest| latest.observation.resource == update.observation.resource)
+                .any(|latest: &Webs01Publication<'a>| {
+                    latest.observation.resource == update.observation.resource
+                })
         {
             final_updates.push(*update);
         }

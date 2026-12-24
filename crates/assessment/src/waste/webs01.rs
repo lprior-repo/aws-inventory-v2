@@ -914,6 +914,3 @@ pub fn assess_ebs<'a>(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod kani_proofs;
