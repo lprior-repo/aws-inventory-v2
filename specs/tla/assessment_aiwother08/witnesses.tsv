@@ -13,3 +13,4 @@ AssessmentWother08.conflicting-evidence.expect-violation.cfg	12	Invariant NotRea
 AssessmentWother08.wrong-scope.expect-violation.cfg	12	Invariant NotReachedWrongScope is violated.
 AssessmentWother08.both-findings.expect-violation.cfg	12	Invariant NotReachedBothFindings is violated.
 AssessmentWother08.mixed-outcomes.expect-violation.cfg	12	Invariant NotReachedMixedOutcomes is violated.
+AssessmentWother08.silent-conflict.expect-violation.cfg	12	Invariant NotReachedSilentConflict is violated.

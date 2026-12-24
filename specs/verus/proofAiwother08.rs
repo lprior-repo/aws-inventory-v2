@@ -27,6 +27,36 @@ fn witness_cleanup_requires_no_retention_protection() {
     assert(!protected);
 }
 
+fn witness_conflicting_actionable_is_conflicting_evidence() {
+    let result = conflict_outcome(true, true);
+    assert(result == Some(Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)));
+}
+
+fn witness_conflicting_not_actionable_is_silent() {
+    let result = conflict_outcome(true, false);
+    assert(result == Some(Classification::NotEligible));
+}
+
+fn witness_agreeing_records_defer_to_the_first_record() {
+    let result = conflict_outcome(false, true);
+    assert(result.is_none());
+}
+
+fn witness_exempt_owner_overlays_a_finding() {
+    let result = overlay(Classification::Finding, Some(NotAssessedReason::OwnerExempt));
+    assert(result == Classification::NotAssessed(NotAssessedReason::OwnerExempt));
+}
+
+fn witness_wrong_scope_overlays_a_finding() {
+    let result = overlay(Classification::Finding, Some(NotAssessedReason::WrongScope));
+    assert(result == Classification::NotAssessed(NotAssessedReason::WrongScope));
+}
+
+fn witness_overlay_leaves_non_findings_alone() {
+    let result = overlay(Classification::Retained, Some(NotAssessedReason::OwnerExempt));
+    assert(result == Classification::Retained);
+}
+
 fn main() {
 }
 

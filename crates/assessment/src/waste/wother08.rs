@@ -164,6 +164,29 @@ pub open spec fn is_terminal_spec(status: StackState) -> bool {
     }
 }
 
+pub open spec fn conflict_outcome_spec(conflicting: bool, actionable: bool) -> Option<Classification> {
+    if !conflicting {
+        None
+    } else if actionable {
+        Some(Classification::NotAssessed(NotAssessedReason::ConflictingEvidence))
+    } else {
+        Some(Classification::NotEligible)
+    }
+}
+
+pub open spec fn overlay_spec(
+    classification: Classification,
+    inventory_failure: Option<NotAssessedReason>,
+) -> Classification {
+    match classification {
+        Classification::Finding => match inventory_failure {
+            None => Classification::Finding,
+            Some(reason) => Classification::NotAssessed(reason),
+        },
+        other => other,
+    }
+}
+
 pub open spec fn cutoff_spec(assessed_at: i128, grace: i128) -> Option<i128> {
     let diff = assessed_at as int - grace as int;
     if i128::MIN as int <= diff && diff <= i128::MAX as int {
@@ -255,6 +278,42 @@ pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     }
 }
 
+/// Decides a conflicting stack: silent when no record is actionable, otherwise
+/// ConflictingEvidence. `None` means the records agree and the first record decides.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == conflict_outcome_spec(conflicting, actionable),
+))]
+pub fn conflict_outcome(conflicting: bool, actionable: bool) -> Option<Classification> {
+    if !conflicting {
+        None
+    } else if actionable {
+        Some(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence,
+        ))
+    } else {
+        Some(Classification::NotEligible)
+    }
+}
+
+/// Applies the group's inventory and owner overlay to a would-be finding only.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == overlay_spec(classification, inventory_failure),
+))]
+pub fn overlay(
+    classification: Classification,
+    inventory_failure: Option<NotAssessedReason>,
+) -> Classification {
+    match classification {
+        Classification::Finding => match inventory_failure {
+            None => Classification::Finding,
+            Some(reason) => Classification::NotAssessed(reason),
+        },
+        other => other,
+    }
+}
+
 fn is_actionable(evidence: StackEvidence) -> bool {
     classify(evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
 }
@@ -309,18 +368,12 @@ impl<'a> Group<'a> {
     }
 
     fn classification(&self) -> Classification {
-        if self.conflicting {
-            return if self.actionable {
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            } else {
-                Classification::NotEligible
-            };
-        }
-        match classify(self.first.evidence, PolicyRow::EXPIRED_SANDBOX_STACK) {
-            Classification::Finding => self
-                .inventory_failure
-                .map_or(Classification::Finding, Classification::NotAssessed),
-            other => other,
+        match conflict_outcome(self.conflicting, self.actionable) {
+            Some(outcome) => outcome,
+            None => overlay(
+                classify(self.first.evidence, PolicyRow::EXPIRED_SANDBOX_STACK),
+                self.inventory_failure,
+            ),
         }
     }
 }
