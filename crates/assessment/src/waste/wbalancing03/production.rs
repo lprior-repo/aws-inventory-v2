@@ -208,10 +208,7 @@ fn quote_of(price: ProductionPrice) -> Quote {
     }
 }
 
-pub fn consume(
-    request: Request,
-    price: Result<ProductionPrice, UnpricedReason>,
-) -> Assessment {
+pub fn consume(request: Request, price: Result<ProductionPrice, UnpricedReason>) -> Assessment {
     evaluate_at(request, price.map(quote_of), current_epoch_ms())
 }
 

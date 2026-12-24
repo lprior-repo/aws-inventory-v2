@@ -476,7 +476,11 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         complete: true,
     };
     let case = |interval| {
-        evaluate_at(with_interval(clean_balancer(), interval), no_rate(), Some(now))
+        evaluate_at(
+            with_interval(clean_balancer(), interval),
+            no_rate(),
+            Some(now),
+        )
     };
     assert_eq!(
         case(incomplete).decision,
@@ -500,7 +504,12 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(fresh_balancer, no_rate(), Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
+        evaluate_at(
+            fresh_balancer,
+            no_rate(),
+            Some(fresh.end_ms + LOOKBACK_MS + 1)
+        )
+        .decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
@@ -635,11 +644,12 @@ fn duplicate_on_demand_rates_are_price_rejected_not_missing_rate() -> Result<(),
     let offer = format!("{LB_SKU}.OnDemand");
     let mut document = lb_document(REGION, "0.025", "Hrs", "USD");
     let duplicate = format!("{offer}.hourly2");
-    let mut dimension = document["terms"]["OnDemand"][LB_SKU][offer.as_str()]["priceDimensions"]
-        [format!("{offer}.hourly")]
-        .clone();
-    dimension["rateCode"] = serde_json::Value::from(duplicate.as_str());
+    let hourly = format!("{offer}.hourly");
     let terms = &mut document["terms"]["OnDemand"][LB_SKU][offer.as_str()];
+    terms["priceDimensions"][hourly.as_str()]["endRange"] = serde_json::Value::from("10");
+    let mut dimension = terms["priceDimensions"][hourly.as_str()].clone();
+    dimension["rateCode"] = serde_json::Value::from(duplicate.as_str());
+    dimension["beginRange"] = serde_json::Value::from("10");
     terms["priceDimensions"][duplicate.as_str()] = dimension;
     let index = index(REGION, &document)?;
     let rejected = resolve_price(request, &index, LB_SKU, REGION, price_date()?);
