@@ -423,7 +423,7 @@ fn ami(day: i64) -> Wbackup03Evidence {
         window_start_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Known(day),
-        newest_ami_creation_epoch_day: Observed::Known(day),
+        ami_creation_epoch_days: Observed::Known(vec![day]),
         live_launch_template_reference: Observed::Known(false),
         chain_complete: Observed::Known(true),
         chain_nonempty: Observed::Known(true),
@@ -453,7 +453,7 @@ fn plan(n: i64) -> Wbackup03Evidence {
         window_start_epoch_day: Observed::Known(WINDOW_END - DUPLICATE_SCHEDULE_LOOKBACK_DAYS),
         window_end_epoch_day: Observed::Known(WINDOW_END),
         newest_snapshot_epoch_day: Observed::Missing,
-        newest_ami_creation_epoch_day: Observed::Missing,
+        ami_creation_epoch_days: Observed::Missing,
         live_launch_template_reference: Observed::Missing,
         chain_complete: Observed::Known(false),
         chain_nonempty: Observed::Known(false),
@@ -525,11 +525,27 @@ fn missing_backup_and_ami_evidence_reports_the_missing_dependency() {
 fn stale_ami_requires_every_ami_in_the_chain_to_be_stale_and_unreferenced() {
     let snapshot_is_stale_but_ami_is_fresh = Wbackup03Evidence {
         newest_snapshot_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
-        newest_ami_creation_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS + 1),
+        ami_creation_epoch_days: Observed::Known(vec![WINDOW_END - STALE_AMI_AGE_DAYS + 1]),
         ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
     };
     assert_eq!(
         evaluate_wbackup03(&snapshot_is_stale_but_ami_is_fresh).disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::NewestAmiAgeDays(STALE_AMI_AGE_DAYS - 1),
+            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(STALE_AMI_AGE_DAYS),
+        })
+    );
+
+    let young_parent_in_old_chain = Wbackup03Evidence {
+        newest_snapshot_epoch_day: Observed::Known(WINDOW_END - STALE_AMI_AGE_DAYS),
+        ami_creation_epoch_days: Observed::Known(vec![
+            WINDOW_END - STALE_AMI_AGE_DAYS,
+            WINDOW_END - STALE_AMI_AGE_DAYS + 1,
+        ]),
+        ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
+    };
+    assert_eq!(
+        evaluate_wbackup03(&young_parent_in_old_chain).disposition,
         Disposition::NoFinding(NoFindingReason::PredicateFalse {
             observed: PredicateObserved::NewestAmiAgeDays(STALE_AMI_AGE_DAYS - 1),
             threshold_or_counterexample: PredicateObserved::AgeThresholdDays(STALE_AMI_AGE_DAYS),
@@ -560,7 +576,7 @@ fn stale_ami_requires_every_ami_in_the_chain_to_be_stale_and_unreferenced() {
     );
 
     let missing_creation_date = Wbackup03Evidence {
-        newest_ami_creation_epoch_day: Observed::Missing,
+        ami_creation_epoch_days: Observed::Missing,
         ..ami(WINDOW_END - STALE_AMI_AGE_DAYS)
     };
     assert_eq!(
@@ -1167,7 +1183,7 @@ fn duplicate_schedule_evidence_adapter_preserves_resource_identity_and_unpriced_
         window_start_epoch_day: Observed::Known(19_374),
         window_end_epoch_day: Observed::Known(19_404),
         newest_snapshot_epoch_day: Observed::Missing,
-        newest_ami_creation_epoch_day: Observed::Missing,
+        ami_creation_epoch_days: Observed::Missing,
         live_launch_template_reference: Observed::Missing,
         chain_complete: Observed::Known(false),
         chain_nonempty: Observed::Known(false),

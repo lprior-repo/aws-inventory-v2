@@ -25,6 +25,9 @@ ObservedMissing == FlagMissing
 CountMissing == -1
 CountInvalid == 0
 ProtMissing == "missing"
+ScheduleActive == "active"
+ScheduleInactive == "inactive"
+ScheduleUnknown == "unknown"
 PlanLookbackDays == 30
 
 AmiIds == {CheckAmi}
@@ -43,6 +46,35 @@ AmiInput(day, start, end, complete, nonempty, prot, id) ==
      start |-> start, end |-> end, chain_complete |-> complete, chain_nonempty |-> nonempty,
      entries |-> FlagMissing, schedules |-> FlagMissing, sched |-> FlagMissing,
      count |-> CountMissing, prot |-> prot]
+
+DuplicateRuleCount(rules, schedule) ==
+    Cardinality({i \in 1..Len(rules) :
+        rules[i].active = ScheduleActive /\ rules[i].schedule = schedule})
+
+DerivedActiveScheduleCount(rules) ==
+    IF \E i \in 1..Len(rules) : rules[i].active = ScheduleUnknown
+    THEN <<"missing", CountMissing>>
+    ELSE <<"known", DuplicateRuleCount(rules, "same")>>
+
+ActiveDuplicateWitness ==
+    <<[active |-> ScheduleActive, rule_id |-> "rule-a", schedule |-> "same"],
+      [active |-> ScheduleActive, rule_id |-> "rule-b", schedule |-> "same"],
+      [active |-> ScheduleInactive, rule_id |-> "rule-c", schedule |-> "same"]>>
+InactiveDuplicateWitness ==
+    <<[active |-> ScheduleInactive, rule_id |-> "rule-a", schedule |-> "same"],
+      [active |-> ScheduleInactive, rule_id |-> "rule-b", schedule |-> "same"]>>
+MixedActivityWitness ==
+    <<[active |-> ScheduleActive, rule_id |-> "rule-a", schedule |-> "same"],
+      [active |-> ScheduleInactive, rule_id |-> "rule-b", schedule |-> "same"]>>
+UnknownActivityWitness ==
+    <<[active |-> ScheduleActive, rule_id |-> "rule-a", schedule |-> "same"],
+      [active |-> ScheduleUnknown, rule_id |-> "rule-b", schedule |-> "same"]>>
+
+ActiveScheduleFiltering ==
+    /\ DerivedActiveScheduleCount(ActiveDuplicateWitness) = <<"known", 2>>
+    /\ DerivedActiveScheduleCount(InactiveDuplicateWitness) = <<"known", 0>>
+    /\ DerivedActiveScheduleCount(MixedActivityWitness) = <<"known", 1>>
+    /\ DerivedActiveScheduleCount(UnknownActivityWitness) = <<"missing", CountMissing>>
 
 DupInput(start, end, entries, schedules, sched, count, prot, id) ==
     [check |-> CheckDup, kind |-> "plan", subject_id |-> id,

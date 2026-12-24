@@ -197,6 +197,35 @@ fn age_from(day: i64, window_end: i64) -> Option<i64> {
     if age >= 0 { Some(age) } else { None }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    days.len() == 0 ==> result == Observed::<i64>::Missing,
+    days.len() > 0 ==> exists|position: int| 0 <= position < days.len()
+        && result == Observed::Known(days[position])
+        && forall|other: int| 0 <= other < days.len() ==> days[other] <= days[position],
+))]
+pub(crate) fn newest_epoch_day(days: Vec<i64>) -> Observed<i64> {
+    if days.is_empty() {
+        return Observed::Missing;
+    }
+    let mut index = 1;
+    let mut newest = days[0];
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            1 <= index <= days.len(),
+            exists|position: int| 0 <= position < index && newest == days[position],
+            forall|other: int| 0 <= other < index ==> days[other] <= newest,
+        decreases days.len() - index,
+    ))]
+    while index < days.len() {
+        if days[index] > newest {
+            newest = days[index];
+        }
+        index += 1;
+    }
+    Observed::Known(newest)
+}
+
 #[cfg_attr(
     inventory_verus,
     verifier::when_used_as_spec(classify_stale_ami_chain_spec)
@@ -654,6 +683,45 @@ pub(crate) fn duplicate_rule_pair_count(
     }
 }
 
+pub(crate) struct DerivedSchedulePair {
+    pub(crate) active: Observed<bool>,
+    pub(crate) rule_id: Vec<u8>,
+    pub(crate) frequency: Vec<u8>,
+    pub(crate) expression: Vec<u8>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) fn derive_active_schedule_pairs(
+    mut pairs: Vec<DerivedSchedulePair>,
+) -> (Observed<bool>, Observed<i64>) {
+    let mut rule_ids = Vec::with_capacity(pairs.len());
+    let mut frequencies = Vec::with_capacity(pairs.len());
+    let mut expressions = Vec::with_capacity(pairs.len());
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            rule_ids.len() == frequencies.len(),
+            rule_ids.len() == expressions.len(),
+    ))]
+    loop {
+        let Some(pair) = pairs.pop() else {
+            break;
+        };
+        let Observed::Known(active) = pair.active else {
+            return (Observed::Missing, Observed::Missing);
+        };
+        if active {
+            rule_ids.push(pair.rule_id);
+            frequencies.push(pair.frequency);
+            expressions.push(pair.expression);
+        }
+    }
+    let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
+    if count < 0 {
+        return (Observed::Missing, Observed::Missing);
+    }
+    (Observed::Known(duplicate), Observed::Known(count))
+}
+
 #[cfg(not(inventory_verus))]
 mod schedule_pair_identity {
     use super::*;
@@ -679,12 +747,9 @@ mod schedule_pair_identity {
         let Observed::Known(pairs) = observed else {
             return (Observed::Missing, Observed::Missing);
         };
-        let mut rule_id_values = Vec::with_capacity(pairs.len());
-        let mut frequency_values = Vec::with_capacity(pairs.len());
-        let mut expression_values = Vec::with_capacity(pairs.len());
+        let mut identities = Vec::with_capacity(pairs.len());
         for pair in pairs {
             if pair.rule_id.is_empty()
-                || !matches!(pair.active, Observed::Known(_))
                 || pair.vault_id.is_empty()
                 || pair.resource_selector_id.is_empty()
                 || pair.frequency.is_empty()
@@ -693,18 +758,24 @@ mod schedule_pair_identity {
             {
                 return (Observed::Missing, Observed::Missing);
             }
-            if pair.active == Observed::Known(true) {
-                rule_id_values.push(pair.rule_id.as_bytes().to_vec());
-                frequency_values.push(schedule_identity_bytes(pair));
-                expression_values.push(pair.expression.as_bytes().to_vec());
-            }
+            let active = pair.active;
+            let (rule_id, frequency, expression) = if active == Observed::Known(true) {
+                (
+                    pair.rule_id.as_bytes().to_vec(),
+                    schedule_identity_bytes(pair),
+                    pair.expression.as_bytes().to_vec(),
+                )
+            } else {
+                (Vec::new(), Vec::new(), Vec::new())
+            };
+            identities.push(DerivedSchedulePair {
+                active,
+                rule_id,
+                frequency,
+                expression,
+            });
         }
-        let (duplicate, count) =
-            duplicate_rule_pair_count(rule_id_values, frequency_values, expression_values);
-        if count < 0 {
-            return (Observed::Missing, Observed::Missing);
-        }
-        (Observed::Known(duplicate), Observed::Known(count))
+        derive_active_schedule_pairs(identities)
     }
 }
 
@@ -1086,7 +1157,10 @@ mod native {
         let outcome = match check {
             CheckId::StaleAmiBackingChain => classify_stale_ami_chain(
                 ev.newest_snapshot_epoch_day,
-                ev.newest_ami_creation_epoch_day,
+                match &ev.ami_creation_epoch_days {
+                    Observed::Known(days) => newest_epoch_day(days.clone()),
+                    Observed::Missing | Observed::Partial => Observed::Missing,
+                },
                 ev.live_launch_template_reference,
                 (ev.window_start_epoch_day, ev.window_end_epoch_day),
                 ev.chain_complete,
