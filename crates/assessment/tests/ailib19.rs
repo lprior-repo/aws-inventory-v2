@@ -642,14 +642,7 @@ async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_m
     let subnet_adverse = subnet_adverse.project(Subject::Endpoints)?.into_parts();
     for question in Question::ALL {
         assert_rows(
-            run_consumer(
-                &library,
-                question,
-                &subnet_adverse,
-                None,
-                None,
-            )
-            .await?,
+            run_consumer(&library, question, &subnet_adverse, None, None).await?,
             question,
             expected(question),
         )?;
