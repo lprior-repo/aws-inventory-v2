@@ -1,5 +1,7 @@
 use super::threshold::count_at_threshold;
 use crate::evidence::fact::ObservationKey;
+#[cfg(inventory_verus)]
+use crate::evidence::fact::{observation_key_fields, observation_keys_match};
 #[cfg(not(inventory_verus))]
 use std::vec::Vec;
 #[cfg(inventory_verus)]
@@ -54,28 +56,25 @@ verus! {
 
     impl SubjectIdentity for ObservationKey {
         open spec fn identity_model(&self) -> SubjectIdentityModel {
+            let fields = observation_key_fields(*self);
             SubjectIdentityModel::Observation {
-                stable_id: self.stable_id,
-                period: self.period,
+                stable_id: fields.0,
+                period: fields.1,
             }
         }
 
         fn same_identity(left: &Self, right: &Self) -> (result: bool)
             ensures result == (left.identity_model() == right.identity_model()) {
-            let same_stable = left.stable_id.eq(&right.stable_id);
-            let same_period = left.period == right.period;
-            let same = same_stable && same_period;
+            let same = observation_keys_match(*left, *right);
             proof! {
-                assert(same_stable == (left.stable_id =~= right.stable_id));
                 assert(left.identity_model() == SubjectIdentityModel::Observation {
-                    stable_id: left.stable_id,
-                    period: left.period,
+                    stable_id: observation_key_fields(*left).0,
+                    period: observation_key_fields(*left).1,
                 });
                 assert(right.identity_model() == SubjectIdentityModel::Observation {
-                    stable_id: right.stable_id,
-                    period: right.period,
+                    stable_id: observation_key_fields(*right).0,
+                    period: observation_key_fields(*right).1,
                 });
-                assert(same == (left.identity_model() == right.identity_model()));
             }
             same
         }
@@ -1134,7 +1133,7 @@ verus! {
         matched_with_pricing_spec(observation, pricing)
     }
 
-    pub open spec fn matched_selection_spec<S: SubjectIdentity>(
+    open spec fn matched_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {
@@ -1148,7 +1147,7 @@ verus! {
         }
     }
 
-    pub open spec fn classify_selection_spec<S: SubjectIdentity>(
+    open spec fn classify_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {
