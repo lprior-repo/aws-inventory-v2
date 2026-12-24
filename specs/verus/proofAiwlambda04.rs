@@ -13,15 +13,11 @@ use decision::{
 verus! {
 
 const POLICY: LambdaPolicy = LambdaPolicy {
-    retry_threshold: 10_000_000,
-    recursion_threshold: 10_000_000,
     retry_count_min: 100,
     recursion_depth_min: 10,
-    min_lookback_days: 7,
-    retention_days: 30,
 };
 
-exec fn classifier_retry_active_quantity_is_priced_at_threshold(e: LambdaEvidence) -> (result:
+exec fn classifier_retry_window_quantity_is_priced_at_window_cost(e: LambdaEvidence) -> (result:
     Classification)
     requires
         decision::quantities_valid_spec(e),
@@ -29,10 +25,11 @@ exec fn classifier_retry_active_quantity_is_priced_at_threshold(e: LambdaEvidenc
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
         e.retry_count >= 100,
+        e.dlq_async_complete == Some(true),
         e.retry_gb_seconds == Some(10_000),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
-        result == (Classification::Priced { monthly_savings: 10_000_000 }),
+        result == (Classification::Priced { window_savings: 10_000_000 }),
 {
     let rates = LambdaRates::resolved(1_000);
     assert(rates.usd_micros_per_gb_second == Some(1_000));
@@ -40,15 +37,15 @@ exec fn classifier_retry_active_quantity_is_priced_at_threshold(e: LambdaEvidenc
     proof! {
         reveal(decision::classify_retry_spec);
         reveal(decision::signal_gate_spec);
-        reveal(decision::threshold_classification_spec);
+        reveal(decision::savings_classification_spec);
         reveal(decision::priced_cost_spec);
         assert(decision::priced_cost_spec(10_000, 1_000) == Some(10_000_000));
-        assert(result == (Classification::Priced { monthly_savings: 10_000_000 }));
+        assert(result == (Classification::Priced { window_savings: 10_000_000 }));
     }
     result
 }
 
-exec fn classifier_recursion_active_quantity_is_priced_at_threshold(e: LambdaEvidence) -> (result:
+exec fn classifier_recursion_window_quantity_is_priced_at_window_cost(e: LambdaEvidence) -> (result:
     Classification)
     requires
         decision::quantities_valid_spec(e),
@@ -56,10 +53,11 @@ exec fn classifier_recursion_active_quantity_is_priced_at_threshold(e: LambdaEvi
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
         e.recursive_chain_depth >= 10,
+        e.recursion_guard_complete == Some(true),
         e.recursive_gb_seconds == Some(10_000),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
-        result == (Classification::Priced { monthly_savings: 10_000_000 }),
+        result == (Classification::Priced { window_savings: 10_000_000 }),
 {
     let rates = LambdaRates::resolved(1_000);
     assert(rates.usd_micros_per_gb_second == Some(1_000));
@@ -67,15 +65,15 @@ exec fn classifier_recursion_active_quantity_is_priced_at_threshold(e: LambdaEvi
     proof! {
         reveal(decision::classify_recursion_spec);
         reveal(decision::signal_gate_spec);
-        reveal(decision::threshold_classification_spec);
+        reveal(decision::savings_classification_spec);
         reveal(decision::priced_cost_spec);
         assert(decision::priced_cost_spec(10_000, 1_000) == Some(10_000_000));
-        assert(result == (Classification::Priced { monthly_savings: 10_000_000 }));
+        assert(result == (Classification::Priced { window_savings: 10_000_000 }));
     }
     result
 }
 
-exec fn retry_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidence) -> (result:
+exec fn retry_window_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidence) -> (result:
     Classification)
     requires
         decision::quantities_valid_spec(e),
@@ -83,8 +81,9 @@ exec fn retry_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidenc
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
         e.retry_count >= 100,
+        e.dlq_async_complete == Some(true),
         e.retry_gb_seconds == Some(10_000),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
         result == Classification::NotAssessed(NotAssessedReason::MissingRate),
 {
@@ -100,7 +99,7 @@ exec fn retry_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidenc
     result
 }
 
-exec fn recursion_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidence) -> (result:
+exec fn recursion_window_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidence) -> (result:
     Classification)
     requires
         decision::quantities_valid_spec(e),
@@ -108,8 +107,9 @@ exec fn recursion_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvi
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
         e.recursive_chain_depth >= 10,
+        e.recursion_guard_complete == Some(true),
         e.recursive_gb_seconds == Some(10_000),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
         result == Classification::NotAssessed(NotAssessedReason::MissingRate),
 {
@@ -132,8 +132,9 @@ exec fn retry_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result: Cl
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
         e.retry_count >= 100,
+        e.dlq_async_complete == Some(true),
         e.retry_gb_seconds.is_none(),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
         result == Classification::NotAssessed(NotAssessedReason::MissingQuantity),
 {
@@ -141,6 +142,7 @@ exec fn retry_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result: Cl
     assert(rates.usd_micros_per_gb_second == None);
     let result = decision::classify(CheckId::HighRetrySpend, e, POLICY, rates);
     proof! {
+        reveal(decision::classify_retry_spec);
         reveal(decision::signal_gate_spec);
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
     }
@@ -154,8 +156,9 @@ exec fn recursion_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
         e.recursive_chain_depth >= 10,
+        e.recursion_guard_complete == Some(true),
         e.recursive_gb_seconds.is_none(),
-        e.lookback_days == Some(30),
+        e.lookback_days == Some(1),
     ensures
         result == Classification::NotAssessed(NotAssessedReason::MissingQuantity),
 {
@@ -163,8 +166,54 @@ exec fn recursion_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result
     assert(rates.usd_micros_per_gb_second == None);
     let result = decision::classify(CheckId::RecursiveInvocationCost, e, POLICY, rates);
     proof! {
+        reveal(decision::classify_recursion_spec);
         reveal(decision::signal_gate_spec);
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
+    }
+    result
+}
+
+exec fn retry_missing_dlq_async_is_not_assessed(e: LambdaEvidence) -> (result: Classification)
+    requires
+        decision::quantities_valid_spec(e),
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.retries_observed == Some(true),
+        e.retry_count >= 100,
+        e.dlq_async_complete.is_none(),
+        e.retry_gb_seconds == Some(10_000),
+        e.lookback_days == Some(1),
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
+{
+    let rates = LambdaRates::resolved(1_000);
+    let result = decision::classify(CheckId::HighRetrySpend, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_retry_spec);
+        assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    }
+    result
+}
+
+exec fn recursion_missing_guard_state_is_not_assessed(e: LambdaEvidence) -> (result:
+    Classification)
+    requires
+        decision::quantities_valid_spec(e),
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.recursion_observed == Some(true),
+        e.recursive_chain_depth >= 10,
+        e.recursion_guard_complete.is_none(),
+        e.recursive_gb_seconds == Some(10_000),
+        e.lookback_days == Some(1),
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
+{
+    let rates = LambdaRates::resolved(1_000);
+    let result = decision::classify(CheckId::RecursiveInvocationCost, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_recursion_spec);
+        assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
     }
     result
 }

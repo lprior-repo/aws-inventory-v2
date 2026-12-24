@@ -19,7 +19,7 @@ use inventory_assessment::waste::wlambda04::{
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
-const PERIOD: u64 = 30;
+const PERIOD: u64 = 1;
 const RETRY_COUNT: i128 = 100;
 const RECURSION_DEPTH: i128 = 10;
 
@@ -226,7 +226,7 @@ fn assert_unpriced_result(
         || item.input.evidence != expected_evidence
         || &item.classification != expected
         || !assessment.publication().is_empty()
-        || assessment.priced_total_monthly_savings() != 0
+        || assessment.priced_total_window_savings() != 0
     {
         return Err("assessment did not preserve the expected unpriced result".into());
     }

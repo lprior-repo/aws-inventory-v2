@@ -12,6 +12,10 @@ mod flux_core;
 #[path = "flux_core.rs"]
 mod flux_core;
 
+#[cfg(not(inventory_verus))]
+/// The one complete evidenced window, in days, that both checks price.
+pub const WINDOW_DAYS: i128 = 1;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -23,7 +27,7 @@ impl CheckId {
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::HighRetrySpend => "wlambda04.high_retry_spend",
-            CheckId::RecursiveInvocationCost => "wlambda04.recursive_invocation_cost",
+            CheckId::RecursiveInvocationCost => "wlambda04.recursive_invocation_cost_signal",
         }
     }
 
@@ -51,8 +55,10 @@ pub struct LambdaEvidence {
     pub(crate) function_class: FunctionClass,
     pub(crate) retries_observed: Option<bool>,
     pub(crate) retry_count: i128,
+    pub(crate) dlq_async_complete: Option<bool>,
     pub(crate) recursion_observed: Option<bool>,
     pub(crate) recursive_chain_depth: i128,
+    pub(crate) recursion_guard_complete: Option<bool>,
     pub(crate) retry_gb_seconds: Option<i128>,
     pub(crate) recursive_gb_seconds: Option<i128>,
     pub(crate) lookback_days: Option<i128>,
@@ -106,8 +112,10 @@ impl LambdaEvidence {
             function_class: FunctionClass::DeployedFunction,
             retries_observed: None,
             retry_count: 0,
+            dlq_async_complete: None,
             recursion_observed: None,
             recursive_chain_depth: 0,
+            recursion_guard_complete: None,
             retry_gb_seconds: None,
             recursive_gb_seconds: None,
             lookback_days: None,
@@ -118,6 +126,8 @@ impl LambdaEvidence {
 
 #[cfg(inventory_verus)]
 verus! {
+
+pub const WINDOW_DAYS: i128 = 1;
 
 pub(super) open spec fn deployed_identity_matches_spec(
     evidence: LambdaEvidence,
@@ -172,23 +182,23 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
     PolicyDescriptor {
         id: CheckId::HighRetrySpend,
         eligible_kind: "AWS::Lambda::Function (deployed)",
-        aws_source: "Lambda function configuration and CloudWatch retry telemetry",
-        units: "retry-attributable GB-seconds per month; USD micros per GB-second",
-        signal: "Observed retries with evidenced monthly GB-second quantity priced at the bound rate",
-        threshold: "At least 100 retries in one day and positive monthly priced quantity >= USD 10 per month",
-        lookback: "At least 7 evidenced days; quantity normalized to monthly GB-seconds",
-        exclusions: "Missing function identity, retries, quantity, interval or resolved rate; non-deployed function",
+        aws_source: "Lambda function configuration, CloudWatch retry telemetry and DLQ/async metrics",
+        units: "billed GB-seconds of the one evidenced 24h window; USD micros per GB-second",
+        signal: "At least 100 retry attempts in the window with complete DLQ/async metrics; savings are billed GB-seconds of that window times the resolved rate",
+        threshold: "At least 100 retry attempts in the window; a positive priced amount is published, with no minimum dollar threshold",
+        lookback: "Exactly one complete 24h window (WINDOW_DAYS = 1); the amount is not projected to any other period",
+        exclusions: "Fewer than 100 retries (NotEligible); missing identity, retry count, DLQ/async completeness, billed GB-seconds, window or resolved rate (NotAssessed); non-deployed function",
         remediation: "Review retry behavior, destinations and invocation fan-out; no automatic change",
     },
     PolicyDescriptor {
         id: CheckId::RecursiveInvocationCost,
         eligible_kind: "AWS::Lambda::Function (deployed)",
-        aws_source: "Lambda recursion configuration and correlated invocation records for same-ARN request chains",
-        units: "Same-ARN recursive invocation chain depth (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing",
-        signal: "Observed same-ARN chain depth of at least 10 in one request chain indicates recursion hygiene risk, not billed invocations or savings",
-        threshold: "Chain depth of at least 10 in one request chain and positive monthly priced quantity >= USD 10 per month; chain depth alone is never priced",
-        lookback: "At least 7 evidenced days of correlated invocation records and separately evidenced billed-quantity intervals",
-        exclusions: "Uncorrelated or incomplete traces, chain depth below 10 and intentional fan-out; missing function identity, billed quantity, interval or resolved rate; non-deployed function",
+        aws_source: "Lambda recursion guard state and correlated invocation records for same-ARN request chains",
+        units: "same-ARN recursive chain depth (Count) and billed GB-seconds of the same one 24h window; USD micros per GB-second",
+        signal: "Same-ARN chain depth of at least 10 in one request chain with recursion-guard state evidenced; savings are billed GB-seconds of that window times the resolved rate",
+        threshold: "Chain depth of at least 10 in one request chain; a positive priced amount is published, with no minimum dollar threshold; chain depth alone is never priced",
+        lookback: "Exactly one complete 24h window (WINDOW_DAYS = 1) of correlated invocation records and billed-quantity intervals",
+        exclusions: "Chain depth below 10 (NotEligible); uncorrelated or incomplete records and missing identity, recursion-guard state, billed quantity, window or resolved rate (NotAssessed); non-deployed function",
         remediation: "Review recursive triggers and invocation depth; protect data before changing triggers",
     },
 ];
@@ -196,24 +206,16 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaPolicy {
-    pub retry_threshold: i128,
-    pub recursion_threshold: i128,
     pub retry_count_min: i128,
     pub recursion_depth_min: i128,
-    pub min_lookback_days: i128,
-    pub retention_days: i128,
 }
 
 #[cfg(not(inventory_verus))]
 impl LambdaPolicy {
     pub const fn default_policy() -> Self {
         Self {
-            retry_threshold: 10_000_000,
-            recursion_threshold: 10_000_000,
             retry_count_min: 100,
             recursion_depth_min: 10,
-            min_lookback_days: 7,
-            retention_days: 30,
         }
     }
 }
@@ -284,11 +286,13 @@ pub enum NotAssessedReason {
     ConflictingDuplicate,
 }
 
+/// `Priced` carries the billed amount of the evidenced window in USD micros.
+/// `BelowThreshold` carries a non-positive window cost, which publishes nothing.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    Priced { monthly_savings: i128 },
-    BelowThreshold { monthly_cost: i128 },
+    Priced { window_savings: i128 },
+    BelowThreshold { window_cost: i128 },
     NotAssessed(NotAssessedReason),
     NotEligible,
 }
@@ -315,23 +319,11 @@ pub(super) open spec fn resolved_rate_spec(rates: LambdaRates) -> Option<i128> {
     }
 }
 
-pub open spec fn threshold_classification_spec(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
-        Classification::Priced { monthly_savings: cost }
+pub open spec fn savings_classification_spec(cost: i128) -> Classification {
+    if cost > 0 {
+        Classification::Priced { window_savings: cost }
     } else {
-        Classification::BelowThreshold { monthly_cost: cost }
-    }
-}
-
-pub open spec fn either_side_spec(cost: i128, threshold: i128) -> bool {
-    match threshold_classification_spec(cost, threshold) {
-        Classification::Priced { monthly_savings } => {
-            monthly_savings == cost && cost > 0 && cost >= threshold
-        },
-        Classification::BelowThreshold { monthly_cost } => {
-            monthly_cost == cost && (cost <= 0 || cost < threshold)
-        },
-        _ => false,
+        Classification::BelowThreshold { window_cost: cost }
     }
 }
 
@@ -342,27 +334,16 @@ pub open spec fn priced_cost_spec(quantity: i128, rate: i128) -> Option<i128> {
 
 pub(super) open spec fn signal_gate_spec(
     quantity: Option<i128>,
-    lookback: Option<i128>,
-    policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> Classification {
-    match lookback {
-        None => Classification::NotAssessed(NotAssessedReason::MissingLookback),
-        Some(days) if days < 0 => Classification::NotAssessed(
-            NotAssessedReason::InvalidLookback,
-        ),
-        Some(days) if days < policy.min_lookback_days => Classification::NotAssessed(
-            NotAssessedReason::InvalidLookback,
-        ),
-        Some(_) => match quantity {
-            None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-            Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-            Some(qty) => match resolved_rate_spec(rates) {
-                None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                Some(rate) => match priced_cost_spec(qty, rate) {
-                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                    Some(cost) => Classification::Priced { monthly_savings: cost },
-                },
+    match quantity {
+        None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
+        Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        Some(qty) => match resolved_rate_spec(rates) {
+            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(rate) => match priced_cost_spec(qty, rate) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(cost) => savings_classification_spec(cost),
             },
         },
     }
@@ -385,27 +366,16 @@ pub(super) open spec fn classify_retry_spec(
                 Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
             } else if e.retry_count < policy.retry_count_min {
                 Classification::NotEligible
+            } else if e.dlq_async_complete != Some(true) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match e.lookback_days {
-                Some(days) => days < 0 || days < policy.min_lookback_days,
-                None => false,
-            } {
+            } else if e.lookback_days != Some(WINDOW_DAYS) {
                 Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else {
-                match signal_gate_spec(e.retry_gb_seconds, e.lookback_days, policy, rates) {
-                    Classification::Priced { monthly_savings }
-                        if e.lookback_days.unwrap() < policy.retention_days =>
-                    {
-                        Classification::NotEligible
-                    }
-                    Classification::Priced { monthly_savings } => {
-                        threshold_classification_spec(monthly_savings, policy.retry_threshold)
-                    },
-                    other => other,
-                }
+                signal_gate_spec(e.retry_gb_seconds, rates)
             }
         },
         FunctionClass::Other => Classification::NotEligible,
@@ -429,30 +399,16 @@ pub(super) open spec fn classify_recursion_spec(
                 Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
             } else if e.recursive_chain_depth < policy.recursion_depth_min {
                 Classification::NotEligible
+            } else if e.recursion_guard_complete != Some(true) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match e.lookback_days {
-                Some(days) => days < 0 || days < policy.min_lookback_days,
-                None => false,
-            } {
+            } else if e.lookback_days != Some(WINDOW_DAYS) {
                 Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else {
-                match signal_gate_spec(e.recursive_gb_seconds, e.lookback_days, policy, rates) {
-                    Classification::Priced { monthly_savings }
-                        if e.lookback_days.unwrap() < policy.retention_days =>
-                    {
-                        Classification::NotEligible
-                    }
-                    Classification::Priced { monthly_savings } => {
-                        threshold_classification_spec(
-                            monthly_savings,
-                            policy.recursion_threshold,
-                        )
-                    },
-                    other => other,
-                }
+                signal_gate_spec(e.recursive_gb_seconds, rates)
             }
         },
         FunctionClass::Other => Classification::NotEligible,
@@ -460,9 +416,7 @@ pub(super) open spec fn classify_recursion_spec(
 }
 
 pub open spec fn policy_is_valid_spec(policy: LambdaPolicy) -> bool {
-    policy.retry_threshold > 0 && policy.recursion_threshold > 0 && policy.retry_count_min > 0
-        && policy.recursion_depth_min > 0 && policy.min_lookback_days >= 0
-        && policy.retention_days >= 0
+    policy.retry_count_min > 0 && policy.recursion_depth_min > 0
 }
 
 pub(super) open spec fn classify_spec(
@@ -482,22 +436,23 @@ pub(super) open spec fn classify_spec(
 }
 
 }
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == threshold_classification_spec(cost, threshold),
+    result == savings_classification_spec(cost),
 ))]
-pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if flux_core::threshold_met(cost, threshold) {
+pub fn savings_classification(cost: i128) -> Classification {
+    let result = if flux_core::savings_positive(cost) {
         Classification::Priced {
-            monthly_savings: cost,
+            window_savings: cost,
         }
     } else {
-        Classification::BelowThreshold { monthly_cost: cost }
+        Classification::BelowThreshold { window_cost: cost }
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == threshold_classification_spec(cost, threshold)) by {
-            reveal(threshold_classification_spec);
+        assert(result == savings_classification_spec(cost)) by {
+            reveal(savings_classification_spec);
         }
     }
     result
@@ -558,41 +513,27 @@ fn priced_cost(quantity: i128, rate: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == signal_gate_spec(quantity, lookback, policy, rates),
+    result == signal_gate_spec(quantity, rates),
 ))]
-fn signal_gate(
-    quantity: Option<i128>,
-    lookback: Option<i128>,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    let result = match lookback {
-        None => Classification::NotAssessed(NotAssessedReason::MissingLookback),
-        Some(days) if days < 0 => Classification::NotAssessed(NotAssessedReason::InvalidLookback),
-        Some(days) if days < policy.min_lookback_days => {
-            Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-        }
-        Some(_) => match quantity {
-            None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-            Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-            Some(qty) => match resolved_rate(rates) {
-                None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                Some(rate) => match priced_cost(qty, rate) {
-                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                    Some(cost) => Classification::Priced {
-                        monthly_savings: cost,
-                    },
-                },
+fn signal_gate(quantity: Option<i128>, rates: LambdaRates) -> Classification {
+    let result = match quantity {
+        None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
+        Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        Some(qty) => match resolved_rate(rates) {
+            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(rate) => match priced_cost(qty, rate) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(cost) => savings_classification(cost),
             },
         },
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == signal_gate_spec(quantity, lookback, policy, rates)) by {
+        assert(result == signal_gate_spec(quantity, rates)) by {
             reveal(signal_gate_spec);
             reveal(resolved_rate_spec);
             reveal(priced_cost_spec);
-            reveal(threshold_classification_spec);
+            reveal(savings_classification_spec);
         }
     }
     result
@@ -615,27 +556,16 @@ fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -
                 Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
             } else if e.retry_count < policy.retry_count_min {
                 Classification::NotEligible
+            } else if e.dlq_async_complete != Some(true) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match e.lookback_days {
-                Some(days) => days < 0 || days < policy.min_lookback_days,
-                None => false,
-            } {
+            } else if e.lookback_days != Some(WINDOW_DAYS) {
                 Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else {
-                match signal_gate(e.retry_gb_seconds, e.lookback_days, policy, rates) {
-                    Classification::Priced { .. }
-                        if e.lookback_days.unwrap_or(0) < policy.retention_days =>
-                    {
-                        Classification::NotEligible
-                    }
-                    Classification::Priced { monthly_savings } => {
-                        threshold_classification(monthly_savings, policy.retry_threshold)
-                    }
-                    other => other,
-                }
+                signal_gate(e.retry_gb_seconds, rates)
             }
         }
         FunctionClass::Other => Classification::NotEligible,
@@ -645,7 +575,6 @@ fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -
         assert(result == classify_retry_spec(e, policy, rates)) by {
             reveal(classify_retry_spec);
             reveal(signal_gate_spec);
-            reveal(threshold_classification_spec);
         }
     }
     result
@@ -672,27 +601,16 @@ fn classify_recursion(
                 Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
             } else if e.recursive_chain_depth < policy.recursion_depth_min {
                 Classification::NotEligible
+            } else if e.recursion_guard_complete != Some(true) {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match e.lookback_days {
-                Some(days) => days < 0 || days < policy.min_lookback_days,
-                None => false,
-            } {
+            } else if e.lookback_days != Some(WINDOW_DAYS) {
                 Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else {
-                match signal_gate(e.recursive_gb_seconds, e.lookback_days, policy, rates) {
-                    Classification::Priced { .. }
-                        if e.lookback_days.unwrap_or(0) < policy.retention_days =>
-                    {
-                        Classification::NotEligible
-                    }
-                    Classification::Priced { monthly_savings } => {
-                        threshold_classification(monthly_savings, policy.recursion_threshold)
-                    }
-                    other => other,
-                }
+                signal_gate(e.recursive_gb_seconds, rates)
             }
         }
         FunctionClass::Other => Classification::NotEligible,
@@ -702,7 +620,6 @@ fn classify_recursion(
         assert(result == classify_recursion_spec(e, policy, rates)) by {
             reveal(classify_recursion_spec);
             reveal(signal_gate_spec);
-            reveal(threshold_classification_spec);
         }
     }
     result
@@ -713,12 +630,7 @@ fn classify_recursion(
     result == policy_is_valid_spec(policy),
 ))]
 fn policy_is_valid(policy: LambdaPolicy) -> bool {
-    policy.retry_threshold > 0
-        && policy.recursion_threshold > 0
-        && policy.retry_count_min > 0
-        && policy.recursion_depth_min > 0
-        && policy.min_lookback_days >= 0
-        && policy.retention_days >= 0
+    policy.retry_count_min > 0 && policy.recursion_depth_min > 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

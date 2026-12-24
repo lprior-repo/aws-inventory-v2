@@ -12,25 +12,25 @@ Checks == {"high-retry-spend", "recursive-invocation-cost"}
 CheckIDs == [check \in Checks |->
                 IF check = "high-retry-spend"
                 THEN "wlambda04.high_retry_spend"
-                ELSE "wlambda04.recursive_invocation_cost"]
+                ELSE "wlambda04.recursive_invocation_cost_signal"]
 Kinds == {"AWS::Lambda::Function", "other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Missing == -999999
-QuantityDomain == {Missing, -1, 0, 9, 10, 11, 100, 9999, 10000, 12000, 1000000}
-LookbackDomain == {Missing, -1, 0, 6, 7, 29, 30}
+WindowDays == 1
+QuantityDomain == {Missing, -1, 0, 1, 9, 10, 11, 100, 9999, 10000, 12000, 1000000}
+LookbackDomain == {Missing, -1, 0, 1, 6, 30}
 RateDomain == {Missing, -1, 1, 1000, 100000000}
 ObservationDomain == {"observed", "absent", "unknown"}
-Threshold == 10000000
+AsyncDomain == {"complete", "incomplete", "missing"}
 RetryCountMin == 100
 RecursionDepthMin == 10
-RetentionPolicy == [min_lookback_days |-> 7, retention_days |-> 30]
 
 Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
     [check |-> check, kind |-> kind,
      retries_observed |-> retries, retry_qty |-> retry_qty,
      recursion_observed |-> recursion, rec_qty |-> rec_qty,
-     lookback |-> lookback, rate |-> rate, threshold |-> Threshold,
-     policy |-> RetentionPolicy,
+     lookback |-> lookback, rate |-> rate,
+     dlq_async |-> "complete", recursion_guard |-> "complete",
      deployed_identity |-> 7,
      resource_digest |-> 7,
      retry_count |-> IF retries = "observed" THEN 1000 ELSE 0,
@@ -42,21 +42,20 @@ Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
      evidence_reference |-> 13, bound_evidence_reference |-> 13,
      evidence |-> check, period |-> lookback, bound_period |-> lookback]
 
-RetryPriced == Base("high-retry-spend", "AWS::Lambda::Function", "observed", 10000, "absent", Missing, 30, 1000)
+RetryPriced == Base("high-retry-spend", "AWS::Lambda::Function", "observed", 10000, "absent", Missing, WindowDays, 1000)
 RetryOtherAccount == [RetryPriced EXCEPT !.resource.account = "210987654321"]
 RetryZeroCount == [RetryPriced EXCEPT !.retry_count = 0]
-RecursionPriced == Base("recursive-invocation-cost", "AWS::Lambda::Function", "absent", Missing, "observed", 12000, 30, 1000)
+RecursionPriced == Base("recursive-invocation-cost", "AWS::Lambda::Function", "absent", Missing, "observed", 12000, WindowDays, 1000)
 RecursionZeroDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = 0]
 RetryBelowCount == [RetryPriced EXCEPT !.retry_count = RetryCountMin - 1]
 RecursionBelowDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = RecursionDepthMin - 1]
-AtThreshold == Base("high-retry-spend", "AWS::Lambda::Function", "observed", 10000, "absent", Missing, 30, 1000)
-Below == [AtThreshold EXCEPT !.retry_qty = 9999]
-NoLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = 30, !.bound_period = 30]
-NoRetryLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = 30, !.bound_period = 30]
-NoRecursionLookback == [RecursionPriced EXCEPT !.lookback = Missing, !.period = 30, !.bound_period = 30]
+MinimalPositive == [RetryPriced EXCEPT !.retry_qty = 1, !.rate = 1]
+NoLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
+NoRetryLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
+NoRecursionLookback == [RecursionPriced EXCEPT !.lookback = Missing, !.period = WindowDays, !.bound_period = WindowDays]
 ShortLookback == [RetryPriced EXCEPT !.lookback = 6, !.period = 6, !.bound_period = 6]
 NegativeLookback == [RetryPriced EXCEPT !.lookback = -1]
-Young == [RetryPriced EXCEPT !.lookback = 29, !.period = 29, !.bound_period = 29]
+MultiDayLookback == [RetryPriced EXCEPT !.lookback = 30, !.period = 30, !.bound_period = 30]
 NoRate == [RetryPriced EXCEPT !.rate = Missing]
 NoRetryQty == [RetryPriced EXCEPT !.retry_qty = Missing]
 NoRecQty == [RecursionPriced EXCEPT !.rec_qty = Missing]
@@ -67,6 +66,9 @@ RetriesAbsent == [RetryPriced EXCEPT !.retries_observed = "absent"]
 RecursionAbsent == [RecursionPriced EXCEPT !.recursion_observed = "absent"]
 RetriesUnknown == [RetryPriced EXCEPT !.retries_observed = "unknown"]
 RecursionUnknown == [RecursionPriced EXCEPT !.recursion_observed = "unknown"]
+DlqMissing == [RetryPriced EXCEPT !.dlq_async = "missing"]
+DlqIncomplete == [RetryPriced EXCEPT !.dlq_async = "incomplete"]
+GuardMissing == [RecursionPriced EXCEPT !.recursion_guard = "missing"]
 OtherKind == [RetryPriced EXCEPT !.kind = "other"]
 NoIdentity == [RetryPriced EXCEPT !.deployed_identity = Missing]
 RetryNoIdentity == [RetryPriced EXCEPT !.deployed_identity = Missing]
@@ -88,10 +90,10 @@ RetryTampered == BindingAdverse(RetryPriced)
 RecursionTampered == BindingAdverse(RecursionPriced)
 OtherKindTampered == BindingAdverse(OtherKind)
 
-AllInputs == {RetryPriced, RetryOtherAccount, RecursionPriced, RetryZeroCount, RecursionZeroDepth, RetryBelowCount, RecursionBelowDepth, Below, NoLookback, NoRetryLookback, NoRecursionLookback, ShortLookback,
-              NegativeLookback, Young, NoRate, NoRetryQty, NoRecQty,
+AllInputs == {RetryPriced, RetryOtherAccount, RecursionPriced, RetryZeroCount, RecursionZeroDepth, RetryBelowCount, RecursionBelowDepth, MinimalPositive, NoLookback, NoRetryLookback, NoRecursionLookback, ShortLookback,
+              NegativeLookback, MultiDayLookback, NoRate, NoRetryQty, NoRecQty,
               NegativeQty, NegativeRate, ZeroCost, RetriesAbsent,
-              RecursionAbsent, RetriesUnknown, RecursionUnknown, OtherKind, NoIdentity,
+              RecursionAbsent, RetriesUnknown, RecursionUnknown, DlqMissing, DlqIncomplete, GuardMissing, OtherKind, NoIdentity,
               RetryTampered, RecursionTampered,
               OtherKindTampered, RetryPeriodAdverse, RecursionPeriodAdverse,
               RetryMismatchedIdentity, RecursionMismatchedIdentity,
@@ -106,11 +108,11 @@ BindingRecoveryCalls == <<RetryPriced, RetryTampered, RetryPriced,
 Calls == CASE Scenario = "happy" -> <<RetryPriced, RecursionPriced>>
           [] Scenario = "failure" ->
                <<RetryPriced, NoLookback, RetryPriced, NoRetryQty, NoRate,
-                 ZeroCost, Young, OtherKind, RecursionAbsent,
+                 ZeroCost, MultiDayLookback, OtherKind, RecursionAbsent,
                  RecursionPriced>>
           [] Scenario = "binding" -> BindingCalls
           [] Scenario = "binding-recovery" -> BindingRecoveryCalls
-          [] OTHER -> <<AtThreshold, Below>>
+          [] Scenario = "edge" -> <<MinimalPositive, ZeroCost>>
 
 CallLimit == Len(Calls)
 
@@ -136,6 +138,11 @@ CountAtGate(input) ==
     THEN input.retry_count >= RetryCountMin
     ELSE input.recursive_chain_depth >= RecursionDepthMin
 
+GuardComplete(input) ==
+    IF input.check = "high-retry-spend"
+    THEN input.dlq_async = "complete"
+    ELSE input.recursion_guard = "complete"
+
 SignalEligible(input) ==
     /\ input.kind = "AWS::Lambda::Function"
      /\ IF input.check = "high-retry-spend"
@@ -146,15 +153,11 @@ SignalChecked(input) ==
     IF input.check = "high-retry-spend"
      THEN input.retry_qty ELSE input.rec_qty
 
-RequiredPresent(input) ==
-    /\ input.lookback >= 0
-    /\ input.lookback # Missing
-    /\ input.lookback >= input.policy.min_lookback_days
-    /\ input.rate >= 0
-    /\ input.retry_qty >= 0 \/ input.retry_qty = Missing
-    /\ input.rec_qty >= 0 \/ input.rec_qty = Missing
-    /\ SignalChecked(input) >= 0
-    /\ SignalChecked(input) # Missing
+QuantitiesValid(input) ==
+    /\ input.retry_count >= 0
+    /\ input.recursive_chain_depth >= 0
+    /\ (input.retry_qty = Missing \/ input.retry_qty >= 0)
+    /\ (input.rec_qty = Missing \/ input.rec_qty >= 0)
 
 Cost(input) == SignalChecked(input) * input.rate
 
@@ -167,33 +170,29 @@ Classify(input) ==
     ELSE IF input.check = "recursive-invocation-cost" /\ input.recursion_observed = "unknown" THEN "not-assessed"
     ELSE IF ~SignalEligible(input) THEN "not-eligible"
     ELSE IF ~CountValid(input) THEN "not-assessed"
-    ELSE IF input.check = "high-retry-spend" /\ input.retry_count < RetryCountMin THEN "not-eligible"
-    ELSE IF input.check = "recursive-invocation-cost" /\ input.recursive_chain_depth < RecursionDepthMin THEN "not-eligible"
-    ELSE IF ~RequiredPresent(input) THEN "not-assessed"
-    ELSE IF input.lookback < input.policy.retention_days THEN "not-eligible"
-    ELSE IF Cost(input) <= 0 \/ Cost(input) < input.threshold THEN "below-threshold"
-    ELSE "priced"
+    ELSE IF ~CountAtGate(input) THEN "not-eligible"
+    ELSE IF ~GuardComplete(input) THEN "not-assessed"
+    ELSE IF ~QuantitiesValid(input) THEN "not-assessed"
+    ELSE IF input.lookback = Missing \/ input.lookback # WindowDays THEN "not-assessed"
+    ELSE IF SignalChecked(input) = Missing THEN "not-assessed"
+    ELSE IF input.rate = Missing \/ input.rate < 0 THEN "not-assessed"
+    ELSE IF Cost(input) > 0 THEN "priced"
+    ELSE "below-threshold"
 
 Reason(input) ==
     IF Classify(input) = "not-assessed"
      THEN IF input.kind = "AWS::Lambda::Function" /\ input.deployed_identity < 0 THEN "missing-identity"
          ELSE IF input.lookback # Missing /\ input.lookback # input.period THEN "invalid-period"
          ELSE IF ~ObservationBindingValid(input) THEN "invalid-binding"
-         ELSE IF input.kind = "AWS::Lambda::Function" /\ input.check = "high-retry-spend" /\ input.retries_observed = "unknown" THEN "missing-observation"
-         ELSE IF input.kind = "AWS::Lambda::Function" /\ input.check = "recursive-invocation-cost" /\ input.recursion_observed = "unknown" THEN "missing-observation"
-         ELSE IF input.kind = "AWS::Lambda::Function" /\ ~SignalEligible(input) THEN "not-eligible"
-         ELSE IF input.kind = "AWS::Lambda::Function" /\ ~CountValid(input) THEN "invalid-signal-count"
-         ELSE IF input.kind = "AWS::Lambda::Function" /\ ~RequiredPresent(input)
-              THEN IF input.lookback = Missing THEN "missing-lookback"
-                   ELSE IF input.lookback < 0 \/ input.lookback < input.policy.min_lookback_days
-                        THEN "invalid-lookback"
-                   ELSE IF input.lookback # input.period THEN "invalid-period"
-                   ELSE IF SignalChecked(input) = Missing THEN "missing-quantity"
-                   ELSE IF input.rate = Missing \/ input.rate < 0 THEN "missing-rate"
-                   ELSE "invalid-quantity"
-         ELSE IF input.lookback # Missing /\ input.lookback # input.period THEN "invalid-period"
-         ELSE IF ~ObservationBindingValid(input) THEN "invalid-binding"
-         ELSE "invalid-quantity"
+         ELSE IF input.check = "high-retry-spend" /\ input.retries_observed = "unknown" THEN "missing-observation"
+         ELSE IF input.check = "recursive-invocation-cost" /\ input.recursion_observed = "unknown" THEN "missing-observation"
+         ELSE IF ~CountValid(input) THEN "invalid-signal-count"
+         ELSE IF ~GuardComplete(input) THEN "missing-observation"
+         ELSE IF ~QuantitiesValid(input) THEN "invalid-quantity"
+         ELSE IF input.lookback = Missing THEN "missing-lookback"
+         ELSE IF input.lookback # WindowDays THEN "invalid-lookback"
+         ELSE IF SignalChecked(input) = Missing THEN "missing-quantity"
+         ELSE "missing-rate"
     ELSE IF Classify(input) = "below-threshold" THEN "below-threshold"
     ELSE IF Classify(input) = "not-eligible" THEN "not-eligible"
     ELSE "priced"
@@ -293,6 +292,8 @@ TypeOK ==
         /\ input.rate \in RateDomain
         /\ input.retries_observed \in ObservationDomain
         /\ input.recursion_observed \in ObservationDomain
+        /\ input.dlq_async \in AsyncDomain
+        /\ input.recursion_guard \in AsyncDomain
 
 EvidenceTypes ==
     /\ RetryPriced.check # RecursionPriced.check
@@ -306,7 +307,7 @@ EvidenceTypes ==
     /\ NoRecQty.rec_qty = Missing
     /\ NoLookback.lookback = Missing
     /\ ShortLookback.lookback = 6
-    /\ Below.retry_qty = 9999
+    /\ MinimalPositive.retry_qty = 1
 
 PositiveSignalCounts ==
     /\ Classify(RetryZeroCount) = "not-assessed"
@@ -328,10 +329,10 @@ EligibilityIsolatesCheck ==
         Classify(input) # "not-eligible" => input.kind = "AWS::Lambda::Function"
     /\ RetryPriced.check # RecursionPriced.check
 
-ThresholdEitherSide ==
-    /\ Classify(AtThreshold) = "priced" /\ Savings(AtThreshold) = Threshold
-    /\ Classify(Below) = "below-threshold" /\ Savings(Below) = 0
-    /\ Cost(AtThreshold) = Threshold
+PricedIffEvidencedWindow ==
+    /\ Classify(MinimalPositive) = "priced" /\ Savings(MinimalPositive) = 1
+    /\ Classify(ZeroCost) = "below-threshold" /\ Savings(ZeroCost) = 0
+    /\ Cost(MinimalPositive) = 1
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
              (input.kind = "AWS::Lambda::Function"
@@ -340,9 +341,12 @@ ThresholdEitherSide ==
              /\ ObservationBindingValid(input)
              /\ CountValid(input)
              /\ CountAtGate(input)
-             /\ RequiredPresent(input)
-             /\ input.lookback >= input.policy.retention_days
-             /\ Cost(input) > 0 /\ Cost(input) >= input.threshold)
+             /\ GuardComplete(input)
+             /\ QuantitiesValid(input)
+             /\ input.lookback = WindowDays
+             /\ SignalChecked(input) # Missing
+             /\ input.rate >= 0
+             /\ Cost(input) > 0)
 
 NotAssessedHasNoSavings ==
     /\ Classify(NoLookback) = "not-assessed"
@@ -370,12 +374,23 @@ NotAssessedHasNoSavings ==
 PricedSavingsEqualsCost ==
     \A input \in AllInputs : Classify(input) = "priced" => Savings(input) = Cost(input)
 
-RetentionBlocksGuidance ==
-    /\ Classify(Young) = "not-eligible" /\ Savings(Young) = 0
+OnlyEvidencedWindowPriced ==
+    /\ Classify(MultiDayLookback) = "not-assessed"
+    /\ Reason(MultiDayLookback) = "invalid-lookback"
+    /\ Savings(MultiDayLookback) = 0
     /\ \A input \in AllInputs :
-        (SignalEligible(input) /\ ObservationBindingValid(input) /\ RequiredPresent(input)
-         /\ input.lookback < input.policy.retention_days) =>
-            Classify(input) = "not-eligible"
+        Classify(input) = "priced" => input.lookback = WindowDays
+
+AsyncEvidenceRequired ==
+    /\ Classify(DlqMissing) = "not-assessed"
+    /\ Reason(DlqMissing) = "missing-observation"
+    /\ Savings(DlqMissing) = 0
+    /\ Classify(DlqIncomplete) = "not-assessed"
+    /\ Reason(DlqIncomplete) = "missing-observation"
+    /\ Savings(DlqIncomplete) = 0
+    /\ Classify(GuardMissing) = "not-assessed"
+    /\ Reason(GuardMissing) = "missing-observation"
+    /\ Savings(GuardMissing) = 0
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -418,10 +433,6 @@ TamperedEvidenceNeverPublishes ==
     /\ Classify(RecursionUnknown) = "not-assessed"
     /\ Reason(RecursionUnknown) = "missing-observation"
     /\ Savings(RecursionUnknown) = 0
-    /\ Reason(RetryTampered) = "invalid-binding"
-    /\ Savings(RetryTampered) = 0
-    /\ Classify(RecursionTampered) = "not-assessed"
-    /\ Reason(RecursionTampered) = "invalid-binding"
     /\ Classify(RetryMismatchedIdentity) = "not-assessed"
     /\ Reason(RetryMismatchedIdentity) = "invalid-binding"
     /\ Savings(RetryMismatchedIdentity) = 0
@@ -430,6 +441,7 @@ TamperedEvidenceNeverPublishes ==
     /\ Savings(RecursionMismatchedIdentity) = 0
     /\ Reason(RecursionTampered) = "invalid-binding"
     /\ Savings(RecursionTampered) = 0
+    /\ Classify(RecursionTampered) = "not-assessed"
     /\ ~BindingMatches(RetryTampered)
     /\ ~BindingMatches(RecursionTampered)
     /\ BindingMatches(RetryPeriodAdverse)
@@ -472,7 +484,8 @@ FailureWitness ==
     /\ history[5].reason = "missing-rate" /\ history[5].savings = 0
     /\ history[6] = Result(ZeroCost) /\ history[6].classification = "below-threshold"
     /\ history[6].savings = 0
-    /\ history[7] = Result(Young) /\ history[7].classification = "not-eligible"
+    /\ history[7] = Result(MultiDayLookback) /\ history[7].classification = "not-assessed"
+    /\ history[7].reason = "invalid-lookback" /\ history[7].savings = 0
     /\ history[8] = Result(OtherKind) /\ history[8].classification = "not-eligible"
     /\ history[9] = Result(RecursionAbsent) /\ history[9].classification = "not-eligible"
     /\ history[10] = Result(RecursionPriced) /\ history[10].classification = "priced"
@@ -483,8 +496,9 @@ FailureWitness ==
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(AtThreshold) /\ history[1].savings = Threshold
-    /\ history[2] = Result(Below) /\ history[2].classification = "below-threshold"
+    /\ history[1] = Result(MinimalPositive) /\ history[1].classification = "priced"
+    /\ history[1].savings = 1
+    /\ history[2] = Result(ZeroCost) /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
     /\ public_result = history[2] /\ modeled_consumer_result = ModelConsumerProject(public_result)
     /\ publication = <<>>
@@ -525,14 +539,6 @@ BindingRecoveryAfterReject ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 8
-    /\ history[1].classification = "priced" /\ history[1].savings = 10000000
-    /\ history[2].classification = "not-assessed" /\ history[2].reason = "invalid-binding" /\ history[2].savings = 0
-    /\ history[3].classification = "priced" /\ history[3].savings = 10000000
-    /\ history[4].classification = "not-assessed" /\ history[4].reason = "invalid-period" /\ history[4].savings = 0
-    /\ history[5].classification = "priced" /\ history[5].savings = 10000000
-    /\ history[6].classification = "priced" /\ history[6].savings = 12000000
-    /\ history[7].classification = "not-assessed" /\ history[7].reason = "invalid-binding" /\ history[7].savings = 0
-    /\ history[8].classification = "priced" /\ history[8].savings = 12000000
     /\ history = <<Result(RetryPriced), Result(RetryTampered), Result(RetryPriced),
                    Result(RetryPeriodAdverse), Result(RetryPriced), Result(RecursionPriced),
                    Result(RecursionTampered), Result(RecursionPriced)>>

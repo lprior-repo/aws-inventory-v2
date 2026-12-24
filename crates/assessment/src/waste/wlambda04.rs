@@ -9,7 +9,7 @@ use crate::evidence::meter::{
 pub use decision::{
     CheckId, Classification, FunctionClass, LambdaEvidence, LambdaEvidenceBindingError,
     LambdaPolicy, LambdaRates, NotAssessedReason, POLICY_TABLE, PolicyDescriptor, classify,
-    threshold_classification,
+    savings_classification,
 };
 
 #[cfg(not(inventory_verus))]
@@ -300,8 +300,7 @@ impl LambdaTelemetryObservation {
         let expected_start = period_ms.and_then(|span| self.observed_at_ms.checked_sub(span));
         if self.observed_at_ms != record.envelope().observed_at_ms()
             || expected_start != Some(self.window_start_ms)
-            || record.period() < 7
-            || record.period() > 30
+            || i128::from(record.period()) != decision::WINDOW_DAYS
         {
             return Err(LambdaTelemetryError::InvalidWindow);
         }
@@ -440,7 +439,7 @@ pub struct LambdaResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaAssessment {
     items: Vec<LambdaResult>,
-    priced_total_monthly_savings: i128,
+    priced_total_window_savings: i128,
     publication: Vec<LambdaResult>,
 }
 
@@ -449,8 +448,8 @@ impl LambdaAssessment {
         &self.items
     }
 
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
+    pub fn priced_total_window_savings(&self) -> i128 {
+        self.priced_total_window_savings
     }
 
     pub fn publication(&self) -> &[LambdaResult] {
@@ -469,7 +468,7 @@ pub struct SavingsRecommendation<'view> {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SavingsOutcome {
-    Priced { monthly_savings_micros: i128 },
+    Priced { window_savings_micros: i128 },
     NotPriced { reason: NotAssessedReason },
     NotEligible,
     BelowThreshold,
@@ -477,24 +476,24 @@ pub enum SavingsOutcome {
 
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
-    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
+    pub fn priced_window_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {
-                monthly_savings_micros,
-            } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
+                window_savings_micros,
+            } if window_savings_micros > 0 => Some(window_savings_micros),
             _ => None,
         }
     }
 
-    pub fn monthly_amount_text(&self) -> Option<String> {
-        let micros = self.priced_monthly_savings_micros()?;
+    pub fn window_amount_text(&self) -> Option<String> {
+        let micros = self.priced_window_savings_micros()?;
         Some(format!("{}.{:06}", micros / 1_000_000, micros % 1_000_000))
     }
 }
 
 fn priced_savings(classification: Classification) -> Option<i128> {
     match classification {
-        Classification::Priced { monthly_savings } => Some(monthly_savings),
+        Classification::Priced { window_savings } => Some(window_savings),
         _ => None,
     }
 }
@@ -551,18 +550,18 @@ pub fn assess_lambda(
         });
         conflicts.push(false);
     }
-    let mut priced_total_monthly_savings: i128 = 0;
+    let mut priced_total_window_savings: i128 = 0;
     let mut publication: Vec<LambdaResult> = Vec::new();
     for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            priced_total_monthly_savings =
-                priced_total_monthly_savings.saturating_add(monthly_savings);
+        if let Classification::Priced { window_savings } = item.classification {
+            priced_total_window_savings =
+                priced_total_window_savings.saturating_add(window_savings);
             publication.push(item.clone());
         }
     }
     LambdaAssessment {
         items,
-        priced_total_monthly_savings,
+        priced_total_window_savings,
         publication,
     }
 }
@@ -769,12 +768,12 @@ pub fn assess_lambda_bound(
         }
     }
     assessment.publication.clear();
-    assessment.priced_total_monthly_savings = 0;
+    assessment.priced_total_window_savings = 0;
     for result in &assessment.items {
-        if let Classification::Priced { monthly_savings } = result.classification {
-            assessment.priced_total_monthly_savings = assessment
-                .priced_total_monthly_savings
-                .saturating_add(monthly_savings);
+        if let Classification::Priced { window_savings } = result.classification {
+            assessment.priced_total_window_savings = assessment
+                .priced_total_window_savings
+                .saturating_add(window_savings);
             assessment.publication.push(result.clone());
         }
     }
@@ -784,8 +783,8 @@ pub fn assess_lambda_bound(
 #[cfg(not(inventory_verus))]
 fn lambda_outcome(classification: Classification) -> SavingsOutcome {
     match classification {
-        Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
-            monthly_savings_micros: monthly_savings,
+        Classification::Priced { window_savings } => SavingsOutcome::Priced {
+            window_savings_micros: window_savings,
         },
         Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason },
         Classification::NotEligible => SavingsOutcome::NotEligible,
@@ -844,7 +843,7 @@ pub fn assess_lambda_savings_csv(
     let recommendations = lambda_recommendations(view, &assessment);
     let priced_count = recommendations
         .iter()
-        .filter(|recommendation| recommendation.priced_monthly_savings_micros().is_some())
+        .filter(|recommendation| recommendation.priced_window_savings_micros().is_some())
         .count();
     if priced_count != assessment.publication().len() {
         return Err(SavingsProjectionError::UnboundEvidence);
@@ -855,7 +854,7 @@ pub fn assess_lambda_savings_csv(
         .map_err(|_| SavingsProjectionError::Allocation)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for recommendation in &recommendations {
-        let Some(amount) = recommendation.monthly_amount_text() else {
+        let Some(amount) = recommendation.window_amount_text() else {
             continue;
         };
         let input = lambda_savings_input(
@@ -864,7 +863,7 @@ pub fn assess_lambda_savings_csv(
             recommendation,
             Some(&amount),
             "USD",
-            BillingPeriod::Monthly,
+            BillingPeriod::Daily,
         )
         .map_err(|_| SavingsProjectionError::UnboundEvidence)?
         .ok_or(SavingsProjectionError::UnboundEvidence)?;
@@ -906,7 +905,7 @@ where
     if matched.next().is_some() || lambda_outcome(result.classification) != recommendation.outcome {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let Some(expected) = recommendation.monthly_amount_text() else {
+    let Some(expected) = recommendation.window_amount_text() else {
         if amount.is_some() {
             return Err(SavingsInputError::InvalidAmount);
         }
@@ -915,7 +914,7 @@ where
     if amount != Some(expected.as_str()) {
         return Err(SavingsInputError::InvalidAmount);
     }
-    if billing_period != BillingPeriod::Monthly {
+    if billing_period != BillingPeriod::Daily {
         return Err(SavingsInputError::InvalidAmount);
     }
     SavingsRecommendationInput::new(recommendation.finding, amount, currency, billing_period)
@@ -958,7 +957,7 @@ mod boundary_tests {
             source: b"lambda:telemetry".to_vec(),
             stable_id: [1; 32],
             evidence_reference: [2; 32],
-            period: 30,
+            period: 1,
         }
     }
 
@@ -967,11 +966,13 @@ mod boundary_tests {
             function_class: FunctionClass::DeployedFunction,
             retries_observed: Some(true),
             retry_count: 1_000,
+            dlq_async_complete: Some(true),
             recursion_observed: Some(true),
             recursive_chain_depth: 1_000,
+            recursion_guard_complete: Some(true),
             retry_gb_seconds: Some(10_000),
             recursive_gb_seconds: Some(10_000),
-            lookback_days: Some(30),
+            lookback_days: Some(1),
             deployed_identity: Some([7; 32]),
         }
     }
@@ -991,7 +992,7 @@ mod boundary_tests {
         assert_eq!(first, second);
         assert_eq!(first.items().len(), 1);
         assert_eq!(first.publication().len(), 1);
-        assert_eq!(first.priced_total_monthly_savings(), 10_000_000);
+        assert_eq!(first.priced_total_window_savings(), 10_000_000);
     }
 
     #[test]
@@ -1006,7 +1007,7 @@ mod boundary_tests {
         }];
         let valid_assessment = assess_lambda(&valid, policy, rates);
         assert_eq!(valid_assessment.publication().len(), 1);
-        assert_eq!(valid_assessment.priced_total_monthly_savings(), 10_000_000);
+        assert_eq!(valid_assessment.priced_total_window_savings(), 10_000_000);
         let mut broken_evidence = evidence();
         broken_evidence.retry_gb_seconds = None;
         let adverse = [LambdaInput {
@@ -1017,7 +1018,7 @@ mod boundary_tests {
         }];
         let adverse_assessment = assess_lambda(&adverse, policy, rates);
         assert!(adverse_assessment.publication().is_empty());
-        assert_eq!(adverse_assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(adverse_assessment.priced_total_window_savings(), 0);
         assert_eq!(adverse_assessment.items().len(), 1);
         assert!(matches!(
             adverse_assessment.items()[0].classification,
@@ -1039,7 +1040,7 @@ mod boundary_tests {
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(
-            assessment.priced_total_monthly_savings(),
+            assessment.priced_total_window_savings(),
             10_000 * 1_000,
             "duplicate evidence must not double count"
         );
@@ -1065,7 +1066,7 @@ mod boundary_tests {
         );
         assert_eq!(assessment.items().len(), 2);
         assert_eq!(assessment.publication().len(), 2);
-        assert_eq!(assessment.priced_total_monthly_savings(), 20_000_000);
+        assert_eq!(assessment.priced_total_window_savings(), 20_000_000);
     }
     #[test]
     fn unbound_mixed_classification_duplicates_revoke_and_recover() {
@@ -1086,17 +1087,17 @@ mod boundary_tests {
         let revoked = assess_lambda(&[priced.clone(), adverse.clone()], policy, rates);
         assert_eq!(revoked.items().len(), 1);
         assert!(revoked.publication().is_empty());
-        assert_eq!(revoked.priced_total_monthly_savings(), 0);
+        assert_eq!(revoked.priced_total_window_savings(), 0);
         let recovered_from_prior_adverse =
             assess_lambda(&[adverse.clone(), priced.clone()], policy, rates);
         assert_eq!(recovered_from_prior_adverse.publication().len(), 1);
         assert_eq!(
-            recovered_from_prior_adverse.priced_total_monthly_savings(),
+            recovered_from_prior_adverse.priced_total_window_savings(),
             10_000_000
         );
         let recovered = assess_lambda(&[priced.clone(), adverse, priced], policy, rates);
         assert_eq!(recovered.publication().len(), 1);
-        assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
+        assert_eq!(recovered.priced_total_window_savings(), 10_000_000);
     }
 
     #[test]
@@ -1123,7 +1124,7 @@ mod boundary_tests {
         );
         let recovered = assess_lambda(&[not_eligible, priced], policy, rates);
         assert_eq!(recovered.publication().len(), 1);
-        assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
+        assert_eq!(recovered.priced_total_window_savings(), 10_000_000);
     }
 
     #[test]
@@ -1147,7 +1148,7 @@ mod boundary_tests {
         let assessment = assess_lambda(&inputs, policy, rates);
         assert_eq!(assessment.items().len(), 2);
         assert_eq!(
-            assessment.priced_total_monthly_savings(),
+            assessment.priced_total_window_savings(),
             2 * (10_000 * 1_000)
         );
     }
