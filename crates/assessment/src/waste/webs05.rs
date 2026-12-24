@@ -393,43 +393,57 @@ impl BoundSignal {
         true
     }
 
+    pub(crate) fn target(&self) -> &inventory_core::inventory::ResourceKey {
+        &self.target
+    }
+
+    fn relation(&self) -> flux_core::Relation<'_> {
+        match &self.related {
+            RelatedSubject::Ec2Attachment {
+                instance,
+                volume_id,
+            } => flux_core::Relation::Attachment {
+                instance_account: instance.account.as_str().as_bytes(),
+                instance_region: instance.region.as_str().as_bytes(),
+                volume_id: volume_id.as_bytes(),
+            },
+            RelatedSubject::KubernetesClaim {
+                cluster,
+                namespace,
+                uid,
+                volume_handle,
+            } => flux_core::Relation::Claim {
+                cluster: cluster.as_bytes(),
+                namespace: namespace.as_bytes(),
+                uid: uid.as_bytes(),
+                volume_handle: volume_handle.as_bytes(),
+            },
+        }
+    }
+
     pub(crate) fn binds(
         &self,
         check: CheckId,
         resource: &inventory_core::inventory::ResourceKey,
     ) -> bool {
         self.target == *resource
-            && match (check, &self.related, &self.state) {
-                (
-                    CheckId::StoppedInstanceRetention,
-                    RelatedSubject::Ec2Attachment {
-                        instance,
-                        volume_id,
-                    },
-                    SignalState::Instance(_),
-                ) => {
-                    volume_id == resource.id.as_str()
-                        && instance.kind.as_str() == "AWS::EC2::Instance"
-                        && instance.account == resource.account
-                        && instance.region == resource.region
-                }
-                (
-                    CheckId::UnclaimedKubernetesDisk,
-                    RelatedSubject::KubernetesClaim {
-                        cluster,
-                        namespace,
-                        uid,
-                        volume_handle,
-                    },
-                    SignalState::Claim(_, _),
-                ) => {
-                    !cluster.is_empty()
-                        && !namespace.is_empty()
-                        && !uid.is_empty()
-                        && volume_handle == resource.id.as_str()
-                }
-                _ => false,
-            }
+            && flux_core::relation_binds_target(
+                check == CheckId::StoppedInstanceRetention,
+                volume_identity(resource),
+                self.relation(),
+            )
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub(crate) fn volume_identity(
+    resource: &inventory_core::inventory::ResourceKey,
+) -> flux_core::VolumeIdentity<'_> {
+    flux_core::VolumeIdentity {
+        kind: resource.kind.as_str().as_bytes(),
+        account: resource.account.as_str().as_bytes(),
+        region: resource.region.as_str().as_bytes(),
+        id: resource.id.as_str().as_bytes(),
     }
 }
 

@@ -5,7 +5,9 @@ use crate::report::csv::savings::{
     SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
-use crate::waste::webs05::{BoundSignal, CheckId, Component, Evidence, Outcome, RULES, rule};
+use crate::waste::webs05::{
+    BoundSignal, CheckId, Component, Evidence, Outcome, RULES, rule, volume_identity,
+};
 use inventory_core::inventory::ResourceKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -223,8 +225,16 @@ pub fn recommendation_for_assessment<'a>(
     .map_err(|_| ProjectionError::IdentityNotBound)?;
     let selected_finding = finding.finding();
     let registered = rule_id(assessment.check).ok_or(ProjectionError::IdentityNotBound)?;
+    let signal = assessment
+        .signal
+        .as_ref()
+        .ok_or(ProjectionError::IdentityNotBound)?;
     if !crate::waste::webs05::flux_core::publication_gate_allows_exact_identity(
-        finding.resource() == &assessment.resource,
+        assessment.check == CheckId::StoppedInstanceRetention,
+        volume_identity(&assessment.resource),
+        volume_identity(finding.resource()),
+        volume_identity(signal.target()),
+        signal.relation(),
         assessment.subject_key,
         selected_finding.subject_key(),
         registered.as_bytes(),
@@ -237,23 +247,12 @@ pub fn recommendation_for_assessment<'a>(
             .selected_provenance()
             .evidence_reference()
             .as_bytes(),
-        assessment
-            .signal
-            .as_ref()
-            .map(|signal| signal.reference().as_bytes())
-            .unwrap_or(&[]),
+        signal.reference().as_bytes(),
         selected_finding
             .selected_provenance()
             .observation()
             .observed_at_ms(),
-        assessment
-            .signal
-            .as_ref()
-            .map_or(0, BoundSignal::observed_at_ms),
-        assessment.signal.as_ref().is_some_and(|signal| {
-            signal.binds(assessment.check, &assessment.resource)
-                && signal.has_reference(selected_finding.selected_provenance().evidence_reference())
-        }),
+        signal.observed_at_ms(),
     ) {
         return Err(ProjectionError::IdentityNotBound);
     }

@@ -5,6 +5,12 @@ mod webs05;
 
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
+use webs05::flux_core::{
+    Relation, VolumeIdentity, publication_gate_allows_exact_identity, spec_relation_binds,
+    spec_same_volume,
+};
+
 verus! {
 
 fn deployed_checked_multiply_has_exact_result(quantity: i128, rate: i128)
@@ -29,11 +35,26 @@ fn deployed_checked_multiply_rejects_overflow() {
     assert(result.is_none());
 }
 
-fn deployed_publication_gate_accepts_only_exact_identity() {
-    let exact = webs05::flux_core::publication_gate_allows_exact_identity(
+fn deployed_publication_gate_accepts_exact_attachment_identity() {
+    let resource = VolumeIdentity {
+        kind: b"AWS::EC2::Volume",
+        account: b"111111111111",
+        region: b"us-east-1",
+        id: b"vol-A",
+    };
+    let relation = Relation::Attachment {
+        instance_account: b"111111111111",
+        instance_region: b"us-east-1",
+        volume_id: b"vol-A",
+    };
+    let accepted = publication_gate_allows_exact_identity(
         true,
-        b"vol-A",
-        b"vol-A",
+        resource,
+        resource,
+        resource,
+        relation,
+        b"subject-A",
+        b"subject-A",
         b"ebs.stopped_instance_retention",
         b"ebs.stopped_instance_retention",
         b"v1",
@@ -44,50 +65,95 @@ fn deployed_publication_gate_accepts_only_exact_identity() {
         b"reference-A",
         1234,
         1234,
-        true,
     );
-    assert(exact);
+    assert(accepted);
+}
 
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        false, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-B", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"other.rule", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v2", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 18,
-        b"reference-A", b"reference-A", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-B", 1234, 1234, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1235, true,
-    ));
-    assert(!webs05::flux_core::publication_gate_allows_exact_identity(
-        true, b"vol-A", b"vol-A", b"ebs.stopped_instance_retention",
-        b"ebs.stopped_instance_retention", b"v1", b"v1", 17, 17,
-        b"reference-A", b"reference-A", 1234, 1234, false,
-    ));
+fn deployed_publication_gate_accepts_exact_claim_identity() {
+    let resource = VolumeIdentity {
+        kind: b"AWS::EBS::Volume",
+        account: b"111111111111",
+        region: b"us-east-1",
+        id: b"vol-A",
+    };
+    let relation = Relation::Claim {
+        cluster: b"cluster-A",
+        namespace: b"namespace-A",
+        uid: b"uid-A",
+        volume_handle: b"vol-A",
+    };
+    let accepted = publication_gate_allows_exact_identity(
+        false,
+        resource,
+        resource,
+        resource,
+        relation,
+        b"subject-A",
+        b"subject-A",
+        b"ebs.unclaimed_kubernetes_disk",
+        b"ebs.unclaimed_kubernetes_disk",
+        b"v1",
+        b"v1",
+        17,
+        17,
+        b"reference-A",
+        b"reference-A",
+        1234,
+        1234,
+    );
+    assert(accepted);
+}
+
+fn deployed_publication_gate_rejects_any_identity_mismatch(
+    stopped_check: bool,
+    assessment_resource: VolumeIdentity,
+    finding_resource: VolumeIdentity,
+    signal_target: VolumeIdentity,
+    relation: Relation,
+    assessment_subject: &[u8],
+    finding_subject: &[u8],
+    registered_rule_id: &[u8],
+    finding_rule_id: &[u8],
+    expected_rule_version: &[u8],
+    finding_rule_version: &[u8],
+    expected_period: u64,
+    finding_period: u64,
+    finding_reference: &[u8],
+    relation_reference: &[u8],
+    finding_observed_at_ms: u64,
+    relation_observed_at_ms: u64,
+)
+    requires
+        !spec_same_volume(assessment_resource, finding_resource)
+            || !spec_same_volume(assessment_resource, signal_target)
+            || assessment_subject@ != finding_subject@
+            || registered_rule_id@ != finding_rule_id@
+            || expected_rule_version@ != finding_rule_version@
+            || expected_period != finding_period
+            || finding_reference@ != relation_reference@
+            || finding_observed_at_ms != relation_observed_at_ms
+            || !spec_relation_binds(stopped_check, signal_target, relation),
+{
+    let accepted = publication_gate_allows_exact_identity(
+        stopped_check,
+        assessment_resource,
+        finding_resource,
+        signal_target,
+        relation,
+        assessment_subject,
+        finding_subject,
+        registered_rule_id,
+        finding_rule_id,
+        expected_rule_version,
+        finding_rule_version,
+        expected_period,
+        finding_period,
+        finding_reference,
+        relation_reference,
+        finding_observed_at_ms,
+        relation_observed_at_ms,
+    );
+    assert(!accepted);
 }
 
 }
