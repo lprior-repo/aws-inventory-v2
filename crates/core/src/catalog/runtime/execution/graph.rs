@@ -64,8 +64,6 @@ impl Graph {
         })
     }
 
-    /// Distinct reachable descendants of `stage`, counted once per node even
-    /// when several parents share a descendant (diamond dependencies).
     pub(super) fn descendant_count(&self, stage: StageId) -> usize {
         let count = self.depths.len();
         let Some(start) = stage.index().filter(|index| *index < count) else {

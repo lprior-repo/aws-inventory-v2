@@ -1,4 +1,4 @@
-//! Compare paired catalog-validation JSONL without building or running the benchmarks.
+
 use serde_json::Value;
 use std::{env, path::PathBuf, process::ExitCode};
 

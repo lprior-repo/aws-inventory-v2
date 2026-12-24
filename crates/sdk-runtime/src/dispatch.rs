@@ -174,8 +174,6 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Pure admission decision: an idle gate with no backlog departs immediately once
-/// the scheduled departure time has arrived.
 fn immediate_admission(state: &State, now: Instant) -> bool {
     state.queue.is_empty() && !state.driving && state.next_departure <= now
 }

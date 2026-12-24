@@ -44,9 +44,7 @@ pub struct AccountReport {
     pub account: String,
     pub outcome: Outcome,
     pub elapsed_ms: u64,
-    /// False after cancellation or a fatal error, when counters cannot prove
-    /// everything committed before interruption. Aggregate counts are then a
-    /// lower bound, not evidence that no resources were written.
+
     pub counts_complete: bool,
     pub rows: u64,
     pub resource_writes: u64,
@@ -145,7 +143,7 @@ pub struct FleetTotals {
 }
 
 impl FleetTotals {
-    /// Binds totals to `plan`: results created for any other plan are rejected.
+
     pub fn new(plan: &FleetPlan) -> Self {
         Self {
             plan: Some(*plan.fingerprint()),
@@ -159,8 +157,7 @@ impl FleetTotals {
         {
             return Err(Error::PlanMismatch);
         }
-        // An unbound totals takes the first recorded plan as its identity, so
-        // outcomes from a second plan can never merge into it silently.
+
         self.plan.get_or_insert(outcome.plan);
         let ordinal = outcome.target.ordinal();
         let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
@@ -174,8 +171,7 @@ impl FleetTotals {
         {
             return Err(Error::DuplicateResult);
         }
-        // Copy only counters. Cloning the accumulated account set
-        // here would make a fleet of N accounts require O(N²) bookkeeping.
+
         let mut next = self.counters();
         next.accumulate(&outcome.report)?;
         next.reported = self

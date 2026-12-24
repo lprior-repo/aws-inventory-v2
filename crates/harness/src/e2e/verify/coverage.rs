@@ -59,13 +59,14 @@ impl Coverage {
         database: &str,
         oracle: &Path,
         home_region: &str,
+        enabled_regions: &BTreeSet<String>,
     ) -> Result<(), HarnessError> {
         let expected = super::oracle_keys(&super::read_text(oracle)?)?;
         let selection = super::coverage_status::Selection::default();
         let work = oracle
             .parent()
             .ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
-        self.report(database, work, &expected, selection, home_region)
+        self.report(database, work, &expected, selection, home_region, enabled_regions)
             .await
     }
 

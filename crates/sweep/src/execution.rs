@@ -92,8 +92,7 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
-    // Existing callers already have a store. Reject a mismatched catalog
-    // before contacting AWS, as before.
+
     store.validate_runtime_catalog(catalog).await?;
     PreparedSweep::prepare(catalog, config, credentials, control)
         .await?
@@ -101,9 +100,6 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
         .await
 }
 
-/// Run a fresh sweep against a collection store without consulting graph
-/// projection state. The caller owns persistence and any later publication.
-/// A zero `graph_pending` in this summary means that no outbox was consulted.
 #[cfg(feature = "memory-shadow")]
 pub async fn run_fresh_collection<S: InventoryStore>(
     catalog: &RuntimeCatalog<'_>,
@@ -124,7 +120,6 @@ pub async fn run_fresh_collection<S: InventoryStore>(
         .await
 }
 
-/// Resolve the account identity behind `credentials` without touching the store.
 pub async fn resolve_account(
     catalog: &RuntimeCatalog<'_>,
     config: &SweepConfig,
@@ -207,11 +202,13 @@ async fn regional_ca_bundle(routes: &crate::RegionalEmulators) -> Result<Vec<u8>
             .read_to_end(&mut pem)
             .await
             .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+
+        let reserved = combined
+            .len()
+            .checked_add(pem.len())
+            .and_then(|length| length.checked_add(1));
         if pem.len() > MAX_CA_BUNDLE_BYTES
-            || combined
-                .len()
-                .checked_add(pem.len())
-                .is_none_or(|length| length > MAX_CA_BUNDLE_BYTES)
+            || reserved.is_none_or(|length| length > MAX_CA_BUNDLE_BYTES)
         {
             return Err(SweepError::InvalidConfig(
                 "combined CA bundles exceed 1 MiB",
@@ -406,7 +403,7 @@ fn parse_regions(
     rows: &[inventory_core::record::Record],
     path: &[inventory_core::record::FieldId],
 ) -> Result<Vec<Region>, SweepError> {
-    // A repeated region name would seed its root work twice; keep the first occurrence.
+
     let mut seen = std::collections::BTreeSet::new();
     let mut regions = Vec::new();
     for row in rows {

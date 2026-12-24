@@ -861,10 +861,13 @@ fn given_symlink_destinations_when_guarded_then_checked_in_seeds_are_never_targe
 #[cfg(unix)]
 #[test]
 fn given_hard_link_to_checked_in_seed_when_output_then_shared_inode_is_refused() -> TestResult {
-    let root = tempfile::tempdir()?;
     let seeds = Path::new(env!("CARGO_MANIFEST_DIR")).join("seeds");
     let seed = seeds.join("sns.toml");
     assert!(seed.is_file());
+
+    let root = tempfile::Builder::new()
+        .prefix("draft-hardlink-")
+        .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
     let before = std::fs::read(&seed)?;
     let link = root.path().join("sns-hard-link.toml");
     std::fs::hard_link(&seed, &link)?;

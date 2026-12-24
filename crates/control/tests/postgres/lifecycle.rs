@@ -25,8 +25,7 @@ async fn queued_cancellation_is_terminal_without_ever_being_claimed() -> TestRes
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn released_owner_still_reports_running_until_recovery_requeues() -> TestResult {
-    // ControlStatusObservation.tla StatusMatchesPersistedRunning after Release:
-    // the persisted running job stays visible until a replacement recovers it.
+
     let fixture = Fixture::new(OptionsSpec::default()).await?;
     let lease = fixture.store.acquire().await?;
     let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
@@ -217,7 +216,7 @@ async fn legacy_json_report_converts_to_cbor_without_touching_stored_row() -> Te
         fixture.store.convert_legacy_report(&job.id, &header).await,
         Err(Error::Protocol(_))
     ));
-    // A previously valid header can outlive its backing report.
+
     let cleared = sqlx::query(
         "UPDATE inventory.fleet_control_jobs SET report=NULL, report_hash=NULL, report_bytes=0 WHERE service=$1 AND id=$2",
     )

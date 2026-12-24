@@ -171,9 +171,7 @@ fn service_with_no_error_wrapping(value: Value) -> Result<Vec<u8>, RecordError> 
 
 #[test]
 fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult {
-    // The matching protocol is first, so the old short-circuiting fold
-    // (`found || value? == protocol`) stopped evaluating `value?` and swallowed
-    // the trailing non-text item's Reference error, wrongly returning Ok(true).
+
     let bytes = service_with_no_error_wrapping(Value::List(vec![
         Value::Text("aws.protocols#restJson1".into()),
         Value::Int(5),
@@ -186,7 +184,6 @@ fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult
         Err(CatalogError::Reference)
     ));
 
-    // Positive control: a lone matching protocol reports true.
     let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
         "aws.protocols#restJson1".into(),
     )]))?;
@@ -195,7 +192,6 @@ fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult
         .ok_or("service")?;
     assert!(service.no_error_wrapping("aws.protocols#restJson1")?);
 
-    // Positive control: a non-matching protocol reports false.
     let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
         "aws.protocols#restJson1".into(),
     )]))?;

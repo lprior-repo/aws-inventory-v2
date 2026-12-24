@@ -88,7 +88,6 @@ impl FleetPlan {
         Self::new(toml::from_str(text)?, host)
     }
 
-    /// Validates `spec`; host-derived budget defaults resolve against `host`.
     pub fn new(mut spec: PlanSpec, host: &Host) -> Result<Self> {
         if spec.version != bounds::PLAN_VERSION {
             return Err(Error::Version(spec.version));
@@ -220,9 +219,6 @@ fn validate_target(spec: &mut TargetSpec, index: usize) -> Result<()> {
         .validate(&spec.account, spec.partition, index)
 }
 
-/// Serializes straight into a buffer that refuses to grow past `maximum`, so
-/// an oversized direct `PlanSpec` fails as soon as the limit is crossed
-/// instead of after a multi-megabyte allocation has already been built.
 struct BoundedWriter {
     bytes: Vec<u8>,
     maximum: usize,

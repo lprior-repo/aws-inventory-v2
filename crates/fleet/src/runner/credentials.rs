@@ -20,9 +20,6 @@ struct Key {
     region: String,
 }
 
-/// Configuration loading is single-flight and reused across targets with the
-/// same profile and regional STS endpoint. The cache never exceeds the active
-/// account window; evicting an entry does not revoke credentials already cloned.
 pub(super) struct Sources {
     entries: Mutex<BTreeMap<Key, Arc<OnceCell<ProfileCredentials>>>>,
     maximum: usize,
@@ -219,7 +216,6 @@ impl ProvideCredentials for TargetCredentials {
     }
 }
 
-/// Keeps the redacted throttle marker that sdk-runtime classifies as Throttled.
 fn provider_error(error: CredentialError) -> CredentialsError {
     error.into_provider()
 }
@@ -232,7 +228,6 @@ mod tests {
     use aws_credential_types::provider::error::CredentialsError;
     use inventory_aws::model_credentials::CredentialError;
 
-    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
     #[derive(Debug)]
     struct UnhandledSts(&'static str);
 
@@ -281,7 +276,6 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn Error>>;
 
-    /// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
     const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
         memory: inventory_fleet_core::HostMemory {
             bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,
@@ -290,8 +284,6 @@ mod tests {
         parallelism: inventory_fleet_core::Parallelism::Unavailable,
     };
 
-    /// Role ARN bound to the plan account so `CredentialSpec::validate` passes
-    /// without network access; the assume-role provider builds lazily.
     fn role_target(
         external_id_env: Option<&str>,
     ) -> Result<inventory_fleet_core::Target, Box<dyn Error>> {

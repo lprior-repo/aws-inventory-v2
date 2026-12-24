@@ -50,10 +50,7 @@ const H2_CONNECTION_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
 const H2_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const H2_KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 const TLS_SESSION_CACHE_ENTRIES: usize = 16_384;
-/// Abort a connection whose sent bytes stay unacknowledged this long. A lost
-/// peer or path otherwise holds its request for the whole attempt timeout
-/// while the kernel backs off. This never fires while a request has been
-/// delivered and its answer is still being computed.
+
 #[cfg(target_os = "linux")]
 const TCP_USER_TIMEOUT: Duration = Duration::from_secs(6);
 pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
@@ -114,8 +111,6 @@ fn origin_key(uri: &Uri) -> Option<Box<str>> {
     Some(format!("{scheme}://{authority}").into_boxed_str())
 }
 
-// Use exactly the same scheme and authority as the socket/circuit key. A
-// normal DNS name and optional port fit on the stack, even with a long path.
 fn request_origin<'a>(uri: &Uri, storage: &'a mut [u8]) -> Option<std::borrow::Cow<'a, str>> {
     use std::borrow::Cow;
     use std::io::Write;
@@ -139,7 +134,7 @@ fn request_origin<'a>(uri: &Uri, storage: &'a mut [u8]) -> Option<std::borrow::C
 pub struct HttpClientOptions {
     pub pool_idle_timeout: Option<Duration>,
     pub max_idle_per_host: usize,
-    /// Maximum number of open connections. `None` leaves connections uncapped.
+
     pub max_connections: Option<usize>,
     pub connect_timeout: Duration,
     pub native_roots: bool,
@@ -203,8 +198,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         connect_timeout: options.connect_timeout,
         admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
         dns: shared_resolver().clone(),
-        // The capped transport already admits dials through its permits. The
-        // rate policy is decided from explicit inputs at this setup boundary.
+
         dials: options.max_connections.is_none().then(|| {
             let upstream = options.upstream;
             Arc::new(dial::DialGate::new(
@@ -220,8 +214,6 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     })
 }
 
-/// Hyper already keys pooled connections by scheme and authority. Only the
-/// capped transport needs a separate pool per origin for selective eviction.
 struct ClientFactory {
     shared: OnceLock<HyperClient>,
     tls_config: rustls::ClientConfig,
@@ -469,8 +461,7 @@ impl HttpConnector for SdkConnector {
 
 fn connection_error(error: BoxError, telemetry: &SocketTelemetry) -> ConnectorError {
     if is_origin_circuit_open(error.as_ref()) {
-        // A blocked retry did no network work. Preserve its cause without
-        // counting another network timeout or another phase deadline.
+
         if is_network_timeout(error.as_ref()) {
             return ConnectorError::timeout(error);
         }
@@ -609,9 +600,7 @@ impl HttpConnector for CappedConnector {
 }
 
 fn record_request_host(stats: &SharedStatistics, request_uri: &str) {
-    // Smithy has already checked the URI. Avoid reparsing and copying the
-    // entire request path for ordinary DNS authorities. Delegate unfamiliar
-    // syntax (including IPv6 and user information) to the HTTP parser.
+
     if let Some(rest) = request_uri
         .strip_prefix("https://")
         .or_else(|| request_uri.strip_prefix("http://"))

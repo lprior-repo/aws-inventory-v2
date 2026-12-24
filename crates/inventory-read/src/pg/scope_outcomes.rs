@@ -1,7 +1,4 @@
-//! `latest_scope_outcomes`: every stored scope key matching a filter, once,
-//! in ascending `scope_key` order, with the outcome `latest_scope_observation`
-//! would choose for it. Filters compare exact encoded bytes of the
-//! length-prefixed key fields, never rendered or lower-cased text.
+
 
 use super::{Snapshot, freshness::outcome, sweep_evidence::LATEST_FOR_KEY_IN_LATERAL};
 use crate::error::StoreError;
@@ -12,24 +9,23 @@ use inventory_core::inventory::{
 use sqlx::Row;
 use std::sync::LazyLock;
 
-/// At most this many `(service, operation)` pairs per filter.
 pub const MAX_SCOPE_OPERATIONS: usize = 64;
-/// The longest scope key the engine writes (`page_charge::encode_scope_key`).
+
 pub const MAX_SCOPE_KEY_BYTES: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScopeOutcomeFilter<'a> {
     pub account: Option<&'a AccountId>,
     pub region: Option<&'a Region>,
-    /// `0..=64` pairs; empty lists every operation.
+
     pub operations: &'a [(ServiceId, OperationId)],
-    /// Only keys whose parent flag byte is 0.
+
     pub roots_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredScopeOutcome {
-    /// The encoded `ScopeKey`; also the page cursor.
+
     pub scope_key: Box<[u8]>,
     pub account: AccountId,
     pub region: Region,
@@ -42,11 +38,10 @@ pub struct StoredScopeOutcome {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScopeOutcomePage {
     pub rows: Vec<StoredScopeOutcome>,
-    /// The last returned key when more keys match; pass it as `after`.
+
     pub next: Option<Box<[u8]>>,
 }
 
-/// The fixed head of an encoded scope key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeHead {
     pub account: AccountId,
@@ -56,8 +51,6 @@ pub struct ScopeHead {
     pub has_parent: bool,
 }
 
-/// Parses account, region, service, operation and the parent flag of an
-/// encoded scope key. Anything else is `StoredRow`.
 pub fn decode_scope_head(bytes: &[u8]) -> Result<ScopeHead, StoreError> {
     let (account, rest) = text(bytes)?;
     let (region, rest) = text(rest)?;
@@ -89,7 +82,6 @@ pub(crate) fn text(bytes: &[u8]) -> Result<(&str, &[u8]), StoreError> {
     ))
 }
 
-/// Whether a decoded head is one the filter selects.
 pub fn head_matches(head: &ScopeHead, filter: &ScopeOutcomeFilter<'_>) -> bool {
     filter
         .account
@@ -102,7 +94,6 @@ pub fn head_matches(head: &ScopeHead, filter: &ScopeOutcomeFilter<'_>) -> bool {
         && !(filter.roots_only && head.has_parent)
 }
 
-/// The encoded filter values bound as `$2`..`$4`.
 type FilterBinds = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<Vec<u8>>>);
 
 fn encoded(value: &str) -> Result<Vec<u8>, StoreError> {
@@ -111,8 +102,6 @@ fn encoded(value: &str) -> Result<Vec<u8>, StoreError> {
     Ok(bytes)
 }
 
-/// Validates the request and encodes each filter field with the engine's
-/// own scope-text encoder.
 pub fn filter_binds(
     filter: &ScopeOutcomeFilter<'_>,
     after: Option<&[u8]>,
@@ -150,7 +139,6 @@ pub fn filter_binds(
     Ok((account, region, operations))
 }
 
-/// Big-endian `u32` length at 1-based byte position `p` of `d.scope_key`.
 fn length_at(p: &str) -> String {
     let byte = |offset: u8| format!("get_byte(d.scope_key,({p})::integer-1+{offset})::bigint");
     format!(
@@ -162,31 +150,14 @@ fn length_at(p: &str) -> String {
     )
 }
 
-/// SQL mirrors of the `decode_scope_head` field validators, evaluated only
-/// for structurally complete heads. A field that fails its validator marks the
-/// key as unfiltered so decoding refuses it instead of the exact-byte filter
-/// silently skipping it.
-/// Account field: exactly 12 ASCII digits (hex bytes `30`..=`39`).
 const ACCOUNT_BAD: &str = "((a.p2 - 5) <> 12 OR encode(substring(d.scope_key FROM 5 FOR (a.p2 - 5)::integer),'hex') !~ '^(3[0-9]){12}$')";
-/// Region field: `global` (hex `676c6f62616c`) or `[a-z][a-z-]*-[0-9]+`
-/// within 64 bytes.
+
 const REGION_BAD: &str = "((b.p3 - a.p2 - 4) > 64 OR (encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') <> '676c6f62616c' AND encode(substring(d.scope_key FROM (a.p2 + 4)::integer FOR (b.p3 - a.p2 - 4)::integer),'hex') !~ '^(6[1-9a-f]|7[0-9a])((6[1-9a-f]|7[0-9a])|2d)*2d(3[0-9])+$'))";
-/// Service field: 1..=128 bytes, first alphanumeric, rest `[a-z0-9-]`.
+
 const SERVICE_BAD: &str = "((c.p4 - b.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (b.p3 + 4)::integer FOR (c.p4 - b.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
-/// Operation field: 1..=256 bytes, first ASCII letter of any case, rest
-/// alphanumeric.
+
 const OPERATION_BAD: &str = "((e.p5 - c.p4 - 4) NOT BETWEEN 1 AND 256 OR encode(substring(d.scope_key FROM (c.p4 + 4)::integer FOR (e.p5 - c.p4 - 4)::integer),'hex') !~ '^(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9])*$')";
 
-/// `$1` exclusive cursor, `$2` encoded account field, `$3` encoded region
-/// field, `$4` encoded `service||operation` fields, `$5` roots only, `$6`
-/// limit + 1. Positions are 1-based; a key whose head does not parse, or
-/// whose parent flag is neither 0 nor 1, is returned unfiltered so the
-/// decoder refuses it rather than skipping it. A structurally complete key
-/// whose account, region, service, or operation field fails its validator is
-/// also returned unfiltered (the exact-byte field filter would otherwise hide
-/// it), so decoding refuses it. `OFFSET 0` keeps each offset
-/// its own subquery: inlined, the chained offsets grow into one expression
-/// of hundreds of kilobytes evaluated per stored observation.
 static PAGE: LazyLock<String> = LazyLock::new(|| {
     format!(
         "WITH keys AS (\
@@ -219,8 +190,7 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
 });
 
 impl Snapshot {
-    /// One page of [`ScopeOutcomePage`]: at most `limit` (1..=1000) distinct
-    /// stored keys after `after`, each with its latest outcome.
+
     pub async fn latest_scope_outcomes(
         &mut self,
         filter: &ScopeOutcomeFilter<'_>,

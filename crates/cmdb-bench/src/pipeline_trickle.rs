@@ -362,8 +362,7 @@ mod tests {
             error.to_string().contains("group writer is not accepting work"),
             "{error}"
         );
-        // close() stops admission but the already-accepted page is committed by
-        // drain; waiting the ticket first would block until that drain runs.
+
         let stats = writer.drain(Duration::from_secs(30)).await?;
         assert_eq!(stats.committed_pages, 1);
         let _ack = ticket.wait().await?;

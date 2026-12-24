@@ -20,8 +20,6 @@ use crate::transport::CappedHttpClient;
 
 pub const DEFAULT_MAX_BODY_BYTES: usize = inventory_core::record::MAX_RECORD_BYTES;
 
-/// Bounds for the shared scoped-config cache. A scope returned before a bound
-/// was reached keeps its Arc-backed configuration; only interning stops.
 const MAX_SCOPED_REGIONS: usize = 256;
 const MAX_BODY_LIMITS_PER_REGION: usize = 64;
 const MAX_SCOPED_ENDPOINTS: usize = 16_384;
@@ -41,8 +39,7 @@ struct ScopedConfigCache {
 }
 
 impl ScopedConfigCache {
-    /// The shared cell for one region and body limit. A full bound skips
-    /// interning; callers keep their Arc-backed scope either way.
+
     fn cell(&mut self, region: &str, max_body_bytes: usize) -> Arc<OnceLock<Regional>> {
         if let Some(limits) = self.regions.get_mut(region) {
             if limits.len() < MAX_BODY_LIMITS_PER_REGION || limits.contains_key(&max_body_bytes) {
@@ -62,7 +59,6 @@ impl ScopedConfigCache {
         Arc::new(OnceLock::new())
     }
 
-    /// The interned endpoint string, or a fresh one once the bound is reached.
     fn endpoint(&mut self, endpoint_url: &str) -> Arc<str> {
         if let Some(url) = self.endpoints.get(endpoint_url) {
             return Arc::clone(url);
@@ -160,7 +156,7 @@ impl Context {
             .behavior_version(BehaviorVersion::latest())
             .region(options.region.clone())
             .credentials_provider(options.credentials_provider.clone())
-            // Use provider refresh timing directly; a second cache can mask rotated credentials.
+
             .identity_cache(IdentityCache::no_cache())
             .timeout_config(timeout_config);
         if let Some(endpoint_url) = options.endpoint_url.as_ref() {
@@ -262,7 +258,6 @@ impl Context {
         &self.region
     }
 
-    /// Reuses regional SDK transport configuration for identical sweep call scopes.
     pub fn with_call_scope(
         &self,
         region: impl AsRef<str>,
@@ -414,8 +409,7 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: Option<SharedCredentialsProvider>,
     ) -> Result<CallScope, ApiError> {
-        // Endpoint overrides are applied by the service builder. Only region
-        // and body limit change the transport held by the SDK config.
+
         if let Some(provider) = credentials_provider {
             return self.scoped_config_with_credentials(
                 region, endpoint_url, max_body_bytes, provider,

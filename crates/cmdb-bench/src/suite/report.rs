@@ -243,10 +243,6 @@ fn command(program: &str, args: &[&str]) -> Option<String> {
         .map(|value| value.trim().to_owned())
 }
 
-// Bound the pipe before draining it: `.output()` buffers the whole stdout in
-// memory and waits for EOF, so an unbounded producer can exhaust the collector
-// and a child that never closes the pipe can block forever. Read at most one
-// byte past the cap, then kill the child once the cap is reached.
 fn command_output(program: &str, args: &[&str]) -> Option<CommandOutput> {
     use std::process::Stdio;
     let mut child = std::process::Command::new(program)
@@ -359,8 +355,7 @@ pub(super) fn counts(manifest: &Manifest, results: &[CaseResult]) -> SuiteResult
     let passed = count(Status::Passed);
     let failed = count(Status::Failed);
     let timed_out = count(Status::TimedOut);
-    // Include a cancelled worker that actually started, while excluding a
-    // scenario refused before spawn and pending scenarios after cancellation.
+
     let executed = results
         .iter()
         .filter(|result| result.process_wall_ns > 0)

@@ -32,17 +32,16 @@ use crate::{
 pub struct RunnerOptions {
     pub resume: ResumeMode,
     pub shard: Shard,
-    /// HTTPS loopback override for fixtures; validated by the sweep engine.
+
     pub endpoint: Option<String>,
     pub ca_bundle: Option<std::path::PathBuf>,
-    /// Retain credential providers for this many lowest target ordinals across
-    /// successive jobs. Zero keeps the one-shot active-window behavior.
+
     pub retain_target_credentials: usize,
-    /// Optional owned writer service. Its store identity is checked in `new`.
+
     pub writer: Option<inventory_writer::WriterHandle>,
-    /// Aggregate retained service/region admission keys across this runner.
+
     pub quota_state_entries: usize,
-    /// Keep the one-shot CLI throttling summary. Warm service jobs omit it.
+
     pub collect_aws_limits: bool,
 }
 
@@ -365,8 +364,7 @@ impl PgRunner<'_, '_> {
                 }
             }
         };
-        // The collector/renewal frame is large. One allocation per admitted
-        // account keeps it out of the scheduler's inline future storage.
+
         if self.account_execution_workers > 1 {
             Box::pin(lease::maintain_scoped(
                 self.store, &lease, lease_ms, work, cancel, grace,
@@ -387,8 +385,7 @@ async fn claim_account_run(
     contract: &[u8; 32],
     lease_ms: i64,
 ) -> Result<FleetLease, RunFailure> {
-    // A warm runner serves independent jobs. Keep the owner on this attempt's
-    // lease, so a later job cannot take over an earlier run that is still draining.
+
     let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
     store
         .claim_fleet(account, &owner, contract, lease_ms)
@@ -453,8 +450,6 @@ fn report(
     })
 }
 
-/// Claim-path telemetry stays at the caller so `report` remains a pure
-/// outcome mapping over the sweep summary and a supplied elapsed value.
 fn claim_path(summary: &AccountSweepSummary) {
     let metrics = &summary.metrics;
     tracing::info!(

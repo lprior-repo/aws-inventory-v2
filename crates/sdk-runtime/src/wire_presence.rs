@@ -82,7 +82,6 @@ fn is_object_key(body: &[u8], mut index: usize) -> bool {
     body.get(index) == Some(&b':')
 }
 
-/// Record every match, including duplicate names. Once all are present the body scan is complete.
 fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
     let mut complete = true;
     for (name, present) in names.iter().zip(found) {
@@ -92,8 +91,6 @@ fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
     complete
 }
 
-/// Compare a raw JSON object key against the member names, decoding JSON string
-/// escapes first so `"\u0054ags"` still matches `Tags`.
 fn json_key_matches(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
     if key.contains(&b'\\') {
         let decoded = decode_json_key(key);
@@ -133,8 +130,6 @@ fn decode_json_key(raw: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `hex` indexes the first hex digit of a `\uXXXX` escape (the `\u` is already
-/// consumed). Returns the index just past the escape, folding in a low surrogate.
 fn decode_unicode_escape(raw: &[u8], hex: usize, out: &mut Vec<u8>) -> usize {
     let Some(high) = read_hex4(raw, hex) else {
         return hex.saturating_add(4);

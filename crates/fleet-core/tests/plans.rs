@@ -99,8 +99,7 @@ fn oversized_direct_specs_fail_at_the_byte_limit_not_after_full_serialization()
             credentials: CredentialSpec::Default,
         })
         .collect::<Vec<_>>();
-    // ~25 MB of JSON: the bounded serializer must reject once the 16 MiB
-    // limit is crossed instead of allocating the full buffer first.
+
     let error = FleetPlan::new(spec(targets.clone()), &HOST)
         .err()
         .ok_or("oversized plan must fail")?;
@@ -110,7 +109,7 @@ fn oversized_direct_specs_fail_at_the_byte_limit_not_after_full_serialization()
             maximum: inventory_fleet_core::MAX_PLAN_BYTES
         }
     ));
-    // A plan below the limit still fingerprints successfully.
+
     let small = targets.iter().take(3_000).cloned().collect::<Vec<_>>();
     assert!(FleetPlan::new(spec(small), &HOST).is_ok());
     Ok(())
@@ -272,7 +271,6 @@ proptest::proptest! {
     }
 }
 
-/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
 const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     memory: inventory_fleet_core::HostMemory {
         bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,

@@ -100,9 +100,6 @@ fn validate_paths(args: &SeedRunArgs) -> Result<(), SeedError> {
     Ok(())
 }
 
-/// Rejects lexical, hard-link, symlink and same-directory filename aliases so
-/// the sequential report writes cannot truncate the catalog or overwrite each
-/// other.
 fn reject_same_file(left: &Path, right: &Path) -> Result<(), SeedError> {
     if left == right || same_object(left, right) || same_resolved_location(left, right) {
         return Err(SeedError::Invalid(

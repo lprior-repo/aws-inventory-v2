@@ -189,10 +189,6 @@ async fn postgres_separates_unfinished_work_from_observed_history() -> TestResul
     Ok(())
 }
 
-/// Two observations tie at the same timestamp on one scope: `z-complete` sorts
-/// lexicographically after `a-failed`, so the old freshness ordering reported
-/// the complete outcome. The shared latest-observation logic prioritizes the
-/// non-complete failure instead, and freshness must agree with it.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_freshness_reports_a_tied_failure_over_a_complete_without_retained_order() -> TestResult {
@@ -939,8 +935,6 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
     assert_eq!(dns.counts, all.counts);
     assert_eq!(dns.total_scopes, all.total_scopes);
 
-    // At the exact cutoff, DnsTarget must disappear. Its prior successful
-    // observation cannot become the latest row by filtering history early.
     let older = snapshot
         .scope_freshness_matching_before(
             500,

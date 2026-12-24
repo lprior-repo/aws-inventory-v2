@@ -282,8 +282,7 @@ fn given_expiry_beyond_the_ttl_cap_when_cached_then_freshness_ends_at_the_cap()
         wall,
         monotonic: tokio::time::Instant::now(),
     };
-    // Two days out: the wall-derived ttl (172_790s) exceeds the 24h cap at
-    // cache.rs:52, so the monotonic refresh bound must cap at 86_400s.
+
     let expiry = wall
         .checked_add(Duration::from_secs(172_800))
         .ok_or("clock overflow")?;
@@ -294,8 +293,7 @@ fn given_expiry_beyond_the_ttl_cap_when_cached_then_freshness_ends_at_the_cap()
     let cached = cache::Cached::new(credentials(Some(expiry)), now, options)?;
     let store = cache::Cache::default();
     store.publish(Ok(cached), now, options.failure_backoff)?;
-    // The wall clock is still far from expiry here, so only the capped
-    // monotonic bound can end freshness.
+
     let before_cap = cache::Now {
         monotonic: now
             .monotonic
@@ -629,7 +627,6 @@ fn given_throttled_provider_failure_when_replayed_from_cache_then_throttle_signa
 -> TestResult {
     use aws_credential_types::provider::error::CredentialsError;
 
-    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
     #[derive(Debug)]
     struct UnhandledSts(&'static str);
 

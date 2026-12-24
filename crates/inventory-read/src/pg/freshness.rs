@@ -4,14 +4,6 @@ use crate::model::{
 };
 use inventory_core::inventory::ScopeOutcome;
 
-/// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
-/// search needle and `$4` exclusive observation cutoff in milliseconds.
-/// `$5` optionally narrows unobserved checks to one reviewed issue code.
-/// Null filters match all. Counts cover every scope. Filters run before
-/// the page is cut, so a narrow filter
-/// lists matches from the whole store rather than from the oldest page.
-/// An omitted root ranks by the omitting sweep start but retains its last
-/// complete observation timestamp for displayed age.
 const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
     VALUES ('OptInRequired','disabled'),
            ('OptInRequiredException','disabled'),
@@ -214,10 +206,7 @@ const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
 impl Snapshot {
-    /// Global queued/leased work alongside matching observation history.
-    ///
-    /// The query filters only history, not the pending-work counts. This opt-in
-    /// report additionally requires read access to `inventory.work_queue.state`.
+
     pub async fn scope_coverage(
         &mut self,
         now_ms: i64,
@@ -236,7 +225,6 @@ impl Snapshot {
         })
     }
 
-    /// Every observed scope, oldest observation first.
     pub async fn scope_freshness(
         &mut self,
         now_ms: i64,
@@ -246,8 +234,6 @@ impl Snapshot {
             .await
     }
 
-    /// Up to `limit` scopes matching `query`, oldest observation first, with
-    /// outcome counts over every stored scope.
     pub async fn scope_freshness_matching(
         &mut self,
         now_ms: i64,
@@ -258,8 +244,6 @@ impl Snapshot {
             .await
     }
 
-    /// Restrict the latest observation of each scope before pagination.
-    /// A newer observation must never expose an older historical match.
     pub async fn scope_freshness_matching_before(
         &mut self,
         now_ms: i64,

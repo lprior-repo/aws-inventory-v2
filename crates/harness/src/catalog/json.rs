@@ -18,9 +18,7 @@ pub enum Json {
 }
 
 impl Json {
-    /// Last value wins for duplicate keys, keeping the first position; the
-    /// parser applies the same policy so lookups, conversion and pretty
-    /// printing observe one value per key.
+
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
         let mut normalized: Vec<(String, Json)> = Vec::with_capacity(entries.len());
         for (key, value) in entries {

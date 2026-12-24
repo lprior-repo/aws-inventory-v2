@@ -178,8 +178,7 @@ targets = [{ account = "444444444444", home_region = "us-east-1" }, { account = 
         first_target.id(),
         report(first_target.account()),
     )?;
-    // The second plan's ordinal 1 is free in the first plan's fence bitset,
-    // so only the plan binding can reject this cross-plan merge.
+
     let foreign_target = second.targets().get(1).ok_or("missing target")?;
     let foreign = AccountOutcome::new(
         &second,
@@ -190,13 +189,12 @@ targets = [{ account = "444444444444", home_region = "us-east-1" }, { account = 
     bound.record(&own)?;
     assert!(bound.record(&foreign).is_err());
     assert_eq!(bound.reported_accounts(), 1);
-    // Without the binding, the merged totals would falsely satisfy the first
-    // plan's completion at expected=2.
+
     assert!(!bound.is_complete(2));
     let mut loose = FleetTotals::default();
     loose.record(&own)?;
     assert!(loose.record(&foreign).is_err());
-    // Completing the first plan against its own totals stays possible.
+
     for target in first.targets().iter().skip(1) {
         bound.record(&AccountOutcome::new(
             &first,
@@ -258,7 +256,6 @@ fn each_outcome_increments_exactly_its_own_account_counter()
     Ok(())
 }
 
-/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
 const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     memory: inventory_fleet_core::HostMemory {
         bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,

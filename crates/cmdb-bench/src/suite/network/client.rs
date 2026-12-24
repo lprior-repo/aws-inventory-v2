@@ -21,9 +21,7 @@ pub(super) struct Factory {
 
 impl Factory {
     pub(super) fn new(case: &Case, ca_pem: Option<&[u8]>) -> SuiteResult<Self> {
-        // The raw connector requires Smithy components but does not consult
-        // orchestrator/auth/retry providers. Prepare fixture plumbing outside
-        // every timed client-construction path.
+
         let components = RuntimeComponentsBuilder::for_tests()
             .with_time_source(Some(aws_smithy_async::time::SystemTimeSource::new()))
             .build()?;
@@ -118,9 +116,6 @@ async fn send(
     .await
 }
 
-// The timed window spans connection acquisition, the full response body, and
-// every conformance check, so validation cost is charged to latency exactly as
-// the declared timing boundary requires.
 async fn send_timed(
     request: Request,
     case: &Case,

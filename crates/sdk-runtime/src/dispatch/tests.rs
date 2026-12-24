@@ -555,8 +555,7 @@ async fn only_one_late_candidate_from_a_productive_region_precedes_the_peer() ->
         let first = queue_in(&gate, &order, "first", ("new", place), Lane::Normal, None).await;
         let peer = queue(&gate, &order, "peer", "other", Lane::Normal, None).await;
         if place == "west" {
-            // Keep the first regional probe alive while a second candidate joins.
-            // A release, not its later outcome, consumes the single priority slot.
+
             let first_held = drain(vec![first]).await?;
             let second =
                 queue_in(&gate, &order, "second", ("new", place), Lane::Normal, None).await;

@@ -63,7 +63,7 @@ pub struct Statistics {
     pub connections_opened: u64,
     pub connections_closed: u64,
     pub requests_reused: u64,
-    /// Sum of the TLS phase only (not DNS or TCP).
+
     pub handshake_ns: u64,
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
@@ -77,16 +77,16 @@ pub struct Statistics {
     pub tls_p99_ns: u64,
     pub tls_max_ns: u64,
     pub endpoint_phase_histograms: Vec<EndpointPhaseHistogram>,
-    /// Actual evictions performed to free capped transport capacity.
+
     pub capacity_evictions: u64,
     pub idle_pool_evictions: u64,
     pub connection_admission_wait_ns: u64,
     pub idle_gaps: u64,
     pub idle_gap_p99_ns: u64,
     pub idle_gap_max_ns: u64,
-    /// Observed intervals at or beyond configured pool idle timeout; not proof of eviction.
+
     pub idle_gaps_over_timeout: u64,
-    /// New TCP sockets following an observed idle interval beyond pool timeout.
+
     pub idle_gap_reconnects: u64,
     pub idle_gap_reconnect_rate_ppm: u64,
     pub timeouts: u64,
@@ -122,8 +122,7 @@ struct SocketSnapshot {
 struct ScopedEndpointPhases(HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>);
 
 impl ScopedEndpointPhases {
-    /// Record one phase sample for a scope pair, interning the pair only while
-    /// the registry stays within its bound.
+
     fn record_scoped(
         &mut self,
         key: (Arc<str>, Arc<str>),
@@ -337,9 +336,7 @@ impl SharedStatistics {
     }
 
     pub(crate) fn track_socket_telemetry(&self, telemetry: &Arc<SocketTelemetry>) {
-        // The usual case has one connector for the lifetime of this scope.
-        // Keep that registration lock-free after first use. Retained Arcs
-        // prevent address reuse in the additional-connectors table.
+
         let primary = self.0.primary_socket.get_or_init(|| Arc::clone(telemetry));
         if Arc::ptr_eq(primary, telemetry) {
             return;
@@ -523,8 +520,6 @@ fn rate_per_million(count: u64, total: u64) -> u64 {
 
 const MAX_TRACKED_HOSTS: usize = 16_384;
 
-/// Bounds for the retained per-scope registries. Scopes and phase pairs past
-/// their bound still record into the global histograms; only interning stops.
 const MAX_METRIC_SCOPES: usize = 4_096;
 const MAX_ENDPOINT_PHASES: usize = 16_384;
 
@@ -719,8 +714,7 @@ mod tests {
     #[test]
     fn scoped_registries_stay_within_their_bounds() -> TestResult {
         let statistics = SharedStatistics::default();
-        // Exceed the larger of the two registry bounds so both the scope
-        // registry and the endpoint-phase registry actually reach their caps.
+
         let total = super::MAX_ENDPOINT_PHASES.max(super::MAX_METRIC_SCOPES).saturating_add(16);
         for index in 0..total {
             let scope = statistics.metric_scope(&format!("service-{index}"), "us-east-1");

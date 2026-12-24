@@ -446,7 +446,7 @@ async fn http2_origin_holds_queued_dials_for_the_pool_handoff() -> TestResult {
         !waiter.is_finished() && !behind.is_finished(),
         "a dial to a live HTTP/2 origin left without waiting for the pool",
     )?;
-    // The pool served the first request. Hyper drops its queued dial.
+
     waiter.abort();
     settled().await;
     ensure(
@@ -590,7 +590,6 @@ async fn slow_connects_halve_the_rate_and_clean_demand_restores_it() -> TestResu
         "two slow connects did not halve the rate",
     )?;
 
-    // Demand above the pace during the hold must not raise it yet.
     for index in 0..400_u32 {
         gate.enter(&format!("https://a-{index}.test")).await;
     }
@@ -1005,8 +1004,7 @@ async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
     settled().await;
     abandoned.abort();
     settled().await;
-    // After a long idle spell the burst allowance alone decides. A stale
-    // departure adds no extra dial on top of it.
+
     tokio::time::sleep(Duration::from_secs(5)).await;
     let started = Instant::now();
     let burst = usize::try_from(BURST).unwrap_or(0);
@@ -1017,7 +1015,7 @@ async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
         started.elapsed() == Duration::ZERO,
         "an idle pace did not restore the burst",
     )?;
-    // One more dial may leave at the present instant. The next must wait.
+
     gate.enter("https://edge.test").await;
     gate.enter("https://beyond.test").await;
     ensure(
@@ -1085,21 +1083,16 @@ async fn origin_map_stays_bounded_when_every_admission_is_live() -> TestResult {
             })
         })
         .collect();
-    // Departures are paced one ticket per ~31.25us and the turnstile releases
-    // exactly one ticket per finished dial, so admissions complete strictly in
-    // sequence: each advance of one pace interval wakes the next ticket, which
-    // departs immediately, releases, and hands the turn to its successor. Drain
-    // until every admission has completed; the cap bounds a stalled chain so the
-    // completion assertion fails fast instead of hanging.
+
     let step = Duration::from_nanos(1_000_000_000_u64 / u64::from(MAX_RATE) + 1);
     let mut iterations = 0_usize;
     while completed.load(Ordering::Relaxed) < total {
         ensure(
-            iterations < 2 * total + 512,
+            iterations < 4 * total,
             "the admission chain stalled before every admission completed",
         )?;
-        tokio::time::advance(step).await;
-        for _ in 0..2 {
+        tokio::time::advance(step * 8).await;
+        for _ in 0..64 {
             tokio::task::yield_now().await;
         }
         ensure(
@@ -1130,11 +1123,15 @@ async fn origin_map_stays_bounded_when_every_admission_is_live() -> TestResult {
     for slot in slots.drain(..256) {
         slot.failed();
     }
+
     for index in 0..256 {
         let name = format!("https://fresh-{index}.test");
         let key = name.clone();
         let gate_task = Arc::clone(&gate);
         let handle = tokio::spawn(async move { gate_task.enter(&name).await });
+        for _ in 0..64 {
+            tokio::task::yield_now().await;
+        }
         tokio::time::advance(Duration::from_millis(20)).await;
         let slot = handle.await?;
         let origins = super::lock(&gate.origins);

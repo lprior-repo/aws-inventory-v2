@@ -1,12 +1,5 @@
-//! Settle-vs-registration races on the account barrier.
-//!
-//! `AccountBarrier::wait` samples `accepted` between creating its lazy
-//! notification and registering it on the first poll. A `settle` landing in
-//! that window is missed by the waiter-list scan, so tokio's notify_waiters
-//! counter snapshot plus the locked recheck at registration is what retains
-//! the wake. These tests pin that contract: the deterministic reproduction
-//! forces the exact window on a paused clock, and the multi-threaded stress
-//! races settle against the waiter's sample on real time.
+
+
 use std::{
     sync::atomic::{AtomicUsize, Ordering},
     sync::Arc,
@@ -31,16 +24,14 @@ struct Trial {
 async fn a_settle_between_lazy_construction_and_registration_is_not_lost() -> TestResult {
     let notify = Notify::new();
     let accepted = AtomicUsize::new(1);
-    // wait's first step: the lazy future snapshots the notify_waiters counter.
+
     let notified = notify.notified();
-    // The sample observes pending work, so the waiter would otherwise park.
+
     check!(accepted.load(Ordering::Acquire) != 0, "sample saw no pending work");
-    // Settle lands after the sample and before the future is ever polled:
-    // the waiter list is empty, so notify_waiters only bumps the counter.
+
     accepted.fetch_sub(1, Ordering::AcqRel);
     notify.notify_waiters();
-    // Registration at first poll must complete the future from the counter
-    // recheck instead of parking it to the deadline.
+
     let outcome = timeout_at(
         Instant::now()
             .checked_add(Duration::from_millis(50))
@@ -65,11 +56,11 @@ async fn a_settle_after_registration_releases_the_waiter_on_the_next_poll() -> T
                 .ok_or("barrier deadline overflow")?,
         );
     tokio::pin!(waiting);
-    // First poll registers the notification and samples one accepted delivery.
+
     check!(futures_util::poll!(waiting.as_mut()).is_pending());
-    // Settle lands after registration: the wake must be retained.
+
     barrier.settle();
-    // The next poll completes immediately, far before the 60s deadline.
+
     check!(futures_util::poll!(waiting.as_mut()).is_ready());
     check_eq!(Instant::now().duration_since(start), Duration::ZERO);
     Ok(())

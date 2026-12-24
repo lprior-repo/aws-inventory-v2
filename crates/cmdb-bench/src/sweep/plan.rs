@@ -50,8 +50,6 @@ struct ParsedRecipe {
     step_services: Vec<String>,
 }
 
-// Pure planning over already-parsed recipes: derive the selected recipe names
-// and the service list without touching the filesystem.
 fn plan_recipes(
     seeds: PathBuf,
     args: &SweepArgs,

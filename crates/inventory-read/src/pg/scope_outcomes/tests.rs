@@ -297,9 +297,6 @@ const OUTCOMES: [&str; 6] = [
     "unobserved",
 ];
 
-/// 2,100 distinct keys: roots and children, branches, two accounts, three
-/// regions, five operations (one a byte prefix of another), one to three
-/// observations each, some tied.
 fn corpus() -> TestResult<Vec<ScopeKey>> {
     let mut keys = Vec::new();
     for account in [A, B] {
@@ -336,8 +333,7 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
         let bytes = encoded_key(scope)?;
         let observations = (index % 3).saturating_add(1);
         for sweep in 0..observations {
-            // Every eighth key is complete in every tied sweep, which
-            // `latest_scope_observation` demotes to unobserved.
+
             let outcome = if index % 8 == 0 {
                 &"complete"
             } else {
@@ -350,7 +346,7 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
                     )
                     .ok_or("outcome")?
             };
-            // Every fourth key ties its last two observations.
+
             let observed = if index % 4 == 0 && sweep > 0 {
                 100
             } else {
@@ -421,7 +417,7 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
             .collect::<Vec<_>>(),
         expected
     );
-    // Differential: every outcome is latest_scope_observation's.
+
     let by_bytes = keys
         .iter()
         .map(|scope| Ok((encoded_key(scope)?, scope)))
@@ -499,8 +495,7 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
         assert!(expected.len() < all.len() || !filter.roots_only);
         assert_eq!(selected, expected, "{filter:?}");
     }
-    // `DescribeInstanceStatus` starts with `DescribeInstances`' bytes but is
-    // never selected by it.
+
     assert!(
         every_page(&mut snapshot, &filters[2], 1_000)
             .await?
@@ -533,8 +528,7 @@ async fn postgres_pages_see_only_their_snapshot_while_writers_commit_between_pag
     let mut before = reader.snapshot().await?;
     let expected = every_page(&mut before, &ScopeOutcomeFilter::default(), 1_000).await?;
     before.finish().await?;
-    // A key sorting after the cursor, and a newer observation of a key not
-    // yet read, both committed between pages.
+
     let late = encoded_key(&key(B, "us-west-2", "zzz", "ListLate", false, None)?)?;
     let pending = keys
         .iter()
@@ -612,7 +606,7 @@ async fn postgres_refuses_a_malformed_key_even_when_a_filter_would_skip_it() -> 
             Err(StoreError::StoredRow)
         ));
     }
-    // After the malformed keys, the cursor reads on normally.
+
     let page = snapshot
         .latest_scope_outcomes(&ScopeOutcomeFilter::default(), Some(&good), 10)
         .await?;
@@ -657,8 +651,6 @@ async fn postgres_refuses_a_bad_parent_flag_under_roots_only() -> TestResult {
     Ok(())
 }
 
-/// Builds a structurally complete scope head: four length-prefixed fields
-/// followed by a parent flag byte of 0.
 fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     for field in [account, region, service, operation] {
@@ -670,10 +662,6 @@ fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<
     bytes
 }
 
-/// A structurally complete head whose account field is twelve lowercase
-/// letters. `AccountId::parse` requires twelve digits, so decoding must refuse
-/// it; an exact-byte account filter on a valid account would otherwise skip the
-/// key before decoding ever saw it.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide() -> TestResult {
@@ -708,9 +696,6 @@ async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_wou
     Ok(())
 }
 
-/// A structurally complete head whose region field `us-east` lacks the trailing
-/// numeric suffix `Region::parse` requires. The exact-byte region filter on
-/// `us-east-1` would otherwise skip the key before decoding rejects it.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide() -> TestResult {
@@ -745,10 +730,6 @@ async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_woul
     Ok(())
 }
 
-/// A structurally complete head whose service field `EC2` violates the service
-/// charset (first byte must be lowercase-or-digit, and every byte must be
-/// `[a-z0-9-]`). The exact-byte operation filter on `ec2` would otherwise skip
-/// the key before decoding rejects the service.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide() -> TestResult {
@@ -783,9 +764,6 @@ async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_wou
     Ok(())
 }
 
-/// A structurally complete head whose operation field `Describe-Vpcs` contains
-/// a hyphen, which `OperationId::parse` rejects. The exact-byte operation filter
-/// on `DescribeVpcs` would otherwise skip the key before decoding rejects it.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide() -> TestResult {
@@ -820,10 +798,6 @@ async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_w
     Ok(())
 }
 
-/// The planner must not inline the chained offset computations into one
-/// expression: inlined, the filter grows to hundreds of kilobytes and costs
-/// tens of microseconds per stored observation, so a selective scope read
-/// over a large history passes the statement timeout.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_page_plan_keeps_the_key_offsets_small() -> TestResult {

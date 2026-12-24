@@ -175,7 +175,6 @@ fn warm_job_limit_sampling_retains_zero_samples_while_cli_sampling_is_preserved(
     Ok(())
 }
 
-/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
 const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     memory: inventory_fleet_core::HostMemory {
         bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,
@@ -184,7 +183,6 @@ const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     parallelism: inventory_fleet_core::Parallelism::Unavailable,
 };
 
-/// A supplied wall-clock value keeps the pure report mapping deterministic.
 const ELAPSED_MS: u64 = 4_321;
 
 #[tokio::test]
@@ -209,7 +207,6 @@ async fn independent_account_runs_wait_for_retained_lease() -> TestResult {
     let contract = [7; 32];
     let lease_ms = 120_000;
 
-    // Leave the old lease live, as the runner does on incomplete shutdown.
     let first = claim_account_run(&store, &a, &contract, lease_ms)
         .await
         .map_err(|failure| failure.code)?;

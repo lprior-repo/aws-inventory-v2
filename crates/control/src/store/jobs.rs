@@ -8,8 +8,7 @@ use super::{
 use crate::{Error, Id, Job, JobState, Report, Result, model};
 
 impl ControlStore {
-    /// An idempotency key retains its original result until that job is pruned.
-    /// Reusing a key with a different label is rejected, including after finish.
+
     pub async fn submit(&self, lease: &Lease, key: &Id, label: &str) -> Result<(Job, bool)> {
         model::validate_label(label)?;
         let mut tx = self.pool.begin().await?;
@@ -86,8 +85,7 @@ impl ControlStore {
             terminal_available,
         )?;
         if decision == Admission::EvictOldestTerminal {
-            // One admitted job evicts at most one terminal history entry. A
-            // lowered retention bound requires explicit bounded prune calls.
+
             let removed = sqlx::query("DELETE FROM inventory.fleet_control_jobs WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2 ORDER BY sequence LIMIT 1)")
                 .bind(self.name.as_str()).execute(&mut **tx).await?.rows_affected();
             if removed != 1 {
@@ -104,8 +102,6 @@ impl ControlStore {
         }
     }
 
-    /// Distinguishes an idle queue from a committed recovery retirement so
-    /// warm workers can continue draining immediately while checking cancel.
     pub async fn claim_progress(&self, lease: &Lease) -> Result<ClaimProgress> {
         let mut tx = self.pool.begin().await?;
         let (accepting, running) = self.claim_state(&mut tx, lease).await?;
@@ -173,8 +169,6 @@ impl ControlStore {
         Ok((row.try_get("accepting")?, row.try_get("running")?))
     }
 
-    /// A restart may lower the retry budget. Retire one exhausted queued job
-    /// per poll rather than letting it exceed the new bound or block the queue.
     async fn retire_exhausted(&self, tx: &mut Transaction<'_, Postgres>) -> Result<bool> {
         let row=sqlx::query("UPDATE inventory.fleet_control_jobs SET state=5,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code='recovery_exhausted' WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state=0 AND attempt>=$2 ORDER BY sequence LIMIT 1) RETURNING id,attempt")
             .bind(self.name.as_str()).bind(i16::from(self.options.spec().max_attempts)).fetch_optional(&mut **tx).await?;
@@ -191,8 +185,6 @@ impl ControlStore {
         Ok(true)
     }
 
-    /// Completion and the report become visible in one durable transaction.
-    /// A cancellation committed before this transaction wins the state race.
     pub async fn finish(
         &self,
         lease: &Lease,
@@ -295,8 +287,6 @@ impl ControlStore {
         value.ok_or(Error::LeaseLost)
     }
 
-    /// Removes terminal jobs only. The sequence boundary prevents a moving
-    /// tail from turning a bounded administration call into unbounded work.
     pub async fn prune(&self, lease: &Lease, through: i64, limit: u16) -> Result<u64> {
         model::validate_page(through, limit)?;
         let mut tx = self.pool.begin().await?;

@@ -189,10 +189,7 @@ fn evidence_complete_for_owned(
     incomplete_evidence: &HashMap<String, HashMap<String, IncompleteEvidence>>,
     stored: Stored<'_>,
 ) -> bool {
-    // A VPC row's own classification reads only its scoped evidence, and the
-    // shared rule already degrades to Unclassified on incomplete or ambiguous
-    // VPC state, so a malformed sibling VPC must not flip a healthy VPC row to
-    // Unreadable through the account-and-Region completeness flag.
+
     if stored.kind == "AWS::EC2::VPC" {
         return true;
     }

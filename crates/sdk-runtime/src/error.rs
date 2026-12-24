@@ -16,12 +16,8 @@ mod error_regression_tests;
 #[cfg(test)]
 pub(crate) use error_regression_tests::map_dispatch_error;
 
-// Ensure SdkServiceError fits in clippy's result_large_err threshold (128 bytes).
-// This is checked at compile time and will fail if the struct grows too large.
 const _: () = assert!(std::mem::size_of::<SdkServiceError>() <= 128);
 
-/// Secret-free marker `inventory-aws` leaves on a redacted credential error when STS throttled
-/// `AssumeRole` (or another credential-minting STS call). The raw provider error is not forwarded.
 pub const CREDENTIAL_PROVIDER_THROTTLED: &str = "AWS credential provider was throttled";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -410,8 +406,7 @@ fn dispatch_failure_kind(
     let Some(connector) = failure.as_connector_error() else {
         return SdkErrorKind::Transient;
     };
-    // Credential resolution and signing failures reach the wire as
-    // dispatch failures; classify them like construction failures.
+
     if let Some(kind) = connector.source().and_then(credential_failure_kind) {
         return kind;
     }
@@ -435,8 +430,7 @@ fn dispatch_failure_kind(
 }
 
 pub(crate) fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
-    // A connector can also report NotFound for a local file. Only a missing
-    // host warrants marking a scope unobserved and skipping retries.
+
     std::iter::successors(Some(source), |&cause| cause.source())
         .any(|cause| is_name_resolution_message(&cause.to_string()))
 }
@@ -478,7 +472,6 @@ fn credential_provider_throttled(error: &(dyn Error + 'static)) -> bool {
     false
 }
 
-/// Converts an integer to `f64` only when `f64` represents it exactly.
 pub fn exact_f64(value: i64) -> Option<f64> {
     if !fits_significand(value, f64::MANTISSA_DIGITS) {
         return None;
@@ -488,7 +481,6 @@ pub fn exact_f64(value: i64) -> Option<f64> {
     Some(f64::from(high).mul_add(4_294_967_296.0, f64::from(low)))
 }
 
-/// Converts an integer to `f32` only when `f32` represents it exactly.
 pub fn exact_f32(value: i64) -> Option<f32> {
     if !fits_significand(value, f32::MANTISSA_DIGITS) {
         return None;
@@ -496,8 +488,6 @@ pub fn exact_f32(value: i64) -> Option<f32> {
     exact_f64(value).and_then(narrow_f32)
 }
 
-/// True when the magnitude's odd part needs at most `digits` binary digits,
-/// i.e. the integer is exactly representable with a `digits`-bit significand.
 fn fits_significand(value: i64, digits: u32) -> bool {
     let magnitude = value.unsigned_abs();
     magnitude
@@ -505,10 +495,8 @@ fn fits_significand(value: i64, digits: u32) -> bool {
         .is_none_or(|odd| odd >> digits == 0)
 }
 
-/// Narrows a finite `f64` only when the value is representable as `f32`.
 pub fn narrow_f32(value: f64) -> Option<f32> {
-    // Overflow is decided after rounding: values just above f32::MAX (such
-    // as its printed form 3.4028235e38) round back to it.
+
     if !value.is_finite() {
         return None;
     }

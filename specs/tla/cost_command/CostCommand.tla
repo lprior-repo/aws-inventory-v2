@@ -99,9 +99,10 @@ PosInf    == [k |-> "inf", u |-> 0, f |-> 0]
 
 \* res: a reservation ARN is present (and parses); bad: the library adapter
 \* rejects the row.
-Row(period, cur, acct, region, lit, res, cost, key, bad) ==
+Row(period, cur, acct, region, lit, res, cost, usage, key, bad) ==
     [period |-> period, cur |-> cur, acct |-> acct, region |-> region,
-     lit |-> lit, res |-> res, cost |-> cost, key |-> key, bad |-> bad]
+     lit |-> lit, res |-> res, cost |-> cost, usage |-> usage, key |-> key,
+     bad |-> bad]
 
 \* Conservation model (MaxFrac = 1): every row valid.  Two currencies, an
 \* unallocated account, an empty region, a region RegionId rejects, a
@@ -110,27 +111,34 @@ Row(period, cur, acct, region, lit, res, cost, key, bad) ==
 \* (commitment), a line item type the library does not know (unclassified),
 \* and lines sharing a key.
 RowsConservation == {
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(2, 0), "k1", FALSE),
-    Row("2026-01", "EUR", "222", "", "Tax", FALSE, Dbl(-5, 1), "none", FALSE),
-    Row("2026-01", "USD", "222", "us-east-1", "Credit", FALSE, Dbl(-17, 2), "k1", FALSE),
-    Row("2026-01", "USD", "", "global", "SavingsPlanNegation", FALSE, Dbl(0, 0), "none", FALSE),
-    Row("2026-01", "USD", "111", "edge", "Fee", TRUE, Dbl(25, 2), "none", FALSE),
-    Row("2026-01", "EUR", "111", "us-east-1", "NewLineItemType", FALSE, Dbl(35, 2), "k1", FALSE)}
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(2, 0), Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "EUR", "222", "", "Tax", FALSE, Dbl(-5, 1), Dbl(1, 0), "none", FALSE),
+    Row("2026-01", "USD", "222", "us-east-1", "Credit", FALSE, Dbl(-17, 2), Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "", "global", "SavingsPlanNegation", FALSE, Dbl(0, 0), Dbl(1, 0), "none", FALSE),
+    Row("2026-01", "USD", "111", "edge", "Fee", TRUE, Dbl(25, 2), Dbl(1, 0), "none", FALSE),
+    Row("2026-01", "EUR", "111", "us-east-1", "NewLineItemType", FALSE, Dbl(35, 2), Dbl(1, 0), "k1", FALSE)}
 
 \* Row-level refusal model: one valid row and one row per row-level refusal.
 RowsRefusal == {
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(15, 1), "k1", FALSE),
-    Row("2026-02", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), "k1", FALSE),
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, NaN, "k1", FALSE),
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, PosInf, "k1", FALSE),
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(3, 0), "k1", FALSE),
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), "k1", TRUE)}
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(15, 1), Dbl(1, 0), "k1", FALSE),
+    Row("2026-02", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, NaN, Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, PosInf, Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(3, 0), Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), Dbl(1, 0), "k1", TRUE)}
 
 \* Environment-fault model: small pool so every fault meets every position.
 RowsFaults == {
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(15, 1), "k1", FALSE),
-    Row("2026-02", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), "k1", FALSE),
-    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), "k1", TRUE)}
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(15, 1), Dbl(1, 0), "k1", FALSE),
+    Row("2026-02", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), Dbl(1, 0), "k1", FALSE),
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(1, 0), Dbl(1, 0), "k1", TRUE)}
+
+\* Usage-amount refusal model: finite cost, non-finite usage amount, so the
+\* refusal comes from the usage conversion alone (one row each, for a witness).
+RowsUsageNan == {
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(2, 0), NaN, "k1", FALSE)}
+RowsUsageInf == {
+    Row("2026-01", "USD", "111", "us-east-1", "Usage", FALSE, Dbl(2, 0), PosInf, "k1", FALSE)}
 
 ---------------------------------------------------------------------------
 (* Pure helpers.                                                           *)
@@ -160,6 +168,12 @@ Conv(d) ==
     ELSE LET v == RoundHalfEven(d.u, d.f, MaxFrac) IN
          IF Abs(v) > MaxLine THEN [ok |-> FALSE, v |-> 0, why |-> "out_of_range"]
          ELSE [ok |-> TRUE, v |-> v, why |-> "ok"]
+
+\* The usage-amount conversion (finance::bill bills the cost, not usage): the
+\* non-finite check only, with no per-line bound, matching double_to_decimal.
+ConvUsage(d) ==
+    IF d.k # "fin" THEN [ok |-> FALSE, v |-> 0, why |-> "nonfinite"]
+    ELSE [ok |-> TRUE, v |-> RoundHalfEven(d.u, d.f, MaxFrac), why |-> "ok"]
 
 \* The double had more than MaxFrac fractional digits and was rounded.
 Rounded(d) == d.k = "fin" /\ d.f > MaxFrac
@@ -252,6 +266,8 @@ ScanRows(rs, i, n) ==
     ELSE IF n + 1 > MaxRows THEN [why |-> "too_many_rows", count |-> n]
     ELSE IF rs[i].period # Target THEN [why |-> "wrong_period", count |-> n]
     ELSE IF ~Conv(rs[i].cost).ok THEN [why |-> Conv(rs[i].cost).why, count |-> n]
+    ELSE IF ~ConvUsage(rs[i].usage).ok
+    THEN [why |-> ConvUsage(rs[i].usage).why, count |-> n]
     ELSE ScanRows(rs, i + 1, n + 1)
 
 ScanParts(ps, n) ==
@@ -378,6 +394,8 @@ ReadRow ==
             THEN Refuse("wrong_period")
             ELSE IF ~c.ok
             THEN Refuse(c.why)
+            ELSE IF ~ConvUsage(r.usage).ok
+            THEN Refuse(ConvUsage(r.usage).why)
             ELSE /\ lines' = lines \cup {MkLine(curPart, pos, c.v,
                                      IF FaultLocalRowNumbers THEN pos ELSE count + 1)}
                  /\ pos' = pos + 1 /\ count' = count + 1

@@ -1,8 +1,8 @@
 ---- MODULE NativeSnapshot ----
 EXTENDS FiniteSets
 
-CONSTANT CheckNonce, ReinsertOnErr
-ASSUME CheckNonce \in BOOLEAN /\ ReinsertOnErr \in BOOLEAN
+CONSTANT CheckNonce, ReinsertOnErr, BudgetDropsHandle
+ASSUME CheckNonce \in BOOLEAN /\ ReinsertOnErr \in BOOLEAN /\ BudgetDropsHandle \in BOOLEAN
 
 Contexts == {"live", "snapshot-1", "snapshot-2"}
 Filters == {"query-1", "query-2"}
@@ -12,7 +12,7 @@ Ops == {"none", "page", "detail", "details"}
 Outcomes == {"none", "success", "invalid", "missing", "cursor-rejected",
              "cancel-before", "cancel-in-read", "backend-error", "timeout",
              "expired", "encode-error", "finish-ok", "finish-error",
-             "finish-timeout", "finish-cancel"}
+             "finish-timeout", "finish-cancel", "resource-budget"}
 
 VARIABLES phase, inner, frame, context, filter, contract, op, outcome, accepted, expired
 vars == <<phase,inner,frame,context,filter,contract,op,outcome,accepted,expired>>
@@ -89,6 +89,18 @@ ReadExit(o) ==
   /\ inner' = (phase' = "Ready") /\ frame' = FALSE /\ outcome' = o
   /\ UNCHANGED <<context,filter,contract,op,accepted,expired>>
 
+(* native.rs:269-276. A details/detail read can fail with ResourceBudget
+   after the handle is taken; finish_read restores it, so the snapshot
+   stays usable. BudgetDropsHandle is the regression switch: TRUE drops
+   the handle instead. *)
+ResourceBudgetExit ==
+  /\ phase = "Borrowed"
+  /\ op \in {"detail","details"}
+  /\ phase' = IF BudgetDropsHandle THEN "Exhausted" ELSE "Ready"
+  /\ inner' = ~BudgetDropsHandle
+  /\ frame' = FALSE /\ outcome' = "resource-budget"
+  /\ UNCHANGED <<context,filter,contract,accepted,expired>>
+
 (* finish(self) consumes the public handle even if its wrapper doesn't
    poll native.finish. No commit/rollback outcome is inferred from cancel. *)
 BeginFinish ==
@@ -113,6 +125,7 @@ Next ==
   \/ TimePasses \/ TakeUnavailable
   \/ \E k \in Ops, t \in Tokens \cup {NoToken} : TakeRead(k,t)
   \/ NativeReadOk \/ \E o \in Outcomes : Encode(o) \/ ReadExit(o)
+  \/ ResourceBudgetExit
   \/ BeginFinish \/ \E o \in Outcomes : FinishBefore(o) \/ FinishExit(o)
 Spec == Init /\ [][Next]_vars
 
@@ -130,6 +143,7 @@ CursorBinding ==
 PostTakeErrorExhausts ==
   outcome \in {"backend-error","timeout","cancel-in-read"} => phase = "Exhausted"
 EncodeErrorKeepsHandle == outcome = "encode-error" => inner
+ResourceBudgetKeepsHandle == outcome = "resource-budget" => phase = "Ready" /\ inner
 BeforeTakePreserves ==
   [][(/\ phase \in {"Ready","Exhausted"}
       /\ outcome' \in {"cancel-before","invalid","missing","cursor-rejected"}

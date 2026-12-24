@@ -19,8 +19,6 @@ use tool::{Context, Definition};
 
 pub const USAGE: &str = "inventory-harness head-to-head --work <empty-dir> --ours <binary> --tool <name>=<definition.toml> ... [--runs 3] [--catalog <file>] [--seeds <dir>] [--service <name>]...";
 
-/// Every flag `Pairs::parse` accepts; the top-level usage in
-/// `cli/command.rs` must document the same set.
 pub const FLAGS: [&str; 7] = [
     "--work",
     "--ours",

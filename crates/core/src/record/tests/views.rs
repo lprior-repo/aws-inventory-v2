@@ -158,14 +158,12 @@ fn allocation_free_skip_keeps_supported_container_headers_and_sibling_positions(
 
 #[test]
 fn list_ref_rejects_structurally_malformed_items_that_skip_would_swallow() {
-    // A definite array whose single item is an indefinite map with a key but no
-    // value, closed by a break: the length-only check passes and skip::value
-    // swallows the group, so only the structural check can reject it.
+
     assert!(matches!(
         ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0xFF]),
         Err(RecordError::Malformed { .. })
     ));
-    // The well-formed counterpart (key 1, value 2, then break) is accepted.
+
     assert!(ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0x02, 0xFF]).is_ok());
 }
 
@@ -276,7 +274,6 @@ fn canonical_prefix_fast_path_covers_all_scalar_types() -> TestResult {
 fn fast_copy_refuses_ambiguous_map_keys_and_noncanonical_encodings() {
     use crate::record::{MapRef, extract::canonical_bytes};
 
-    // Exercise the fast path's own guards independently of view construction.
     for bytes in [
         &[0xa2, 1, 0, 1, 0][..],
         &[0xa2, 2, 0, 1, 0],

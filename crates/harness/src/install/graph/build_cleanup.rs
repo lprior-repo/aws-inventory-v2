@@ -83,8 +83,6 @@ fn cleanup_open(fd: BorrowedFd<'_>, name: &CStr) -> Result<Option<OwnedFd>, Harn
     }
 }
 
-/// Observes the entry whose open failure marks it as removable; a vanished
-/// entry needs no work.
 fn cleanup_observe(
     fd: BorrowedFd<'_>,
     name: &CStr,
@@ -96,10 +94,6 @@ fn cleanup_observe(
     }
 }
 
-/// Moves the entry to a private quarantine name with no-replace semantics, then
-/// removes it only when its identity still matches the observation. A
-/// replacement swapped in after the observation is restored to `name` instead
-/// of being deleted.
 fn cleanup_quarantine(
     fd: BorrowedFd<'_>,
     name: &CStr,
@@ -156,9 +150,6 @@ fn cleanup_quarantined(
     cleanup_restore_replacement(fd, name, quarantine)
 }
 
-/// The quarantined entry is not the observed one: exchange it back with
-/// whatever occupies `name` now, so the replacement survives and any later
-/// arrival is dropped.
 fn cleanup_restore_replacement(
     fd: BorrowedFd<'_>,
     name: &CStr,

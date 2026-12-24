@@ -1,9 +1,4 @@
-//! Immutable preparation shared by all accounts using the same selected catalog.
-//!
-//! Construction is bounded and fallible. Lookups and consumer iteration allocate
-//! no buffers. IDs belong to this index; persistent work keeps service, operation,
-//! and branch names. Binding topology is separate from row-triggered consumers:
-//! tag parents and wildcard parent identities retain their consumer semantics.
+
 
 mod adjacency;
 mod consumers;
