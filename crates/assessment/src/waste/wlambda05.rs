@@ -4,455 +4,10 @@ use vstd::prelude::*;
 use vstd::prelude::{verus_spec, verus_verify};
 #[path = "wlambda05/flux_core.rs"]
 mod flux_core;
-#[cfg(inventory_verus)]
-use flux_core::classification_case;
 pub use flux_core::{Classification, NotAssessedReason};
 
-#[cfg(inventory_verus)]
-verus! {
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    ArchPriceDelta,
-    ExpiredTestAlias,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Architecture {
-    X86_64,
-    Arm64,
-}
-
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FunctionEvidence {
-    pub architecture: Architecture,
-    pub architecture_compatible: Option<bool>,
-    pub duration_gb_seconds: Option<i128>,
-    pub requests: Option<i128>,
-    pub arch_share_scaled: Option<i128>,
-    pub alias_name: Option<[u8; 128]>,
-    pub alias_invocations_90d: Option<i128>,
-    pub alias_references_complete: Option<bool>,
-    pub alias_has_production_reference: Option<bool>,
-    pub alias_has_event_source_mapping: Option<bool>,
-}
-
-/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaRates {
-    pub x86_rate_per_gb_second: Option<i128>,
-    pub arm_rate_per_gb_second: Option<i128>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaPolicy;
-
-
-pub open spec fn alias_name_is_test_spec(name: [u8; 128]) -> bool {
-    name[0] == 116 && name[1] == 101 && name[2] == 115 && name[3] == 116
-        && name[4] == 45 && name[5] != 0
-}
-
-pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
-    match value {
-        Some(v) => v >= 0,
-        None => true,
-    }
-}
-
-pub open spec fn compatibility_valid(ev: FunctionEvidence) -> bool {
-    match ev.architecture_compatible {
-        Some(_) => true,
-        None => false,
-    }
-}
-
-pub open spec fn quantities_valid(ev: FunctionEvidence) -> bool {
-    opt_nonneg(ev.duration_gb_seconds) && opt_nonneg(ev.requests)
-        && opt_arch_share(ev.arch_share_scaled)
-}
-
-pub open spec fn opt_arch_share(value: Option<i128>) -> bool {
-    match value {
-        Some(v) => v >= 0 && v <= 10_000,
-        None => true,
-    }
-}
-
-pub open spec fn rates_valid(rates: LambdaRates) -> bool {
-    opt_nonneg(rates.x86_rate_per_gb_second) && opt_nonneg(rates.arm_rate_per_gb_second)
-}
-pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
-    flux_core::discount_qualified_spec(x86, arm)
-}
-
-
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
-fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
-    let result = (match ev.duration_gb_seconds { Some(value) => value >= 0, None => true })
-        && (match ev.requests { Some(value) => value >= 0, None => true })
-        && (match ev.arch_share_scaled { Some(value) => value >= 0 && value <= 10_000, None => true });
-    assert(result == quantities_valid(ev)) by {
-        reveal(quantities_valid);
-        reveal(opt_nonneg);
-        reveal(opt_arch_share);
-    }
-    result
-}
-
-pub open spec fn checked_i128(value: int) -> Option<i128> {
-    if value < i128::MIN as int || value > i128::MAX as int {
-        None
-    } else {
-        Some(value as i128)
-    }
-}
-
-pub open spec fn checked_i128_product_spec(left: i128, right: i128) -> Option<i128> {
-    checked_i128(left as int * right as int)
-}
-
-pub open spec fn checked_i128_difference_spec(left: i128, right: i128) -> Option<i128> {
-    checked_i128(left as int - right as int)
-}
-
-pub open spec fn delta_classification_spec(cost: int) -> Classification {
-    if cost < i128::MIN as int || cost > i128::MAX as int {
-        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-    } else if cost > 0 {
-        Classification::Priced { monthly_savings: cost as i128 }
-    } else {
-        Classification::BelowThreshold { monthly_cost: cost as i128 }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
-fn rates_valid_exec(rates: LambdaRates) -> bool {
-    (match rates.x86_rate_per_gb_second { Some(value) => value >= 0, None => true })
-        && (match rates.arm_rate_per_gb_second { Some(value) => value >= 0, None => true })
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_i128_product_spec(left, right)))]
-fn checked_i128_product_exec(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_i128_difference_spec(left, right)))]
-fn checked_i128_difference_exec(left: i128, right: i128) -> Option<i128> {
-    left.checked_sub(right)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_arch_spec(ev, policy, rates)))]
-fn classify_arch_with_rates(
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    match ev.architecture {
-        Architecture::Arm64 => Classification::NotEligible,
-        Architecture::X86_64 => match ev.architecture_compatible {
-            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
-            Some(false) => Classification::NotEligible,
-            Some(true) => match ev.duration_gb_seconds {
-                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
-                Some(duration) => match ev.requests {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
-                    Some(_) => match ev.arch_share_scaled {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
-                        Some(share) => {
-                            if !quantities_valid_exec(ev) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else if !rates_valid_exec(rates) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                            } else {
-                                match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
-                                    (None, _) => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                                    (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
-                                    (Some(x86), Some(arm)) => {
-                                        if !flux_core::discount_qualified(x86, arm) {
-                                            Classification::NotEligible
-                                        } else {
-                                            match checked_i128_product_exec(duration, share) {
-                                                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                Some(partial) => match checked_i128_difference_exec(x86, arm) {
-                                                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                    Some(spread) => match checked_i128_product_exec(partial, spread) {
-                                                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                                                        Some(raw) => {
-                                                            let cost = flux_core::truncated_micros(raw);
-                                                            if cost > 0 {
-                                                                Classification::Priced { monthly_savings: cost }
-                                                            } else {
-                                                                Classification::BelowThreshold { monthly_cost: cost }
-                                                            }
-                                                        }
-                                                    },
-                                                },
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-        },
-    }
-}
-
-pub open spec fn classify_spec(
-    check: CheckId,
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    match check {
-        CheckId::ArchPriceDelta => classify_arch_spec(ev, policy, rates),
-        CheckId::ExpiredTestAlias => classify_alias_spec(ev, policy),
-    }
-}
-
-pub open spec fn classify_arch_spec(
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    if ev.architecture != Architecture::X86_64 {
-        Classification::NotEligible
-    } else if ev.architecture_compatible.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
-    } else if ev.architecture_compatible == Some(false) {
-        Classification::NotEligible
-    } else if ev.duration_gb_seconds.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingDuration)
-    } else if ev.requests.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingRequests)
-    } else if ev.arch_share_scaled.is_none() {
-        Classification::NotAssessed(NotAssessedReason::MissingArchShare)
-    } else if !quantities_valid(ev) {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if !rates_valid(rates) {
-        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-    } else {
-        match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
-            (None, _) | (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            (Some(x86), Some(arm)) if !flux_core::discount_qualified_spec(x86, arm) => {
-                Classification::NotEligible
-            }
-            (Some(x86), Some(arm)) => match checked_i128_product_spec(
-                ev.duration_gb_seconds.unwrap_or(0),
-                ev.arch_share_scaled.unwrap_or(0),
-            ) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(partial) => match checked_i128_difference_spec(x86, arm) {
-                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                    Some(spread) => match checked_i128_product_spec(partial, spread) {
-                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(delta) => delta_classification_spec(flux_core::truncated_micros_spec(delta as int)),
-                    },
-                },
-            },
-        }
-    }
-}
-
-pub open spec fn classify_alias_spec(
-    ev: FunctionEvidence,
-    _policy: LambdaPolicy,
-) -> Classification {
-    if ev.alias_name.is_none()
-        || ev.alias_invocations_90d.is_none()
-        || ev.alias_references_complete.is_none()
-        || ev.alias_has_production_reference.is_none()
-        || ev.alias_has_event_source_mapping.is_none()
-        || ev.alias_references_complete != Some(true)
-    {
-        Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
-    } else if ev.alias_invocations_90d.unwrap_or(0) < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if !(match ev.alias_name {
-        Some(name) => alias_name_is_test_spec(name),
-        None => false,
-    }) || ev.alias_invocations_90d != Some(0i128)
-        || ev.alias_has_production_reference != Some(false)
-        || ev.alias_has_event_source_mapping != Some(false)
-    {
-        Classification::NotEligible
-    } else {
-        Classification::BelowThreshold { monthly_cost: 0 }
-    }
-}
-
-pub open spec fn either_side(cost: i128) -> bool {
-    match delta_classification_spec(cost as int) {
-        Classification::Priced { monthly_savings } => monthly_savings == cost && cost > 0,
-        Classification::BelowThreshold { monthly_cost } => monthly_cost == cost && cost <= 0,
-        _ => false,
-    }
-}
-#[cfg(inventory_verus)]
-pub open spec fn classify_without_rates_spec(
-    check: CheckId,
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-) -> Classification {
-    match check {
-        CheckId::ArchPriceDelta => classify_arch_spec_without_rates(ev, policy),
-        CheckId::ExpiredTestAlias => classify_alias_spec_without_rates(ev, policy),
-    }
-}
-
-
-#[cfg(inventory_verus)]
-    pub open spec fn classify_arch_spec_without_rates(
-        ev: FunctionEvidence,
-        _policy: LambdaPolicy,
-    ) -> Classification {
-        if ev.architecture != Architecture::X86_64 {
-            Classification::NotEligible
-        } else if ev.architecture_compatible.is_none() {
-            Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
-        } else if ev.architecture_compatible == Some(false) {
-            Classification::NotEligible
-        } else if ev.duration_gb_seconds.is_none() {
-            Classification::NotAssessed(NotAssessedReason::MissingDuration)
-        } else if ev.requests.is_none() {
-            Classification::NotAssessed(NotAssessedReason::MissingRequests)
-        } else if ev.arch_share_scaled.is_none() {
-            Classification::NotAssessed(NotAssessedReason::MissingArchShare)
-        } else if !quantities_valid(ev) {
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else {
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
-        }
-    }
-
-#[cfg(inventory_verus)]
-pub open spec fn classify_alias_spec_without_rates(
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-) -> Classification {
-    flux_core::classification_case_spec(
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        ev.alias_name.is_some()
-            && ev.alias_invocations_90d.is_some()
-            && ev.alias_references_complete.is_some()
-            && ev.alias_has_production_reference.is_some()
-            && ev.alias_has_event_source_mapping.is_some(),
-        ev.alias_references_complete == Some(true),
-        match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
-        match ev.alias_name { Some(name) => alias_name_is_test_spec(name), None => false }
-            && ev.alias_invocations_90d == Some(0i128)
-            && ev.alias_references_complete == Some(true)
-            && ev.alias_has_production_reference == Some(false)
-            && ev.alias_has_event_source_mapping == Some(false),
-    )
-}
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_without_rates_spec(check, ev, policy),
-))]
-pub fn classify(
-    check: CheckId,
-    ev: FunctionEvidence,
-    policy: LambdaPolicy,
-) -> Classification {
-    match check {
-        CheckId::ArchPriceDelta => classify_arch_without_rates(ev, policy),
-        CheckId::ExpiredTestAlias => classify_alias_without_rates(ev, policy),
-    }
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_arch_spec_without_rates(ev, policy)))]
-fn classify_arch_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    match ev.architecture {
-        Architecture::Arm64 => Classification::NotEligible,
-        Architecture::X86_64 => match ev.architecture_compatible {
-            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
-            Some(false) => Classification::NotEligible,
-            Some(true) => match ev.duration_gb_seconds {
-                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
-                Some(_) => match ev.requests {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
-                    Some(_) => match ev.arch_share_scaled {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
-                        Some(_) => {
-                            if quantities_valid_exec(ev) {
-                                Classification::NotAssessed(NotAssessedReason::MissingRate)
-                            } else {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            }
-                        }
-                    },
-                },
-            },
-        },
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_alias_spec_without_rates(ev, policy)))]
-fn classify_alias_without_rates(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification {
-    let result = classification_case(
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        ev.alias_name.is_some()
-            && ev.alias_invocations_90d.is_some()
-            && ev.alias_references_complete.is_some()
-            && ev.alias_has_production_reference.is_some()
-            && ev.alias_has_event_source_mapping.is_some(),
-        ev.alias_references_complete == Some(true),
-        match ev.alias_invocations_90d { Some(invocations) => invocations >= 0, None => true },
-        match ev.alias_name { Some(name) => alias_name_is_test_exec(name), None => false }
-            && ev.alias_invocations_90d == Some(0i128)
-            && ev.alias_references_complete == Some(true)
-            && ev.alias_has_production_reference == Some(false)
-            && ev.alias_has_event_source_mapping == Some(false),
-    );
-    proof! {
-        assert(result == classify_alias_spec_without_rates(ev, policy)) by {
-            reveal(classify_alias_spec_without_rates);
-        }
-    }
-    result
-}
-}
-
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(name)))]
-fn alias_name_is_test_exec(name: [u8; 128]) -> bool {
-    name[0] == 116
-        && name[1] == 101
-        && name[2] == 115
-        && name[3] == 116
-        && name[4] == 45
-        && name[5] != 0
-}
-
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     ArchPriceDelta,
     ExpiredTestAlias,
@@ -475,15 +30,15 @@ impl CheckId {
     }
 }
 
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub enum Architecture {
     X86_64,
     Arm64,
 }
 
-#[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub struct FunctionEvidence {
     pub architecture: Architecture,
     pub architecture_compatible: Option<bool>,
@@ -497,8 +52,23 @@ pub struct FunctionEvidence {
     pub alias_has_event_source_mapping: Option<bool>,
 }
 
-#[cfg(not(inventory_verus))]
+/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub struct LambdaRates {
+    pub x86_rate_per_gb_second: Option<i128>,
+    pub arm_rate_per_gb_second: Option<i128>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub enum LambdaPriceError {
+    MissingRate,
+    InvalidRate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
 pub struct LambdaPolicy;
 
 #[cfg(not(inventory_verus))]
@@ -506,21 +76,6 @@ impl LambdaPolicy {
     pub const fn default_policy() -> Self {
         Self
     }
-}
-
-#[cfg(not(inventory_verus))]
-/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LambdaRates {
-    pub x86_rate_per_gb_second: Option<i128>,
-    pub arm_rate_per_gb_second: Option<i128>,
-}
-
-#[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LambdaPriceError {
-    MissingRate,
-    InvalidRate,
 }
 
 #[cfg(not(inventory_verus))]
@@ -617,83 +172,346 @@ impl LambdaRates {
     }
 }
 
-#[cfg(not(inventory_verus))]
-fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
-    ev.duration_gb_seconds.is_none_or(|value| value >= 0)
-        && ev.requests.is_none_or(|value| value >= 0)
-        && ev
-            .arch_share_scaled
-            .is_none_or(flux_core::architecture_share_valid)
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn alias_name_is_test_spec(name: [u8; 128]) -> bool {
+    name[0] == 116 && name[1] == 101 && name[2] == 115 && name[3] == 116
+        && name[4] == 45 && name[5] != 0
 }
 
-#[cfg(not(inventory_verus))]
-fn rates_valid(rates: LambdaRates) -> bool {
-    rates.x86_rate_per_gb_second.is_none_or(|v| v >= 0)
-        && rates.arm_rate_per_gb_second.is_none_or(|v| v >= 0)
+pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
 }
 
-#[cfg(not(inventory_verus))]
-fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
-    classify_arch_with_price_result(ev, policy, Ok(rates))
+pub open spec fn opt_arch_share(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0 && v <= 10_000,
+        None => true,
+    }
 }
 
-#[cfg(not(inventory_verus))]
-fn classify_arch_with_price_result(
-    evidence: FunctionEvidence,
-    _policy: LambdaPolicy,
+pub open spec fn quantities_valid(ev: FunctionEvidence) -> bool {
+    opt_nonneg(ev.duration_gb_seconds) && opt_nonneg(ev.requests)
+        && opt_arch_share(ev.arch_share_scaled)
+}
+
+pub open spec fn rates_valid(rates: LambdaRates) -> bool {
+    opt_nonneg(rates.x86_rate_per_gb_second) && opt_nonneg(rates.arm_rate_per_gb_second)
+}
+
+pub open spec fn delta_classification_spec(cost: int) -> Classification {
+    if cost < i128::MIN as int || cost > i128::MAX as int {
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    } else if cost > 0 {
+        Classification::Priced { monthly_savings: cost as i128 }
+    } else {
+        Classification::BelowThreshold { monthly_cost: cost as i128 }
+    }
+}
+
+pub open spec fn arch_delta_classification_spec(
+    duration: i128,
+    share: i128,
+    x86: i128,
+    arm: i128,
+) -> Classification {
+    if !flux_core::discount_qualified_spec(x86, arm) {
+        Classification::NotEligible
+    } else {
+        match flux_core::checked_i128(duration as int * share as int) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(partial) => match flux_core::checked_i128(x86 as int - arm as int) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(spread) => match flux_core::checked_i128(partial as int * spread as int) {
+                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                    Some(raw) => delta_classification_spec(flux_core::truncated_micros_spec(raw as int)),
+                },
+            },
+        }
+    }
+}
+
+pub open spec fn classify_arch_result_spec(
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
     rates: Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
-    if evidence.architecture != Architecture::X86_64 {
-        return Classification::NotEligible;
-    }
-    let Some(compatible) = evidence.architecture_compatible else {
-        return Classification::NotAssessed(NotAssessedReason::MissingCompatibility);
-    };
-    if !compatible {
-        return Classification::NotEligible;
-    }
-    let Some(duration) = evidence.duration_gb_seconds else {
-        return Classification::NotAssessed(NotAssessedReason::MissingDuration);
-    };
-    if evidence.requests.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingRequests);
-    }
-    let Some(share) = evidence.arch_share_scaled else {
-        return Classification::NotAssessed(NotAssessedReason::MissingArchShare);
-    };
-    if !quantities_valid_exec(evidence) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    let rates = match rates {
-        Ok(rates) => rates,
-        Err(LambdaPriceError::MissingRate) => {
-            return Classification::NotAssessed(NotAssessedReason::MissingRate);
+    if ev.architecture != Architecture::X86_64 {
+        Classification::NotEligible
+    } else if ev.architecture_compatible.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingCompatibility)
+    } else if ev.architecture_compatible == Some(false) {
+        Classification::NotEligible
+    } else if ev.duration_gb_seconds.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingDuration)
+    } else if ev.requests.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingRequests)
+    } else if ev.arch_share_scaled.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingArchShare)
+    } else if !quantities_valid(ev) {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else {
+        match rates {
+            Err(LambdaPriceError::MissingRate) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Err(LambdaPriceError::InvalidRate) => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Ok(rates) => if !rates_valid(rates) {
+                Classification::NotAssessed(NotAssessedReason::InvalidRate)
+            } else {
+                match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
+                    (None, _) | (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                    (Some(x86), Some(arm)) => arch_delta_classification_spec(
+                        ev.duration_gb_seconds.unwrap_or(0),
+                        ev.arch_share_scaled.unwrap_or(0),
+                        x86,
+                        arm,
+                    ),
+                }
+            },
         }
-        Err(LambdaPriceError::InvalidRate) => {
-            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-        }
-    };
-    if !rates_valid(rates) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    let (Some(x86), Some(arm)) = (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second)
-    else {
-        return Classification::NotAssessed(NotAssessedReason::MissingRate);
-    };
-    flux_core::arch_classification(duration, share, x86, arm)
 }
 
-#[cfg(not(inventory_verus))]
-fn classify_with_price_result(
+pub open spec fn classify_arch_spec(
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Classification {
+    classify_arch_result_spec(ev, policy, Ok(rates))
+}
+
+pub open spec fn classify_alias_spec(
+    ev: FunctionEvidence,
+    _policy: LambdaPolicy,
+) -> Classification {
+    if ev.alias_name.is_none()
+        || ev.alias_invocations_90d.is_none()
+        || ev.alias_references_complete.is_none()
+        || ev.alias_has_production_reference.is_none()
+        || ev.alias_has_event_source_mapping.is_none()
+        || ev.alias_references_complete != Some(true)
+    {
+        Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
+    } else if ev.alias_invocations_90d.unwrap_or(0) < 0 {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if !(match ev.alias_name {
+        Some(name) => alias_name_is_test_spec(name),
+        None => false,
+    }) || ev.alias_invocations_90d != Some(0i128)
+        || ev.alias_has_production_reference != Some(false)
+        || ev.alias_has_event_source_mapping != Some(false)
+    {
+        Classification::NotEligible
+    } else {
+        Classification::BelowThreshold { monthly_cost: 0 }
+    }
+}
+
+pub open spec fn classify_result_spec(
     check: CheckId,
-    evidence: FunctionEvidence,
+    ev: FunctionEvidence,
     policy: LambdaPolicy,
     rates: Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
     match check {
-        CheckId::ArchPriceDelta => classify_arch_with_price_result(evidence, policy, rates),
-        CheckId::ExpiredTestAlias => classify_alias(evidence, policy),
+        CheckId::ArchPriceDelta => classify_arch_result_spec(ev, policy, rates),
+        CheckId::ExpiredTestAlias => classify_alias_spec(ev, policy),
     }
+}
+
+pub open spec fn classify_spec(
+    check: CheckId,
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Classification {
+    classify_result_spec(check, ev, policy, Ok(rates))
+}
+
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
+fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
+    let result = (match ev.duration_gb_seconds { Some(value) => value >= 0, None => true })
+        && (match ev.requests { Some(value) => value >= 0, None => true })
+        && (match ev.arch_share_scaled {
+            Some(share) => flux_core::architecture_share_valid(share),
+            None => true,
+        });
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(quantities_valid);
+        reveal(opt_nonneg);
+        reveal(opt_arch_share);
+        assert(result == quantities_valid(ev));
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
+fn rates_valid_exec(rates: LambdaRates) -> bool {
+    (match rates.x86_rate_per_gb_second { Some(value) => value >= 0, None => true })
+        && (match rates.arm_rate_per_gb_second { Some(value) => value >= 0, None => true })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == arch_delta_classification_spec(duration, share, x86, arm)
+))]
+fn arch_delta_classification(duration: i128, share: i128, x86: i128, arm: i128) -> Classification {
+    if !flux_core::discount_qualified(x86, arm) {
+        return Classification::NotEligible;
+    }
+    match flux_core::checked_product(duration, share) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(partial) => match flux_core::checked_difference(x86, arm) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(spread) => match flux_core::checked_product(partial, spread) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(raw) => {
+                    let cost = flux_core::truncated_micros(raw);
+                    if cost > 0 {
+                        Classification::Priced { monthly_savings: cost }
+                    } else {
+                        Classification::BelowThreshold { monthly_cost: cost }
+                    }
+                }
+            },
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_arch_result_spec(ev, _policy, rates)
+))]
+fn classify_arch_with_price_result(
+    ev: FunctionEvidence,
+    _policy: LambdaPolicy,
+    rates: Result<LambdaRates, LambdaPriceError>,
+) -> Classification {
+    match ev.architecture {
+        Architecture::Arm64 => Classification::NotEligible,
+        Architecture::X86_64 => match ev.architecture_compatible {
+            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
+            Some(false) => Classification::NotEligible,
+            Some(true) => match ev.duration_gb_seconds {
+                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
+                Some(duration) => match ev.requests {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
+                    Some(_) => match ev.arch_share_scaled {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
+                        Some(share) => {
+                            if !quantities_valid_exec(ev) {
+                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                            } else {
+                                match rates {
+                                    Err(LambdaPriceError::MissingRate) => {
+                                        Classification::NotAssessed(NotAssessedReason::MissingRate)
+                                    }
+                                    Err(LambdaPriceError::InvalidRate) => {
+                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                                    }
+                                    Ok(rates) => {
+                                        if !rates_valid_exec(rates) {
+                                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                                        } else {
+                                            match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
+                                                (None, _) | (Some(_), None) => {
+                                                    Classification::NotAssessed(NotAssessedReason::MissingRate)
+                                                }
+                                                (Some(x86), Some(arm)) => {
+                                                    arch_delta_classification(duration, share, x86, arm)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                },
+            },
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_alias_spec(ev, _policy)
+))]
+fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification {
+    match (
+        ev.alias_name,
+        ev.alias_invocations_90d,
+        ev.alias_references_complete,
+        ev.alias_has_production_reference,
+        ev.alias_has_event_source_mapping,
+    ) {
+        (
+            Some(name),
+            Some(invocations),
+            Some(true),
+            Some(has_production_reference),
+            Some(has_event_source_mapping),
+        ) => {
+            if invocations < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if flux_core::alias_evidence_qualifies(
+                alias_name_is_test_exec(&name),
+                invocations,
+                true,
+                has_production_reference,
+                has_event_source_mapping,
+            ) {
+                Classification::BelowThreshold { monthly_cost: 0 }
+            } else {
+                Classification::NotEligible
+            }
+        }
+        _ => Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence),
+    }
+}
+
+#[allow(clippy::indexing_slicing)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(*name)))]
+fn alias_name_is_test_exec(name: &[u8; 128]) -> bool {
+    name[0] == 116 && name[1] == 101 && name[2] == 115 && name[3] == 116 && name[4] == 45 && name[5] != 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_result_spec(check, ev, policy, rates)
+))]
+fn classify_with_price_result(
+    check: CheckId,
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: Result<LambdaRates, LambdaPriceError>,
+) -> Classification {
+    match check {
+        CheckId::ArchPriceDelta => classify_arch_with_price_result(ev, policy, rates),
+        CheckId::ExpiredTestAlias => classify_alias(ev, policy),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(check, ev, policy, rates)
+))]
+pub fn classify_with_rates(
+    check: CheckId,
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Classification {
+    classify_with_price_result(check, ev, policy, Ok(rates))
 }
 
 #[cfg(not(inventory_verus))]
@@ -706,71 +524,12 @@ pub fn classify(
     if check == CheckId::ExpiredTestAlias {
         return classify_alias(evidence, policy);
     }
-    match LambdaRates::from_price_index(index) {
-        Ok(rates) => classify_with_rates(check, evidence, policy, rates),
-        Err(LambdaPriceError::MissingRate) => {
-            Classification::NotAssessed(NotAssessedReason::MissingRate)
-        }
-        Err(LambdaPriceError::InvalidRate) => {
-            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-        }
-    }
-}
-
-#[cfg(not(inventory_verus))]
-pub fn classify_with_rates(
-    check: CheckId,
-    evidence: FunctionEvidence,
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> Classification {
-    match check {
-        CheckId::ArchPriceDelta => classify_arch(evidence, policy, rates),
-        CheckId::ExpiredTestAlias => classify_alias(evidence, policy),
-    }
-}
-#[cfg(not(inventory_verus))]
-fn alias_name_is_test(name: &[u8; 128]) -> bool {
-    name.get(..5) == Some(b"test-") && name.get(5).is_some_and(|byte| *byte != 0)
-}
-
-#[cfg(not(inventory_verus))]
-fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification {
-    if ev.alias_invocations_90d.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
-    }
-    let (
-        Some(alias_name),
-        Some(invocations),
-        Some(references_complete),
-        Some(has_production_reference),
-        Some(has_event_source_mapping),
-    ) = (
-        ev.alias_name,
-        ev.alias_invocations_90d,
-        ev.alias_references_complete,
-        ev.alias_has_production_reference,
-        ev.alias_has_event_source_mapping,
+    classify_with_price_result(
+        check,
+        evidence,
+        policy,
+        LambdaRates::from_price_index(index),
     )
-    else {
-        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
-    };
-    if invocations < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if !references_complete {
-        return Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence);
-    }
-    if !flux_core::alias_evidence_qualifies(
-        alias_name_is_test(&alias_name),
-        invocations,
-        references_complete,
-        has_production_reference,
-        has_event_source_mapping,
-    ) {
-        return Classification::NotEligible;
-    }
-    Classification::BelowThreshold { monthly_cost: 0 }
 }
 
 #[cfg(not(inventory_verus))]
@@ -945,6 +704,28 @@ mod tests {
             ),
             Classification::BelowThreshold { monthly_cost: 0 }
         );
+    }
+
+    #[test]
+    fn expired_test_alias_name_prefix_is_exact() {
+        let policy = LambdaPolicy::default_policy();
+        for (name, expected) in [
+            ("test-", Classification::NotEligible),
+            ("tests-x", Classification::NotEligible),
+            ("Test-x", Classification::NotEligible),
+            ("test-x", Classification::BelowThreshold { monthly_cost: 0 }),
+        ] {
+            assert_eq!(
+                classify_with_rates(
+                    CheckId::ExpiredTestAlias,
+                    alias_evidence(Some(name), Some(0i128), Some(true), Some(false), Some(false)),
+                    policy,
+                    LambdaRates::unpriced()
+                ),
+                expected,
+                "alias name {name:?}"
+            );
+        }
     }
 
     #[test]
