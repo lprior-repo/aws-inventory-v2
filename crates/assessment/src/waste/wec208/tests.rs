@@ -179,9 +179,7 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
     let older_replay = publish(check, &valid, first, &mut log);
     assert!(matches!(
         older_replay,
-        Ok(_)
-            | Err(PublicationError::DuplicateObservation(_))
-            | Err(PublicationError::Fact(FactError::RevokedObservation))
+        Err(PublicationError::DuplicateObservation(_))
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0], adverse_retained);
