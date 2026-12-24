@@ -1097,9 +1097,13 @@ fn assessment_id(item: &Assessment<'_>) -> PolicyId {
     result == identity_key_spec(*observation),
 ))]
 fn identity_key<'a>(observation: &NetworkObservation<'a>) -> Option<(&'a str, &'a str, &'a str)> {
-    let result = observation
-        .resource_identity
-        .or_else(|| observation.subject.map(|subject| ("", "", subject)));
+    let result = match observation.resource_identity {
+        Some(identity) => Some(identity),
+        None => match observation.subject {
+            Some(subject) => Some(("", "", subject)),
+            None => None,
+        },
+    };
     #[cfg(inventory_verus)]
     proof! {
         reveal(identity_key_spec);

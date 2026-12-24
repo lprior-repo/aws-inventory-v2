@@ -1169,7 +1169,7 @@ verus! {
         }
     }
 
-    pub open spec fn endpoint_hourly_spec(
+    pub closed spec fn endpoint_hourly_spec(
         observation: NetworkObservation<'static>,
         hours: u64,
     ) -> Result<Option<u64>, UnknownReason> {
@@ -1193,7 +1193,7 @@ verus! {
         }
     }
 
-    pub open spec fn endpoint_data_spec(
+    pub closed spec fn endpoint_data_spec(
         observation: NetworkObservation<'static>,
     ) -> Result<Option<u64>, UnknownReason> {
         let interval = observation.interval.unwrap();
@@ -1668,6 +1668,8 @@ verus! {
         reveal(priced_amount_spec);
         reveal(price_covers_interval_spec);
         reveal(threshold_met_spec);
+        reveal(endpoint_hourly_spec);
+        reveal(endpoint_data_spec);
         reveal(endpoint_priced_amount_spec);
         assert(assess_spec(observation) == endpoint_supplied_quote_assessment_expected());
     }
@@ -2292,7 +2294,10 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         signal,
     };
     if id == PolicyId::OrphanedInterfaceEndpoint
-        && observation.endpoint_scope.is_some_and(|scope| scope.shared)
+        && match observation.endpoint_scope {
+            Some(scope) => scope.shared,
+            None => false,
+        }
     {
         return Assessment::Match {
             id,
@@ -2304,9 +2309,10 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         };
     }
     if id == PolicyId::OrphanedInterfaceEndpoint
-        && observation
-            .endpoint_scope
-            .is_some_and(|scope| scope.private_dns_enabled)
+        && match observation.endpoint_scope {
+            Some(scope) => scope.private_dns_enabled,
+            None => false,
+        }
     {
         return Assessment::Match {
             id,
