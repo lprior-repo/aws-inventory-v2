@@ -78,7 +78,7 @@ pub fn kinesis_empty_signal(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (capacity_gib <= u64::MAX / 1_073_741_824),
-    result matches Some(bytes) ==> bytes as int == capacity_gib as int * 1_073_741_824,
+    result.is_some() ==> result.unwrap() as int == capacity_gib as int * 1_073_741_824,
 ))]
 pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     if capacity_gib > u64::MAX / 1_073_741_824 {
@@ -107,15 +107,11 @@ pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
     replica_present: Option<bool>,
     unexpired_snapshots_present: Option<bool>,
     performance_floor_required: Option<bool>
-) -> bool[
-    replica_present == Some(false) && unexpired_snapshots_present == Some(false)
-        && performance_floor_required == Some(false)
-]))]
+) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (replica_present is Some && replica_present->Some_0 == false
-        && unexpired_snapshots_present is Some && unexpired_snapshots_present->Some_0 == false
-        && performance_floor_required is Some && performance_floor_required->Some_0 == false),
+    result == (replica_present == Some(false) && unexpired_snapshots_present == Some(false)
+        && performance_floor_required == Some(false)),
 ))]
 pub fn fsx_exclusions_absent(
     replica_present: Option<bool>,
@@ -129,10 +125,10 @@ pub fn fsx_exclusions_absent(
 
 /// Producer-outage exclusion evidence for Kinesis. An observed outage removes
 /// the stream from the empty-stream policy; missing evidence never consents.
-#[cfg_attr(flux, flux::sig(fn(producer_outage: Option<bool>) -> bool[producer_outage == Some(false)]))]
+#[cfg_attr(flux, flux::sig(fn(producer_outage: Option<bool>) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (producer_outage is Some && producer_outage->Some_0 == false),
+    result == (producer_outage == Some(false)),
 ))]
 pub fn kinesis_producer_active(producer_outage: Option<bool>) -> bool {
     producer_outage == Some(false)

@@ -73,7 +73,9 @@ verus! {
     }
 
     fn main() {
-        assert(fsx_capacity_gate_matches_its_observed_boundary());
-        assert(kinesis_gate_rejects_counterexamples());
+        let fsx_gate = fsx_capacity_gate_matches_its_observed_boundary();
+        assert(fsx_gate);
+        let kinesis_gate = kinesis_gate_rejects_counterexamples();
+        assert(kinesis_gate);
     }
 }

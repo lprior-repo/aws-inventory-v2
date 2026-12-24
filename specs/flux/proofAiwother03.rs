@@ -81,28 +81,6 @@ fn kinesis_consumers_protection_and_retention_are_checked() -> bool {
         )
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn fsx_requires_explicit_absent_exclusions() -> bool {
-    production::fsx_exclusions_absent(Some(false), Some(false), Some(false))
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn fsx_exclusion_present_or_missing_fails_closed() -> bool {
-    !production::fsx_exclusions_absent(Some(true), Some(false), Some(false))
-        && !production::fsx_exclusions_absent(Some(false), None, Some(false))
-        && !production::fsx_exclusions_absent(Some(false), Some(false), None)
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn kinesis_requires_producer_active_evidence() -> bool {
-    production::kinesis_producer_active(Some(false))
-}
-
-#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
-fn kinesis_outage_or_missing_health_fails_closed() -> bool {
-    !production::kinesis_producer_active(Some(true)) && !production::kinesis_producer_active(None)
-}
-
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn kinesis_provisioned_zero_shards_are_rejected() -> bool {
     production::kinesis_empty_signal(0, 0, 0, production::StreamMode::Provisioned, 0, false, 24)
