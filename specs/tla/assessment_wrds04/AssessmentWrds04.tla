@@ -7,39 +7,39 @@ ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwrds04"
 ConsumerID == "aws-inventory-v2-aitsavings"
-Checks == {"wrds04.oversized_serverless_minimum", "wrds04.provisioned_iops_headroom"}
+Checks == {"rds.oversized_serverless_minimum", "rds.provisioned_iops_headroom"}
 Classes == {"serverless", "provisioned"}
 Kinds == {"AWS::RDS::DBCluster", "AWS::RDS::DBInstance", "other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible", "protected", "invalid-query", "unpriced", "not-current-finding"}
-UtilDomain == {-1, 0, 2, 3, 4, 5, 8000, 12000, 47617}
-LookbackDomain == {-1, 0, 1, 168}
+UtilDomain == {-1, 0, 40, 96, 120, 121, 2500, 3200, 7999, 8000, 8001, 47617, 1000000000}
+LookbackDomain == {-1, 0, 1, 719, 720}
 ScaledRateDomain == {0, 1, 10000000}
-RateDomain == {-1, 0, 744000, 1000}
+RateDomain == {-1, 0, 720000, 1000}
 
-ConfiguredDomain == {-1, 0, 2, 4, 5, 8, 64, 4000}
-Threshold == 2
+ConfiguredDomain == {-1, 0, 4, 8, 16, 10000}
+Threshold(check) == IF check = "rds.oversized_serverless_minimum" THEN 16 ELSE 10000
 
 MonthlyUnitRate(scaled, serverless) ==
     IF scaled <= 0 THEN -1
 
     ELSE IF serverless
-         THEN LET whole == scaled \\div 10000
+         THEN LET whole == scaled \div 10000
                   remainder == scaled % 10000
-                  partial == remainder * 744
+                  partial == remainder * 720
               IN IF partial % 10000 = 0
-                 THEN whole * 744 + partial \\div 10000
+                 THEN whole * 720 + partial \div 10000
                  ELSE -1
          ELSE IF scaled % 10000 = 0
               THEN scaled \div 10000
               ELSE -1
 
-Base(check, kind, observed, lookback, configured, protected, scaled_rate, threshold) ==
+Base(check, kind, observed, lookback, configured, protected, scaled_rate) ==
     [check |-> check, kind |-> kind,
      observed |-> observed, lookback |-> lookback, configured |-> configured,
      protected |-> protected, scaled_rate |-> scaled_rate,
      rate |-> MonthlyUnitRate(scaled_rate,
-                              check = "wrds04.oversized_serverless_minimum"),
-     threshold |-> threshold,
+                              check = "rds.oversized_serverless_minimum"),
+     threshold |-> Threshold(check),
      deployed_resource_digest |-> 7,
      subject |-> "db-0abc1234", evidence |-> check, period |-> 7,
      product_dimensions_match |-> TRUE, aws_source_bound |-> TRUE,
@@ -50,23 +50,27 @@ Base(check, kind, observed, lookback, configured, protected, scaled_rate, thresh
      source_day |-> 31, effective_day |-> 1, effective_hour |-> 0,
      report_current |-> TRUE]
 
-Serverless == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                   4, 168, 64, FALSE, 10000000, Threshold)
-AtThreshold == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                    2, 168, 4, FALSE, 10000000, Threshold)
-NoLookback == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                   2, -1, 8, FALSE, 10000000, Threshold)
-WrongLookback == [Serverless EXCEPT !.lookback = 1]
-NoConfigured == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                     2, 168, -1, FALSE, 10000000, Threshold)
-Iops == Base("wrds04.provisioned_iops_headroom", "AWS::RDS::DBInstance",
-             4, 168, 64, FALSE, 10000000, Threshold)
-IopsAtThreshold == Base("wrds04.provisioned_iops_headroom", "AWS::RDS::DBInstance",
-                        2, 168, 4, FALSE, 10000000, Threshold)
-NoRate == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-               4, 168, 8, FALSE, 0, Threshold)
-Protected == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                  2, 168, 8, TRUE, 10000000, Threshold)
+Serverless == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+                   40, 720, 16, FALSE, 10000000)
+NoServerlessHeadroom == [Serverless EXCEPT !.observed = 96]
+AtThreshold == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+                    120, 720, 16, FALSE, 10000000)
+BelowServerlessThreshold == [AtThreshold EXCEPT !.observed = 121]
+NoLookback == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+                   40, -1, 16, FALSE, 10000000)
+WrongLookback == [Serverless EXCEPT !.lookback = 719]
+NoConfigured == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+                     40, 720, -1, FALSE, 10000000)
+Iops == Base("rds.provisioned_iops_headroom", "AWS::RDS::DBInstance",
+             2500, 720, 10000, FALSE, 10000000)
+IopsAtThreshold == Base("rds.provisioned_iops_headroom", "AWS::RDS::DBInstance",
+                        8000, 720, 10000, FALSE, 10000000)
+IopsBoundary == [Iops EXCEPT !.observed = 7999]
+IopsAboveBoundary == [Iops EXCEPT !.observed = 8001]
+NoRate == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+               40, 720, 16, FALSE, 0)
+Protected == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
+                  40, 720, 16, TRUE, 10000000)
 NoDeployed == [Serverless EXCEPT !.deployed_resource_digest = -1]
 WrongKind == [Serverless EXCEPT !.kind = "AWS::RDS::DBInstance"]
 OtherKind == [Serverless EXCEPT !.kind = "other"]
@@ -92,7 +96,7 @@ UnrepresentableServerless ==
     [Serverless EXCEPT !.scaled_rate = 1, !.rate = -1]
 
 AllInputs == {Serverless, AtThreshold, NoLookback, WrongLookback, NoConfigured, Iops,
-              IopsAtThreshold, NoRate, Protected, NoDeployed, WrongKind,
+              IopsAtThreshold, IopsBoundary, IopsAboveBoundary, NoServerlessHeadroom, BelowServerlessThreshold, NoRate, Protected, NoDeployed, WrongKind,
               OtherKind, ZeroLookback, ZeroConfigured, OverInterval,
               NegativeObserved, BigObserved, WrongProductDimensions,
               LateSameDayOffer, EarlySameDayOffer, NoAwsSource,
@@ -105,7 +109,7 @@ Calls == CASE Scenario = "happy" -> <<Serverless, Iops>>
                 Serverless, NoDependencyScope, Serverless, NoObservation,
                 Serverless, Iops, StaleObservationReference, Serverless,
                 StaleObservationTimestamp, Serverless>>
-          [] Scenario = "edge" -> <<AtThreshold, IopsAtThreshold>>
+          [] Scenario = "edge" -> <<AtThreshold, IopsAtThreshold, IopsBoundary>>
           [] Scenario = "binding" -> <<WrongProductDimensions, Serverless,
                                          LateSameDayOffer, EarlySameDayOffer,
                                          NotCurrentFinding, Serverless>>
@@ -113,7 +117,7 @@ CallLimit == Len(Calls)
 
 Eligible(input) ==
     /\ input.kind # "other"
-    /\ IF input.check = "wrds04.oversized_serverless_minimum"
+    /\ IF input.check = "rds.oversized_serverless_minimum"
        THEN input.kind = "AWS::RDS::DBCluster"
        ELSE input.kind = "AWS::RDS::DBInstance"
 
@@ -128,7 +132,13 @@ RequiredPresent(input) ==
         /\ input.configured > 0
         /\ input.observed >= 0
 
-Excess(input) == input.configured - input.observed * input.threshold
+RequiredCapacity(input) ==
+    IF input.check = "rds.oversized_serverless_minimum"
+    THEN IF ((input.observed + 7) \div 8) > 4
+         THEN (input.observed + 7) \div 8 ELSE 4
+    ELSE (input.observed * 5 + 3) \div 4
+
+Excess(input) == input.configured - RequiredCapacity(input)
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -163,7 +173,7 @@ ProjectionClass(input) ==
     IF ~input.report_current THEN "not-current-finding"
     ELSE IF ~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~ObservationBound(input)
        THEN "not-assessed"
-    ELSE IF input.lookback # 168 THEN "not-assessed"
+    ELSE IF input.lookback # 720 THEN "not-assessed"
     ELSE ConsumerPriceClass(input)
 
 BoundaryClass(input) ==
@@ -238,7 +248,7 @@ TypeOK ==
         /\ input.configured \in ConfiguredDomain
         /\ input.rate \in RateDomain
         /\ input.scaled_rate \in ScaledRateDomain
-        /\ input.threshold = Threshold
+        /\ input.threshold = Threshold(input.check)
         /\ input.protected \in BOOLEAN
         /\ input.deployed_resource_digest \in {-1, 7}
         /\ input.product_dimensions_match \in BOOLEAN
@@ -259,10 +269,10 @@ TypeOK ==
 
 EvidenceTypes ==
     /\ WrongProductDimensions.product_dimensions_match = FALSE
-    /\ Serverless.threshold = Threshold
-    /\ Iops.threshold = Threshold
-    /\ Serverless.check = "wrds04.oversized_serverless_minimum"
-    /\ Iops.check = "wrds04.provisioned_iops_headroom"
+    /\ Serverless.threshold = Threshold(Serverless.check)
+    /\ Iops.threshold = Threshold(Iops.check)
+    /\ Serverless.check = "rds.oversized_serverless_minimum"
+    /\ Iops.check = "rds.provisioned_iops_headroom"
     /\ LateSameDayOffer.observed_hour = 12
     /\ LateSameDayOffer.effective_day = 31
     /\ LateSameDayOffer.effective_hour = 18
@@ -276,9 +286,9 @@ EvidenceTypes ==
     /\ ~NotCurrentFinding.report_current
     /\ Serverless.subject = Iops.subject
     /\ Serverless.period = Iops.period
-    /\ Serverless.lookback = 168 /\ Iops.lookback = 168
+    /\ Serverless.lookback = 720 /\ Iops.lookback = 720
     /\ Serverless.scaled_rate = 10000000 /\ Iops.scaled_rate = 10000000
-    /\ Serverless.rate = 744000 /\ Iops.rate = 1000
+    /\ Serverless.rate = 720000 /\ Iops.rate = 1000
     /\ Serverless.rate = MonthlyUnitRate(Serverless.scaled_rate, TRUE)
     /\ Iops.rate = MonthlyUnitRate(Iops.scaled_rate, FALSE)
     /\ UnrepresentableServerless.rate = -1
@@ -305,8 +315,8 @@ EvidenceTypes ==
     /\ ZeroConfigured.configured = 0
     /\ OverInterval.observed = 47617
     /\ OverInterval.configured = 64
-    /\ OverInterval.threshold = 2
-    /\ OverInterval.configured - OverInterval.observed * OverInterval.threshold = -95170
+    /\ OverInterval.threshold = Threshold(OverInterval.check)
+    /\ Excess(OverInterval) < 0
     /\ Classify(OverInterval) = "below-threshold"
     /\ Savings(OverInterval) = 0
     /\ NegativeObserved.observed = -1
@@ -324,13 +334,14 @@ ThresholdEitherSide ==
         Classify(input) = "priced" <=>
             (Eligible(input) /\ ~input.protected /\ RequiredPresent(input)
              /\ Excess(input) > 0)
-    /\ Classify(AtThreshold) = "below-threshold"
+    /\ Classify(NoServerlessHeadroom) = "below-threshold"
+    /\ Classify(BelowServerlessThreshold) = "below-threshold"
     /\ Classify(IopsAtThreshold) = "below-threshold"
-    /\ Classify([Serverless EXCEPT !.observed = 4, !.configured = 4]) = "below-threshold"
-    /\ Classify([Iops EXCEPT !.observed = 4, !.configured = 4]) = "below-threshold"
-    /\ Classify([Serverless EXCEPT !.observed = 2, !.configured = 8]) = "priced"
-    /\ Classify([Iops EXCEPT !.observed = 2, !.configured = 8]) = "priced"
-    /\ Excess(AtThreshold) = 0 /\ Excess(IopsAtThreshold) = 0
+    /\ Classify(IopsAboveBoundary) = "below-threshold"
+    /\ Classify(AtThreshold) = "priced"
+    /\ Classify(IopsBoundary) = "priced"
+    /\ Excess(NoServerlessHeadroom) = 0 /\ Excess(IopsAtThreshold) = 0
+    /\ Excess(AtThreshold) = 1 /\ Excess(IopsBoundary) = 1
 
 NotAssessedHasNoSavings ==
     /\ Classify(NoLookback) = "not-assessed"
@@ -380,7 +391,7 @@ BoundaryRequiredEvidenceHasNoSavings ==
           => /\ BoundaryClass(input) = "not-assessed"
              /\ BoundarySavings(input) = 0)
         /\ (~input.aws_source_bound \/ ~input.dependency_scope_bound \/ ~ObservationBound(input)
-            \/ input.lookback # 168)
+           \/ input.lookback # 720)
            => /\ BoundaryClass(input) = "not-assessed"
               /\ BoundarySavings(input) = 0
 
@@ -417,7 +428,7 @@ NoInvalidQueryOrFutureOfferSavings ==
     /\ \A input \in AllInputs:
         ~ConsumerPriceAllowed(input) => BoundarySavings(input) = 0
     /\ \A input \in AllInputs:
-        input.lookback # 168 => BoundarySavings(input) = 0
+        input.lookback # 720 => BoundarySavings(input) = 0
     /\ BoundaryClass(WrongProductDimensions) = "invalid-query"
     /\ BoundarySavings(WrongProductDimensions) = 0
     /\ BoundaryClass(LateSameDayOffer) = "unpriced"
@@ -429,12 +440,12 @@ NoInvalidQueryOrFutureOfferSavings ==
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(Serverless) /\ history[1].savings = 41664000
-    /\ history[2] = Result(Iops) /\ history[2].savings = 56000
+    /\ history[1] = Result(Serverless) /\ history[1].savings = 7920000
+    /\ history[2] = Result(Iops) /\ history[2].savings = 6875000
     /\ public_result = history[2]
     /\ consumer_result = BoundaryResult(Iops)
     /\ consumer_history = <<BoundaryResult(Serverless), BoundaryResult(Iops)>>
-    /\ publication = <<56000>>
+    /\ publication = <<6875000>>
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
@@ -469,7 +480,7 @@ FailureWitness ==
     /\ consumer_history[14].savings = 0
     /\ history[15] = Result(Serverless) /\ history[15].classification = "priced"
     /\ history[16] = Result(Iops) /\ history[16].classification = "priced"
-    /\ history[16].savings = 56000
+    /\ history[16].savings = 6875000
     /\ history[17] = Result(StaleObservationReference) /\ history[17].classification = "not-assessed"
     /\ history[17].savings = 0
     /\ consumer_history[17] = BoundaryResult(StaleObservationReference)
@@ -525,20 +536,20 @@ BindingWitness ==
     /\ consumer_history[1].classification = "invalid-query"
     /\ consumer_history[1].savings = 0
     /\ history[2] = Result(Serverless) /\ history[2].classification = "priced"
-    /\ history[2].savings = 41664000
+    /\ history[2].savings = 7920000
     /\ consumer_history[2] = BoundaryResult(Serverless)
     /\ consumer_history[2].classification = "priced"
-    /\ consumer_history[2].savings = 41664000
+    /\ consumer_history[2].savings = 7920000
     /\ history[3] = Result(LateSameDayOffer)
     /\ history[3].classification = "unpriced" /\ history[3].savings = 0
     /\ consumer_history[3] = BoundaryResult(LateSameDayOffer)
     /\ consumer_history[3].classification = "unpriced"
     /\ consumer_history[3].savings = 0
     /\ history[4] = Result(EarlySameDayOffer)
-    /\ history[4].classification = "priced" /\ history[4].savings = 41664000
+    /\ history[4].classification = "priced" /\ history[4].savings = 7920000
     /\ consumer_history[4] = BoundaryResult(EarlySameDayOffer)
     /\ consumer_history[4].classification = "priced"
-    /\ consumer_history[4].savings = 41664000
+    /\ consumer_history[4].savings = 7920000
     /\ history[5] = Result(NotCurrentFinding)
     /\ history[5].classification = "not-current-finding" /\ history[5].savings = 0
     /\ consumer_history[5] = BoundaryResult(NotCurrentFinding)
@@ -546,13 +557,13 @@ BindingWitness ==
     /\ consumer_history[5].savings = 0
     /\ consumer_history[5].input.report_current = FALSE
     /\ history[6] = Result(Serverless)
-    /\ history[6].classification = "priced" /\ history[6].savings = 41664000
+    /\ history[6].classification = "priced" /\ history[6].savings = 7920000
     /\ consumer_history[6] = BoundaryResult(Serverless)
     /\ consumer_history[6].classification = "priced"
-    /\ consumer_history[6].savings = 41664000
+    /\ consumer_history[6].savings = 7920000
     /\ public_result = history[6]
     /\ consumer_result = BoundaryResult(Serverless)
-    /\ publication = <<41664000>>
+    /\ publication = <<7920000>>
 
 NotReachedBinding == ~BindingWitness
 
@@ -567,14 +578,19 @@ CurrentFindingWitness ==
 
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 2
+    /\ Len(history) = 3
     /\ history[1] = Result(AtThreshold)
-    /\ history[1].classification = "below-threshold" /\ history[1].savings = 0
+    /\ history[1].classification = "priced" /\ history[1].savings = Excess(AtThreshold) * AtThreshold.rate
     /\ history[2] = Result(IopsAtThreshold)
     /\ history[2].classification = "below-threshold" /\ history[2].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = BoundaryResult(IopsAtThreshold)
-    /\ publication = <<>>
+    /\ history[3] = Result(IopsBoundary)
+    /\ history[3].classification = "priced" /\ history[3].savings = 1000
+    /\ consumer_history[1].classification = "priced"
+    /\ consumer_history[2].classification = "below-threshold"
+    /\ consumer_history[2].savings = 0
+    /\ public_result = history[3]
+    /\ consumer_result = BoundaryResult(IopsBoundary)
+    /\ publication = <<1000>>
 
 EventuallyCurrentFinding == <>CurrentFindingWitness
 NotReachedCurrentFinding == ~CurrentFindingWitness

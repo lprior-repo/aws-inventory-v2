@@ -118,15 +118,15 @@ impl PolicySlot {
 
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::ServerlessMinimum => "wrds04.oversized_serverless_minimum",
-            Self::ProvisionedIops => "wrds04.provisioned_iops_headroom",
+            Self::ServerlessMinimum => "rds.oversized_serverless_minimum",
+            Self::ProvisionedIops => "rds.provisioned_iops_headroom",
         }
     }
 
     pub const fn finding_rule_id(self) -> &'static [u8] {
         match self {
-            Self::ServerlessMinimum => b"wrds04.oversized_serverless_minimum",
-            Self::ProvisionedIops => b"wrds04.provisioned_iops_headroom",
+            Self::ServerlessMinimum => b"rds.oversized_serverless_minimum",
+            Self::ProvisionedIops => b"rds.provisioned_iops_headroom",
         }
     }
 }
@@ -151,14 +151,14 @@ impl CheckId {
     }
     pub const fn as_str(&self) -> &'static str {
         match self {
-            Self::OversizedServerlessMinimum => "wrds04.oversized_serverless_minimum",
-            Self::ProvisionedIopsHeadroom => "wrds04.provisioned_iops_headroom",
+            Self::OversizedServerlessMinimum => "rds.oversized_serverless_minimum",
+            Self::ProvisionedIopsHeadroom => "rds.provisioned_iops_headroom",
         }
     }
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
-            Self::OversizedServerlessMinimum => b"wrds04.oversized_serverless_minimum",
-            Self::ProvisionedIopsHeadroom => b"wrds04.provisioned_iops_headroom",
+            Self::OversizedServerlessMinimum => b"rds.oversized_serverless_minimum",
+            Self::ProvisionedIopsHeadroom => b"rds.provisioned_iops_headroom",
         }
     }
 }
@@ -185,11 +185,11 @@ pub const SERVERLESS_POLICY_RULE: PolicyRule = PolicyRule {
     eligible_kind: "AWS::RDS::DBCluster",
     aws_source: "rds:DescribeDBClusters+cloudwatch:GetMetricData",
     units: "ACU-Hr",
-    signal: "configured minimum ACU exceeds twice observed average ACU",
-    threshold: 2,
-    lookback_hours: 168,
-    exclusion: "protection or retention duty observed for the cluster",
-    remediation: "lower the Aurora Serverless minimum ACU capacity toward twice observed utilization",
+    signal: "configured minimum 16 ACU exceeds max(4 ACU, ceil(1.25 times 30-day p95 ACU-tenths / 10))",
+    threshold: 16,
+    lookback_hours: 720,
+    exclusion: "configured ACU floor, failover and burst headroom",
+    remediation: "owner load-tests the proposed Aurora Serverless minimum change",
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -199,11 +199,11 @@ pub const PROVISIONED_IOPS_POLICY_RULE: PolicyRule = PolicyRule {
     eligible_kind: "AWS::RDS::DBInstance",
     aws_source: "rds:DescribeDBInstances+cloudwatch:GetMetricData",
     units: "IOPS-Mo",
-    signal: "provisioned IOPS exceeds twice observed peak IOPS",
-    threshold: 2,
-    lookback_hours: 168,
-    exclusion: "protection or retention duty observed for the instance",
-    remediation: "reduce provisioned IOPS toward twice observed peak utilization",
+    signal: "provisioned 10,000 IOPS exceeds ceil(1.25 times 30-day p95 IOPS)",
+    threshold: 10_000,
+    lookback_hours: 720,
+    exclusion: "latency and IOPS floor",
+    remediation: "owner tests the workload after provisioned IOPS adjustment",
 };
 
 #[cfg(not(inventory_verus))]
@@ -271,7 +271,7 @@ pub open spec fn observation_window_error_spec(
     aggregation: Option<ObservationAggregation>,
 ) -> Option<NotAssessedReason> {
     let required_aggregation = match check {
-        CheckId::OversizedServerlessMinimum => ObservationAggregation::Average,
+        CheckId::OversizedServerlessMinimum => ObservationAggregation::Peak,
         CheckId::ProvisionedIopsHeadroom => ObservationAggregation::Peak,
     };
     match (lookback_hours, start_ms, end_ms, observed_at_ms, aggregation) {
@@ -280,8 +280,8 @@ pub open spec fn observation_window_error_spec(
             Some(NotAssessedReason::MissingObservationBinding)
         }
         (Some(hours), Some(start), Some(end), Some(observed_at), Some(actual_aggregation))
-            if hours != 168 || start >= end || end != observed_at
-                || end as int - start as int != 604_800_000
+            if hours != 720 || start >= end || end != observed_at
+                || end as int - start as int != 2_592_000_000
                 || actual_aggregation != required_aggregation =>
         {
             Some(NotAssessedReason::StaleObservationBinding)
@@ -333,7 +333,7 @@ pub open spec fn eligible_spec(kind: WorkloadKind, check: CheckId) -> bool {
 
 pub open spec fn resolved_rate_spec(rate: SavingsRate) -> Option<i128> {
     match rate.usd_micros_per_unit {
-        Some(r) if r >= 0 => Some(r),
+        Some(r) if r > 0 => Some(r),
         _ => None,
     }
 }
@@ -373,8 +373,8 @@ pub open spec fn policy_classify_spec(
     }
 }
 
-pub open spec fn excess_units_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
-    checked_excess_spec(observed, configured, threshold)
+pub open spec fn excess_units_spec(check: CheckId, observed: i128, configured: i128, threshold: i128) -> Option<i128> {
+    checked_excess_spec(check, observed, configured, threshold)
 }
 
 pub open spec fn checked_product_spec(left: i128, right: i128) -> Option<i128> {
@@ -394,28 +394,23 @@ pub open spec fn checked_difference_spec(left: i128, right: i128) -> Option<i128
 }
 
 pub open spec fn threshold_split_spec(
+    check: CheckId,
     observed: i128,
     configured: i128,
     threshold: i128,
 ) -> (units: (i128, Classification)) {
-    match observed.checked_mul(threshold) {
+    match checked_excess_spec(check, observed, configured, threshold) {
         None => (0, Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)),
-        Some(required) => match configured.checked_sub(required) {
-            None => (0, Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)),
-            Some(headroom) => if headroom > 0 {
-                (headroom, Classification::Priced {
-                    excess_units: headroom,
-                    monthly_savings: headroom,
-                })
-            } else {
-                (headroom, Classification::BelowThreshold { headroom_units: headroom })
-            }
+        Some(headroom) => if headroom > 0 {
+            (headroom, Classification::Priced { excess_units: headroom, monthly_savings: headroom })
+        } else {
+            (headroom, Classification::BelowThreshold { headroom_units: headroom })
         }
     }
 }
 
-pub open spec fn either_side_spec(observed: i128, configured: i128, threshold: i128) -> bool {
-    let (units, classification) = threshold_split_spec(observed, configured, threshold);
+pub open spec fn either_side_spec(check: CheckId, observed: i128, configured: i128, threshold: i128) -> bool {
+    let (units, classification) = threshold_split_spec(check, observed, configured, threshold);
     match classification {
         Classification::Priced { excess_units, .. } => {
             excess_units > 0 && units == excess_units
@@ -427,11 +422,30 @@ pub open spec fn either_side_spec(observed: i128, configured: i128, threshold: i
     }
 }
 
-#[verifier::opaque]
-pub open spec fn checked_excess_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
-    match checked_product_spec(observed, threshold) {
-        None => None,
-        Some(required) => checked_difference_spec(configured, required),
+pub open spec fn checked_excess_spec(check: CheckId, observed: i128, configured: i128, target: i128) -> Option<i128> {
+    if observed < 0 || target != flux_core::policy_threshold(check) || configured != target {
+        None
+    } else {
+        match check {
+            CheckId::OversizedServerlessMinimum => {
+                let rounded = if observed % 8 == 0 { observed / 8 } else { observed / 8 + 1 };
+                let required = if rounded < 4 { 4 } else { rounded };
+                match checked_difference_spec(target, required as i128) {
+                    None => None,
+                    Some(value) => Some(if value > 0 { value } else { 0 }),
+                }
+            }
+            CheckId::ProvisionedIopsHeadroom => match checked_product_spec(observed, 5) {
+                None => None,
+                Some(scaled) => {
+                    let required = if scaled % 4 == 0 { scaled / 4 } else { scaled / 4 + 1 };
+                    match checked_difference_spec(target, required as i128) {
+                        None => None,
+                        Some(value) => Some(if value > 0 { value } else { 0 }),
+                    }
+                }
+            },
+        }
     }
 }
 
@@ -453,50 +467,36 @@ pub open spec fn classify_spec(
         Classification::NotEligible
     } else if e.protected_duty {
         Classification::Protected
-    } else if threshold <= 0 {
+    } else if threshold != flux_core::policy_threshold(check) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
         match e.lookback_hours {
             None => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
             Some(lookback) => match e.configured_capacity {
-                None => {
-                    Classification::NotAssessed(NotAssessedReason::MissingConfiguredCapacity)
-                }
+                None => Classification::NotAssessed(NotAssessedReason::MissingConfiguredCapacity),
                 Some(configured) => match e.observed_utilization {
                     None => Classification::NotAssessed(NotAssessedReason::MissingUtilization),
                     Some(observed) => {
-                        if configured == 0
+                        if configured != threshold
                             || !utilization_within_interval_spec(observed, lookback)
                         {
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                         } else {
-                            match checked_excess_spec(observed, configured, threshold) {
-                                None => Classification::NotAssessed(
-                                    NotAssessedReason::ArithmeticOverflow,
-                                ),
+                            match checked_excess_spec(check, observed, configured, threshold) {
+                                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                                 Some(units) => {
                                     if units <= 0 {
-                                        Classification::BelowThreshold {
-                                            headroom_units: units,
-                                        }
+                                        Classification::BelowThreshold { headroom_units: units }
                                     } else {
                                         match resolved_rate_spec(rate) {
-                                            None => Classification::NotAssessed(
-                                                NotAssessedReason::MissingSavingsRate,
-                                            ),
-                                            Some(pricing) => {
-                                                match checked_savings_spec(units, pricing) {
-                                                    None => Classification::NotAssessed(
-                                                        NotAssessedReason::ArithmeticOverflow,
-                                                    ),
-                                                    Some(savings) => {
-                                                        Classification::Priced {
-                                                            excess_units: units,
-                                                            monthly_savings: savings,
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            None => Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+                                            Some(pricing) => match checked_savings_spec(units, pricing) {
+                                                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                                Some(savings) => Classification::Priced {
+                                                    excess_units: units,
+                                                    monthly_savings: savings,
+                                                },
+                                            },
                                         }
                                     }
                                 }
@@ -560,7 +560,7 @@ pub(crate) fn observation_window_error(
     aggregation: Option<ObservationAggregation>,
 ) -> Option<NotAssessedReason> {
     let required_aggregation = match check {
-        CheckId::OversizedServerlessMinimum => ObservationAggregation::Average,
+        CheckId::OversizedServerlessMinimum => ObservationAggregation::Peak,
         CheckId::ProvisionedIopsHeadroom => ObservationAggregation::Peak,
     };
     let (Some(hours), Some(start), Some(end), Some(observed), Some(actual_aggregation)) = (
@@ -576,10 +576,10 @@ pub(crate) fn observation_window_error(
             Some(NotAssessedReason::MissingObservationBinding)
         };
     };
-    if hours != 168
+    if hours != 720
         || start >= end
         || end != observed
-        || end - start != 604_800_000
+        || end.checked_sub(start) != Some(2_592_000_000)
         || actual_aggregation != required_aggregation
     {
         return Some(NotAssessedReason::StaleObservationBinding);
@@ -602,19 +602,33 @@ pub(crate) fn observation_window_error(
         aggregation,
     ),
 ))]
+pub(crate) struct ObservationBinding {
+    pub expected_reference: [u8; 32],
+    pub evidence_reference: Option<[u8; 32]>,
+    pub provenance_observed_at_ms: u64,
+    pub envelope_observed_at_ms: u64,
+    pub evidence_observed_at_ms: Option<u64>,
+    pub start_ms: Option<u64>,
+    pub end_ms: Option<u64>,
+    pub aggregation: Option<ObservationAggregation>,
+}
+
 pub(crate) fn classify_with_observation(
     check: CheckId,
     evidence: WorkloadEvidence,
     rate: SavingsRate,
-    expected_reference: [u8; 32],
-    evidence_reference: Option<[u8; 32]>,
-    provenance_observed_at_ms: u64,
-    envelope_observed_at_ms: u64,
-    evidence_observed_at_ms: Option<u64>,
-    start_ms: Option<u64>,
-    end_ms: Option<u64>,
-    aggregation: Option<ObservationAggregation>,
+    binding: ObservationBinding,
 ) -> Classification {
+    let ObservationBinding {
+        expected_reference,
+        evidence_reference,
+        provenance_observed_at_ms,
+        envelope_observed_at_ms,
+        evidence_observed_at_ms,
+        start_ms,
+        end_ms,
+        aggregation,
+    } = binding;
     if let Some(reason) = observation_binding_error(
         expected_reference,
         evidence_reference,
@@ -652,7 +666,7 @@ fn quantities_are_invalid(e: WorkloadEvidence) -> bool {
 ))]
 fn resolved_rate(rate: SavingsRate) -> Option<i128> {
     match rate.usd_micros_per_unit {
-        Some(r) if r >= 0 => Some(r),
+        Some(r) if r > 0 => Some(r),
         _ => None,
     }
 }
@@ -700,12 +714,15 @@ pub(super) fn classify_with_policy_lookback(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == excess_units_spec(observed, configured, threshold),
+        result == excess_units_spec(check, observed, configured, target),
 ))]
-pub fn checked_excess(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
-    #[cfg(inventory_verus)]
-    proof! { reveal(checked_excess_spec); }
-    flux_core::checked_excess(observed, configured, threshold)
+pub fn checked_excess(
+    check: CheckId,
+    observed: i128,
+    configured: i128,
+    target: i128,
+) -> Option<i128> {
+    flux_core::checked_excess(check, observed, configured, target)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -740,7 +757,7 @@ pub fn classify(
     if e.protected_duty {
         return Classification::Protected;
     }
-    if threshold <= 0 {
+    if threshold != flux_core::policy_threshold(check) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let Some(lookback) = e.lookback_hours else {
@@ -752,10 +769,13 @@ pub fn classify(
     let Some(observed) = e.observed_utilization else {
         return Classification::NotAssessed(NotAssessedReason::MissingUtilization);
     };
-    if configured == 0 || !utilization_within_interval(observed, lookback) {
+    if configured <= 0
+        || configured != threshold
+        || !utilization_within_interval(observed, lookback)
+    {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let Some(units) = flux_core::checked_excess(observed, configured, threshold) else {
+    let Some(units) = flux_core::checked_excess(check, observed, configured, threshold) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if units <= 0 {

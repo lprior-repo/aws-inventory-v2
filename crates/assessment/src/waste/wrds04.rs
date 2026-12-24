@@ -3,6 +3,8 @@ mod decision;
 #[cfg(not(inventory_verus))]
 pub mod consumer;
 #[cfg(not(inventory_verus))]
+pub use consumer::NoEconomicClaimReason;
+#[cfg(not(inventory_verus))]
 pub(crate) use decision::RateBinding;
 
 pub use decision::{

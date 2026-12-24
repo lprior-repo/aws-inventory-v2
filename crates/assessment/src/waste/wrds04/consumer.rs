@@ -15,7 +15,7 @@ use std::fmt::Write;
 
 use super::{
     CheckId, Classification, NotAssessedReason, RateBinding, SavingsRate, WorkloadEvidence,
-    WorkloadKind, classify, policy_rule_for,
+    WorkloadKind,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -55,6 +55,44 @@ pub struct RdsReportOutput {
     savings_csv: String,
     priced_findings: Vec<PricedRdsFinding>,
     unpriced_findings: Vec<UnpricedRdsFinding>,
+    no_economic_claims: Vec<RdsNoEconomicClaim>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoEconomicClaimReason {
+    MissingPriceQuote,
+    NoVerifiedOpportunity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RdsNoEconomicClaim {
+    check: CheckId,
+    finding_id: crate::evidence::fact::StableId,
+    evidence_reference: crate::evidence::fact::EvidenceReference,
+    period: u64,
+    reason: NoEconomicClaimReason,
+}
+
+impl RdsNoEconomicClaim {
+    pub const fn check(&self) -> CheckId {
+        self.check
+    }
+
+    pub const fn finding_id(&self) -> crate::evidence::fact::StableId {
+        self.finding_id
+    }
+
+    pub const fn evidence_reference(&self) -> crate::evidence::fact::EvidenceReference {
+        self.evidence_reference
+    }
+
+    pub const fn period(&self) -> u64 {
+        self.period
+    }
+
+    pub const fn reason(&self) -> NoEconomicClaimReason {
+        self.reason
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +172,10 @@ impl RdsReportOutput {
 
     pub fn unpriced_findings(&self) -> &[UnpricedRdsFinding] {
         &self.unpriced_findings
+    }
+
+    pub fn no_economic_claims(&self) -> &[RdsNoEconomicClaim] {
+        &self.no_economic_claims
     }
 }
 
@@ -316,15 +358,19 @@ fn exact_rds_rate<'a>(
     selected
 }
 
-fn digest_dimensions(dimensions: &[(String, String)]) -> [u8; 32] {
+fn digest_dimensions(dimensions: &[(String, String)]) -> Result<[u8; 32], SavingsProjectionError> {
     let mut digest = blake3::Hasher::new();
     for (key, value) in dimensions {
-        digest.update(&(key.len() as u64).to_be_bytes());
+        let key_len =
+            u64::try_from(key.len()).map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+        digest.update(&key_len.to_be_bytes());
         digest.update(key.as_bytes());
-        digest.update(&(value.len() as u64).to_be_bytes());
+        let value_len = u64::try_from(value.len())
+            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+        digest.update(&value_len.to_be_bytes());
         digest.update(value.as_bytes());
     }
-    *digest.finalize().as_bytes()
+    Ok(*digest.finalize().as_bytes())
 }
 
 fn exact_monthly_unit_price(check: CheckId, rate: &IndexedRate) -> Option<i128> {
@@ -363,8 +409,8 @@ fn current_price_instant(finding: FindingView<'_>) -> Option<(PriceDate, PriceIn
         u8::try_from(observed.day()).ok()?,
     )
     .ok()?;
-    let mut timestamp = *b"0000-00-00T00:00:00Z";
-    let fields = [
+    let mut timestamp = [b'0'; 20];
+    let fields: [(usize, u32, usize); 6] = [
         (0, u32::from(date.year()), 4),
         (5, u32::from(date.month()), 2),
         (8, u32::from(date.day()), 2),
@@ -372,9 +418,16 @@ fn current_price_instant(finding: FindingView<'_>) -> Option<(PriceDate, PriceIn
         (14, u32::from(observed.minute()), 2),
         (17, u32::from(observed.second()), 2),
     ];
+    timestamp[4] = b'-';
+    timestamp[7] = b'-';
+    timestamp[10] = b'T';
+    timestamp[13] = b':';
+    timestamp[16] = b':';
+    timestamp[19] = b'Z';
     for (start, mut value, width) in fields {
         for offset in (0..width).rev() {
-            timestamp[start + offset] = b'0' + (value % 10) as u8;
+            let position = start.checked_add(offset)?;
+            timestamp[position] = b'0'.checked_add(u8::try_from(value % 10).ok()?)?;
             value /= 10;
         }
     }
@@ -404,18 +457,6 @@ pub fn project_deployed_savings_row(
             Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
         ));
     }
-    let Some(product_dimensions) = deployed.product_dimensions else {
-        return Err(SavingsProjectionError::InvalidPriceQuery);
-    };
-    if !dimensions_match_deployed(query, product_dimensions)
-        || !query_is_bound_to_resource(query, finding.resource())
-        || index.region() != &finding.resource().region
-        || !index
-            .partition()
-            .accepts_region(finding.resource().region.as_str())
-    {
-        return Err(SavingsProjectionError::InvalidPriceQuery);
-    }
     let Some(report_local_id) = current_finding_ordinal(view, finding) else {
         return Err(SavingsProjectionError::NotCurrentFinding);
     };
@@ -437,11 +478,83 @@ pub fn project_deployed_savings_row(
     {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
+    let (Some(observed), Some(configured)) = (
+        deployed.evidence.observed_utilization,
+        deployed.evidence.configured_capacity,
+    ) else {
+        let reason = if deployed.evidence.observed_utilization.is_none() {
+            NotAssessedReason::MissingUtilization
+        } else {
+            NotAssessedReason::MissingConfiguredCapacity
+        };
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
+    };
+    if deployed.evidence.lookback_hours != Some(policy.lookback_hours) {
+        let reason = if deployed.evidence.lookback_hours.is_none() {
+            NotAssessedReason::MissingLookbackHours
+        } else {
+            NotAssessedReason::InvalidQuantity
+        };
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
+    }
+    if let Some(reason) = observation_binding_error(check, finding, &deployed.evidence) {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
+    }
+    if let Some(reason) = super::decision::observation_window_error(
+        check,
+        deployed.evidence.lookback_hours,
+        deployed.evidence.observation_interval_start_ms,
+        deployed.evidence.observation_interval_end_ms,
+        deployed.evidence.observed_at_ms,
+        deployed.evidence.observation_aggregation,
+    ) {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(reason),
+        ));
+    }
+    let Some(excess_units) =
+        super::decision::checked_excess(check, observed, configured, policy.threshold)
+    else {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        ));
+    };
+    if excess_units <= 0 {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::BelowThreshold {
+                headroom_units: excess_units,
+            },
+        ));
+    }
+    let Some(product_dimensions) = deployed.product_dimensions else {
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
+    };
+    if !dimensions_match_deployed(query, product_dimensions)
+        || !query_is_bound_to_resource(query, finding.resource())
+        || index.region() != &finding.resource().region
+        || !index
+            .partition()
+            .accepts_region(finding.resource().region.as_str())
+    {
+        return Err(SavingsProjectionError::InvalidPriceQuery);
+    }
     let Some((observed_date, at)) = current_price_instant(finding) else {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     };
     let Ok(publication_at) = PriceInstant::parse(index.publication_timestamp()) else {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     };
     if index.region() != &finding.resource().region
         || !index
@@ -450,10 +563,14 @@ pub fn project_deployed_savings_row(
         || index.source_date() > observed_date
         || publication_at > at
     {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     }
     let Some(offer) = index.sku(query.sku, query.dimensions) else {
-        return Err(SavingsProjectionError::InvalidPriceQuery);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     };
     if offer.product_family() != Some("Database Instance")
         || !offer_dimensions_match(offer, query.dimensions)
@@ -461,20 +578,28 @@ pub fn project_deployed_savings_row(
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
     let Some(rate) = exact_rds_rate(offer, query.dimension_code, at, expected_unit) else {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     };
     if !rate.effective_interval().contains_instant(at) {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     }
     let Some(unit_price) = exact_monthly_unit_price(check, rate) else {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     };
     let rate_date = rate.effective_interval().starts_on();
     if rate_date > observed_date || !super::date_is_current_for_finding(finding, rate_date) {
-        return Err(SavingsProjectionError::Unpriced);
+        return Err(SavingsProjectionError::NotPriced(
+            Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+        ));
     }
     let sku_digest = *blake3::hash(offer.sku().as_bytes()).as_bytes();
-    let dimension_digest = digest_dimensions(offer.dimensions());
+    let dimension_digest = digest_dimensions(offer.dimensions())?;
     let binding = RateBinding {
         check,
         resource_digest: *finding.resource().digest().as_bytes(),
@@ -497,38 +622,6 @@ pub fn project_deployed_savings_row(
         exact_amount_scaled: 0,
         unit_price,
     };
-    let (Some(observed), Some(configured)) = (
-        deployed.evidence.observed_utilization,
-        deployed.evidence.configured_capacity,
-    ) else {
-        let reason = if deployed.evidence.observed_utilization.is_none() {
-            NotAssessedReason::MissingUtilization
-        } else {
-            NotAssessedReason::MissingConfiguredCapacity
-        };
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(reason),
-        ));
-    };
-    if let Some(reason) = observation_binding_error(check, finding, &deployed.evidence) {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(reason),
-        ));
-    }
-    let Some(excess_units) =
-        super::decision::checked_excess(observed, configured, policy_rule_for(check).threshold)
-    else {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        ));
-    };
-    if excess_units <= 0 {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::BelowThreshold {
-                headroom_units: excess_units,
-            },
-        ));
-    }
     let Some(rate) = SavingsRate::from_rds_binding(binding, excess_units) else {
         return Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::UnboundWorkloadEvidence),
@@ -539,14 +632,16 @@ pub fn project_deployed_savings_row(
         check,
         deployed.evidence,
         rate,
-        *provenance.evidence_reference().as_bytes(),
-        deployed.evidence.observation_evidence_reference,
-        provenance.observation().observed_at_ms(),
-        finding.finding().envelope().observed_at_ms(),
-        deployed.evidence.observed_at_ms,
-        deployed.evidence.observation_interval_start_ms,
-        deployed.evidence.observation_interval_end_ms,
-        deployed.evidence.observation_aggregation,
+        super::decision::ObservationBinding {
+            expected_reference: *provenance.evidence_reference().as_bytes(),
+            evidence_reference: deployed.evidence.observation_evidence_reference,
+            provenance_observed_at_ms: provenance.observation().observed_at_ms(),
+            envelope_observed_at_ms: finding.finding().envelope().observed_at_ms(),
+            evidence_observed_at_ms: deployed.evidence.observed_at_ms,
+            start_ms: deployed.evidence.observation_interval_start_ms,
+            end_ms: deployed.evidence.observation_interval_end_ms,
+            aggregation: deployed.evidence.observation_aggregation,
+        },
     );
     let Classification::Priced {
         excess_units,
@@ -591,11 +686,24 @@ fn presentation_contains_finding(
 ) -> bool {
     presentation.sections().iter().any(|section| {
         section.findings().iter().any(|row| {
-            section
-                .safe_finding(row)
-                .and_then(|safe| safe.get("report_local_id"))
+            let Some(safe) = section.safe_finding(row) else {
+                return false;
+            };
+            let has_local_id = safe
+                .get("report_local_id")
                 .and_then(serde_json::Value::as_u64)
-                == Some(u64::from(report_local_id))
+                == Some(u64::from(report_local_id));
+            let has_stable_id = safe
+                .get("stable_id")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|bytes| {
+                    bytes.len() == finding.stable_id().as_bytes().len()
+                        && bytes
+                            .iter()
+                            .zip(finding.stable_id().as_bytes())
+                            .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte)))
+                });
+            (has_local_id || has_stable_id)
                 && safe_report.finding_matches(
                     report_local_id,
                     finding.finding(),
@@ -643,6 +751,10 @@ pub fn compose_report_with_rds_savings<'data>(
         .map_err(|_| SavingsProjectionError::Allocation)?;
     let mut priced_candidates = Vec::new();
     priced_candidates
+        .try_reserve_exact(candidates.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut no_economic_claims = Vec::new();
+    no_economic_claims
         .try_reserve_exact(candidates.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     let mut seen: Vec<(CheckId, [u8; 32], usize)> = Vec::new();
@@ -705,8 +817,35 @@ pub fn compose_report_with_rds_savings<'data>(
                 });
             }
             Err(SavingsProjectionError::NotPriced(Classification::BelowThreshold { .. }))
-            | Err(SavingsProjectionError::NotPriced(Classification::Protected)) => {}
+            | Err(SavingsProjectionError::NotPriced(Classification::Protected)) => {
+                no_economic_claims.push(RdsNoEconomicClaim {
+                    check: candidate.check,
+                    finding_id: candidate.finding.stable_id(),
+                    evidence_reference: candidate
+                        .finding
+                        .finding()
+                        .selected_provenance()
+                        .evidence_reference(),
+                    period: candidate.finding.finding().period(),
+                    reason: NoEconomicClaimReason::NoVerifiedOpportunity,
+                });
+            }
             Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(reason))) => {
+                no_economic_claims.push(RdsNoEconomicClaim {
+                    check: candidate.check,
+                    finding_id: candidate.finding.stable_id(),
+                    evidence_reference: candidate
+                        .finding
+                        .finding()
+                        .selected_provenance()
+                        .evidence_reference(),
+                    period: candidate.finding.finding().period(),
+                    reason: if reason == NotAssessedReason::MissingSavingsRate {
+                        NoEconomicClaimReason::MissingPriceQuote
+                    } else {
+                        NoEconomicClaimReason::NoVerifiedOpportunity
+                    },
+                });
                 unpriced_findings.push(UnpricedRdsFinding {
                     check: candidate.check,
                     finding_id: candidate.finding.stable_id(),
@@ -728,6 +867,7 @@ pub fn compose_report_with_rds_savings<'data>(
         savings_csv,
         priced_findings,
         unpriced_findings,
+        no_economic_claims,
     })
 }
 
@@ -831,6 +971,7 @@ pub(crate) mod consumer_tests {
     use crate::report::filter::ReportFilter;
     use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
     use crate::report::template::Template;
+    use crate::waste::wrds04::consumer::NoEconomicClaimReason;
     use crate::waste::wrds04::{
         CheckId, Classification, NotAssessedReason, ObservationAggregation, WorkloadEvidence,
         WorkloadKind, policy_rule_for,
@@ -982,9 +1123,9 @@ pub(crate) mod consumer_tests {
             &key,
             Eligibility::Eligible,
             true,
-            b"rds",
+            policy_rule_for(check).aws_source.as_bytes(),
         )];
-        let source_links = [(&key, b"rds".as_slice())];
+        let source_links = [(&key, policy_rule_for(check).aws_source.as_bytes())];
         let mut builder = ViewBuilder::new();
         builder.add_section(SectionInput {
             id: "findings",
@@ -1026,7 +1167,7 @@ pub(crate) mod consumer_tests {
         WorkloadEvidence {
             workload_kind,
             observed_utilization: Some(observed),
-            lookback_hours: Some(168),
+            lookback_hours: Some(720),
             configured_capacity: Some(configured),
             protected_duty: protected,
             deployed_resource_digest: Some(*finding.resource().digest().as_bytes()),
@@ -1049,7 +1190,7 @@ pub(crate) mod consumer_tests {
                 .selected_provenance()
                 .observation()
                 .observed_at_ms()
-                .checked_sub(168 * 3_600_000),
+                .checked_sub(720 * 3_600_000),
             observation_interval_end_ms: Some(
                 finding
                     .finding()
@@ -1058,7 +1199,7 @@ pub(crate) mod consumer_tests {
                     .observed_at_ms(),
             ),
             observation_aggregation: Some(match check {
-                CheckId::OversizedServerlessMinimum => ObservationAggregation::Average,
+                CheckId::OversizedServerlessMinimum => ObservationAggregation::Peak,
                 CheckId::ProvisionedIopsHeadroom => ObservationAggregation::Peak,
             }),
         }
@@ -1144,21 +1285,32 @@ pub(crate) mod consumer_tests {
             CheckId::ProvisionedIopsHeadroom,
         ] {
             fixture(check, 17, |view, _safe, finding, index, dimensions| {
-                let candidate = |protected, observed, configured| RdsSavingsCandidate {
-                    check,
-                    finding,
-                    evidence: deployed(
+                let (unbound_observed, unbound_configured) = match check {
+                    CheckId::OversizedServerlessMinimum => (40, 16),
+                    CheckId::ProvisionedIopsHeadroom => (2_500, 10_000),
+                };
+                let (below_observed, below_configured) = match check {
+                    CheckId::OversizedServerlessMinimum => (128, 16),
+                    CheckId::ProvisionedIopsHeadroom => (8_000, 10_000),
+                };
+                let candidate = |protected, observed, configured| {
+                    let mut workload = evidence(check, finding, protected, observed, configured);
+                    RdsSavingsCandidate {
                         check,
                         finding,
-                        evidence(check, finding, protected, observed, configured),
-                    ),
-                    query: RdsRateQuery {
-                        sku: "SKU",
-                        dimension_code: "SKU.TERM.RATE",
-                        dimensions,
-                    },
+                        evidence: deployed(check, finding, workload),
+                        query: RdsRateQuery {
+                            sku: "SKU",
+                            dimension_code: "SKU.TERM.RATE",
+                            dimensions,
+                        },
+                    }
                 };
-                let output = report_projection(view, index, &[candidate(false, 4, 64)])?;
+                let output = report_projection(
+                    view,
+                    index,
+                    &[candidate(false, unbound_observed, unbound_configured)],
+                )?;
                 assert_eq!(output.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(output.unpriced_findings().len(), 1);
                 let unpriced = output.unpriced_findings()[0];
@@ -1174,7 +1326,11 @@ pub(crate) mod consumer_tests {
                     NotAssessedReason::MissingObservationBinding
                 );
 
-                let changed = report_projection(view, index, &[candidate(false, 5, 128)])?;
+                let changed = report_projection(
+                    view,
+                    index,
+                    &[candidate(false, unbound_observed + 1, unbound_configured)],
+                )?;
                 assert_eq!(changed.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(changed.unpriced_findings().len(), 1);
                 assert_eq!(changed.savings_csv(), output.savings_csv());
@@ -1185,7 +1341,8 @@ pub(crate) mod consumer_tests {
                 );
 
                 let stale_evidence = {
-                    let mut evidence = evidence(check, finding, false, 4, 64);
+                    let mut evidence =
+                        evidence(check, finding, false, unbound_observed, unbound_configured);
                     evidence.observed_at_ms = Some(OBSERVED_MS + 1);
                     evidence
                 };
@@ -1194,7 +1351,7 @@ pub(crate) mod consumer_tests {
                     index,
                     &[RdsSavingsCandidate {
                         evidence: deployed(check, finding, stale_evidence),
-                        ..candidate(false, 4, 64)
+                        ..candidate(false, unbound_observed, unbound_configured)
                     }],
                 )?;
                 assert_eq!(stale.savings_csv(), SAVINGS_CSV_HEADER);
@@ -1213,7 +1370,11 @@ pub(crate) mod consumer_tests {
                     finding.finding().period()
                 );
 
-                let recovered = report_projection(view, index, &[candidate(false, 4, 64)])?;
+                let recovered = report_projection(
+                    view,
+                    index,
+                    &[candidate(false, unbound_observed, unbound_configured)],
+                )?;
                 assert_eq!(recovered.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(recovered.unpriced_findings(), &[unpriced]);
                 assert_eq!(
@@ -1221,10 +1382,38 @@ pub(crate) mod consumer_tests {
                     NotAssessedReason::MissingObservationBinding
                 );
 
-                let protected = report_projection(view, index, &[candidate(true, 4, 64)])?;
+                let protected_candidate = RdsSavingsCandidate {
+                    check,
+                    finding,
+                    evidence: deployed(
+                        check,
+                        finding,
+                        evidence(check, finding, true, unbound_observed, unbound_configured),
+                    ),
+                    query: RdsRateQuery {
+                        sku: "SKU",
+                        dimension_code: "SKU.TERM.RATE",
+                        dimensions,
+                    },
+                };
+                let protected = report_projection(view, index, &[protected_candidate])?;
                 assert_eq!(protected.savings_csv(), SAVINGS_CSV_HEADER);
                 assert!(protected.unpriced_findings().is_empty());
-                let below_threshold = report_projection(view, index, &[candidate(false, 4, 2)])?;
+                let below_threshold_candidate = RdsSavingsCandidate {
+                    check,
+                    finding,
+                    evidence: deployed(
+                        check,
+                        finding,
+                        evidence(check, finding, false, below_observed, below_configured),
+                    ),
+                    query: RdsRateQuery {
+                        sku: "SKU",
+                        dimension_code: "SKU.TERM.RATE",
+                        dimensions,
+                    },
+                };
+                let below_threshold = report_projection(view, index, &[below_threshold_candidate])?;
                 assert_eq!(below_threshold.savings_csv(), SAVINGS_CSV_HEADER);
                 assert!(below_threshold.unpriced_findings().is_empty());
                 Ok(())
@@ -1602,6 +1791,11 @@ pub(crate) mod consumer_tests {
                 )?;
                 assert_eq!(missing_observation_report.savings_csv(), SAVINGS_CSV_HEADER);
                 assert_eq!(missing_observation_report.unpriced_findings().len(), 1);
+                assert_eq!(missing_observation_report.no_economic_claims().len(), 1);
+                assert_eq!(
+                    missing_observation_report.no_economic_claims()[0].reason(),
+                    NoEconomicClaimReason::NoVerifiedOpportunity
+                );
                 let mut missing_time = evidence(check, finding, false, 4, 64);
                 missing_time.observed_at_ms = None;
                 assert!(matches!(
@@ -1640,6 +1834,34 @@ pub(crate) mod consumer_tests {
                     dimension_code: "absent",
                     dimensions,
                 };
+                let absent_quote_report = report_projection(
+                    view,
+                    index,
+                    &[RdsSavingsCandidate {
+                        check,
+                        finding,
+                        evidence: deployed(
+                            check,
+                            finding,
+                            match check {
+                                CheckId::OversizedServerlessMinimum => {
+                                    evidence(check, finding, false, 40, 16)
+                                }
+                                CheckId::ProvisionedIopsHeadroom => {
+                                    evidence(check, finding, false, 2_500, 10_000)
+                                }
+                            },
+                        ),
+                        query: absent_rate,
+                    }],
+                )?;
+                assert!(absent_quote_report.priced_findings().is_empty());
+                assert_eq!(absent_quote_report.unpriced_findings().len(), 1);
+                assert_eq!(absent_quote_report.no_economic_claims().len(), 1);
+                assert_eq!(
+                    absent_quote_report.no_economic_claims()[0].reason(),
+                    NoEconomicClaimReason::MissingPriceQuote
+                );
                 assert!(matches!(
                     project_deployed_savings_row(
                         check,
@@ -1796,31 +2018,27 @@ pub(crate) mod consumer_tests {
                 };
                 let mut remained_unpriced = false;
                 let fixture_result = fixture(check, evidence_id, |view, _safe, finding, index, dimensions| {
+                    let mut workload = evidence(check, finding, false, observed, configured);
+                    workload.lookback_hours = Some(168);
+                    workload.observation_interval_start_ms = workload
+                        .observed_at_ms
+                        .and_then(|end| end.checked_sub(168 * 3_600_000));
                     let candidate = RdsSavingsCandidate {
                         check,
                         finding,
-                        evidence: deployed(
-                            check,
-                            finding,
-                            evidence(check, finding, false, observed, configured),
-                        ),
+                        evidence: deployed(check, finding, workload),
                         query: RdsRateQuery {
                             sku: "SKU",
                             dimension_code: "SKU.TERM.RATE",
                             dimensions,
                         },
                     };
-                    let headroom = configured - observed * policy_rule_for(check).threshold;
                     remained_unpriced = report_projection(view, index, &[candidate]).is_ok_and(|output| {
                         output.savings_csv() == SAVINGS_CSV_HEADER
                             && output.priced_findings().is_empty()
-                            && if headroom > 0 {
-                                output.unpriced_findings().len() == 1
-                                    && output.unpriced_findings()[0].reason()
-                                        == NotAssessedReason::MissingObservationBinding
-                            } else {
-                                output.unpriced_findings().is_empty()
-                            }
+                            && output.unpriced_findings().len() == 1
+                            && output.unpriced_findings()[0].reason()
+                                == NotAssessedReason::InvalidQuantity
                     });
                     Ok(())
                 });
@@ -1830,7 +2048,8 @@ pub(crate) mod consumer_tests {
         }
     }
 
-    pub fn both_rds_checks_project_live_priced_evidence_and_recover() -> Result<(), Box<dyn Error>> {
+    pub fn both_rds_checks_project_live_priced_evidence_and_recover() -> Result<(), Box<dyn Error>>
+    {
         for check in [
             CheckId::OversizedServerlessMinimum,
             CheckId::ProvisionedIopsHeadroom,
@@ -1849,7 +2068,14 @@ pub(crate) mod consumer_tests {
                         evidence: deployed(
                             check,
                             finding,
-                            evidence(check, finding, false, 4, 64),
+                            match check {
+                                CheckId::OversizedServerlessMinimum => {
+                                    evidence(check, finding, false, 40, 16)
+                                }
+                                CheckId::ProvisionedIopsHeadroom => {
+                                    evidence(check, finding, false, 2_500, 10_000)
+                                }
+                            },
                         ),
                         query: RdsRateQuery {
                             sku: "SKU",
@@ -1869,17 +2095,20 @@ pub(crate) mod consumer_tests {
                         output.priced_findings()[0].evidence_reference(),
                         finding.finding().selected_provenance().evidence_reference()
                     );
-                    assert_eq!(output.priced_findings()[0].period(), finding.finding().period());
+                    assert_eq!(
+                        output.priced_findings()[0].period(),
+                        finding.finding().period()
+                    );
                     assert_eq!(
                         output.savings_csv(),
                         match check {
                             CheckId::OversizedServerlessMinimum => concat!(
                                 "account,amount,currency,period,coverage\r\n",
-                                "123456789012,416.64,USD,monthly,known\r\n"
+                                "123456789012,79.2,USD,monthly,known\r\n"
                             ),
                             CheckId::ProvisionedIopsHeadroom => concat!(
                                 "account,amount,currency,period,coverage\r\n",
-                                "123456789012,0.56,USD,monthly,known\r\n"
+                                "123456789012,68.75,USD,monthly,known\r\n"
                             ),
                         }
                     );
@@ -1890,7 +2119,10 @@ pub(crate) mod consumer_tests {
                     assert!(adverse.priced_findings().is_empty());
                     assert_eq!(adverse.unpriced_findings().len(), 1);
                     assert_eq!(adverse.unpriced_findings()[0].check(), check);
-                    assert_eq!(adverse.unpriced_findings()[0].finding_id(), finding.stable_id());
+                    assert_eq!(
+                        adverse.unpriced_findings()[0].finding_id(),
+                        finding.stable_id()
+                    );
                     assert_eq!(
                         adverse.unpriced_findings()[0].reason(),
                         NotAssessedReason::MissingLookbackHours
@@ -1922,7 +2154,18 @@ pub(crate) mod consumer_tests {
                     let valid = RdsSavingsCandidate {
                         check,
                         finding,
-                        evidence: deployed(check, finding, evidence(check, finding, false, 4, 64)),
+                        evidence: deployed(
+                            check,
+                            finding,
+                            match check {
+                                CheckId::OversizedServerlessMinimum => {
+                                    evidence(check, finding, false, 40, 16)
+                                }
+                                CheckId::ProvisionedIopsHeadroom => {
+                                    evidence(check, finding, false, 2_500, 10_000)
+                                }
+                            },
+                        ),
                         query: RdsRateQuery {
                             sku: "SKU",
                             dimension_code: "SKU.TERM.RATE",

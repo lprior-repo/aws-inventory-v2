@@ -13,7 +13,7 @@ use inventory_assessment::report::filter::ReportFilter;
 use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
 use inventory_assessment::waste::wrds04::consumer::{
-    DeployedRdsEvidence, RdsRateQuery, RdsReportOutput, RdsSavingsCandidate,
+    DeployedRdsEvidence, NoEconomicClaimReason, RdsRateQuery, RdsReportOutput, RdsSavingsCandidate,
     SavingsProjectionError, compose_report_with_rds_savings,
 };
 use inventory_assessment::waste::wrds04::{
@@ -48,6 +48,7 @@ fn candidate<'a>(
     check: CheckId,
     finding: FindingView<'a>,
     dimensions: &'a [(&'a str, &'a str)],
+    observed: i128,
     configured: i128,
 ) -> RdsSavingsCandidate<'a> {
     let workload_kind = match check {
@@ -60,8 +61,8 @@ fn candidate<'a>(
         evidence: DeployedRdsEvidence {
             evidence: WorkloadEvidence {
                 workload_kind,
-                observed_utilization: Some(4),
-                lookback_hours: Some(168),
+                observed_utilization: Some(observed),
+                lookback_hours: Some(720),
                 configured_capacity: Some(configured),
                 protected_duty: false,
                 deployed_resource_digest: Some(*finding.resource().digest().as_bytes()),
@@ -84,7 +85,7 @@ fn candidate<'a>(
                     .selected_provenance()
                     .observation()
                     .observed_at_ms()
-                    .checked_sub(7 * 24 * 3_600_000),
+                    .checked_sub(30 * 24 * 3_600_000),
                 observation_interval_end_ms: Some(
                     finding
                         .finding()
@@ -93,7 +94,7 @@ fn candidate<'a>(
                         .observed_at_ms(),
                 ),
                 observation_aggregation: Some(match check {
-                    CheckId::OversizedServerlessMinimum => ObservationAggregation::Average,
+                    CheckId::OversizedServerlessMinimum => ObservationAggregation::Peak,
                     CheckId::ProvisionedIopsHeadroom => ObservationAggregation::Peak,
                 }),
             },
@@ -149,9 +150,9 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
         &key,
         Eligibility::Eligible,
         true,
-        b"rds",
+        policy_rule_for(check).aws_source.as_bytes(),
     )];
-    let source_links = [(&key, b"rds".as_slice())];
+    let source_links = [(&key, policy_rule_for(check).aws_source.as_bytes())];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "findings",
@@ -197,21 +198,81 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
         "account,amount,currency,period,coverage\r\n"
     );
     assert!(report.unpriced_findings().is_empty());
+    assert_eq!(report.no_economic_claims().len(), 0);
 
-    let at_threshold = candidate(check, current, &dimensions, 8);
+    let at_threshold = candidate(
+        check,
+        current,
+        &dimensions,
+        match check {
+            CheckId::OversizedServerlessMinimum => 120,
+            CheckId::ProvisionedIopsHeadroom => 7_999,
+        },
+        policy_rule_for(check).threshold,
+    );
     let boundary_report = compose(&view, &index, std::slice::from_ref(&at_threshold))?;
-    assert_eq!(boundary_report.savings_csv(), report.savings_csv());
-    assert!(boundary_report.priced_findings().is_empty());
-    assert_eq!(boundary_report.unpriced_findings().len(), 1);
+    assert_eq!(boundary_report.priced_findings().len(), 1);
+    assert!(boundary_report.unpriced_findings().is_empty());
+    assert!(boundary_report.no_economic_claims().is_empty());
+    assert_eq!(boundary_report.priced_findings()[0].check(), check);
+    let expected_boundary_amount = match check {
+        CheckId::OversizedServerlessMinimum => "7.2",
+        CheckId::ProvisionedIopsHeadroom => "0.01",
+    };
     assert_eq!(
-        boundary_report.unpriced_findings()[0].reason(),
-        NotAssessedReason::MissingObservationBinding
+        boundary_report
+            .savings_csv()
+            .lines()
+            .nth(1)
+            .and_then(|line| line.split(',').nth(1)),
+        Some(expected_boundary_amount)
     );
 
-    let supplied = candidate(check, current, &dimensions, 9);
+    let near_miss = candidate(
+        check,
+        current,
+        &dimensions,
+        match check {
+            CheckId::OversizedServerlessMinimum => 121,
+            CheckId::ProvisionedIopsHeadroom => 8_000,
+        },
+        policy_rule_for(check).threshold,
+    );
+    let near_miss_report = compose(&view, &index, std::slice::from_ref(&near_miss))?;
+    assert!(near_miss_report.priced_findings().is_empty());
+    assert!(near_miss_report.unpriced_findings().is_empty());
+    assert_eq!(near_miss_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        near_miss_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::NoVerifiedOpportunity
+    );
+
+    let supplied = candidate(
+        check,
+        current,
+        &dimensions,
+        match check {
+            CheckId::OversizedServerlessMinimum => 40,
+            CheckId::ProvisionedIopsHeadroom => 2_500,
+        },
+        policy_rule_for(check).threshold,
+    );
     let accepted = compose(&view, &index, std::slice::from_ref(&supplied))?;
     assert_eq!(accepted.priced_findings().len(), 1);
+    let mut missing_quote = supplied;
+    missing_quote.query.sku = "MISSING-SKU";
+    let missing_quote_report = compose(&view, &index, std::slice::from_ref(&missing_quote))?;
+    assert!(missing_quote_report.priced_findings().is_empty());
+    assert_eq!(missing_quote_report.unpriced_findings().len(), 1);
+    assert_eq!(missing_quote_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        missing_quote_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::MissingPriceQuote
+    );
+    let recovered_quote_report = compose(&view, &index, std::slice::from_ref(&supplied))?;
+    assert_eq!(recovered_quote_report.priced_findings().len(), 1);
     assert!(accepted.unpriced_findings().is_empty());
+    assert!(accepted.no_economic_claims().is_empty());
     assert_eq!(accepted.priced_findings()[0].check(), check);
     assert_eq!(
         accepted.priced_findings()[0].finding_id(),
@@ -230,11 +291,14 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
         current.resource().digest().as_bytes()
     );
     let expected_amount = match check {
-        CheckId::OversizedServerlessMinimum => "41.664",
-        CheckId::ProvisionedIopsHeadroom => "0.056",
+        CheckId::OversizedServerlessMinimum => "79.2",
+        CheckId::ProvisionedIopsHeadroom => "68.75",
     };
     let mut csv_lines = accepted.savings_csv().lines();
-    assert_eq!(csv_lines.next(), Some("account,amount,currency,period,coverage"));
+    assert_eq!(
+        csv_lines.next(),
+        Some("account,amount,currency,period,coverage")
+    );
     let priced_csv_row = csv_lines.next().ok_or("priced CSV row missing")?;
     assert_eq!(priced_csv_row.split(',').nth(1), Some(expected_amount));
     assert!(csv_lines.next().is_none());
@@ -252,7 +316,10 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
             - 3_600_000,
     );
     let mut overlong_interval = supplied;
-    overlong_interval.evidence.evidence.observation_interval_start_ms = Some(
+    overlong_interval
+        .evidence
+        .evidence
+        .observation_interval_start_ms = Some(
         overlong_interval
             .evidence
             .evidence
@@ -263,6 +330,11 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
     let overlong_report = compose(&view, &index, std::slice::from_ref(&overlong_interval))?;
     assert_eq!(overlong_report.savings_csv(), report.savings_csv());
     assert!(overlong_report.priced_findings().is_empty());
+    assert_eq!(overlong_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        overlong_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::NoVerifiedOpportunity
+    );
     assert_eq!(overlong_report.unpriced_findings().len(), 1);
     assert_eq!(
         overlong_report.unpriced_findings()[0].reason(),
@@ -279,7 +351,7 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
 
     let mut wrong_aggregation = supplied;
     wrong_aggregation.evidence.evidence.observation_aggregation = Some(match check {
-        CheckId::OversizedServerlessMinimum => ObservationAggregation::Peak,
+        CheckId::OversizedServerlessMinimum => ObservationAggregation::Average,
         CheckId::ProvisionedIopsHeadroom => ObservationAggregation::Average,
     });
     let wrong_aggregation_report =
@@ -297,6 +369,11 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
     let missing_scope_report = compose(&view, &index, std::slice::from_ref(&missing_scope))?;
     assert_eq!(missing_scope_report.savings_csv(), report.savings_csv());
     assert!(missing_scope_report.priced_findings().is_empty());
+    assert_eq!(missing_scope_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        missing_scope_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::NoVerifiedOpportunity
+    );
     assert_eq!(missing_scope_report.unpriced_findings().len(), 1);
     assert_eq!(
         missing_scope_report.unpriced_findings()[0].reason(),
@@ -308,6 +385,11 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
     let missing_lookback_report = compose(&view, &index, std::slice::from_ref(&missing_lookback))?;
     assert_eq!(missing_lookback_report.savings_csv(), report.savings_csv());
     assert!(missing_lookback_report.priced_findings().is_empty());
+    assert_eq!(missing_lookback_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        missing_lookback_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::NoVerifiedOpportunity
+    );
     assert_eq!(missing_lookback_report.unpriced_findings().len(), 1);
     assert_eq!(
         missing_lookback_report.unpriced_findings()[0].reason(),
@@ -331,12 +413,17 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
     );
 
     let mut adverse = supplied;
-    adverse.evidence.evidence.observed_utilization = Some(5);
-    adverse.evidence.evidence.configured_capacity = Some(11);
+    adverse.evidence.evidence.observed_utilization = Some(40);
+    adverse.evidence.evidence.configured_capacity = Some(16);
     adverse.evidence.evidence.observation_evidence_reference = None;
     let adverse_report = compose(&view, &index, std::slice::from_ref(&adverse))?;
     assert_eq!(adverse_report.savings_csv(), report.savings_csv());
     assert!(adverse_report.priced_findings().is_empty());
+    assert_eq!(adverse_report.no_economic_claims().len(), 1);
+    assert_eq!(
+        adverse_report.no_economic_claims()[0].reason(),
+        NoEconomicClaimReason::NoVerifiedOpportunity
+    );
     assert_eq!(adverse_report.unpriced_findings().len(), 1);
     assert_eq!(
         adverse_report.unpriced_findings()[0].reason(),
@@ -344,13 +431,26 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
     );
 
     let mut duplicate = supplied;
-    duplicate.evidence.evidence.configured_capacity = Some(10);
+    duplicate.evidence.evidence.observed_utilization = duplicate
+        .evidence
+        .evidence
+        .observed_utilization
+        .and_then(|observed| observed.checked_add(1));
     assert!(matches!(
         compose(&view, &index, &[supplied, duplicate]),
         Err(SavingsProjectionError::DuplicateBinding)
     ));
 
-    let restored = candidate(check, current, &dimensions, 9);
+    let restored = candidate(
+        check,
+        current,
+        &dimensions,
+        match check {
+            CheckId::OversizedServerlessMinimum => 40,
+            CheckId::ProvisionedIopsHeadroom => 2_500,
+        },
+        policy_rule_for(check).threshold,
+    );
     let restored_report = compose(&view, &index, std::slice::from_ref(&restored))?;
     assert_eq!(restored_report.savings_csv(), accepted.savings_csv());
     assert_eq!(
