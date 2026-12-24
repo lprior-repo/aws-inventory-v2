@@ -3,8 +3,12 @@
 mod flux_core;
 
 use flux_core::{
-    STALE_LOOKBACK_DAYS, daily_window_matches_policy, daily_window_matches_policy_spec,
-    stale_storage_qualifies, stale_storage_qualifies_spec,
+    DailyIncomingObservation, Observed, STALE_LOOKBACK_DAYS, daily_observation_window_is_complete,
+    daily_observation_window_is_zero, daily_observations_all_known_zero,
+    daily_observations_are_zero, daily_observations_contain_missing,
+    daily_observations_contain_nonzero_known, daily_observations_contain_partial,
+    daily_window_matches_policy, daily_window_matches_policy_spec, stale_storage_qualifies,
+    stale_storage_qualifies_spec,
 };
 use vstd::prelude::*;
 
@@ -121,6 +125,65 @@ exec fn witness_production_policy_boundaries() {
     assert(qualifying_storage);
     let maximum_storage = stale_storage_qualifies(u64::MAX, true);
     assert(maximum_storage);
+}
+
+exec fn witness_production_daily_reducer_all_90_observations() {
+    let mut observations: Vec<DailyIncomingObservation> = Vec::new();
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= STALE_LOOKBACK_DAYS,
+            observations@.len() == index as int,
+            forall |i: int| 0 <= i < index as int ==>
+                observations@[i].day_utc as int == i &&
+                observations@[i].incoming_bytes == Observed::Known(0),
+        decreases STALE_LOOKBACK_DAYS - index,
+    ))]
+    while index < STALE_LOOKBACK_DAYS {
+        observations.push(DailyIncomingObservation {
+            day_utc: index as i64,
+            incoming_bytes: Observed::Known(0),
+        });
+        index += 1;
+    }
+
+    assert(observations@.len() == STALE_LOOKBACK_DAYS as int);
+    let abstract_observations: Seq<(i64, i8)> = observations@.map(
+        |_: int, observation: DailyIncomingObservation| {
+            (
+                observation.day_utc,
+                match observation.incoming_bytes {
+                    Observed::Known(0) => 0i8,
+                    Observed::Known(_) => 1i8,
+                    Observed::Missing => -1i8,
+                    Observed::Partial => -2i8,
+                },
+            )
+        },
+    );
+    assert(daily_observation_window_is_complete(abstract_observations, 89));
+    assert(daily_observations_all_known_zero(abstract_observations));
+    assert(daily_observation_window_is_zero(abstract_observations, 89));
+    assert(daily_observations_are_zero(&observations, 89));
+
+    observations[47].incoming_bytes = Observed::Known(1);
+    abstract_observations = abstract_observations.update(47 as int, (47i64, 1i8));
+    assert(daily_observations_contain_nonzero_known(abstract_observations));
+    assert(!daily_observations_all_known_zero(abstract_observations));
+    assert(!daily_observation_window_is_zero(abstract_observations, 89));
+    assert(!daily_observations_are_zero(&observations, 89));
+
+    observations[47].incoming_bytes = Observed::Missing;
+    abstract_observations = abstract_observations.update(47 as int, (47i64, -1i8));
+    assert(daily_observations_contain_missing(abstract_observations));
+    assert(!daily_observations_all_known_zero(abstract_observations));
+    assert(!daily_observations_are_zero(&observations, 89));
+
+    observations[47].incoming_bytes = Observed::Partial;
+    abstract_observations = abstract_observations.update(47 as int, (47i64, -2i8));
+    assert(daily_observations_contain_partial(abstract_observations));
+    assert(!daily_observations_all_known_zero(abstract_observations));
+    assert(!daily_observations_are_zero(&observations, 89));
 }
 
 
