@@ -258,10 +258,9 @@ fn check_id_strings_are_stable() {
 #[test]
 fn policy_table_documents_source_units_signal_lookback_and_remediation() {
     assert_eq!(CHECK_TABLE.len(), 2);
-    for spec in CHECK_TABLE {
-        assert_eq!(spec.lookback_days, LOOKBACK_DAYS);
-        assert_eq!(spec.lookback_days, 30);
-    }
+    assert_eq!(spec_for(IDLE).lookback_days, LOOKBACK_DAYS);
+    assert_eq!(spec_for(IDLE).lookback_days, 30);
+    assert_eq!(spec_for(DIR).lookback_days, 0);
     assert_eq!(spec_for(IDLE).eligible_kind, "AWS::WorkSpaces::Workspace");
     assert!(
         spec_for(IDLE)
@@ -975,8 +974,12 @@ fn large_representable_hour_multiplication_is_priced() {
         Some(workspace_quote(1_000)),
         Some(directory_quote(1500)),
     );
+    let billed_large = SubjectEvidence {
+        billed_workspace_hours: Some(10_000),
+        ..running_workspace()
+    };
     assert_eq!(
-        classify(IDLE, running_workspace(), large),
+        classify(IDLE, billed_large, large),
         priced(10_000_000, Some(Remediation::StopWorkspace))
     );
 }
@@ -1178,7 +1181,13 @@ proptest! {
 fn consumer_rejects_conflicting_evidence_without_savings() {
     let rows = [
         scoped("ws-1", running_workspace()),
-        scoped("ws-1", running_workspace()),
+        scoped(
+            "ws-1",
+            SubjectEvidence {
+                billed_workspace_hours: Some(41),
+                ..running_workspace()
+            },
+        ),
     ];
     let out = assess_other(&rows, consumer_rates(&rows)).expect("bounded rows");
     assert_eq!(out.len(), 1);
@@ -1215,7 +1224,10 @@ fn consumer_unknown_scope_only_hides_directory_price() {
 }
 #[test]
 fn batch_report_binds_independent_ids_currency_unit_and_period() {
-    let workspace = running_workspace();
+    let workspace = SubjectEvidence {
+        billed_workspace_hours: Some(10_000_000),
+        ..running_workspace()
+    };
     let directory = unused_directory();
     let rows = [scoped("ws-1", workspace), scoped("dir-1", directory)];
     let scope = *rows[0].0.digest().as_bytes();
@@ -1344,7 +1356,10 @@ fn consumer_rejects_over_bound_rows() {
 }
 #[test]
 fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
-    let evidence = running_workspace();
+    let evidence = SubjectEvidence {
+        billed_workspace_hours: Some(10),
+        ..running_workspace()
+    };
     let inputs = [scoped("ws-1", evidence)];
     let scope = *inputs[0].0.digest().as_bytes();
     let configured_rates = with_pricing(
@@ -1361,7 +1376,11 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
         assert!(false, "assessment row is required");
         return;
     };
-    let unaligned_inputs = [scoped("ws-unaligned", evidence)];
+    let unaligned_evidence = SubjectEvidence {
+        billed_workspace_hours: Some(40),
+        ..evidence
+    };
+    let unaligned_inputs = [scoped("ws-unaligned", unaligned_evidence)];
     let unaligned_scope = *unaligned_inputs[0].0.digest().as_bytes();
     let unaligned_rows =
         assess_other(&unaligned_inputs, rates_for_scope(unaligned_scope)).expect("raw assessment");
@@ -1391,7 +1410,7 @@ fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
         Err(ProjectionError::UnprovenAmount),
         "an inexact sub-micro amount must not publish"
     );
-    let unaligned_inputs = [scoped("ws-unaligned", evidence)];
+    let unaligned_inputs = [scoped("ws-unaligned", unaligned_evidence)];
     let batch = assess_other_csv(
         &unaligned_inputs,
         rates_for_scope(unaligned_scope),

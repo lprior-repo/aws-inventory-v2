@@ -14,9 +14,9 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_assessment::waste::wother04::{
     BatchReportAmount, CheckId, Classification, DependencyScope, DirectoryEdition, DirectoryRate,
     DirectoryState, EVIDENCE_SOURCE, NotAssessedReason, PriceDate, PriceQuote, PriceService,
-    PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit,
-    ResolvedRates, SubjectEvidence, SubjectKind, WorkspaceSessionEvidence, WorkspaceState,
-    assess_other, assess_other_csv, project_assessment_csv,
+    PriceUnit, PricingEvidence, ProjectionError, ProvenQuantity, ProvenQuantityUnit, ResolvedRates,
+    SubjectEvidence, SubjectKind, WorkspaceSessionEvidence, WorkspaceState, assess_other,
+    assess_other_csv, project_assessment_csv,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -473,7 +473,7 @@ fn amount_for_kind<'a>(
 #[test]
 fn same_local_name_across_other_kinds_survives_order_replay_and_projection() {
     let subject = "shared-local-name";
-    let workspace = workspace_evidence_for(subject, WorkspaceState::Stopped);
+    let workspace = workspace_evidence_for(subject, WorkspaceState::Running);
     let directory = directory_evidence_for(subject, DirectoryEdition::MicrosoftAd);
     let workspace_quote = indexed_workspace_quote(&workspace_index(), subject);
     let mut rates = workspace_rates(workspace_quote);
@@ -816,7 +816,13 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     assert_eq!(deduplicated, [accepted]);
     let conflict = [
         scoped(SUBJECT, valid),
-        scoped(SUBJECT, workspace_evidence()),
+        scoped(
+            SUBJECT,
+            SubjectEvidence {
+                billed_workspace_hours: Some(41),
+                ..workspace_evidence()
+            },
+        ),
     ];
     let conflicted = assess_other(&conflict, rates).expect("conflicting duplicate evidence");
     assert_eq!(conflicted.len(), 1);

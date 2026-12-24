@@ -802,6 +802,8 @@ pub mod specs {
                             Some(savings) => {
                                 if savings <= 0 {
                                     Classification::BelowThreshold { unused_days: days }
+                                } else if !workspace_billing_matches(evidence, rates) {
+                                    Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
                                 } else if evidence.retention_locked {
                                     Classification::Priced {
                                         monthly_savings: savings,
@@ -897,11 +899,11 @@ pub mod specs {
                             Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
                         Some(sessions) if sessions.owner_standby == Some(true) || sessions.connection_attempts > 0 || sessions.connection_successes > 0 =>
                             Classification::NotEligible,
-                        Some(_) if evidence.billed_workspace_hours.is_none() =>
-                            Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
-                        Some(_) if !workspace_billing_matches(evidence, rates) =>
-                            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
-                        Some(_) => classify_idle_workspace_spec(evidence, rates, 30),
+                        Some(_) => match evidence.billed_workspace_hours {
+                            None => Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
+                            Some(billed) if billed < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                            Some(_) => classify_idle_workspace_spec(evidence, rates, 30),
+                        },
                     },
                     WorkspaceState::Stopped => Classification::NotEligible,
                 },
@@ -1741,6 +1743,16 @@ pub fn classify_idle_workspace(
         }
         return result;
     }
+    if !workspace_billing_matches(evidence, rates) {
+        let result = Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch);
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(result == specs::classify_idle_workspace_spec(evidence, rates, days)) by {
+                reveal(specs::classify_idle_workspace_spec);
+            }
+        }
+        return result;
+    }
     let remediation = if evidence.retention_locked {
         None
     } else {
@@ -1954,13 +1966,15 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                 {
                     Classification::NotEligible
                 }
-                Some(_) if evidence.billed_workspace_hours.is_none() => {
-                    Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence)
-                }
-                Some(_) if !workspace_billing_matches(evidence, rates) => {
-                    Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
-                }
-                Some(_) => classify_idle_workspace(evidence, rates, 30),
+                Some(_) => match evidence.billed_workspace_hours {
+                    None => {
+                        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence)
+                    }
+                    Some(billed) if billed < 0 => {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    }
+                    Some(_) => classify_idle_workspace(evidence, rates, 30),
+                },
             },
             WorkspaceState::Stopped => Classification::NotEligible,
         },
