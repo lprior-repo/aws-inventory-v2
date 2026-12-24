@@ -31,8 +31,8 @@ impl CheckId {
         match self {
             CheckId::HighRetrySpend => ("lambda:GetFunctionConfiguration+CloudWatch", "GB-second"),
             CheckId::RecursiveInvocationCost => (
-                "lambda:GetFunctionRecursionConfig+CloudWatch AWS/Lambda RecursiveInvocationsDropped",
-                "Count (dropped; not billed)",
+                "lambda:GetFunctionRecursionConfig+correlated invocation records",
+                "Count (same-ARN chain depth)",
             ),
         }
     }
@@ -52,8 +52,7 @@ pub struct LambdaEvidence {
     pub(crate) retries_observed: Option<bool>,
     pub(crate) retry_count: i128,
     pub(crate) recursion_observed: Option<bool>,
-    pub(crate) recursive_cycles: i128,
-    pub(crate) dropped_events: Option<i128>,
+    pub(crate) recursive_chain_depth: i128,
     pub(crate) retry_gb_seconds: Option<i128>,
     pub(crate) recursive_gb_seconds: Option<i128>,
     pub(crate) lookback_days: Option<i128>,
@@ -108,8 +107,7 @@ impl LambdaEvidence {
             retries_observed: None,
             retry_count: 0,
             recursion_observed: None,
-            recursive_cycles: 0,
-            dropped_events: None,
+            recursive_chain_depth: 0,
             retry_gb_seconds: None,
             recursive_gb_seconds: None,
             lookback_days: None,
@@ -177,7 +175,7 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
         aws_source: "Lambda function configuration and CloudWatch retry telemetry",
         units: "retry-attributable GB-seconds per month; USD micros per GB-second",
         signal: "Observed retries with evidenced monthly GB-second quantity priced at the bound rate",
-        threshold: "Positive monthly priced quantity >= USD 10 per month",
+        threshold: "At least 100 retries in one day and positive monthly priced quantity >= USD 10 per month",
         lookback: "At least 7 evidenced days; quantity normalized to monthly GB-seconds",
         exclusions: "Missing function identity, retries, quantity, interval or resolved rate; non-deployed function",
         remediation: "Review retry behavior, destinations and invocation fan-out; no automatic change",
@@ -185,12 +183,12 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
     PolicyDescriptor {
         id: CheckId::RecursiveInvocationCost,
         eligible_kind: "AWS::Lambda::Function (deployed)",
-        aws_source: "Lambda recursion configuration and CloudWatch AWS/Lambda RecursiveInvocationsDropped",
-        units: "Dropped recursive invocation events (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing",
-        signal: "Observed dropped recursive invocation events indicate recursion hygiene risk, not billed invocations or savings",
-        threshold: "Positive monthly priced quantity >= USD 10 per month; dropped-event count alone is never priced",
-        lookback: "At least 7 evidenced days of metric and separately evidenced billed-quantity intervals",
-        exclusions: "Dropped events are not billed invocations; missing function identity, billed quantity, interval or resolved rate; non-deployed function",
+        aws_source: "Lambda recursion configuration and correlated invocation records for same-ARN request chains",
+        units: "Same-ARN recursive invocation chain depth (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing",
+        signal: "Observed same-ARN chain depth of at least 10 in one request chain indicates recursion hygiene risk, not billed invocations or savings",
+        threshold: "Chain depth of at least 10 in one request chain and positive monthly priced quantity >= USD 10 per month; chain depth alone is never priced",
+        lookback: "At least 7 evidenced days of correlated invocation records and separately evidenced billed-quantity intervals",
+        exclusions: "Uncorrelated or incomplete traces, chain depth below 10 and intentional fan-out; missing function identity, billed quantity, interval or resolved rate; non-deployed function",
         remediation: "Review recursive triggers and invocation depth; protect data before changing triggers",
     },
 ];
@@ -200,6 +198,8 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
 pub struct LambdaPolicy {
     pub retry_threshold: i128,
     pub recursion_threshold: i128,
+    pub retry_count_min: i128,
+    pub recursion_depth_min: i128,
     pub min_lookback_days: i128,
     pub retention_days: i128,
 }
@@ -210,6 +210,8 @@ impl LambdaPolicy {
         Self {
             retry_threshold: 10_000_000,
             recursion_threshold: 10_000_000,
+            retry_count_min: 100,
+            recursion_depth_min: 10,
             min_lookback_days: 7,
             retention_days: 30,
         }
@@ -280,7 +282,6 @@ pub enum NotAssessedReason {
     InvalidPolicy,
     ArithmeticOverflow,
     ConflictingDuplicate,
-    DroppedEventsUnpriced,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -303,7 +304,7 @@ pub(super) open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
 }
 
 pub(super) open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
-    e.retry_count >= 0 && e.recursive_cycles >= 0 && opt_nonneg_spec(e.dropped_events)
+    e.retry_count >= 0 && e.recursive_chain_depth >= 0
         && opt_nonneg_spec(e.retry_gb_seconds) && opt_nonneg_spec(e.recursive_gb_seconds)
 }
 
@@ -382,6 +383,8 @@ pub(super) open spec fn classify_retry_spec(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if e.retry_count <= 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
+            } else if e.retry_count < policy.retry_count_min {
+                Classification::NotEligible
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
@@ -417,22 +420,15 @@ pub(super) open spec fn classify_recursion_spec(
     match e.function_class {
         FunctionClass::DeployedFunction => {
             if e.recursion_observed.is_none() {
-                match e.dropped_events {
-                    Some(dropped) if dropped < 0 => {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    },
-                    Some(dropped) if dropped == 0 => Classification::NotEligible,
-                    Some(_) => {
-                        Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
-                    },
-                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if e.recursion_observed == Some(false) {
                 Classification::NotEligible
             } else if e.deployed_identity.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-            } else if e.recursive_cycles <= 0 {
+            } else if e.recursive_chain_depth <= 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
+            } else if e.recursive_chain_depth < policy.recursion_depth_min {
+                Classification::NotEligible
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
@@ -464,7 +460,8 @@ pub(super) open spec fn classify_recursion_spec(
 }
 
 pub open spec fn policy_is_valid_spec(policy: LambdaPolicy) -> bool {
-    policy.retry_threshold > 0 && policy.recursion_threshold > 0 && policy.min_lookback_days >= 0
+    policy.retry_threshold > 0 && policy.recursion_threshold > 0 && policy.retry_count_min > 0
+        && policy.recursion_depth_min > 0 && policy.min_lookback_days >= 0
         && policy.retention_days >= 0
 }
 
@@ -512,11 +509,7 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 ))]
 fn quantities_are_valid(e: LambdaEvidence) -> bool {
     let result = e.retry_count >= 0
-        && e.recursive_cycles >= 0
-        && match e.dropped_events {
-            Some(q) => q >= 0,
-            None => true,
-        }
+        && e.recursive_chain_depth >= 0
         && match e.retry_gb_seconds {
             Some(q) => q >= 0,
             None => true,
@@ -620,6 +613,8 @@ fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if e.retry_count <= 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
+            } else if e.retry_count < policy.retry_count_min {
+                Classification::NotEligible
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
@@ -668,22 +663,15 @@ fn classify_recursion(
     let result = match e.function_class {
         FunctionClass::DeployedFunction => {
             if e.recursion_observed.is_none() {
-                match e.dropped_events {
-                    Some(dropped) if dropped < 0 => {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    }
-                    Some(0) => Classification::NotEligible,
-                    Some(_) => {
-                        Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
-                    }
-                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if e.recursion_observed == Some(false) {
                 Classification::NotEligible
             } else if e.deployed_identity.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-            } else if e.recursive_cycles <= 0 {
+            } else if e.recursive_chain_depth <= 0 {
                 Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
+            } else if e.recursive_chain_depth < policy.recursion_depth_min {
+                Classification::NotEligible
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             } else if e.lookback_days.is_none() {
@@ -727,6 +715,8 @@ fn classify_recursion(
 fn policy_is_valid(policy: LambdaPolicy) -> bool {
     policy.retry_threshold > 0
         && policy.recursion_threshold > 0
+        && policy.retry_count_min > 0
+        && policy.recursion_depth_min > 0
         && policy.min_lookback_days >= 0
         && policy.retention_days >= 0
 }

@@ -7,11 +7,15 @@ const THRESHOLD: i128 = 10_000_000;
 const RATE: i128 = 1_000;
 const RETENTION_DAYS: i128 = 30;
 const MIN_LOOKBACK_DAYS: i128 = 7;
+const RETRY_COUNT_MIN: i128 = 100;
+const RECURSION_DEPTH_MIN: i128 = 10;
 
 fn policy() -> LambdaPolicy {
     LambdaPolicy {
         retry_threshold: THRESHOLD,
         recursion_threshold: THRESHOLD,
+        retry_count_min: RETRY_COUNT_MIN,
+        recursion_depth_min: RECURSION_DEPTH_MIN,
         min_lookback_days: MIN_LOOKBACK_DAYS,
         retention_days: RETENTION_DAYS,
     }
@@ -31,7 +35,7 @@ fn evidence(
     retries_observed: bool,
     retry_count: i128,
     recursion_observed: bool,
-    recursive_cycles: i128,
+    recursive_chain_depth: i128,
     retry_gb_seconds: Option<i128>,
     recursive_gb_seconds: Option<i128>,
     lookback_days: Option<i128>,
@@ -41,8 +45,7 @@ fn evidence(
         retries_observed: Some(retries_observed),
         retry_count,
         recursion_observed: Some(recursion_observed),
-        recursive_cycles,
-        dropped_events: None,
+        recursive_chain_depth,
         retry_gb_seconds,
         recursive_gb_seconds,
         lookback_days,
@@ -163,8 +166,8 @@ fn check_sources_and_units_are_stable() {
     assert_eq!(
         CheckId::RecursiveInvocationCost.source_unit(),
         (
-            "lambda:GetFunctionRecursionConfig+CloudWatch AWS/Lambda RecursiveInvocationsDropped",
-            "Count (dropped; not billed)"
+            "lambda:GetFunctionRecursionConfig+correlated invocation records",
+            "Count (same-ARN chain depth)"
         )
     );
 }
@@ -212,7 +215,7 @@ fn recursion_exactly_at_threshold_is_priced() {
         false,
         0,
         true,
-        1,
+        10,
         None,
         Some(THRESHOLD / RATE),
         Some(RETENTION_DAYS),
@@ -230,7 +233,7 @@ fn recursion_just_below_threshold_is_below() {
         false,
         0,
         true,
-        1,
+        10,
         None,
         Some(THRESHOLD / RATE - 1),
         Some(RETENTION_DAYS),
@@ -246,7 +249,7 @@ fn zero_cost_is_below_threshold_not_priced() {
     let e = evidence(
         FunctionClass::DeployedFunction,
         true,
-        1,
+        100,
         false,
         0,
         Some(0),
@@ -260,40 +263,32 @@ fn zero_cost_is_below_threshold_not_priced() {
 }
 
 #[test]
-fn dropped_recursion_events_are_unpriced_hygiene_without_billed_cycles() {
-    for count in [1, 500] {
-        let mut e = recursion_priced();
-        e.recursion_observed = None;
-        e.recursive_cycles = 0;
-        e.recursive_gb_seconds = Some(12_000);
-        e.dropped_events = Some(count);
-        for rates in [resolved(), missing()] {
-            assert_eq!(
-                classify(CheckId::RecursiveInvocationCost, e, policy(), rates),
-                na(NotAssessedReason::DroppedEventsUnpriced)
-            );
-        }
-    }
-    let mut zero = recursion_priced();
-    zero.recursion_observed = None;
-    zero.recursive_cycles = 0;
-    zero.dropped_events = Some(0);
+fn retry_below_daily_signal_minimum_is_not_eligible() {
+    let mut e = retry_priced();
+    e.retry_count = 99;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, zero, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
         Classification::NotEligible
     );
-    let mut negative = recursion_priced();
-    negative.recursion_observed = None;
-    negative.recursive_cycles = 0;
-    negative.dropped_events = Some(-1);
+    e.retry_count = 100;
     assert_eq!(
-        classify(
-            CheckId::RecursiveInvocationCost,
-            negative,
-            policy(),
-            resolved()
-        ),
-        na(NotAssessedReason::InvalidQuantity)
+        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        priced(THRESHOLD)
+    );
+}
+
+#[test]
+fn recursion_below_chain_depth_minimum_is_not_eligible() {
+    let mut e = recursion_priced();
+    e.recursive_chain_depth = 9;
+    assert_eq!(
+        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        Classification::NotEligible
+    );
+    e.recursive_chain_depth = 10;
+    assert_eq!(
+        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        priced(12_000_000)
     );
 }
 
@@ -333,13 +328,13 @@ fn policy_table_has_distinct_cost_signals_and_monthly_period() {
     assert_eq!(super::POLICY_TABLE[1].id, CheckId::RecursiveInvocationCost);
     for entry in super::POLICY_TABLE {
         assert_eq!(entry.eligible_kind, "AWS::Lambda::Function (deployed)");
-        assert!(entry.aws_source.contains("CloudWatch"));
         assert!(entry.lookback.contains("7 evidenced days"));
         match entry.id {
             CheckId::HighRetrySpend => {
+                assert!(entry.aws_source.contains("CloudWatch"));
                 assert_eq!(
                     entry.threshold,
-                    "Positive monthly priced quantity >= USD 10 per month"
+                    "At least 100 retries in one day and positive monthly priced quantity >= USD 10 per month"
                 );
                 assert_eq!(
                     entry.units,
@@ -355,17 +350,18 @@ fn policy_table_has_distinct_cost_signals_and_monthly_period() {
                 );
             }
             CheckId::RecursiveInvocationCost => {
+                assert!(entry.aws_source.contains("correlated invocation records"));
                 assert_eq!(
                     entry.threshold,
-                    "Positive monthly priced quantity >= USD 10 per month; dropped-event count alone is never priced"
+                    "Chain depth of at least 10 in one request chain and positive monthly priced quantity >= USD 10 per month; chain depth alone is never priced"
                 );
                 assert_eq!(
                     entry.units,
-                    "Dropped recursive invocation events (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing"
+                    "Same-ARN recursive invocation chain depth (Count); separately evidenced GB-seconds and USD micros per GB-second required for pricing"
                 );
                 assert_eq!(
                     entry.signal,
-                    "Observed dropped recursive invocation events indicate recursion hygiene risk, not billed invocations or savings"
+                    "Observed same-ARN chain depth of at least 10 in one request chain indicates recursion hygiene risk, not billed invocations or savings"
                 );
                 assert_eq!(
                     entry.remediation,
@@ -560,7 +556,7 @@ fn observed_retry_without_positive_retry_count_is_not_assessed() {
 #[test]
 fn observed_recursion_without_positive_cycle_count_is_not_assessed() {
     let mut e = recursion_priced();
-    e.recursive_cycles = 0;
+    e.recursive_chain_depth = 0;
     assert_eq!(
         classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
         na(NotAssessedReason::InvalidRecursionCount)
@@ -768,7 +764,7 @@ fn negative_retry_count_is_invalid() {
 #[test]
 fn negative_recursion_cycles_is_invalid() {
     let mut e = recursion_priced();
-    e.recursive_cycles = -1;
+    e.recursive_chain_depth = -1;
     assert_eq!(
         classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
         na(NotAssessedReason::InvalidRecursionCount)
@@ -781,7 +777,7 @@ fn overflow_is_bounded_not_panicked() {
     let e = evidence(
         FunctionClass::DeployedFunction,
         true,
-        1,
+        100,
         false,
         0,
         Some(big),

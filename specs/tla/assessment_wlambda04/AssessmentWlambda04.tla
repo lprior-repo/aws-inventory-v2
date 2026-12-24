@@ -21,6 +21,8 @@ LookbackDomain == {Missing, -1, 0, 6, 7, 29, 30}
 RateDomain == {Missing, -1, 1, 1000, 100000000}
 ObservationDomain == {"observed", "absent", "unknown"}
 Threshold == 10000000
+RetryCountMin == 100
+RecursionDepthMin == 10
 RetentionPolicy == [min_lookback_days |-> 7, retention_days |-> 30]
 
 Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
@@ -32,7 +34,7 @@ Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
      deployed_identity |-> 7,
      resource_digest |-> 7,
      retry_count |-> IF retries = "observed" THEN 1000 ELSE 0,
-     recursive_cycles |-> IF recursion = "observed" THEN 500 ELSE 0,
+     recursive_chain_depth |-> IF recursion = "observed" THEN 500 ELSE 0,
      resource |-> [account |-> "123456789012", region |-> "us-east-1",
                    kind |-> kind, id |-> "fn-0abc1234"],
      source |-> "lambda:telemetry", bound_source |-> "lambda:telemetry",
@@ -44,7 +46,9 @@ RetryPriced == Base("high-retry-spend", "AWS::Lambda::Function", "observed", 100
 RetryOtherAccount == [RetryPriced EXCEPT !.resource.account = "210987654321"]
 RetryZeroCount == [RetryPriced EXCEPT !.retry_count = 0]
 RecursionPriced == Base("recursive-invocation-cost", "AWS::Lambda::Function", "absent", Missing, "observed", 12000, 30, 1000)
-RecursionZeroCycles == [RecursionPriced EXCEPT !.recursive_cycles = 0]
+RecursionZeroDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = 0]
+RetryBelowCount == [RetryPriced EXCEPT !.retry_count = RetryCountMin - 1]
+RecursionBelowDepth == [RecursionPriced EXCEPT !.recursive_chain_depth = RecursionDepthMin - 1]
 AtThreshold == Base("high-retry-spend", "AWS::Lambda::Function", "observed", 10000, "absent", Missing, 30, 1000)
 Below == [AtThreshold EXCEPT !.retry_qty = 9999]
 NoLookback == [RetryPriced EXCEPT !.lookback = Missing, !.period = 30, !.bound_period = 30]
@@ -84,7 +88,7 @@ RetryTampered == BindingAdverse(RetryPriced)
 RecursionTampered == BindingAdverse(RecursionPriced)
 OtherKindTampered == BindingAdverse(OtherKind)
 
-AllInputs == {RetryPriced, RetryOtherAccount, RecursionPriced, RetryZeroCount, RecursionZeroCycles, Below, NoLookback, NoRetryLookback, NoRecursionLookback, ShortLookback,
+AllInputs == {RetryPriced, RetryOtherAccount, RecursionPriced, RetryZeroCount, RecursionZeroDepth, RetryBelowCount, RecursionBelowDepth, Below, NoLookback, NoRetryLookback, NoRecursionLookback, ShortLookback,
               NegativeLookback, Young, NoRate, NoRetryQty, NoRecQty,
               NegativeQty, NegativeRate, ZeroCost, RetriesAbsent,
               RecursionAbsent, RetriesUnknown, RecursionUnknown, OtherKind, NoIdentity,
@@ -125,7 +129,7 @@ ObservationBindingValid(input) ==
 CountValid(input) ==
     IF input.check = "high-retry-spend"
     THEN input.retry_count > 0
-    ELSE input.recursive_cycles > 0
+    ELSE input.recursive_chain_depth > 0
 
 SignalEligible(input) ==
     /\ input.kind = "AWS::Lambda::Function"
@@ -158,6 +162,8 @@ Classify(input) ==
     ELSE IF input.check = "recursive-invocation-cost" /\ input.recursion_observed = "unknown" THEN "not-assessed"
     ELSE IF ~SignalEligible(input) THEN "not-eligible"
     ELSE IF ~CountValid(input) THEN "not-assessed"
+    ELSE IF input.check = "high-retry-spend" /\ input.retry_count < RetryCountMin THEN "not-eligible"
+    ELSE IF input.check = "recursive-invocation-cost" /\ input.recursive_chain_depth < RecursionDepthMin THEN "not-eligible"
     ELSE IF ~RequiredPresent(input) THEN "not-assessed"
     ELSE IF input.lookback < input.policy.retention_days THEN "not-eligible"
     ELSE IF Cost(input) <= 0 \/ Cost(input) < input.threshold THEN "below-threshold"
@@ -300,10 +306,12 @@ EvidenceTypes ==
 PositiveSignalCounts ==
     /\ Classify(RetryZeroCount) = "not-assessed"
     /\ Reason(RetryZeroCount) = "invalid-signal-count"
-    /\ Classify(RecursionZeroCycles) = "not-assessed"
-    /\ Reason(RecursionZeroCycles) = "invalid-signal-count"
+    /\ Classify(RecursionZeroDepth) = "not-assessed"
+    /\ Reason(RecursionZeroDepth) = "invalid-signal-count"
     /\ Savings(RetryZeroCount) = 0
-    /\ Savings(RecursionZeroCycles) = 0
+    /\ Savings(RecursionZeroDepth) = 0
+    /\ Classify(RetryBelowCount) = "not-eligible"
+    /\ Classify(RecursionBelowDepth) = "not-eligible"
 
 EligibilityIsolatesCheck ==
     /\ Classify(RetryPriced) = "priced"
@@ -338,7 +346,7 @@ NotAssessedHasNoSavings ==
     /\ Reason(NoRecursionLookback) = "missing-lookback"
     /\ Classify(ShortLookback) = "not-assessed"
     /\ Classify(RetryZeroCount) = "not-assessed"
-    /\ Classify(RecursionZeroCycles) = "not-assessed"
+    /\ Classify(RecursionZeroDepth) = "not-assessed"
     /\ Classify(RetriesAbsent) = "not-eligible"
     /\ Classify(RecursionAbsent) = "not-eligible"
     /\ Classify(NoIdentity) = "not-assessed"

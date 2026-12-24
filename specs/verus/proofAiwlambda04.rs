@@ -15,6 +15,8 @@ verus! {
 const POLICY: LambdaPolicy = LambdaPolicy {
     retry_threshold: 10_000_000,
     recursion_threshold: 10_000_000,
+    retry_count_min: 100,
+    recursion_depth_min: 10,
     min_lookback_days: 7,
     retention_days: 30,
 };
@@ -26,7 +28,7 @@ exec fn classifier_retry_active_quantity_is_priced_at_threshold(e: LambdaEvidenc
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
-        e.retry_count > 0,
+        e.retry_count >= 100,
         e.retry_gb_seconds == Some(10_000),
         e.lookback_days == Some(30),
     ensures
@@ -53,7 +55,7 @@ exec fn classifier_recursion_active_quantity_is_priced_at_threshold(e: LambdaEvi
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
-        e.recursive_cycles > 0,
+        e.recursive_chain_depth >= 10,
         e.recursive_gb_seconds == Some(10_000),
         e.lookback_days == Some(30),
     ensures
@@ -80,7 +82,7 @@ exec fn retry_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvidenc
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
-        e.retry_count > 0,
+        e.retry_count >= 100,
         e.retry_gb_seconds == Some(10_000),
         e.lookback_days == Some(30),
     ensures
@@ -105,7 +107,7 @@ exec fn recursion_active_quantity_is_unpriced_without_resolved_rate(e: LambdaEvi
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
-        e.recursive_cycles > 0,
+        e.recursive_chain_depth >= 10,
         e.recursive_gb_seconds == Some(10_000),
         e.lookback_days == Some(30),
     ensures
@@ -129,7 +131,7 @@ exec fn retry_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result: Cl
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.retries_observed == Some(true),
-        e.retry_count > 0,
+        e.retry_count >= 100,
         e.retry_gb_seconds.is_none(),
         e.lookback_days == Some(30),
     ensures
@@ -151,7 +153,7 @@ exec fn recursion_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result
         e.function_class == FunctionClass::DeployedFunction,
         e.deployed_identity.is_some(),
         e.recursion_observed == Some(true),
-        e.recursive_cycles > 0,
+        e.recursive_chain_depth >= 10,
         e.recursive_gb_seconds.is_none(),
         e.lookback_days == Some(30),
     ensures
@@ -163,6 +165,46 @@ exec fn recursion_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result
     proof! {
         reveal(decision::signal_gate_spec);
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
+    }
+    result
+}
+
+exec fn retry_below_count_gate_is_not_eligible(e: LambdaEvidence) -> (result: Classification)
+    requires
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.retries_observed == Some(true),
+        e.retry_count > 0,
+        e.retry_count < 100,
+    ensures
+        result == Classification::NotEligible,
+{
+    let rates = LambdaRates::unresolved();
+    let result = decision::classify(CheckId::HighRetrySpend, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_spec);
+        reveal(decision::classify_retry_spec);
+        assert(result == Classification::NotEligible);
+    }
+    result
+}
+
+exec fn recursion_below_depth_gate_is_not_eligible(e: LambdaEvidence) -> (result: Classification)
+    requires
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.recursion_observed == Some(true),
+        e.recursive_chain_depth > 0,
+        e.recursive_chain_depth < 10,
+    ensures
+        result == Classification::NotEligible,
+{
+    let rates = LambdaRates::unresolved();
+    let result = decision::classify(CheckId::RecursiveInvocationCost, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_spec);
+        reveal(decision::classify_recursion_spec);
+        assert(result == Classification::NotEligible);
     }
     result
 }

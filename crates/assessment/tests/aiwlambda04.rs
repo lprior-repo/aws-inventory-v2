@@ -20,12 +20,11 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PERIOD: u64 = 30;
+const RETRY_COUNT: i128 = 100;
+const RECURSION_DEPTH: i128 = 10;
 
-fn source_for(check: CheckId) -> &'static [u8] {
-    match check {
-        CheckId::HighRetrySpend => b"aws/lambda/correlated-invocation-records",
-        CheckId::RecursiveInvocationCost => b"aws/cloudwatch",
-    }
+fn source_for(_check: CheckId) -> &'static [u8] {
+    b"aws/lambda/correlated-invocation-records"
 }
 
 fn deployed_resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -123,15 +122,17 @@ fn observation_for(
             Ok(LambdaDailyTelemetrySample {
                 day_start_ms,
                 retry_attempts: if check == CheckId::HighRetrySpend && day == 0 {
-                    vec![LambdaRetryAttempt {
-                        invocation_id: "invoke-001".to_owned(),
-                        attempt_number: 2,
-                    }]
+                    (0..RETRY_COUNT)
+                        .map(|index| LambdaRetryAttempt {
+                            invocation_id: format!("invoke-{index:03}"),
+                            attempt_number: 2,
+                        })
+                        .collect()
                 } else {
                     Vec::new()
                 },
                 metric_count: if check == CheckId::RecursiveInvocationCost && day == 0 {
-                    Some(1)
+                    Some(RECURSION_DEPTH)
                 } else if check == CheckId::RecursiveInvocationCost {
                     Some(0)
                 } else {
@@ -145,36 +146,26 @@ fn observation_for(
             })
         })
         .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-    let (source, metric) = match check {
+    let (metric, source_id) = match check {
         CheckId::HighRetrySpend => (
-            LambdaTelemetrySource::CorrelatedInvocationRecords,
+            LambdaTelemetryMetric::RetryAttemptCount,
             "correlated-invocation-records:RetryAttemptCount",
         ),
         CheckId::RecursiveInvocationCost => (
-            LambdaTelemetrySource::CloudWatchMetrics,
-            "cloudwatch:AWS/Lambda:RecursiveInvocationsDropped:Sum",
+            LambdaTelemetryMetric::RecursiveChainDepth,
+            "correlated-invocation-records:RecursiveChainDepth",
         ),
     };
     Ok(LambdaTelemetryObservation {
-        source,
+        source: LambdaTelemetrySource::CorrelatedInvocationRecords,
         resource: key.clone(),
-        metric: match check {
-            CheckId::HighRetrySpend => LambdaTelemetryMetric::RetryAttemptCount,
-            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RecursiveInvocationsDropped,
-        },
+        metric,
         window_start_ms,
         observed_at_ms: OBSERVED_AT_MS,
         provenance: inventory_assessment::evidence::meter::SeriesProvenance {
-            source_id: metric.to_owned(),
+            source_id: source_id.to_owned(),
             source_evidence_id: source_evidence_id.to_owned(),
-            origin: if check == CheckId::HighRetrySpend {
-                inventory_assessment::evidence::meter::SampleOrigin::Observed
-            } else {
-                inventory_assessment::evidence::meter::SampleOrigin::CloudWatchMetric {
-                    requested_start_ms: i64::try_from(window_start_ms).unwrap_or(0),
-                    requested_at_ms: i64::try_from(OBSERVED_AT_MS).unwrap_or(0),
-                }
-            },
+            origin: inventory_assessment::evidence::meter::SampleOrigin::Observed,
             metric_unit: inventory_assessment::evidence::meter::MetricUnit::Count,
             scope: inventory_assessment::evidence::meter::ResourceScope::Known {
                 id: format!(
@@ -388,14 +379,7 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             LambdaPolicy::default_policy(),
             LambdaRates::unresolved(),
         );
-        let expected = match check {
-            CheckId::HighRetrySpend => {
-                Classification::NotAssessed(NotAssessedReason::MissingQuantity)
-            }
-            CheckId::RecursiveInvocationCost => {
-                Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced)
-            }
-        };
+        let expected = Classification::NotAssessed(NotAssessedReason::MissingQuantity);
         assert_unpriced_result(&assessment, check, &key, evidence, &expected)?;
 
         let mut partial = observation.clone();
@@ -430,15 +414,6 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
         {
             return Err("truncated telemetry interval was accepted".into());
         }
-        let mut wrong_source = observation.clone();
-        wrong_source.source = match check {
-            CheckId::HighRetrySpend => LambdaTelemetrySource::CloudWatchMetrics,
-            CheckId::RecursiveInvocationCost => LambdaTelemetrySource::CorrelatedInvocationRecords,
-        };
-        if wrong_source.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongSource)
-        {
-            return Err("mismatched telemetry source was accepted".into());
-        }
 
         let mut wrong_unit = observation.clone();
         wrong_unit.provenance.metric_unit =
@@ -447,21 +422,23 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             return Err("mismatched telemetry unit was accepted".into());
         }
 
-        if check == CheckId::RecursiveInvocationCost {
-            let mut not_dropped_metric = observation.clone();
-            not_dropped_metric.provenance.source_id =
-                "cloudwatch:AWS/Lambda:RecursiveInvocations:Sum".to_owned();
-            if not_dropped_metric.into_evidence(check, finding_view)
-                != Err(LambdaTelemetryError::MissingProvenance)
-            {
-                return Err(
-                    "recursive invocation metric was accepted as dropped-event evidence".into(),
-                );
+        let mut other_metric_source = observation.clone();
+        other_metric_source.provenance.source_id = match check {
+            CheckId::HighRetrySpend => {
+                "correlated-invocation-records:RecursiveChainDepth".to_owned()
             }
+            CheckId::RecursiveInvocationCost => {
+                "correlated-invocation-records:RetryAttemptCount".to_owned()
+            }
+        };
+        if other_metric_source.into_evidence(check, finding_view)
+            != Err(LambdaTelemetryError::MissingProvenance)
+        {
+            return Err("telemetry from the other check's metric was accepted".into());
         }
         let mut wrong_metric = observation.clone();
         wrong_metric.metric = match check {
-            CheckId::HighRetrySpend => LambdaTelemetryMetric::RecursiveInvocationsDropped,
+            CheckId::HighRetrySpend => LambdaTelemetryMetric::RecursiveChainDepth,
             CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RetryAttemptCount,
         };
         if wrong_metric.into_evidence(check, finding_view) != Err(LambdaTelemetryError::WrongMetric)
@@ -499,8 +476,6 @@ fn supplied_retry_and_recursive_evidence_is_bound_complete_and_unpriced_without_
             {
                 return Err("retry attempts without a denominator were accepted".into());
             }
-        }
-        if check == CheckId::HighRetrySpend {
             let mut wrong_identity = observation.clone();
             let Some(sample) = wrong_identity.samples.get_mut(0) else {
                 return Err("retry telemetry sample is missing".into());
@@ -541,11 +516,50 @@ fn high_retry_public_consumers_preserve_unobserved_fail_closed_sequence()
 }
 
 #[test]
-fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
--> Result<(), Box<dyn Error>> {
+fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::HighRetrySpend;
+    let key = deployed_resource("retry-gate-fn")?;
+    let observation = observation_for(check, &key, "records/retry-gate/2026-12", true)?;
+    let finding = finding_for_observation(check, &key, &observation)?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("finding missing")?;
+    let accepted = observation.clone().into_evidence(check, finding_view)?;
+
+    let mut below_gate = observation;
+    let Some(sample) = below_gate.samples.get_mut(0) else {
+        return Err("retry telemetry sample is missing".into());
+    };
+    sample.retry_attempts.pop();
+    let below_evidence = below_gate.into_evidence(check, finding_view)?;
+    if below_evidence == accepted {
+        return Err("retry count below the gate did not change the evidence".into());
+    }
+    let below_input = LambdaInput {
+        check,
+        resource: key.clone(),
+        evidence: below_evidence,
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let assessment = assess_lambda_bound(
+        &view,
+        std::slice::from_ref(&below_input),
+        LambdaPolicy::default_policy(),
+        LambdaRates::unresolved(),
+    );
+    assert_unpriced_result(
+        &assessment,
+        check,
+        &key,
+        below_evidence,
+        &Classification::NotEligible,
+    )
+}
+
+#[test]
+fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), Box<dyn Error>> {
     let check = CheckId::RecursiveInvocationCost;
     let key = deployed_resource("recursive-fn")?;
-    let observation = observation_for(check, &key, "cloudwatch/recursive-dropped/2026-12", true)?;
+    let observation = observation_for(check, &key, "records/recursive-depth/2026-12", true)?;
     let finding = finding_for_observation(check, &key, &observation)?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("finding missing")?;
@@ -558,13 +572,36 @@ fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
     };
     let policy = LambdaPolicy::default_policy();
     let rates = LambdaRates::unresolved();
-    let expected = Classification::NotAssessed(NotAssessedReason::DroppedEventsUnpriced);
+    let expected = Classification::NotAssessed(NotAssessedReason::MissingQuantity);
 
     let valid = assess_lambda_bound(&view, std::slice::from_ref(&accepted), policy, rates);
     assert_unpriced_result(&valid, check, &key, evidence, &expected)?;
     if public_csv(&view, std::slice::from_ref(&accepted))? != SAVINGS_CSV_HEADER {
-        return Err("dropped recursion events produced public savings rows".into());
+        return Err("chain depth at the gate produced public savings rows".into());
     }
+
+    let mut shallow = observation.clone();
+    let Some(sample) = shallow.samples.get_mut(0) else {
+        return Err("recursion telemetry sample is missing".into());
+    };
+    sample.metric_count = Some(RECURSION_DEPTH - 1);
+    let shallow_evidence = shallow.into_evidence(check, finding_view)?;
+    if shallow_evidence == evidence {
+        return Err("chain depth below the gate did not change the evidence".into());
+    }
+    let shallow_input = LambdaInput {
+        evidence: shallow_evidence,
+        ..accepted.clone()
+    };
+    let shallow_assessment =
+        assess_lambda_bound(&view, std::slice::from_ref(&shallow_input), policy, rates);
+    assert_unpriced_result(
+        &shallow_assessment,
+        check,
+        &key,
+        shallow_evidence,
+        &Classification::NotEligible,
+    )?;
 
     let duplicate =
         assess_lambda_bound(&view, &[accepted.clone(), accepted.clone()], policy, rates);
@@ -573,7 +610,7 @@ fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
     }
     assert_unpriced_result(&duplicate, check, &key, evidence, &expected)?;
     if public_csv(&view, &[accepted.clone(), accepted.clone()])? != SAVINGS_CSV_HEADER {
-        return Err("duplicate dropped-event evidence produced public savings rows".into());
+        return Err("duplicate chain-depth evidence produced public savings rows".into());
     }
 
     let adverse_finding = finding_for(check, &key, EvidenceReference::from_bytes([9; 32]))?;
@@ -605,7 +642,7 @@ fn recursive_dropped_events_stay_unpriced_through_public_consumer_recovery()
     }
     assert_unpriced_result(&recovered, check, &key, evidence, &expected)?;
     if public_csv(&view, std::slice::from_ref(&accepted))? != SAVINGS_CSV_HEADER {
-        return Err("recovered dropped-event evidence produced public savings rows".into());
+        return Err("recovered chain-depth evidence produced public savings rows".into());
     }
     Ok(())
 }

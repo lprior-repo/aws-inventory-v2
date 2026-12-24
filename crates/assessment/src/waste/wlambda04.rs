@@ -16,7 +16,6 @@ pub use decision::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LambdaTelemetrySource {
     CorrelatedInvocationRecords,
-    CloudWatchMetrics,
 }
 
 #[cfg(not(inventory_verus))]
@@ -24,7 +23,6 @@ impl LambdaTelemetrySource {
     const fn evidence_source(self) -> &'static [u8] {
         match self {
             Self::CorrelatedInvocationRecords => b"aws/lambda/correlated-invocation-records",
-            Self::CloudWatchMetrics => b"aws/cloudwatch",
         }
     }
 }
@@ -33,7 +31,7 @@ impl LambdaTelemetrySource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LambdaTelemetryMetric {
     RetryAttemptCount,
-    RecursiveInvocationsDropped,
+    RecursiveChainDepth,
 }
 
 #[cfg(not(inventory_verus))]
@@ -219,7 +217,7 @@ impl LambdaTelemetryObservation {
         hash_series_provenance(&mut hasher, &self.provenance)?;
         hasher.update(&[match self.metric {
             LambdaTelemetryMetric::RetryAttemptCount => 0,
-            LambdaTelemetryMetric::RecursiveInvocationsDropped => 1,
+            LambdaTelemetryMetric::RecursiveChainDepth => 1,
         }]);
         hasher.update(&self.window_start_ms.to_le_bytes());
         hasher.update(&self.observed_at_ms.to_le_bytes());
@@ -262,15 +260,12 @@ impl LambdaTelemetryObservation {
         if self.resource != *finding.resource() {
             return Err(LambdaTelemetryError::WrongResource);
         }
-        let (expected_source_id, expected_source) = match check {
-            CheckId::HighRetrySpend => (
-                "correlated-invocation-records:RetryAttemptCount",
-                LambdaTelemetrySource::CorrelatedInvocationRecords,
-            ),
-            CheckId::RecursiveInvocationCost => (
-                "cloudwatch:AWS/Lambda:RecursiveInvocationsDropped:Sum",
-                LambdaTelemetrySource::CloudWatchMetrics,
-            ),
+        let expected_source = LambdaTelemetrySource::CorrelatedInvocationRecords;
+        let expected_source_id = match check {
+            CheckId::HighRetrySpend => "correlated-invocation-records:RetryAttemptCount",
+            CheckId::RecursiveInvocationCost => {
+                "correlated-invocation-records:RecursiveChainDepth"
+            }
         };
         if record.evidence_source() != self.source.evidence_source()
             || self.source != expected_source
@@ -279,7 +274,7 @@ impl LambdaTelemetryObservation {
         }
         let expected_metric = match check {
             CheckId::HighRetrySpend => LambdaTelemetryMetric::RetryAttemptCount,
-            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RecursiveInvocationsDropped,
+            CheckId::RecursiveInvocationCost => LambdaTelemetryMetric::RecursiveChainDepth,
         };
         if self.metric != expected_metric {
             return Err(LambdaTelemetryError::WrongMetric);
@@ -297,14 +292,8 @@ impl LambdaTelemetryObservation {
             || !matches!(self.provenance.scope, ResourceScope::Known { ref id } if id == &expected_scope)
             || self.provenance.eligibility != ResourceEligibility::Eligible
             || !matches!(
-                (check, self.provenance.origin),
-                (
-                    CheckId::HighRetrySpend,
-                    SampleOrigin::Observed | SampleOrigin::Derived
-                ) | (
-                    CheckId::RecursiveInvocationCost,
-                    SampleOrigin::CloudWatchMetric { .. }
-                )
+                self.provenance.origin,
+                SampleOrigin::Observed | SampleOrigin::Derived
             )
         {
             return Err(LambdaTelemetryError::MissingProvenance);
@@ -315,19 +304,6 @@ impl LambdaTelemetryObservation {
             || expected_start != Some(self.window_start_ms)
             || record.period() < 7
             || record.period() > 30
-            || matches!(
-                (check, self.provenance.origin),
-                (
-                    CheckId::RecursiveInvocationCost,
-                    SampleOrigin::CloudWatchMetric {
-                        requested_start_ms,
-                        requested_at_ms,
-                    }
-                ) if requested_start_ms < 0
-                    || requested_at_ms < 0
-                    || u64::try_from(requested_start_ms).ok() != Some(self.window_start_ms)
-                    || u64::try_from(requested_at_ms).ok() != Some(self.observed_at_ms)
-            )
         {
             return Err(LambdaTelemetryError::InvalidWindow);
         }
@@ -346,7 +322,7 @@ impl LambdaTelemetryObservation {
         {
             return Err(LambdaTelemetryError::MissingProvenance);
         }
-        let mut event_count = 0_i128;
+        let mut peak_count = 0_i128;
         let mut retry_identities = std::collections::BTreeSet::new();
         for (index, sample) in self.samples.iter().enumerate() {
             let offset = u64::try_from(index)
@@ -390,9 +366,7 @@ impl LambdaTelemetryObservation {
                     .metric_count
                     .ok_or(LambdaTelemetryError::InvalidCounts)?,
             };
-            event_count = event_count
-                .checked_add(sample_count)
-                .ok_or(LambdaTelemetryError::InvalidCounts)?;
+            peak_count = peak_count.max(sample_count);
         }
         if record.selected_provenance().evidence_reference() != self.evidence_reference(check)? {
             return Err(LambdaTelemetryError::MissingProvenance);
@@ -401,15 +375,13 @@ impl LambdaTelemetryObservation {
             .map_err(|_| LambdaTelemetryError::WrongFinding)?;
         match check {
             CheckId::HighRetrySpend => {
-                evidence.retries_observed = Some(event_count > 0);
-                evidence.retry_count = event_count;
-                evidence.dropped_events = None;
+                evidence.retries_observed = Some(peak_count > 0);
+                evidence.retry_count = peak_count;
                 evidence.retry_gb_seconds = None;
             }
             CheckId::RecursiveInvocationCost => {
-                evidence.recursion_observed = None;
-                evidence.recursive_cycles = 0;
-                evidence.dropped_events = Some(event_count);
+                evidence.recursion_observed = Some(peak_count > 0);
+                evidence.recursive_chain_depth = peak_count;
                 evidence.recursive_gb_seconds = None;
             }
         }
@@ -998,8 +970,7 @@ mod boundary_tests {
             retries_observed: Some(true),
             retry_count: 1_000,
             recursion_observed: Some(true),
-            recursive_cycles: 1_000,
-            dropped_events: None,
+            recursive_chain_depth: 1_000,
             retry_gb_seconds: Some(10_000),
             recursive_gb_seconds: Some(10_000),
             lookback_days: Some(30),
