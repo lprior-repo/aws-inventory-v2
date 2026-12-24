@@ -597,18 +597,15 @@ where
     Ok(recommendations)
 }
 
-/// Classify one observation through the pure core before it is priced: only a
-/// `Priced` result carries a savings amount, returned as USD micros.
-/// Below-threshold, not-assessed, ineligible and excluded outcomes all yield
-/// `None` — never a guessed number and never a zero dressed up as a price.
-pub fn observation_amount(
-    check: CheckId,
-    evidence: crate::waste::wcloudwatch03::CloudWatchEvidence,
-    policy: CloudWatchPolicy,
-) -> Option<u64> {
-    match classification_amount_basis(classify(check, evidence, policy)) {
+/// Price one observation through the same validated path as recording and
+/// projection: only a `Priced` result whose rate quote matches the observation
+/// carries a savings amount, returned as USD micros. Below-threshold,
+/// not-assessed, ineligible and excluded outcomes all yield `None` — never a
+/// guessed number and never a zero dressed up as a price.
+pub fn observation_amount(observation: &CloudWatchObservation<'_>) -> Option<u64> {
+    match classified_amount_basis(observation) {
         Ok(AmountBasis::Gross { usd_micros }) => Some(usd_micros),
-        Ok(_) | Err(_) => None,
+        _ => None,
     }
 }
 
@@ -888,23 +885,38 @@ mod tests {
 
     #[test]
     fn unpriced_classification_yields_no_amount() {
-        let mut evidence = alarm_evidence(3);
-        evidence.rate_quote = None;
+        let key = key();
+        let mut unpriced = observation(&key, 1, 3);
+        unpriced.evidence.rate_quote = None;
+        assert_eq!(observation_amount(&unpriced), None);
         assert_eq!(
-            observation_amount(
-                CheckId::OrphanedPaidAlarms,
-                evidence,
-                CloudWatchPolicy::default_policy()
-            ),
-            None
-        );
-        assert_eq!(
-            observation_amount(
-                CheckId::OrphanedPaidAlarms,
-                alarm_evidence(3),
-                CloudWatchPolicy::default_policy()
-            ),
+            observation_amount(&observation(&key, 1, 3)),
             Some(30_000_000)
+        );
+    }
+
+    #[test]
+    fn observation_amount_refuses_quote_for_another_region_or_date() {
+        let key = key();
+        let other_region = must(cloudwatch_resource_key(
+            "123456789012",
+            "us-west-2",
+            "AWS::CloudWatch::Alarm",
+            "alarm-1",
+        ));
+        assert_eq!(
+            observation_amount(&observation(&other_region, 1, 3)),
+            None,
+            "a quote resolved for us-east-1 must not price a us-west-2 observation"
+        );
+        let next_day = CloudWatchObservation {
+            observed_at_ms: 1_735_689_600_000 + 86_400_000,
+            ..observation(&key, 1, 3)
+        };
+        assert_eq!(
+            observation_amount(&next_day),
+            None,
+            "a quote resolved on 2025-01-01 must not price a 2025-01-02 observation"
         );
     }
 

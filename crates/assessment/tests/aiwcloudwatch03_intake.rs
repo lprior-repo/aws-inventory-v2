@@ -256,10 +256,14 @@ fn safe_report<'view, 'data>(
 #[test]
 fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
     let key = alarm_key("alarm/orphaned")?;
-    let policy = CloudWatchPolicy::default_policy();
     let amount = test_ok(
-        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy)
-            .ok_or("priced observation required"),
+        observation_amount(&observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(3),
+            &key,
+            1,
+        ))
+        .ok_or("priced observation required"),
     );
     assert_eq!(amount, 30_000_000, "3 alarms × $10, in USD micros");
 
@@ -302,12 +306,22 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     let alarm_res = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
     let metric_amount = test_ok(
-        observation_amount(CheckId::UnusedCustomMetrics, metric_evidence(40), policy)
-            .ok_or("priced observation required"),
+        observation_amount(&observation(
+            CheckId::UnusedCustomMetrics,
+            metric_evidence(40),
+            &metric_res,
+            1,
+        ))
+        .ok_or("priced observation required"),
     );
     let alarm_amount = test_ok(
-        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy)
-            .ok_or("priced observation required"),
+        observation_amount(&observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(3),
+            &alarm_res,
+            1,
+        ))
+        .ok_or("priced observation required"),
     );
     assert_eq!(metric_amount, 80_000_000, "40 metrics × $2, in USD micros");
     assert_eq!(alarm_amount, 30_000_000);
