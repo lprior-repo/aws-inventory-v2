@@ -305,6 +305,7 @@ fn witness_cross_account_rate_not_assessed() {
 /// 800,000,000 decimal-scaled units, queried for 730 hours, yielding
 /// 584,000,000,000 scaled units. The shared production bridge converts
 /// that exact amount to USD micros and preserves resource identity.
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == node_rate_view()))]
 fn rate_from_typed_opensearch_quote() -> ScopedRate {
     let indexed_usd_amount = 800_000_000i128;
     let query_quantity_hours = 730i128;
