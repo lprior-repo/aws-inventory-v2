@@ -174,44 +174,16 @@ impl InventoryStore for MemorySweep {
         sweep: &SweepId,
         account: &AccountId,
     ) -> Result<(), StoreError> {
-        if account != &self.account {
-            return Err(StoreError::AccountMismatch(
-                account.clone(),
-                Some(self.account.clone()),
-            ));
-        }
-        let started_at_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?
-            .as_millis();
-        let started_at_ms = i64::try_from(started_at_ms)
-            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
-        let mut state = self.lock()?;
-        if let Some(active) = state.as_ref() {
-            return if &active.sweep == sweep {
-                Ok(())
-            } else {
-                Err(StoreError::ActiveSweepConflict)
-            };
-        }
-        let queue = Queue::new(
-            sweep.clone(),
-            self.account.clone(),
-            self.limits.queue_scopes.get(),
-            self.limits.queue_tokens.get(),
-            self.limits.queue_bytes.get(),
-        )?;
-        *state = Some(Active {
-            sweep: sweep.clone(),
-            started_at_ms,
-            queue,
-            stage: StagedWork::new(self.account.clone(), sweep.clone(), self.limits.stage),
-            seeds: Vec::new(),
-            lease_fences: Vec::new(),
-            seed_items: 0,
-            seed_bytes: 0,
-        });
-        Ok(())
+        self.start(sweep, account, None)
+    }
+
+    async fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: &SweepPlan,
+    ) -> Result<(), StoreError> {
+        self.start(sweep, account, Some(plan))
     }
 
     async fn resume_sweep(&self, _sweep: &SweepId, _account: &AccountId) -> Result<(), StoreError> {

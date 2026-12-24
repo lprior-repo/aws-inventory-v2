@@ -80,6 +80,41 @@ use super::{
     TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
 };
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+type ReviewedRouting = BTreeMap<String, BTreeMap<String, super::RequestRouting>>;
+
+static REVIEWED_ROUTING: LazyLock<Result<ReviewedRouting, NameError>> = LazyLock::new(|| {
+    overlays().map(|services| {
+        services
+            .into_iter()
+            .map(|service| {
+                let routes = service
+                    .operations
+                    .into_iter()
+                    .filter_map(|(operation, entry)| {
+                        (entry.routing != super::RequestRouting::Regional)
+                            .then_some((operation.to_string(), entry.routing))
+                    })
+                    .collect();
+                (service.service, routes)
+            })
+            .collect()
+    })
+});
+
+pub(super) fn reviewed_routing(
+    service: &str,
+    operation: &str,
+) -> Result<Option<super::RequestRouting>, super::OverlayError> {
+    match &*REVIEWED_ROUTING {
+        Ok(routes) => Ok(routes
+            .get(service)
+            .and_then(|routes| routes.get(operation))
+            .cloned()),
+        Err(error) => Err(super::OverlayError::Name(error.clone())),
+    }
+}
 
 fn member_tag_endpoint(
     input: &str,
