@@ -53,13 +53,14 @@ cp "$here/../../../crates/assessment/src/evidence/fact/identity.rs" \
 cp "$here/../../../crates/assessment/src/evidence/fact/decision/lookup.rs" \
   "$negative_root/crates/assessment/src/evidence/fact/decision/lookup.rs"
 perl -0pi -e '
-  s/pub closed spec fn ordinary_fresh_model/pub open spec fn ordinary_fresh_model/ == 1 or die "fresh visibility mutation failed\n";
   s/pub closed spec fn ordinary_stale_model/closed spec fn ordinary_stale_model/ == 1 or die "stale visibility mutation failed\n";
   s/pub closed spec fn competing_recovery_model/closed spec fn competing_recovery_model/ == 1 or die "competing visibility mutation failed\n";
   s/pub closed spec fn recovery_supersedes/closed spec fn recovery_supersedes/ == 1 or die "supersedes visibility mutation failed\n";
 ' "$negative_root/crates/assessment/src/evidence/fact/decision.rs"
 
-run_verus "$negative_root/specs/verus/shared_visibility/library.rs" \
+# Negative control: once the spec functions the consumer relies on are private,
+# Verus must reject the library itself with the private-function diagnostic.
+if negative_output="$(cd "$work" && timeout --kill-after=5s 180s "$VERUS_BIN" \
   --edition=2024 \
   --crate-type lib \
   --crate-name shared_visibility \
@@ -68,30 +69,18 @@ run_verus "$negative_root/specs/verus/shared_visibility/library.rs" \
   --num-threads 8 \
   --export "$work/negative_visibility.vir" \
   --compile \
-  -o "$work/libnegative_visibility.rlib"
-
-if negative_output="$(cd "$work" && timeout --kill-after=5s 180s "$VERUS_BIN" \
-  --edition=2024 \
-  --crate-type lib \
-  --crate-name visibility_consumer \
-  --cfg inventory_verus \
-  --no-cheating \
-  --num-threads 8 \
-  --import "shared_visibility=$work/negative_visibility.vir" \
-  --extern "shared_visibility=$work/libnegative_visibility.rlib" \
-  --compile \
-  -o "$work/libnegative_consumer.rlib" \
-  "$here/consumer.rs" 2>&1)"; then
+  -o "$work/libnegative_visibility.rlib" \
+  "$negative_root/specs/verus/shared_visibility/library.rs" 2>&1)"; then
   printf '%s\n' "$negative_output"
   echo 'FAIL reverted visibility control unexpectedly compiled' >&2
   exit 1
 fi
-if ! grep -q 'E0603' <<<"$negative_output"; then
+if ! grep -q 'cannot refer to private function' <<<"$negative_output"; then
   printf '%s\n' "$negative_output"
-  echo 'FAIL reverted visibility control failed without E0603' >&2
+  echo 'FAIL reverted visibility control failed without the private-function rejection' >&2
   exit 1
 fi
-grep -m1 'E0603' <<<"$negative_output"
-printf '%s\n' 'PASS reverted visibility control: cross-crate consumer rejected private contracts with E0603'
+grep -m1 'cannot refer to private function' <<<"$negative_output"
+printf '%s\n' 'PASS reverted visibility control: Verus rejected private contracts in the public library'
 
 echo 'shared Verus visibility: production library exported and cross-crate consumer verified'
