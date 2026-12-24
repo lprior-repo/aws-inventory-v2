@@ -707,6 +707,7 @@ pub(crate) fn derive_active_schedule_pairs(
     let mut frequencies: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut expressions: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     proof_decl! { let ghost original = pairs@; }
+    let mut missing = false;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             pairs@.len() <= original.len(),
@@ -714,31 +715,31 @@ pub(crate) fn derive_active_schedule_pairs(
             rule_ids@ == active_rule_ids(original, pairs@.len() as int),
             frequencies@ == active_frequencies(original, pairs@.len() as int),
             expressions@ == active_expressions(original, pairs@.len() as int),
-            forall|item: int| pairs@.len() <= item < original.len() ==>
+            !missing ==> forall|item: int| pairs@.len() <= item < original.len() ==>
                 original[item].active != Observed::Missing
                     && original[item].active != Observed::Partial,
+            missing ==> exists|i: int| 0 <= i < original.len()
+                && (original[i].active == Observed::Missing
+                    || original[i].active == Observed::Partial),
         decreases pairs.len(),
     ))]
-    while !pairs.is_empty() {
+    while pairs.len() > 0 {
+        let last = pairs.len() - 1;
         proof! {
-            assert(pairs@[pairs@.len() as int - 1] == original[pairs@.len() as int - 1]);
+            assert(pairs@[last as int] == original[last as int]);
         }
-        let pair = match pairs.pop() {
-            Some(pair) => pair,
-            None => break,
-        };
+        let pair = pairs.remove(last);
         proof! {
             assert(original[pairs@.len() as int].active == pair.active);
         }
         match pair.active {
             Observed::Missing | Observed::Partial => {
                 proof! {
-                    reveal(derived_outcome_spec);
-                    assert(exists|i: int| 0 <= i < original.len()
-                        && (original[i].active == Observed::Missing
-                            || original[i].active == Observed::Partial));
+                    assert(0 <= (pairs@.len() as int) && (pairs@.len() as int) < original.len());
+                    assert(original[pairs@.len() as int].active == Observed::Missing
+                        || original[pairs@.len() as int].active == Observed::Partial);
                 }
-                return (Observed::Missing, Observed::Missing);
+                missing = true;
             }
             Observed::Known(active) => {
                 if active {
@@ -749,13 +750,18 @@ pub(crate) fn derive_active_schedule_pairs(
             }
         }
     }
+    if missing {
+        proof! {
+            reveal(derived_outcome_spec);
+            assert(derived_outcome_spec(original) == (Observed::Missing, Observed::Missing));
+        }
+        return (Observed::Missing, Observed::Missing);
+    }
     proof! {
         assert(pairs@.len() == 0);
         assert(rule_ids@ == active_rule_ids(original, 0));
         assert(frequencies@ == active_frequencies(original, 0));
         assert(expressions@ == active_expressions(original, 0));
-        assert(forall|i: int| 0 <= i < original.len() ==>
-            original[i].active != Observed::Missing && original[i].active != Observed::Partial);
         reveal(derived_outcome_spec);
     }
     let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
