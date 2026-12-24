@@ -2,7 +2,9 @@ use std::error::Error;
 
 use inventory_assessment::evidence::fact::{AmountBasis, EvidenceReference, FindingLog};
 use inventory_assessment::evidence::view::{ResourceDenominator, SectionStatus};
-use inventory_assessment::waste::ws308::consumer::{PublishError, S3Observation, publish};
+use inventory_assessment::waste::ws308::consumer::{
+    MAX_OBSERVATIONS, PublishError, S3Observation, publish,
+};
 use inventory_assessment::waste::ws308::{
     BILLING_PERIOD, CURRENCY, CheckId, Disposition, EARLY_DELETION_LOOKBACK_DAYS,
     EARLY_DELETION_MINIMUM_AGE_DAYS, EconomicEffect, FindingClass, FindingReason,
@@ -386,6 +388,44 @@ fn consumer_publishes_historical_cost_as_uncertain_not_savings() -> Result<(), B
 }
 
 #[test]
+fn observation_count_bound_admits_exactly_max_and_rejects_one_more() -> Result<(), Box<dyn Error>> {
+    let resources = (0..=MAX_OBSERVATIONS)
+        .map(|index| {
+            let mut key = resource()?;
+            key.id = ResourceId::parse(&format!(
+                "arn:aws:s3:us-east-1:111122223333:object/bucket/key-{index}"
+            ))?;
+            Ok::<_, Box<dyn Error>>(key)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let observations = resources
+        .iter()
+        .map(|key| {
+            observation(
+                key,
+                evidence(
+                    Observed::Known(90),
+                    Observed::Known(100),
+                    Observed::Known(1),
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut log = FindingLog::new();
+    let publication = publish(&mut log, &observations[..MAX_OBSERVATIONS])?;
+    assert_eq!(publication.rows.len(), MAX_OBSERVATIONS);
+    drop(publication);
+    assert_eq!(log.len(), MAX_OBSERVATIONS);
+    let mut overflow = FindingLog::new();
+    assert!(matches!(
+        publish(&mut overflow, &observations),
+        Err(PublishError::TooManyObservations)
+    ));
+    assert!(overflow.is_empty());
+    Ok(())
+}
+
+#[test]
 fn consumer_rejects_mixed_account_or_region_scope() -> Result<(), Box<dyn Error>> {
     let first_resource = resource()?;
     let first = observation(
@@ -418,6 +458,7 @@ fn consumer_rejects_mixed_account_or_region_scope() -> Result<(), Box<dyn Error>
     assert!(log.is_empty());
     Ok(())
 }
+
 #[test]
 fn consumer_deduplicates_and_rejects_conflicts() -> Result<(), Box<dyn Error>> {
     let resource = resource()?;

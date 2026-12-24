@@ -2,7 +2,7 @@
 EXTENDS Naturals
 
 CONSTANT Cases
-ASSUME Cases \subseteq {"positive", "both", "policyGap", "policyMissing", "policyPresent", "policyGapRecover", "missingPrice", "badPrice", "stale", "young", "recover"}
+ASSUME Cases \subseteq {"positive", "both", "policyGap", "policyMissing", "policyPresent", "policyGapRecover", "policyYoung", "missingPrice", "badPrice", "stale", "young", "recover"}
 
 VARIABLES scenario, phase, abandoned, policyGap, abortRule, priceAttached, priceFactsValid, reason, factMask,
     evidenceAttached, billingKind, gapEvidenceAttached, gapPriceAttached, gapBillingKind,
@@ -18,13 +18,15 @@ AbandonedOutcomes == {"None", "Priced", "NotAssessed", "NotEligible"}
 GapOutcomes == {"None", "PolicyGap", "NotAssessed", "NotEligible"}
 Reasons == {"none", "missingPrice", "invalidPrice", "stalePeriod", "missingPolicy"}
 BillingKinds == {"none", "monthlySavings", "policyGapHygiene", "unassessed"}
+\* Abstract input: the incomplete upload is older than the 7-day policy-gap threshold.
+UploadOld == scenario \in {"both", "policyGap", "policyGapRecover"}
 
 Init ==
     /\ scenario \in Cases
     /\ phase = "ready"
     /\ abandoned = "None"
     /\ policyGap = "None"
-    /\ abortRule = IF scenario \in {"both", "policyGap", "policyGapRecover"} THEN "absent" ELSE IF scenario = "policyMissing" THEN "unknown" ELSE IF scenario = "policyPresent" THEN "present" ELSE "notApplicable"
+    /\ abortRule = IF scenario \in {"both", "policyGap", "policyGapRecover", "policyYoung"} THEN "absent" ELSE IF scenario = "policyMissing" THEN "unknown" ELSE IF scenario = "policyPresent" THEN "present" ELSE "notApplicable"
     /\ priceAttached = FALSE
     /\ priceFactsValid = FALSE
     /\ factMask = 0
@@ -75,6 +77,7 @@ AssessPositive ==
 AssessBoth ==
     /\ scenario = "both"
     /\ abortRule = "absent"
+    /\ UploadOld
     /\ phase = "ready"
     /\ abandoned' = "Priced"
     /\ policyGap' = "PolicyGap"
@@ -103,6 +106,7 @@ AssessBoth ==
 AssessPolicyGap ==
     /\ scenario = "policyGap"
     /\ abortRule = "absent"
+    /\ UploadOld
     /\ phase = "ready"
     /\ abandoned' = "NotEligible"
     /\ policyGap' = "PolicyGap"
@@ -184,9 +188,38 @@ AssessPresentPolicyRule ==
     /\ gapObservedAtAttached' = FALSE
     /\ UNCHANGED <<scenario, abortRule>>
 
+AssessPolicyYoungUpload ==
+    /\ scenario = "policyYoung"
+    /\ abortRule = "absent"
+    /\ phase = "ready"
+    /\ abandoned' = "NotEligible"
+    /\ policyGap' = "NotEligible"
+    /\ priceAttached' = FALSE
+    /\ priceFactsValid' = FALSE
+    /\ reason' = "none"
+    /\ phase' = "noFinding"
+    /\ factMask' = 0
+    /\ evidenceAttached' = FALSE
+    /\ billingKind' = "none"
+    /\ resourceAttached' = FALSE
+    /\ periodCurrent' = FALSE
+    /\ scopeValid' = FALSE
+    /\ sourceReferenceAttached' = FALSE
+    /\ observedAtAttached' = FALSE
+    /\ gapEvidenceAttached' = FALSE
+    /\ gapPriceAttached' = FALSE
+    /\ gapBillingKind' = "none"
+    /\ gapResourceAttached' = FALSE
+    /\ gapPeriodCurrent' = FALSE
+    /\ gapScopeValid' = FALSE
+    /\ gapSourceReferenceAttached' = FALSE
+    /\ gapObservedAtAttached' = FALSE
+    /\ UNCHANGED <<scenario, abortRule>>
+
 AssessGapRecoveryAccepted ==
     /\ scenario = "policyGapRecover"
     /\ abortRule = "absent"
+    /\ UploadOld
     /\ phase = "ready"
     /\ abandoned' = "NotEligible"
     /\ policyGap' = "PolicyGap"
@@ -439,7 +472,7 @@ TerminalStutter ==
     /\ phase \in {"published", "unpriced", "noFinding", "accepted", "missing", "recovered", "rejected"}
     /\ UNCHANGED vars
 
-Next == AssessPositive \/ AssessBoth \/ AssessPolicyGap \/ AssessMissingPolicyEvidence \/ AssessPresentPolicyRule \/ AssessGapRecoveryAccepted \/ AssessGapRecoveryMissingEvidence \/ AssessGapRecoveryRestored \/ RejectAfterSuccess \/ RetryAcceptedInput \/ AssessMissingPrice \/ AssessBadPrice \/ RejectStalePeriod \/ RejectYoungEvidence \/ TerminalStutter
+Next == AssessPositive \/ AssessBoth \/ AssessPolicyGap \/ AssessMissingPolicyEvidence \/ AssessPresentPolicyRule \/ AssessPolicyYoungUpload \/ AssessGapRecoveryAccepted \/ AssessGapRecoveryMissingEvidence \/ AssessGapRecoveryRestored \/ RejectAfterSuccess \/ RetryAcceptedInput \/ AssessMissingPrice \/ AssessBadPrice \/ RejectStalePeriod \/ RejectYoungEvidence \/ TerminalStutter
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -472,6 +505,7 @@ AllSelectedFactsValid == priceFactsValid = (factMask = 2047)
 NoUnprovenSavings == abandoned = "Priced" => priceAttached /\ priceFactsValid /\ factMask = 2047
 GapNeverBills == ~gapPriceAttached /\ gapBillingKind # "monthlySavings" /\ (policyGap = "PolicyGap" => gapBillingKind = "policyGapHygiene")
 PolicyGapRequiresObservedAbsence == policyGap = "PolicyGap" => abortRule = "absent"
+PolicyGapRequiresOldUpload == policyGap = "PolicyGap" => UploadOld
 MissingPolicyEvidenceRemainsUnknown == policyGap = "NotAssessed" /\ reason = "missingPolicy" => abortRule = "unknown"
 PresentAbortRuleHasNoGap == (scenario = "policyPresent" /\ phase = "noFinding") => policyGap = "NotEligible" /\ abortRule = "present"
 ConfirmedGapRetainsEvidenceWithoutBilling == policyGap = "PolicyGap" => gapEvidenceAttached /\ gapBillingKind = "policyGapHygiene" /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
