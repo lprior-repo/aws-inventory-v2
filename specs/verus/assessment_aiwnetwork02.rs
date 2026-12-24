@@ -8,10 +8,9 @@ use vstd::prelude::*;
 mod wnetwork02;
 
 use wnetwork02::{
-    AssessmentInput, CheckId, CleanupBlock, Evaluation, Evidence, Match,
-    MetricNamespace, NetworkKind, Observation, PriceComponent, PriceDecision, Protection,
-    Retention, Subject, UnknownReason, amount_spec, evaluate_spec, policy_spec,
-    price_decision_spec, savings_spec,
+    AssessmentInput, CheckId, CleanupBlock, Evaluation, Evidence, Match, MetricNamespace,
+    NetworkKind, Observation, PriceComponent, PriceDecision, Protection, Retention, Subject,
+    UnknownReason, amount_spec, evaluate_spec, policy_spec, price_decision_spec, savings_spec,
 };
 
 verus! {

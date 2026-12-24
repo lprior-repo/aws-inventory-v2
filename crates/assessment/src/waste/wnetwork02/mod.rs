@@ -18,6 +18,8 @@ use crate::prices::quote::{ItemRateQuery, RateCandidate, resolve_item_rate};
 use inventory_core::record::{FieldId, ValueRef};
 #[cfg(not(any(inventory_verus, flux)))]
 use inventory_read::StoredResource;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 #[cfg(not(any(inventory_verus, flux)))]
 use thiserror::Error;
 
@@ -2076,23 +2078,21 @@ pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment
     if inputs.len() > 4096 {
         return Err(BatchError::TooManyInputs);
     }
-    let mut unique: Vec<AssessmentInput<'a>> = Vec::with_capacity(inputs.len());
-    unique.extend_from_slice(inputs);
-    let mut deduplicated: Vec<AssessmentInput<'a>> = Vec::with_capacity(unique.len());
-    for input in unique {
-        if let Some(existing) = deduplicated
-            .iter()
-            .find(|existing| existing.id == input.id && existing.subject == input.subject)
-        {
-            if existing.observation != input.observation || existing.price != input.price {
-                return Err(BatchError::ConflictingEvidence);
+    let mut canonical: BTreeMap<(CheckId, Subject<'a>), AssessmentInput<'a>> = BTreeMap::new();
+    for input in inputs {
+        match canonical.entry((input.id, input.subject)) {
+            Entry::Vacant(slot) => {
+                slot.insert(*input);
             }
-            continue;
+            Entry::Occupied(slot) => {
+                let existing = slot.get();
+                if existing.observation != input.observation || existing.price != input.price {
+                    return Err(BatchError::ConflictingEvidence);
+                }
+            }
         }
-        deduplicated.push(input);
     }
-    let unique = deduplicated;
-    Ok(unique.into_iter().map(assess).collect())
+    Ok(canonical.into_values().map(assess).collect())
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
