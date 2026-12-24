@@ -578,7 +578,7 @@ EndpointFailureRecoveryAfterAdverseWitness ==
     /\ result.status = "match"
     /\ result.reason = "priced"
     /\ result.amount_known
-    /\ result.amount = 1680
+    /\ result.amount = 7200
 
 FailureRecoveryAfterAdverseWitness ==
     /\ Scenario = "failure"

@@ -215,6 +215,7 @@ pub struct MetricSample<'a> {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum MetricEvidence<'a> {
     Nat {
         bytes_in_from_source: Option<MetricSample<'a>>,
@@ -404,6 +405,7 @@ pub enum EndpointZoneEvidenceError {
         && !spec::resource_id_eq_spec(subnets[0].availability_zone_id, "") ==>
             result.is_ok() && spec::endpoint_zone_evidence_eq_spec(result.unwrap(), endpoint_zone_evidence_spec(subject, 1)),
 ))]
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
     subject: Subject<'a>,
     declared_subnet_ids: &[&str],
@@ -547,7 +549,7 @@ pub(crate) fn endpoint_zone_evidence_from_subject<'a>(
         let mut found = None;
         #[cfg_attr(inventory_verus, verus_spec(invariant declared_subnet_ids.len() > 2))]
         for subnet in subnets {
-            if same_resource_id(subnet.subnet_id, *subnet_id) {
+            if same_resource_id(subnet.subnet_id, subnet_id) {
                 if !same_subject(subnet.subject, subject) {
                     return Err(EndpointZoneEvidenceError::SubjectMismatch);
                 }
@@ -809,6 +811,7 @@ pub struct Match<'a> {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Evaluation<'a> {
     Match(Match<'a>),
     NoMatch(NoMatchReason),
@@ -880,7 +883,7 @@ pub(crate) fn interval_quantity(interval: Interval) -> Option<i128> {
         reveal(spec::interval_quantity_spec);
         reveal(money_scale);
     }
-    let result = match (interval.end_hour as i128).checked_sub(interval.start_hour as i128) {
+    let result = match i128::from(interval.end_hour).checked_sub(i128::from(interval.start_hour)) {
         None => None,
         Some(hours) => hours.checked_mul(money_scale_i128()),
     };
@@ -999,7 +1002,7 @@ pub(crate) fn expected_billable_quantity(
                 }
                 return result;
             }
-            interval_hours.checked_mul(evidence.availability_zone_count as i128)
+            interval_hours.checked_mul(i128::from(evidence.availability_zone_count))
         }
     };
     #[cfg(inventory_verus)]
@@ -1326,6 +1329,7 @@ fn same_subject(left: Subject<'_>, right: Subject<'_>) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::continuous_coverage_spec(
         datapoint_count, period_seconds, observed_timestamps, policy, interval)))]
+#[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn continuous_coverage(
     datapoint_count: u64,
     period_seconds: u64,
@@ -1439,6 +1443,7 @@ pub(crate) fn continuous_coverage(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::sample_value_spec(sample, subject, policy, interval, namespace, name, unit, statistic)))]
+#[allow(clippy::too_many_arguments, clippy::result_large_err)]
 fn sample_value<'a>(
     sample: MetricSample<'a>,
     subject: Subject<'a>,
@@ -1661,6 +1666,7 @@ fn sample_value<'a>(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::sample_bytes_spec(sample, subject, policy, interval, namespace, name)))]
+#[allow(clippy::result_large_err)]
 fn sample_bytes<'a>(
     sample: MetricSample<'a>,
     subject: Subject<'a>,
@@ -1689,6 +1695,7 @@ fn sample_bytes<'a>(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::combine_bytes_spec(left, right)))]
+#[allow(clippy::result_large_err)]
 fn combine_bytes<'a>(
     left: Result<i128, Evaluation<'a>>,
     right: Result<i128, Evaluation<'a>>,
@@ -1708,6 +1715,7 @@ fn combine_bytes<'a>(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec::bind_metrics_spec(subject, policy, interval, metrics)))]
+#[allow(clippy::result_large_err)]
 fn bind_metrics<'a>(
     subject: Subject<'a>,
     policy: Policy,
@@ -1926,13 +1934,11 @@ pub fn evaluate<'a>(
             _ => return Evaluation::Unknown(UnknownReason::MissingNetworkUsageEvidence),
         },
     }
-    match observation.protection {
-        None => return Evaluation::Unknown(UnknownReason::MissingProtection),
-        Some(_) => {}
+    if observation.protection.is_none() {
+        return Evaluation::Unknown(UnknownReason::MissingProtection);
     }
-    match observation.retention {
-        None => return Evaluation::Unknown(UnknownReason::MissingRetention),
-        Some(_) => {}
+    if observation.retention.is_none() {
+        return Evaluation::Unknown(UnknownReason::MissingRetention);
     }
     let evidence = Evidence {
         kind,
@@ -1973,6 +1979,7 @@ pub struct AssessmentInput<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Assessment<'a> {
     Match {
         subject: Subject<'a>,

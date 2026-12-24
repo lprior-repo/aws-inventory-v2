@@ -50,6 +50,7 @@ fn currency_code(currency: Currency) -> &'static str {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn decimal_text(scaled: i128) -> String {
     let whole = scaled / super::money_scale_i128();
     let fraction = scaled % super::money_scale_i128();
@@ -58,7 +59,7 @@ fn decimal_text(scaled: i128) -> String {
     }
     let mut text = format!("{whole}.{fraction:010}");
     while text.as_bytes().last() == Some(&b'0') {
-        text.truncate(text.len() - 1);
+        text.pop();
     }
     text
 }
@@ -74,10 +75,13 @@ fn daily_amount(
         .checked_mul(24)
         .ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
-    if hours <= 0 || numerator % hours != 0 {
+    if hours <= 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
-    let daily = numerator / hours;
+    let daily = numerator
+        .checked_div(hours)
+        .filter(|daily| daily.checked_mul(hours) == Some(numerator))
+        .ok_or(ReportError::AmountNotRepresentable)?;
     if daily < 0 || daily % 10_000 != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
@@ -212,8 +216,13 @@ fn project_assessment<'a>(
     let source = evidence_source(&input, priced.is_some())?;
     let period = match assessment {
         Assessment::Match { matched, .. } if priced.is_some() => {
-            u64::try_from(matched.evidence.interval.end_hour - matched.evidence.interval.start_hour)
-                .map_err(|_| ReportError::InvalidPeriod)?
+            matched
+                .evidence
+                .interval
+                .end_hour
+                .checked_sub(matched.evidence.interval.start_hour)
+                .and_then(|hours| u64::try_from(hours).ok())
+                .ok_or(ReportError::InvalidPeriod)?
         }
         _ => 0,
     };
@@ -401,7 +410,7 @@ pub fn project_fixed_savings_batch<'a>(
             .checked_add(row.len())
             .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
             .ok_or(BatchReportError::OutputTooLarge)?;
-        csv.try_reserve(next_len - csv.len())
+        csv.try_reserve(next_len.saturating_sub(csv.len()))
             .map_err(|_| BatchReportError::Allocation)?;
         csv.push_str(&row);
     }
