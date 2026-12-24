@@ -543,3 +543,23 @@ fn mixed_evidence_never_duplicates_subject_or_check() {
     );
     assert_ne!(finding.check, CheckId::IdleRedshiftCluster);
 }
+
+#[test]
+fn active_and_incomplete_cache_evidence_report_consistent_classification() {
+    let mut commands = zeros_count();
+    commands[19] = 1;
+    let active = node(CACHE_NODE_A, &commands);
+    let partial = node(CACHE_NODE_B, &zeros_count()[..29]);
+    let expected = Classification::NotAssessed {
+        check: CheckId::IdleElastiCacheCluster,
+        reason: NotAssessedReason::PartialWindow,
+    };
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![partial.clone(), active.clone()])),
+        expected
+    );
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![active, partial])),
+        expected
+    );
+}
