@@ -76,6 +76,10 @@ pub struct RdsEvidence {
     #[cfg(not(inventory_verus))]
     pub role: RdsRole,
     #[cfg(not(inventory_verus))]
+    pub reservation_observed: bool,
+    #[cfg(not(inventory_verus))]
+    pub reservation_covered: bool,
+    #[cfg(not(inventory_verus))]
     pub alternative_instance_class_digest: Option<[u8; 32]>,
     #[cfg(not(inventory_verus))]
     pub instance_class_digest: Option<[u8; 32]>,
@@ -384,10 +388,10 @@ fn classify_with_eligibility(
     policy: RdsPolicy,
     rates: RdsRates,
 ) -> Classification {
-    if !ev.instance_state_observed || !ev.role_observed {
+    if !ev.instance_state_observed || !ev.role_observed || !ev.reservation_observed {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
-    if !ev.instance_running || ev.role != RdsRole::Primary {
+    if !ev.instance_running || ev.role != RdsRole::Primary || ev.reservation_covered {
         return Classification::NotEligible;
     }
     if check != CheckId::LowCpuMemoryHeadroom {
@@ -670,6 +674,8 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
             || left.role != right.role
             || left.alternative_instance_class_digest != right.alternative_instance_class_digest
             || left.instance_class_digest != right.instance_class_digest
+            || left.reservation_observed != right.reservation_observed
+            || left.reservation_covered != right.reservation_covered
     }
     #[cfg(inventory_verus)]
     {
@@ -790,25 +796,34 @@ pub fn classify_batch(
 #[cfg(not(inventory_verus))]
 pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates.clone());
-    let mut priced_total_monthly_savings: i128 = 0;
-    let mut publication: Vec<RdsResult> = Vec::new();
+    // One instance-month is priced per resource. The largest saving wins and equal savings
+    // resolve to the smallest check id, so the published outcome ignores input order.
+    let mut publication: Vec<(i128, RdsResult)> = Vec::new();
     for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            if publication
-                .iter()
-                .any(|published| published.binding.resource == item.binding.resource)
-            {
-                continue;
+        let Classification::Priced { monthly_savings } = item.classification else {
+            continue;
+        };
+        if let Some((savings, published)) = publication
+            .iter_mut()
+            .find(|(_, published)| published.binding.resource == item.binding.resource)
+        {
+            let candidate = (monthly_savings, std::cmp::Reverse(item.check.as_str()));
+            let current = (*savings, std::cmp::Reverse(published.check.as_str()));
+            if candidate > current {
+                *savings = monthly_savings;
+                *published = item.clone();
             }
-            priced_total_monthly_savings =
-                priced_total_monthly_savings.saturating_add(monthly_savings);
-            publication.push(item.clone());
+        } else {
+            publication.push((monthly_savings, item.clone()));
         }
     }
+    let priced_total_monthly_savings = publication
+        .iter()
+        .fold(0i128, |total, (savings, _)| total.saturating_add(*savings));
     RdsAssessment {
         items,
         priced_total_monthly_savings,
-        publication,
+        publication: publication.into_iter().map(|(_, result)| result).collect(),
     }
 }
 

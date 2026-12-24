@@ -66,6 +66,8 @@ fn zero_connection_ev(connections: i128, quantity: i128, age_days: i128) -> RdsE
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: Some(*blake3::hash(b"db.m6g.medium").as_bytes()),
         instance_class_digest: Some(*blake3::hash(b"db.m6g.large").as_bytes()),
     }
@@ -91,6 +93,8 @@ fn low_cpu_ev(
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: Some(*blake3::hash(b"db.m6g.medium").as_bytes()),
         instance_class_digest: Some(*blake3::hash(b"db.m6g.large").as_bytes()),
     }
@@ -111,6 +115,8 @@ fn unobserved_zero_connection_ev(quantity: i128, age_days: i128) -> RdsEvidence 
         instance_running: false,
         role_observed: false,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: None,
         instance_class_digest: None,
     }
@@ -131,6 +137,8 @@ fn unobserved_low_cpu_ev(quantity: i128, age_days: i128) -> RdsEvidence {
         instance_running: false,
         role_observed: false,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: None,
         instance_class_digest: None,
     }

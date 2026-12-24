@@ -150,7 +150,7 @@ fn input(
 }
 
 fn resolved_rate_bytes() -> &'static [u8] {
-    br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}"#
+    br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}},"SKU-RDS-ALT":{"sku":"SKU-RDS-ALT","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.medium","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}},"SKU-RDS-ALT":{"SKU-RDS-ALT.term":{"sku":"SKU-RDS-ALT","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS-ALT.term.hourly":{"rateCode":"SKU-RDS-ALT.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.05"}}}}}}}}"#;
 }
 
 fn resolved_rates(resource: &ResourceKey) -> TestResult<RdsRates> {
@@ -195,6 +195,8 @@ fn zero_evidence(connections: i128, quantity: i128) -> RdsEvidence {
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: Some(
             *blake3::hash(ALTERNATIVE_INSTANCE_TYPE.as_bytes()).as_bytes(),
         ),
@@ -217,6 +219,8 @@ fn low_cpu_evidence(cpu_p95_pct: i128, memory_observed: bool, quantity: i128) ->
         instance_running: true,
         role_observed: true,
         role: RdsRole::Primary,
+        reservation_observed: true,
+        reservation_covered: false,
         alternative_instance_class_digest: Some(
             *blake3::hash(ALTERNATIVE_INSTANCE_TYPE.as_bytes()).as_bytes(),
         ),
@@ -847,5 +851,138 @@ fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()
         18,
         "33.120000",
     )?;
+    Ok(())
+}
+
+#[test]
+fn reservation_covered_instance_is_excluded_from_both_checks() -> TestResult<()> {
+    let key = resource("db-reserved-public")?;
+    let zero_finding = finding(CheckId::ZeroConnectionInstance, "db-reserved-public", 27, 21)?;
+    let low_finding = finding(CheckId::LowCpuMemoryHeadroom, "db-reserved-public", 28, 22)?;
+    let findings = [&zero_finding, &low_finding];
+    let keys = [key.clone(), key.clone()];
+    let view = view_for(&findings, &keys)?;
+    let zero = RdsEvidence {
+        reservation_covered: true,
+        ..zero_evidence(0, 1)
+    };
+    let low = RdsEvidence {
+        reservation_covered: true,
+        ..low_cpu_evidence(5, true, 1)
+    };
+    let assessment = assess_rds(
+        &view,
+        &RdsRequest {
+            inputs: vec![
+                input(CheckId::ZeroConnectionInstance, &key, &zero_finding, zero),
+                input(CheckId::LowCpuMemoryHeadroom, &key, &low_finding, low),
+            ],
+            rates: resolved_rates(&key)?,
+            policy: RdsPolicy::default_policy(),
+        },
+    );
+
+    check_eq!(assessment.items()[0].classification, Classification::NotEligible);
+    check_eq!(assessment.items()[1].classification, Classification::NotEligible);
+    check_eq!(assessment.priced_total_monthly_savings(), 0);
+    check!(assessment.publication().is_empty());
+    Ok(())
+}
+
+#[test]
+fn unobserved_reservation_coverage_is_not_assessed() -> TestResult<()> {
+    let key = resource("db-reservation-unknown-public")?;
+    let finding = finding(
+        CheckId::ZeroConnectionInstance,
+        "db-reservation-unknown-public",
+        29,
+        23,
+    )?;
+    let findings = [&finding];
+    let keys = [key.clone()];
+    let view = view_for(&findings, &keys)?;
+    let unknown = RdsEvidence {
+        reservation_observed: false,
+        ..zero_evidence(0, 1)
+    };
+    let assessment = assess_rds(
+        &view,
+        &RdsRequest {
+            inputs: vec![input(
+                CheckId::ZeroConnectionInstance,
+                &key,
+                &finding,
+                unknown,
+            )],
+            rates: resolved_rates(&key)?,
+            policy: RdsPolicy::default_policy(),
+        },
+    );
+
+    check_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    check!(assessment.publication().is_empty());
+    Ok(())
+}
+
+#[test]
+fn published_check_is_independent_of_input_order() -> TestResult<()> {
+    let key = resource("db-order-public")?;
+    let zero_finding = finding(CheckId::ZeroConnectionInstance, "db-order-public", 30, 24)?;
+    let low_finding = finding(CheckId::LowCpuMemoryHeadroom, "db-order-public", 31, 25)?;
+    let findings = [&zero_finding, &low_finding];
+    let keys = [key.clone(), key.clone()];
+    let view = view_for(&findings, &keys)?;
+    let policy = RdsPolicy {
+        zero_connection_threshold: MONTHLY_MICROS,
+        low_cpu_threshold: 1,
+        ..RdsPolicy::default_policy()
+    };
+    let zero = input(
+        CheckId::ZeroConnectionInstance,
+        &key,
+        &zero_finding,
+        zero_evidence(0, 1),
+    );
+    let low = input(
+        CheckId::LowCpuMemoryHeadroom,
+        &key,
+        &low_finding,
+        low_cpu_evidence(5, true, 1),
+    );
+    let forward = assess_rds(
+        &view,
+        &RdsRequest {
+            inputs: vec![zero.clone(), low.clone()],
+            rates: resolved_rates(&key)?,
+            policy,
+        },
+    );
+    let reversed = assess_rds(
+        &view,
+        &RdsRequest {
+            inputs: vec![low, zero],
+            rates: resolved_rates(&key)?,
+            policy,
+        },
+    );
+
+    check_eq!(forward.publication().len(), 1);
+    check_eq!(reversed.publication().len(), 1);
+    check_eq!(
+        reversed.publication()[0].check,
+        CheckId::ZeroConnectionInstance
+    );
+    check_eq!(
+        reversed.publication()[0].check,
+        forward.publication()[0].check
+    );
+    check_eq!(reversed.priced_total_monthly_savings(), MONTHLY_MICROS);
+    check_eq!(
+        reversed.priced_total_monthly_savings(),
+        forward.priced_total_monthly_savings()
+    );
     Ok(())
 }
