@@ -728,7 +728,7 @@ pub(crate) fn derive_active_schedule_pairs(
                     || original[i].active == Observed::Partial),
         decreases pairs.len(),
     ))]
-    while pairs.len() > 0 {
+    while !pairs.is_empty() {
         let last = pairs.len() - 1;
         #[cfg(inventory_verus)]
         proof! {
