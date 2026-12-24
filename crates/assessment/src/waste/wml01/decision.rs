@@ -33,6 +33,17 @@ impl CheckId {
 pub const ELIGIBLE_KIND: &str = "AWS::SageMaker::Endpoint";
 pub const OBSERVATION_DAYS: usize = 30;
 pub const HOURS_PER_DAY: i128 = 24;
+pub const ELIGIBLE_SERVICE_CODE: &str = "AmazonSageMaker";
+
+/// Digest of the region and service code a quote was priced under.
+pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wml01-pricing-scope/v1\0");
+    hasher.update(region.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(service_code.as_bytes());
+    *hasher.finalize().as_bytes()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalSource {
@@ -103,6 +114,7 @@ pub struct RateQuote {
     pub(super) alternative_usd_micros: Option<i128>,
     pub(super) period_days: Option<usize>,
     pub(super) binding: Option<QuoteBinding>,
+    pub(super) pricing_scope: Option<[u8; 32]>,
 }
 
 impl RateQuote {
@@ -115,6 +127,7 @@ impl RateQuote {
             alternative_usd_micros,
             period_days: None,
             binding: None,
+            pricing_scope: None,
         }
     }
 
@@ -122,12 +135,14 @@ impl RateQuote {
         binding: QuoteBinding,
         baseline_usd_micros: i128,
         alternative_usd_micros: i128,
+        pricing_scope: [u8; 32],
     ) -> Self {
         Self {
             baseline_usd_micros: Some(baseline_usd_micros),
             alternative_usd_micros: Some(alternative_usd_micros),
             period_days: Some(OBSERVATION_DAYS),
             binding: Some(binding),
+            pricing_scope: Some(pricing_scope),
         }
     }
 }
@@ -296,20 +311,20 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
     if evidence.source != Some(required_source) {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
+    let Some(standby_owner) = evidence.standby_owner else {
+        return Classification::NotAssessed(NotAssessedReason::MissingStandbyOwnership);
+    };
+    if standby_owner {
+        return Classification::NotEligible;
+    }
+    let Some(production_or_scheduled) = evidence.production_or_scheduled else {
+        return Classification::NotAssessed(NotAssessedReason::MissingEndpointEligibility);
+    };
+    if production_or_scheduled {
+        return Classification::NotEligible;
+    }
     let alternative = match check {
         CheckId::IdleEndpoint => {
-            let Some(standby_owner) = evidence.standby_owner else {
-                return Classification::NotAssessed(NotAssessedReason::MissingStandbyOwnership);
-            };
-            if standby_owner {
-                return Classification::NotEligible;
-            }
-            let Some(production_or_scheduled) = evidence.production_or_scheduled else {
-                return Classification::NotAssessed(NotAssessedReason::MissingEndpointEligibility);
-            };
-            if production_or_scheduled {
-                return Classification::NotEligible;
-            }
             let Some(samples) = evidence.daily_invocations else {
                 return Classification::NotAssessed(NotAssessedReason::MissingObservation);
             };

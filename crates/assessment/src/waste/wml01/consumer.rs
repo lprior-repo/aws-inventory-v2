@@ -6,7 +6,8 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 use super::decision::{
-    CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, RateQuote, classify,
+    CheckId, Classification, ELIGIBLE_KIND, ELIGIBLE_SERVICE_CODE, EndpointEvidence, RateQuote,
+    classify, pricing_scope_digest,
 };
 
 pub const MAX_SAVINGS_RECOMMENDATIONS_BOUND: usize = MAX_SAVINGS_RECOMMENDATIONS;
@@ -25,7 +26,9 @@ pub enum ProjectionError {
     NotPriced(Classification),
     #[error("quote is not bound to the exact finding and replica quantities")]
     QuoteBindingMismatch,
-    #[error("duplicate subject/check binding in batch")]
+    #[error("quote was priced for a different region or service than the finding subject")]
+    PricingScopeMismatch,
+    #[error("duplicate endpoint subject in batch")]
     DuplicateBinding,
     #[error("batch exceeds the savings recommendation limit")]
     TooManyRows,
@@ -112,6 +115,11 @@ fn project_one(
     {
         return Err(ProjectionError::EvidenceBindingMismatch);
     }
+    let subject_scope =
+        pricing_scope_digest(finding.resource().region.as_str(), ELIGIBLE_SERVICE_CODE);
+    if quote.pricing_scope != Some(subject_scope) {
+        return Err(ProjectionError::PricingScopeMismatch);
+    }
     let expected_binding = quote.binding.ok_or(ProjectionError::QuoteBindingMismatch)?;
     let baseline = evidence
         .configured_min_replicas
@@ -187,7 +195,7 @@ pub fn project_savings_batch(
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(ProjectionError::TooManyRows);
     }
-    let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
+    let mut seen: Vec<[u8; 32]> = Vec::new();
     seen.try_reserve_exact(rows.len())
         .map_err(|_| ProjectionError::AmountNotRepresentable)?;
     let mut csv = String::new();
@@ -195,7 +203,7 @@ pub fn project_savings_batch(
         .map_err(|_| ProjectionError::AmountNotRepresentable)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for (check, finding, evidence, quote) in rows {
-        let key = (*check, *finding.resource().digest().as_bytes());
+        let key = *finding.resource().digest().as_bytes();
         if seen.contains(&key) {
             return Err(ProjectionError::DuplicateBinding);
         }

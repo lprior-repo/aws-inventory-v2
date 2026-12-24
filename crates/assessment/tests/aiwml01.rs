@@ -325,7 +325,15 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
         idle_quote,
     )?;
     assert_eq!(recovered, idle_csv);
-    let batch = project_savings_batch(
+    let over_row = (
+        CheckId::OversizedInferenceMinimum,
+        over_view,
+        over_ev,
+        over_quote,
+    );
+    let single = project_savings_batch(&view, &safe, &[over_row])?;
+    assert_eq!(single.matches("\r\n").count(), 2);
+    let same_endpoint = project_savings_batch(
         &view,
         &safe,
         &[
@@ -337,8 +345,8 @@ fn public_classifier_rejects_incomplete_windows_and_preserves_recovery()
                 over_quote,
             ),
         ],
-    )?;
-    assert_eq!(batch.matches("\r\n").count(), 3);
+    );
+    assert_eq!(same_endpoint, Err(ProjectionError::DuplicateBinding));
     let duplicate = project_savings_batch(
         &view,
         &safe,
@@ -448,6 +456,69 @@ fn projection_rejects_findings_outside_the_assessment_view() -> Result<(), Box<d
             foreign_quote,
         ),
         Err(ProjectionError::NotCurrentFinding)
+    );
+    Ok(())
+}
+
+#[test]
+fn projection_rejects_quote_priced_for_another_region() -> Result<(), Box<dyn Error>> {
+    let index = sagemaker_index()?;
+    let key = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-west-2")?,
+        kind: Kind::parse(ELIGIBLE_KIND)?,
+        id: ResourceId::parse("ep-0abc1234")?,
+    };
+    let idle = finding(CheckId::IdleEndpoint, 17, 30)?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        b"sagemaker://endpoint-metrics",
+    )];
+    let source_links = [(&key, b"sagemaker://endpoint-metrics".as_slice())];
+    let findings = [&idle];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "ml",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+    let idle_view = view.findings().next().ok_or("idle finding missing")?;
+    let idle_ev = evidence(
+        idle_view,
+        CheckId::IdleEndpoint,
+        4,
+        [Some(0); OBSERVATION_DAYS],
+    );
+    let idle_quote = quote(&index, idle_view, 4, 0)?;
+    assert_eq!(
+        project_savings_row(
+            CheckId::IdleEndpoint,
+            &view,
+            &safe,
+            idle_view,
+            idle_ev,
+            idle_quote,
+        ),
+        Err(ProjectionError::PricingScopeMismatch)
     );
     Ok(())
 }

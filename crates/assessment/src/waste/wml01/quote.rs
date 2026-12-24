@@ -1,6 +1,8 @@
 use thiserror::Error;
 
-use super::decision::{HOURS_PER_DAY, OBSERVATION_DAYS, QuoteBinding, RateQuote};
+use super::decision::{
+    HOURS_PER_DAY, OBSERVATION_DAYS, QuoteBinding, RateQuote, pricing_scope_digest,
+};
 use crate::prices::p01::{Currency, DecimalScaled, PriceError, Unit, UsageQuantity};
 use crate::prices::p02::PriceIndex;
 use crate::prices::quote::{ItemPricingError, ItemRateQuery, price_item_quantity};
@@ -33,7 +35,13 @@ pub fn price_paired_quote(
     }
     let baseline = priced_micros(index, query, binding.baseline_replicas)?;
     let alternative = priced_micros(index, query, binding.alternative_replicas)?;
-    Ok(RateQuote::paired(binding, baseline, alternative))
+    let pricing_scope = pricing_scope_digest(query.region.as_str(), query.service_code);
+    Ok(RateQuote::paired(
+        binding,
+        baseline,
+        alternative,
+        pricing_scope,
+    ))
 }
 
 fn priced_micros(

@@ -1,3 +1,4 @@
+use super::decision::{ELIGIBLE_SERVICE_CODE, pricing_scope_digest};
 use super::policy::{POLICIES, Signal};
 use super::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
@@ -46,7 +47,12 @@ fn quote(
         alternative,
     )
     .unwrap_or_else(|| panic!("test fixture quantities must produce a binding"));
-    RateQuote::paired(binding, baseline_price, alternative_price)
+    RateQuote::paired(
+        binding,
+        baseline_price,
+        alternative_price,
+        pricing_scope_digest("us-east-1", ELIGIBLE_SERVICE_CODE),
+    )
 }
 
 #[test]
@@ -214,12 +220,46 @@ fn any_positive_paired_quote_delta_is_priced_without_a_savings_floor() {
         },
     );
     let unverified = RateQuote {
-        source: None,
+        binding: None,
         ..quote(4, 3, 4_000, 3_999)
     };
     assert_eq!(
         classify(CheckId::OversizedInferenceMinimum, &valid, unverified),
         Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding),
+    );
+}
+
+#[test]
+fn oversized_honours_standby_and_production_exclusions() {
+    let valid = evidence(
+        CheckId::OversizedInferenceMinimum,
+        4,
+        [Some(2); OBSERVATION_DAYS],
+    );
+    let priced = quote(4, 3, 4_000, 3_000);
+    let standby = EndpointEvidence {
+        standby_owner: Some(true),
+        ..valid
+    };
+    assert_eq!(
+        classify(CheckId::OversizedInferenceMinimum, &standby, priced),
+        Classification::NotEligible
+    );
+    let production = EndpointEvidence {
+        production_or_scheduled: Some(true),
+        ..valid
+    };
+    assert_eq!(
+        classify(CheckId::OversizedInferenceMinimum, &production, priced),
+        Classification::NotEligible
+    );
+    let unknown_owner = EndpointEvidence {
+        standby_owner: None,
+        ..valid
+    };
+    assert_eq!(
+        classify(CheckId::OversizedInferenceMinimum, &unknown_owner, priced),
+        Classification::NotAssessed(NotAssessedReason::MissingStandbyOwnership)
     );
 }
 
