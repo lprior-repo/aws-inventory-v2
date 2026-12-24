@@ -4,17 +4,24 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const HOSTED_ZONE_LOOKBACK_MS: u64 = 7_776_000_000;
 
+#[cfg_attr(flux, flux::sig(fn(interval_ms: u64, lookback_ms: u64, required_lookback_ms: u64) -> bool[interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms]))]
+pub const fn window_meets_lookback(
+    interval_ms: u64,
+    lookback_ms: u64,
+    required_lookback_ms: u64,
+) -> bool {
+    interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms
+}
+
 pub const fn evidence_window_sufficient(
     interval_ms: u64,
     lookback_ms: Option<u64>,
     required_lookback_ms: u64,
 ) -> bool {
-    interval_ms > 0
-        && interval_ms >= required_lookback_ms
-        && match lookback_ms {
-            Some(value) => required_lookback_ms == 0 || value >= required_lookback_ms,
-            None => required_lookback_ms == 0,
-        }
+    match lookback_ms {
+        Some(value) => window_meets_lookback(interval_ms, value, required_lookback_ms),
+        None => interval_ms > 0 && required_lookback_ms == 0,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

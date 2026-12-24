@@ -1,6 +1,5 @@
 use inventory_assessment::evidence::edge::{
     NeighborhoodAssessment, NeighborhoodDecision, NeighborhoodIdentity, ReferenceState, ScopeState,
-    UntrustedNeighborhoodClaims,
 };
 use inventory_assessment::snapshot::s05::Endpoint;
 use inventory_assessment::waste::wnetwork06::{
@@ -36,20 +35,19 @@ fn caller_supplied_hour_quantity_is_rejected_before_verified_savings() -> Result
             &Exclusions::none(),
             None,
         )?;
-        let assessment =
-            NeighborhoodAssessment::from_untrusted_claims(UntrustedNeighborhoodClaims {
-                identity: NeighborhoodIdentity::from_endpoint(endpoint),
-                forward: &[],
-                reverse: &[],
-                reference_state: ReferenceState::UnverifiedClaim,
-                scope_state: ScopeState::Missing,
-                expected_scope_count: None,
-                scope_outcomes: None,
-                authority_scope: None,
-                decision: NeighborhoodDecision::Indeterminate,
-                ambiguous_claims: 0,
-                missing_scope: true,
-            });
+        let assessment = NeighborhoodAssessment {
+            identity: NeighborhoodIdentity::from_endpoint(endpoint),
+            forward: &[],
+            reverse: &[],
+            reference_state: ReferenceState::UnverifiedClaim,
+            scope_state: ScopeState::Missing,
+            expected_scope_count: None,
+            scope_outcomes: None,
+            authority_scope: None,
+            decision: NeighborhoodDecision::Indeterminate,
+            ambiguous_claims: 0,
+            missing_scope: true,
+        };
         let dependency =
             VerifiedRoute53Dependency::from_assessment(observation.key(), &assessment)?;
         if !matches!(

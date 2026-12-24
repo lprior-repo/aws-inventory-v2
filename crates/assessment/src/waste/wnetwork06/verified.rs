@@ -65,7 +65,7 @@ impl<'a> VerifiedRoute53Dependency<'a> {
         let policy_id =
             policy_for_resource(resource).ok_or(VerifiedNetworkError::IdentityMismatch)?;
         let reported_scope_state = recomputed_scope_state(assessment);
-        let authenticated_native_scope = assessment.has_authenticated_native_scope();
+        let authenticated_native_scope = assessment.authority_scope.is_some();
         let reference_state = recomputed_reference_state(assessment, reported_scope_state);
         let reported_decision = if !assessment.forward.is_empty() || !assessment.reverse.is_empty()
         {

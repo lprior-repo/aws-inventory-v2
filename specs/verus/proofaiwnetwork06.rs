@@ -52,7 +52,7 @@ fn main() {
     assert(rejected.amount_minor.is_none());
     assert(rejected.evidence.is_none());
     assert(rejected.no_match_reason == Some(
-        network06_decision::NoMatchReason::ActiveCounterexample,
+        network06_decision::NoMatchReason::DependencyObserved,
     ));
     let rejected_admitted = network06_decision::verified_savings_admitted(
         rejected.decision,
@@ -209,7 +209,7 @@ fn main() {
     let resolver_missing_scope = network06_decision::resolver_missing_scope_active_witness();
     assert(resolver_missing_scope.subject == Some(network06_decision::SubjectId(7)));
     assert(resolver_missing_scope.no_match_reason == Some(
-        network06_decision::NoMatchReason::ActiveCounterexample,
+        network06_decision::NoMatchReason::DependencyObserved,
     ));
     assert(resolver_missing_scope.policy_id
         == network06_decision::PolicyId::UnreferencedResolverEndpoint);
@@ -222,7 +222,7 @@ fn main() {
     assert(hosted_missing_scope_active.subject == Some(network06_decision::SubjectId(7)));
     assert(hosted_missing_scope_active.decision == network06_decision::Decision::NoMatch);
     assert(hosted_missing_scope_active.no_match_reason == Some(
-        network06_decision::NoMatchReason::ActiveCounterexample,
+        network06_decision::NoMatchReason::DependencyObserved,
     ));
     assert(hosted_missing_scope_active.amount_minor.is_none());
     assert(hosted_missing_scope_active.evidence.is_none());
@@ -232,7 +232,7 @@ fn main() {
     let active = network06_decision::active_counterexample_witness();
     assert(active.subject == Some(network06_decision::SubjectId(7)));
     assert(active.decision == network06_decision::Decision::NoMatch);
-    assert(active.no_match_reason == Some(network06_decision::NoMatchReason::ActiveCounterexample));
+    assert(active.no_match_reason == Some(network06_decision::NoMatchReason::DependencyObserved));
     assert(active.amount_minor.is_none());
     assert(active.evidence.is_none());
 
@@ -265,7 +265,7 @@ fn main() {
     assert(hosted_active.subject == Some(network06_decision::SubjectId(7)));
     assert(hosted_active.decision == network06_decision::Decision::NoMatch);
     assert(hosted_active.no_match_reason == Some(
-        network06_decision::NoMatchReason::ActiveCounterexample,
+        network06_decision::NoMatchReason::DependencyObserved,
     ));
     assert(hosted_active.amount_minor.is_none());
     let active_admitted = network06_decision::verified_savings_admitted(
