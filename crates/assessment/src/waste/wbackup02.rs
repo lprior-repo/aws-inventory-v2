@@ -201,11 +201,11 @@ pub fn classify(
 fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> (result: Classification)
     ensures result == classify_expired_spec(evidence, _policy),
 {
-    if evidence.kind == RecoveryPointKind::ManualSnapshot {
+    if matches!(evidence.kind, RecoveryPointKind::ManualSnapshot) {
         Classification::NotEligible
-    } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
+    } else if !matches!(evidence.legal_hold, Some(false)) || !matches!(evidence.vault_lock, Some(false)) {
         protection_outcome(evidence)
-    } else if evidence.lifecycle_configured != Some(true) {
+    } else if !matches!(evidence.lifecycle_configured, Some(true)) {
         Classification::NotAssessed(NotAssessedReason::MissingLifecycleConfig)
     } else {
         match evidence.days_since_expiry {
@@ -222,7 +222,7 @@ fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> 
 fn classify_redundant(evidence: &RecoveryPointEvidence, policy: BackupPolicy) -> (result: Classification)
     ensures result == classify_redundant_spec(evidence, policy),
 {
-    if evidence.kind == RecoveryPointKind::ManualSnapshot || !policy.redundant_copy_policy_enabled {
+    if matches!(evidence.kind, RecoveryPointKind::ManualSnapshot) || !policy.redundant_copy_policy_enabled {
         Classification::NotEligible
     } else {
         match evidence.copy_subject {
@@ -235,19 +235,19 @@ fn classify_redundant(evidence: &RecoveryPointEvidence, policy: BackupPolicy) ->
 fn redundant_copy(evidence: &RecoveryPointEvidence, copy: ResourceKey) -> (result: Classification)
     ensures result == redundant_copy_spec(evidence, copy),
 {
-    if copy.account != evidence.subject.account
-        || copy.kind != evidence.subject.kind
-        || copy.id != evidence.subject.id
-        || copy.region == evidence.subject.region
+    if copy.account.0 != evidence.subject.account.0
+        || copy.kind.0 != evidence.subject.kind.0
+        || copy.id.0 != evidence.subject.id.0
+        || copy.region.0 == evidence.subject.region.0
     {
         Classification::NotEligible
-    } else if evidence.copy_region_dr_role == None {
+    } else if matches!(evidence.copy_region_dr_role, None) {
         Classification::NotAssessed(NotAssessedReason::MissingDrRole)
-    } else if evidence.copy_region_dr_role == Some(true) {
+    } else if matches!(evidence.copy_region_dr_role, Some(true)) {
         Classification::Excluded(ExclusionReason::DrRole)
-    } else if evidence.copy_region_inventory_complete != Some(true) {
+    } else if !matches!(evidence.copy_region_inventory_complete, Some(true)) {
         Classification::NotAssessed(NotAssessedReason::MissingInventoryCoverage)
-    } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
+    } else if !matches!(evidence.legal_hold, Some(false)) || !matches!(evidence.vault_lock, Some(false)) {
         protection_outcome(evidence)
     } else {
         Classification::Finding

@@ -28,14 +28,7 @@ pub struct ResourceKey {
 
 verus! {
 
-fn policy() -> BackupPolicy {
-    BackupPolicy {
-        expiry_threshold_days: 31,
-        redundant_copy_policy_enabled: true,
-    }
-}
-
-fn primary() -> ResourceKey {
+spec fn primary_spec() -> ResourceKey {
     ResourceKey {
         account: AccountId(1),
         region: Region(1),
@@ -44,7 +37,7 @@ fn primary() -> ResourceKey {
     }
 }
 
-fn copy() -> ResourceKey {
+spec fn copy_spec() -> ResourceKey {
     ResourceKey {
         account: AccountId(1),
         region: Region(2),
@@ -53,7 +46,40 @@ fn copy() -> ResourceKey {
     }
 }
 
-fn copy_with_other_id() -> ResourceKey {
+fn policy() -> (result: BackupPolicy)
+    ensures
+        result.expiry_threshold_days == 31,
+        result.redundant_copy_policy_enabled,
+{
+    BackupPolicy {
+        expiry_threshold_days: 31,
+        redundant_copy_policy_enabled: true,
+    }
+}
+
+fn primary() -> (result: ResourceKey)
+    ensures result == primary_spec(),
+{
+    ResourceKey {
+        account: AccountId(1),
+        region: Region(1),
+        kind: Kind(1),
+        id: ResourceId(1),
+    }
+}
+
+fn copy() -> (result: ResourceKey)
+    ensures result == copy_spec(),
+{
+    ResourceKey {
+        account: AccountId(1),
+        region: Region(2),
+        kind: Kind(1),
+        id: ResourceId(1),
+    }
+}
+
+spec fn copy_with_other_id_spec() -> ResourceKey {
     ResourceKey {
         account: AccountId(1),
         region: Region(2),
@@ -62,7 +88,29 @@ fn copy_with_other_id() -> ResourceKey {
     }
 }
 
-fn expired(days: Option<i128>) -> RecoveryPointEvidence {
+fn copy_with_other_id() -> (result: ResourceKey)
+    ensures result == copy_with_other_id_spec(),
+{
+    ResourceKey {
+        account: AccountId(1),
+        region: Region(2),
+        kind: Kind(1),
+        id: ResourceId(2),
+    }
+}
+
+fn expired(days: Option<i128>) -> (result: RecoveryPointEvidence)
+    ensures
+        result.subject == primary_spec(),
+        result.kind == RecoveryPointKind::AwsBackupVault,
+        result.copy_subject == None::<ResourceKey>,
+        result.copy_region_dr_role == None::<bool>,
+        result.copy_region_inventory_complete == None::<bool>,
+        result.legal_hold == Some(false),
+        result.vault_lock == Some(false),
+        result.lifecycle_configured == Some(true),
+        result.days_since_expiry == days,
+{
     RecoveryPointEvidence {
         subject: primary(),
         kind: RecoveryPointKind::AwsBackupVault,
@@ -76,7 +124,18 @@ fn expired(days: Option<i128>) -> RecoveryPointEvidence {
     }
 }
 
-fn redundant() -> RecoveryPointEvidence {
+fn redundant() -> (result: RecoveryPointEvidence)
+    ensures
+        result.subject == primary_spec(),
+        result.kind == RecoveryPointKind::AwsBackupVault,
+        result.copy_subject == Some(copy_spec()),
+        result.copy_region_dr_role == Some(false),
+        result.copy_region_inventory_complete == Some(true),
+        result.legal_hold == Some(false),
+        result.vault_lock == Some(false),
+        result.lifecycle_configured == Some(true),
+        result.days_since_expiry == None::<i128>,
+{
     RecoveryPointEvidence {
         subject: primary(),
         kind: RecoveryPointKind::AwsBackupVault,
