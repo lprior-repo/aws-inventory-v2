@@ -804,3 +804,104 @@ fn directory_sync_failure_reports_unknown_after_complete_replacement() -> Result
     publish_snapshot(&path, &next, next_length)?;
     check_only_snapshot(&path, next_length, b"replacement")
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn publish_new_admits_under_the_lock_and_never_replaces() -> Result<(), Box<dyn Error>> {
+    use super::{Admission, SnapshotIdentity};
+    use inventory_fleet_core::Partition;
+
+    let directory = tempfile::tempdir()?;
+    let digest: [u8; 32] = Sha256::digest(b"new").into();
+    let identity = SnapshotIdentity {
+        partition: Partition::AwsCn,
+        catalog_digest: &digest,
+    };
+    let (bytes, length) = sealed(b"new")?;
+    let destination = directory.path().join("a.snap");
+    let publish =
+        |admit: Admission<u8>| identity.publish_new(&destination, &bytes, length, |_| admit);
+    assert!(matches!(
+        publish(Admission::Refuse(7)),
+        Ok(Admission::Refuse(7))
+    ));
+    assert!(matches!(
+        publish(Admission::Unchanged),
+        Ok(Admission::Unchanged)
+    ));
+    assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+
+    let nested = identity.publish_new(&destination, &bytes, length, |_| {
+        Admission::Refuse(
+            identity.publish_new(&destination, &bytes, length, |_| Admission::<u8>::Publish),
+        )
+    })?;
+    assert!(matches!(
+        nested,
+        Admission::Refuse(Err(PublishError::BeforeRename(ref error)))
+            if error.kind() == io::ErrorKind::WouldBlock
+    ));
+    assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+
+    assert!(matches!(
+        publish(Admission::Publish),
+        Ok(Admission::Publish)
+    ));
+    check_only_snapshot(&destination, length, b"new")?;
+    assert!(matches!(
+        publish(Admission::Publish),
+        Err(PublishError::BeforeRename(ref error)) if error.kind() == io::ErrorKind::AlreadyExists
+    ));
+    check_only_snapshot(&destination, length, b"new")?;
+
+    let other: [u8; 32] = [9; 32];
+    let wrong = SnapshotIdentity {
+        partition: Partition::AwsCn,
+        catalog_digest: &other,
+    };
+    let mut admitted = false;
+    let result = wrong.publish_new(&directory.path().join("b.snap"), &bytes, length, |_| {
+        admitted = true;
+        Admission::<u8>::Publish
+    });
+    assert!(matches!(result, Err(PublishError::Invalid(_))));
+    assert!(!admitted);
+    check_only_snapshot(&destination, length, b"new")?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn publish_new_admission_lists_the_locked_directory_not_its_name() -> Result<(), Box<dyn Error>> {
+    use super::{Admission, SnapshotIdentity};
+    use inventory_fleet_core::Partition;
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir()?;
+    let locked = root.path().join("history");
+    let moved = root.path().join("moved");
+    fs::create_dir(&locked)?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    fs::write(locked.join("marker"), b"locked")?;
+    let digest: [u8; 32] = Sha256::digest(b"new").into();
+    let identity = SnapshotIdentity {
+        partition: Partition::AwsCn,
+        catalog_digest: &digest,
+    };
+    let (bytes, length) = sealed(b"new")?;
+    let seen = identity.publish_new(&locked.join("a.snap"), &bytes, length, |listed| {
+        let swapped = fs::rename(&locked, &moved).and_then(|()| fs::create_dir(&locked));
+        let names = fs::read_dir(listed).and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()
+        });
+        Admission::Refuse((swapped.is_ok(), names.ok()))
+    })?;
+    assert!(matches!(
+        seen,
+        Admission::Refuse((true, Some(ref names))) if names == &[std::ffi::OsString::from("marker")]
+    ));
+    assert_eq!(fs::read_dir(&locked)?.count(), 0);
+    Ok(())
+}
