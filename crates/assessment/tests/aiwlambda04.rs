@@ -530,7 +530,10 @@ fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Erro
         return Err("retry telemetry sample is missing".into());
     };
     sample.retry_attempts.pop();
-    let below_evidence = below_gate.into_evidence(check, finding_view)?;
+    let below_finding = finding_for_observation(check, &key, &below_gate)?;
+    let below_view = view_for(&below_finding, &key)?;
+    let below_finding_view = below_view.findings().next().ok_or("finding missing")?;
+    let below_evidence = below_gate.into_evidence(check, below_finding_view)?;
     if below_evidence == accepted {
         return Err("retry count below the gate did not change the evidence".into());
     }
@@ -538,10 +541,10 @@ fn retry_attempts_below_count_gate_are_not_eligible() -> Result<(), Box<dyn Erro
         check,
         resource: key.clone(),
         evidence: below_evidence,
-        binding: LambdaBinding::from_finding(finding_view),
+        binding: LambdaBinding::from_finding(below_finding_view),
     };
     let assessment = assess_lambda_bound(
-        &view,
+        &below_view,
         std::slice::from_ref(&below_input),
         LambdaPolicy::default_policy(),
         LambdaRates::unresolved(),
@@ -585,16 +588,25 @@ fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), 
         return Err("recursion telemetry sample is missing".into());
     };
     sample.metric_count = Some(RECURSION_DEPTH - 1);
-    let shallow_evidence = shallow.into_evidence(check, finding_view)?;
+    let shallow_finding = finding_for_observation(check, &key, &shallow)?;
+    let shallow_view = view_for(&shallow_finding, &key)?;
+    let shallow_finding_view = shallow_view.findings().next().ok_or("finding missing")?;
+    let shallow_evidence = shallow.into_evidence(check, shallow_finding_view)?;
     if shallow_evidence == evidence {
         return Err("chain depth below the gate did not change the evidence".into());
     }
     let shallow_input = LambdaInput {
+        check,
+        resource: key.clone(),
         evidence: shallow_evidence,
-        ..accepted.clone()
+        binding: LambdaBinding::from_finding(shallow_finding_view),
     };
-    let shallow_assessment =
-        assess_lambda_bound(&view, std::slice::from_ref(&shallow_input), policy, rates);
+    let shallow_assessment = assess_lambda_bound(
+        &shallow_view,
+        std::slice::from_ref(&shallow_input),
+        policy,
+        rates,
+    );
     assert_unpriced_result(
         &shallow_assessment,
         check,

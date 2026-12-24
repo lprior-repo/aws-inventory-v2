@@ -131,6 +131,11 @@ CountValid(input) ==
     THEN input.retry_count > 0
     ELSE input.recursive_chain_depth > 0
 
+CountAtGate(input) ==
+    IF input.check = "high-retry-spend"
+    THEN input.retry_count >= RetryCountMin
+    ELSE input.recursive_chain_depth >= RecursionDepthMin
+
 SignalEligible(input) ==
     /\ input.kind = "AWS::Lambda::Function"
      /\ IF input.check = "high-retry-spend"
@@ -334,6 +339,7 @@ ThresholdEitherSide ==
              /\ input.deployed_identity >= 0
              /\ ObservationBindingValid(input)
              /\ CountValid(input)
+             /\ CountAtGate(input)
              /\ RequiredPresent(input)
              /\ input.lookback >= input.policy.retention_days
              /\ Cost(input) > 0 /\ Cost(input) >= input.threshold)
