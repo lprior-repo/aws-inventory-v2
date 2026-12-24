@@ -165,3 +165,119 @@ fn role_arn(value: &str, account: &str, partition: Partition) -> bool {
                 })
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACCOUNT: &str = "123456789012";
+
+    #[test]
+    fn role_arn_accepts_plain_and_path_roles() {
+        assert!(role_arn(
+            "arn:aws:iam::123456789012:role/deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+        assert!(role_arn(
+            "arn:aws:iam::123456789012:role/service/team/deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_wrong_account() {
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/deploy-bot",
+            "999999999999",
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_wrong_partition() {
+        assert!(!role_arn(
+            "arn:aws-cn:iam::123456789012:role/deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_user_arn() {
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:user/deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_empty_role_name() {
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/service/",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_boundary_role_name_length() {
+        let long = "a".repeat(65);
+        assert!(role_arn(
+            &format!("arn:aws:iam::{ACCOUNT}:role/{}", "a".repeat(64)),
+            ACCOUNT,
+            Partition::Aws,
+        ));
+        assert!(!role_arn(
+            &format!("arn:aws:iam::{ACCOUNT}:role/{long}"),
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_empty_path_segment() {
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/service//deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn role_arn_refuses_dot_dot_segment() {
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/../deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+        assert!(!role_arn(
+            "arn:aws:iam::123456789012:role/../../deploy-bot",
+            ACCOUNT,
+            Partition::Aws,
+        ));
+    }
+
+    #[test]
+    fn accepts_region_matches_partition() {
+        assert!(Partition::Aws.accepts_region("us-east-1"));
+        assert!(Partition::Aws.accepts_region("eu-west-1"));
+        assert!(!Partition::Aws.accepts_region("cn-north-1"));
+        assert!(!Partition::Aws.accepts_region("us-gov-west-1"));
+
+        assert!(Partition::AwsCn.accepts_region("cn-north-1"));
+        assert!(!Partition::AwsCn.accepts_region("us-east-1"));
+        assert!(!Partition::AwsCn.accepts_region("us-gov-west-1"));
+
+        assert!(Partition::AwsUsGov.accepts_region("us-gov-west-1"));
+        assert!(!Partition::AwsUsGov.accepts_region("us-east-1"));
+        assert!(!Partition::AwsUsGov.accepts_region("cn-north-1"));
+    }
+}
