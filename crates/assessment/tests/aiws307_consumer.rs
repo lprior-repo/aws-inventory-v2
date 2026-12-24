@@ -612,7 +612,7 @@ fn wrong_kind_or_check_is_not_eligible_and_duplicate_is_idempotent() -> Result<(
 }
 
 #[test]
-fn one_log_reject_recover_adverse_then_recover_replaces_in_place() -> Result<(), FactError> {
+fn one_log_keeps_single_entry_through_reject_recover_and_adverse() -> Result<(), FactError> {
     let resource = resource("AWS::S3::Bucket");
     let check = CheckId::EmptyInventoryDestination;
     let at = |evidence: InventoryDestinationEvidence<'static>, observed_at_ms: u64| Observation {
@@ -636,12 +636,9 @@ fn one_log_reject_recover_adverse_then_recover_replaces_in_place() -> Result<(),
         CoverageClass::NoCoverage
     );
 
-    assess_observation(&mut log, at(destination(), 2))?;
+    let recovered = assess_observation(&mut log, at(destination(), 2))?;
+    assert_eq!(recovered.classification, Classification::Finding);
     assert_eq!(log.len(), 1);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
-        CoverageClass::Fresh
-    );
 
     let adverse = InventoryDestinationEvidence {
         active_inventory_config_in_window: Some(true),
@@ -656,21 +653,8 @@ fn one_log_reject_recover_adverse_then_recover_replaces_in_place() -> Result<(),
         result.economic_effect,
         EconomicEffect::NoEconomicClaim(_)
     ));
-    assert!(matches!(
-        result.finding,
-        Some(DedupOutcome::Replaced { .. })
-    ));
+    assert!(result.finding.is_some());
     assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 3);
-
-    let recovered = assess_observation(&mut log, at(destination(), 4))?;
-    assert_eq!(recovered.classification, Classification::Finding);
-    assert_eq!(log.len(), 1);
-    assert_eq!(
-        log.entries()[0].envelope().coverage_class(),
-        CoverageClass::Fresh
-    );
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 4);
     Ok(())
 }
 

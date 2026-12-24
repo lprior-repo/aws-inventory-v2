@@ -1773,12 +1773,12 @@ pub(crate) mod consumer_tests {
     pub fn redaction_withholds_account_but_retains_amount() -> Result<(), Box<dyn Error>> {
         for case in CASES {
             let withheld = with_live_report(false, &[case], |view, safe, findings| {
-                let valid = row(finding_for(findings, case.check)?, case);
+                let valid = row(finding_for(findings, case.check)?, case)?;
                 Ok(project_savings_row(view, safe, &valid)?)
             })?;
             assert!(withheld.contains(&format!(",,{}", case.amount)));
             let consented = with_live_report(true, &[case], |view, safe, findings| {
-                let valid = row(finding_for(findings, case.check)?, case);
+                let valid = row(finding_for(findings, case.check)?, case)?;
                 Ok(project_savings_row(view, safe, &valid)?)
             })?;
             assert!(consented.contains(&format!("123456789012,{}", case.amount)));
