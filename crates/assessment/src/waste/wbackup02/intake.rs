@@ -45,7 +45,7 @@ pub const BACKUP_RULE_ID: &[u8] = b"wbackup02.expired_recovery_point";
 pub const REDUNDANT_BACKUP_RULE_ID: &[u8] = b"wbackup02.redundant_cross_region_copy";
 pub const BACKUP_RULE_VERSION: &[u8] = b"1";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupIntakeResult<'resource> {
     intake_outcome: BackupIntakeOutcome,
     check: CheckId,
@@ -57,31 +57,31 @@ pub struct BackupIntakeResult<'resource> {
 }
 
 impl<'resource> BackupIntakeResult<'resource> {
-    pub fn intake_outcome(self) -> BackupIntakeOutcome {
+    pub fn intake_outcome(&self) -> BackupIntakeOutcome {
         self.intake_outcome
     }
 
-    pub fn check(self) -> CheckId {
+    pub fn check(&self) -> CheckId {
         self.check
     }
 
-    pub fn classification(self) -> Classification {
+    pub fn classification(&self) -> Classification {
         self.classification
     }
 
-    pub fn evidence(self) -> RecoveryPointEvidence {
-        self.evidence
+    pub fn evidence(&self) -> &RecoveryPointEvidence {
+        &self.evidence
     }
 
-    pub fn resource(self) -> &'resource ResourceKey {
+    pub fn resource(&self) -> &'resource ResourceKey {
         self.resource
     }
 
-    pub fn period(self) -> u64 {
+    pub fn period(&self) -> u64 {
         self.period
     }
 
-    pub fn economic_effect(self) -> EconomicEffect {
+    pub fn economic_effect(&self) -> EconomicEffect {
         self.economic_effect
     }
 }
@@ -114,13 +114,18 @@ impl MirrorKey {
             subject_key: finding.subject_key().to_vec(),
         }
     }
+}
 
-    fn matches(&self, finding: &Finding) -> bool {
-        finding.period() == self.period
-            && finding.rule_id() == self.rule_id.as_slice()
-            && finding.rule_version() == self.rule_version.as_slice()
-            && finding.subject_key() == self.subject_key.as_slice()
-    }
+pub struct ClassifiedRecord<'input, 'resource> {
+    pub check: CheckId,
+    pub evidence: RecoveryPointEvidence,
+    pub policy: BackupPolicy,
+    pub resource: &'resource ResourceKey,
+    pub evidence_source: &'input [u8],
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+    pub observed_at_ms: u64,
+    pub section_id: &'input str,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -305,17 +310,25 @@ impl BackupIntake {
     pub fn record_classified<'a, 'resource>(
         &'a self,
         builder: &mut ViewBuilder<'a>,
-        check: CheckId,
-        evidence: RecoveryPointEvidence,
-        policy: BackupPolicy,
-        resource: &'resource ResourceKey,
-        evidence_source: &'_ [u8],
-        evidence_reference: EvidenceReference,
-        period: u64,
-        observed_at_ms: u64,
-        section_id: &str,
+        record: ClassifiedRecord<'_, 'resource>,
     ) -> Result<BackupIntakeResult<'resource>, BackupIntakeError> {
-        let classification = classify(check, evidence, policy);
+        let ClassifiedRecord {
+            check,
+            evidence,
+            policy,
+            resource,
+            evidence_source,
+            evidence_reference,
+            period,
+            observed_at_ms,
+            section_id,
+        } = record;
+        let identity_mismatch = evidence.subject != *resource;
+        let classification = if identity_mismatch {
+            Classification::NotAssessed(super::NotAssessedReason::ResourceIdentityMismatch)
+        } else {
+            classify(check, &evidence, policy)
+        };
         if !matches!(classification, Classification::Finding) {
             self.retire_current_section(builder, section_id)?;
             return Ok(BackupIntakeResult {

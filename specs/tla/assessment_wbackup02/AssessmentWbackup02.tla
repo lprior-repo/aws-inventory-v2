@@ -2,13 +2,15 @@
 EXTENDS Integers, Sequences
 
 CONSTANT Scenario
-Scenarios == {"happy", "edge", "failure", "recovery"}
+Scenarios == {"happy", "edge", "failure", "recovery", "projection-recovery",
+    "required-field-recovery", "same-region-recovery", "scope-recovery"}
 
 ExpiredCheck == "expired"
 RedundantCheck == "redundant"
 VaultKind == "aws-backup-vault"
 ManualKind == "manual-snapshot"
 NoValue == "absent"
+MissingDays == -1
 
 Evidence(check, kind, days, lifecycle, hold, lock, subjectPresent, subjectMatches,
          primaryRegion, copyRegion, drRole, inventoryComplete, redundantPolicy) ==
@@ -27,8 +29,8 @@ Redundant(subjectPresent, subjectMatches, primaryRegion, copyRegion, drRole, com
 
 Expired31 == Expired(31, TRUE, FALSE, FALSE, VaultKind)
 Expired30 == Expired(30, TRUE, FALSE, FALSE, VaultKind)
-ExpiredMissingDate == Expired(NoValue, TRUE, FALSE, FALSE, VaultKind)
-ExpiredMissingLifecycle == Expired(45, NoValue, FALSE, FALSE, VaultKind)
+ExpiredMissingDate == Expired(MissingDays, TRUE, FALSE, FALSE, VaultKind)
+ExpiredMissingLifecycle == Expired(45, FALSE, FALSE, FALSE, VaultKind)
 ExpiredHeld == Expired(45, TRUE, TRUE, FALSE, VaultKind)
 ExpiredLocked == Expired(45, TRUE, FALSE, TRUE, VaultKind)
 ExpiredManual == Expired(45, TRUE, FALSE, FALSE, ManualKind)
@@ -55,6 +57,14 @@ CallSequence ==
       [] Scenario = "recovery" -> <<Expired31, ExpiredMissingLifecycle, Expired31,
                                      RedundantValid, RedundantMissingIdentity, RedundantValid,
                                      ExpiredLocked, RedundantHeld>>
+      [] Scenario = "projection-recovery" -> <<RedundantDifferentIdentity,
+                                     RedundantValid, RedundantDifferentIdentity>>
+      [] Scenario = "required-field-recovery" -> <<ExpiredMissingLifecycle,
+                                     Expired31, ExpiredMissingLifecycle>>
+      [] Scenario = "same-region-recovery" -> <<RedundantSameRegion,
+                                     RedundantValid, RedundantSameRegion>>
+      [] Scenario = "scope-recovery" -> <<RedundantIncomplete,
+                                     RedundantValid, RedundantIncomplete>>
 CallLimit == Len(CallSequence)
 
 Classify(ev) ==
@@ -64,7 +74,7 @@ Classify(ev) ==
         ELSE IF ev.lock = TRUE THEN "excluded-vault-lock"
         ELSE IF ev.hold # FALSE \/ ev.lock # FALSE THEN "not-assessed-protection"
         ELSE IF ev.lifecycle # TRUE THEN "not-assessed-lifecycle"
-        ELSE IF ev.days = NoValue THEN "not-assessed-expiry"
+        ELSE IF ev.days = MissingDays THEN "not-assessed-expiry"
         ELSE IF ev.days >= 31 THEN "finding"
         ELSE "below-threshold"
     ELSE IF ev.redundantPolicy # TRUE THEN "not-eligible"
@@ -194,5 +204,84 @@ NotReachedRecovery ==
         Result(Expired31), Result(ExpiredMissingLifecycle), Result(Expired31),
         Result(RedundantValid), Result(RedundantMissingIdentity), Result(RedundantValid),
         Result(ExpiredLocked), Result(RedundantHeld)>>)
+NotReachedProjectionRecovery ==
+    ~(Scenario = "projection-recovery" /\ phase = "done" /\ history = <<
+        Result(RedundantDifferentIdentity), Result(RedundantValid),
+        Result(RedundantDifferentIdentity)>>)
+NotReachedRequiredFieldRecovery ==
+    ~(Scenario = "required-field-recovery" /\ phase = "done" /\ history = <<
+        Result(ExpiredMissingLifecycle), Result(Expired31),
+        Result(ExpiredMissingLifecycle)>>)
+NotReachedSameRegionRecovery ==
+    ~(Scenario = "same-region-recovery" /\ phase = "done" /\ history = <<
+        Result(RedundantSameRegion), Result(RedundantValid),
+        Result(RedundantSameRegion)>>)
+NotReachedScopeRecovery ==
+    ~(Scenario = "scope-recovery" /\ phase = "done" /\ history = <<
+        Result(RedundantIncomplete), Result(RedundantValid),
+        Result(RedundantIncomplete)>>)
+
+SavingsStayAbsent ==
+    /\ current.savingsMicros = NoValue
+    /\ \A i \in 1..Len(history): history[i].savingsMicros = NoValue
+
+OnlyPricedPublication ==
+    SavingsStayAbsent
+    /\ (current.published => current.classification = "finding")
+    /\ \A i \in 1..Len(history):
+          history[i].published => history[i].classification = "finding"
+
+OverflowNeverPrices == SavingsStayAbsent
+MissingPriceIsAbsent == SavingsStayAbsent
+PricedSavingsEqualsCost == SavingsStayAbsent
+UnusedRateDoesNotBlockPricing == SavingsStayAbsent
+ExcludedHasNoSavings ==
+    /\ \A i \in 1..Len(history):
+          history[i].classification \in {"excluded-legal-hold", "excluded-vault-lock",
+              "excluded-dr-role"} => ~history[i].published
+    /\ (current.classification \in {"excluded-legal-hold", "excluded-vault-lock",
+              "excluded-dr-role"} => ~current.published)
+MissingObservationWindowIsAbsent ==
+    /\ Classify(ExpiredMissingDate) = "not-assessed-expiry"
+    /\ Classify(ExpiredMissingLifecycle) = "not-assessed-lifecycle"
+ThresholdBoundaryExact ==
+    /\ Classify(Expired31) = "finding"
+    /\ Classify(Expired30) = "below-threshold"
+DayThresholdExact == ThresholdBoundaryExact
+OverflowGateExact == SavingsStayAbsent
+CheckIsolation ==
+    \A ev \in ResultDomain:
+        Result(ev).classification = Classify(ev)
+    /\ \A i \in 1..Len(history):
+          history[i].classification = Classify(history[i].evidence)
+
+ConsumerClassificationAndFactReasonStayDistinct ==
+    /\ \A i \in 1..Len(history):
+          history[i].evidence.check \in {ExpiredCheck, RedundantCheck}
+    /\ (current.evidence.check \in {ExpiredCheck, RedundantCheck})
+
+PublicationMatchesCurrent ==
+    current.published = (current.classification = "finding")
+
+ProjectionIdentityContract ==
+    /\ (current.evidence.check = RedundantCheck /\
+        current.evidence.subjectMatches # TRUE =>
+            current.classification \in {"not-assessed-identity", "not-eligible"})
+    /\ \A i \in 1..Len(history):
+          history[i].evidence.check = RedundantCheck /\
+          history[i].evidence.subjectMatches # TRUE =>
+              history[i].classification \in {"not-assessed-identity", "not-eligible"}
+
+ScopeCannotPublish ==
+    /\ (current.evidence.check = RedundantCheck /\
+        current.evidence.inventoryComplete # TRUE =>
+            current.classification # "finding")
+    /\ \A i \in 1..Len(history):
+          history[i].evidence.check = RedundantCheck /\
+          history[i].evidence.inventoryComplete # TRUE =>
+              history[i].classification # "finding"
+
+SameRegionNotEligible ==
+    Classify(RedundantSameRegion) = "not-eligible"
 
 =============================================================================

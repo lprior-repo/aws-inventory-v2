@@ -7,30 +7,32 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wbackup01::{EconomicEffect, NoEconomicClaimReason};
 use inventory_assessment::waste::wbackup02::intake::{
     BACKUP_RULE_ID, BACKUP_RULE_VERSION, BackupFindingIdentity, BackupIntake, BackupIntakeOutcome,
-    BackupProjectionError, REDUNDANT_BACKUP_RULE_ID, current_savings_recommendation, resource_key,
+    BackupProjectionError, ClassifiedRecord, REDUNDANT_BACKUP_RULE_ID,
+    current_savings_recommendation, resource_key,
 };
 use inventory_assessment::waste::wbackup02::{
-    BackupPolicy, CheckId, Classification, RecoveryPointEvidence, RecoveryPointKind,
+    BackupPolicy, CheckId, Classification, NotAssessedReason, RecoveryPointEvidence,
+    RecoveryPointKind,
 };
 
 trait Must<T> {
     fn must(self, reason: &str) -> T;
 }
 
-impl<T, E> Must<T> for Result<T, E> {
-    fn must(self, _reason: &str) -> T {
+impl<T, E: std::fmt::Debug> Must<T> for Result<T, E> {
+    fn must(self, reason: &str) -> T {
         match self {
             Ok(value) => value,
-            Err(_) => std::process::abort(),
+            Err(error) => panic!("{reason}: {error:?}"),
         }
     }
 }
 
 impl<T> Must<T> for Option<T> {
-    fn must(self, _reason: &str) -> T {
+    fn must(self, reason: &str) -> T {
         match self {
             Some(value) => value,
-            None => std::process::abort(),
+            None => panic!("{reason}: missing value"),
         }
     }
 }
@@ -47,11 +49,9 @@ fn key() -> inventory_core::inventory::ResourceKey {
 
 fn evidence() -> RecoveryPointEvidence {
     RecoveryPointEvidence {
-        subject_id: 7,
+        subject: key(),
         kind: RecoveryPointKind::AwsBackupVault,
-        primary_region: 1,
-        copy_subject_id: None,
-        copy_region: None,
+        copy_subject: None,
         copy_region_dr_role: None,
         copy_region_inventory_complete: None,
         legal_hold: Some(false),
@@ -69,15 +69,17 @@ fn classified_backup_observation_is_hygiene_only_and_emits_no_savings_amount() {
     let result = intake
         .record_classified(
             &mut builder,
-            CheckId::ExpiredRecoveryPoint,
-            evidence(),
-            BackupPolicy::aws_default(),
-            &key,
-            b"backup:DescribeRecoveryPoint",
-            EvidenceReference::from_bytes([6; 32]),
-            1,
-            1_000,
-            "wbackup02.current",
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: evidence(),
+                policy: BackupPolicy::aws_default(),
+                resource: &key,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([6; 32]),
+                period: 1,
+                observed_at_ms: 1_000,
+                section_id: "wbackup02.current",
+            },
         )
         .must("record classified backup observation");
 
@@ -118,8 +120,6 @@ fn classified_backup_observation_is_hygiene_only_and_emits_no_savings_amount() {
     )
     .must("share-safe report");
     let csv = encode_savings_csv(&view, &safe, &[recommendation]).must("savings CSV");
-    // The finding is hygiene-only and unpriced: the savings amount (and its
-    // coverage) is unknown, never an inferred zero.
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
@@ -132,8 +132,15 @@ fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
     let intake = BackupIntake::new();
     let mut builder = ViewBuilder::new();
     let redundant = RecoveryPointEvidence {
-        copy_subject_id: Some(7),
-        copy_region: Some(2),
+        copy_subject: Some(
+            resource_key(
+                "123456789012",
+                "us-west-2",
+                "AWS::Backup::RecoveryPoint",
+                "rp-1",
+            )
+            .must("cross-region copy key"),
+        ),
         copy_region_dr_role: Some(false),
         copy_region_inventory_complete: Some(true),
         ..evidence()
@@ -141,15 +148,17 @@ fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
     let result = intake
         .record_classified(
             &mut builder,
-            CheckId::RedundantCrossRegionCopy,
-            redundant,
-            BackupPolicy::aws_default(),
-            &key,
-            b"backup:ListRecoveryPointsByBackupVault",
-            EvidenceReference::from_bytes([7; 32]),
-            1,
-            1_000,
-            "wbackup02.redundant",
+            ClassifiedRecord {
+                check: CheckId::RedundantCrossRegionCopy,
+                evidence: redundant,
+                policy: BackupPolicy::aws_default(),
+                resource: &key,
+                evidence_source: b"backup:ListRecoveryPointsByBackupVault",
+                evidence_reference: EvidenceReference::from_bytes([7; 32]),
+                period: 1,
+                observed_at_ms: 1_000,
+                section_id: "wbackup02.redundant",
+            },
         )
         .must("record redundant copy observation");
     assert_eq!(result.classification(), Classification::Finding);
@@ -184,15 +193,17 @@ fn rejected_classification_retires_a_previously_published_section() {
     let published = intake
         .record_classified(
             &mut builder,
-            CheckId::ExpiredRecoveryPoint,
-            evidence(),
-            BackupPolicy::aws_default(),
-            &key,
-            b"backup:DescribeRecoveryPoint",
-            EvidenceReference::from_bytes([11; 32]),
-            1,
-            1_000,
-            "wbackup02.current",
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: evidence(),
+                policy: BackupPolicy::aws_default(),
+                resource: &key,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([11; 32]),
+                period: 1,
+                observed_at_ms: 1_000,
+                section_id: "wbackup02.current",
+            },
         )
         .must("publish valid finding");
     assert_eq!(published.intake_outcome(), BackupIntakeOutcome::Published);
@@ -202,15 +213,17 @@ fn rejected_classification_retires_a_previously_published_section() {
     let rejected = intake
         .record_classified(
             &mut builder,
-            CheckId::ExpiredRecoveryPoint,
-            missing_lifecycle,
-            BackupPolicy::aws_default(),
-            &key,
-            b"backup:DescribeRecoveryPoint",
-            EvidenceReference::from_bytes([12; 32]),
-            1,
-            2_000,
-            "wbackup02.current",
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: missing_lifecycle,
+                policy: BackupPolicy::aws_default(),
+                resource: &key,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([12; 32]),
+                period: 1,
+                observed_at_ms: 2_000,
+                section_id: "wbackup02.current",
+            },
         )
         .must("retire result when required evidence is missing");
 
@@ -244,6 +257,69 @@ fn rejected_classification_retires_a_previously_published_section() {
             BillingPeriod::Monthly,
         ),
         Err(BackupProjectionError::SectionNotCurrent)
+    );
+}
+
+#[test]
+fn mismatched_recovery_point_is_rejected_then_exact_key_recovers() {
+    let resource = key();
+    let other = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::Backup::RecoveryPoint",
+        "rp-2",
+    )
+    .must("different recovery-point key");
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+
+    let rejected = intake
+        .record_classified(
+            &mut builder,
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: evidence(),
+                policy: BackupPolicy::aws_default(),
+                resource: &other,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([21; 32]),
+                period: 1,
+                observed_at_ms: 1_000,
+                section_id: "wbackup02.identity",
+            },
+        )
+        .must("reject mismatched recovery-point identity");
+    assert_eq!(
+        rejected.classification(),
+        Classification::NotAssessed(NotAssessedReason::ResourceIdentityMismatch)
+    );
+    assert_eq!(rejected.intake_outcome(), BackupIntakeOutcome::NotPublished);
+    assert!(builder.section("wbackup02.identity").is_none());
+
+    let recovered = intake
+        .record_classified(
+            &mut builder,
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: evidence(),
+                policy: BackupPolicy::aws_default(),
+                resource: &resource,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([22; 32]),
+                period: 1,
+                observed_at_ms: 2_000,
+                section_id: "wbackup02.identity",
+            },
+        )
+        .must("publish matching recovery-point identity");
+    assert_eq!(recovered.classification(), Classification::Finding);
+    assert_eq!(recovered.intake_outcome(), BackupIntakeOutcome::Published);
+    assert_eq!(
+        builder
+            .section("wbackup02.identity")
+            .must("recovered section")
+            .status(),
+        SectionStatus::Partial
     );
 }
 

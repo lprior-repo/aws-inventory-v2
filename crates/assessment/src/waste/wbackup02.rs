@@ -1,3 +1,8 @@
+#[cfg(any(flux, inventory_verus))]
+use crate::ResourceKey;
+#[cfg(not(any(flux, inventory_verus)))]
+use inventory_core::inventory::ResourceKey;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -51,7 +56,11 @@ pub enum NotAssessedReason {
     MissingInventoryCoverage,
     #[cfg_attr(flux, flux::variant(NotAssessedReason[6]))]
     InvalidPolicy,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[7]))]
+    ResourceIdentityMismatch,
 }
+
+pub const EXPIRY_THRESHOLD_DAYS: i128 = 31;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(tag: int, amount: int))]
@@ -86,33 +95,18 @@ pub struct BackupPolicy {
     pub redundant_copy_policy_enabled: bool,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(
-    subject: int,
-    kind_code: int,
-    primary_region_id: int,
-    copy_subject_present: bool,
-    copy_region_present: bool,
-    dr_role_present: bool,
-    inventory_present: bool,
-    legal_hold_present: bool,
-    vault_lock_present: bool,
-    lifecycle_present: bool,
-    days_present: bool,
+    inventory_present: Option<bool>,
+    legal_hold_present: Option<bool>,
+    vault_lock_present: Option<bool>,
+    lifecycle_present: Option<bool>,
+    days_present: Option<i128>,
 ))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryPointEvidence {
-    #[cfg_attr(flux, flux::field(i128[subject]))]
-    pub subject_id: i128,
-    #[cfg_attr(flux, flux::field(RecoveryPointKind[kind_code]))]
+    pub subject: ResourceKey,
     pub kind: RecoveryPointKind,
-    #[cfg_attr(flux, flux::field(i128[primary_region_id]))]
-    pub primary_region: i128,
-    #[cfg_attr(flux, flux::field(Option<i128>[copy_subject_present]))]
-    pub copy_subject_id: Option<i128>,
-    #[cfg_attr(flux, flux::field(Option<i128>[copy_region_present]))]
-    pub copy_region: Option<i128>,
-    #[cfg_attr(flux, flux::field(Option<bool>[dr_role_present]))]
+    pub copy_subject: Option<ResourceKey>,
     pub copy_region_dr_role: Option<bool>,
     #[cfg_attr(flux, flux::field(Option<bool>[inventory_present]))]
     pub copy_region_inventory_complete: Option<bool>,
@@ -147,7 +141,7 @@ impl CheckId {
 impl BackupPolicy {
     pub const fn aws_default() -> Self {
         Self {
-            expiry_threshold_days: 31,
+            expiry_threshold_days: EXPIRY_THRESHOLD_DAYS,
             redundant_copy_policy_enabled: true,
         }
     }
@@ -157,21 +151,21 @@ impl BackupPolicy {
 verus! {
     pub open spec fn policy_default() -> BackupPolicy {
         BackupPolicy {
-            expiry_threshold_days: 31,
+            expiry_threshold_days: EXPIRY_THRESHOLD_DAYS,
             redundant_copy_policy_enabled: true,
         }
     }
 
     pub open spec fn policy_valid_spec(policy: BackupPolicy) -> bool {
-        policy.expiry_threshold_days >= 0
+        policy.expiry_threshold_days == EXPIRY_THRESHOLD_DAYS
     }
 
     pub open spec fn classify_spec(
         check: CheckId,
-        evidence: RecoveryPointEvidence,
+        evidence: &RecoveryPointEvidence,
         policy: BackupPolicy,
     ) -> Classification {
-        if policy.expiry_threshold_days < 0 {
+        if policy.expiry_threshold_days != EXPIRY_THRESHOLD_DAYS {
             Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
         } else if check == CheckId::ExpiredRecoveryPoint {
             classify_expired_spec(evidence, policy)
@@ -181,8 +175,8 @@ verus! {
     }
 
     pub open spec fn classify_expired_spec(
-        evidence: RecoveryPointEvidence,
-        policy: BackupPolicy,
+        evidence: &RecoveryPointEvidence,
+        _policy: BackupPolicy,
     ) -> Classification {
         if evidence.kind == RecoveryPointKind::ManualSnapshot {
             Classification::NotEligible
@@ -199,7 +193,7 @@ verus! {
         } else {
             match evidence.days_since_expiry {
                 None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
-                Some(days) if days >= policy.expiry_threshold_days => Classification::Finding,
+                Some(days) if days >= EXPIRY_THRESHOLD_DAYS => Classification::Finding,
                 Some(days) => Classification::BelowThreshold {
                     days_since_expiry: days,
                 },
@@ -208,20 +202,99 @@ verus! {
     }
 
     pub open spec fn classify_redundant_spec(
-        evidence: RecoveryPointEvidence,
+        evidence: &RecoveryPointEvidence,
         policy: BackupPolicy,
     ) -> Classification {
         if evidence.kind == RecoveryPointKind::ManualSnapshot || !policy.redundant_copy_policy_enabled {
             Classification::NotEligible
-        } else if evidence.copy_region == None {
+        } else if let Some(copy) = &evidence.copy_subject {
+            if copy.account != evidence.subject.account
+                || copy.kind != evidence.subject.kind
+                || copy.id != evidence.subject.id
+                || copy.region == evidence.subject.region {
+                Classification::NotEligible
+            } else if evidence.copy_region_dr_role == None {
+                Classification::NotAssessed(NotAssessedReason::MissingDrRole)
+            } else if evidence.copy_region_dr_role == Some(true) {
+                Classification::Excluded(ExclusionReason::DrRole)
+            } else if evidence.copy_region_inventory_complete != Some(true) {
+                Classification::NotAssessed(NotAssessedReason::MissingInventoryCoverage)
+            } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
+                if evidence.legal_hold == Some(true) {
+                    Classification::Excluded(ExclusionReason::LegalHold)
+                } else if evidence.vault_lock == Some(true) {
+                    Classification::Excluded(ExclusionReason::VaultLock)
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::MissingProtectionState)
+                }
+            } else {
+                Classification::Finding
+            }
+        } else {
             Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity)
-        } else if evidence.copy_region == Some(evidence.primary_region) {
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
+pub fn classify(
+    check: CheckId,
+    evidence: &RecoveryPointEvidence,
+    policy: BackupPolicy,
+) -> Classification {
+    if policy.expiry_threshold_days != EXPIRY_THRESHOLD_DAYS {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    match check {
+        CheckId::ExpiredRecoveryPoint => classify_expired(evidence, policy),
+        CheckId::RedundantCrossRegionCopy => classify_redundant(evidence, policy),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_expired_spec(evidence, _policy),
+))]
+fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> Classification {
+    if evidence.kind == RecoveryPointKind::ManualSnapshot {
+        Classification::NotEligible
+    } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
+        if evidence.legal_hold == Some(true) {
+            Classification::Excluded(ExclusionReason::LegalHold)
+        } else if evidence.vault_lock == Some(true) {
+            Classification::Excluded(ExclusionReason::VaultLock)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingProtectionState)
+        }
+    } else if evidence.lifecycle_configured != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::MissingLifecycleConfig)
+    } else {
+        match evidence.days_since_expiry {
+            None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
+            Some(days) if days >= EXPIRY_THRESHOLD_DAYS => Classification::Finding,
+            Some(days) => Classification::BelowThreshold {
+                days_since_expiry: days,
+            },
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_redundant_spec(evidence, policy),
+))]
+fn classify_redundant(evidence: &RecoveryPointEvidence, policy: BackupPolicy) -> Classification {
+    if evidence.kind == RecoveryPointKind::ManualSnapshot || !policy.redundant_copy_policy_enabled {
+        Classification::NotEligible
+    } else if let Some(copy) = &evidence.copy_subject {
+        if copy.account != evidence.subject.account
+            || copy.kind != evidence.subject.kind
+            || copy.id != evidence.subject.id
+            || copy.region == evidence.subject.region
+        {
             Classification::NotEligible
-        } else if evidence.copy_subject_id == None {
-            Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity)
-        } else if evidence.copy_subject_id != Some(evidence.subject_id) {
-            Classification::NotEligible
-        } else if evidence.copy_region_dr_role == None {
+        } else if evidence.copy_region_dr_role.is_none() {
             Classification::NotAssessed(NotAssessedReason::MissingDrRole)
         } else if evidence.copy_region_dr_role == Some(true) {
             Classification::Excluded(ExclusionReason::DrRole)
@@ -238,84 +311,8 @@ verus! {
         } else {
             Classification::Finding
         }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
-pub fn classify(
-    check: CheckId,
-    evidence: RecoveryPointEvidence,
-    policy: BackupPolicy,
-) -> Classification {
-    if policy.expiry_threshold_days < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
-    }
-    match check {
-        CheckId::ExpiredRecoveryPoint => classify_expired(evidence, policy),
-        CheckId::RedundantCrossRegionCopy => classify_redundant(evidence, policy),
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_expired_spec(evidence, policy),
-))]
-fn classify_expired(evidence: RecoveryPointEvidence, policy: BackupPolicy) -> Classification {
-    if evidence.kind == RecoveryPointKind::ManualSnapshot {
-        Classification::NotEligible
-    } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
-        if evidence.legal_hold == Some(true) {
-            Classification::Excluded(ExclusionReason::LegalHold)
-        } else if evidence.vault_lock == Some(true) {
-            Classification::Excluded(ExclusionReason::VaultLock)
-        } else {
-            Classification::NotAssessed(NotAssessedReason::MissingProtectionState)
-        }
-    } else if evidence.lifecycle_configured != Some(true) {
-        Classification::NotAssessed(NotAssessedReason::MissingLifecycleConfig)
     } else {
-        match evidence.days_since_expiry {
-            None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
-            Some(days) if days >= policy.expiry_threshold_days => Classification::Finding,
-            Some(days) => Classification::BelowThreshold {
-                days_since_expiry: days,
-            },
-        }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_redundant_spec(evidence, policy),
-))]
-fn classify_redundant(evidence: RecoveryPointEvidence, policy: BackupPolicy) -> Classification {
-    if evidence.kind == RecoveryPointKind::ManualSnapshot || !policy.redundant_copy_policy_enabled {
-        Classification::NotEligible
-    } else if evidence.copy_region == None {
         Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity)
-    } else if evidence.copy_region == Some(evidence.primary_region) {
-        Classification::NotEligible
-    } else if evidence.copy_subject_id == None {
-        Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity)
-    } else if evidence.copy_subject_id != Some(evidence.subject_id) {
-        Classification::NotEligible
-    } else if evidence.copy_region_dr_role == None {
-        Classification::NotAssessed(NotAssessedReason::MissingDrRole)
-    } else if evidence.copy_region_dr_role == Some(true) {
-        Classification::Excluded(ExclusionReason::DrRole)
-    } else if evidence.copy_region_inventory_complete != Some(true) {
-        Classification::NotAssessed(NotAssessedReason::MissingInventoryCoverage)
-    } else if evidence.legal_hold != Some(false) || evidence.vault_lock != Some(false) {
-        if evidence.legal_hold == Some(true) {
-            Classification::Excluded(ExclusionReason::LegalHold)
-        } else if evidence.vault_lock == Some(true) {
-            Classification::Excluded(ExclusionReason::VaultLock)
-        } else {
-            Classification::NotAssessed(NotAssessedReason::MissingProtectionState)
-        }
-    } else {
-        Classification::Finding
     }
 }
 

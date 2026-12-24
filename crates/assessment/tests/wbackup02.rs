@@ -1,4 +1,23 @@
+use inventory_assessment::waste::wbackup02::intake::resource_key;
 use inventory_assessment::waste::wbackup02::*;
+
+trait Must<T> {
+    fn must(self, reason: &str) -> T;
+}
+
+impl<T, E: std::fmt::Debug> Must<T> for Result<T, E> {
+    fn must(self, reason: &str) -> T {
+        match self {
+            Ok(value) => value,
+            Err(error) => panic!("{reason}: {error:?}"),
+        }
+    }
+}
+
+fn subject(region: &str, id: &str) -> inventory_core::inventory::ResourceKey {
+    resource_key("123456789012", region, "AWS::Backup::RecoveryPoint", id)
+        .must("build test resource key")
+}
 
 fn policy() -> BackupPolicy {
     BackupPolicy::aws_default()
@@ -6,11 +25,9 @@ fn policy() -> BackupPolicy {
 
 fn expired_evidence(days_since_expiry: Option<i128>) -> RecoveryPointEvidence {
     RecoveryPointEvidence {
-        subject_id: 7,
+        subject: subject("us-east-1", "rp-1"),
         kind: RecoveryPointKind::AwsBackupVault,
-        primary_region: 1,
-        copy_subject_id: None,
-        copy_region: None,
+        copy_subject: None,
         copy_region_dr_role: None,
         copy_region_inventory_complete: None,
         legal_hold: Some(false),
@@ -22,11 +39,9 @@ fn expired_evidence(days_since_expiry: Option<i128>) -> RecoveryPointEvidence {
 
 fn redundant_evidence() -> RecoveryPointEvidence {
     RecoveryPointEvidence {
-        subject_id: 9,
+        subject: subject("us-east-1", "rp-1"),
         kind: RecoveryPointKind::AwsBackupVault,
-        primary_region: 1,
-        copy_subject_id: Some(9),
-        copy_region: Some(2),
+        copy_subject: Some(subject("us-west-2", "rp-1")),
         copy_region_dr_role: Some(false),
         copy_region_inventory_complete: Some(true),
         legal_hold: Some(false),
@@ -41,7 +56,7 @@ fn expired_recovery_point_requires_lifecycle_and_at_least_31_days() {
     assert_eq!(
         classify(
             CheckId::ExpiredRecoveryPoint,
-            expired_evidence(Some(31)),
+            &expired_evidence(Some(31)),
             policy()
         ),
         Classification::Finding
@@ -49,7 +64,7 @@ fn expired_recovery_point_requires_lifecycle_and_at_least_31_days() {
     assert_eq!(
         classify(
             CheckId::ExpiredRecoveryPoint,
-            expired_evidence(Some(30)),
+            &expired_evidence(Some(30)),
             policy()
         ),
         Classification::BelowThreshold {
@@ -59,7 +74,7 @@ fn expired_recovery_point_requires_lifecycle_and_at_least_31_days() {
     assert_eq!(
         classify(
             CheckId::ExpiredRecoveryPoint,
-            expired_evidence(None),
+            &expired_evidence(None),
             policy()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingExpiryDate)
@@ -67,7 +82,7 @@ fn expired_recovery_point_requires_lifecycle_and_at_least_31_days() {
     let mut missing_lifecycle = expired_evidence(Some(31));
     missing_lifecycle.lifecycle_configured = None;
     assert_eq!(
-        classify(CheckId::ExpiredRecoveryPoint, missing_lifecycle, policy()),
+        classify(CheckId::ExpiredRecoveryPoint, &missing_lifecycle, policy()),
         Classification::NotAssessed(NotAssessedReason::MissingLifecycleConfig)
     );
 }
@@ -77,19 +92,19 @@ fn expired_recovery_point_excludes_protection_and_wrong_resource_kind() {
     let mut protected = expired_evidence(Some(90));
     protected.legal_hold = Some(true);
     assert_eq!(
-        classify(CheckId::ExpiredRecoveryPoint, protected, policy()),
+        classify(CheckId::ExpiredRecoveryPoint, &protected, policy()),
         Classification::Excluded(ExclusionReason::LegalHold)
     );
     let mut locked = expired_evidence(Some(90));
     locked.vault_lock = Some(true);
     assert_eq!(
-        classify(CheckId::ExpiredRecoveryPoint, locked, policy()),
+        classify(CheckId::ExpiredRecoveryPoint, &locked, policy()),
         Classification::Excluded(ExclusionReason::VaultLock)
     );
     let mut manual = expired_evidence(Some(90));
     manual.kind = RecoveryPointKind::ManualSnapshot;
     assert_eq!(
-        classify(CheckId::ExpiredRecoveryPoint, manual, policy()),
+        classify(CheckId::ExpiredRecoveryPoint, &manual, policy()),
         Classification::NotEligible
     );
 }
@@ -99,7 +114,7 @@ fn redundant_copy_requires_same_identity_complete_inventory_and_no_dr_role() {
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            redundant_evidence(),
+            &redundant_evidence(),
             policy()
         ),
         Classification::Finding
@@ -109,7 +124,7 @@ fn redundant_copy_requires_same_identity_complete_inventory_and_no_dr_role() {
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            missing_inventory,
+            &missing_inventory,
             policy()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingInventoryCoverage)
@@ -117,23 +132,23 @@ fn redundant_copy_requires_same_identity_complete_inventory_and_no_dr_role() {
     let mut dr_copy = redundant_evidence();
     dr_copy.copy_region_dr_role = Some(true);
     assert_eq!(
-        classify(CheckId::RedundantCrossRegionCopy, dr_copy, policy()),
+        classify(CheckId::RedundantCrossRegionCopy, &dr_copy, policy()),
         Classification::Excluded(ExclusionReason::DrRole)
     );
     let mut different_subject = redundant_evidence();
-    different_subject.copy_subject_id = Some(10);
+    different_subject.copy_subject = Some(subject("us-west-2", "rp-2"));
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            different_subject,
+            &different_subject,
             policy()
         ),
         Classification::NotEligible
     );
     let mut same_region = redundant_evidence();
-    same_region.copy_region = Some(1);
+    same_region.copy_subject = Some(subject("us-east-1", "rp-1"));
     assert_eq!(
-        classify(CheckId::RedundantCrossRegionCopy, same_region, policy()),
+        classify(CheckId::RedundantCrossRegionCopy, &same_region, policy()),
         Classification::NotEligible
     );
 }
@@ -141,11 +156,11 @@ fn redundant_copy_requires_same_identity_complete_inventory_and_no_dr_role() {
 #[test]
 fn missing_copy_identity_and_policy_are_not_inferred() {
     let mut missing_identity = redundant_evidence();
-    missing_identity.copy_subject_id = None;
+    missing_identity.copy_subject = None;
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            missing_identity,
+            &missing_identity,
             policy()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity)
@@ -157,7 +172,7 @@ fn missing_copy_identity_and_policy_are_not_inferred() {
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            redundant_evidence(),
+            &redundant_evidence(),
             disabled
         ),
         Classification::NotEligible
@@ -167,7 +182,7 @@ fn missing_copy_identity_and_policy_are_not_inferred() {
     assert_eq!(
         classify(
             CheckId::RedundantCrossRegionCopy,
-            missing_protection,
+            &missing_protection,
             policy()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingProtectionState)
@@ -179,9 +194,24 @@ fn missing_copy_identity_and_policy_are_not_inferred() {
     assert_eq!(
         classify(
             CheckId::ExpiredRecoveryPoint,
-            expired_evidence(Some(31)),
+            &expired_evidence(Some(31)),
             invalid
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
+
+    for weakened_threshold in [0, 30] {
+        let invalid = BackupPolicy {
+            expiry_threshold_days: weakened_threshold,
+            ..policy()
+        };
+        assert_eq!(
+            classify(
+                CheckId::ExpiredRecoveryPoint,
+                &expired_evidence(Some(weakened_threshold + 1)),
+                invalid
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+        );
+    }
 }
