@@ -14,6 +14,7 @@ use vstd::prelude::*;
     else if count != 1 || forecast != 0 || renewal { 9u8 }
     else { 4u8 },
 ))]
+#[allow(clippy::too_many_arguments)]
 pub fn reserved_capacity_signal_gate(
     end_present: bool,
     days: i128,
@@ -67,6 +68,7 @@ pub fn reserved_capacity_signal_gate(
     else if !allocated || running != 0 { 9u8 }
     else { 4u8 },
 ))]
+#[allow(clippy::too_many_arguments)]
 pub fn idle_dedicated_host_signal_gate(
     signals_present: bool,
     compliance_present: bool,

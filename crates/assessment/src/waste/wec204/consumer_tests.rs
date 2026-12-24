@@ -13,9 +13,9 @@ use crate::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
-use crate::report::redaction::{share_view, RedactionPolicy, ShareSafeReport};
+use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 
-use super::savings::{consume_batch, consume_publications, ConsumedBatch, ConsumerError};
+use super::savings::{ConsumedBatch, ConsumerError, consume_batch, consume_publications};
 use super::*;
 
 fn cfg() -> Wec204Config {
@@ -372,8 +372,8 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
 }
 
 #[test]
-fn scalar_priced_publications_without_currency_date_and_offer_are_rejected(
-) -> Result<(), Box<dyn Error>> {
+fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
+-> Result<(), Box<dyn Error>> {
     let cases = [
         (
             CheckId::ExpiringReservedCapacity,
@@ -415,8 +415,8 @@ fn scalar_priced_publications_without_currency_date_and_offer_are_rejected(
 }
 
 #[test]
-fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows(
-) -> Result<(), Box<dyn Error>> {
+fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
+-> Result<(), Box<dyn Error>> {
     let cases = [
         (
             CheckId::ExpiringReservedCapacity,
@@ -579,8 +579,8 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
 }
 
 #[test]
-fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic(
-) -> Result<(), Box<dyn Error>> {
+fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
+-> Result<(), Box<dyn Error>> {
     let check = CheckId::ExpiringReservedCapacity;
     let subject = b"ri-0def4321";
     let period = 94;
@@ -741,8 +741,8 @@ fn excluded_publication_for_resource_absent_from_view_is_unbound() -> Result<(),
 }
 
 #[test]
-fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result(
-) -> Result<(), Box<dyn Error>> {
+fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
+-> Result<(), Box<dyn Error>> {
     let check = CheckId::IdleDedicatedHost;
     let subject = b"h-0123456789abcdef5";
     let period = 103;
