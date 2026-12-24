@@ -36,6 +36,6 @@ Configs
 
 - `*.safety.cfg` — all invariants, exhaustive over the bounded fixtures.
 - `*.expect-violation.cfg` — same plus `NotReached*` witness negation for the
-  happy (excluded + priced 13422), failure (valid then missing-scope unknown)
+  happy (excluded + priced 500), failure (valid then missing-scope unknown)
   and edge (at/below threshold plus retention exclusion) witnesses.
 - `witnesses.tsv` records expected TLC exit 12 for each witness config.

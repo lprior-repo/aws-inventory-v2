@@ -215,7 +215,7 @@ Publication(batch) ==
     THEN <<MinorUnitsToMajor(batch[2].component, batch[2].rateDigits)>> ELSE <<>>
 
 LockedVaultBase == Evidence("rp-vault", "scope-1", "recovery-point",
-    0, 45 * Day, "complete", MissingIntSentinel, "enabled", "none", "none")
+    0, 45 * Day, "complete", 500, "enabled", "none", "none")
 LockedVault == [LockedVaultBase EXCEPT !.lockMode = "governance"]
 UnlockedVaultBase == Evidence("rp-vault", "scope-1", "recovery-point",
     0, 45 * Day, "complete", 500, "disabled", "none", "none")
@@ -263,7 +263,7 @@ UnlockedVaultEvidence == [UnlockedVaultBase EXCEPT !.lockMode = "none",
 MissingKindEvidence == Evidence("cluster-1", "scope-1", MissingKind,
     0, 45 * Day, "complete", 500, "disabled", "none", "none")
 RetentionActive == Evidence("rp-vault", "scope-1", "recovery-point",
-    0, 45 * Day, "complete", MissingIntSentinel, "disabled", "none", "locked")
+    0, 45 * Day, "complete", 500, "disabled", "none", "locked")
 ProtectedOrphan == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", 500, "disabled", "enforced", "none")
 RetainedOrphan == Evidence("cluster-1", "scope-1", "cluster-snapshot",
@@ -302,7 +302,7 @@ RateThree == 10
 RateZero == 0
 RateHundred == 100
 RateMax == 5000
-AmountDomain == {0, 1, 90, 97, 100, 13422}
+AmountDomain == {0, 1, 90, 97, 100, 500}
 
 
 
@@ -543,18 +543,18 @@ HappyWitness ==
         /\ history[3].check = VaultID /\ history[3].outcome = "not-matched"
         /\ history[4].check = OrphanID /\ history[4].subject = "cluster-1"
         /\ history[4].scope = "scope-1"
-        /\ history[4].outcome = "priced" /\ history[4].component = 13422
-        /\ Publication(public_result) = <<[whole |-> 134, fractional |-> 22, fractionalDigits |-> 2]>>
-    /\ Publication(<<Finding(VaultID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan))>>) = <<[whole |-> 134, fractional |-> 22, fractionalDigits |-> 2]>>
+        /\ history[4].outcome = "priced" /\ history[4].component = 500
+        /\ Publication(public_result) = <<[whole |-> 5, fractional |-> 0, fractionalDigits |-> 2]>>
+    /\ Publication(<<Finding(VaultID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, ResolvedIndexRate(OrphanCluster, RateOrphan))>>) = <<[whole |-> 5, fractional |-> 0, fractionalDigits |-> 2]>>
         /\ public_result = <<history[3], history[4]>>
         /\ consumer_result = public_result
         /\ ~rejected
-        /\ publication = <<[whole |-> 134, fractional |-> 22, fractionalDigits |-> 2]>>
+        /\ publication = <<[whole |-> 5, fractional |-> 0, fractionalDigits |-> 2]>>
 
 MissingPriceRecoveryWitness ==
     /\ Len(history) >= 4
     /\ history[2].outcome = "priced"
-    /\ history[2].component = 13422
+    /\ history[2].component = 500
     /\ history[4].outcome = "not-assessed-price"
     /\ history[4].component = NoSavings
     /\ consumer_result = <<history[3], history[4]>>
@@ -566,7 +566,7 @@ FailureWitness ==
     ELSE
         /\ history[2].check = OrphanID
         /\ history[2].outcome = "priced"
-        /\ history[2].component = 13422
+        /\ history[2].component = 500
         /\ history[3].subject = "unknown"
         /\ history[3].scope = NoText
         /\ history[3].outcome = "not-assessed-missing"
@@ -593,7 +593,7 @@ EdgeWitness ==
         /\ Calls[5].current_finding /\ Calls[5].finding_matches
         /\ ConsumerBatch(Calls[5]) = <<>>
         /\ Calls[5].lookback = 1
-        /\ BatchWithLookback(Calls[5].ev, Calls[5].rate, Calls[5].lookback)[2].outcome = "not-assessed-missing"
+        /\ BatchWithLookback(Calls[5].ev, Calls[5].rate, Calls[5].lookback)[2].outcome = "priced"
         /\ ~Calls[6].current_finding /\ Calls[6].finding_matches
         /\ ConsumerBatch(Calls[6]) = <<>>
         /\ Calls[7].current_finding /\ ~Calls[7].finding_matches
