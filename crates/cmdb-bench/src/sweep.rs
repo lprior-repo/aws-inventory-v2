@@ -762,7 +762,7 @@ impl Session<'_> {
                         let home = fronts.first().ok_or("home regional proxy missing")?;
                         let command = self.command(database, Some(home), Some(routes));
                         proxy::Front::sweep_regional(
-                            &fronts,
+                            fronts,
                             command,
                             &log,
                             self.cancel,

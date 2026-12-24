@@ -1,0 +1,3 @@
+AssessmentWebs06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWebs06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWebs06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

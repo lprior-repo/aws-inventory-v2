@@ -9,10 +9,49 @@ mod production_query_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use production_query_core::Question;
+
 #[cfg(inventory_verus)]
 verus! {
 
-use production_query_core::Question;
+exec fn production_native_kind_equality(
+    native_kind: &[u8],
+    expected_kind: &[u8],
+) -> (equal: bool)
+    ensures equal == (native_kind@ == expected_kind@),
+{
+    production_query_core::native_kind_equality(native_kind, expected_kind)
+}
+
+exec fn production_scope_step_bytes<'a>(
+    has_matching_scope: bool,
+    all_matching_complete: bool,
+    scope: production_query_core::CoverageScope<'a>,
+    subject_kind: &[u8],
+    account: Option<&[u8]>,
+    region: Option<&[u8]>,
+    scope_complete: bool,
+) -> (result: (bool, bool))
+    ensures
+        result.0 == (has_matching_scope || production_query_core::coverage_scope_match_spec(
+            scope, subject_kind, account, region,
+        )),
+        result.1 == (all_matching_complete && (!production_query_core::coverage_scope_match_spec(
+            scope, subject_kind, account, region,
+        ) || scope_complete)),
+{
+    production_query_core::coverage_scope_step_bytes(
+        has_matching_scope, all_matching_complete, scope, subject_kind, account, region,
+        scope_complete,
+    )
+}
+
+exec fn production_scope_result(has_matching_scope: bool, all_matching_complete: bool)
+    -> (accepted: bool)
+    ensures accepted == (has_matching_scope && all_matching_complete),
+{
+    production_query_core::coverage_scope_result(has_matching_scope, all_matching_complete)
+}
 
 const ACCOUNT_A: &'static str = "111111111111";
 
@@ -802,7 +841,7 @@ fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: 
         b_unfiltered,
         true,
     );
-    let unfiltered = production_query_core::coverage_scope_result(after_b.0, after_b.1);
+    let unfiltered = production_scope_result(after_b.0, after_b.1);
     let after_a_filter = production_query_core::coverage_scope_step(false, true, a_for_a, false);
     let after_b_filter = production_query_core::coverage_scope_step(
         after_a_filter.0,
@@ -810,7 +849,7 @@ fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: 
         b_for_a,
         true,
     );
-    let filtered_a = production_query_core::coverage_scope_result(
+    let filtered_a = production_scope_result(
         after_b_filter.0,
         after_b_filter.1,
     );
@@ -821,7 +860,7 @@ fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: 
         b_for_b,
         true,
     );
-    let filtered_b = production_query_core::coverage_scope_result(
+    let filtered_b = production_scope_result(
         after_b_recovered.0,
         after_b_recovered.1,
     );
@@ -918,6 +957,117 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
     let coverage_safe = production_query_core::projection_is_safe(true, true, true, true, true);
     assert(!coverage_unsafe);
     assert(coverage_safe);
+}
+
+exec fn log_group_kind_binding() {
+    let log_group = [65u8, 87, 83, 58, 58, 76, 111, 103, 115, 58, 58, 76, 111, 103, 71, 114, 111, 117, 112];
+    let other_kind = [65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 73, 110, 115, 116, 97, 110, 99, 101];
+    assert(production_query_core::LOG_GROUP_CATALOG_KIND == "AWS::Logs::LogGroup");
+    assert(production_query_core::EC2_INSTANCE_CATALOG_KIND == "AWS::EC2::Instance");
+    let same_kind = production_query_core::native_kind_equality(&log_group, &log_group);
+    let other_kind_matches = production_query_core::native_kind_equality(&other_kind, &log_group);
+    assert(same_kind);
+    assert(!other_kind_matches);
+}
+
+fn log_group_question_ids() {
+    let pack = production_query_core::LOG_GROUP_PACK_NUMBER as u32;
+    assert(pack == 16);
+    let identifiers = production_query_core::Question::Identifiers.ordinal();
+    let count_by_account = production_query_core::Question::CountByAccount.ordinal();
+    let count_by_region = production_query_core::Question::CountByRegion.ordinal();
+    let by_state = production_query_core::Question::ByState.ordinal();
+    let missing_details = production_query_core::Question::MissingDetails.ordinal();
+    assert(identifiers == 1);
+    assert(count_by_account == 2);
+    assert(count_by_region == 3);
+    assert(by_state == 4);
+    assert(missing_details == 5);
+    assert(pack * 10 + identifiers == 161);
+    assert(pack * 10 + count_by_account == 162);
+    assert(pack * 10 + count_by_region == 163);
+    assert(pack * 10 + by_state == 164);
+    assert(pack * 10 + missing_details == 165);
+}
+
+exec fn adverse_scope_is_never_admitted() {
+    let kind = [65u8, 87, 83, 58, 58, 76, 111, 103, 115, 58, 58, 76, 111, 103, 71, 114, 111, 117, 112];
+    let account_a = [49u8; 12];
+    let account_b = [50u8; 12];
+    let east = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
+    let west = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
+    let a = production_query_core::new_coverage_scope(&kind, &account_a, &east);
+    let b = production_query_core::new_coverage_scope(&kind, &account_b, &west);
+
+    let a_all = production_scope_step_bytes(
+        false, true, a, &kind, None, None, true,
+    );
+    let b_all = production_scope_step_bytes(
+        a_all.0, a_all.1, b, &kind, None, None, false,
+    );
+    let all_unknown = production_scope_result(b_all.0, b_all.1);
+    let all_admission = production_query_core::coverage_admission(all_unknown);
+    assert(!all_unknown);
+    assert(all_admission matches Err(
+        production_query_core::CoverageAdmissionError::CoverageIncomplete,
+    ));
+
+    proof {
+        assert(account_a[0] != account_b[0]);
+        assert(east[3] != west[3]);
+    }
+    let a_for_b = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_b), Some(&west), false,
+    );
+    let b_for_b = production_scope_step_bytes(
+        a_for_b.0, a_for_b.1, b, &kind, Some(&account_b), Some(&west), true,
+    );
+    let account_b_eligible = production_scope_result(
+        b_for_b.0, b_for_b.1,
+    );
+    let account_b_admission = production_query_core::coverage_admission(account_b_eligible);
+    assert(account_b_eligible);
+    assert(account_b_admission matches Ok(()));
+
+    let a_for_a = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_a), Some(&east), false,
+    );
+    let b_for_a = production_scope_step_bytes(
+        a_for_a.0, a_for_a.1, b, &kind, Some(&account_a), Some(&east), true,
+    );
+    let account_a_unknown = production_scope_result(
+        b_for_a.0, b_for_a.1,
+    );
+    let account_a_admission = production_query_core::coverage_admission(account_a_unknown);
+    assert(!account_a_unknown);
+    assert(account_a_admission matches Err(
+        production_query_core::CoverageAdmissionError::CoverageIncomplete,
+    ));
+
+    let a_recovered = production_scope_step_bytes(
+        false, true, a, &kind, Some(&account_a), Some(&east), true,
+    );
+    let b_recovered = production_scope_step_bytes(
+        a_recovered.0, a_recovered.1, b, &kind, Some(&account_a), Some(&east), true,
+    );
+    let account_a_recovered = production_scope_result(
+        b_recovered.0, b_recovered.1,
+    );
+    let account_a_recovered_admission =
+        production_query_core::coverage_admission(account_a_recovered);
+    assert(account_a_recovered);
+    assert(account_a_recovered_admission matches Ok(()));
+}
+
+exec fn identity_repeat_and_projection_safety() {
+    let duplicate = production_query_core::classify_identity_repeat(true, true);
+    let conflict = production_query_core::classify_identity_repeat(true, false);
+    let safe = production_query_core::projection_is_safe(true, true, true, true, true);
+    let unknown_coverage = production_query_core::projection_is_safe(true, true, false, true, true);
+    assert(duplicate == production_query_core::IdentityRepeat::Duplicate);
+    assert(conflict == production_query_core::IdentityRepeat::Conflict);
+    assert(safe);
+    assert(!unknown_coverage);
 }
 
 fn main() {
