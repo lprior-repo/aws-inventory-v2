@@ -226,20 +226,11 @@ async fn try_create_group<S: ProjectionStore, G: GraphBackend>(
         .map_err(entry_graph_error)
 }
 
-struct PreparedEntry<S: ProjectionSnapshotRead> {
+struct CheckedEntry {
     index: usize,
     key: ResourceKey,
     revision: i64,
-    state: PreparedState<S>,
-}
-
-enum PreparedState<S> {
-    Deleted,
-    Missing { snapshot: S },
-    Present {
-        resource: crate::inventory::ProjectionResource,
-        snapshot: S,
-    },
+    deleted: bool,
 }
 
 async fn deliver_window<S: ProjectionStore, G: GraphBackend>(
@@ -256,24 +247,24 @@ async fn deliver_window<S: ProjectionStore, G: GraphBackend>(
         .map(|(index, entry)| (index, entry.clone()))
         .collect();
     let mut reads = stream::iter(targets)
-        .map(|(index, entry)| async move { (index, prepare_entry(store, index, &entry).await) })
+        .map(|(index, entry)| async move { (index, check_entry(store, index, entry).await) })
         .buffer_unordered(PROJECTION_FANOUT)
         .collect::<Vec<_>>()
         .await;
     reads.sort_by_key(|(index, _)| *index);
-    let mut prepared = Vec::with_capacity(reads.len());
+    let mut checked = Vec::with_capacity(reads.len());
     let mut read_error = None;
     for (_, result) in reads {
         match result {
-            Ok(entry) if read_error.is_none() => prepared.push(entry),
+            Ok(entry) if read_error.is_none() => checked.push(entry),
             Ok(_) => {}
             Err(error) if read_error.is_none() => read_error = Some(error),
             Err(_) => {}
         }
     }
 
-    let mut writes = stream::iter(prepared)
-        .map(|entry| async move { deliver_prepared(client, entry, batch_limit).await })
+    let mut writes = stream::iter(checked)
+        .map(|entry| async move { deliver_checked(store, client, entry, batch_limit).await })
         .buffer_unordered(PROJECTION_FANOUT)
         .collect::<Vec<_>>()
         .await;
@@ -293,68 +284,69 @@ async fn deliver_window<S: ProjectionStore, G: GraphBackend>(
     }
 }
 
-async fn prepare_entry<S: ProjectionStore>(
+async fn check_entry<S: ProjectionStore>(
     store: &S,
     index: usize,
-    entry: &PendingProjection,
-) -> Result<PreparedEntry<S::Snapshot>, EntryError> {
-    let key = entry.key.clone().ok_or(EntryError::Projection(
+    entry: PendingProjection,
+) -> Result<CheckedEntry, EntryError> {
+    let key = entry.key.ok_or(EntryError::Projection(
         ProjectionError::InvalidConfiguration,
     ))?;
-    if entry.deleted {
-        return Ok(PreparedEntry {
-            index,
-            key,
-            revision: entry.revision,
-            state: PreparedState::Deleted,
-        });
+    if !entry.deleted {
+        let mut snapshot = store.begin_projection_snapshot().await?;
+        snapshot.resource(&key).await?;
+        snapshot.finish().await?;
     }
-    let mut snapshot = store.begin_projection_snapshot().await?;
-    let state = match snapshot.resource(&key).await? {
-        Some(resource) => PreparedState::Present { resource, snapshot },
-        None => PreparedState::Missing { snapshot },
-    };
-    Ok(PreparedEntry {
+    Ok(CheckedEntry {
         index,
         key,
         revision: entry.revision,
-        state,
+        deleted: entry.deleted,
     })
 }
 
-async fn deliver_prepared<G: GraphBackend, S: ProjectionSnapshotRead>(
+async fn deliver_checked<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
     client: &G,
-    entry: PreparedEntry<S>,
+    entry: CheckedEntry,
     batch_limit: u16,
 ) -> (usize, Result<ProjectionAck, EntryError>) {
-    let result = match entry.state {
-        PreparedState::Deleted => client
-            .delete_node(&entry.key)
-            .await
-            .map_err(entry_graph_error),
-        PreparedState::Missing { snapshot } => async {
-            snapshot.finish().await?;
-            client.delete_node(&entry.key).await.map_err(entry_graph_error)
-        }
-        .await,
-        PreparedState::Present {
-            resource,
-            mut snapshot,
-        } => async {
-            client
-                .upsert_node(&node_row(resource))
-                .await
-                .map_err(entry_graph_error)?;
-            client.clear_tags(&entry.key).await.map_err(entry_graph_error)?;
-            project_tags(&mut snapshot, client, &entry.key, batch_limit).await?;
-            deliver_incident_edges(&mut snapshot, client, &entry.key, batch_limit).await?;
-            snapshot.finish().await?;
-            Ok::<_, EntryError>(())
-        }
-        .await,
+    let CheckedEntry {
+        index,
+        key,
+        revision,
+        deleted,
+    } = entry;
+    let result = write_entry(store, client, &key, deleted, batch_limit)
+        .await
+        .and_then(|()| ProjectionAck::new(key, revision).map_err(EntryError::from));
+    (index, result)
+}
+
+async fn write_entry<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
+    client: &G,
+    key: &ResourceKey,
+    deleted: bool,
+    batch_limit: u16,
+) -> Result<(), EntryError> {
+    if deleted {
+        return client.delete_node(key).await.map_err(entry_graph_error);
     }
-    .and_then(|()| ProjectionAck::new(entry.key, entry.revision).map_err(EntryError::from));
-    (entry.index, result)
+    let mut snapshot = store.begin_projection_snapshot().await?;
+    let Some(resource) = snapshot.resource(key).await? else {
+        snapshot.finish().await?;
+        return client.delete_node(key).await.map_err(entry_graph_error);
+    };
+    client
+        .upsert_node(&node_row(resource))
+        .await
+        .map_err(entry_graph_error)?;
+    client.clear_tags(key).await.map_err(entry_graph_error)?;
+    project_tags(&mut snapshot, client, key, batch_limit).await?;
+    deliver_incident_edges(&mut snapshot, client, key, batch_limit).await?;
+    snapshot.finish().await?;
+    Ok(())
 }
 
 async fn deliver_incident_edges<G: GraphBackend>(
