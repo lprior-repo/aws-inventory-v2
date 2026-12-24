@@ -47,6 +47,9 @@ impl WorkloadKind {
 }
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy]) -> i128{v: if policy == 0 { v == 16 } else { v == 10_000 }}))]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == super::policy_threshold_spec(check),
+))]
 pub const fn policy_threshold(check: CheckId) -> i128 {
     match check {
         CheckId::OversizedServerlessMinimum => 16,
@@ -92,6 +95,9 @@ fn checked_difference(left: i128, right: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@policy], observed: i128, configured: i128, target: i128) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == super::checked_excess_spec(check, observed, configured, target),
+))]
 pub(super) fn checked_excess(
     check: CheckId,
     observed: i128,
@@ -104,24 +110,22 @@ pub(super) fn checked_excess(
     let required = match check {
         CheckId::OversizedServerlessMinimum => {
             let whole = observed / 8;
-            if observed % 8 == 0 {
-                whole
-            } else {
-                whole.checked_add(1)?
-            }
-            .max(4)
+            let rounded = if observed % 8 == 0 { whole } else { whole + 1 };
+            if rounded < 4 { 4 } else { rounded }
         }
         CheckId::ProvisionedIopsHeadroom => {
-            let scaled = checked_product(observed, 5)?;
+            let scaled = match checked_product(observed, 5) {
+                Some(value) => value,
+                None => return None,
+            };
             let whole = scaled / 4;
-            if scaled % 4 == 0 {
-                whole
-            } else {
-                whole.checked_add(1)?
-            }
+            if scaled % 4 == 0 { whole } else { whole + 1 }
         }
     };
-    Some(checked_difference(target, required)?.max(0))
+    match checked_difference(target, required) {
+        Some(value) => Some(if value > 0 { value } else { 0 }),
+        None => None,
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
