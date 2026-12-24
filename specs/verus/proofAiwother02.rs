@@ -166,6 +166,13 @@ pub fn threshold(amount: i128) -> MoneyThreshold {
 /// The accepted OpenSearch witness crosses the same scoped production core
 /// used by consumer::evaluate, not a detached mirror.
 fn witness_opensearch_priced() {
+    assert(classify_scoped(
+        CheckId::IdleOpenSearchDomain,
+        opensearch_ev(4, 5, ControlScope::None),
+        opensearch_scope(),
+        node_rate(),
+        threshold(100_000_000),
+    ) == Classification::Priced { monthly_savings: 233_600_000 });
     let result = assess_scoped(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::None),
@@ -187,6 +194,13 @@ fn witness_opensearch_priced() {
 /// The accepted EFS witness prices measured unused MB/s, never the total
 /// provisioned throughput, and is isolated from the OpenSearch ID.
 fn witness_efs_priced_on_measured_unused() {
+    assert(classify_scoped(
+        CheckId::UnusedEfsThroughput,
+        efs_ev(40, 64, ControlScope::None),
+        efs_scope(),
+        mbps_rate(),
+        threshold(100_000_000),
+    ) == Classification::Priced { monthly_savings: 120_000_000 });
     let result = assess_scoped(
         CheckId::UnusedEfsThroughput,
         efs_ev(40, 64, ControlScope::None),
@@ -333,6 +347,13 @@ fn witness_quote_bridge_rejects_invalid_currency_or_usage() {
 /// longer resolves; a later successful typed quote recovers through the
 /// same amount bridge used by the production consumer.
 fn witness_quote_rejection_then_recovery() {
+    assert(classify_scoped(
+        CheckId::IdleOpenSearchDomain,
+        opensearch_ev(4, 5, ControlScope::None),
+        opensearch_scope(),
+        rate_from_typed_opensearch_quote(),
+        threshold(100_000_000),
+    ) == Classification::Priced { monthly_savings: 233_600_000 });
     let ev = opensearch_ev(4, 5, ControlScope::None);
     let scope = opensearch_scope();
     let recovered_before_rejection = assess_scoped(
@@ -427,6 +448,13 @@ fn witness_threshold_boundary() {
 }
 
 fn witness_protection_blocks_guidance() {
+    assert(classify_scoped(
+        CheckId::IdleOpenSearchDomain,
+        opensearch_ev(4, 5, ControlScope::Protected),
+        opensearch_scope(),
+        node_rate(),
+        threshold(100_000_000),
+    ) == Classification::Priced { monthly_savings: 233_600_000 });
     let assessment = assess_scoped(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::Protected),
