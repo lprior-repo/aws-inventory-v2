@@ -29,7 +29,7 @@ pub enum StreamMode {
     result == (free_bytes <= capacity_bytes && free_bytes as int * 5 >= capacity_bytes as int * 4),
 ))]
 pub fn free_capacity_at_least_eighty_percent(free_bytes: u64, capacity_bytes: u64) -> bool {
-    free_bytes <= capacity_bytes && free_bytes >= capacity_bytes - capacity_bytes / 5
+    free_bytes <= capacity_bytes && free_bytes >= capacity_bytes.saturating_sub(capacity_bytes / 5)
 }
 
 /// Exact pure signal gate shared by Kinesis classification and its proof contract.
@@ -80,6 +80,8 @@ pub fn kinesis_empty_signal(
     result.is_some() == (capacity_gib <= u64::MAX / 1_073_741_824),
     result.is_some() ==> result.unwrap() as int == capacity_gib as int * 1_073_741_824,
 ))]
+// The guard below makes the multiplication overflow-free; Flux proves that postcondition.
+#[allow(clippy::arithmetic_side_effects)]
 pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     if capacity_gib > u64::MAX / 1_073_741_824 {
         return None;

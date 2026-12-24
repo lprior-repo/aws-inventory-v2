@@ -306,7 +306,12 @@ fn same_capture(left: &AssessedCapture<'_>, right: &AssessedCapture<'_>) -> bool
 pub const CONSUMER_HISTORY_DAYS: usize = 30;
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
 
-pub type ConsumerDays = [Option<u32>; CONSUMER_HISTORY_DAYS];
+/// Consumer evidence over the lookback window: observed days and the highest count seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsumerDays {
+    observed: [bool; CONSUMER_HISTORY_DAYS],
+    window_max: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsumerSnapshot {
@@ -319,17 +324,22 @@ pub fn consumer_days_from_snapshots(
     interval_start_ms: u64,
     interval_end_ms: u64,
 ) -> ConsumerDays {
-    let mut days: ConsumerDays = [None; CONSUMER_HISTORY_DAYS];
+    let last_day = CONSUMER_HISTORY_DAYS.saturating_sub(1);
+    let mut days = ConsumerDays {
+        observed: [false; CONSUMER_HISTORY_DAYS],
+        window_max: 0,
+    };
     for snapshot in snapshots {
         if snapshot.observed_at_ms < interval_start_ms || snapshot.observed_at_ms > interval_end_ms
         {
             continue;
         }
-        let offset = (snapshot.observed_at_ms - interval_start_ms) / DAY_MS;
-        let index = offset.min(CONSUMER_HISTORY_DAYS as u64 - 1) as usize;
-        if let Some(day) = days.get_mut(index) {
-            *day = Some(day.map_or(snapshot.count, |seen| seen.max(snapshot.count)));
+        let offset = snapshot.observed_at_ms.saturating_sub(interval_start_ms) / DAY_MS;
+        let index = usize::try_from(offset).map_or(last_day, |day| day.min(last_day));
+        if let Some(day) = days.observed.get_mut(index) {
+            *day = true;
         }
+        days.window_max = days.window_max.max(snapshot.count);
     }
     days
 }
@@ -752,6 +762,7 @@ fn finding_binding_matches(observation: Observation<'_>) -> bool {
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn classify_fsx(
     kind: &str,
@@ -819,11 +830,11 @@ fn classify_fsx(
 }
 
 fn consumer_window_max(days: &ConsumerDays) -> u32 {
-    days.iter().flatten().copied().max().unwrap_or(0)
+    days.window_max
 }
 
 fn consumer_history_complete(days: &ConsumerDays) -> bool {
-    days.iter().all(Option::is_some)
+    days.observed.iter().all(|seen| *seen)
 }
 
 #[allow(clippy::too_many_arguments)]
