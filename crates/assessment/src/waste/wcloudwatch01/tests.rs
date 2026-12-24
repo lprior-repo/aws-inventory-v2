@@ -8,6 +8,49 @@ fn stale_storage_qualification_uses_positive_stored_bytes_and_zero_window() {
     assert!(flux_core::stale_storage_qualifies(u64::MAX, true));
 }
 
+#[test]
+fn stale_storage_arithmetic_overflow_is_not_assessed() {
+    let mut overflow = evidence();
+    overflow.billed_gib_month_micros = Observed::Known(u64::MAX);
+    overflow.price_quote = Some(PriceQuote {
+        source: QuoteSource::SyntheticFixture,
+        partition: QuotePartition::Aws,
+        service: QuoteService::CloudWatchLogs,
+        region: "us-east-1".to_owned(),
+        unit: QuoteUnit::GibMonth,
+        currency: "USD".to_owned(),
+        price_microusd_per_gib_month: u64::MAX,
+    });
+    assert_eq!(
+        evaluate_stale_billed_log_storage(&overflow).disposition,
+        Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn exclusion_uses_the_proven_predicate_at_both_sites() {
+    let exclusion_disposition = Disposition::Finding {
+        class: FindingClass::Exclusion,
+        reason: FindingReason::ProtectedResource,
+    };
+    for exemption in [true, false] {
+        for audit in [true, false] {
+            let mut evidence = evidence();
+            evidence.retention_exemption = Observed::Known(exemption);
+            evidence.security_or_audit = Observed::Known(audit);
+            let excluded = flux_core::is_excluded(exemption, audit);
+            assert_eq!(
+                evaluate_infinite_log_retention(&evidence).disposition == exclusion_disposition,
+                excluded
+            );
+            assert_eq!(
+                evaluate_stale_billed_log_storage(&evidence).disposition == exclusion_disposition,
+                excluded
+            );
+        }
+    }
+}
+
 fn evidence() -> LogGroupEvidence {
     LogGroupEvidence {
         account: "synthetic-account".to_owned(),

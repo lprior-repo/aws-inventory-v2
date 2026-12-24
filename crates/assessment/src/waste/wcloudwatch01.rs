@@ -7,7 +7,7 @@ use crate::evidence::fact::{
 
 #[path = "wcloudwatch01/flux_core.rs"]
 pub mod flux_core;
-pub use flux_core::{DailyIncomingObservation, Observed, STALE_LOOKBACK_DAYS};
+pub use flux_core::{DailyIncomingObservation, Observed, STALE_LOOKBACK_DAYS, is_excluded};
 
 pub const MAX_DAILY_OBSERVATIONS: usize = STALE_LOOKBACK_DAYS;
 pub const MAX_EVIDENCE_ROWS: usize = MAX_LOG_ENTRIES / 2;
@@ -89,8 +89,6 @@ pub enum NotAssessedReason {
         window_days: usize,
     },
     ConflictingEvidence,
-    InvalidQuantity,
-    IncompatibleQuote,
     ArithmeticOverflow,
 }
 
@@ -116,7 +114,6 @@ pub enum NoEconomicClaimReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuoteSource {
     SyntheticFixture,
-    Catalog,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -467,7 +464,7 @@ pub fn evaluate_infinite_log_retention(evidence: &LogGroupEvidence) -> CheckResu
             );
         }
     };
-    if security_or_audit || retention_exemption {
+    if is_excluded(retention_exemption, security_or_audit) {
         return excluded(id, evidence);
     }
     waste_finding(
@@ -479,18 +476,26 @@ pub fn evaluate_infinite_log_retention(evidence: &LogGroupEvidence) -> CheckResu
     )
 }
 
-fn stale_storage_economic_effect(evidence: &LogGroupEvidence) -> EconomicEffect {
+fn stale_storage_economic_effect(
+    evidence: &LogGroupEvidence,
+) -> Result<EconomicEffect, NotAssessedReason> {
     if evidence.billed_quantity_source != Observed::Known(BILLING_SOURCE) {
-        return EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity);
+        return Ok(EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity,
+        ));
     }
     let quantity = match evidence.billed_gib_month_micros {
         Observed::Known(quantity) if quantity > 0 => quantity,
         Observed::Known(_) | Observed::Missing | Observed::Partial => {
-            return EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity);
+            return Ok(EconomicEffect::NoEconomicClaim(
+                NoEconomicClaimReason::NoVerifiedOpportunity,
+            ));
         }
     };
     if evidence.price_quote.is_none() {
-        return EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote);
+        return Ok(EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::MissingPriceQuote,
+        ));
     }
     let Some(quote) = matched_quote(evidence) else {
         let reason = if evidence.price_quote.as_ref().is_some_and(|quote| {
@@ -500,16 +505,18 @@ fn stale_storage_economic_effect(evidence: &LogGroupEvidence) -> EconomicEffect 
         } else {
             NoEconomicClaimReason::UnitMismatch
         };
-        return EconomicEffect::NoEconomicClaim(reason);
+        return Ok(EconomicEffect::NoEconomicClaim(reason));
     };
-    let Some(baseline) = i128::from(quantity)
+    let product = i128::from(quantity)
         .checked_mul(i128::from(quote.price_microusd_per_gib_month))
-        .map(|amount| amount / BILLING_QUANTITY_SCALE)
-        .filter(|amount| *amount > 0)
-    else {
-        return EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity);
-    };
-    EconomicEffect::AvoidableSavings {
+        .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+    let baseline = product / BILLING_QUANTITY_SCALE;
+    if baseline == 0 {
+        return Ok(EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity,
+        ));
+    }
+    Ok(EconomicEffect::AvoidableSavings {
         key: format!("cloudwatch.log-storage:{}", evidence.resource_id),
         quantity_gib_month_micros: quantity,
         quantity_unit: "GiB-month",
@@ -519,7 +526,7 @@ fn stale_storage_economic_effect(evidence: &LogGroupEvidence) -> EconomicEffect 
         delta_microusd: baseline,
         currency: "USD",
         period: "month",
-    }
+    })
 }
 
 pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckResult {
@@ -665,14 +672,18 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
             );
         }
     };
-    if retention_exemption || security_or_audit {
+    if is_excluded(retention_exemption, security_or_audit) {
         return excluded(id, evidence);
     }
+    let economic_effect = match stale_storage_economic_effect(evidence) {
+        Ok(economic_effect) => economic_effect,
+        Err(reason) => return not_assessed(id, evidence, reason),
+    };
     waste_finding(
         id,
         evidence,
         FindingReason::StaleBilledLogStorage,
-        stale_storage_economic_effect(evidence),
+        economic_effect,
         Remediation::OwnerReviewIngestionSourceAndRetention,
     )
 }
