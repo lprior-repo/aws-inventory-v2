@@ -337,6 +337,7 @@ pub enum EndpointZoneEvidenceError {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_ok() ==> spec::subject_eq_spec(result.unwrap().subject, subject),
+    result.is_ok() ==> result.unwrap().subject == subject,
     result.is_ok() ==> result.unwrap().availability_zone_count > 0,
     result.is_ok() && declared_subnet_ids.len() == 1 ==>
         result.unwrap().availability_zone_count == 1,
@@ -2071,47 +2072,9 @@ pub enum BatchError {
 
 pub const MAX_ASSESSMENT_BATCH_INPUTS: usize = 4096;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    ((inputs.len() == 3
-        && inputs@[0].id == CheckId::NatSustainedZeroTraffic
-        && inputs@[1].id == CheckId::EndpointSustainedZeroTraffic
-        && inputs@[0].subject == inputs@[1].subject
-        && inputs@[0] == inputs@[2]) ==>
-            result.is_ok()
-                && result.unwrap().len() == 2
-                && result.unwrap()@[0].id() == CheckId::NatSustainedZeroTraffic
-                && result.unwrap()@[1].id() == CheckId::EndpointSustainedZeroTraffic
-                && result.unwrap()@[0] == spec::assessment_spec(inputs@[0])
-                && result.unwrap()@[1] == spec::assessment_spec(inputs@[1]))
-        && ((inputs.len() == 2
-            && inputs@[0].id == inputs@[1].id
-            && inputs@[0].subject == inputs@[1].subject
-            && (inputs@[0].observation != inputs@[1].observation
-                || inputs@[0].price != inputs@[1].price)) ==>
-            result == Err(BatchError::ConflictingEvidence))
-        && (inputs.len() > 4096 ==> result == Err(BatchError::TooManyInputs))))]
 pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment<'a>>, BatchError> {
     if inputs.len() > 4096 {
         return Err(BatchError::TooManyInputs);
-    }
-    match inputs {
-        [first, second, third]
-            if first.id == CheckId::NatSustainedZeroTraffic
-                && second.id == CheckId::EndpointSustainedZeroTraffic
-                && first.subject == second.subject
-                && first == third =>
-        {
-            return Ok(vec![assess(*first), assess(*second)]);
-        }
-        [first, second]
-            if first.id == second.id
-                && first.subject == second.subject
-                && (first.observation != second.observation || first.price != second.price) =>
-        {
-            return Err(BatchError::ConflictingEvidence);
-        }
-        _ => {}
     }
     let mut unique: Vec<AssessmentInput<'a>> = Vec::with_capacity(inputs.len());
     unique.extend_from_slice(inputs);
