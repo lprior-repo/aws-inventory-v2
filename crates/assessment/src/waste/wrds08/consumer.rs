@@ -39,6 +39,8 @@ pub enum PublishError {
     NotUnpriced,
     #[error("RDS dependency scope does not match the resource account")]
     DependencyScopeMismatch,
+    #[error("RDS unpriced item is assessed for a different resource")]
+    SubjectMismatch,
     #[error("RDS unpriced finding is not bound in its assessment view")]
     UnboundFinding,
     #[error("RDS unpriced publication has no section")]
@@ -61,6 +63,9 @@ pub fn publish_unpriced(
 ) -> Result<UnpricedPublication, PublishError> {
     if !matches!(item.classification, Classification::FindingUnpriced { .. }) {
         return Err(PublishError::NotUnpriced);
+    }
+    if item.subject_digest != Some(*observation.resource.digest().as_bytes()) {
+        return Err(PublishError::SubjectMismatch);
     }
     let account = observation.resource.account.as_str().as_bytes();
     if observation.scope.strip_prefix(b"aws/") != Some(account) {

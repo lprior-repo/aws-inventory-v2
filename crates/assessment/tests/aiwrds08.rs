@@ -33,6 +33,15 @@ fn observation_end() -> i64 {
     STARTED_AT + POLICY.lookback_seconds
 }
 
+fn rds_clone_key(region: &Region, id: &str) -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid fixture account"),
+        region: region.clone(),
+        kind: Kind::parse("aws::rds::dbinstance").expect("valid fixture kind"),
+        id: ResourceId::parse(id).expect("valid fixture resource id"),
+    }
+}
+
 fn evidence(subject: [u8; 32]) -> RdsEvidence {
     let ended_at = observation_end();
     RdsEvidence {
@@ -264,15 +273,10 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
     let region = Region::parse("us-east-1").expect("valid fixture region");
     let index = offer_index(region.clone());
     let rate = indexed_rate(&index, &region);
-    let accepted_evidence = evidence([7; 32]);
+    let resource = rds_clone_key(&region, "clone-7");
+    let accepted_evidence = evidence(*resource.digest().as_bytes());
     let result = assess(accepted_evidence, &region, rate);
     let item = &result.publication()[0];
-    let resource = ResourceKey {
-        account: AccountId::parse("123456789012").expect("valid fixture account"),
-        region: region.clone(),
-        kind: Kind::parse("aws::rds::dbinstance").expect("valid fixture kind"),
-        id: ResourceId::parse("clone-7").expect("valid fixture resource id"),
-    };
     let observation = UnpricedObservation {
         resource: &resource,
         scope: b"aws/123456789012",
@@ -304,6 +308,28 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
     assert!(matches!(
         publish_unpriced(observation, &rejected.items()[0]),
         Err(PublishError::NotUnpriced)
+    ));
+}
+
+#[test]
+fn unpriced_item_for_another_resource_is_not_published() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let assessed = rds_clone_key(&region, "clone-7");
+    let other = rds_clone_key(&region, "clone-8");
+    let result = assess(evidence(*assessed.digest().as_bytes()), &region, rate);
+    let observation = UnpricedObservation {
+        resource: &other,
+        scope: b"aws/123456789012",
+        source: POLICY.aws_source.as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([3; 32]),
+        period: 1,
+        observed_at_ms: 1_800_000_000_000,
+    };
+    assert!(matches!(
+        publish_unpriced(observation, &result.publication()[0]),
+        Err(PublishError::SubjectMismatch)
     ));
 }
 
