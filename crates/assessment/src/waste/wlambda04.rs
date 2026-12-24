@@ -263,9 +263,7 @@ impl LambdaTelemetryObservation {
         let expected_source = LambdaTelemetrySource::CorrelatedInvocationRecords;
         let expected_source_id = match check {
             CheckId::HighRetrySpend => "correlated-invocation-records:RetryAttemptCount",
-            CheckId::RecursiveInvocationCost => {
-                "correlated-invocation-records:RecursiveChainDepth"
-            }
+            CheckId::RecursiveInvocationCost => "correlated-invocation-records:RecursiveChainDepth",
         };
         if record.evidence_source() != self.source.evidence_source()
             || self.source != expected_source
