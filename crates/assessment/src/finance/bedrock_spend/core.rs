@@ -110,38 +110,6 @@ pub(super) fn classify_model<'a>(
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub(super) open spec fn classify_model_input_spec<'a>(
-        observed_model: Option<&'a str>,
-        model_valid: bool,
-        inference_scope: bool,
-    ) -> (ModelClass<'a>, bool) {
-        (
-            classify_model_spec(observed_model, model_valid, inference_scope),
-            !inference_scope || observed_model.is_some(),
-        )
-    }
-}
-
-#[cfg_attr(
-    inventory_verus,
-    verifier::when_used_as_spec(classify_model_input_spec)
-)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_model_input_spec(observed_model, model_valid, inference_scope),
-))]
-pub(super) fn classify_model_input<'a>(
-    observed_model: Option<&'a str>,
-    model_valid: bool,
-    inference_scope: bool,
-) -> (ModelClass<'a>, bool) {
-    (
-        classify_model(observed_model, model_valid, inference_scope),
-        !inference_scope || observed_model.is_some(),
-    )
-}
-
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_add_spec))]
 #[cfg_attr(flux, flux::sig(fn(total_usage: i128, total_spend: i128, usage: i128, spend: i128) -> Option<(i128[total_usage + usage], i128[total_spend + spend])>[i128::MIN <= total_usage + usage && total_usage + usage <= i128::MAX && i128::MIN <= total_spend + spend && total_spend + spend <= i128::MAX]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -190,6 +158,34 @@ pub(super) enum SpendFoldError {
     InvalidGroup,
     CurrencyMismatch { row_number: usize },
     Overflow { row_number: usize },
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn outcome_complete_spec(lines: Seq<SpendFoldLine>) -> bool {
+        forall |index: int| 0 <= index < lines.len() ==> #[trigger] lines[index].model_known
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == outcome_complete_spec(lines@),
+))]
+pub(super) fn outcome_complete(lines: &[SpendFoldLine]) -> bool {
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= lines.len(),
+            forall |line_index: int| 0 <= line_index < index as int
+                ==> #[trigger] lines@[line_index].model_known,
+        decreases lines.len() - index,
+    ))]
+    while index < lines.len() {
+        if !lines[index].model_known {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }
 
 #[cfg(inventory_verus)]

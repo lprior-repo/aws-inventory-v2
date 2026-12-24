@@ -55,13 +55,46 @@ proof fn missing_model_dimension_is_excluded_from_known_model_totals(model_valid
 {
 }
 
-proof fn missing_model_marks_production_evidence_incomplete()
+proof fn missing_model_line_makes_outcome_incomplete(
+    lines: Seq<bedrock_core::SpendFoldLine>,
+    index: int,
+)
+    requires
+        0 <= index < lines.len(),
+        !lines[index].model_known,
     ensures
-        match bedrock_core::classify_model_input(None, true, true) {
-            (bedrock_core::ModelClass::Unknown, evidence_complete) => !evidence_complete,
-            _ => false,
-        },
+        !bedrock_core::outcome_complete_spec(lines),
 {
+}
+
+#[verus_verify]
+fn missing_model_line_is_reported_incomplete() -> (complete: bool)
+    ensures
+        !complete,
+{
+    let lines = [
+        bedrock_core::SpendFoldLine {
+            model_known: true,
+            row_number: 3,
+            usage_units: 10,
+            spend_units: 100,
+            currency: [85u8, 83u8, 68u8],
+            is_credit: false,
+        },
+        bedrock_core::SpendFoldLine {
+            model_known: false,
+            row_number: 4,
+            usage_units: 5,
+            spend_units: 50,
+            currency: [85u8, 83u8, 68u8],
+            is_credit: false,
+        },
+    ];
+    let complete = bedrock_core::outcome_complete(&lines);
+    proof {
+        missing_model_line_makes_outcome_incomplete(lines@, 1);
+    }
+    complete
 }
 
 #[verus_verify]
@@ -78,24 +111,6 @@ fn credit_zero_group_folds_to_zero_usage_and_net_spend()
 }
 
 
-proof fn production_model_evidence_classification_matches_contract(
-    model: Option<&str>,
-    model_valid: bool,
-    inference_scope: bool,
-) -> (state: (bedrock_core::ModelClass, bool))
-    ensures
-        state == bedrock_core::classify_model_input_spec(model, model_valid, inference_scope),
-        state.0 == bedrock_core::ModelClass::Unknown ==> !state.1,
-        match state.0 {
-            bedrock_core::ModelClass::Known(_) => state.1,
-            bedrock_core::ModelClass::Unknown => !state.1,
-            bedrock_core::ModelClass::InvalidModelId => state.1,
-            bedrock_core::ModelClass::Excluded => state.1,
-        },
-        state.0 == bedrock_core::ModelClass::Excluded ==> state.1,
-{
-    bedrock_core::classify_model_input(model, model_valid, inference_scope)
-}
 
 
 fn main() {

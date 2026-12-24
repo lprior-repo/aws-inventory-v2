@@ -6,15 +6,6 @@ extern crate flux_core;
 #[path = "../../crates/assessment/src/finance/bedrock_spend/core.rs"]
 mod bedrock_core;
 
-#[cfg_attr(flux, flux::sig(fn(model: Option<&str>, valid: bool, in_scope: bool) -> (bedrock_core::ModelClass, bool)))]
-fn production_model_evidence_state(
-    model: Option<&str>,
-    valid: bool,
-    in_scope: bool,
-) -> (bedrock_core::ModelClass<'_>, bool) {
-    bedrock_core::classify_model_input(model, valid, in_scope)
-}
-
 #[cfg_attr(flux, flux::sig(fn() -> bedrock_core::ModelClass[3]))]
 fn known_model_evidence_is_known() -> bedrock_core::ModelClass<'static> {
     bedrock_core::classify_model(Some("anthropic.claude-3-haiku"), true, true)

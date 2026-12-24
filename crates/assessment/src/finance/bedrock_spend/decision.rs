@@ -587,7 +587,6 @@ pub(super) fn aggregate<'row, 'data, 'model>(
     contributions
         .try_reserve_exact(lines.len())
         .map_err(|_| BedrockSpendError::AllocationFailure)?;
-    let mut complete = true;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant forall |index: int| 0 <= index < contributions@.len()
             ==> contributions@[index].source.line_item_type() != "Credit"
@@ -601,7 +600,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             },
         )?;
         let observed_model = evidence.map(|entry| entry.model_id);
-        let (model_class, model_evidence_complete) = super::core::classify_model_input(
+        let model_class = super::core::classify_model(
             observed_model,
             observed_model.is_some_and(valid_model_id),
             is_bedrock_spend_candidate(line),
@@ -631,9 +630,6 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 continue;
             }
         };
-        if !model_evidence_complete {
-            complete = false;
-        }
         contributions.push(Contribution {
             key: BedrockSpendKey {
                 model,
@@ -747,6 +743,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
         }));
     }
 
+    let complete = super::core::outcome_complete(&fold_lines);
     let mut totals = Vec::new();
     totals
         .try_reserve_exact(contributions.len())
