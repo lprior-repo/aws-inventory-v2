@@ -896,7 +896,7 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
         CheckId::FirewallEndpoint => 15,
-        CheckId::Accelerator => 15,
+        CheckId::Accelerator => 7,
     }
 }
 
@@ -1961,7 +1961,7 @@ pub open spec fn price_interval_matches_spec(price: BoundPrice, interval: Interv
 
 pub open spec fn source_mask_for_subject_spec(check_id: CheckId, subject: Subject) -> u8 {
     match check_id {
-        CheckId::FirewallEndpoint => 7,
+        CheckId::FirewallEndpoint => 15,
         CheckId::Accelerator => 7,
     }
 }
