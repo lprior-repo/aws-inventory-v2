@@ -352,15 +352,48 @@ fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
     assert(core.at_least == balancing_core::spec::policy_core_spec(id).at_least);
     assert(core.price_unit == balancing_core::spec::policy_core_spec(id).price_unit);
     // Executable construction pairs each spec witness with its exec counterpart.
+    let interval_value = make_interval();
+    let region_value = make_region();
+    let provenance_value = make_provenance();
+    let first_load_balancer = if subject == 8 { 7 } else { subject };
+    let second_load_balancer = if subject == 8 {
+        8u64
+    } else if subject == u64::MAX {
+        subject
+    } else {
+        (subject + 1) as u64
+    };
+    let configuration = LoadBalancerConfiguration {
+        scheme: LoadBalancerScheme::InternetFacing,
+        availability_zones_digest: repeated_digest_exec(1u8),
+        listener_rules_digest: repeated_digest_exec(2u8),
+        target_set_digest: repeated_digest_exec(3u8),
+    };
+    let duplicate_pair = DuplicatePairEvidence {
+        first_load_balancer,
+        second_load_balancer,
+        first_configuration: Some(configuration),
+        second_configuration: Some(configuration),
+        configuration_window: Some(interval_value),
+        ownership: PairOwnership::Redundant,
+    };
+    let listener_references = ListenerReferenceEvidence {
+        rule_count: Some(0),
+        target_count: Some(0),
+        service_count: Some(0),
+        owner_verified: Some(true),
+        shared: false,
+        health_check: false,
+    };
     let result = Observation {
         id,
         subject,
-        region: make_region(),
+        region: region_value,
         kind: core.kind,
         source: Some(core.source),
         dependency_source: Some(core.dependency_source),
-        provenance: Some(make_provenance()),
-        interval: Some(make_interval()),
+        provenance: Some(provenance_value),
+        interval: Some(interval_value),
         scope: EvidenceScope::Complete,
         signal: Some(
             Signal {
@@ -370,39 +403,24 @@ fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
                 billable_quantity_scaled: Some(10_000_000_000),
                 active_counterexample: false,
                 listener_references: if id == CheckId::UnreferencedSharedListener {
-                    Some(ListenerReferenceEvidence {
-                        rule_count: Some(0),
-                        target_count: Some(0),
-                        service_count: Some(0),
-                        owner_verified: Some(true),
-                        shared: false,
-                        health_check: false,
-                    })
+                    Some(listener_references)
                 } else { None },
                 duplicate_pair: if id == CheckId::DuplicateOverlappingLoadBalancer {
-                    Some(DuplicatePairEvidence {
-                        first_load_balancer: if subject == 8 { 7 } else { subject },
-                        second_load_balancer: if subject == 8 { 8u64 } else if subject == u64::MAX { subject } else { (subject + 1) as u64 },
-                        first_configuration: Some(LoadBalancerConfiguration {
-                            scheme: LoadBalancerScheme::InternetFacing,
-                            availability_zones_digest: repeated_digest_exec(1u8),
-                            listener_rules_digest: repeated_digest_exec(2u8),
-                            target_set_digest: repeated_digest_exec(3u8),
-                        }),
-                        second_configuration: Some(LoadBalancerConfiguration {
-                            scheme: LoadBalancerScheme::InternetFacing,
-                            availability_zones_digest: repeated_digest_exec(1u8),
-                            listener_rules_digest: repeated_digest_exec(2u8),
-                            target_set_digest: repeated_digest_exec(3u8),
-                        }),
-                        configuration_window: Some(make_interval()),
-                        ownership: PairOwnership::Redundant,
-                    })
+                    Some(duplicate_pair)
                 } else { None },
             },
         ),
         protection: Protection::None,
     };
+    assert(interval_value == interval());
+    assert(region_value == region());
+    assert(provenance_value == provenance());
+    assert(configuration == LoadBalancerConfiguration {
+        scheme: LoadBalancerScheme::InternetFacing,
+        availability_zones_digest: repeated_digest(1u8),
+        listener_rules_digest: repeated_digest(2u8),
+        target_set_digest: repeated_digest(3u8),
+    });
     result
 }
 

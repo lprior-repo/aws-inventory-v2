@@ -1139,16 +1139,11 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(quantity_valid);
                     assert(pair_configuration_invalid);
                     assert(observation_fault_spec(*observation)
-                        == Some(NotAssessedReason::MissingPairConfiguration)) by {
-                        reveal(observation_fault_spec);
-                        reveal(policy_core_spec);
-                        reveal(quantity_within_interval_spec);
-                    };
+                        == Some(NotAssessedReason::MissingPairConfiguration));
                 }
                 return Some(NotAssessedReason::MissingPairConfiguration);
             }
-            let pair_ownership_invalid = pair.ownership == PairOwnership::Unverified;
-            if pair_ownership_invalid {
+            if matches!(pair.ownership, PairOwnership::Unverified) {
                 #[cfg(inventory_verus)]
                 proof! {
                     reveal(observation_fault_spec);
@@ -1158,19 +1153,15 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                     assert(quantity_valid);
                     assert(!pair_configuration_invalid);
                     assert(pair.ownership == PairOwnership::Unverified);
+                    assert(observation.id == CheckId::DuplicateOverlappingLoadBalancer);
+                    assert(pair.first_load_balancer != pair.second_load_balancer);
+                    assert(pair.first_load_balancer == observation.subject
+                        || pair.second_load_balancer == observation.subject);
+                    assert(pair.first_configuration.is_some());
+                    assert(pair.second_configuration.is_some());
+                    assert(pair.configuration_window == observation.interval);
                     assert(observation_fault_spec(*observation)
-                        == Some(NotAssessedReason::MissingPairOwnership)) by {
-                        reveal(observation_fault_spec);
-                        reveal(policy_core_spec);
-                        reveal(quantity_within_interval_spec);
-                        assert(observation.id == CheckId::DuplicateOverlappingLoadBalancer);
-                        assert(pair.first_load_balancer != pair.second_load_balancer);
-                        assert(pair.first_load_balancer == observation.subject
-                            || pair.second_load_balancer == observation.subject);
-                        assert(pair.first_configuration.is_some());
-                        assert(pair.second_configuration.is_some());
-                        assert(pair.configuration_window == observation.interval);
-                    };
+                        == Some(NotAssessedReason::MissingPairOwnership));
                 }
                 return Some(NotAssessedReason::MissingPairOwnership);
             }
@@ -1255,33 +1246,18 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
 ) -> bool {
     let result = match signal {
         Some(signal) => {
-            let unit_matches = matches!(
-                (signal.unit, policy.unit),
-                (
-                    SignalUnit::ListenerReferences,
-                    SignalUnit::ListenerReferences
-                ) | (
-                    SignalUnit::OverlappingLoadBalancers,
-                    SignalUnit::OverlappingLoadBalancers
-                )
-            );
-            let state_matches = matches!(
-                (signal.state, policy.state),
-                (SignalState::Shared, SignalState::Shared)
-                    | (SignalState::Unshared, SignalState::Unshared)
-                    | (SignalState::Overlapping, SignalState::Overlapping)
-                    | (SignalState::Disjoint, SignalState::Disjoint)
-            );
-            let threshold_result = threshold_met(signal.count, policy.threshold, policy.at_least);
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(decision::threshold_met_spec);
-                assert(threshold_result == decision::threshold_met_spec(
-                    signal.count as int,
-                    policy.threshold as int,
-                    policy.at_least,
-                ));
-            }
+            let unit_matches = match (signal.unit, policy.unit) {
+                (SignalUnit::ListenerReferences, SignalUnit::ListenerReferences) => true,
+                (SignalUnit::OverlappingLoadBalancers, SignalUnit::OverlappingLoadBalancers) => true,
+                _ => false,
+            };
+            let state_matches = match (signal.state, policy.state) {
+                (SignalState::Shared, SignalState::Shared) => true,
+                (SignalState::Unshared, SignalState::Unshared) => true,
+                (SignalState::Overlapping, SignalState::Overlapping) => true,
+                (SignalState::Disjoint, SignalState::Disjoint) => true,
+                _ => false,
+            };
             let evidence_matches = match (
                 policy.unit,
                 signal.listener_references,
@@ -1310,11 +1286,21 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
                 }
                 _ => false,
             };
+            let threshold_result = threshold_met(signal.count, policy.threshold, policy.at_least);
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(decision::threshold_met_spec);
+                assert(threshold_result == decision::threshold_met_spec(
+                    signal.count as int,
+                    policy.threshold as int,
+                    policy.at_least,
+                ));
+            }
             unit_matches
                 && state_matches
+                && evidence_matches
                 && !signal.active_counterexample
                 && threshold_result
-                && evidence_matches
         }
         None => false,
     };
@@ -1386,16 +1372,17 @@ fn amount_fault<S: Copy>(price: &Price<S>) -> Option<UnpricedReason> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantity_matches_spec(*observation, *price)))]
 fn quantity_matches<S: Copy>(observation: &Observation<S>, price: &Price<S>) -> Option<bool> {
-    let result = observation.signal.and_then(|signal| {
-        signal
-            .billable_quantity_scaled
-            .map(|quantity_scaled| quantity_scaled == price.quantity_scaled)
-    });
+    let result = match observation.signal {
+        None => None,
+        Some(signal) => match signal.billable_quantity_scaled {
+            None => None,
+            Some(quantity_scaled) => Some(quantity_scaled == price.quantity_scaled),
+        },
+    };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == quantity_matches_spec(*observation, *price)) by {
-            reveal(quantity_matches_spec);
-        }
+        reveal(quantity_matches_spec);
+        assert(result == quantity_matches_spec(*observation, *price));
     }
     result
 }
@@ -1490,6 +1477,7 @@ proof fn price_fault_date_mismatch<S: Copy>(
 }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::rlimit(200000))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_fault_spec(*observation, *price)))]
 fn price_fault<S: Copy + PartialEq>(
     observation: &Observation<S>,
