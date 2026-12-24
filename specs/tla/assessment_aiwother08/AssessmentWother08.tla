@@ -3,29 +3,32 @@
 Stack-level model of other.expired_sandbox_stack.
 
 Mirrors crates/assessment/src/waste/wother08.rs:
-  classify  : environment -> status -> expiry (one day past the assessment instant)
-              -> retention protection; Finding and Retained are the only eligible outcomes
+  classify  : environment -> status -> expiry against the record's own assessment
+              instant minus one day -> retention protection; Finding and Retained are the
+              only eligible outcomes
   assess    : records are grouped per stack. A stack is modelled as the pair of its first
-              two records (a single-record stack repeats its record). Two records conflict
-              when they differ in evidence, inventory, or the stack named by the inventory
-              (Group::absorb). A conflict fails closed when some record is actionable (its
-              stack-level classification is not NotEligible) and is silent otherwise.
-              Resource membership is a per-record overlay, not part of the comparison.
+              two records (a single-record stack repeats its record); three or more records
+              are not modelled. Two records conflict when they differ in any field that
+              Group::absorb compares: the evidence (including the assessment instant), the
+              inventory's resource list, or the stack the inventory names. A conflict fails
+              closed when some record is actionable (its stack-level classification is not
+              NotEligible) and is silent otherwise. Whether the record's own resource is
+              listed is a per-record overlay and is not compared.
               The inventory/owner overlay applies only to would-be findings, using the
               first failing record. NotEligible is never recorded.
 
-The clock is fixed: assessed_at = 10, grace = 1, so the cutoff is 9 and an expiry
-<= 9 has passed by at least one day. Each stack is assessed exactly once.
+Each stack is assessed exactly once.
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
 Stacks == {"s1", "s2"}
-Cutoff == 9
+GraceSeconds == 1
 
 Envs == {"sandbox", "production", "unobserved"}
 Statuses == {"terminal", "active", "unobserved"}
 ExpiryMissing == -9999
 Expiries == {ExpiryMissing, 8, 9, 10, 11}
+Assessments == {10, 11}
 Protections == {"protected", "unprotected", "unobserved"}
 
 NotEligible == "not_eligible"
@@ -47,35 +50,43 @@ Outcomes == {NotEligible, Finding, Retained, NA_MissingEnv, NA_MissingStatus, NA
              NA_MissingProtection, NA_MissingStackInventory, NA_IncompleteStackInventory,
              NA_MissingOwner, NA_IncompleteOwner, NA_OwnerExempt, NA_Conflict, NA_WrongScope}
 
-\* stack: "same" when inventory.stack_id names the record's stack, "other" otherwise.
-\* member: "in_scope" when the record's resource is listed, "wrong_scope" otherwise.
-Case(env, status, expiry, prot, inv, owner, stack, member) ==
-  [env |-> env, status |-> status, expiry |-> expiry, prot |-> prot,
-   inv |-> inv, owner |-> owner, stack |-> stack, member |-> member]
+\* assessed: the record's assessment instant.
+\* stack:    "same" when inventory.stack_id names the record's stack; otherwise a foreign id.
+\* ids:      the inventory's resource list, "full" or "partial".
+\* member:   "in_scope" when the record's own resource is listed, "wrong_scope" otherwise.
+Base == [env |-> "sandbox", status |-> "terminal", expiry |-> 8, prot |-> "unprotected",
+         inv |-> "complete", owner |-> "clear", assessed |-> 10, stack |-> "same",
+         ids |-> "full", member |-> "in_scope"]
 
 CaseList == <<
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "protected", "complete", "clear", "same", "in_scope"),
-  Case("production", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("unobserved", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "unobserved", 8, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "active", 8, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", ExpiryMissing, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 11, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 9, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 10, "unprotected", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unobserved", "complete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "missing", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "incomplete", "clear", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "missing", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "incomplete", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "exempt", "same", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "same", "wrong_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "other", "in_scope"),
-  Case("sandbox", "terminal", 8, "protected", "missing", "clear", "same", "in_scope")
+  Base,
+  [Base EXCEPT !.prot = "protected"],
+  [Base EXCEPT !.env = "production"],
+  [Base EXCEPT !.env = "unobserved"],
+  [Base EXCEPT !.status = "unobserved"],
+  [Base EXCEPT !.status = "active"],
+  [Base EXCEPT !.expiry = ExpiryMissing],
+  [Base EXCEPT !.expiry = 11],
+  [Base EXCEPT !.expiry = 9],
+  [Base EXCEPT !.expiry = 10],
+  [Base EXCEPT !.prot = "unobserved"],
+  [Base EXCEPT !.inv = "missing"],
+  [Base EXCEPT !.inv = "incomplete"],
+  [Base EXCEPT !.owner = "missing"],
+  [Base EXCEPT !.owner = "incomplete"],
+  [Base EXCEPT !.owner = "exempt"],
+  [Base EXCEPT !.member = "wrong_scope"],
+  [Base EXCEPT !.stack = "other1"],
+  [Base EXCEPT !.stack = "other2"],
+  [Base EXCEPT !.ids = "partial"],
+  [Base EXCEPT !.assessed = 11],
+  [Base EXCEPT !.assessed = 11, !.expiry = 10],
+  [Base EXCEPT !.prot = "protected", !.inv = "missing"]
 >>
 CaseSet == {CaseList[i] : i \in 1..Len(CaseList)}
 Pairs == CaseSet \X CaseSet
+
+Cutoff(c) == c.assessed - GraceSeconds
 
 ClassifyEvidence(c) ==
   IF c.env = "unobserved" THEN NA_MissingEnv
@@ -83,13 +94,13 @@ ClassifyEvidence(c) ==
   ELSE IF c.status = "unobserved" THEN NA_MissingStatus
   ELSE IF c.status = "active" THEN NotEligible
   ELSE IF c.expiry = ExpiryMissing THEN NA_MissingExpiry
-  ELSE IF c.expiry > Cutoff THEN NotEligible
+  ELSE IF c.expiry > Cutoff(c) THEN NotEligible
   ELSE IF c.prot = "unobserved" THEN NA_MissingProtection
   ELSE IF c.prot = "protected" THEN Retained
   ELSE Finding
 
 InventoryOutcome(c) ==
-  IF c.member = "wrong_scope" \/ c.stack = "other" THEN NA_WrongScope
+  IF c.member = "wrong_scope" \/ c.stack # "same" THEN NA_WrongScope
   ELSE IF c.inv = "missing" THEN NA_MissingStackInventory
   ELSE IF c.inv = "incomplete" THEN NA_IncompleteStackInventory
   ELSE IF c.owner = "missing" THEN NA_MissingOwner
@@ -97,8 +108,8 @@ InventoryOutcome(c) ==
   ELSE IF c.owner = "exempt" THEN NA_OwnerExempt
   ELSE Finding
 
-\* Group::absorb compares evidence, inventory and the inventory's stack. Membership of the
-\* record's resource is a per-record overlay, so it is erased before the comparison.
+\* Group::absorb compares the evidence, the inventory's resource list and the inventory's
+\* stack. The record's own membership is a per-record overlay, so it is erased first.
 Core(c) == [c EXCEPT !.member = "in_scope"]
 Conflicting(p) == Core(p[1]) # Core(p[2])
 
@@ -153,7 +164,7 @@ FindingRequiresEligibility ==
       /\ cases[s][1].env = "sandbox"
       /\ cases[s][1].status = "terminal"
       /\ cases[s][1].expiry # ExpiryMissing
-      /\ cases[s][1].expiry <= Cutoff
+      /\ cases[s][1].expiry <= Cutoff(cases[s][1])
       /\ cases[s][1].prot = "unprotected"
       /\ GroupInventoryOutcome(cases[s]) = Finding
 

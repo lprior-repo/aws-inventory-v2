@@ -192,6 +192,32 @@ fn records_naming_different_stacks_conflict() {
 }
 
 #[test]
+fn records_assessed_at_different_times_conflict() {
+    let expired = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut later_assessment = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    later_assessment.evidence.assessed_at_unix_seconds = Some(NOW + 1);
+    assert_eq!(
+        assess(&[expired, later_assessment]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+}
+
+#[test]
+fn records_with_different_resource_lists_conflict() {
+    let mut narrow = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    narrow.inventory.resource_ids = &[RESOURCE_A];
+    let wide = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    assert_eq!(
+        assess(&[narrow, wide]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+}
+
+#[test]
 fn inventory_for_another_stack_or_unlisted_resource_fails_closed() {
     let mut wrong_stack = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     wrong_stack.inventory.stack_id =
