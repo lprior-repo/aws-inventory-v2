@@ -6,9 +6,11 @@ Mirrors crates/assessment/src/waste/wother08.rs:
   classify  : environment -> status -> expiry (one day past the assessment instant)
               -> retention protection; Finding and Retained are the only eligible outcomes
   assess    : records are grouped per stack. A stack is modelled as the pair of its first
-              two records (a single-record stack repeats its record). Conflict means the
-              records differ; a conflict fails closed when some record is actionable
-              (its stack-level classification is not NotEligible) and is silent otherwise.
+              two records (a single-record stack repeats its record). Two records conflict
+              when they differ in evidence, inventory, or the stack named by the inventory
+              (Group::absorb). A conflict fails closed when some record is actionable (its
+              stack-level classification is not NotEligible) and is silent otherwise.
+              Resource membership is a per-record overlay, not part of the comparison.
               The inventory/owner overlay applies only to would-be findings, using the
               first failing record. NotEligible is never recorded.
 
@@ -45,29 +47,32 @@ Outcomes == {NotEligible, Finding, Retained, NA_MissingEnv, NA_MissingStatus, NA
              NA_MissingProtection, NA_MissingStackInventory, NA_IncompleteStackInventory,
              NA_MissingOwner, NA_IncompleteOwner, NA_OwnerExempt, NA_Conflict, NA_WrongScope}
 
-Case(env, status, expiry, prot, inv, owner, scope) ==
+\* stack: "same" when inventory.stack_id names the record's stack, "other" otherwise.
+\* member: "in_scope" when the record's resource is listed, "wrong_scope" otherwise.
+Case(env, status, expiry, prot, inv, owner, stack, member) ==
   [env |-> env, status |-> status, expiry |-> expiry, prot |-> prot,
-   inv |-> inv, owner |-> owner, scope |-> scope]
+   inv |-> inv, owner |-> owner, stack |-> stack, member |-> member]
 
 CaseList == <<
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 8, "protected", "complete", "clear", "in_scope"),
-  Case("production", "terminal", 8, "unprotected", "complete", "clear", "in_scope"),
-  Case("unobserved", "terminal", 8, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "unobserved", 8, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "active", 8, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", ExpiryMissing, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 11, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 9, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 10, "unprotected", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 8, "unobserved", "complete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "missing", "clear", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "incomplete", "clear", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "missing", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "incomplete", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "exempt", "in_scope"),
-  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "wrong_scope"),
-  Case("sandbox", "terminal", 8, "protected", "missing", "clear", "in_scope")
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "protected", "complete", "clear", "same", "in_scope"),
+  Case("production", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("unobserved", "terminal", 8, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "unobserved", 8, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "active", 8, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", ExpiryMissing, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 11, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 9, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 10, "unprotected", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unobserved", "complete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "missing", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "incomplete", "clear", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "missing", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "incomplete", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "exempt", "same", "in_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "same", "wrong_scope"),
+  Case("sandbox", "terminal", 8, "unprotected", "complete", "clear", "other", "in_scope"),
+  Case("sandbox", "terminal", 8, "protected", "missing", "clear", "same", "in_scope")
 >>
 CaseSet == {CaseList[i] : i \in 1..Len(CaseList)}
 Pairs == CaseSet \X CaseSet
@@ -84,7 +89,7 @@ ClassifyEvidence(c) ==
   ELSE Finding
 
 InventoryOutcome(c) ==
-  IF c.scope = "wrong_scope" THEN NA_WrongScope
+  IF c.member = "wrong_scope" \/ c.stack = "other" THEN NA_WrongScope
   ELSE IF c.inv = "missing" THEN NA_MissingStackInventory
   ELSE IF c.inv = "incomplete" THEN NA_IncompleteStackInventory
   ELSE IF c.owner = "missing" THEN NA_MissingOwner
@@ -92,10 +97,10 @@ InventoryOutcome(c) ==
   ELSE IF c.owner = "exempt" THEN NA_OwnerExempt
   ELSE Finding
 
-\* A stack is the pair p = <<first, second>> of its records.
-\* Records conflict when they differ in any field: Group::absorb compares evidence and
-\* inventory, and scope is derived from inventory.stack_id (wother08.rs assess).
-Conflicting(p) == p[1] # p[2]
+\* Group::absorb compares evidence, inventory and the inventory's stack. Membership of the
+\* record's resource is a per-record overlay, so it is erased before the comparison.
+Core(c) == [c EXCEPT !.member = "in_scope"]
+Conflicting(p) == Core(p[1]) # Core(p[2])
 
 Actionable(p) ==
   ClassifyEvidence(p[1]) # NotEligible \/ ClassifyEvidence(p[2]) # NotEligible
@@ -178,6 +183,10 @@ NotReachedConflictingEvidence == ~(\E s \in Stacks : records[s] = <<NA_Conflict>
 NotReachedSilentConflict ==
   ~(\E s \in Stacks : done[s] /\ Conflicting(cases[s]) /\ ~Actionable(cases[s]))
 NotReachedWrongScope == ~(\E s \in Stacks : records[s] = <<NA_WrongScope>>)
+\* Two records with the same inventory and evidence, where only one resource is listed.
+NotReachedMemberPairWrongScope ==
+  ~(\E s \in Stacks :
+      records[s] = <<NA_WrongScope>> /\ cases[s][1].member # cases[s][2].member)
 NotReachedBothFindings == ~(\A s \in Stacks : records[s] = <<Finding>>)
 NotReachedMixedOutcomes == ~(records["s1"] = <<Finding>> /\ records["s2"] = <<Retained>>)
 

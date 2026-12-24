@@ -11,6 +11,7 @@ AssessmentWother08.incomplete-owner-inventory.expect-violation.cfg	12	Invariant 
 AssessmentWother08.owner-exempt.expect-violation.cfg	12	Invariant NotReachedOwnerExempt is violated.
 AssessmentWother08.conflicting-evidence.expect-violation.cfg	12	Invariant NotReachedConflictingEvidence is violated.
 AssessmentWother08.wrong-scope.expect-violation.cfg	12	Invariant NotReachedWrongScope is violated.
+AssessmentWother08.member-pair-wrong-scope.expect-violation.cfg	12	Invariant NotReachedMemberPairWrongScope is violated.
 AssessmentWother08.both-findings.expect-violation.cfg	12	Invariant NotReachedBothFindings is violated.
 AssessmentWother08.mixed-outcomes.expect-violation.cfg	12	Invariant NotReachedMixedOutcomes is violated.
 AssessmentWother08.silent-conflict.expect-violation.cfg	12	Invariant NotReachedSilentConflict is violated.
