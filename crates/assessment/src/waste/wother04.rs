@@ -1448,6 +1448,7 @@ pub mod verus_defs {
         edition: None,
         active_dependencies: Some(0),
         retention_locked: locked,
+        scope: DependencyScope::Unknown,
     };
         let rates = ResolvedRates {
             unused_bundle_hours: Some(40),
@@ -1940,7 +1941,9 @@ pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates)
                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                 }
                 Some(sessions)
-                    if !flux_core::workspace_observation_complete(sessions.complete_daily_periods) =>
+                    if !flux_core::workspace_observation_complete(
+                        sessions.complete_daily_periods,
+                    ) =>
                 {
                     Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
                 }
