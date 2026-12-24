@@ -1,14 +1,23 @@
 use thiserror::Error;
 
-use super::decision::{
-    HOURS_PER_DAY, OBSERVATION_DAYS, QuoteBinding, RateQuote, pricing_scope_digest,
-};
+use super::decision::{HOURS_PER_DAY, OBSERVATION_DAYS, QuoteBinding, RateQuote};
 use crate::prices::p01::{Currency, DecimalScaled, PriceError, Unit, UsageQuantity};
 use crate::prices::p02::PriceIndex;
 use crate::prices::quote::{ItemPricingError, ItemRateQuery, price_item_quantity};
 
 const FIXED_POINT_SCALE: i128 = 10_000_000_000;
 const MINOR_UNITS_PER_MICRO_USD: i128 = 10_000;
+pub(super) const ELIGIBLE_SERVICE_CODE: &str = "AmazonSageMaker";
+
+/// Digest of the region and service code a quote was priced under.
+pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wml01-pricing-scope/v1\0");
+    hasher.update(region.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(service_code.as_bytes());
+    *hasher.finalize().as_bytes()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]

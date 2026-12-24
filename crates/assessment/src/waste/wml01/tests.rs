@@ -1,5 +1,5 @@
-use super::decision::{ELIGIBLE_SERVICE_CODE, pricing_scope_digest};
 use super::policy::{POLICIES, Signal};
+use super::quote::{ELIGIBLE_SERVICE_CODE, pricing_scope_digest};
 use super::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
     RateQuote, SignalSource, classify, required_minimum_replicas,

@@ -33,17 +33,6 @@ impl CheckId {
 pub const ELIGIBLE_KIND: &str = "AWS::SageMaker::Endpoint";
 pub const OBSERVATION_DAYS: usize = 30;
 pub const HOURS_PER_DAY: i128 = 24;
-pub const ELIGIBLE_SERVICE_CODE: &str = "AmazonSageMaker";
-
-/// Digest of the region and service code a quote was priced under.
-pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"aws-inventory/wml01-pricing-scope/v1\0");
-    hasher.update(region.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(service_code.as_bytes());
-    *hasher.finalize().as_bytes()
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalSource {

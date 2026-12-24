@@ -6,9 +6,9 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 use super::decision::{
-    CheckId, Classification, ELIGIBLE_KIND, ELIGIBLE_SERVICE_CODE, EndpointEvidence, RateQuote,
-    classify, pricing_scope_digest,
+    CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, RateQuote, classify,
 };
+use super::quote::{ELIGIBLE_SERVICE_CODE, pricing_scope_digest};
 
 pub const MAX_SAVINGS_RECOMMENDATIONS_BOUND: usize = MAX_SAVINGS_RECOMMENDATIONS;
 
