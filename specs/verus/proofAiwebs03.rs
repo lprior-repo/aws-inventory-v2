@@ -13,7 +13,9 @@ verus! {
         obs_iops: Option<UtilizationObservation>,
         protection: ProtectionState,
         tp_rate: Option<i128>,
+        tp_quote: Option<i128>,
         iops_rate: Option<i128>,
+        iops_quote: Option<i128>,
     ) -> Gp3VolumeEvidence {
         Gp3VolumeEvidence {
             volume_id: VolumeId(1),
@@ -24,7 +26,9 @@ verus! {
             observed_iops_p95: obs_iops,
             protection,
             throughput_rate_per_excess_mbps: tp_rate,
+            throughput_quote_quantity_mbps: tp_quote,
             iops_rate_per_excess_unit: iops_rate,
+            iops_quote_quantity_units: iops_quote,
         }
     }
 
@@ -35,7 +39,7 @@ verus! {
     fn witness_throughput_priced() {
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), None),
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), Some(343), None, None),
         ) == Disposition::Finding {
             removable_quantity: 343,
             monthly_savings: 686,
@@ -43,10 +47,21 @@ verus! {
         });
     }
 
+    fn witness_throughput_1000_mbps_priced() {
+        assert(classify(
+            CheckId::ExcessGp3Throughput,
+            gp3_vol(Some(1_000), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), Some(843), None, None),
+        ) == Disposition::Finding {
+            removable_quantity: 843,
+            monthly_savings: 1_686,
+            guidance: Guidance::Available,
+        });
+    }
+
     fn witness_iops_priced() {
         assert(classify(
             CheckId::ExcessGp3Iops,
-            gp3_vol(None, None, Some(16_000), Some(obs(4_000)), ProtectionState::Unprotected, None, Some(1)),
+            gp3_vol(None, None, Some(16_000), Some(obs(4_000)), ProtectionState::Unprotected, None, None, Some(1), Some(11_000)),
         ) == Disposition::Finding {
             removable_quantity: 11_000,
             monthly_savings: 11_000,
@@ -57,7 +72,7 @@ verus! {
     fn witness_throughput_boundary_either_side() {
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(399)), None, None, ProtectionState::Unprotected, Some(2), None),
+            gp3_vol(Some(500), Some(obs(399)), None, None, ProtectionState::Unprotected, Some(2), Some(1), None, None),
         ) == Disposition::Finding {
             removable_quantity: 1,
             monthly_savings: 2,
@@ -65,14 +80,14 @@ verus! {
         });
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(400)), None, None, ProtectionState::Unprotected, Some(2), None),
+            gp3_vol(Some(500), Some(obs(400)), None, None, ProtectionState::Unprotected, Some(2), None, None, None),
         ) == Disposition::NoFinding(NoFindingReason::NoRemovableCapacity));
     }
 
     fn witness_missing_observation_not_assessed() {
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), None, None, None, ProtectionState::Unprotected, Some(2), None),
+            gp3_vol(Some(500), None, None, None, ProtectionState::Unprotected, Some(2), Some(343), None, None),
         ) == Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence));
     }
 
@@ -80,7 +95,7 @@ verus! {
         let partial = UtilizationObservation { p95: 125, window_complete_30d: false };
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(partial), None, None, ProtectionState::Unprotected, Some(2), None),
+            gp3_vol(Some(500), Some(partial), None, None, ProtectionState::Unprotected, Some(2), Some(343), None, None),
         ) == Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete));
     }
 
@@ -89,14 +104,14 @@ verus! {
             CheckId::ExcessGp3Throughput,
             Gp3VolumeEvidence {
                 volume_type: VolumeType::Gp2,
-                ..gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), None)
+                ..gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), Some(343), None, None)
             },
         ) == Disposition::NotEligible);
         assert(classify(
             CheckId::ExcessGp3Iops,
             Gp3VolumeEvidence {
                 volume_type: VolumeType::Gp2,
-                ..gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), None)
+                ..gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), Some(343), None, None)
             },
         ) == Disposition::NotEligible);
     }
@@ -104,14 +119,28 @@ verus! {
     fn witness_missing_quote_no_economic_claim() {
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, None, None),
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), None, None, None),
         ) == Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote));
+    }
+
+    fn witness_quote_mismatch_no_economic_claim() {
+        assert(classify(
+            CheckId::ExcessGp3Throughput,
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(2), Some(300), None, None),
+        ) == Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote));
+    }
+
+    fn witness_zero_rate_no_positive_savings() {
+        assert(classify(
+            CheckId::ExcessGp3Throughput,
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Unprotected, Some(0), Some(343), None, None),
+        ) == Disposition::NoEconomicClaim(NoEconomicReason::NoPositiveSavings));
     }
 
     fn witness_protection_blocks_guidance() {
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Protected, Some(2), None),
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Protected, Some(2), Some(343), None, None),
         ) == Disposition::Finding {
             removable_quantity: 343,
             monthly_savings: 686,
@@ -119,7 +148,7 @@ verus! {
         });
         assert(classify(
             CheckId::ExcessGp3Throughput,
-            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Retained, Some(2), None),
+            gp3_vol(Some(500), Some(obs(125)), None, None, ProtectionState::Retained, Some(2), Some(343), None, None),
         ) == Disposition::Finding {
             removable_quantity: 343,
             monthly_savings: 686,
