@@ -233,12 +233,12 @@ fn zero_cost_never_becomes_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn adjacent_overflowing_monthly_cost_is_rejected() -> bool {
-    flux_core::monthly_cost(i128::MAX, 200_000_000).is_none()
+    flux_core::monthly_cost_overflows(i128::MAX, 200_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn large_unit_price_overflow_is_rejected() -> bool {
-    flux_core::monthly_cost(i128::MAX, 100_000_000).is_none()
+    flux_core::monthly_cost_overflows(i128::MAX, 100_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

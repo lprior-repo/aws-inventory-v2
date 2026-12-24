@@ -635,6 +635,46 @@ fn text_matches(value: &str, expected: &str) -> bool {
     value == expected
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b),))]
+fn backup_kind_eq(a: BackupKind, b: BackupKind) -> bool {
+    match (a, b) {
+        (BackupKind::RecoveryPoint, BackupKind::RecoveryPoint) => true,
+        (BackupKind::ClusterSnapshot, BackupKind::ClusterSnapshot) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verus_spec(result => ensures result == vault_state_unknown_spec(evidence),)
+)]
+fn vault_state_unknown(evidence: BackupEvidence<'_>) -> bool {
+    matches!(evidence.vault_lock_status, VaultLockStatus::Unknown)
+        || (match evidence.vault_lock_mode_ref {
+            Some(reference) => required_text_missing(Some(reference)),
+            None => true,
+        })
+        || (match evidence.retention_expires_at_ref {
+            Some(reference) => required_text_missing(Some(reference)),
+            None => true,
+        })
+        || (match evidence.vault_lock_mode {
+            Some(mode) => {
+                required_text_missing(Some(mode))
+                    || (text_matches(mode, "compliance") == text_matches(mode, "governance"))
+            }
+            None => true,
+        })
+        || (match evidence.retention_expires_at_ms {
+            Some(timestamp) => timestamp < 0,
+            None => true,
+        })
+        || matches!(evidence.protection_status, ProtectionStatus::Unknown)
+        || matches!(evidence.retention_status, RetentionStatus::Unknown)
+}
+
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn resource_evidence_reference_matches(
     scope: Option<&str>,
@@ -675,7 +715,7 @@ fn rate_matches_fields_exec(
     let currency_matches = text_matches(rate.currency, "USD");
     let scope_matches = text_matches(rate.dependency_scope, scope);
     let amount_nonnegative = rate.scaled_usd_per_gigabyte_month >= 0;
-    let unit_is_gib_month = rate.unit == PriceUnit::GigabyteMonth;
+    let unit_is_gib_month = matches!(rate.unit, PriceUnit::GigabyteMonth);
     let precision_is_cents = rate.fractional_digits == 2;
     let result = !source_missing
         && !currency_missing
@@ -819,6 +859,7 @@ verus_spec(result => ensures
         && evidence.vault_lock_status == VaultLockStatus::Enabled
         && evidence.protection_status != ProtectionStatus::Unknown
         && evidence.retention_status != RetentionStatus::Unknown
+        && !vault_state_unknown_spec(evidence)
         ==> result == Classification::Excluded,
     check == CheckId::OrphanedClusterSnapshot
         && !required_text_missing_spec(evidence.recovery_point_id)
@@ -832,6 +873,18 @@ verus_spec(result => ensures
         && evidence.observation_status == ObservationStatus::Complete
         && evidence.protection_status != ProtectionStatus::Unknown
         && evidence.retention_status != RetentionStatus::Unknown
+        && evidence.cluster_inventory_status == ClusterInventoryStatus::Complete
+        && evidence.cluster_ownership_status != ClusterOwnershipStatus::Active
+        && (match evidence.snapshot_age_days {
+            Some(age) => age >= 91,
+            None => false,
+        })
+        && !required_text_missing_spec(evidence.cluster_inventory_ref)
+        && !required_text_missing_spec(evidence.cluster_absence_ref)
+        && !required_text_missing_spec(evidence.measured_monthly_charge_ref)
+        && !required_text_missing_spec(evidence.binding_quote_ref)
+        && evidence.measured_monthly_charge_minor == Some(13_422)
+        && rate_matches_evidence_spec(evidence.rate.unwrap(), evidence)
         && evidence.cluster_absence_proof_status == AbsenceProofStatus::Trusted
         && evidence.cluster_ownership_status == ClusterOwnershipStatus::Absent
         && evidence.vault_lock_status == VaultLockStatus::Disabled
@@ -848,8 +901,11 @@ verus_spec(result => ensures
         && evidence.rate.unwrap().effective_from_ms == 0
         && evidence.rate.unwrap().effective_through_ms == i64::MAX
         && evidence.rate.unwrap().source == "fixture:dated-price"
-        && threshold <= 13_422
-        ==> result == (Classification::Priced { monthly_savings: 13_422 }),
+        ==> (if threshold <= 13_422 {
+            result == (Classification::Priced { monthly_savings: 13_422 })
+        } else {
+            result == Classification::BelowThreshold
+        }),
 ))]
 pub fn classify(
     check: CheckId,
@@ -877,7 +933,7 @@ pub fn classify(
         assert(evidence.observation_interval == Some(interval));
     }
 
-    let missing_required_status = evidence.observation_status == ObservationStatus::Missing;
+    let missing_required_status = matches!(evidence.observation_status, ObservationStatus::Missing);
     if missing_required_status {
         #[cfg(inventory_verus)]
         proof! {
@@ -895,7 +951,7 @@ pub fn classify(
         return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
     }
     let eligible_kind = check.eligible_kind();
-    if kind != eligible_kind {
+    if !backup_kind_eq(kind, eligible_kind) {
         #[cfg(inventory_verus)]
         proof! {
             reveal(eligible_kind_spec);
@@ -907,7 +963,8 @@ pub fn classify(
         }
         return Classification::NotMatched;
     }
-    let observation_unavailable = evidence.observation_status != ObservationStatus::Complete;
+    let observation_unavailable =
+        !matches!(evidence.observation_status, ObservationStatus::Complete);
     if observation_unavailable {
         #[cfg(inventory_verus)]
         let covers = observation_interval_covers(interval, lookback_days);
@@ -933,36 +990,14 @@ pub fn classify(
 
     match check {
         CheckId::VaultLockExcludedCleanup => {
-            if evidence.vault_lock_status == VaultLockStatus::Unknown
-                || (match evidence.vault_lock_mode_ref {
-                    Some(reference) => required_text_missing(Some(reference)),
-                    None => true,
-                })
-                || (match evidence.retention_expires_at_ref {
-                    Some(reference) => required_text_missing(Some(reference)),
-                    None => true,
-                })
-                || (match evidence.vault_lock_mode {
-                    Some(mode) => {
-                        required_text_missing(Some(mode))
-                            || (mode != "compliance" && mode != "governance")
-                    }
-                    None => true,
-                })
-                || (match evidence.retention_expires_at_ms {
-                    Some(timestamp) => timestamp < 0,
-                    None => true,
-                })
-                || evidence.protection_status == ProtectionStatus::Unknown
-                || evidence.retention_status == RetentionStatus::Unknown
-            {
+            if vault_state_unknown(evidence) {
                 return Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
             }
             match evidence.vault_lock_status {
                 VaultLockStatus::Enabled => Classification::Excluded,
                 VaultLockStatus::NotConfigured | VaultLockStatus::Disabled => {
-                    if evidence.protection_status == ProtectionStatus::Enforced
-                        || evidence.retention_status == RetentionStatus::Locked
+                    if !matches!(evidence.protection_status, ProtectionStatus::None)
+                        || !matches!(evidence.retention_status, RetentionStatus::None)
                         || (match evidence.retention_expires_at_ms {
                             Some(expires) => expires > interval.observed_at_ms,
                             None => false,
@@ -979,18 +1014,20 @@ pub fn classify(
             }
         }
         CheckId::OrphanedClusterSnapshot => {
-            if evidence.vault_lock_status == VaultLockStatus::Unknown
-                || evidence.protection_status == ProtectionStatus::Unknown
-                || evidence.retention_status == RetentionStatus::Unknown
+            if matches!(evidence.vault_lock_status, VaultLockStatus::Unknown)
+                || matches!(evidence.protection_status, ProtectionStatus::Unknown)
+                || matches!(evidence.retention_status, RetentionStatus::Unknown)
+                || !matches!(evidence.cluster_absence_proof_status, AbsenceProofStatus::Trusted)
+                || matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Unknown)
             {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
             }
-            if evidence.cluster_inventory_status != ClusterInventoryStatus::Complete {
+            if !matches!(evidence.cluster_inventory_status, ClusterInventoryStatus::Complete) {
                 return Classification::NotAssessed(
                     EvidenceUnavailable::IncompleteClusterInventory,
                 );
             }
-            if evidence.cluster_ownership_status == ClusterOwnershipStatus::Active {
+            if matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Active) {
                 return Classification::NotMatched;
             }
             let Some(snapshot_age_days) = evidence.snapshot_age_days else {
@@ -1000,13 +1037,13 @@ pub fn classify(
                 return Classification::NotMatched;
             }
             match flux_core::orphan_snapshot_gate_code(
-                evidence.cluster_absence_proof_status == AbsenceProofStatus::Trusted,
-                evidence.cluster_ownership_status != ClusterOwnershipStatus::Unknown,
-                evidence.cluster_ownership_status == ClusterOwnershipStatus::Active,
-                evidence.vault_lock_status != VaultLockStatus::Unknown,
-                evidence.vault_lock_status == VaultLockStatus::Disabled,
-                evidence.protection_status == ProtectionStatus::None,
-                evidence.retention_status == RetentionStatus::None,
+                matches!(evidence.cluster_absence_proof_status, AbsenceProofStatus::Trusted),
+                !matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Unknown),
+                matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Active),
+                !matches!(evidence.vault_lock_status, VaultLockStatus::Unknown),
+                matches!(evidence.vault_lock_status, VaultLockStatus::Disabled),
+                matches!(evidence.protection_status, ProtectionStatus::None),
+                matches!(evidence.retention_status, RetentionStatus::None),
             ) {
                 0 => return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence),
                 1 => return Classification::NotMatched,
@@ -1018,11 +1055,6 @@ pub fn classify(
             {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
             }
-            let (Some(stored_gib), Some(storage_class)) =
-                (evidence.stored_gib, evidence.storage_class)
-            else {
-                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
-            };
             let Some(measured_charge) = evidence.measured_monthly_charge_minor else {
                 return Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge);
             };
@@ -1035,15 +1067,20 @@ pub fn classify(
             if required_text_missing(evidence.binding_quote_ref) {
                 return Classification::UnpricedWaste(UnpricedReason::MissingBindingQuote);
             }
+            let (Some(stored_gib), Some(storage_class)) =
+                (evidence.stored_gib, evidence.storage_class)
+            else {
+                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
+            };
             let Some(rate) = evidence.rate else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingPrice);
             };
+            let scaled_price = rate.scaled_usd_per_gigabyte_month;
             if stored_gib < 0
-                || storage_class != BackupStorageClass::Warm
-                    && storage_class != BackupStorageClass::Cold
-                || rate.scaled_usd_per_gigabyte_month < 0
-                || rate.unit != PriceUnit::GigabyteMonth
-                || rate.currency != "USD"
+                || !matches!(storage_class, BackupStorageClass::Warm | BackupStorageClass::Cold)
+                || scaled_price < 0
+                || !matches!(rate.unit, PriceUnit::GigabyteMonth)
+                || !text_matches(rate.currency, "USD")
                 || rate.fractional_digits != 2
             {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
@@ -1051,8 +1088,10 @@ pub fn classify(
             if !rate_matches_evidence(rate, evidence) {
                 return Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
             }
-            let Some(monthly_cost) =
-                flux_core::monthly_cost(stored_gib, rate.scaled_usd_per_gigabyte_month)
+            if flux_core::monthly_cost_overflows(stored_gib, scaled_price) {
+                return Classification::ArithmeticOverflow;
+            }
+            let Some(monthly_cost) = flux_core::monthly_cost(stored_gib, scaled_price)
             else {
                 return Classification::ArithmeticOverflow;
             };

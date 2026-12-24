@@ -80,9 +80,61 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> bool{v: v == (stored_gib > 0 && scaled_usd_per_gigabyte_month > i128::MAX / stored_gib)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (stored_gib > 0
+        && stored_gib as int * scaled_usd_per_gigabyte_month as int > i128::MAX as int),
+))]
+pub(crate) fn monthly_cost_overflows(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> bool {
+    #[cfg(inventory_verus)]
+    proof! {
+        if stored_gib > 0 {
+            overflow_iff_quotient_exceeds(stored_gib, scaled_usd_per_gigabyte_month);
+        }
+    }
+    stored_gib > 0 && scaled_usd_per_gigabyte_month > i128::MAX / stored_gib
+}
+
+#[cfg(inventory_verus)]
+verus! {
+
+pub proof fn overflow_iff_quotient_exceeds(stored_gib: i128, scaled: i128)
+    requires
+        stored_gib > 0,
+    ensures
+        (stored_gib as int * scaled as int > i128::MAX as int)
+            == (scaled as int > i128::MAX as int / stored_gib as int),
+{
+    let s = stored_gib as int;
+    let x = scaled as int;
+    let m = i128::MAX as int;
+    let q = m / s;
+    let r = m % s;
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod(m, s);
+    vstd::arithmetic::div_mod::lemma_mod_pos_bound(m, s);
+    assert(m == s * q + r);
+    assert(0 <= r && r < s);
+    if x > q {
+        assert(x >= q + 1);
+        assert(s * x >= s * (q + 1)) by (nonlinear_arith)
+            requires s > 0, x >= q + 1;
+        assert(s * (q + 1) > m) by (nonlinear_arith)
+            requires m == s * q + r, r < s;
+    } else {
+        assert(s * x <= s * q) by (nonlinear_arith)
+            requires s > 0, x <= q;
+        assert(s * q <= m) by (nonlinear_arith)
+            requires m == s * q + r, r >= 0;
+    }
+}
+
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128[(stored_gib * scaled_usd_per_gigabyte_month / 762939453125) * 8192 + ((stored_gib * scaled_usd_per_gigabyte_month % 762939453125) * 8192 + 381469726563) / 762939453125]>[
     stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
-        && (stored_gib == 0 || scaled_usd_per_gigabyte_month <= i128::MAX / stored_gib)
+        && stored_gib * scaled_usd_per_gigabyte_month <= i128::MAX
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (stored_gib >= 0 && scaled_usd_per_gigabyte_month >= 0
@@ -99,18 +151,34 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
                 * 8192int + 381_469_726_563int)
                 / 762_939_453_125int,
 ))]
+#[allow(clippy::question_mark)]
 pub(crate) fn monthly_cost(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128> {
     if stored_gib < 0 || scaled_usd_per_gigabyte_month < 0 {
         return None;
     }
-    let product = checked_monthly_product(stored_gib, scaled_usd_per_gigabyte_month)?;
+    let product = match checked_monthly_product(stored_gib, scaled_usd_per_gigabyte_month) {
+        Some(value) => value,
+        None => return None,
+    };
     let denominator = 762_939_453_125;
     let quotient = product / denominator;
-    let whole_gigabytes = checked_monthly_product(quotient, 8192)?;
+    let whole_gigabytes = match checked_monthly_product(quotient, 8192) {
+        Some(value) => value,
+        None => return None,
+    };
     let remainder = product % denominator;
-    let scaled_remainder = checked_monthly_product(remainder, 8192)?;
-    let rounded_numerator = scaled_remainder.checked_add((denominator + 1) / 2)?;
-    let rounded_fraction = rounded_numerator.checked_div(denominator)?;
+    let scaled_remainder = match checked_monthly_product(remainder, 8192) {
+        Some(value) => value,
+        None => return None,
+    };
+    let rounded_numerator = match scaled_remainder.checked_add((denominator + 1) / 2) {
+        Some(value) => value,
+        None => return None,
+    };
+    let rounded_fraction = match rounded_numerator.checked_div(denominator) {
+        Some(value) => value,
+        None => return None,
+    };
     whole_gigabytes.checked_add(rounded_fraction)
 }
 

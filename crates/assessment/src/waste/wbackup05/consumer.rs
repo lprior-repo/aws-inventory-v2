@@ -324,17 +324,20 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
                 resource.kind.as_str() == "AWS::RDS::DBClusterSnapshot"
             }
         }
-        && evidence
-            .recovery_point_id
-            .is_some_and(|id| !id.is_empty() && resource.id.as_str().as_bytes() == id.as_bytes())
+        && match evidence.recovery_point_id {
+            Some(id) => !id.is_empty() && resource.id.as_str().as_bytes() == id.as_bytes(),
+            None => false,
+        }
         && evidence.kind == Some(check.eligible_kind())
         && !finding.finding().evidence_source().is_empty()
         && finding.finding().rule_id() == check.as_str().as_bytes()
-        && evidence
-            .dependency_scope
-            .is_none_or(|scope| !scope.is_empty())
-        && evidence.dependency_scope.is_none_or(|_| {
-            evidence_source_matches(
+        && match evidence.dependency_scope {
+            Some(scope) => !scope.is_empty(),
+            None => true,
+        }
+        && match evidence.dependency_scope {
+            None => true,
+            Some(_) => evidence_source_matches(
                 check,
                 evidence,
                 resource.account.as_str(),
@@ -342,8 +345,8 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
                 resource.kind.as_str(),
                 resource.id.as_str(),
                 finding.finding().evidence_source(),
-            )
-        })
+            ),
+        }
 }
 
 #[cfg(test)]

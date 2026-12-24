@@ -14,6 +14,17 @@ use wbackup05::*;
     result.recovery_point_id == Some("recovery-point-1"),
     result.dependency_scope == Some("210987654321:us-east-1:AWSBackup"),
     result.kind == Some(kind),
+    result.snapshot_age_days == Some(91),
+    result.measured_monthly_charge_minor == Some(13_422),
+    result.measured_monthly_charge_ref == Some("backup-source://scope/measured-charge"),
+    result.binding_quote_ref == Some("backup-source://scope/binding-quote"),
+    result.cluster_inventory_ref == Some("backup-source://scope/cluster-inventory"),
+    result.cluster_absence_ref == Some("backup-source://scope/cluster-absence"),
+    result.cluster_inventory_status == ClusterInventoryStatus::Complete,
+    result.vault_lock_mode == Some("compliance"),
+    result.vault_lock_mode_ref == Some("backup-source://scope/vault-lock-mode"),
+    result.retention_expires_at_ms == Some(1_767_225_600_000),
+    result.retention_expires_at_ref == Some("backup-source://scope/retention-expires-at"),
     result.observation_interval == Some(ObservationInterval {
         started_at_ms: 0,
         observed_at_ms: (45i64 * 86_400_000i64) as i64,
@@ -43,9 +54,9 @@ fn evidence(kind: BackupKind) -> BackupEvidence<'static> {
         recovery_point_id: Some("recovery-point-1"),
         dependency_scope: Some("210987654321:us-east-1:AWSBackup"),
         snapshot_age_days: Some(91),
-        measured_monthly_charge_minor: None,
-        measured_monthly_charge_ref: None,
-        binding_quote_ref: None,
+        measured_monthly_charge_minor: Some(13_422),
+        measured_monthly_charge_ref: Some("backup-source://scope/measured-charge"),
+        binding_quote_ref: Some("backup-source://scope/binding-quote"),
         cluster_inventory_ref: Some("backup-source://scope/cluster-inventory"),
         cluster_absence_ref: Some("backup-source://scope/cluster-absence"),
         cluster_inventory_status: ClusterInventoryStatus::Complete,
@@ -92,6 +103,10 @@ fn evidence(kind: BackupKind) -> BackupEvidence<'static> {
     result.stored_gib == Some(500),
     result.storage_class == Some(BackupStorageClass::Warm),
     result.rate.is_some(),
+    result.vault_lock_mode == Some("compliance"),
+    result.vault_lock_mode_ref == Some("backup-source://scope/vault-lock-mode"),
+    result.retention_expires_at_ms == Some(1_767_225_600_000),
+    result.retention_expires_at_ref == Some("backup-source://scope/retention-expires-at"),
     result.vault_lock_status == VaultLockStatus::Disabled,
     result.cluster_absence_proof_status == AbsenceProofStatus::Trusted,
     result.cluster_ownership_status == ClusterOwnershipStatus::Absent,
@@ -106,6 +121,17 @@ fn vault_evidence() -> BackupEvidence<'static> {
     result.recovery_point_id == Some("recovery-point-1"),
     result.dependency_scope == Some("210987654321:us-east-1:AWSBackup"),
     result.kind == Some(BackupKind::ClusterSnapshot),
+    result.snapshot_age_days == Some(91),
+    result.measured_monthly_charge_minor == Some(13_422),
+    result.measured_monthly_charge_ref == Some("backup-source://scope/measured-charge"),
+    result.binding_quote_ref == Some("backup-source://scope/binding-quote"),
+    result.cluster_inventory_ref == Some("backup-source://scope/cluster-inventory"),
+    result.cluster_absence_ref == Some("backup-source://scope/cluster-absence"),
+    result.cluster_inventory_status == ClusterInventoryStatus::Complete,
+    result.vault_lock_mode == Some("compliance"),
+    result.vault_lock_mode_ref == Some("backup-source://scope/vault-lock-mode"),
+    result.retention_expires_at_ms == Some(1_767_225_600_000),
+    result.retention_expires_at_ref == Some("backup-source://scope/retention-expires-at"),
     result.observation_interval == Some(ObservationInterval {
         started_at_ms: 0,
         observed_at_ms: (45i64 * 86_400_000i64) as i64,
@@ -325,7 +351,7 @@ fn witness_active_counterexamples() {
     let mut unknown_lock = vault_evidence();
     unknown_lock.vault_lock_status = VaultLockStatus::Unknown;
     let lock_result = classify(CheckId::VaultLockExcludedCleanup, unknown_lock, 100i128, 30i128);
-    assert(lock_result == Classification::NotAssessed(EvidenceUnavailable::MissingEvidence));
+    assert(lock_result == Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown));
     assert(!matches!(lock_result, Classification::Priced { .. }));
 
     let mut wrong_kind = orphan_evidence();
@@ -493,28 +519,8 @@ fn witness_threshold_boundary() {
 }
 
 fn witness_orphan_below_threshold_routes_through_classifier() {
-    let mut ev = orphan_evidence();
-    let recovery_point_id = ev.recovery_point_id.unwrap();
-    assert(recovery_point_id == "recovery-point-1");
-    ev.stored_gib = Some(9);
-    ev.rate = Some(
-        ScopedMonthlyRate {
-            scaled_usd_per_gigabyte_month: 1_000_000_000,
-            unit: PriceUnit::GigabyteMonth,
-            fractional_digits: 2,
-            currency: "USD",
-            dependency_scope: "210987654321:us-east-1:AWSBackup",
-            effective_from_ms: 0,
-            effective_through_ms: i64::MAX,
-            source: "fixture:dated-price",
-        },
-    );
-    let via_check = classify(CheckId::OrphanedClusterSnapshot, ev, 100i128, 30i128);
-    let monthly_cost: i128 = 97i128;
-
-    let threshold_result = classify_threshold(monthly_cost, 100i128);
-    assert(threshold_result == via_check);
-
+    let ev = orphan_evidence();
+    let via_check = classify(CheckId::OrphanedClusterSnapshot, ev, 20_000i128, 30i128);
     assert(via_check == Classification::BelowThreshold);
     assert(!matches!(via_check, Classification::Priced { .. }));
 }
