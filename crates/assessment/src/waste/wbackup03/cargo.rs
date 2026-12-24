@@ -691,9 +691,33 @@ pub(crate) struct DerivedSchedulePair {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (exists|i: int| 0 <= i < old(pairs)@.len()
+        && (old(pairs)@[i].active == Observed::Missing
+            || old(pairs)@[i].active == Observed::Partial))
+        ==> result == (Observed::Missing, Observed::Missing),
+))]
 pub(crate) fn derive_active_schedule_pairs(
-    mut pairs: Vec<DerivedSchedulePair>,
+    pairs: &mut Vec<DerivedSchedulePair>,
 ) -> (Observed<bool>, Observed<i64>) {
+    let mut index = 0;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= pairs.len(),
+            forall|item: int| 0 <= item < index ==>
+                pairs@[item].active != Observed::Missing
+                    && pairs@[item].active != Observed::Partial,
+        decreases pairs.len() - index,
+    ))]
+    while index < pairs.len() {
+        match pairs[index].active {
+            Observed::Missing | Observed::Partial => {
+                return (Observed::Missing, Observed::Missing);
+            }
+            Observed::Known(_) => {}
+        }
+        index += 1;
+    }
     let mut rule_ids = Vec::with_capacity(pairs.len());
     let mut frequencies = Vec::with_capacity(pairs.len());
     let mut expressions = Vec::with_capacity(pairs.len());
@@ -701,15 +725,13 @@ pub(crate) fn derive_active_schedule_pairs(
         invariant
             rule_ids.len() == frequencies.len(),
             rule_ids.len() == expressions.len(),
+        decreases pairs.len(),
     ))]
     loop {
         let Some(pair) = pairs.pop() else {
             break;
         };
-        let Observed::Known(active) = pair.active else {
-            return (Observed::Missing, Observed::Missing);
-        };
-        if active {
+        if pair.active == Observed::Known(true) {
             rule_ids.push(pair.rule_id);
             frequencies.push(pair.frequency);
             expressions.push(pair.expression);
@@ -775,7 +797,7 @@ mod schedule_pair_identity {
                 expression,
             });
         }
-        derive_active_schedule_pairs(identities)
+        derive_active_schedule_pairs(&mut identities)
     }
 }
 

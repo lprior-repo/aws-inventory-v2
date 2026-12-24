@@ -187,6 +187,30 @@ fn witness_duplicate_accepted_actual_output() {
     assert(classification == CoreOutcome::Waste { age_days: 0 });
 }
 
+fn witness_derive_unknown_active_missing() {
+    let mut pairs = vec![
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+        DerivedSchedulePair {
+            active: Observed::Partial,
+            rule_id: vec![114u8, 98u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+    ];
+    let ghost before = pairs@;
+    let result = derive_active_schedule_pairs(&mut pairs);
+    proof {
+        assert(before.len() == 2);
+        assert(before[1].active == Observed::Partial);
+    }
+    assert(result == (Observed::Missing, Observed::Missing));
+}
+
 fn witness_duplicate_short_window_actual_output() {
     let result = classify_duplicate_schedules(
         Observed::Known(20000 - 29),
