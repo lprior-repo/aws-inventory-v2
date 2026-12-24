@@ -19,7 +19,7 @@ impl StableId {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObservationKey {
     pub(crate) stable_id: [u8; STABLE_ID_BYTES],
     pub(crate) period: u64,
@@ -474,8 +474,13 @@ fn bases_match(left: AmountBasis, right: AmountBasis) -> bool {
         (AmountBasis::Absent, AmountBasis::Absent)
         | (AmountBasis::KnownZero, AmountBasis::KnownZero) => true,
         (AmountBasis::Gross { usd_micros: a }, AmountBasis::Gross { usd_micros: b })
-        | (AmountBasis::Incremental { usd_micros: a }, AmountBasis::Incremental { usd_micros: b })
-        | (AmountBasis::Uncertain { usd_micros: a }, AmountBasis::Uncertain { usd_micros: b }) => a == b,
+        | (
+            AmountBasis::Incremental { usd_micros: a },
+            AmountBasis::Incremental { usd_micros: b },
+        )
+        | (AmountBasis::Uncertain { usd_micros: a }, AmountBasis::Uncertain { usd_micros: b }) => {
+            a == b
+        }
         _ => false,
     }
 }

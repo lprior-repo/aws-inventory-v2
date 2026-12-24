@@ -189,7 +189,7 @@ pub(super) fn fixture() -> FixtureResult<CapturedQuestionFixture> {
 fn capture_with_scope_failure(
     fixture: &CapturedQuestionFixture,
     failure: CoverageFailure,
-) -> TestResult<(SnapshotTables, library::projection::CoverageReport)> {
+) -> TestResult<library::projection::BoundProjection> {
     let source = fixture.capture();
     let mut matched_scope = false;
     let scopes = source
@@ -451,15 +451,13 @@ pub(super) fn assert_rows(
 pub(super) async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -471,8 +469,7 @@ pub(super) async fn run_pack(
 pub(super) async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -480,8 +477,7 @@ pub(super) async fn run_consumer(
         .run(
             Subject::Backups,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -760,18 +756,17 @@ pub(super) fn assert_state_projection(tables: &SnapshotTables) -> TestResult {
 pub(super) async fn assert_rejected(
     direct: &InventoryPack<'_>,
     library: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> TestResult {
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(library, question, tables, coverage, account, region).await,
+            run_consumer(library, question, projection, account, region).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(direct, question, tables, coverage, account, region).await,
+            run_pack(direct, question, projection, account, region).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -781,36 +776,19 @@ pub(super) async fn assert_rejected(
 pub(super) async fn assert_scope_rows(
     direct: &InventoryPack<'_>,
     library: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: &str,
     region: &str,
 ) -> TestResult {
     for question in Question::ALL {
         let rows = expected_scope(question, account, region);
         assert_rows(
-            run_consumer(
-                library,
-                question,
-                tables,
-                coverage,
-                Some(account),
-                Some(region),
-            )
-            .await?,
+            run_consumer(library, question, projection, Some(account), Some(region)).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(
-                direct,
-                question,
-                tables,
-                coverage,
-                Some(account),
-                Some(region),
-            )
-            .await?,
+            run_pack(direct, question, projection, Some(account), Some(region)).await?,
             question,
             rows,
         )?;
@@ -821,18 +799,17 @@ pub(super) async fn assert_scope_rows(
 pub(super) async fn assert_all_fixture_rows(
     direct: &InventoryPack<'_>,
     library: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult {
     for question in Question::ALL {
         let rows = expected(question);
         assert_rows(
-            run_consumer(library, question, tables, coverage, None, None).await?,
+            run_consumer(library, question, projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(direct, question, tables, coverage, None, None).await?,
+            run_pack(direct, question, projection, None, None).await?,
             question,
             rows,
         )?;
@@ -850,14 +827,13 @@ pub(super) async fn assert_degraded_coverage_rejected(
         CoverageFailure::Failed,
         CoverageFailure::Truncated,
     ] {
-        let degraded = capture_with_scope_failure(fixture, failure)?;
-        assert_rejected(direct, library, &degraded.0, &degraded.1, None, None).await?;
+        let projection = capture_with_scope_failure(fixture, failure)?;
+        assert_rejected(direct, library, &projection, None, None).await?;
     }
     Ok(())
 }
 
-pub(super) fn unclassified_fixture_parts()
--> TestResult<(SnapshotTables, library::projection::CoverageReport)> {
+pub(super) fn unclassified_fixture_parts() -> TestResult<library::projection::BoundProjection> {
     let (native, type_path) = native_schema()?;
     let kind = native.kind();
     let rows = vec![

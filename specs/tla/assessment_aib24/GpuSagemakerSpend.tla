@@ -12,11 +12,11 @@ RecoveryAdverseRows == <<Row(FALSE, 4, "unknown")>>
 RecoverySuccessRows == <<Row(TRUE, 10, "gpu")>>
 RowsFor(case, run) ==
   IF case = "Recovery" THEN
-    IF run = 1 THEN RecoverySuccessRows ELSE RecoveryAdverseRows
+    IF run = 2 THEN RecoveryAdverseRows ELSE RecoverySuccessRows
   ELSE IF case = "Success" THEN SuccessRows
   ELSE IF case = "Adverse" THEN AdverseRows
   ELSE BoundaryRows
-MaxRuns(case) == IF case = "Recovery" THEN 2 ELSE 1
+MaxRuns(case) == IF case = "Recovery" THEN 3 ELSE 1
 
 VARIABLES phase, attempt, cursor, stagedKnown, stagedUnknown, stagedTotal,
           stagedCount, stagedMissing, visibleKnown, visibleUnknown,
@@ -71,12 +71,12 @@ Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ phase \in {"ready", "collect", "done"}
-  /\ attempt \in 0..2 /\ cursor \in 0..3
+  /\ attempt \in 0..3 /\ cursor \in 0..3
   /\ stagedKnown \in 0..14 /\ stagedUnknown \in 0..14
   /\ stagedTotal \in 0..14 /\ stagedCount \in 0..2 /\ stagedMissing \in 0..3
   /\ visibleKnown \in 0..14 /\ visibleUnknown \in 0..14
   /\ visibleTotal \in 0..14 /\ visibleCount \in 0..2 /\ visibleMissing \in 0..3
-  /\ visibleAttempt \in 0..2 /\ sawAdverse \in BOOLEAN
+  /\ visibleAttempt \in 0..3 /\ sawAdverse \in BOOLEAN
 Conservation ==
   /\ stagedTotal = stagedKnown + stagedUnknown
   /\ visibleTotal = visibleKnown + visibleUnknown
@@ -84,8 +84,11 @@ NoPartialPublication ==
   /\ (visibleAttempt = 0) => (visibleTotal = 0 /\ visibleCount = 0)
   /\ (visibleAttempt > 0) => (visibleCount > 0)
 RecoveryReplacesPrevious ==
-  (TestCase = "Recovery" /\ visibleAttempt = 2) =>
-    visibleKnown = 0 /\ visibleUnknown = 4 /\ visibleTotal = 4 /\ visibleCount = 1
+  /\ (TestCase = "Recovery" /\ visibleAttempt = 2) =>
+       visibleKnown = 0 /\ visibleUnknown = 4 /\ visibleTotal = 4 /\ visibleCount = 1
+  /\ (TestCase = "Recovery" /\ visibleAttempt = 3) =>
+       sawAdverse /\ visibleKnown = 10 /\ visibleUnknown = 0
+         /\ visibleTotal = 10 /\ visibleCount = 1
 
 ReachedSuccess ==
   TestCase = "Success" /\ phase = "done" /\ visibleKnown = 10
@@ -98,8 +101,8 @@ ReachedBoundary ==
     /\ visibleMissing = 3 /\ visibleCount = 1
 ReachedRecovery ==
   TestCase = "Recovery" /\ phase = "done" /\ sawAdverse
-    /\ visibleAttempt = 2 /\ visibleKnown = 0 /\ visibleUnknown = 4
-    /\ visibleTotal = 4 /\ visibleCount = 1
+    /\ visibleAttempt = 3 /\ visibleKnown = 10 /\ visibleUnknown = 0
+    /\ visibleTotal = 10 /\ visibleCount = 1
 NotReachedHappy == ~ReachedSuccess
 NotReachedAdverse == ~ReachedAdverse
 NotReachedBoundary == ~ReachedBoundary
