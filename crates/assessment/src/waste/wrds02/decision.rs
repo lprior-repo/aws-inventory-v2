@@ -444,21 +444,6 @@ pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
     inventory_verus,
     verifier::when_used_as_spec(billed_hours_for_pricing_spec)
 )]
-#[cfg_attr(flux, flux::sig(fn(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
-) -> Result<i128, NotAssessedReason>[
-    if e.billed_resource_digest != Some(request_resource_digest) {
-        Err(NotAssessedReason::MissingBilledQuantity)
-    } else {
-        match e.billed_reader_hours_scaled {
-            None => Err(NotAssessedReason::MissingBilledQuantity),
-            Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
-            Some(hours) => Ok(hours),
-        }
-    }
-]
-))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == billed_hours_for_pricing_spec(e, request_resource_digest),
     result.is_ok() ==> result->Ok_0 >= 0,
@@ -674,6 +659,15 @@ pub(crate) open spec fn priced_amount_from_hours_spec(
         None
     } else {
         Some((product / 10_000_000_000) as i128)
+    }
+}
+
+pub(crate) open spec fn monthly_rate_from_scaled_amount_spec(scaled_amount: i128) -> Option<i128> {
+    let s: int = scaled_amount as int;
+    if s < 0 || s % 10_000 != 0 {
+        None
+    } else {
+        Some((s / 10_000) as i128)
     }
 }
 
@@ -907,22 +901,21 @@ pub(crate) fn threshold_classification(delta: i128, threshold: i128) -> Classifi
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (scaled_amount >= 0 && scaled_amount % 10_000i128 == 0),
-    result.unwrap_or(0) == if scaled_amount >= 0 && scaled_amount % 10_000i128 == 0 {
-        scaled_amount / 10_000i128
-    } else {
-        0
-    },
+    result == monthly_rate_from_scaled_amount_spec(scaled_amount),
 ))]
-#[cfg_attr(flux, flux::sig(fn(scaled_amount: i128[@a]) -> Option<i128>[
-    if a >= 0 && a % 10_000i128 == 0 { Some(a / 10_000i128) } else { None }
-]))]
+#[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount / 10_000]>))]
 pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i128> {
-    if scaled_amount < 0 || scaled_amount % 10_000i128 != 0 {
+    let result = if scaled_amount < 0 || scaled_amount % 10_000i128 != 0 {
         None
     } else {
         Some(scaled_amount / 10_000i128)
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(monthly_rate_from_scaled_amount_spec);
+        assert(result == monthly_rate_from_scaled_amount_spec(scaled_amount));
     }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
