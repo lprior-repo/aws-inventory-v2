@@ -201,17 +201,20 @@ fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String>
     if lines.next().is_some() {
         return Err("child scope census report repeated".into());
     }
-    let fields = value.split_whitespace().collect::<Vec<_>>();
-    if fields.len() != 3 {
+    let mut fields = value.split_whitespace();
+    let count_text = fields.next().ok_or("child scope census report malformed")?;
+    let xor_field = fields.next().ok_or("child scope census report malformed")?;
+    let sum_field = fields.next().ok_or("child scope census report malformed")?;
+    if fields.next().is_some() {
         return Err("child scope census report malformed".into());
     }
-    let count = fields[0]
+    let count = count_text
         .parse::<u64>()
         .map_err(|_| "invalid child scope census count")?;
-    let xor_text = fields[1]
+    let xor_text = xor_field
         .strip_prefix("xor=")
         .ok_or("child scope census XOR missing")?;
-    let sum_text = fields[2]
+    let sum_text = sum_field
         .strip_prefix("sum=")
         .ok_or("child scope census sum missing")?;
     let decode = |text: &str| -> Result<[u8; 32], String> {
@@ -232,17 +235,19 @@ fn endpoint_phase_lines(output: &str) -> Result<Vec<EndpointPhaseLine>, String> 
         return Ok(Vec::new());
     }
     if headers.len() != 1
-        || headers[0].split_whitespace().collect::<Vec<_>>()
-            != [
-                "endpoint_phase_histograms",
-                "service",
-                "region",
-                "phase",
-                "samples",
-                "p50_ns",
-                "p99_ns",
-                "max_ns",
-            ]
+        || headers.first().is_none_or(|header| {
+            header.split_whitespace().collect::<Vec<_>>()
+                != [
+                    "endpoint_phase_histograms",
+                    "service",
+                    "region",
+                    "phase",
+                    "samples",
+                    "p50_ns",
+                    "p99_ns",
+                    "max_ns",
+                ]
+        })
     {
         return Err("invalid endpoint phase histogram header".into());
     }

@@ -61,8 +61,16 @@ name = "aib21"
 path = "tests/aib21.rs"
 
 [[test]]
+name = "aiwrds05"
+path = "tests/aiwrds05.rs"
+
+[[test]]
 name = "aib24"
 path = "tests/aib24.rs"
+
+[[test]]
+name = "wec203"
+path = "tests/wec203.rs"
 
 [[test]]
 name = "aiwbalancing04"
@@ -115,6 +123,10 @@ path = "tests/aiwcontainers07.rs"
 [[test]]
 name = "aiwebs04"
 path = "tests/aiwebs04.rs"
+
+[[test]]
+name = "aiwlambda03"
+path = "tests/aiwlambda03.rs"
 
 [lints]
 workspace = true
