@@ -1,6 +1,17 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
+macro_rules! wother_core {
+    ($($item:tt)*) => { verus! { $($item)* } };
+}
+
+#[cfg(not(inventory_verus))]
+macro_rules! wother_core {
+    ($($item:tt)*) => { $($item)* };
+}
+
+wother_core! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int, threshold: int, lookback: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +190,8 @@ pub const fn rate_negative(unit_rate: i128) -> bool {
     unit_rate < 0
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (scaled_amount >= 0 && scaled_amount % 10_000 == 0)))]
 #[cfg_attr(flux, flux::sig(fn(scaled_amount: i128) -> bool{result: result == (scaled_amount >= 0 && scaled_amount % 10_000 == 0)}))]
 pub const fn unit_rate_is_exact(scaled_amount: i128) -> bool {
     scaled_amount >= 0 && scaled_amount % 10_000 == 0
@@ -226,4 +239,5 @@ pub fn unit_rate_micros(scaled_amount: i128) -> Option<i128> {
         return None;
     }
     Some(scaled_amount / 10_000)
+}
 }

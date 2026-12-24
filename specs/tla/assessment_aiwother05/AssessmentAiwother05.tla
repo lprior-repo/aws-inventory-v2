@@ -79,7 +79,7 @@ Inputs == <<
     DmsInput("wrong-source-date", 0, 400, 24, 100, FALSE,
         [sku |-> "DMS-SKU", dimension |-> "DMS-HOUR", service |-> "AWSDatabaseMigrationService",
          currency |-> "USD", unit |-> "hour", region |-> "us-east-1", rateDate |-> "2026-01-01",
-         sourceDate |-> "2026-11-30", sourceSha256 |-> "fixture-source-sha256"], "none"),
+         rateDay |-> 20260101, sourceDate |-> "2026-11-30", sourceSha256 |-> "fixture-source-sha256"], "none"),
     DmsInput("wrong-effective-date", 0, 400, 24, 100, FALSE,
         [sku |-> "DMS-SKU", dimension |-> "DMS-HOUR", service |-> "AWSDatabaseMigrationService",
          currency |-> "USD", unit |-> "hour", region |-> "us-east-1", rateDate |-> "2026-12-21",

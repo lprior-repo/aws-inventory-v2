@@ -1,4 +1,4 @@
 # config\texit\treason
-AssessmentAiwother05.happy.expect-violation.cfg	12	happy configuration violates NotReachedHappy
-AssessmentAiwother05.failure.expect-violation.cfg	12	failure configuration violates FailureAfterSuccess
-AssessmentAiwother05.edge.expect-violation.cfg	12	edge configuration violates a safety invariant
+AssessmentAiwother05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiwother05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiwother05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

@@ -1,5 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+
 #[path = "wother05/flux_core.rs"]
 mod flux_core;
 
@@ -85,14 +86,19 @@ pub struct OtherEvidence {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, derive(Copy))]
+#[cfg(inventory_verus)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitRate {
+    pub check: CheckId,
+    pub per_unit: Option<i128>,
+    pub quote_valid: bool,
+}
+
+#[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitRate {
     check: CheckId,
     per_unit: Option<i128>,
-    #[cfg(inventory_verus)]
-    quote_valid: bool,
-    #[cfg(not(inventory_verus))]
     authority: Option<PriceAuthority>,
 }
 
@@ -124,17 +130,6 @@ impl UnitRate {
             quote_valid: true,
             #[cfg(not(inventory_verus))]
             authority: None,
-        }
-    }
-}
-
-#[cfg(inventory_verus)]
-impl UnitRate {
-    pub const fn verus_witness(check: CheckId, per_unit: i128) -> Self {
-        Self {
-            check,
-            per_unit: Some(per_unit),
-            quote_valid: true,
         }
     }
 }
@@ -570,6 +565,7 @@ macro_rules! classify_core {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, rate),))]
 pub fn classify(check: CheckId, ev: OtherEvidence, rate: UnitRate) -> Classification {
     classify_core!(check, ev, rate)
@@ -620,6 +616,8 @@ pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
     ))
 }
 
+#[cfg(inventory_verus)]
+verus! {
 const fn core_protection(protection: Protection) -> flux_core::Protection {
     match protection {
         Protection::None => flux_core::Protection::None,
@@ -629,6 +627,25 @@ const fn core_protection(protection: Protection) -> flux_core::Protection {
     }
 }
 
+const fn core_check(check: CheckId) -> flux_core::CheckId {
+    match check {
+        CheckId::UnusedDmsInstance => flux_core::CheckId::UnusedDmsInstance,
+        CheckId::StaleCodepipeline => flux_core::CheckId::StaleCodepipeline,
+    }
+}
+}
+
+#[cfg(not(inventory_verus))]
+const fn core_protection(protection: Protection) -> flux_core::Protection {
+    match protection {
+        Protection::None => flux_core::Protection::None,
+        Protection::RetentionHold => flux_core::Protection::RetentionHold,
+        Protection::LegalHold => flux_core::Protection::LegalHold,
+        Protection::TaggedKeep => flux_core::Protection::TaggedKeep,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 const fn core_check(check: CheckId) -> flux_core::CheckId {
     match check {
         CheckId::UnusedDmsInstance => flux_core::CheckId::UnusedDmsInstance,
@@ -648,6 +665,7 @@ pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(monthly_cost, threshold),))]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
     if flux_core::is_priced(monthly_cost, threshold) {
