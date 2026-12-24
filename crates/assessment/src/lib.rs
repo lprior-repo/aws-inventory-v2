@@ -95,6 +95,7 @@ pub mod waste {
     pub mod wother02;
     pub mod wother06;
     pub mod wother07;
+    pub mod wother08;
     pub mod wrds03;
     pub mod wrds05;
     pub mod wrds06;
