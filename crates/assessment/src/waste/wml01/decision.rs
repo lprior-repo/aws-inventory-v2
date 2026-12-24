@@ -189,7 +189,7 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(p95_concurrent_requests: i128{v: 0 <= v && v <= 14_757_395_258_967_641_292}) -> Option<u64[(p95_concurrent_requests * 5 + 3) / 4]>[true]))]
+#[cfg_attr(flux, flux::sig(fn(p95_concurrent_requests: i128[@p]) -> Option<u64[(p * 5 + 3) / 4]>[0 <= p && p <= 14_757_395_258_967_641_292]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures
