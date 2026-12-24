@@ -70,16 +70,18 @@ async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::mode
     let waited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         for _ in 0..20_000_000 {
             for event in worker.drain() {
-                if let WorkerEvent::Ontology { model, error: None } = event {
+                if let WorkerEvent::Ontology { model, error: None, samples: _ } = event {
                     return Ok(model);
                 }
             }
             tokio::task::yield_now().await;
         }
-        Err::<crate::ontology::model::OntologyModel, _>("ontology event poll budget exhausted".into())
+        Err::<crate::ontology::model::OntologyModel, String>("ontology event poll budget exhausted".to_owned())
     })
     .await;
     waited
+        .map_err(|elapsed| Box::new(elapsed) as Box<dyn std::error::Error>)?
+        .map_err(|msg| Box::new(msg) as Box<dyn std::error::Error>)
 }
 
 #[tokio::test]
