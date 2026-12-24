@@ -1,3 +1,6 @@
+#[path = "wbackup02/flux_core.rs"]
+pub(crate) mod flux_core;
+
 #[cfg(any(flux, inventory_verus))]
 use crate::ResourceKey;
 #[cfg(not(any(flux, inventory_verus)))]
@@ -186,7 +189,7 @@ pub fn classify(
 ) -> (result: Classification)
     ensures result == classify_spec(check, evidence, policy),
 {
-    if policy.expiry_threshold_days != EXPIRY_THRESHOLD_DAYS {
+    if !flux_core::policy_threshold_is_fixed(policy.expiry_threshold_days, EXPIRY_THRESHOLD_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
     match check {
@@ -207,7 +210,7 @@ fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> 
     } else {
         match evidence.days_since_expiry {
             None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
-            Some(days) => if days >= EXPIRY_THRESHOLD_DAYS {
+            Some(days) => if flux_core::expiry_threshold_reached(days, EXPIRY_THRESHOLD_DAYS) {
                 Classification::Finding
             } else {
                 Classification::BelowThreshold { days_since_expiry: days }
@@ -401,7 +404,7 @@ pub fn classify(
     evidence: &RecoveryPointEvidence,
     policy: BackupPolicy,
 ) -> Classification {
-    if policy.expiry_threshold_days != EXPIRY_THRESHOLD_DAYS {
+    if !flux_core::policy_threshold_is_fixed(policy.expiry_threshold_days, EXPIRY_THRESHOLD_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
     match check {
@@ -422,7 +425,7 @@ fn classify_expired(evidence: &RecoveryPointEvidence, _policy: BackupPolicy) -> 
         match evidence.days_since_expiry {
             None => Classification::NotAssessed(NotAssessedReason::MissingExpiryDate),
             Some(days) => {
-                if days >= EXPIRY_THRESHOLD_DAYS {
+                if flux_core::expiry_threshold_reached(days, EXPIRY_THRESHOLD_DAYS) {
                     Classification::Finding
                 } else {
                     Classification::BelowThreshold {

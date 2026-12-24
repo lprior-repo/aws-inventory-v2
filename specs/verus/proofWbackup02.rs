@@ -149,4 +149,77 @@ fn witness_redundant_copy_requires_complete_matching_identity() {
     assert(excluded == Classification::Excluded(ExclusionReason::DrRole));
 }
 
+fn witness_expiry_manual_snapshot_and_protection() {
+    let base = expired(Some(45));
+    let manual = RecoveryPointEvidence {
+        kind: RecoveryPointKind::ManualSnapshot,
+        ..base
+    };
+    let manual_result = classify(CheckId::ExpiredRecoveryPoint, &manual, policy());
+    assert(manual_result == Classification::NotEligible);
+    let locked = RecoveryPointEvidence {
+        vault_lock: Some(true),
+        ..base
+    };
+    let vault_locked = classify(CheckId::ExpiredRecoveryPoint, &locked, policy());
+    assert(vault_locked == Classification::Excluded(ExclusionReason::VaultLock));
+    let unknown_hold = RecoveryPointEvidence {
+        legal_hold: None,
+        ..base
+    };
+    let unknown = classify(CheckId::ExpiredRecoveryPoint, &unknown_hold, policy());
+    assert(unknown == Classification::NotAssessed(NotAssessedReason::MissingProtectionState));
+}
+
+fn witness_invalid_policy_blocks_both_checks() {
+    let bad_policy = BackupPolicy {
+        expiry_threshold_days: 30,
+        redundant_copy_policy_enabled: true,
+    };
+    let expired_result = classify(CheckId::ExpiredRecoveryPoint, &expired(Some(45)), bad_policy);
+    assert(expired_result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+    let redundant_result = classify(CheckId::RedundantCrossRegionCopy, &redundant(), bad_policy);
+    assert(redundant_result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+}
+
+fn witness_redundant_gates_and_protection() {
+    let base = redundant();
+    let disabled = BackupPolicy {
+        expiry_threshold_days: 31,
+        redundant_copy_policy_enabled: false,
+    };
+    let off = classify(CheckId::RedundantCrossRegionCopy, &base, disabled);
+    assert(off == Classification::NotEligible);
+    let no_copy = RecoveryPointEvidence {
+        copy_subject: None,
+        ..base
+    };
+    let missing_id = classify(CheckId::RedundantCrossRegionCopy, &no_copy, policy());
+    assert(missing_id == Classification::NotAssessed(NotAssessedReason::MissingRecoveryPointIdentity));
+    let manual = RecoveryPointEvidence {
+        kind: RecoveryPointKind::ManualSnapshot,
+        ..base
+    };
+    let manual_result = classify(CheckId::RedundantCrossRegionCopy, &manual, policy());
+    assert(manual_result == Classification::NotEligible);
+    let same_region = RecoveryPointEvidence {
+        copy_subject: Some(primary()),
+        ..base
+    };
+    let same = classify(CheckId::RedundantCrossRegionCopy, &same_region, policy());
+    assert(same == Classification::NotEligible);
+    let no_dr = RecoveryPointEvidence {
+        copy_region_dr_role: None,
+        ..base
+    };
+    let dr_missing = classify(CheckId::RedundantCrossRegionCopy, &no_dr, policy());
+    assert(dr_missing == Classification::NotAssessed(NotAssessedReason::MissingDrRole));
+    let held = RecoveryPointEvidence {
+        legal_hold: Some(true),
+        ..base
+    };
+    let held_result = classify(CheckId::RedundantCrossRegionCopy, &held, policy());
+    assert(held_result == Classification::Excluded(ExclusionReason::LegalHold));
+}
+
 }
