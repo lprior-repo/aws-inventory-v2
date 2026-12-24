@@ -15,7 +15,8 @@ use inventory_assessment::waste::wml01::consumer::{
 };
 use inventory_assessment::waste::wml01::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, NotAssessedReason, OBSERVATION_DAYS,
-    QuoteBinding, RateQuote, SignalSource, classify, price_paired_quote, required_minimum_replicas,
+    PairedQuoteError, QuoteBinding, RateQuote, SignalSource, classify, instance_type_digest,
+    price_paired_quote, required_minimum_replicas,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -79,7 +80,7 @@ fn evidence(
         daily_p95_concurrent_requests: (check == CheckId::OversizedInferenceMinimum)
             .then_some(samples),
         configured_min_replicas: Some(configured),
-        instance_type_digest: Some([11; 32]),
+        instance_type_digest: Some(instance_type_digest("ml.m5.large")),
         standby_owner: Some(false),
         production_or_scheduled: Some(false),
         excluded_capacity_floor: false,
@@ -103,7 +104,7 @@ fn quote(
             .evidence_reference()
             .as_bytes(),
         finding.finding().period(),
-        [11; 32],
+        instance_type_digest("ml.m5.large"),
         baseline,
         alternative,
     )
@@ -132,6 +133,49 @@ fn quote(
         tier: 0,
     };
     Ok(price_paired_quote(index, binding, query)?)
+}
+
+#[test]
+fn paired_quote_rejects_rate_for_another_instance_type() -> Result<(), Box<dyn Error>> {
+    let index = sagemaker_index()?;
+    let binding = QuoteBinding::new(
+        [1; 32],
+        [2; 32],
+        [3; 32],
+        30,
+        instance_type_digest("ml.c5.large"),
+        4,
+        0,
+    )
+    .ok_or("quote quantities must be ordered baseline >= alternative")?;
+    let region = Region::parse("us-east-1")?;
+    let candidates = [RateCandidate {
+        sku: SAGEMAKER_SKU,
+        dimension_code: SAGEMAKER_RATE_CODE,
+    }];
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonSageMaker"),
+        ("instanceType", "ml.m5.large"),
+    ];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: &region,
+        service_code: "AmazonSageMaker",
+        dimensions: &dimensions,
+        candidates: &candidates,
+        term_attributes: &[],
+        applicable_to: &[],
+        term_type: "OnDemand",
+        currency: Currency::USD,
+        at: PriceInstant::parse("2026-12-24T00:00:00Z")?,
+        tier: 0,
+    };
+    assert_eq!(
+        price_paired_quote(&index, binding, query).err(),
+        Some(PairedQuoteError::InstanceTypeMismatch)
+    );
+    Ok(())
 }
 
 #[test]

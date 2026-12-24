@@ -19,11 +19,21 @@ pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32]
     *hasher.finalize().as_bytes()
 }
 
+/// Digest of an instance type; binds the endpoint's type to a priced rate.
+pub fn instance_type_digest(instance_type: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wml01-instance-type/v1\0");
+    hasher.update(instance_type.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum PairedQuoteError {
     #[error("the paired quote must be priced in USD")]
     NonUsdCurrency,
+    #[error("the rate query must price exactly the binding's instance type")]
+    InstanceTypeMismatch,
     #[error("replica-hour quantity cannot be represented")]
     QuantityOverflow,
     #[error("priced amount is not a whole number of micro-USD")]
@@ -41,6 +51,15 @@ pub fn price_paired_quote(
 ) -> Result<RateQuote, PairedQuoteError> {
     if query.currency != Currency::USD {
         return Err(PairedQuoteError::NonUsdCurrency);
+    }
+    let mut instance_types = query
+        .dimensions
+        .iter()
+        .filter(|(name, _)| *name == "instanceType")
+        .map(|(_, value)| *value);
+    match (instance_types.next(), instance_types.next()) {
+        (Some(value), None) if instance_type_digest(value) == binding.instance_type_digest => {}
+        _ => return Err(PairedQuoteError::InstanceTypeMismatch),
     }
     let baseline = priced_micros(index, query, binding.baseline_replicas)?;
     let alternative = priced_micros(index, query, binding.alternative_replicas)?;
