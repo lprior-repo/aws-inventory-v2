@@ -120,6 +120,7 @@ pub struct StackResourceInventory<'a> {
     pub owner_evidence: OwnerEvidence,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryCompleteness {
     Missing,
@@ -127,6 +128,7 @@ pub enum InventoryCompleteness {
     Complete,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerEvidence {
     Missing,
@@ -184,6 +186,40 @@ pub open spec fn overlay_spec(
             Some(reason) => Classification::NotAssessed(reason),
         },
         other => other,
+    }
+}
+
+pub open spec fn owner_outcome_spec(owner: OwnerEvidence) -> Option<NotAssessedReason> {
+    match owner {
+        OwnerEvidence::Missing => Some(NotAssessedReason::MissingStackOwnerEvidence),
+        OwnerEvidence::Incomplete => Some(NotAssessedReason::IncompleteStackOwnerInventory),
+        OwnerEvidence::Complete { exempt } => {
+            if exempt {
+                Some(NotAssessedReason::OwnerExempt)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub open spec fn inventory_outcome_spec(
+    scope_ok: bool,
+    completeness: InventoryCompleteness,
+    owner: OwnerEvidence,
+) -> Option<NotAssessedReason> {
+    if !scope_ok {
+        Some(NotAssessedReason::WrongScope)
+    } else {
+        match completeness {
+            InventoryCompleteness::Missing => {
+                Some(NotAssessedReason::MissingStackResourceInventory)
+            }
+            InventoryCompleteness::Incomplete => {
+                Some(NotAssessedReason::IncompleteStackResourceInventory)
+            }
+            InventoryCompleteness::Complete => owner_outcome_spec(owner),
+        }
     }
 }
 
@@ -318,25 +354,60 @@ fn is_actionable(evidence: StackEvidence) -> bool {
     classify(evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
 }
 
+/// Owner evidence that excludes a stack; complete, non-exempt owner evidence does not.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == owner_outcome_spec(owner),
+))]
+pub fn owner_outcome(owner: OwnerEvidence) -> Option<NotAssessedReason> {
+    match owner {
+        OwnerEvidence::Missing => Some(NotAssessedReason::MissingStackOwnerEvidence),
+        OwnerEvidence::Incomplete => Some(NotAssessedReason::IncompleteStackOwnerInventory),
+        OwnerEvidence::Complete { exempt } => {
+            if exempt {
+                Some(NotAssessedReason::OwnerExempt)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Inventory scope and completeness outcome. Scope is checked first, then resource
+/// closure, then owner evidence.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == inventory_outcome_spec(scope_ok, completeness, owner),
+))]
+pub fn inventory_outcome(
+    scope_ok: bool,
+    completeness: InventoryCompleteness,
+    owner: OwnerEvidence,
+) -> Option<NotAssessedReason> {
+    if !scope_ok {
+        Some(NotAssessedReason::WrongScope)
+    } else {
+        match completeness {
+            InventoryCompleteness::Missing => {
+                Some(NotAssessedReason::MissingStackResourceInventory)
+            }
+            InventoryCompleteness::Incomplete => {
+                Some(NotAssessedReason::IncompleteStackResourceInventory)
+            }
+            InventoryCompleteness::Complete => owner_outcome(owner),
+        }
+    }
+}
+
 fn inventory_failure(record: Record<'_>) -> Option<NotAssessedReason> {
     let inventory = record.inventory;
-    if inventory.stack_id != record.stack_id
-        || !inventory.resource_ids.contains(&record.resource_id)
-    {
-        return Some(NotAssessedReason::WrongScope);
-    }
-    match inventory.resource_evidence {
-        InventoryCompleteness::Missing => Some(NotAssessedReason::MissingStackResourceInventory),
-        InventoryCompleteness::Incomplete => {
-            Some(NotAssessedReason::IncompleteStackResourceInventory)
-        }
-        InventoryCompleteness::Complete => match inventory.owner_evidence {
-            OwnerEvidence::Missing => Some(NotAssessedReason::MissingStackOwnerEvidence),
-            OwnerEvidence::Incomplete => Some(NotAssessedReason::IncompleteStackOwnerInventory),
-            OwnerEvidence::Complete { exempt: true } => Some(NotAssessedReason::OwnerExempt),
-            OwnerEvidence::Complete { exempt: false } => None,
-        },
-    }
+    let scope_ok = inventory.stack_id == record.stack_id
+        && inventory.resource_ids.contains(&record.resource_id);
+    inventory_outcome(
+        scope_ok,
+        inventory.resource_evidence,
+        inventory.owner_evidence,
+    )
 }
 
 /// All records for one stack. Conflicts are detected against the first record; the

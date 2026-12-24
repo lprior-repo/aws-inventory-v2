@@ -42,14 +42,46 @@ fn witness_agreeing_records_defer_to_the_first_record() {
     assert(result.is_none());
 }
 
-fn witness_exempt_owner_overlays_a_finding() {
+fn witness_overlay_copies_the_supplied_reason_onto_a_finding() {
     let result = overlay(Classification::Finding, Some(NotAssessedReason::OwnerExempt));
     assert(result == Classification::NotAssessed(NotAssessedReason::OwnerExempt));
 }
 
-fn witness_wrong_scope_overlays_a_finding() {
-    let result = overlay(Classification::Finding, Some(NotAssessedReason::WrongScope));
-    assert(result == Classification::NotAssessed(NotAssessedReason::WrongScope));
+fn witness_exempt_owner_excludes_the_stack() {
+    let result = owner_outcome(OwnerEvidence::Complete { exempt: true });
+    assert(result == Some(NotAssessedReason::OwnerExempt));
+}
+
+fn witness_clear_owner_does_not_exclude_the_stack() {
+    let result = owner_outcome(OwnerEvidence::Complete { exempt: false });
+    assert(result.is_none());
+}
+
+fn witness_incomplete_owner_inventory_excludes_the_stack() {
+    let result = inventory_outcome(
+        true,
+        InventoryCompleteness::Complete,
+        OwnerEvidence::Incomplete,
+    );
+    assert(result == Some(NotAssessedReason::IncompleteStackOwnerInventory));
+}
+
+fn witness_out_of_scope_resource_is_wrong_scope() {
+    let result = inventory_outcome(
+        false,
+        InventoryCompleteness::Complete,
+        OwnerEvidence::Complete { exempt: false },
+    );
+    assert(result == Some(NotAssessedReason::WrongScope));
+}
+
+fn witness_missing_resource_inventory_precedes_owner_exemption() {
+    let result = inventory_outcome(
+        true,
+        InventoryCompleteness::Missing,
+        OwnerEvidence::Complete { exempt: true },
+    );
+    assert(result == Some(NotAssessedReason::MissingStackResourceInventory));
 }
 
 fn witness_overlay_leaves_non_findings_alone() {
