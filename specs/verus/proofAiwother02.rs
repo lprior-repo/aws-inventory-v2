@@ -347,11 +347,12 @@ fn witness_quote_bridge_rejects_invalid_currency_or_usage() {
 /// longer resolves; a later successful typed quote recovers through the
 /// same amount bridge used by the production consumer.
 fn witness_quote_rejection_then_recovery() {
+    let typed_rate = rate_from_typed_opensearch_quote();
     assert(classify_scoped(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::None),
         opensearch_scope(),
-        rate_from_typed_opensearch_quote(),
+        typed_rate,
         threshold(100_000_000),
     ) == Classification::Priced { monthly_savings: 233_600_000 });
     let ev = opensearch_ev(4, 5, ControlScope::None);
