@@ -135,6 +135,7 @@ pub struct BucketEvidenceRecord<'a> {
 }
 
 impl<'a> BucketEvidenceRecord<'a> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         source: BucketEvidenceSource,
         resource: &'a ResourceKey,
@@ -266,6 +267,7 @@ pub struct BucketEvidenceProvenance<'a> {
 /// A price quote contains the components required by one check. In
 /// particular, a storage GB-Mo rate is not a transition-overhead quote.
 #[derive(Clone, Copy, Debug)]
+#[allow(clippy::large_enum_variant)] // quotes are short-lived stack values; boxing would allocate per lookup
 pub enum BucketPriceQuote<'a> {
     DestinationStorage(RateQuery<'a>),
     Transition(TransitionPriceQuote<'a>),
@@ -719,6 +721,9 @@ fn transition_monthly_cents(
         b"transition-destination-storage\0",
         hasher,
     )?;
+    if destination_rate.scaled_units >= source_rate.scaled_units {
+        return Err(BucketIntakeError::PriceComponentMismatch);
+    }
     let request_rate = resolve_component(
         index,
         request_query,
@@ -868,6 +873,8 @@ impl ChargeFraction {
     }
 }
 
+// `right != 0` guards every `%`, so the remainder cannot panic.
+#[allow(clippy::arithmetic_side_effects)]
 fn gcd(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
         let remainder = left % right;
@@ -959,48 +966,197 @@ pub enum BucketIntakeOutcome {
     Replaced,
 }
 
-/// Record one observation and publish or replace the current section that
-/// carries it. On any validation failure the ledger rejects the observation
-/// before the builder is touched: the previously published assessment stays
-/// current and no new price is invented.
-fn invalidate_bucket_section<'a>(
-    builder: &mut ViewBuilder<'a>,
-    resource: &'a ResourceKey,
-    evidence_source: &'a [u8],
-    section_id: &'a str,
+/// Owned ws305 section records. No view is stored: `view` rebuilds one from the
+/// finding log and these records, so the log is free for the next intake turn
+/// while no builder borrows it.
+#[derive(Debug, Default)]
+pub struct BucketSections {
+    sections: Vec<BucketSection>,
+}
+
+#[derive(Debug)]
+struct BucketSection {
+    id: String,
+    resource: ResourceKey,
+    evidence_source: &'static [u8],
+    observed_at_ms: u64,
+    state: BucketSectionState,
+}
+
+#[derive(Debug)]
+enum BucketSectionState {
+    /// Current finding for this subject, rule and period.
+    Published { rule_id: &'static [u8], period: u64 },
+    /// Retired section: unavailable with no finding, so no old claim stays current.
+    Unavailable,
+}
+
+impl BucketSections {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Rebuild the assessment view from the finding log and these records. The
+    /// returned builder borrows both, so drop it before the next intake turn.
+    pub fn view<'s>(&'s self, log: &'s FindingLog) -> Result<ViewBuilder<'s>, BucketIntakeError> {
+        build_view(log, self.sections.iter())
+    }
+
+    /// Validate the full view with the candidate in place, then commit it. A
+    /// rejected candidate leaves every stored section untouched.
+    fn store(
+        &mut self,
+        log: &FindingLog,
+        candidate: BucketSection,
+    ) -> Result<(), BucketIntakeError> {
+        let slot = self
+            .sections
+            .iter()
+            .position(|section| section.id == candidate.id);
+        let next = self
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(index, section)| {
+                if Some(index) == slot {
+                    &candidate
+                } else {
+                    section
+                }
+            })
+            .chain(slot.is_none().then_some(&candidate));
+        build_view(log, next)?;
+        match self
+            .sections
+            .iter_mut()
+            .find(|section| section.id == candidate.id)
+        {
+            Some(existing) => *existing = candidate,
+            None => self.sections.push(candidate),
+        }
+        Ok(())
+    }
+}
+
+fn build_view<'s>(
+    log: &'s FindingLog,
+    sections: impl Iterator<Item = &'s BucketSection>,
+) -> Result<ViewBuilder<'s>, BucketIntakeError> {
+    let mut builder = ViewBuilder::new();
+    for section in sections {
+        add_bucket_section(log, section, &mut builder)?;
+    }
+    Ok(builder)
+}
+
+/// Add one section to the view. A published section carries only findings for
+/// its own subject, rule and period, so a sibling check's finding for the same
+/// subject is never published.
+fn add_bucket_section<'s>(
+    log: &'s FindingLog,
+    section: &'s BucketSection,
+    builder: &mut ViewBuilder<'s>,
 ) -> Result<(), BucketIntakeError> {
-    let Some(observed_at_ms) = builder
-        .section(section_id)
-        .map(|section| section.observed_at_ms())
-    else {
-        return Ok(());
-    };
-    let resource_coverage = [ResourceCoverageEvidence::new(
-        resource,
-        Eligibility::Unknown,
-        false,
-        evidence_source,
-    )];
+    let resource = &section.resource;
+    let evidence_source = section.evidence_source;
     let links = [(resource, evidence_source)];
-    let input = SectionInput {
-        id: section_id,
-        status: SectionStatus::Unavailable,
-        findings: &[],
-        eligible_resources: ResourceDenominator::Unknown,
-        default_resources: ResourceDenominator::Unknown,
-        resource_coverage: &resource_coverage,
-        expected_scopes: ScopeDenominator::Unknown,
-        scope_outcomes: &[],
-        source_links: &links,
-        scope_explanations: &[],
-        observed_at_ms,
-    };
-    if builder.section(section_id).is_some() {
-        builder.replace_section_with_finding_resources(input, &[])?;
-    } else {
-        builder.add_section_with_finding_resources(input, &[])?;
+    match section.state {
+        BucketSectionState::Published { rule_id, period } => {
+            let subject_key = resource.id.as_str().as_bytes();
+            let findings: Vec<&Finding> = log
+                .entries()
+                .iter()
+                .filter(|finding| {
+                    finding.subject_key() == subject_key
+                        && finding.rule_id() == rule_id
+                        && finding.rule_version() == RULE_VERSION
+                        && finding.period() == period
+                })
+                .collect();
+            let resource_coverage = [ResourceCoverageEvidence::new(
+                resource,
+                Eligibility::Eligible,
+                true,
+                evidence_source,
+            )];
+            let bindings: Vec<FindingResourceBinding<'s>> = findings
+                .iter()
+                .map(|finding| FindingResourceBinding::new(finding, resource))
+                .collect();
+            let input = SectionInput {
+                id: section.id.as_str(),
+                status: SectionStatus::Complete,
+                findings: &findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &resource_coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &links,
+                scope_explanations: &[],
+                observed_at_ms: section.observed_at_ms,
+            };
+            builder.add_section_with_finding_resources(input, &bindings)?;
+        }
+        BucketSectionState::Unavailable => {
+            let resource_coverage = [ResourceCoverageEvidence::new(
+                resource,
+                Eligibility::Unknown,
+                false,
+                evidence_source,
+            )];
+            let input = SectionInput {
+                id: section.id.as_str(),
+                status: SectionStatus::Unavailable,
+                findings: &[],
+                eligible_resources: ResourceDenominator::Unknown,
+                default_resources: ResourceDenominator::Unknown,
+                resource_coverage: &resource_coverage,
+                expected_scopes: ScopeDenominator::Unknown,
+                scope_outcomes: &[],
+                source_links: &links,
+                scope_explanations: &[],
+                observed_at_ms: section.observed_at_ms,
+            };
+            builder.add_section_with_finding_resources(input, &[])?;
+        }
     }
     Ok(())
+}
+
+/// Retire the section as unavailable so an old recommendation can never remain
+/// current after a rejected or unpriced observation. A section that was never
+/// published becomes an explicit unavailable section at the rejected observation's
+/// time, so consumers see the insufficient evidence instead of a missing section.
+fn invalidate_bucket_section(
+    log: &FindingLog,
+    sections: &mut BucketSections,
+    resource: &ResourceKey,
+    evidence_source: &'static [u8],
+    rejected_observed_at_ms: u64,
+    section_id: &str,
+) -> Result<(), BucketIntakeError> {
+    let observed_at_ms = sections
+        .sections
+        .iter()
+        .find(|section| section.id == section_id)
+        .map_or(rejected_observed_at_ms, |section| section.observed_at_ms);
+    sections.store(
+        log,
+        BucketSection {
+            id: section_id.to_owned(),
+            resource: resource.clone(),
+            evidence_source,
+            observed_at_ms,
+            state: BucketSectionState::Unavailable,
+        },
+    )
 }
 
 fn price_instant_from_unix_millis(value: u64) -> Option<PriceInstant> {
@@ -1117,11 +1273,17 @@ fn evidence_digest(
 }
 
 fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
-    !evidence.small_object_gib.as_option().is_some_and(|gib| gib < 0)
+    !evidence
+        .small_object_gib
+        .as_option()
+        .is_some_and(|gib| gib < 0)
         && !evidence
             .oldest_small_object_age_days
             .is_some_and(|age| age < 0)
-        && !evidence.destination_gib.as_option().is_some_and(|gib| gib < 0)
+        && !evidence
+            .destination_gib
+            .as_option()
+            .is_some_and(|gib| gib < 0)
         && !evidence.days_unused.is_some_and(|days| days < 0)
         && !evidence
             .object_billing
@@ -1188,7 +1350,7 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
     hash_optional_amount(hasher, measurement.retrieval_gib);
     match measurement.observation_days {
         Some(days) => {
-            hasher.update(&[1]);
+            hasher.update([1]);
             hasher.update(days.to_le_bytes());
         }
         None => hasher.update([0]),
@@ -1238,6 +1400,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         super::AccessLogCoverage::Missing => 2,
     }]);
 }
+#[allow(clippy::too_many_arguments)]
 fn bucket_evidence_reference(
     check: CheckId,
     evidence: BucketEvidence,
@@ -1263,11 +1426,11 @@ fn bucket_evidence_reference(
     EvidenceReference::from_bytes(hasher.finalize().into())
 }
 
-fn record_bucket_observation<'a>(
-    log: &'a mut FindingLog,
-    builder: &mut ViewBuilder<'a>,
-    observation: BucketObservation<'a>,
-    section_id: &'a str,
+fn record_bucket_observation(
+    log: &mut FindingLog,
+    builder: &mut BucketSections,
+    observation: BucketObservation<'_>,
+    section_id: &str,
 ) -> Result<BucketIntakeOutcome, BucketIntakeError> {
     let expected_rule = match observation.rule_id {
         TRANSITION_RULE_ID => TRANSITION_RULE_ID,
@@ -1333,7 +1496,14 @@ fn record_bucket_observation<'a>(
         DedupOutcome::Duplicate { .. } => BucketIntakeOutcome::Duplicate,
         DedupOutcome::Replaced { .. } => BucketIntakeOutcome::Replaced,
     };
-    publish_section(log, builder, observation, section_id)?;
+    publish_section(
+        log,
+        builder,
+        observation,
+        expected_rule,
+        expected_source,
+        section_id,
+    )?;
     Ok(outcome)
 }
 
@@ -1341,17 +1511,18 @@ fn record_bucket_observation<'a>(
 /// priced component. Unpriced or invalid evidence is rejected before mutation;
 /// any existing section is tombstoned unavailable so an old recommendation
 /// cannot remain current. Rule ID and source are bound to the selected check.
-pub fn classify_and_record_bucket<'a>(
-    log: &'a mut FindingLog,
-    builder: &mut ViewBuilder<'a>,
+#[allow(clippy::too_many_arguments)]
+pub fn classify_and_record_bucket(
+    log: &mut FindingLog,
+    builder: &mut BucketSections,
     check: CheckId,
     evidence: BucketEvidence,
-    evidence_provenance: Option<BucketEvidenceProvenance<'a>>,
-    rate_provenance: Option<RateProvenance<'a>>,
-    resource: &'a ResourceKey,
+    evidence_provenance: Option<BucketEvidenceProvenance<'_>>,
+    rate_provenance: Option<RateProvenance<'_>>,
+    resource: &ResourceKey,
     period: u64,
     observed_at_ms: u64,
-    section_id: &'a str,
+    section_id: &str,
 ) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
     let rule_id = match check {
         CheckId::SmallObjectTransitionOverhead => TRANSITION_RULE_ID,
@@ -1362,18 +1533,39 @@ pub fn classify_and_record_bucket<'a>(
         CheckId::UnusedReplicationDestination => REPLICATION_EVIDENCE_SOURCE,
     };
     if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::InvalidObservationWindow);
     }
     let (Some(evidence_provenance), Some(rate_provenance)) = (evidence_provenance, rate_provenance)
     else {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::InvalidProvenance);
     };
     if !evidence_provenance.source.matches(expected_source)
         || rate_provenance.source.as_bytes() != PRICE_EVIDENCE_SOURCE
     {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::EvidenceSourceMismatch);
     }
     if evidence_provenance.resource != resource
@@ -1395,11 +1587,25 @@ pub fn classify_and_record_bucket<'a>(
         || rate_provenance.query_region.as_str() != resource.region.as_str()
         || evidence_provenance.source != BucketEvidenceSource::for_check(check)
     {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::ProvenanceBindingMismatch);
     }
     if evidence_provenance.coverage != BucketEvidenceCoverage::Complete {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::IncompleteEvidenceScope);
     }
     if evidence_provenance
@@ -1419,7 +1625,14 @@ pub fn classify_and_record_bucket<'a>(
             .iter()
             .all(|byte| *byte == 0)
     {
-        invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+        invalidate_bucket_section(
+            log,
+            builder,
+            resource,
+            expected_source,
+            observed_at_ms,
+            section_id,
+        )?;
         return Err(BucketIntakeError::EmptyEvidenceReference);
     }
     let evidence_reference = bucket_evidence_reference(
@@ -1438,11 +1651,25 @@ pub fn classify_and_record_bucket<'a>(
     let monthly_savings_micros = match priced_amount_micros_from_classification(classification) {
         Ok(Some(amount)) => amount,
         Ok(None) => {
-            invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+            invalidate_bucket_section(
+                log,
+                builder,
+                resource,
+                expected_source,
+                observed_at_ms,
+                section_id,
+            )?;
             return Err(BucketIntakeError::UnpricedObservation);
         }
         Err(PricedAmountError::InvalidPricedAmount) => {
-            invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+            invalidate_bucket_section(
+                log,
+                builder,
+                resource,
+                expected_source,
+                observed_at_ms,
+                section_id,
+            )?;
             return Err(BucketIntakeError::InvalidPricedAmount);
         }
     };
@@ -1459,7 +1686,14 @@ pub fn classify_and_record_bucket<'a>(
     let publication = match record_bucket_observation(log, builder, observation, section_id) {
         Ok(publication) => publication,
         Err(error) => {
-            invalidate_bucket_section(builder, resource, expected_source, section_id)?;
+            invalidate_bucket_section(
+                log,
+                builder,
+                resource,
+                expected_source,
+                observed_at_ms,
+                section_id,
+            )?;
             return Err(error);
         }
     };
@@ -1469,69 +1703,30 @@ pub fn classify_and_record_bucket<'a>(
     })
 }
 
-/// Build and publish or replace the current section from the ledger. The
-/// section only ever carries findings for THIS observation's rule and
-/// subject: the filter binds rule id, rule version and subject key, so the
-/// sibling check's finding for the same subject is never published.
-///
-/// Transactional: the `SectionInput` (and every projection it needs) is fully
-/// constructed and validated BEFORE any builder mutation; a failure in either
-/// the replace or the add path leaves the ledger untouched and the previously
-/// published section current, so recovery is always a plain next valid
-/// observation.
-fn publish_section<'a>(
-    log: &'a FindingLog,
-    builder: &mut ViewBuilder<'a>,
-    observation: BucketObservation<'a>,
-    section_id: &'a str,
+/// Publish or replace the current section for this observation. The candidate is
+/// validated as a full view before it is stored, so a failure leaves the
+/// previously published section current.
+fn publish_section(
+    log: &FindingLog,
+    sections: &mut BucketSections,
+    observation: BucketObservation<'_>,
+    rule_id: &'static [u8],
+    evidence_source: &'static [u8],
+    section_id: &str,
 ) -> Result<(), BucketIntakeError> {
-    let subject_key = observation.resource.id.as_str().as_bytes();
-    let findings: Vec<&Finding> = log
-        .entries()
-        .iter()
-        .filter(|finding| {
-            finding.subject_key() == subject_key
-                && finding.rule_id() == observation.rule_id
-                && finding.rule_version() == observation.rule_version
-                && finding.period() == observation.period
-        })
-        .collect();
-    let resource_coverage = [ResourceCoverageEvidence::new(
-        observation.resource,
-        Eligibility::Eligible,
-        true,
-        observation.evidence_source,
-    )];
-    let links = [(observation.resource, observation.evidence_source)];
-    let bindings: Vec<FindingResourceBinding<'_>> = findings
-        .iter()
-        .map(|finding| FindingResourceBinding::new(finding, observation.resource))
-        .collect();
-    let build_input = SectionInput {
-        id: section_id,
-        status: SectionStatus::Complete,
-        findings: &findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
+    sections.store(
+        log,
+        BucketSection {
+            id: section_id.to_owned(),
+            resource: observation.resource.clone(),
+            evidence_source,
+            observed_at_ms: observation.observed_at_ms,
+            state: BucketSectionState::Published {
+                rule_id,
+                period: observation.period,
+            },
         },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &resource_coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &links,
-        scope_explanations: &[],
-        observed_at_ms: observation.observed_at_ms,
-    };
-    if builder.section(section_id).is_some() {
-        builder.replace_section_with_finding_resources(build_input, &bindings)?;
-    } else {
-        builder.add_section_with_finding_resources(build_input, &bindings)?;
-    }
-    Ok(())
+    )
 }
 
 /// Projection error for savings input construction.
@@ -1545,6 +1740,8 @@ pub enum BucketProjectionError {
     IdentityNotBound,
     #[error("savings amount text allocation failed")]
     Allocation,
+    #[error("priced amount is not whole cents; no savings claim is made")]
+    NotWholeCents,
 }
 
 /// The exact current finding identity a section/projection serves: one rule
@@ -1619,7 +1816,7 @@ pub fn current_savings_recommendation<'a>(
         .ok_or(BucketProjectionError::IdentityNotBound)?;
     let amount =
         priced_amount_micros(finding.finding()).ok_or(BucketProjectionError::NoPricedAmount)?;
-    write_decimal(amount_buffer, amount)?;
+    write_dollars(amount_buffer, amount)?;
     SavingsRecommendationInput::new(
         finding,
         Some(amount_buffer.as_str()),
@@ -1646,11 +1843,31 @@ fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-/// Bounded decimal rendering of a non-negative USD micros figure into a
-/// caller-owned buffer: at most 20 ASCII digits for `u64`, no sign, no
-/// exponent. The buffer is cleared first, so a stale amount can never leak
-/// through a reused buffer.
-fn write_decimal(text: &mut String, value: u64) -> Result<(), BucketProjectionError> {
+/// Writes a micro-dollar amount as the decimal dollars the savings CSV carries
+/// (`12.50`). Priced amounts are whole cents, so a sub-cent remainder is a
+/// projection error rather than a silent truncation.
+fn write_dollars(text: &mut String, micros: u64) -> Result<(), BucketProjectionError> {
+    if !micros.is_multiple_of(10_000) {
+        return Err(BucketProjectionError::NotWholeCents);
+    }
+    let cents = micros / 10_000;
+    write_unsigned(text, cents / 100)?;
+    text.push('.');
+    let fraction = cents % 100;
+    for digit in [fraction / 10, fraction % 10] {
+        let digit = u8::try_from(digit).map_err(|_| BucketProjectionError::Allocation)?;
+        let byte = b'0'
+            .checked_add(digit)
+            .ok_or(BucketProjectionError::Allocation)?;
+        text.push(char::from(byte));
+    }
+    Ok(())
+}
+
+/// Bounded decimal rendering of a non-negative integer into a caller-owned
+/// buffer: at most 20 ASCII digits for `u64`, no sign, no exponent. The buffer
+/// is cleared first, so a stale value can never leak through a reused buffer.
+fn write_unsigned(text: &mut String, value: u64) -> Result<(), BucketProjectionError> {
     const MAX_DIGITS: usize = 20;
     text.clear();
     text.try_reserve_exact(MAX_DIGITS)
@@ -1741,18 +1958,21 @@ mod tests {
     }
 
     #[test]
-    fn write_decimal_is_bounded_ascii_without_padding_or_stale_leak()
-    -> Result<(), BucketProjectionError> {
+    fn write_dollars_is_exact_bounded_and_reuses_the_buffer() -> Result<(), BucketProjectionError> {
         let mut buffer = String::new();
-        write_decimal(&mut buffer, 0)?;
-        assert_eq!(buffer, "0");
-        write_decimal(&mut buffer, 1_000_000)?;
-        assert_eq!(buffer, "1000000");
-        write_decimal(&mut buffer, u64::MAX)?;
-        assert_eq!(buffer, "18446744073709551615");
-        // Reuse never leaks the previous amount.
-        write_decimal(&mut buffer, 5)?;
-        assert_eq!(buffer, "5");
+        write_dollars(&mut buffer, 0)?;
+        assert_eq!(buffer, "0.00");
+        write_dollars(&mut buffer, 1_230_000)?;
+        assert_eq!(buffer, "1.23");
+        write_dollars(&mut buffer, 9_950_000)?;
+        assert_eq!(buffer, "9.95");
+        write_dollars(&mut buffer, 18_446_744_073_709_550_000)?;
+        assert_eq!(buffer, "18446744073709.55");
+        // Sub-cent micros are rejected, never truncated into a savings claim.
+        assert!(matches!(
+            write_dollars(&mut buffer, 5),
+            Err(BucketProjectionError::NotWholeCents)
+        ));
         Ok(())
     }
 }

@@ -438,7 +438,7 @@ mod tests {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: ObservedGib::Present(50),
-            days_unused: Some(60),
+            days_unused: Some(120),
             object_billing: ObjectBillingEvidence {
                 minimum_billable_size_bytes: Some(131_072),
                 access_log_coverage: AccessLogCoverage::Complete,

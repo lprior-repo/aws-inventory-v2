@@ -9,7 +9,7 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
         "attestation",
     )?;
     let mut log = FindingLog::new();
-    let mut builder = ViewBuilder::new();
+    let mut builder = BucketSections::new();
     let (classification, amount) = publish_and_project(
         &mut log,
         &mut builder,
@@ -23,7 +23,7 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
         classification,
         Classification::Priced { monthly_cents: 995 }
     );
-    assert_eq!(amount, "9950000");
+    assert_eq!(amount, "9.95");
     assert_eq!(log.entries().len(), 1);
     let retained = format!(
         "{:?}",
@@ -46,7 +46,8 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
         result,
         Err(BucketIntakeError::InvalidObservationWindow)
     ));
-    let unavailable = builder
+    let view = builder.view(&log)?;
+    let unavailable = view
         .section("ws305.attestation")
         .ok_or("unavailable section missing")?;
     assert_eq!(
@@ -54,14 +55,14 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
         inventory_assessment::evidence::status::SectionStatus::Unavailable
     );
     assert!(unavailable.findings().is_empty());
-    assert_eq!(builder.sections().len(), 1);
+    assert_eq!(builder.view(&log)?.finish().sections().len(), 1);
     assert_eq!(log.entries().len(), 1);
     let current_entry = log.entries().first().ok_or("retained finding missing")?;
     assert_eq!(format!("{current_entry:?}"), retained);
     let mut stale_amount = String::new();
     assert!(
         current_savings_recommendation(
-            &builder,
+            &view,
             &BucketFindingIdentity {
                 rule_id: TRANSITION_RULE_ID,
                 rule_version: RULE_VERSION,
@@ -76,7 +77,7 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
         .is_err()
     );
     assert!(stale_amount.is_empty());
-    let view = builder.finish();
+    let view = view.finish();
     let accounts: [inventory_core::inventory::AccountId; 0] = [];
     let resources: [inventory_core::inventory::ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
@@ -101,18 +102,18 @@ fn repeated_boundary_evidence_is_deduplicated() -> Result<(), Box<dyn Error>> {
             transition(Some(100), Some(45)),
             "ws305.recovery.transition",
             Classification::Priced { monthly_cents: 995 },
-            "9950000",
+            "9.95",
         ),
         (
             CheckId::UnusedReplicationDestination,
-            replication(Some(50), Some(60)),
+            replication(Some(50), Some(120)),
             "ws305.recovery.replication",
             Classification::Priced { monthly_cents: 123 },
-            "1230000",
+            "1.23",
         ),
     ];
     let mut log = FindingLog::new();
-    let mut builder = ViewBuilder::new();
+    let mut builder = BucketSections::new();
     for (check, evidence, section_id, expected, expected_amount) in cases {
         let (first, first_amount) = publish_and_project(
             &mut log,
@@ -138,9 +139,9 @@ fn repeated_boundary_evidence_is_deduplicated() -> Result<(), Box<dyn Error>> {
         )?;
         assert_eq!(replay, expected);
         assert_eq!(replay_amount, expected_amount);
+        let view = builder.view(&log)?;
         assert_eq!(
-            builder
-                .section(section_id)
+            view.section(section_id)
                 .ok_or("section missing")?
                 .findings()
                 .len(),
@@ -170,21 +171,21 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
             transition(Some(100), Some(29)),
             "ws305.recovery.transition",
             Classification::Priced { monthly_cents: 995 },
-            "9950000",
+            "9.95",
         ),
         (
             CheckId::UnusedReplicationDestination,
-            replication(Some(50), Some(60)),
+            replication(Some(50), Some(120)),
             replication(Some(50), Some(29)),
             "ws305.recovery.replication",
             Classification::Priced { monthly_cents: 123 },
-            "1230000",
+            "1.23",
         ),
     ];
     for (check, valid, active_counterexample, section_id, expected, expected_amount) in cases {
         let resource = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "recovery")?;
         let mut log = FindingLog::new();
-        let mut builder = ViewBuilder::new();
+        let mut builder = BucketSections::new();
         let (priced, amount) = publish_and_project(
             &mut log,
             &mut builder,
@@ -217,20 +218,21 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
             error.downcast_ref::<BucketIntakeError>(),
             Some(BucketIntakeError::UnpricedObservation)
         ));
-        let unavailable = builder.section(section_id).ok_or("section missing")?;
+        let view = builder.view(&log)?;
+        let unavailable = view.section(section_id).ok_or("section missing")?;
         assert_eq!(
             unavailable.status(),
             inventory_assessment::evidence::status::SectionStatus::Unavailable
         );
         assert!(unavailable.findings().is_empty());
-        assert_eq!(builder.sections().len(), 1);
+        assert_eq!(builder.view(&log)?.finish().sections().len(), 1);
         assert_eq!(log.entries().len(), 1);
         let current_entry = log.entries().first().ok_or("retained finding missing")?;
         assert_eq!(format!("{current_entry:?}"), retained);
         let mut stale_amount = String::new();
         assert!(
             current_savings_recommendation(
-                &builder,
+                &view,
                 &BucketFindingIdentity {
                     rule_id: rule_for(check),
                     rule_version: RULE_VERSION,
@@ -257,7 +259,8 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
         )?;
         assert_eq!(recovered, expected);
         assert_eq!(recovered_amount, expected_amount);
-        let current = builder
+        let view = builder.view(&log)?;
+        let current = view
             .section(section_id)
             .ok_or("recovered section missing")?;
         assert_eq!(

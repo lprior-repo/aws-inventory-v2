@@ -445,10 +445,7 @@ pub fn read_evidence_status(evidence: ObjectBillingEvidence) -> Result<(), NotAs
 pub fn replication_has_readers(evidence: ObjectBillingEvidence) -> bool {
     match evidence.consumer_count {
         Some(count) if count > 0 => true,
-        _ => match evidence.reads_90d {
-            Some(reads) if reads > 0 => true,
-            _ => false,
-        },
+        _ => matches!(evidence.reads_90d, Some(reads) if reads > 0),
     }
 }
 
@@ -1635,7 +1632,7 @@ mod tests {
         );
         assert_eq!(
             policy_for(CheckId::UnusedReplicationDestination).lookback_days,
-            30
+            90
         );
         assert!(
             policy_for(CheckId::SmallObjectTransitionOverhead)
