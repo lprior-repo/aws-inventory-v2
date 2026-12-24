@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "adverse", "recovery", "dependency", "active", "protected", "retained", "interval-adverse", "owner-adverse", "tomorrow", "owner-unknown", "boundary", "boundary-below", "lookback"}
+Scenarios == {"happy", "adverse", "recovery", "dependency", "active", "protected", "retained", "interval-adverse", "owner-adverse", "tomorrow", "owner-unknown", "boundary", "boundary-below", "lookback", "instance-quote"}
 Phases == {"idle", "assessed"}
 Outcomes == {"unknown", "not-eligible", "finding-unpriced"}
 Guidances == {"unknown", "blocked-protection", "blocked-retention", "review-cleanup"}
@@ -179,6 +179,7 @@ Assess ==
                      \/ ~e.datedSource \/ ~e.exactSkuScope
                      \/ ~e.quantity \/ ~e.price \/ ~e.quoteBound
               THEN "unknown"
+            ELSE IF e.instanceQuote THEN "not-eligible"
             ELSE IF ~e.ownerConfirmed THEN "not-eligible"
             ELSE IF e.active \/ ~e.noDependencies \/ ~(e.oldExpiry \/ e.atExpiryThreshold)
               THEN "not-eligible"
@@ -192,7 +193,19 @@ Assess ==
   /\ phase' = "assessed"
   /\ UNCHANGED <<prior, protection, retained>>
 
-Next == Assess \/ RevokeDependencyScope \/ RestoreDependencyScope \/ RecoveryRejectInvalidQuote \/ RestoreValidQuote \/ ActivateExpiredCloneCounterexample \/ RevokeObservationInterval \/ RestoreObservationInterval \/ RevokeOwnerConfirmation \/ RestoreOwnerConfirmation \/ (phase = "assessed" /\ UNCHANGED vars)
+ObserveInstanceQuote ==
+  /\ phase = "assessed"
+  /\ Scenario = "instance-quote"
+  /\ ~evidence.instanceQuote
+  /\ phase' = "idle"
+  /\ prior' = outcome
+  /\ evidence' = [evidence EXCEPT !.instanceQuote = TRUE]
+  /\ outcome' = "unknown"
+  /\ publication' = FALSE
+  /\ guidance' = "unknown"
+  /\ UNCHANGED <<protection, retained>>
+
+Next == Assess \/ RevokeDependencyScope \/ RestoreDependencyScope \/ RecoveryRejectInvalidQuote \/ RestoreValidQuote \/ ActivateExpiredCloneCounterexample \/ RevokeObservationInterval \/ RestoreObservationInterval \/ RevokeOwnerConfirmation \/ RestoreOwnerConfirmation \/ ObserveInstanceQuote \/ (phase = "assessed" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -271,4 +284,5 @@ GuidanceMatchesFacts == phase = "assessed" /\ outcome = "finding-unpriced" =>
 GuidanceNeverCleanupWhenBlocked == (protection \/ retained) => guidance # "review-cleanup"
 BoundaryAtThresholdReached == Scenario = "boundary" /\ phase = "assessed" /\ outcome = "finding-unpriced" /\ publication
 BoundaryBelowThresholdReached == Scenario = "boundary-below" /\ phase = "assessed" /\ outcome = "not-eligible" /\ ~publication
+NotReachedInstanceQuoteNotPublished == ~(Scenario = "instance-quote" /\ phase = "assessed" /\ evidence.instanceQuote /\ outcome = "not-eligible" /\ ~publication)
 ====

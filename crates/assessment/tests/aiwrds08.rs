@@ -2,12 +2,13 @@ use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
 };
 use inventory_assessment::evidence::status::SectionStatus;
+use inventory_assessment::evidence::view::{ResourceDenominator, ScopeDenominator};
 use inventory_assessment::prices::p01::{Currency, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
 use inventory_assessment::waste::wrds08::consumer::{
-    PublishError, UnpricedObservation, publish_unpriced,
+    Disposition, EconomicEffect, FindingClass, PublishError, UnpricedObservation, publish_unpriced,
 };
 use inventory_assessment::waste::wrds08::{
     AssessmentInput, CheckId, Classification, CloneMarker, CloneMarkerSource, DatabaseEngine,
@@ -288,6 +289,32 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
     let published =
         publish_unpriced(observation, item).expect("storage-only unpriced finding publishes");
     assert_eq!(published.section_status, SectionStatus::Partial);
+    assert_eq!(
+        published.disposition,
+        Disposition::Finding(FindingClass::Waste)
+    );
+    assert_eq!(
+        published.economic_effect,
+        EconomicEffect::NoEconomicClaim(NoSavingsReason::InstanceQuoteUnavailable)
+    );
+    assert_eq!(
+        published.eligible_resources,
+        ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1
+        }
+    );
+    assert_eq!(
+        published.default_resources,
+        ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0
+        }
+    );
+    assert_eq!(
+        published.expected_scopes,
+        ScopeDenominator::Known { expected: 0 }
+    );
     assert_eq!(published.finding.rule_id(), POLICY.id.as_str().as_bytes());
     assert_eq!(published.finding.subject_key(), b"clone-7");
     assert_eq!(

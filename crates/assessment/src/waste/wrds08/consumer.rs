@@ -1,9 +1,9 @@
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 
-use super::{AssessmentItem, Classification, POLICY};
+use super::{AssessmentItem, Classification, NoSavingsReason, POLICY};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-    FactError, Finding, ReasonCode,
+    FactError, Finding, MAX_CONFIDENCE_PERMILLE, ReasonCode,
 };
 use crate::evidence::status::SectionStatus;
 use crate::evidence::view::{
@@ -26,10 +26,30 @@ pub struct UnpricedObservation<'a> {
     pub observed_at_ms: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindingClass {
+    Waste,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    Finding(FindingClass),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EconomicEffect {
+    NoEconomicClaim(NoSavingsReason),
+}
+
 #[derive(Clone, Debug)]
 pub struct UnpricedPublication {
     pub finding: Finding,
+    pub disposition: Disposition,
+    pub economic_effect: EconomicEffect,
     pub section_status: SectionStatus,
+    pub eligible_resources: ResourceDenominator,
+    pub default_resources: ResourceDenominator,
+    pub expected_scopes: ScopeDenominator,
     pub savings_csv: String,
 }
 
@@ -61,9 +81,9 @@ pub fn publish_unpriced(
     observation: UnpricedObservation<'_>,
     item: &AssessmentItem,
 ) -> Result<UnpricedPublication, PublishError> {
-    if !matches!(item.classification, Classification::FindingUnpriced { .. }) {
+    let Classification::FindingUnpriced { reason, .. } = item.classification else {
         return Err(PublishError::NotUnpriced);
-    }
+    };
     if item.subject_digest != Some(*observation.resource.digest().as_bytes()) {
         return Err(PublishError::SubjectMismatch);
     }
@@ -76,7 +96,7 @@ pub fn publish_unpriced(
         CoverageClass::Fresh,
         ReasonCode::None,
         observation.observed_at_ms,
-        1000,
+        MAX_CONFIDENCE_PERMILLE,
         AmountBasis::Uncertain { usd_micros: 0 },
     )?;
     let finding = Finding::new(
@@ -121,11 +141,11 @@ pub fn publish_unpriced(
         &bindings,
     )?;
     let view = builder.finish();
-    let section_status = view
-        .sections()
-        .first()
-        .ok_or(PublishError::MissingSection)?
-        .status();
+    let section = view.sections().first().ok_or(PublishError::MissingSection)?;
+    let section_status = section.status();
+    let eligible_resources = section.eligible_resources();
+    let default_resources = section.default_resources();
+    let expected_scopes = section.expected_scopes();
     let bound = view
         .findings()
         .find(|candidate| {
@@ -148,7 +168,12 @@ pub fn publish_unpriced(
     let savings_csv = encode_savings_csv(&view, &safe, &recommendations)?;
     Ok(UnpricedPublication {
         finding,
+        disposition: Disposition::Finding(FindingClass::Waste),
+        economic_effect: EconomicEffect::NoEconomicClaim(reason),
         section_status,
+        eligible_resources,
+        default_resources,
+        expected_scopes,
         savings_csv,
     })
 }
