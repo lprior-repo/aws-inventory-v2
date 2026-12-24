@@ -140,7 +140,7 @@ verus! {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][@n], window_end: i64) -> bool{result: result => n == STALE_LOOKBACK_DAYS}))]
+#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][@n], window_end: i64) -> bool{result: result => n == 90}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures         result == daily_observation_window_is_zero(
@@ -166,7 +166,7 @@ pub fn daily_observations_are_zero(
     daily_observations_are_zero_90(observations, window_end)
 }
 
-#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][STALE_LOOKBACK_DAYS], window_end: i64) -> bool))]
+#[cfg_attr(flux, flux::sig(fn(observations: &[DailyIncomingObservation][90], window_end: i64) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(
     result => ensures result == daily_observation_window_is_zero(

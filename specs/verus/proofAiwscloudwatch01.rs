@@ -167,20 +167,20 @@ exec fn witness_production_daily_reducer_all_90_observations() {
     assert(daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Known(1);
-    abstract_observations = abstract_observations.update(47 as int, (47i64, 1i8));
+    abstract_observations = abstract_observations.update(47, (47i64, 1i8));
     assert(daily_observations_contain_nonzero_known(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observation_window_is_zero(abstract_observations, 89));
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Missing;
-    abstract_observations = abstract_observations.update(47 as int, (47i64, -1i8));
+    abstract_observations = abstract_observations.update(47, (47i64, -1i8));
     assert(daily_observations_contain_missing(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Partial;
-    abstract_observations = abstract_observations.update(47 as int, (47i64, -2i8));
+    abstract_observations = abstract_observations.update(47, (47i64, -2i8));
     assert(daily_observations_contain_partial(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observations_are_zero(&observations, 89));
