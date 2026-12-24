@@ -100,7 +100,14 @@ pub fn deployed_arch_classification_boundaries() -> bool {
 #[flux::sig(fn() -> bool[true])]
 pub fn arch_classification_overflow_is_not_assessed() -> bool {
     matches!(
-        lambda_flux_core::arch_classification(1_000_000_000_000_000_000_000_000_000_000_000_000, 10_000, 100, 90),
-        lambda_flux_core::Classification::NotAssessed(lambda_flux_core::NotAssessedReason::ArithmeticOverflow)
+        lambda_flux_core::arch_classification(
+            1_000_000_000_000_000_000_000_000_000_000_000_000,
+            10_000,
+            100,
+            90
+        ),
+        lambda_flux_core::Classification::NotAssessed(
+            lambda_flux_core::NotAssessedReason::ArithmeticOverflow
+        )
     )
 }

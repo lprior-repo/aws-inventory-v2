@@ -258,7 +258,12 @@ pub(super) fn architecture_delta_micros(
 }
 
 #[allow(clippy::arithmetic_side_effects)]
-pub(super) fn arch_classification(duration: i128, share: i128, x86: i128, arm: i128) -> Classification {
+pub(super) fn arch_classification(
+    duration: i128,
+    share: i128,
+    x86: i128,
+    arm: i128,
+) -> Classification {
     if !discount_qualified(x86, arm) {
         return Classification::NotEligible;
     }
@@ -266,7 +271,9 @@ pub(super) fn arch_classification(duration: i128, share: i128, x86: i128, arm: i
         Some(delta) if delta > 0 => Classification::Priced {
             monthly_savings: delta,
         },
-        Some(delta) => Classification::BelowThreshold { monthly_cost: delta },
+        Some(delta) => Classification::BelowThreshold {
+            monthly_cost: delta,
+        },
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
 }

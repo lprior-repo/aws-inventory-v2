@@ -31,7 +31,10 @@ const ALIAS_SOURCE: &[u8] = b"lambda://list-aliases";
 const OBSERVED_AT: u64 = 1_735_689_600_000;
 const PRICE_REGION: &str = "us-east-1";
 
-fn lambda_price_index(region: &str, include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+fn lambda_price_index(
+    region: &str,
+    include_arm: bool,
+) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     let mut products = serde_json::Map::new();
     let mut sku_terms = serde_json::Map::new();
     for (sku, architecture, amount) in [
