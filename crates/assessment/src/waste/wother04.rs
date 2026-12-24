@@ -1608,6 +1608,14 @@ pub fn quantities_valid(check: CheckId, evidence: SubjectEvidence) -> bool {
         },
     }
 }
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::workspace_billing_matches(evidence, rates)))]
+fn workspace_billing_matches(evidence: SubjectEvidence, rates: ResolvedRates) -> bool {
+    match evidence.billed_workspace_hours {
+        Some(hours) => rates.unused_bundle_hours == Some(hours),
+        None => false,
+    }
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::check_accepts_kind_spec(check, kind)))]
