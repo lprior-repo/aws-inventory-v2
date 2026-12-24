@@ -392,7 +392,17 @@ fn validation_error_precedence_is_stable_before_source_validation() {
             "2031-02-30",
             ""
         )),
-        Err(LifecycleInputError::UnsupportedMilestoneKind)
+        Err(LifecycleInputError::InvalidDate)
+    );
+    assert_eq!(
+        parse_rds_milestone(&row_with_source(
+            "testdb",
+            "1.2.3",
+            MilestoneKind::Block,
+            "2031-04-05",
+            ""
+        )),
+        Err(LifecycleInputError::MissingSourceId)
     );
     assert_eq!(
         parse_rds_milestone(&row_with_source(
