@@ -183,11 +183,11 @@ mod tests {
         assert_eq!(merge.added_nodes, 4, "only the room left is absorbed");
         assert_eq!(graph.held(), MAX_HELD, "partial absorption fills the cap");
         assert!(
-            graph.nodes.contains_key("svc995"),
+            graph.nodes.contains_key("svc9995"),
             "the room that existed must be used"
         );
         assert!(
-            !graph.nodes.contains_key("svc999"),
+            !graph.nodes.contains_key("svc9999"),
             "the remainder past the cap must not be stored"
         );
     }

@@ -635,7 +635,7 @@ mod tests {
                     name: format!("pad{index:05}"),
                     kind: "Pad".to_owned(),
                     seen_from: BTreeSet::from(["hub".to_owned()]),
-                    stack: None,
+                    stack: Some("stack:hub:uses:out:Pad".to_owned()),
                     group: None,
                 },
             );
