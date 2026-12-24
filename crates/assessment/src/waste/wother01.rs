@@ -474,6 +474,7 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
     let Some(rule) = definition.signals.first().copied() else {
         return not_assessed(check, NotAssessedReason::WrongMetric);
     };
+    let mut all_nodes_zero = true;
     for node in &input.nodes {
         let all_zero = match validate_series(
             &node.processed_commands,
@@ -487,9 +488,10 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
             Ok(all_zero) => all_zero,
             Err(reason) => return not_assessed(check, reason),
         };
-        if !all_zero {
-            return Classification::NoFinding { check };
-        }
+        all_nodes_zero &= all_zero;
+    }
+    if !all_nodes_zero {
+        return Classification::NoFinding { check };
     }
     idle_finding(
         check,
