@@ -3,7 +3,9 @@
 #[path = "../../crates/assessment/src/waste/wrds04/decision.rs"]
 mod decision;
 
-use decision::{CheckId, Classification, NotAssessedReason, SavingsRate, WorkloadEvidence, WorkloadKind};
+use decision::{
+    CheckId, Classification, NotAssessedReason, SavingsRate, WorkloadEvidence, WorkloadKind,
+};
 use vstd::prelude::*;
 
 verus! {

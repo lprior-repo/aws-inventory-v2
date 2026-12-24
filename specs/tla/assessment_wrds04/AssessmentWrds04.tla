@@ -52,7 +52,7 @@ Base(check, kind, observed, lookback, configured, protected, scaled_rate) ==
 
 Serverless == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
                    40, 720, 16, FALSE, 10000000)
-NoServerlessHeadroom == [Serverless EXCEPT !.observed = 96]
+MidServerlessHeadroom == [Serverless EXCEPT !.observed = 96]
 AtThreshold == Base("rds.oversized_serverless_minimum", "AWS::RDS::DBCluster",
                     120, 720, 16, FALSE, 10000000)
 BelowServerlessThreshold == [AtThreshold EXCEPT !.observed = 121]
@@ -96,7 +96,7 @@ UnrepresentableServerless ==
     [Serverless EXCEPT !.scaled_rate = 1, !.rate = -1]
 
 AllInputs == {Serverless, AtThreshold, NoLookback, WrongLookback, NoConfigured, Iops,
-              IopsAtThreshold, IopsBoundary, IopsAboveBoundary, NoServerlessHeadroom, BelowServerlessThreshold, NoRate, Protected, NoDeployed, WrongKind,
+              IopsAtThreshold, IopsBoundary, IopsAboveBoundary, MidServerlessHeadroom, BelowServerlessThreshold, NoRate, Protected, NoDeployed, WrongKind,
               OtherKind, ZeroLookback, ZeroConfigured, OverInterval,
               NegativeObserved, BigObserved, WrongProductDimensions,
               LateSameDayOffer, EarlySameDayOffer, NoAwsSource,
@@ -334,13 +334,13 @@ ThresholdEitherSide ==
         Classify(input) = "priced" <=>
             (Eligible(input) /\ ~input.protected /\ RequiredPresent(input)
              /\ Excess(input) > 0)
-    /\ Classify(NoServerlessHeadroom) = "below-threshold"
+    /\ Classify(MidServerlessHeadroom) = "priced"
     /\ Classify(BelowServerlessThreshold) = "below-threshold"
     /\ Classify(IopsAtThreshold) = "below-threshold"
     /\ Classify(IopsAboveBoundary) = "below-threshold"
     /\ Classify(AtThreshold) = "priced"
     /\ Classify(IopsBoundary) = "priced"
-    /\ Excess(NoServerlessHeadroom) = 0 /\ Excess(IopsAtThreshold) = 0
+    /\ Excess(MidServerlessHeadroom) = 4 /\ Excess(IopsAtThreshold) = 0
     /\ Excess(AtThreshold) = 1 /\ Excess(IopsBoundary) = 1
 
 NotAssessedHasNoSavings ==

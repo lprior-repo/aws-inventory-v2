@@ -406,7 +406,7 @@ fn current_price_instant(finding: FindingView<'_>) -> Option<(PriceDate, PriceIn
     let date = PriceDate::new(
         u16::try_from(observed.year()).ok()?,
         u8::from(observed.month()),
-        u8::try_from(observed.day()).ok()?,
+        observed.day(),
     )
     .ok()?;
     let mut timestamp = [b'0'; 20];
@@ -427,7 +427,8 @@ fn current_price_instant(finding: FindingView<'_>) -> Option<(PriceDate, PriceIn
     for (start, mut value, width) in fields {
         for offset in (0..width).rev() {
             let position = start.checked_add(offset)?;
-            timestamp[position] = b'0'.checked_add(u8::try_from(value % 10).ok()?)?;
+            let slot = timestamp.get_mut(position)?;
+            *slot = b'0'.checked_add(u8::try_from(value % 10).ok()?)?;
             value /= 10;
         }
     }
@@ -1305,7 +1306,11 @@ pub(crate) mod consumer_tests {
         }
     }
 
-    fn priced_evidence(check: CheckId, finding: FindingView<'_>, protected: bool) -> WorkloadEvidence {
+    fn priced_evidence(
+        check: CheckId,
+        finding: FindingView<'_>,
+        protected: bool,
+    ) -> WorkloadEvidence {
         let (observed, configured) = priced_values(check);
         evidence(check, finding, protected, observed, configured)
     }
@@ -1331,15 +1336,7 @@ pub(crate) mod consumer_tests {
     ) -> Result<String, SavingsProjectionError> {
         let (observed, configured) = priced_values(check);
         projection(
-            check,
-            view,
-            safe,
-            finding,
-            index,
-            dimensions,
-            false,
-            observed,
-            configured,
+            check, view, safe, finding, index, dimensions, false, observed, configured,
         )
     }
 

@@ -110,22 +110,25 @@ pub(super) fn checked_excess(
     let required = match check {
         CheckId::OversizedServerlessMinimum => {
             let whole = observed / 8;
-            let rounded = if observed % 8 == 0 { whole } else { whole + 1 };
+            let rounded = if observed % 8 == 0 {
+                whole
+            } else {
+                whole.checked_add(1)?
+            };
             if rounded < 4 { 4 } else { rounded }
         }
         CheckId::ProvisionedIopsHeadroom => {
-            let scaled = match checked_product(observed, 5) {
-                Some(value) => value,
-                None => return None,
-            };
+            let scaled = checked_product(observed, 5)?;
             let whole = scaled / 4;
-            if scaled % 4 == 0 { whole } else { whole + 1 }
+            if scaled % 4 == 0 {
+                whole
+            } else {
+                whole.checked_add(1)?
+            }
         }
     };
-    match checked_difference(target, required) {
-        Some(value) => Some(if value > 0 { value } else { 0 }),
-        None => None,
-    }
+    let value = checked_difference(target, required)?;
+    Some(if value > 0 { value } else { 0 })
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -149,14 +152,24 @@ pub(super) fn checked_savings(units: i128, rate: i128) -> Option<i128> {
         == (if serverless { scaled as int * 720 } else { scaled as int }) / 10_000,
 ))]
 pub(crate) fn monthly_micros_unit_price(scaled: i128, serverless: bool) -> Option<i128> {
-    let monthly_scaled = if serverless {
+    if serverless {
         match checked_product(scaled, 720) {
-            Some(value) => value,
-            None => return None,
+            None => None,
+            Some(monthly_scaled) => monthly_unit_price(monthly_scaled),
         }
     } else {
-        scaled
-    };
+        monthly_unit_price(scaled)
+    }
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(monthly_scaled: i128) -> Option<i128{v: v == monthly_scaled / 10_000}>[monthly_scaled > 0 && monthly_scaled % 10_000 == 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (monthly_scaled > 0 && monthly_scaled % 10_000 == 0),
+    result.is_some() ==> result->Some_0 as int == monthly_scaled as int / 10_000,
+))]
+fn monthly_unit_price(monthly_scaled: i128) -> Option<i128> {
     if monthly_scaled <= 0 || monthly_scaled % 10_000 != 0 {
         return None;
     }
