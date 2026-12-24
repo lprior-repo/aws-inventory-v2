@@ -146,6 +146,10 @@ fn protection_and_stack_state_are_respected() {
     let mut active = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     active.evidence.status = Some(StackState::InProgress);
     assert!(assess(&[active]).is_empty());
+
+    let mut deleted = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    deleted.evidence.status = Some(StackState::Deleted);
+    assert!(assess(&[deleted]).is_empty());
 }
 
 #[test]
@@ -219,6 +223,28 @@ fn conflicting_records_that_are_all_not_eligible_stay_silent() {
     production.evidence.environment = Some(Environment::Production);
     let future_sandbox = record(RESOURCE_A, evidence(Some(NOW + DAY)));
     assert!(assess(&[future_sandbox, production]).is_empty());
+}
+
+#[test]
+fn actionable_record_later_in_the_group_still_makes_the_conflict_reported() {
+    let future = record(RESOURCE_A, evidence(Some(NOW + DAY)));
+    let expired = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    assert_eq!(
+        assess(&[future, expired]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+
+    let mut production = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    production.evidence.environment = Some(Environment::Production);
+    let expired_sandbox = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    assert_eq!(
+        assess(&[production, expired_sandbox]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
 }
 
 #[test]
