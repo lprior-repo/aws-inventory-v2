@@ -571,7 +571,7 @@ fn series_complete(series: &VpnSeries) -> bool {
                     && sample.day_offset as int == index as int));
             assert(complete == series_complete_partial_spec(*series, index as int + 1));
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     complete
 }
@@ -592,13 +592,15 @@ pub(crate) fn series_values_valid(series: &VpnSeries) -> bool {
         decreases VPN_SERIES_DAYS - index,
     ))]
     while index < VPN_SERIES_DAYS {
-        let sample = &series.samples[index];
+        let Some(sample) = series.samples.get(index) else {
+            return false;
+        };
         #[cfg(inventory_verus)]
         proof! {
             assert(*sample == series.samples@[index as int]);
         }
         let sample_valid = sample.traffic_bytes >= 0
-            && sample.traffic_bytes <= i64::MAX as i128
+            && sample.traffic_bytes <= i128::from(i64::MAX)
             && sample.tunnels_up >= 0;
         if !sample_valid {
             valid = false;
@@ -617,7 +619,7 @@ pub(crate) fn series_values_valid(series: &VpnSeries) -> bool {
             assert(!sample_valid ==> !valid);
             assert(valid == series_values_valid_partial_spec(*series, index as int + 1));
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     valid
 }
@@ -657,7 +659,7 @@ fn series_all_up(series: &VpnSeries) -> bool {
                     && sample.tunnels_up == 2));
             assert(all_up == series_all_up_partial_spec(*series, index as int + 1));
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     all_up
 }
@@ -695,7 +697,10 @@ fn series_total(series: &VpnSeries) -> i128 {
             series_values_valid_partial_unfold(*series, index as int + 1);
             assert(0 <= sample.traffic_bytes <= i64::MAX as i128);
         }
-        total = total + sample.traffic_bytes;
+        total = match total.checked_add(sample.traffic_bytes) {
+            Some(next) => next,
+            None => return total,
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(series_values_valid_partial_spec);
@@ -705,7 +710,7 @@ fn series_total(series: &VpnSeries) -> i128 {
                 == series_partial_total_spec(*series, index as int) + sample.traffic_bytes as int);
             assert(total as int == series_partial_total_spec(*series, index as int + 1));
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     total
 }
@@ -804,7 +809,16 @@ fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool 
             Some(y) => scope_eq(x, y),
             None => false,
         },
-        None => matches!(b, None),
+        None => b.is_none(),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == end_ms as int - start_ms as int))]
+fn interval_duration(start_ms: i64, end_ms: i64) -> i128 {
+    match i128::from(end_ms).checked_sub(i128::from(start_ms)) {
+        Some(duration) => duration,
+        None => 0,
     }
 }
 
@@ -825,11 +839,8 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
         Decision::Unknown(UnknownReason::MissingUnit)
     } else if !opt_unit_is(observation.unit, rule.signal_unit) {
         Decision::Unknown(UnknownReason::UnitMismatch)
-    } else if observation.interval.is_none() {
-        Decision::Unknown(UnknownReason::MissingInterval)
-    } else {
-        let interval = observation.interval.unwrap();
-        let duration = i128::from(interval.end_ms) - i128::from(interval.start_ms);
+    } else if let Some(interval) = observation.interval {
+        let duration = interval_duration(interval.start_ms, interval.end_ms);
         if duration <= 0 {
             Decision::Unknown(UnknownReason::InvalidInterval)
         } else if !interval_admits(duration, rule.lookback_ms) {
@@ -847,23 +858,17 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
         } else if observation.protection.is_none() {
             Decision::Unknown(UnknownReason::MissingProtection)
         } else if matches!(rule.signal, RuleSignal::EmptyAttachments) {
-            if observation.attachments.is_none()
-                || observation.routes.is_none()
-                || observation.bytes.is_none()
-            {
-                Decision::Unknown(UnknownReason::MissingSignal)
-            } else if observation.attachments.unwrap() > 0
-                || observation.routes.unwrap() > 0
-                || observation.bytes.unwrap() > 0
-            {
-                Decision::NoMatch
-            } else {
-                Decision::Match
+            match (observation.attachments, observation.routes, observation.bytes) {
+                (Some(attachments), Some(routes), Some(bytes)) => {
+                    if attachments > 0 || routes > 0 || bytes > 0 {
+                        Decision::NoMatch
+                    } else {
+                        Decision::Match
+                    }
+                }
+                _ => Decision::Unknown(UnknownReason::MissingSignal),
             }
-        } else if observation.series.is_none() {
-            Decision::Unknown(UnknownReason::MissingSignal)
-        } else {
-            let series = observation.series.unwrap();
+        } else if let Some(series) = observation.series {
             let complete = series_complete(&series);
             let values_valid = series_values_valid(&series);
             let all_up = series_all_up(&series);
@@ -910,7 +915,11 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
             } else {
                 Decision::Match
             }
+        } else {
+            Decision::Unknown(UnknownReason::MissingSignal)
         }
+    } else {
+        Decision::Unknown(UnknownReason::MissingInterval)
     };
     #[cfg(inventory_verus)]
     proof! {

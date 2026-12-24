@@ -156,7 +156,7 @@ impl ReportConsumer {
             let source = source.as_str().as_bytes();
             let observed = !matches!(publication.decision, Decision::Unknown(_));
             if observed {
-                observed_resources += 1;
+                observed_resources = observed_resources.saturating_add(1);
             }
             finding_refs.push(finding);
             finding_resources.push(FindingResourceBinding::new(finding, resource));
@@ -286,7 +286,9 @@ pub(super) fn scope_for(resource: &ResourceKey) -> super::DependencyScope {
         .as_str()
         .bytes()
         .fold(0u64, |account, digit| {
-            account * 10 + u64::from(digit.saturating_sub(b'0'))
+            account
+                .saturating_mul(10)
+                .saturating_add(u64::from(digit.saturating_sub(b'0')))
         });
     super::DependencyScope { account, region }
 }
@@ -371,7 +373,7 @@ fn build_finding(
     Ok(Finding::new(
         publication.policy.as_str().as_bytes(),
         b"1",
-        &subject_key,
+        subject_key,
         source.as_str().as_bytes(),
         evidence_reference(request),
         observed_at_ms,
@@ -449,7 +451,7 @@ fn evidence_reference(request: &Request) -> EvidenceReference {
     hash.update(&observation.bytes.unwrap_or(i128::MIN).to_be_bytes());
     if let Some(series) = observation.series {
         for (sample, present) in series.samples.iter().zip(series.present.iter()) {
-            hash.update(&[*present as u8]);
+            hash.update(&[u8::from(*present)]);
             hash.update(&sample.day_offset.to_be_bytes());
             hash.update(&sample.tunnels_up.to_be_bytes());
             hash.update(&sample.traffic_bytes.to_be_bytes());

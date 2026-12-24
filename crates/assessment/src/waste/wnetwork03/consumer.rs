@@ -181,7 +181,7 @@ impl Request {
             || !usage.is_some_and(|value| value.ends_with(expected_usage_suffix))
             || region_dimension != Some(resolved.source().region().as_str())
             || indexed.term_type() != "OnDemand"
-            || resolved.metadata().applies_to().len() != 0
+            || !resolved.metadata().applies_to().is_empty()
             || rate.unit() != crate::prices::p01::Unit::Hours
             || rate.amount().currency() != crate::prices::p01::Currency::USD
             || rate.amount().scaled_units() < 0
@@ -560,7 +560,7 @@ fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool 
             Some(y) => scope_eq(x, y),
             None => false,
         },
-        None => matches!(b, None),
+        None => b.is_none(),
     }
 }
 
@@ -572,7 +572,7 @@ fn opt_u64_eq(a: Option<u64>, b: Option<u64>) -> bool {
             Some(y) => x == y,
             None => false,
         },
-        None => matches!(b, None),
+        None => b.is_none(),
     }
 }
 
@@ -590,7 +590,7 @@ fn opt_interval_eq(a: Option<Interval>, b: Option<Interval>) -> bool {
             Some(y) => interval_eq(x, y),
             None => false,
         },
-        None => matches!(b, None),
+        None => b.is_none(),
     }
 }
 
@@ -628,14 +628,13 @@ fn opt_interval_eq(a: Option<Interval>, b: Option<Interval>) -> bool {
 fn publish(evaluation: Evaluation, price: PriceInput) -> Publication {
     let mut savings = Savings::NotAssessed;
     let mut remediation = Remediation::NotAssessed;
-    match evaluation.decision {
-        Decision::Unknown(_) => {}
-        Decision::NoMatch => {
+    match (evaluation.decision, evaluation.evidence) {
+        (Decision::Unknown(_), _) => {}
+        (Decision::NoMatch, _) => {
             savings = Savings::NoMatch;
             remediation = Remediation::NoMatch;
         }
-        Decision::Match => {
-            let evidence = evaluation.evidence.unwrap();
+        (Decision::Match, Some(evidence)) => {
             match evidence.protection {
                 Some(Protection::Protected) => {
                     savings = Savings::Blocked(BlockReason::Protected);
@@ -657,6 +656,7 @@ fn publish(evaluation: Evaluation, price: PriceInput) -> Publication {
                 None => {}
             }
         }
+        (Decision::Match, None) => {}
     }
     Publication {
         policy: evaluation.rule.id,
