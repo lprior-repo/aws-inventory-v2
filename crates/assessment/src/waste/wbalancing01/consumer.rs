@@ -99,6 +99,7 @@ pub fn encode_deployed_scoped_savings<'data, 'index, 'spec>(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn encode_observation_scoped_savings<'data, 'index, 'spec>(
     observation: &Observation<ObservationKey>,
     original: &crate::evidence::fact::Finding,

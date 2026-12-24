@@ -90,7 +90,9 @@ pub(super) fn validated_amount_minor(
     if amount_minor < 0 {
         return Err(SavingsReportError::NegativeAmount);
     }
-    let expected_minor = i128::from(usd_micros) * (MONEY_SCALE / 1_000_000);
+    let expected_minor = i128::from(usd_micros)
+        .checked_mul(MONEY_SCALE / 1_000_000)
+        .ok_or(SavingsReportError::AmountMismatch)?;
     if expected_minor != amount_minor {
         return Err(SavingsReportError::AmountMismatch);
     }

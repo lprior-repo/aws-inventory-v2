@@ -432,6 +432,7 @@ pub struct Assessment<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[allow(clippy::large_enum_variant)]
 pub enum Classification<S> {
     Match(Assessment<S>),
     NoMatch,
@@ -448,6 +449,7 @@ enum PriceSelection<S> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observation_fault_spec(*observation)))]
+#[allow(clippy::arithmetic_side_effects)]
 fn observation_fault<S: Copy>(observation: &Observation<S>) -> Option<NotAssessedReason> {
     let policy = observation.id.core();
     if observation.role_evidence == RoleEvidence::Unknown {
@@ -812,6 +814,7 @@ pub fn classify<S: Copy + SubjectIdentity>(
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Item<S> {
     Assessed(Assessment<S>),
     Unknown {

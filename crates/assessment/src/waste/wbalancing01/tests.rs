@@ -637,7 +637,7 @@ fn oversized_deployed_record_scopes_are_unknown_for_both_policies()
         assert!(matches!(
             batch.items.first(),
             Some(Item::Unknown {
-                reason: NotAssessedReason::MissingDependencySource,
+                reason: NotAssessedReason::IncompleteScope,
                 ..
             })
         ));
@@ -2673,7 +2673,7 @@ fn real_cross_resource_and_cross_period_prices_are_rejected_for_each_id()
         assert!(matches!(
             fixture.price(&observed, &finding, &crossed_view, &crossed_log),
             Err(PricingAdapterError::Identity(
-                IdentityError::ResourceMismatch
+                IdentityError::FindingNotFound
             ))
         ));
         let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
