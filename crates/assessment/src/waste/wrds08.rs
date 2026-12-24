@@ -1316,15 +1316,29 @@ verus! {
     }
 
 
-    pub proof fn admitted_price_bindings_hold(evidence: RdsEvidence, price: PriceEvidence)
+    pub proof fn admitted_price_bindings_hold(
+        evidence: RdsEvidence,
+        price: PriceEvidence,
+        scope: DependencyScope,
+        storage: StorageType,
+        engine: DatabaseEngine,
+        deployment: Deployment,
+    )
         requires
+            evidence.storage_type == Some(storage),
+            storage == price.storage_type_spec(),
+            evidence.database_engine == Some(engine),
+            engine == price.database_engine_spec(),
+            evidence.deployment == Some(deployment),
+            deployment == price.deployment_spec(),
             evidence.resource_digest == Some(price.resource_digest_spec()),
             evidence.region_digest == Some(price.region_digest_spec()),
-            exists|scope: DependencyScope| evidence.dependency_scope == Some(scope)
-                && scope_digest_bound_spec(price, scope),
+            evidence.dependency_scope == Some(scope),
+            scope.scope_digest == price.scope_digest_spec(),
+            scope.resource_digest == price.resource_digest_spec(),
             price.identity_verified_spec(),
             array_eq_spec(price.currency_spec(), *b"USD"),
-            price_unit_is_gb_month_spec(price.unit_spec()),
+            price.unit_spec() == PriceUnit::GbMonth,
             !digest_is_zero_spec(price.source_digest_spec()),
             price.source_date_spec() != (0u16, 0u8, 0u8),
             price.effective_date_spec() != (0u16, 0u8, 0u8),
@@ -1336,11 +1350,19 @@ verus! {
             resource_bound_spec(price, evidence),
             region_bound_spec(price, evidence),
             scope_bound_spec(price, evidence),
+            storage_type_eq_spec(price.storage_type_spec(), storage),
+            database_engine_matches_spec(evidence.database_engine, price.database_engine_spec()),
+            deployment_matches_spec(evidence.deployment, price.deployment_spec()),
     {
+        reveal(storage_type_eq_spec);
+        reveal(database_engine_matches_spec);
+        reveal(database_engine_eq_spec);
+        reveal(deployment_matches_spec);
+        reveal(deployment_eq_spec);
         reveal(quote_metadata_valid_spec);
+        reveal(price_unit_is_gb_month_spec);
         reveal(resource_bound_spec);
         reveal(region_bound_spec);
-        reveal(scope_digest_bound_spec);
         reveal(scope_bound_spec);
     }
 

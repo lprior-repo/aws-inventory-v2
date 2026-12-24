@@ -374,7 +374,19 @@ fn admitted_storage_quote_is_unpriced_without_savings() {
         [10u8;32],
         1_000_000,
     );
-    proof! { wrds08::admitted_price_bindings_hold(evidence, price); }
+    let scope = wrds08::DependencyScope {
+        resource_digest: [7u8;32],
+        scope_digest: [10u8;32],
+        observed_through: 2_592_000,
+        complete: true,
+        dependent_count: 0,
+    };
+    proof! {
+        wrds08::admitted_price_bindings_hold(
+            evidence, price, scope,
+            wrds08::StorageType::Gp3, wrds08::DatabaseEngine::MySql, wrds08::Deployment::Instance,
+        );
+    }
     let result = wrds08::classify(evidence, Some(price));
     proof! { reveal(wrds08::classify_trusted_price_evidence_spec); }
     assert(result == Classification::FindingUnpriced {
@@ -400,7 +412,19 @@ fn protected_storage_quote_is_blocked_without_savings() {
         1_000_000,
     );
     let protected = RdsEvidence { deletion_protection: Some(true), ..evidence };
-    proof! { wrds08::admitted_price_bindings_hold(protected, price); }
+    let scope = wrds08::DependencyScope {
+        resource_digest: [7u8;32],
+        scope_digest: [10u8;32],
+        observed_through: 2_592_000,
+        complete: true,
+        dependent_count: 0,
+    };
+    proof! {
+        wrds08::admitted_price_bindings_hold(
+            protected, price, scope,
+            wrds08::StorageType::Gp3, wrds08::DatabaseEngine::MySql, wrds08::Deployment::Instance,
+        );
+    }
     let result = wrds08::classify(protected, Some(price));
     proof! { reveal(wrds08::classify_trusted_price_evidence_spec); }
     assert(result == Classification::FindingUnpriced {
