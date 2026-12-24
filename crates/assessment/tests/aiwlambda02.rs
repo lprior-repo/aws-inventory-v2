@@ -275,10 +275,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
     assert!(publication.is_empty());
     assert_eq!(success.results()[0].subject, accepted.subject);
     assert_eq!(success.results()[0].check, check);
-    assert_eq!(
-        bound[0].classification,
-        Classification::Flagged
-    );
+    assert_eq!(bound[0].classification, Classification::Flagged);
     assert_projection(&bound[0], &accepted, &key);
     let expected = SAVINGS_CSV_HEADER.to_owned();
     assert_eq!(project_savings(&view, &success, &bound, None)?, expected);
@@ -341,8 +338,7 @@ fn version_public_boundary_projects_and_recovers() -> Result<(), Box<dyn Error>>
         SAVINGS_CSV_HEADER
     );
 
-    let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30);
+    let (recovered, recovered_bound, recovered_publication) = assess_view(&view, &[accepted], 30);
     assert_eq!(
         recovered.results()[0].classification,
         Classification::Flagged
@@ -496,8 +492,7 @@ fn hygiene_public_boundary_is_unpriced_and_recovers() -> Result<(), Box<dyn Erro
         SAVINGS_CSV_HEADER
     );
 
-    let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30);
+    let (recovered, recovered_bound, recovered_publication) = assess_view(&view, &[accepted], 30);
     assert_eq!(
         recovered.results()[0].classification,
         Classification::Flagged
@@ -640,8 +635,7 @@ fn production_batch_consumer_projects_current_report_and_recovers() -> Result<()
 }
 
 #[test]
-fn public_boundary_scope_protection_and_invalid_size_fail_closed()
--> Result<(), Box<dyn Error>> {
+fn public_boundary_scope_protection_and_invalid_size_fail_closed() -> Result<(), Box<dyn Error>> {
     let version_check = CheckId::UnreferencedPublishedVersion;
     let version_key = resource(version_check, "lambda-version-2")?;
     let accepted_version = input(version_check, &version_key, false);
@@ -691,8 +685,12 @@ fn public_boundary_scope_protection_and_invalid_size_fail_closed()
 
     let mut wrong_digest = accepted_version;
     wrong_digest.evidence.deployed_resource_digest = Some([99; 32]);
-    let digest_rejected =
-        assess_view_and_project(&version_view, &safe_report(&version_view)?, &[wrong_digest], 30)?;
+    let digest_rejected = assess_view_and_project(
+        &version_view,
+        &safe_report(&version_view)?,
+        &[wrong_digest],
+        30,
+    )?;
     assert_eq!(
         digest_rejected.assessment.results()[0].classification,
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
@@ -833,10 +831,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
             .iter()
             .find(|result| result.subject == unrelated.subject)
             .expect("unrelated subject must be preserved");
-        assert_eq!(
-            unrelated_result.classification,
-            Classification::Flagged
-        );
+        assert_eq!(unrelated_result.classification, Classification::Flagged);
         assert!(assessment.publication().is_empty());
         assert_eq!(bound.len(), 1);
         assert!(publication.is_empty());
@@ -866,8 +861,7 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
     assert_eq!(deduplicated_bound.len(), 1);
     assert!(deduplicated_publication.is_empty());
 
-    let (recovered, recovered_bound, recovered_publication) =
-        assess_view(&view, &[accepted], 30);
+    let (recovered, recovered_bound, recovered_publication) = assess_view(&view, &[accepted], 30);
     assert!(recovered_publication.is_empty());
     assert_eq!(
         project_savings(&view, &recovered, &recovered_bound, None)?,
@@ -889,10 +883,7 @@ fn savings_input_rejects_wrong_and_ambiguous_recommendations_then_recovers()
     assert_eq!(bound.len(), 1);
     assert!(publication.is_empty());
     let valid = bound[0].clone();
-    assert_eq!(
-        valid.classification,
-        Classification::Flagged
-    );
+    assert_eq!(valid.classification, Classification::Flagged);
     assert!(savings_input(&single_view, &assessment, &valid, None, "USD")?.is_none());
     assert!(savings_input(&single_view, &assessment, &valid, Some("0.000100"), "USD").is_err());
 

@@ -331,13 +331,11 @@ where
     let Some(classification) = assessment.classification(subject, recommendation.check) else {
         return Err(SavingsInputError::InvalidAmount);
     };
-    let mut current = view
-        .findings()
-        .filter(|finding| {
-            finding.finding().rule_id() == recommendation.check.as_str().as_bytes()
-                && finding.resource().kind.as_str() == expected_kind(recommendation.check)
-                && finding.resource().digest().as_bytes() == &subject
-        });
+    let mut current = view.findings().filter(|finding| {
+        finding.finding().rule_id() == recommendation.check.as_str().as_bytes()
+            && finding.resource().kind.as_str() == expected_kind(recommendation.check)
+            && finding.resource().digest().as_bytes() == &subject
+    });
     let Some(current_finding) = current.next() else {
         return Err(SavingsInputError::InvalidAmount);
     };
@@ -446,7 +444,10 @@ mod tests {
         );
         let recovered = assess(&[accepted], 30);
         assert!(recovered.publication().is_empty());
-        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
+        assert_eq!(
+            recovered.results()[0].classification,
+            Classification::Flagged
+        );
     }
 
     #[test]
@@ -476,8 +477,14 @@ mod tests {
 
         let recovered = assess(&[function, version], 30);
         assert_eq!(recovered.results().len(), 2);
-        assert_eq!(recovered.results()[0].classification, Classification::Flagged);
-        assert_eq!(recovered.results()[1].classification, Classification::Flagged);
+        assert_eq!(
+            recovered.results()[0].classification,
+            Classification::Flagged
+        );
+        assert_eq!(
+            recovered.results()[1].classification,
+            Classification::Flagged
+        );
     }
 
     #[test]

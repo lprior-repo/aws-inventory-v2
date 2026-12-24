@@ -12,16 +12,55 @@ verus! {
 use wlambda02::*;
 
 /// Complete hygiene evidence for a deployed function with the given observations.
+pub open spec fn fn_evidence_spec(invocations: Option<i128>, lookback: Option<i128>) -> LambdaEvidence {
+    LambdaEvidence {
+        resource_kind: ResourceKind::Function,
+        invocations_over_lookback: invocations,
+        lookback_days: lookback,
+        lookback_complete: Some(true),
+        reference_closure_complete: Some(true),
+        alias_references: Some(0),
+        invocation_targets: Some(0),
+        version_reference_closure_complete: Some(true),
+        version_size_kib: None,
+        storage_rate_per_gib_month: None,
+        protected: false,
+        deployed_resource_digest: Some([7u8; 32]),
+    }
+}
+
+/// Complete unreferenced-version evidence with the given alias count and size.
+pub open spec fn ver_evidence_spec(references: Option<i128>, size_kib: Option<i128>) -> LambdaEvidence {
+    LambdaEvidence {
+        resource_kind: ResourceKind::Version,
+        invocations_over_lookback: None,
+        lookback_days: None,
+        lookback_complete: None,
+        reference_closure_complete: Some(true),
+        alias_references: references,
+        invocation_targets: Some(0),
+        version_reference_closure_complete: Some(true),
+        version_size_kib: size_kib,
+        storage_rate_per_gib_month: None,
+        protected: false,
+        deployed_resource_digest: Some([9u8; 32]),
+    }
+}
+
+/// Executable hygiene evidence; every field the classifier reads is fixed by the contract.
 pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (result:
     LambdaEvidence)
     ensures
         result.resource_kind == ResourceKind::Function,
         result.invocations_over_lookback == invocations,
         result.lookback_days == lookback,
+        result.lookback_complete == Some(true),
+        result.reference_closure_complete == Some(true),
         result.alias_references == Some(0),
         result.invocation_targets == Some(0),
+        result.version_reference_closure_complete == Some(true),
         !result.protected,
-        result.deployed_resource_digest == Some([7u8;32]),
+        result.deployed_resource_digest.is_some(),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Function,
@@ -39,18 +78,20 @@ pub exec fn fn_evidence(invocations: Option<i128>, lookback: Option<i128>) -> (r
     }
 }
 
-/// Complete unreferenced-version evidence with the given alias count and size.
+/// Executable unreferenced-version evidence with the given alias count and size.
 pub exec fn ver_evidence(references: Option<i128>, size_kib: Option<i128>) -> (result:
     LambdaEvidence)
     ensures
         result.resource_kind == ResourceKind::Version,
-        result.invocations_over_lookback == None,
-        result.lookback_days == None,
+        result.invocations_over_lookback == None::<i128>,
+        result.lookback_days == None::<i128>,
         result.alias_references == references,
+        result.reference_closure_complete == Some(true),
+        result.invocation_targets == Some(0),
+        result.version_reference_closure_complete == Some(true),
         result.version_size_kib == size_kib,
-        result.storage_rate_per_gib_month == None,
         !result.protected,
-        result.deployed_resource_digest == Some([9u8;32]),
+        result.deployed_resource_digest.is_some(),
 {
     LambdaEvidence {
         resource_kind: ResourceKind::Version,
@@ -90,80 +131,80 @@ fn proves_unreferenced_version_flagged_executable() {
 /// Deployed unused-function example: 0 invocations over a complete 90-day
 /// lookback (== the floor) with complete closures => Flagged. The hygiene
 /// flag never prices.
-fn witness_unused_function_flagged() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(90)), 90)
+proof fn witness_unused_function_flagged() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), Some(90)), 90)
         == Classification::Flagged);
 }
 
 /// Exact boundary: one day short of the 90-day floor is an incomplete lookback.
-fn witness_one_day_short_lookback_not_assessed() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(89)), 90)
+proof fn witness_one_day_short_lookback_not_assessed() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), Some(89)), 90)
         == Classification::NotAssessed(NotAssessedReason::IncompleteLookback));
 }
 
 /// Deployed unreferenced-version example: complete structural evidence is a
 /// cleanup flag with no savings claim.
-fn witness_unreferenced_version_flagged() {
+proof fn witness_unreferenced_version_flagged() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(262_144)),
+        ver_evidence_spec(Some(0), Some(262_144)),
         90,
     ) == Classification::Flagged);
 }
 
 /// Zero KiB is admissible evidence: a complete unreferenced version stays flagged.
-fn witness_zero_kib_version_flagged() {
+proof fn witness_zero_kib_version_flagged() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(0)),
+        ver_evidence_spec(Some(0), Some(0)),
         90,
     ) == Classification::Flagged);
 }
 
 /// Negative size is an invalid quantity, never a flag.
-fn witness_negative_kib_version_invalid() {
+proof fn witness_negative_kib_version_invalid() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(0), Some(-1)),
+        ver_evidence_spec(Some(0), Some(-1)),
         90,
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 /// Negative lookback is an invalid quantity, never a flag.
-fn witness_negative_lookback_invalid() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), Some(-1)), 90)
+proof fn witness_negative_lookback_invalid() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), Some(-1)), 90)
         == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
 /// Removing a required field: no invocation observation makes the hygiene
 /// check NotAssessed(MissingInvocations) — unknown, no savings.
-fn witness_missing_invocations_not_assessed() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(None, Some(90)), 90)
+proof fn witness_missing_invocations_not_assessed() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(None, Some(90)), 90)
         == Classification::NotAssessed(NotAssessedReason::MissingInvocations));
 }
 
 /// Removing the observation interval: no lookback makes the hygiene check
 /// NotAssessed(MissingLookback) — unknown, no savings.
-fn witness_missing_lookback_not_assessed() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(0), None), 90)
+proof fn witness_missing_lookback_not_assessed() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(0), None), 90)
         == Classification::NotAssessed(NotAssessedReason::MissingLookback));
 }
 
 /// Removing the dependency scope: no alias-reference observation makes the
 /// version check NotAssessed(MissingAliasReferences) — unknown, no savings.
-fn witness_missing_references_not_assessed() {
+proof fn witness_missing_references_not_assessed() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(None, Some(262_144)),
+        ver_evidence_spec(None, Some(262_144)),
         90,
     ) == Classification::NotAssessed(NotAssessedReason::MissingAliasReferences));
 }
 
 /// A version whose version-ARN closure is known incomplete is not flagged.
-fn witness_incomplete_version_closure_not_assessed() {
+proof fn witness_incomplete_version_closure_not_assessed() {
     let incomplete = LambdaEvidence {
         version_reference_closure_complete: Some(false),
-        ..ver_evidence(Some(0), Some(262_144))
+        ..ver_evidence_spec(Some(0), Some(262_144))
     };
     assert(classify_spec(CheckId::UnreferencedPublishedVersion, incomplete, 90)
         == Classification::NotAssessed(NotAssessedReason::IncompleteVersionReferenceClosure));
@@ -171,31 +212,31 @@ fn witness_incomplete_version_closure_not_assessed() {
 
 /// Active counterexample: an invoked function is NotEligible — no match,
 /// no savings fabricated for the wrong subject.
-fn witness_invoked_function_not_eligible() {
-    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence(Some(1), Some(90)), 90)
+proof fn witness_invoked_function_not_eligible() {
+    assert(classify_spec(CheckId::UnusedFunctionHygiene, fn_evidence_spec(Some(1), Some(90)), 90)
         == Classification::NotEligible);
 }
 
 /// Active counterexample: a referenced version is NotEligible.
-fn witness_referenced_version_not_eligible() {
+proof fn witness_referenced_version_not_eligible() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        ver_evidence(Some(1), Some(262_144)),
+        ver_evidence_spec(Some(1), Some(262_144)),
         90,
     ) == Classification::NotEligible);
 }
 
 /// Check isolation: one subject matches only its own ID; the version check
 /// is NotEligible for a function subject and vice versa.
-fn witness_check_isolation() {
+proof fn witness_check_isolation() {
     assert(classify_spec(
         CheckId::UnreferencedPublishedVersion,
-        fn_evidence(Some(0), Some(90)),
+        fn_evidence_spec(Some(0), Some(90)),
         90,
     ) == Classification::NotEligible);
     assert(classify_spec(
         CheckId::UnusedFunctionHygiene,
-        ver_evidence(Some(0), Some(262_144)),
+        ver_evidence_spec(Some(0), Some(262_144)),
         90,
     ) == Classification::NotEligible);
 }
@@ -212,13 +253,13 @@ pub fn witness_never_prices() {
 }
 
 /// Protection/retention blocks cleanup guidance for both IDs.
-fn witness_protected_blocked() {
-    let protected_fn = LambdaEvidence { protected: true, ..fn_evidence(Some(0), Some(90)) };
+proof fn witness_protected_blocked() {
+    let protected_fn = LambdaEvidence { protected: true, ..fn_evidence_spec(Some(0), Some(90)) };
     assert(classify_spec(CheckId::UnusedFunctionHygiene, protected_fn, 90)
         == Classification::NotEligible);
     let protected_ver = LambdaEvidence {
         protected: true,
-        ..ver_evidence(Some(0), Some(262_144))
+        ..ver_evidence_spec(Some(0), Some(262_144))
     };
     assert(classify_spec(CheckId::UnreferencedPublishedVersion, protected_ver, 90)
         == Classification::NotEligible);

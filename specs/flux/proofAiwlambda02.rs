@@ -23,25 +23,45 @@ fn production_hygiene_gate_is_exact(invocations: i128, lookback: i128, minimum: 
 // Exact minimum-lookback boundary: the 90-day lookback flags, one day short does not.
 #[cfg_attr(flux, flux::sig(fn(invocations: i128{v: v == 0}, lookback: i128{v: v == HYGIENE_MIN_LOOKBACK_DAYS}) -> bool[true]))]
 fn zero_invocations_at_minimum_lookback_flags(invocations: i128, lookback: i128) -> bool {
-    production::unused_function_observation_matches(invocations, lookback, HYGIENE_MIN_LOOKBACK_DAYS)
+    production::unused_function_observation_matches(
+        invocations,
+        lookback,
+        HYGIENE_MIN_LOOKBACK_DAYS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn(invocations: i128{v: v == 0}, lookback: i128{v: v == HYGIENE_MIN_LOOKBACK_DAYS - 1}) -> bool[false]))]
 fn one_day_short_is_not_a_hygiene_match(invocations: i128, lookback: i128) -> bool {
-    production::unused_function_observation_matches(invocations, lookback, HYGIENE_MIN_LOOKBACK_DAYS)
+    production::unused_function_observation_matches(
+        invocations,
+        lookback,
+        HYGIENE_MIN_LOOKBACK_DAYS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn(invocations: i128{v: v == 1}, lookback: i128{v: v >= HYGIENE_MIN_LOOKBACK_DAYS}) -> bool[false]))]
 fn active_function_is_not_a_hygiene_match(invocations: i128, lookback: i128) -> bool {
-    production::unused_function_observation_matches(invocations, lookback, HYGIENE_MIN_LOOKBACK_DAYS)
+    production::unused_function_observation_matches(
+        invocations,
+        lookback,
+        HYGIENE_MIN_LOOKBACK_DAYS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn(invocations: i128{v: v == -1}, lookback: i128{v: v >= HYGIENE_MIN_LOOKBACK_DAYS}) -> bool[false]))]
 fn negative_invocation_quantity_is_not_a_hygiene_match(invocations: i128, lookback: i128) -> bool {
-    production::unused_function_observation_matches(invocations, lookback, HYGIENE_MIN_LOOKBACK_DAYS)
+    production::unused_function_observation_matches(
+        invocations,
+        lookback,
+        HYGIENE_MIN_LOOKBACK_DAYS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn(invocations: i128{v: v == 0}, lookback: i128{v: v == -1}) -> bool[false]))]
 fn negative_lookback_is_not_a_hygiene_match(invocations: i128, lookback: i128) -> bool {
-    production::unused_function_observation_matches(invocations, lookback, HYGIENE_MIN_LOOKBACK_DAYS)
+    production::unused_function_observation_matches(
+        invocations,
+        lookback,
+        HYGIENE_MIN_LOOKBACK_DAYS,
+    )
 }

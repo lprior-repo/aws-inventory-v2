@@ -110,6 +110,39 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     }
 }
 
+/// `Some(v)` with `v > 0`.
+pub open spec fn some_positive(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v > 0,
+        None => false,
+    }
+}
+
+/// `Some(v)` with `v != 0`.
+pub open spec fn some_nonzero(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v != 0,
+        None => false,
+    }
+}
+
+/// `Some(v)` with `v < floor`.
+pub open spec fn some_below(value: Option<i128>, floor: i128) -> bool {
+    match value {
+        Some(v) => v < floor,
+        None => false,
+    }
+}
+
+/// The hygiene lookback floor: the stricter of the caller's minimum and 90 days.
+pub open spec fn lookback_floor(min_lookback_days: i128) -> i128 {
+    if min_lookback_days > 90 {
+        min_lookback_days
+    } else {
+        90
+    }
+}
+
 /// Every observed usage or size quantity must be non-negative.
 pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
     opt_nonneg(e.invocations_over_lookback)
@@ -135,7 +168,7 @@ pub open spec fn classify_hygiene_spec(
         Classification::NotAssessed(NotAssessedReason::MissingInvocations)
     } else if e.lookback_days.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
-    } else if e.invocations_over_lookback.is_some_and(|v| v != 0) {
+    } else if some_nonzero(e.invocations_over_lookback) {
         Classification::NotEligible
     } else if e.lookback_complete.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingLookbackCompleteness)
@@ -147,13 +180,13 @@ pub open spec fn classify_hygiene_spec(
         Classification::NotAssessed(NotAssessedReason::IncompleteReferenceClosure)
     } else if e.alias_references.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
-    } else if e.alias_references.is_some_and(|v| v > 0) {
+    } else if some_positive(e.alias_references) {
         Classification::NotEligible
     } else if e.invocation_targets.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
-    } else if e.invocation_targets.is_some_and(|v| v > 0) {
+    } else if some_positive(e.invocation_targets) {
         Classification::NotEligible
-    } else if e.lookback_days.is_some_and(|v| v < min_lookback_days.max(90)) {
+    } else if some_below(e.lookback_days, lookback_floor(min_lookback_days)) {
         Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
     } else {
         Classification::Flagged
@@ -171,7 +204,7 @@ pub open spec fn classify_version_spec(e: LambdaEvidence) -> Classification {
         Classification::NotEligible
     } else if e.alias_references.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
-    } else if e.alias_references.is_some_and(|v| v > 0) {
+    } else if some_positive(e.alias_references) {
         Classification::NotEligible
     } else if e.reference_closure_complete.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingReferenceClosure)
@@ -183,7 +216,7 @@ pub open spec fn classify_version_spec(e: LambdaEvidence) -> Classification {
         Classification::NotAssessed(NotAssessedReason::IncompleteVersionReferenceClosure)
     } else if e.invocation_targets.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingInvocationTargets)
-    } else if e.invocation_targets.is_some_and(|v| v > 0) {
+    } else if some_positive(e.invocation_targets) {
         Classification::NotEligible
     } else {
         Classification::Flagged
@@ -518,7 +551,10 @@ mod tests {
     #[test]
     fn unreferenced_version_flags_without_size_or_price() {
         // Neither a size nor a storage rate is required for the cleanup flag.
-        assert_eq!(assess_version(unreferenced_version()), Classification::Flagged);
+        assert_eq!(
+            assess_version(unreferenced_version()),
+            Classification::Flagged
+        );
         let sized = LambdaEvidence {
             version_size_kib: Some(262_144),
             storage_rate_per_gib_month: Some(400),
