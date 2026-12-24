@@ -646,11 +646,8 @@ fn duplicate_on_demand_rates_are_price_rejected_not_missing_rate() -> Result<(),
     let duplicate = format!("{offer}.hourly2");
     let hourly = format!("{offer}.hourly");
     let terms = &mut document["terms"]["OnDemand"][LB_SKU][offer.as_str()];
-    terms["priceDimensions"][hourly.as_str()]["endRange"] = serde_json::Value::from("10");
     let mut dimension = terms["priceDimensions"][hourly.as_str()].clone();
     dimension["rateCode"] = serde_json::Value::from(duplicate.as_str());
-    dimension["beginRange"] = serde_json::Value::from("10");
-    dimension["endRange"] = serde_json::Value::from("Inf");
     terms["priceDimensions"][duplicate.as_str()] = dimension;
     let index = index(REGION, &document)?;
     let rejected = resolve_price(request, &index, LB_SKU, REGION, price_date()?);
