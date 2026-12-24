@@ -823,3 +823,76 @@ fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
     }
     Ok(())
 }
+
+fn assert_priced_at_100(policy: Policy) -> Result<NetworkEvidence<'static>, Box<dyn Error>> {
+    let valid = evidence(policy, 100)?;
+    let assessed = evaluated(&[valid])?;
+    let result = at(&assessed, 0)?;
+    assert_eq!(result.decision(), CoreDecision::Priced { amount: 100 });
+    assert_eq!(result.savings(), Some(100));
+    Ok(valid)
+}
+
+fn assert_binding_fails_closed(input: NetworkEvidence<'static>) -> Result<(), Box<dyn Error>> {
+    let assessed = evaluated(&[input])?;
+    let result = at(&assessed, 0)?;
+    assert!(!matches!(
+        result.decision(),
+        CoreDecision::Priced { .. } | CoreDecision::BelowThreshold { .. } | CoreDecision::CredibleZero
+    ));
+    assert_no_savings(result);
+    Ok(())
+}
+
+#[test]
+fn network_subject_resource_mismatch_fails_closed() -> Result<(), Box<dyn Error>> {
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let mut mismatched = assert_priced_at_100(policy)?;
+        mismatched.subject = Some(Subject {
+            resource_id: "other-resource-1",
+            ..subject(policy)
+        });
+        assert_binding_fails_closed(mismatched)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn network_subject_account_mismatch_fails_closed() -> Result<(), Box<dyn Error>> {
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let mut mismatched = assert_priced_at_100(policy)?;
+        mismatched.subject = Some(Subject {
+            account: "999999999999",
+            ..subject(policy)
+        });
+        assert_binding_fails_closed(mismatched)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn network_interval_mismatch_fails_closed() -> Result<(), Box<dyn Error>> {
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let mut mismatched = assert_priced_at_100(policy)?;
+        mismatched.interval = Some(Interval {
+            start_ms: START_MS + 3_600_000,
+            ..interval(policy)
+        });
+        assert_binding_fails_closed(mismatched)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn network_price_source_mismatch_fails_closed() -> Result<(), Box<dyn Error>> {
+    for policy in [FIREWALL_POLICY, ACCELERATOR_POLICY] {
+        let other = match policy.id {
+            CheckId::FirewallEndpoint => ACCELERATOR_POLICY,
+            CheckId::Accelerator => FIREWALL_POLICY,
+        };
+        let mut mismatched = assert_priced_at_100(policy)?;
+        mismatched.price = Some(price(other, subject(policy), interval(policy), 100)?);
+        assert_binding_fails_closed(mismatched)?;
+    }
+    Ok(())
+}

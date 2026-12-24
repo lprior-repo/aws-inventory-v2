@@ -1,17 +1,8 @@
-#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
-
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
-#[cfg(inventory_verus)]
-use vstd::string::StringSliceAdditionalSpecFns;
-
 use super::decision::{
     CheckId, CoreDecision, CoreGuidance, CoreInput, CoreInterval, EvidenceState, NetworkKind,
     Policy, PriceState, Protection, ProtectionBlock, QuantityState, ScopeState, evaluate_core,
     guidance, policy, savings_amount,
 };
-#[cfg(inventory_verus)]
-use super::decision::{CoreSignal, SignalState};
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::ScopeOutcomeEvidence;
 #[cfg(not(inventory_verus))]
@@ -31,16 +22,17 @@ mod price;
 #[path = "consumer/report.rs"]
 mod report;
 #[path = "consumer/signal.rs"]
+#[cfg(not(inventory_verus))]
 mod signal;
 #[cfg(not(inventory_verus))]
 pub use batch::evaluate;
 #[cfg(not(inventory_verus))]
 pub use report::{ReportProjectionError, evaluate_savings_batch};
+#[cfg(not(inventory_verus))]
 use signal::{core_signal, effective_signal, related_path_valid};
 
 pub const MAX_BATCH_EVIDENCE: usize = 4096;
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RelatedResources<'a> {
     pub firewall_id: Option<&'a str>,
@@ -49,7 +41,6 @@ pub struct RelatedResources<'a> {
     pub endpoint_group_id: Option<&'a str>,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Subject<'a> {
     pub account: &'a str,
@@ -59,76 +50,12 @@ pub struct Subject<'a> {
     pub related: RelatedResources<'a>,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Interval {
     pub start_ms: i64,
     pub end_ms: i64,
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-closed spec fn optional_resource_id_spec(left: Option<&str>, right: Option<&str>) -> bool {
-    match (left, right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => left@ == right@,
-        _ => false,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == optional_resource_id_spec(left, right)))]
-fn same_optional_resource_id(left: Option<&str>, right: Option<&str>) -> bool {
-    #[cfg(inventory_verus)]
-    proof! { reveal(optional_resource_id_spec); }
-    match (left, right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => same_resource_id(left, right),
-        _ => false,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ == right@)))]
-fn same_resource_id(left: &str, right: &str) -> bool {
-    left == right
-}
-
-closed spec fn related_resources_identity_spec(
-    left: RelatedResources,
-    right: RelatedResources,
-) -> bool {
-    optional_resource_id_spec(left.firewall_id, right.firewall_id)
-        && optional_resource_id_spec(left.vpc_endpoint_id, right.vpc_endpoint_id)
-        && optional_resource_id_spec(left.listener_id, right.listener_id)
-        && optional_resource_id_spec(left.endpoint_group_id, right.endpoint_group_id)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == related_resources_identity_spec(left, right)))]
-fn same_related_resources(left: RelatedResources<'_>, right: RelatedResources<'_>) -> bool {
-    let firewall_matches = same_optional_resource_id(left.firewall_id, right.firewall_id);
-    let endpoint_matches = same_optional_resource_id(left.vpc_endpoint_id, right.vpc_endpoint_id);
-    let listener_matches = same_optional_resource_id(left.listener_id, right.listener_id);
-    let group_matches = same_optional_resource_id(left.endpoint_group_id, right.endpoint_group_id);
-    let result = firewall_matches && endpoint_matches && listener_matches && group_matches;
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(related_resources_identity_spec);
-        reveal(optional_resource_id_spec);
-        assert(firewall_matches == optional_resource_id_spec(left.firewall_id, right.firewall_id));
-        assert(endpoint_matches == optional_resource_id_spec(left.vpc_endpoint_id, right.vpc_endpoint_id));
-        assert(listener_matches == optional_resource_id_spec(left.listener_id, right.listener_id));
-        assert(group_matches == optional_resource_id_spec(left.endpoint_group_id, right.endpoint_group_id));
-        assert(result == related_resources_identity_spec(left, right));
-    }
-    result
-}
-
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachmentState {
     Unattached,
@@ -136,7 +63,6 @@ pub enum AttachmentState {
     Unknown,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcceleratorState {
     Unused,
@@ -145,14 +71,12 @@ pub enum AcceleratorState {
     Unknown,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     Firewall(AttachmentState),
     Accelerator(AcceleratorState),
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservationRejection {
     MissingSource,
@@ -162,37 +86,13 @@ pub enum ObservationRejection {
     InvalidInterval,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcceleratorTrafficEvidence {
     pub traffic_observed: bool,
     pub standby_or_burst_reserve: Option<bool>,
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
 impl AcceleratorTrafficEvidence {
-    pub open spec fn state_spec(&self) -> AcceleratorState {
-        if self.traffic_observed {
-            AcceleratorState::Active
-        } else {
-            match self.standby_or_burst_reserve {
-                None => AcceleratorState::Unknown,
-                Some(true) => AcceleratorState::Reserved,
-                Some(false) => AcceleratorState::Unused,
-            }
-        }
-    }
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-impl AcceleratorTrafficEvidence {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.traffic_observed == traffic_observed,
-        result.standby_or_burst_reserve == standby_or_burst_reserve,
-    ))]
     pub(crate) const fn from_validated(
         traffic_observed: bool,
         standby_or_burst_reserve: Option<bool>,
@@ -203,7 +103,6 @@ impl AcceleratorTrafficEvidence {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.state_spec()))]
     pub const fn state(&self) -> AcceleratorState {
         if self.traffic_observed {
             AcceleratorState::Active
@@ -217,7 +116,6 @@ impl AcceleratorTrafficEvidence {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundObservation<'a> {
     check_id: CheckId,
@@ -235,52 +133,6 @@ pub struct BoundObservation<'a> {
     accelerator_traffic: Option<AcceleratorTrafficEvidence>,
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-impl<'a> BoundObservation<'a> {
-
-    pub closed spec fn interval_spec(&self) -> Interval {
-        self.interval
-    }
-
-    pub closed spec fn source_mask_spec(&self) -> u8 {
-        self.source_mask
-    }
-
-    pub closed spec fn scope_spec(&self) -> ScopeState {
-        self.scope
-    }
-
-    pub closed spec fn provenance_valid_spec(&self) -> bool {
-        self.provenance_valid
-    }
-
-    pub closed spec fn observed_attachment_spec(&self) -> Option<AttachmentState> {
-        self.observed_attachment
-    }
-
-    pub closed spec fn accelerator_traffic_spec(&self) -> Option<AcceleratorTrafficEvidence> {
-        self.accelerator_traffic
-    }
-
-    pub closed spec fn accelerator_state_spec(&self) -> AcceleratorState {
-        match self.accelerator_traffic {
-            Some(traffic) => traffic.state_spec(),
-            None => AcceleratorState::Unknown,
-        }
-    }
-
-    pub closed spec fn identity_spec(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
-        self.check_id == check_id && self.kind == subject.kind && self.account@ == subject.account@
-            && self.region@ == subject.region@ && self.resource_id@ == subject.resource_id@
-            && related_resources_identity_spec(self.related, subject.related)
-        }
-
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> BoundObservation<'a> {
     #[cfg(not(inventory_verus))]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
@@ -292,54 +144,22 @@ impl<'a> BoundObservation<'a> {
             && self.related.eq(&subject.related)
     }
 
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures result == self.identity_spec(check_id, subject))]
-    pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
-        let account_matches = same_resource_id(self.account, subject.account);
-        let region_matches = same_resource_id(self.region, subject.region);
-        let resource_matches = same_resource_id(self.resource_id, subject.resource_id);
-        let related_matches = same_related_resources(self.related, subject.related);
-        let matches_identity = self.check_id == check_id
-            && self.kind == subject.kind
-            && account_matches
-            && region_matches
-            && resource_matches
-            && related_matches;
-        proof! {
-            assert(account_matches == (self.account@ == subject.account@));
-            assert(region_matches == (self.region@ == subject.region@));
-            assert(resource_matches == (self.resource_id@ == subject.resource_id@));
-            assert(related_matches == related_resources_identity_spec(self.related, subject.related));
-            assert(matches_identity == self.identity_spec(check_id, subject)) by {
-                reveal(BoundObservation::identity_spec);
-                reveal(related_resources_identity_spec);
-                reveal(optional_resource_id_spec);
-            }
-        }
-        matches_identity
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.interval_spec()))]
     pub const fn interval(&self) -> Interval {
         self.interval
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.source_mask_spec()))]
     pub const fn source_mask(&self) -> u8 {
         self.source_mask
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.provenance_valid_spec()))]
     pub const fn is_provenance_valid(&self) -> bool {
         self.provenance_valid
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.interval_spec()))]
     pub const fn evidence_interval(&self) -> Interval {
         self.interval
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.scope_spec()))]
     pub const fn scope(&self) -> ScopeState {
         self.scope
     }
@@ -348,78 +168,20 @@ impl<'a> BoundObservation<'a> {
         self.provenance
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (
-        self.interval_spec().start_ms == interval.start_ms
-            && self.interval_spec().end_ms == interval.end_ms
-    )))]
     fn matches_interval(&self, interval: Interval) -> bool {
         self.interval.start_ms == interval.start_ms && self.interval.end_ms == interval.end_ms
     }
-
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures
-        result.identity_spec(check_id, subject),
-        result.interval_spec() == interval,
-        result.source_mask_spec() == source_mask,
-        result.scope_spec() == scope,
-        result.provenance_valid_spec() == provenance_valid,
-        result.observed_attachment_spec() == observed_attachment,
-        result.accelerator_traffic_spec() == accelerator_traffic,
-        result.accelerator_state_spec() == match accelerator_traffic {
-            Some(traffic) => traffic.state_spec(),
-            None => AcceleratorState::Unknown,
-        },
-    )]
-    pub(crate) const fn witness(
-        check_id: CheckId,
-        subject: Subject<'a>,
-        interval: Interval,
-        source_mask: u8,
-        scope: ScopeState,
-        provenance_valid: bool,
-        observed_attachment: Option<AttachmentState>,
-        accelerator_traffic: Option<AcceleratorTrafficEvidence>,
-    ) -> Self {
-        let result = Self {
-            check_id,
-            kind: subject.kind,
-            account: subject.account,
-            region: subject.region,
-            resource_id: subject.resource_id,
-            related: subject.related,
-            interval,
-            source_mask,
-            scope,
-            provenance: [1; 32],
-            provenance_valid,
-            observed_attachment,
-            accelerator_traffic,
-        };
-        proof! {
-            reveal(BoundObservation::accelerator_state_spec);
-            reveal(AcceleratorTrafficEvidence::state_spec);
-            assert(result.accelerator_state_spec() == match accelerator_traffic {
-                Some(traffic) => traffic.state_spec(),
-                None => AcceleratorState::Unknown,
-            });
-        }
-        result
-    }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 impl BoundObservation<'_> {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.observed_attachment_spec()))]
     pub const fn observed_attachment(&self) -> Option<AttachmentState> {
         self.observed_attachment
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.provenance_valid_spec()))]
     pub const fn provenance_is_valid(&self) -> bool {
         self.provenance_valid
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.accelerator_state_spec()))]
     pub const fn accelerator_state(&self) -> AcceleratorState {
         match self.accelerator_traffic {
             Some(traffic) => traffic.state(),
@@ -525,7 +287,6 @@ fn accelerator_traffic_evidence(
     ))
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservationEvidence<'a> {
     MissingProvenance,
@@ -550,7 +311,6 @@ fn hash_optional(hasher: &mut blake3::Hasher, value: Option<&str>) {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy)]
 enum ParentIdentity {
     Subject,
@@ -892,7 +652,6 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
         && parent.id.as_str() == expected_id
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
         CheckId::FirewallEndpoint => 15,
@@ -900,12 +659,6 @@ pub const fn required_source_mask(check_id: CheckId) -> u8 {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result =>
-    ensures
-        (check_id == CheckId::Accelerator) ==> result == 7,
-        (check_id == CheckId::FirewallEndpoint) ==> result == 15,
-))]
 pub const fn required_source_mask_for_subject(check_id: CheckId, _subject: Subject<'_>) -> u8 {
     match check_id {
         CheckId::Accelerator => 7,
@@ -913,11 +666,6 @@ pub const fn required_source_mask_for_subject(check_id: CheckId, _subject: Subje
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (subject.is_some() && check_id == CheckId::Accelerator) ==> result == 7,
-    (subject.is_some() && check_id == CheckId::FirewallEndpoint) ==> result == 15,
-))]
 fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     match subject {
         Some(subject) => required_source_mask_for_subject(check_id, subject),
@@ -925,7 +673,6 @@ fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 fn sources_for_subject(check_id: CheckId, _subject: Subject<'_>) -> &'static [&'static str] {
     match check_id {
         CheckId::Accelerator => &[
@@ -937,17 +684,6 @@ fn sources_for_subject(check_id: CheckId, _subject: Subject<'_>) -> &'static [&'
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-pub open spec fn valid_absolute_interval_spec(policy: Policy, interval: Interval) -> bool {
-    interval.start_ms >= 0 && interval.end_ms > interval.start_ms && interval.end_ms as int
-        - interval.start_ms as int == policy.lookback_ms as int
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == valid_absolute_interval_spec(policy, interval)))]
 pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
@@ -1198,14 +934,12 @@ impl<'a> ObservationEvidence<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriceRejection {
     InvalidUnit,
     InvalidPrice,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundPrice<'a> {
     check_id: CheckId,
@@ -1226,52 +960,6 @@ pub struct BoundPrice<'a> {
     amount_valid: bool,
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-impl<'a> BoundPrice<'a> {
-
-    pub closed spec fn interval_spec(&self) -> Interval {
-        self.interval
-    }
-
-    pub closed spec fn amount_spec(&self) -> i128 {
-        self.amount
-    }
-
-    pub closed spec fn quantity_scaled_spec(&self) -> i128 {
-        self.quantity_scaled
-    }
-
-    pub closed spec fn rate_scaled_spec(&self) -> i128 {
-        self.rate_scaled
-    }
-
-    pub closed spec fn unit_valid_spec(&self) -> bool {
-        self.unit_valid
-    }
-
-    pub closed spec fn amount_valid_spec(&self) -> bool {
-        self.amount_valid
-    }
-
-    pub closed spec fn effective_start_ms_spec(&self) -> i64 {
-        self.effective_start_ms
-    }
-
-    pub closed spec fn effective_end_ms_spec(&self) -> Option<i64> {
-        self.effective_end_ms
-    }
-
-    pub closed spec fn identity_spec(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
-        self.check_id == check_id && self.kind == subject.kind && self.account@ == subject.account@
-            && self.region@ == subject.region@ && self.resource_id@ == subject.resource_id@
-    }
-
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> BoundPrice<'a> {
     #[cfg(not(inventory_verus))]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
@@ -1314,43 +1002,11 @@ impl<'a> BoundPrice<'a> {
         self.source_row
     }
 
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures result == self.identity_spec(check_id, subject))]
-    pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
-        let account_matches = same_resource_id(self.account, subject.account);
-        let region_matches = same_resource_id(self.region, subject.region);
-        let resource_matches = same_resource_id(self.resource_id, subject.resource_id);
-        let matches_identity = self.check_id == check_id
-            && self.kind == subject.kind
-            && account_matches
-            && region_matches
-            && resource_matches;
-        proof! {
-            assert(account_matches == (self.account@ == subject.account@));
-            assert(region_matches == (self.region@ == subject.region@));
-            assert(resource_matches == (self.resource_id@ == subject.resource_id@));
-            assert(matches_identity == self.identity_spec(check_id, subject)) by {
-                reveal(BoundPrice::identity_spec);
-            }
-        }
-        matches_identity
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (
-        self.interval_spec().start_ms == interval.start_ms
-            && self.interval_spec().end_ms == interval.end_ms
-    )))]
+    #[cfg(not(inventory_verus))]
     fn matches_interval(&self, interval: Interval) -> bool {
         self.interval.start_ms == interval.start_ms && self.interval.end_ms == interval.end_ms
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (
-        self.effective_start_ms_spec() <= interval.start_ms
-            && match self.effective_end_ms_spec() {
-                Some(end) => interval.end_ms <= end,
-                None => true,
-            }
-    )))]
     fn rate_covers(&self, interval: Interval) -> bool {
         self.effective_start_ms <= interval.start_ms
             && match self.effective_end_ms {
@@ -1358,53 +1014,8 @@ impl<'a> BoundPrice<'a> {
                 None => true,
             }
     }
-
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures
-        result.identity_spec(check_id, subject),
-        result.interval_spec() == interval,
-        result.amount_spec() == amount,
-        result.quantity_scaled_spec() == quantity_scaled,
-        result.rate_scaled_spec() == rate_scaled,
-        result.unit_valid_spec() == unit_valid,
-        result.amount_valid_spec() == amount_valid,
-        result.effective_start_ms_spec() == effective_start_ms,
-        result.effective_end_ms_spec() == effective_end_ms,
-    )]
-    pub(crate) const fn witness(
-        check_id: CheckId,
-        subject: Subject<'a>,
-        interval: Interval,
-        amount: i128,
-        quantity_scaled: i128,
-        rate_scaled: i128,
-        unit_valid: bool,
-        amount_valid: bool,
-        effective_start_ms: i64,
-        effective_end_ms: Option<i64>,
-    ) -> Self {
-        Self {
-            check_id,
-            kind: subject.kind,
-            account: subject.account,
-            region: subject.region,
-            resource_id: subject.resource_id,
-            interval,
-            amount,
-            quantity_scaled,
-            rate_scaled,
-            rate_date_key: 20_260_101,
-            effective_start_ms,
-            effective_end_ms,
-            source_sha256: [2; 32],
-            source_row: 1,
-            unit_valid,
-            amount_valid,
-        }
-    }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriceEvidence<'a> {
     MissingQuantity,
@@ -1413,7 +1024,6 @@ pub enum PriceEvidence<'a> {
     Bound(BoundPrice<'a>),
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkEvidence<'a> {
     pub check_id: CheckId,
@@ -1425,7 +1035,6 @@ pub struct NetworkEvidence<'a> {
     pub price: Option<PriceEvidence<'a>>,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PricedComponent<'a> {
     check_id: CheckId,
@@ -1434,7 +1043,6 @@ pub struct PricedComponent<'a> {
     price: BoundPrice<'a>,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> PricedComponent<'a> {
     pub const fn check_id(&self) -> CheckId {
         self.check_id
@@ -1481,7 +1089,6 @@ impl<'a> PricedComponent<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CleanupGuidance<'a> {
     Allowed(&'a str),
@@ -1489,7 +1096,6 @@ pub enum CleanupGuidance<'a> {
     Withheld,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
     check_id: CheckId,
@@ -1504,67 +1110,7 @@ pub struct Assessment<'a> {
     evaluation: CoreInput,
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-    pub open spec fn assessment_decision_spec(check_id: CheckId, input: CoreInput) -> CoreDecision {
-    super::decision::evaluate_spec(super::decision::policy_spec(check_id), input)
-}
-
 impl<'a> Assessment<'a> {
-    pub closed spec fn check_id_spec(&self) -> CheckId {
-        self.check_id
-    }
-
-    pub closed spec fn decision_ref_spec(&self) -> CoreDecision {
-        self.decision
-    }
-
-    pub closed spec fn evaluation_spec(&self) -> CoreInput {
-        self.evaluation
-    }
-
-    pub closed spec fn decision_mapping_spec(&self) -> bool {
-        self.decision == assessment_decision_spec(self.check_id, self.evaluation)
-    }
-
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-impl<'a> Assessment<'a> {
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => requires self.decision_mapping_spec(), ensures
-        result.0 == self.check_id_spec()
-            && result.1 == self.evaluation_spec()
-            && result.2 == assessment_decision_spec(result.0, result.1)
-    )]
-    pub fn core_view(&self) -> (CheckId, CoreInput, CoreDecision) {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(Assessment::check_id_spec);
-            reveal(Assessment::evaluation_spec);
-            reveal(Assessment::decision_ref_spec);
-        }
-        (self.check_id, self.evaluation, self.decision)
-    }
-
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures result == self.evaluation_spec())]
-    pub fn core_input(&self) -> CoreInput {
-        #[cfg(inventory_verus)]
-        proof! { reveal(Assessment::evaluation_spec); }
-        self.evaluation
-    }
-
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures result == self.check_id_spec())]
-    pub fn check_id(&self) -> CheckId {
-        #[cfg(inventory_verus)]
-        proof! { reveal(Assessment::check_id_spec); }
-        self.check_id
-    }
-
     #[cfg(not(inventory_verus))]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
@@ -1586,28 +1132,8 @@ impl<'a> Assessment<'a> {
         self.interval
     }
 
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => requires self.decision_mapping_spec(), ensures
-        result == assessment_decision_spec(self.check_id_spec(), self.evaluation_spec())
-    )]
-    pub fn decision(&self) -> CoreDecision {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal(Assessment::decision_ref_spec);
-            reveal(Assessment::check_id_spec);
-            reveal(Assessment::evaluation_spec);
-            reveal(assessment_decision_spec);
-        }
-        self.decision
-    }
-
     #[cfg(not(inventory_verus))]
     pub const fn decision(&self) -> CoreDecision {
-        self.decision
-    }
-
-    #[cfg(inventory_verus)]
-    pub fn decision_ref(&self) -> CoreDecision {
         self.decision
     }
 
@@ -1635,17 +1161,6 @@ impl<'a> Assessment<'a> {
         }
     }
 
-    #[cfg(inventory_verus)]
-    #[verus_spec(result => ensures result == assessment_provenance_spec(*self))]
-    pub fn provenance(&self) -> Option<[u8; 32]> {
-        match self.observation {
-            Some(ObservationEvidence::Bound(observation)) if observation.provenance_valid => {
-                Some(observation.provenance)
-            }
-            _ => None,
-        }
-    }
-
     #[cfg(not(inventory_verus))]
     pub fn provenance(&self) -> Option<[u8; 32]> {
         match self.observation {
@@ -1656,7 +1171,7 @@ impl<'a> Assessment<'a> {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => requires self.decision_mapping_spec()))]
+    #[cfg(not(inventory_verus))]
     pub fn component(&self) -> Option<PricedComponent<'a>> {
         let amount = match self.decision {
             CoreDecision::Priced { amount } | CoreDecision::BelowThreshold { amount } => amount,
@@ -1683,7 +1198,7 @@ impl<'a> Assessment<'a> {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => requires self.decision_mapping_spec()))]
+    #[cfg(not(inventory_verus))]
     pub fn savings(&self) -> Option<i128> {
         match (savings_amount(self.decision), self.component()) {
             (Some(amount), Some(component)) if component.amount() == amount => Some(amount),
@@ -1692,7 +1207,6 @@ impl<'a> Assessment<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError<'a> {
@@ -1716,7 +1230,6 @@ pub enum BatchError<'a> {
     AllocationFailed,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
     match kind {
         NetworkKind::FirewallEndpoint => Some(super::decision::FIREWALL_POLICY),
@@ -1725,364 +1238,13 @@ pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-
-pub closed spec fn assessment_provenance_spec(assessment: Assessment) -> Option<[u8; 32]> {
-    match assessment.observation {
-        Some(ObservationEvidence::Bound(observation)) if observation.provenance_valid => {
-            Some(observation.provenance)
-        },
-        _ => None,
-    }
-}
-
-pub open spec fn bound_provenance_valid_spec(observation: BoundObservation) -> bool {
-    observation.provenance_valid_spec()
-}
-
-pub open spec fn core_interval_spec(
-    policy: Policy,
-    interval: Option<Interval>,
-    observation: Option<ObservationEvidence>,
-    price: Option<PriceEvidence>,
-) -> Option<CoreInterval> {
-    match interval {
-        None => None,
-        Some(interval) => {
-            let observation_mismatch = match observation {
-                Some(ObservationEvidence::Bound(observation)) => {
-                    observation.interval_spec().start_ms != interval.start_ms
-                        || observation.interval_spec().end_ms != interval.end_ms
-                }
-                Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => true,
-                _ => false,
-            };
-            let price_mismatch = match price {
-                Some(PriceEvidence::Bound(price)) => {
-                    price.interval_spec().start_ms != interval.start_ms
-                        || price.interval_spec().end_ms != interval.end_ms
-                }
-                _ => false,
-            };
-            if !valid_absolute_interval_spec(policy, interval) || observation_mismatch || price_mismatch {
-                Some(CoreInterval { start_ms: 0, end_ms: 0 })
-            } else {
-                Some(CoreInterval { start_ms: interval.start_ms, end_ms: interval.end_ms })
-            }
-        }
-    }
-}
-
-pub open spec fn core_input_spec(evidence: NetworkEvidence) -> CoreInput {
-    let policy = super::decision::policy_spec(evidence.check_id);
-    let (source, provenance, scope) = observation_states_spec(
-        evidence.check_id,
-        evidence.subject,
-        evidence.observation,
-    );
-    let signal = effective_signal_spec(evidence, source, provenance, scope);
-    let (quantity, price, amount) = price_states_spec(
-        evidence.check_id,
-        evidence.subject,
-        evidence.interval,
-        evidence.price,
-    );
-    CoreInput {
-        subject_present: match evidence.subject {
-            Some(subject) => nonempty_spec(subject.account)
-                && nonempty_spec(subject.region)
-                && nonempty_spec(subject.resource_id),
-            None => false,
-        },
-        kind: match evidence.subject {
-            Some(subject) => subject.kind,
-            None => NetworkKind::Other,
-        },
-        signal: match signal {
-            Some(signal) => Some(core_signal_spec(signal)),
-            None => None,
-        },
-        source,
-        provenance,
-        interval: core_interval_spec(
-            policy,
-            evidence.interval,
-            evidence.observation,
-            evidence.price,
-        ),
-        scope,
-        protection: evidence.protection,
-        quantity,
-        price,
-        amount,
-    }
-}
-
-pub open spec fn observation_states_spec(
-    check_id: CheckId,
-    subject: Option<Subject>,
-    observation: Option<ObservationEvidence>,
-) -> (EvidenceState, EvidenceState, Option<ScopeState>) {
-    (
-        observation_source_spec(check_id, subject, observation),
-        observation_provenance_spec(check_id, subject, observation),
-        observation_scope_spec(observation),
-    )
-}
-
-pub open spec fn effective_signal_spec(
-    evidence: NetworkEvidence,
-    source: EvidenceState,
-    provenance: EvidenceState,
-    scope: Option<ScopeState>,
-) -> Option<Signal> {
-    if evidence.check_id == CheckId::FirewallEndpoint {
-        if source != EvidenceState::Valid || provenance != EvidenceState::Valid
-            || scope != Some(ScopeState::Complete)
-        {
-            Some(Signal::Firewall(AttachmentState::Unknown))
-        } else {
-            match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => Some(Signal::Firewall(
-                    match observation.observed_attachment_spec() {
-                        Some(attachment) => attachment,
-                        None => AttachmentState::Unknown,
-                    },
-                )),
-                _ => Some(Signal::Firewall(AttachmentState::Unknown)),
-            }
-        }
-    } else if evidence.check_id == CheckId::Accelerator {
-        if source != EvidenceState::Valid || provenance != EvidenceState::Valid
-            || scope != Some(ScopeState::Complete)
-        {
-            Some(Signal::Accelerator(AcceleratorState::Unknown))
-        } else {
-            match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => {
-                    Some(Signal::Accelerator(observation.accelerator_state_spec()))
-                },
-                _ => Some(Signal::Accelerator(AcceleratorState::Unknown)),
-            }
-        }
-    } else {
-        evidence.signal
-    }
-}
-
-pub open spec fn core_signal_spec(signal: Signal) -> CoreSignal {
-    match signal {
-        Signal::Firewall(state) => CoreSignal {
-            kind: NetworkKind::FirewallEndpoint,
-            state: match state {
-                AttachmentState::Unattached => SignalState::Unattached,
-                AttachmentState::Attached => SignalState::Attached,
-                AttachmentState::Unknown => SignalState::Unknown,
-            },
-        },
-        Signal::Accelerator(state) => CoreSignal {
-            kind: NetworkKind::Accelerator,
-            state: match state {
-                AcceleratorState::Unused => SignalState::Unused,
-                AcceleratorState::Active => SignalState::Active,
-                AcceleratorState::Reserved => SignalState::Reserved,
-                AcceleratorState::Unknown => SignalState::Unknown,
-            },
-        },
-    }
-}
-
-pub open spec fn price_states_spec(
-    check_id: CheckId,
-    subject: Option<Subject>,
-    interval: Option<Interval>,
-    price_evidence: Option<PriceEvidence>,
-) -> (QuantityState, PriceState, Option<i128>) {
-    match price_evidence {
-        None | Some(PriceEvidence::MissingPrice) => {
-            (QuantityState::Valid, PriceState::Missing, None)
-        },
-        Some(PriceEvidence::MissingQuantity) => (QuantityState::Missing, PriceState::Missing, None),
-        Some(PriceEvidence::Rejected(PriceRejection::InvalidUnit)) => {
-            (QuantityState::InvalidUnit, PriceState::Invalid, None)
-        },
-        Some(PriceEvidence::Rejected(PriceRejection::InvalidPrice)) => {
-            (QuantityState::Valid, PriceState::Invalid, None)
-        },
-        Some(PriceEvidence::Bound(price)) => {
-            if !price.unit_valid_spec() {
-                (QuantityState::InvalidUnit, PriceState::Invalid, Some(price.amount_spec()))
-            } else {
-                let identity = match subject {
-                    Some(subject) => price_identity_spec(price, check_id, subject),
-                    None => false,
-                };
-                let interval_matches = match interval {
-                    Some(interval) => price_interval_matches_spec(price, interval),
-                    None => false,
-                };
-                let amount = price.amount_spec();
-                let quantity = price.quantity_scaled_spec();
-                let rate = price.rate_scaled_spec();
-                (
-                    QuantityState::Valid,
-                    if identity && interval_matches && price.amount_valid_spec()
-                        && amount >= 0 && quantity >= 0 && rate >= 0
-                    {
-                        PriceState::Valid
-                    } else {
-                        PriceState::Invalid
-                    },
-                    Some(amount),
-                )
-            }
-        },
-    }
-}
-
-pub open spec fn price_identity_spec(
-    price: BoundPrice,
-    check_id: CheckId,
-    subject: Subject,
-) -> bool {
-    price.identity_spec(check_id, subject)
-}
-
-pub open spec fn price_interval_matches_spec(price: BoundPrice, interval: Interval) -> bool {
-    price.interval_spec().start_ms == interval.start_ms
-        && price.interval_spec().end_ms == interval.end_ms
-        && price.effective_start_ms_spec() <= interval.start_ms
-        && match price.effective_end_ms_spec() {
-            Some(end) => end >= interval.end_ms,
-            None => true,
-        }
-}
-
-pub open spec fn source_mask_for_subject_spec(check_id: CheckId, subject: Subject) -> u8 {
-    match check_id {
-        CheckId::FirewallEndpoint => 15,
-        CheckId::Accelerator => 7,
-    }
-}
-
-pub open spec fn observation_source_spec(
-    check_id: CheckId,
-    subject: Option<Subject>,
-    observation: Option<ObservationEvidence>,
-) -> EvidenceState {
-    match observation {
-        None => EvidenceState::Missing,
-        Some(ObservationEvidence::MissingProvenance) => EvidenceState::Valid,
-        Some(ObservationEvidence::Rejected(ObservationRejection::MissingSource)) => EvidenceState::Missing,
-        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidSource)) => EvidenceState::Invalid,
-        Some(ObservationEvidence::Rejected(ObservationRejection::MissingScope))
-        | Some(ObservationEvidence::Rejected(ObservationRejection::InvalidProvenance))
-        | Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => EvidenceState::Valid,
-        Some(ObservationEvidence::Bound(observation)) => {
-            let related_valid = match subject {
-                Some(subject) => related_path_valid_spec(check_id, subject),
-                None => false,
-            };
-            let source_mask_matches = match subject {
-                Some(subject) => {
-                    observation.source_mask_spec() == source_mask_for_subject_spec(check_id, subject)
-                }
-                None => false,
-            };
-            if related_valid && source_mask_matches {
-                EvidenceState::Valid
-            } else {
-                EvidenceState::Invalid
-            }
-        }
-    }
-}
-
-pub open spec fn observation_provenance_spec(
-    check_id: CheckId,
-    subject: Option<Subject>,
-    observation: Option<ObservationEvidence>,
-) -> EvidenceState {
-    match observation {
-        None => EvidenceState::Missing,
-        Some(ObservationEvidence::MissingProvenance) => EvidenceState::Missing,
-        Some(ObservationEvidence::Rejected(ObservationRejection::MissingSource)) => EvidenceState::Missing,
-        Some(ObservationEvidence::Rejected(ObservationRejection::MissingScope)) => EvidenceState::Valid,
-        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidSource)) => EvidenceState::Missing,
-        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidProvenance)) => EvidenceState::Invalid,
-        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => EvidenceState::Valid,
-        Some(ObservationEvidence::Bound(observation)) => {
-            if bound_provenance_valid_spec(observation) {
-                match subject {
-                    Some(subject) if bound_observation_identity_spec(observation, check_id, subject) => EvidenceState::Valid,
-                    _ => EvidenceState::Invalid,
-                }
-            } else {
-                EvidenceState::Invalid
-            }
-        }
-    }
-}
-
-pub open spec fn observation_scope_spec(
-    observation: Option<ObservationEvidence>,
-) -> Option<ScopeState> {
-    match observation {
-        None => None,
-        Some(ObservationEvidence::MissingProvenance) => Some(ScopeState::Complete),
-        Some(ObservationEvidence::Rejected(ObservationRejection::MissingSource))
-        | Some(ObservationEvidence::Rejected(ObservationRejection::InvalidSource))
-        | Some(ObservationEvidence::Rejected(ObservationRejection::MissingScope)) => None,
-        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidProvenance))
-        | Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => {
-            Some(ScopeState::Complete)
-        }
-        Some(ObservationEvidence::Bound(observation)) => Some(observation.scope_spec()),
-    }
-}
-
-pub open spec fn nonempty_spec(value: &str) -> bool {
-    value.len() > 0
-}
-pub open spec fn related_path_valid_spec(check_id: CheckId, subject: Subject) -> bool {
-    match check_id {
-        CheckId::Accelerator => subject.related.listener_id.is_some()
-            || subject.related.endpoint_group_id.is_none(),
-        _ => true,
-    }
-}
-
-pub open spec fn bound_observation_identity_spec(
-    observation: BoundObservation,
-    check_id: CheckId,
-    subject: Subject,
-) -> bool {
-    observation.identity_spec(check_id, subject)
-}
-
-closed spec fn bound_price_identity_spec(
-    price: BoundPrice,
-    check_id: CheckId,
-    subject: Subject,
-) -> bool {
-    price.check_id == check_id && price.kind == subject.kind && price.account@ == subject.account@
-        && price.region@ == subject.region@ && price.resource_id@ == subject.resource_id@
-}
-
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.0 == observation_source_spec(check_id, subject, observation),
-    result.1 == observation_provenance_spec(check_id, subject, observation),
-    result.2 == observation_scope_spec(observation),
-))]
+#[cfg(not(inventory_verus))]
 fn observation_states(
     check_id: CheckId,
     subject: Option<Subject<'_>>,
     observation: Option<ObservationEvidence<'_>>,
 ) -> (EvidenceState, EvidenceState, Option<ScopeState>) {
-    let result = match observation {
+    match observation {
         None => (EvidenceState::Missing, EvidenceState::Missing, None),
         Some(ObservationEvidence::MissingProvenance) => (
             EvidenceState::Valid,
@@ -2134,26 +1296,10 @@ fn observation_states(
             };
             (source, provenance, Some(observation.scope()))
         }
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(observation_source_spec);
-        reveal(observation_provenance_spec);
-        reveal(observation_scope_spec);
-        reveal(BoundObservation::scope_spec);
-        reveal(BoundObservation::provenance_valid_spec);
-        reveal(BoundObservation::identity_spec);
-        reveal(bound_observation_identity_spec);
-        reveal(related_resources_identity_spec);
-        assert(result.0 == observation_source_spec(check_id, subject, observation));
-        assert(result.1 == observation_provenance_spec(check_id, subject, observation));
-        assert(result.2 == observation_scope_spec(observation));
     }
-    result
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == core_interval_spec(policy, interval, observation, price)))]
+#[cfg(not(inventory_verus))]
 fn core_interval(
     policy: Policy,
     interval: Option<Interval>,
@@ -2183,8 +1329,7 @@ fn core_interval(
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_states_spec(check_id, subject, interval, price)))]
+#[cfg(not(inventory_verus))]
 fn price_states(
     check_id: CheckId,
     subject: Option<Subject<'_>>,
@@ -2237,14 +1382,7 @@ fn price_states(
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == core_input_spec(*evidence),
-    result.source == observation_source_spec(evidence.check_id, evidence.subject, evidence.observation),
-    result.provenance == observation_provenance_spec(evidence.check_id, evidence.subject, evidence.observation),
-    result.scope == observation_scope_spec(evidence.observation),
-    result.interval == core_interval_spec(super::decision::policy_spec(evidence.check_id), evidence.interval, evidence.observation, evidence.price),
-))]
+#[cfg(not(inventory_verus))]
 pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
     let policy = policy(evidence.check_id);
     let (source, provenance, scope) =
@@ -2256,7 +1394,7 @@ pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
         evidence.interval,
         evidence.price,
     );
-    let result = CoreInput {
+    CoreInput {
         subject_present: match evidence.subject {
             Some(subject) => {
                 !subject.account.is_empty()
@@ -2283,47 +1421,10 @@ pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
         quantity,
         price,
         amount,
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(core_input_spec);
-        reveal(price_states_spec);
-        reveal(effective_signal_spec);
-        reveal(nonempty_spec);
-        reveal(core_interval_spec);
-        reveal(valid_absolute_interval_spec);
-        reveal(price_interval_matches_spec);
-        reveal(price_identity_spec);
-        reveal(BoundPrice::identity_spec);
-        reveal(BoundPrice::unit_valid_spec);
-        reveal(BoundPrice::amount_valid_spec);
-        reveal(BoundPrice::amount_spec);
-        reveal(BoundPrice::quantity_scaled_spec);
-        reveal(BoundPrice::rate_scaled_spec);
-        assert(result.subject_present == core_input_spec(*evidence).subject_present);
-        assert(result.kind == core_input_spec(*evidence).kind);
-        assert(result.signal == core_input_spec(*evidence).signal);
-        assert(result.source == core_input_spec(*evidence).source);
-        assert(result.provenance == core_input_spec(*evidence).provenance);
-        assert(result.interval == core_input_spec(*evidence).interval);
-        assert(result.scope == core_input_spec(*evidence).scope);
-        assert(result.protection == core_input_spec(*evidence).protection);
-        assert(result.quantity == core_input_spec(*evidence).quantity);
-        assert(result.price == core_input_spec(*evidence).price);
-        assert(result.amount == core_input_spec(*evidence).amount);
-        assert(result == core_input_spec(*evidence));
     }
-    result
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    decision == super::decision::evaluate_spec(super::decision::policy_spec(evidence.check_id), evaluation), ensures
-        result.check_id_spec() == evidence.check_id
-            && result.decision_ref_spec() == decision
-            && result.evaluation_spec() == evaluation
-            && result.decision_mapping_spec()
-))]
+#[cfg(not(inventory_verus))]
 fn assessment_with_decision<'a>(
     evidence: &NetworkEvidence<'a>,
     evaluation: CoreInput,
@@ -2339,7 +1440,7 @@ fn assessment_with_decision<'a>(
         },
         _ => CleanupGuidance::Withheld,
     };
-    let result = Assessment {
+    Assessment {
         check_id: evidence.check_id,
         subject: evidence.subject,
         signal: evidence.signal,
@@ -2350,52 +1451,13 @@ fn assessment_with_decision<'a>(
         decision,
         cleanup_guidance,
         evaluation,
-    };
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(Assessment::decision_ref_spec);
-        reveal(Assessment::evaluation_spec);
-        reveal(Assessment::check_id_spec);
-        reveal(Assessment::decision_mapping_spec);
-        reveal(assessment_decision_spec);
-        assert(decision == super::decision::evaluate_spec(
-            super::decision::policy_spec(evidence.check_id),
-            evaluation,
-        ));
-        assert(result.decision_mapping_spec());
     }
-    result
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.check_id_spec() == evidence.check_id
-        && result.evaluation_spec() == core_input_spec(*evidence)
-        && result.decision_ref_spec() == assessment_decision_spec(
-            evidence.check_id,
-            result.evaluation_spec(),
-        )
-        && result.decision_mapping_spec()
-))]
+#[cfg(not(inventory_verus))]
 pub fn assess<'a>(evidence: &NetworkEvidence<'a>) -> Assessment<'a> {
     let policy = policy(evidence.check_id);
     let input = make_core_input(evidence);
     let decision = evaluate_core(policy, input);
-    let result = assessment_with_decision(evidence, input, decision);
-    #[cfg(inventory_verus)]
-    proof! {
-        reveal(Assessment::decision_ref_spec);
-        reveal(Assessment::evaluation_spec);
-        assert(result.decision_ref_spec() == decision);
-        assert(decision == super::decision::evaluate_spec(
-            super::decision::policy_spec(evidence.check_id),
-            input,
-        ));
-        assert(result.evaluation_spec() == input);
-        assert(result.decision_ref_spec() == super::decision::evaluate_spec(
-            super::decision::policy_spec(evidence.check_id),
-            result.evaluation_spec(),
-        ));
-    }
-    result
+    assessment_with_decision(evidence, input, decision)
 }

@@ -11,11 +11,11 @@ pub use decision::{
 
 #[path = "wnetwork04/consumer.rs"]
 mod consumer;
-#[cfg(inventory_verus)]
-pub use consumer::assessment_decision_spec;
 pub use consumer::*;
 #[cfg(inventory_verus)]
-pub use decision::evaluate_core;
+pub use decision::{
+    CoreInput, CoreInterval, PriceState, QuantityState, evaluate_core, evaluate_spec, savings_amount,
+};
 
 #[cfg(all(test, not(inventory_verus)))]
 #[path = "wnetwork04/tests.rs"]
