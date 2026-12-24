@@ -7,8 +7,8 @@ ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwbalancing03"
 ConsumerID == "aws-inventory-v2-aitsavings"
-TargetID == "aiwbalancing03.unattached_target_group"
-CapacityID == "aiwbalancing03.unused_capacity_reservation"
+TargetID == "balancing.unattached_target_group"
+CapacityID == "balancing.unused_capacity_reservation"
 Checks == {TargetID, CapacityID}
 Kinds == {"target", "capacity", "other"}
 Sources == {"elb", "ec2", "other"}
@@ -28,16 +28,17 @@ Regions == {1, 2}
 Scale == 1000000
 MicroUSD == 100
 ScaledPerMicro == Scale \div MicroUSD
-TargetThreshold == 24 * Scale
-CapacityThreshold == Scale
-LookbackQuantity == 168 * Scale
-LookbackMS == 7
-RecentEndMS == 14
+TargetThreshold == 0
+CapacityThreshold == 0
+LookbackQuantity == 720 * Scale
+LookbackMS == 30
+RecentEndMS == 60
 RecentStartMS == RecentEndMS - LookbackMS
 Quantities == {0, 1, Scale - 1, Scale, Scale + 1,
     TargetThreshold - 1, TargetThreshold, TargetThreshold + 1,
-    LookbackQuantity, LookbackQuantity + Scale,
-    4 * LookbackQuantity, 4 * LookbackQuantity + Scale}
+    24 * Scale, LookbackQuantity, LookbackQuantity + Scale,
+    12 * Scale, 2 * LookbackQuantity, 2 * LookbackQuantity + Scale,
+    3 * LookbackQuantity, 4 * LookbackQuantity, 4 * LookbackQuantity + Scale}
 InstanceCounts == {0, 1, 4, 5}
 
 ExpectedKind(check) == IF check = TargetID THEN "target" ELSE "capacity"
@@ -100,10 +101,10 @@ TargetInput == Input(TargetID, LookbackQuantity, 0, LookbackQuantity)
 CapacityInput == Input(CapacityID, 24 * Scale, 1, 12 * Scale)
 TargetBelow == Input(TargetID, TargetThreshold - 1, 0, 1)
 TargetAt == Input(TargetID, TargetThreshold, 0, 1)
-TargetAbove == Input(TargetID, TargetThreshold + 1, 0, 1)
+TargetAbove == Input(TargetID, TargetThreshold + Scale, 0, 1)
 CapacityBelow == Input(CapacityID, CapacityThreshold - 1, 1, 1)
 CapacityAt == Input(CapacityID, CapacityThreshold, 1, 1)
-CapacityAbove == Input(CapacityID, CapacityThreshold + 1, 1, 1)
+CapacityAbove == Input(CapacityID, CapacityThreshold + Scale, 1, 1)
 CapacityAtAvailableMaximum == Input(CapacityID, LookbackQuantity, 1, 1)
 ExcessiveCapacity == Input(CapacityID, 4 * LookbackQuantity, 1, 1)
 ZeroTotalCapacity == [CapacityInput EXCEPT !.total_instances = 0]
@@ -119,13 +120,13 @@ ZeroTarget == Input(TargetID, 0, 0, 0)
 ConflictCapacity == [CapacityInput EXCEPT !.quantity = 0, !.price_quantity = 0]
 ZeroAvailablePositiveHours == [CapacityInput EXCEPT
     !.total_instances = 1, !.peak = 0, !.quantity = Scale, !.price_quantity = Scale]
-ProtectedTarget == [TargetAt EXCEPT !.protection = "retention"]
+ProtectedTarget == [TargetInput EXCEPT !.protection = "retention"]
 WrongKind == [TargetAt EXCEPT !.subject_kind = "capacity"]
 MissingPrice == [TargetAt EXCEPT !.price_present = FALSE]
-BadQuote == [TargetAt EXCEPT !.price_region = 2]
-BadAccount == [TargetAt EXCEPT !.price_account = OtherAccount]
-BadResource == [TargetAt EXCEPT !.price_resource = OtherResource]
-BadPriceQuantity == [TargetAt EXCEPT !.price_quantity = TargetThreshold + 1]
+BadQuote == [TargetInput EXCEPT !.price_region = 2]
+BadAccount == [TargetInput EXCEPT !.price_account = OtherAccount]
+BadResource == [TargetInput EXCEPT !.price_resource = OtherResource]
+BadPriceQuantity == [TargetInput EXCEPT !.price_quantity = TargetThreshold + 1]
 BadInstanceType == [CapacityInput EXCEPT !.price_instance_type = "m7i.large"]
 BadPlatform == [CapacityInput EXCEPT !.price_platform = "windows"]
 BadTenancy == [CapacityInput EXCEPT !.price_tenancy = "dedicated"]
@@ -242,12 +243,10 @@ Decision(input) ==
          THEN [classification |-> "unknown", reason |-> "invalid-quantity"]
     ELSE IF input.check = TargetID /\ input.peak > 0
          THEN [classification |-> "no-match", reason |-> "active"]
-    ELSE IF input.check = TargetID /\ input.quantity = 0
-         THEN [classification |-> "no-match", reason |-> "credible-zero"]
-    ELSE IF input.check = CapacityID /\ input.peak = 0
-         THEN [classification |-> "no-match", reason |-> "active"]
-    ELSE IF input.quantity < Threshold(input.check)
-         THEN [classification |-> "no-match", reason |-> "below"]
+     ELSE IF input.check = CapacityID /\ input.peak = 0
+          THEN [classification |-> "no-match", reason |-> "active"]
+     ELSE IF input.quantity = 0
+          THEN [classification |-> "no-match", reason |-> "credible-zero"]
     ELSE IF input.protection # "none"
          THEN [classification |-> "unpriced", reason |-> "protection"]
     ELSE IF ~PriceValid(input)
@@ -295,10 +294,10 @@ PublicationFor(result) ==
     THEN {[id |-> result.id,
            finding_id |-> <<result.id, result.input.subject_scope, result.input.unit,
                result.input.subject_region, result.subject_key>>,
-           subject |-> result.subject,
-           scaled_usd |-> result.savings,
-            micros |-> result.savings \div ScaledPerMicro,
-           period |-> "weekly",
+            subject |-> result.subject,
+            scaled_usd |-> result.savings,
+             micros |-> result.savings \div ScaledPerMicro,
+            period |-> "monthly",
            account |-> result.input.subject_account, resource |-> result.input.subject_resource,
            evidence_reference |-> result.evidence_reference,
            scope |-> result.input.subject_scope, source |-> result.input.source,
@@ -314,10 +313,10 @@ ConsumerSavingsFor(assessment) ==
     THEN {[id |-> assessment.id,
            finding_id |-> <<assessment.id, assessment.input.subject_scope, assessment.input.unit,
                assessment.input.subject_region, assessment.subject_key>>,
-           subject |-> assessment.subject,
-           scaled_usd |-> assessment.savings,
-           micros |-> assessment.savings \div ScaledPerMicro,
-           period |-> "weekly",
+            subject |-> assessment.subject,
+            scaled_usd |-> assessment.savings,
+            micros |-> assessment.savings \div ScaledPerMicro,
+            period |-> "monthly",
            account |-> assessment.input.subject_account,
            resource |-> assessment.input.subject_resource,
            evidence_reference |-> assessment.evidence_reference,
@@ -470,11 +469,11 @@ EligibilityIsolatesCheck ==
             /\ Result(input).subject = input.subject_id
 
 ThresholdEitherSide ==
-    /\ Decision(TargetBelow).reason = "below"
-    /\ Decision(TargetAt).classification = "priced"
+    /\ Decision(TargetBelow).reason = "invalid-quantity"
+    /\ Decision(TargetAt).reason = "credible-zero"
     /\ Decision(TargetAbove).classification = "priced"
-    /\ Decision(CapacityBelow).reason = "below"
-    /\ Decision(CapacityAt).classification = "priced"
+    /\ Decision(CapacityBelow).reason = "invalid-quantity"
+    /\ Decision(CapacityAt).reason = "conflict"
     /\ Decision(CapacityAbove).classification = "priced"
 
 NotAssessedHasNoSavings ==
@@ -582,11 +581,13 @@ NoUnverifiedPublication ==
     /\ Decision(NonUnitTarget).classification = "priced"
     /\ PublicationFor(Result(NonUnitTarget)) # {}
     /\ \A item \in PublicationFor(Result(NonUnitTarget)) :
-        item.scaled_usd = 3 * 168 * Scale /\ item.micros = 3 * 168 * MicroUSD
+        /\ item.scaled_usd = 3 * LookbackQuantity
+        /\ item.micros = 3 * 720 * MicroUSD
     /\ Decision(FractionalTarget).classification = "priced"
     /\ PublicationFor(Result(FractionalTarget)) # {}
     /\ \A item \in PublicationFor(Result(FractionalTarget)) :
-        item.scaled_usd = 24 * Scale /\ item.micros = 24 * MicroUSD
+        /\ item.scaled_usd = 24 * Scale
+        /\ item.micros = 24 * MicroUSD
     /\ Decision(CrossAccountTarget).classification = "priced"
     /\ PublicationFor(Result(TargetInput)) # {}
     /\ PublicationFor(Result(CrossAccountTarget)) # {}
@@ -597,8 +598,8 @@ NoUnverifiedPublication ==
         \A right \in PublicationFor(Result(CrossAccountTarget)) :
             left.finding_id # right.finding_id /\ left.resource = right.resource
 
-WeeklyBillingPeriod ==
-    \A item \in publication : item.period = "weekly"
+MonthlyBillingPeriod ==
+    \A item \in publication : item.period = "monthly"
 
 BatchConflictUsesProductionFindingKey ==
     /\ BatchConflict(<<TargetInput, BatchDifferentResource>>) = FALSE
@@ -699,7 +700,7 @@ TargetWitness ==
         /\ item.source = "elb"
         /\ item.unit = "target-hours"
         /\ item.scaled_usd = LookbackQuantity
-        /\ item.micros = 168 * MicroUSD
+        /\ item.micros = 720 * MicroUSD
 
 CapacityWitness ==
     /\ Scenario = "capacity"

@@ -256,6 +256,8 @@ pub enum UnknownReason {
     StaleInterval,
     InvalidQuantity,
     ConflictingEvidence,
+    MissingReferenceClosure,
+    MissingReservationBillingEvidence,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -354,8 +356,8 @@ pub const POLICIES: [Policy; 2] = [
 impl CheckId {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::UnattachedTargetGroup => "aiwbalancing03.unattached_target_group",
-            Self::UnusedCapacityReservation => "aiwbalancing03.unused_capacity_reservation",
+            Self::UnattachedTargetGroup => "balancing.unattached_target_group",
+            Self::UnusedCapacityReservation => "balancing.unused_capacity_reservation",
         }
     }
 
@@ -373,10 +375,10 @@ impl CheckId {
     pub const fn exclusions(self) -> &'static str {
         match self {
             Self::UnattachedTargetGroup => {
-                "attached targets, active counterexamples, delete protection and retention locks"
+                "health-check-only listeners, shared routing, service references, active attachments, delete protection and retention locks"
             }
             Self::UnusedCapacityReservation => {
-                "fully utilized reservations, active counterexamples, delete protection and retention locks"
+                "attached eligible targets, availability reserve, active counterexamples, delete protection and retention locks"
             }
         }
     }
@@ -384,10 +386,10 @@ impl CheckId {
     pub const fn remediation(self) -> &'static str {
         match self {
             Self::UnattachedTargetGroup => {
-                "confirm zero listener/rule attachments, then review target-group deletion"
+                "confirm listener/rule/ASG reference closure and health-check/shared-routing exclusions, then review target-group cleanup"
             }
             Self::UnusedCapacityReservation => {
-                "confirm instance matches and retention, then review releasing unused capacity"
+                "confirm no attached eligible target and no availability-reserve role, then review ELB reservation billing and capacity release"
             }
         }
     }
@@ -573,7 +575,7 @@ verus! {
                                 Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
                             } else if hours == 0 {
                                 Err(no_match_spec(request, NoMatchReason::CredibleZero))
-                            } else if hours <= 0 || hours < policy.threshold {
+                            } else if hours < policy.threshold {
                                 Err(no_match_spec(request, NoMatchReason::BelowThreshold))
                             } else {
                                 Ok(Validated { request, subject, interval, source, unit, provenance, evidence_reference: request.evidence.evidence_reference, quantity: hours })
@@ -614,7 +616,7 @@ verus! {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if available == 0 {
                                 Err(no_match_spec(request, NoMatchReason::ActiveCounterexample))
-                            } else if hours <= 0 || hours < policy.threshold {
+                            } else if hours < policy.threshold {
                                 Err(no_match_spec(request, NoMatchReason::BelowThreshold))
                             } else {
                                 Ok(Validated { request, subject, interval, source, unit, provenance, evidence_reference: request.evidence.evidence_reference, quantity: hours })
@@ -806,6 +808,8 @@ fn unpriced(validated: &Validated, reason: UnpricedReason) -> Assessment {
     request.evidence.signal == Some(signal),
     ensures result == validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
 ))]
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::result_large_err)]
 fn validate_complete(
     request: Request,
     subject: Subject,
@@ -861,10 +865,10 @@ fn validate_complete(
             reveal(signal_kind_spec);
             assert(!inputs_admitted);
             assert(!(kind_matches && source_matches && unit_matches && signal_matches));
-            assert(kind_matches == (subject.kind == policy.kind));
-            assert(source_matches == (source == policy.source));
-            assert(unit_matches == (unit == policy.unit));
-            assert(signal_matches == (signal_kind == policy.kind));
+            assert(kind_matches == (subject.kind == policy_spec(request.check).kind));
+            assert(source_matches == (source == policy_spec(request.check).source));
+            assert(unit_matches == (unit == policy_spec(request.check).unit));
+            assert(signal_matches == (signal_kind_spec(signal) == policy_spec(request.check).kind));
             assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
                 == Err(no_match_spec(request, NoMatchReason::NotEligible)));
         }
@@ -1043,16 +1047,7 @@ fn validate_complete(
                 }
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
-            #[cfg(inventory_verus)]
-            proof! { assert(hours == 0 ==> (hours > 0) == false); }
-            if hours == 0 {
-                #[cfg(inventory_verus)]
-                proof! {
-                    reveal(validate_complete_spec);
-                    assert(hours == 0);
-                    assert(validate_complete_spec(request, subject, interval, source, unit, provenance, dependency, signal)
-                        == Err(no_match_spec(request, NoMatchReason::CredibleZero)));
-                }
+            if hours <= 0 {
                 return Err(no_match(request, NoMatchReason::CredibleZero));
             }
             hours
@@ -1178,10 +1173,10 @@ fn validate_complete(
     proof! {
         reveal(policy_spec);
         assert(threshold_reached == match request.check {
-            CheckId::UnattachedTargetGroup => quantity > 0 && quantity >= TARGET_GROUP_THRESHOLD,
-            CheckId::UnusedCapacityReservation => quantity > 0 && quantity >= CAPACITY_RESERVATION_THRESHOLD,
+            CheckId::UnattachedTargetGroup => quantity >= TARGET_GROUP_THRESHOLD,
+            CheckId::UnusedCapacityReservation => quantity >= CAPACITY_RESERVATION_THRESHOLD,
         });
-        assert(threshold_reached ==> quantity > 0);
+        assert(quantity >= 0);
         assert(threshold_reached ==> quantity >= policy_spec(request.check).threshold);
     }
     if !threshold_reached {
@@ -1224,6 +1219,7 @@ fn validate_complete(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == validate_spec(request)))]
+#[allow(clippy::result_large_err)]
 fn validate(request: Request) -> Result<Validated, Assessment> {
     let Some(subject) = request.evidence.subject else {
         return Err(unknown(request, UnknownReason::MissingSubject));
@@ -1299,6 +1295,11 @@ fn decide(validated: Validated, quote: Option<Quote>) -> Assessment {
     if validated.request.evidence.protection != Protection::None {
         #[cfg(inventory_verus)]
         proof! {
+            reveal(decide_spec);
+            reveal(unpriced_spec);
+            reveal(assessed_spec);
+            reveal(remediation_spec);
+            reveal(policy_spec);
             assert(validated.request.evidence.protection != Protection::None);
         }
         return unpriced(&validated, UnpricedReason::ProtectionActive);
@@ -1306,6 +1307,11 @@ fn decide(validated: Validated, quote: Option<Quote>) -> Assessment {
     let Some(quote) = quote else {
         #[cfg(inventory_verus)]
         proof! {
+            reveal(decide_spec);
+            reveal(unpriced_spec);
+            reveal(assessed_spec);
+            reveal(remediation_spec);
+            reveal(policy_spec);
             assert(validated.request.evidence.protection == Protection::None);
         }
         return unpriced(&validated, UnpricedReason::MissingRate);
@@ -1313,6 +1319,11 @@ fn decide(validated: Validated, quote: Option<Quote>) -> Assessment {
     if !price_provenance_valid(quote.price_provenance) {
         #[cfg(inventory_verus)]
         proof! {
+            reveal(decide_spec);
+            reveal(unpriced_spec);
+            reveal(assessed_spec);
+            reveal(remediation_spec);
+            reveal(policy_spec);
             assert(validated.request.evidence.protection == Protection::None);
             assert(!price_provenance_valid_spec(quote.price_provenance));
         }
@@ -1392,6 +1403,7 @@ pub fn evaluate_at(request: Request, quote: Option<Quote>, now_ms: u64) -> Asses
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decide_at_spec(validated, quote, now_ms)))]
+#[allow(clippy::result_large_err)]
 fn decide_at(validated: Validated, quote: Option<Quote>, now_ms: u64) -> Assessment {
     if interval_fresh(
         validated.interval.start_ms,
@@ -1426,6 +1438,11 @@ pub enum BatchError {
 }
 
 #[cfg(not(inventory_verus))]
+#[allow(
+    clippy::result_large_err,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
 pub fn consume_batch(
     requests: &[Request],
     prices: &[Option<ProductionPrice>],

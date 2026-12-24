@@ -4,19 +4,20 @@ use vstd::prelude::{verus, verus_spec, verus_verify, *};
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const SCALE: i128 = 10_000_000_000;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub const LOOKBACK_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, now: u64) -> bool[end >= start && end <= now && now - end <= LOOKBACK_MS]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (end >= start && end <= now && now - end <= LOOKBACK_MS)))]
+#[allow(clippy::arithmetic_side_effects)]
 pub fn interval_fresh(start: u64, end: u64, now: u64) -> bool {
     end >= start && end <= now && now - end <= LOOKBACK_MS
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_SCALED_HOURS: i128 = 168 * SCALE;
+pub const LOOKBACK_SCALED_HOURS: i128 = 720 * SCALE;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const TARGET_GROUP_THRESHOLD: i128 = 24 * SCALE;
+pub const TARGET_GROUP_THRESHOLD: i128 = 0;
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const CAPACITY_RESERVATION_THRESHOLD: i128 = SCALE;
+pub const CAPACITY_RESERVATION_THRESHOLD: i128 = 0;
 
 #[cfg_attr(
     flux,
@@ -34,6 +35,7 @@ pub fn scope_matches(complete: bool, scope: u64, expected: u64) -> bool {
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && start < end && end - start == lookback)))]
+#[allow(clippy::arithmetic_side_effects)]
 pub fn interval_matches(complete: bool, start: u64, end: u64, lookback: u64) -> bool {
     complete && start < end && end - start == lookback
 }
@@ -54,6 +56,7 @@ pub fn quantity_within(quantity: i128, maximum: i128) -> bool {
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS)))]
+#[allow(clippy::arithmetic_side_effects)]
 pub fn target_group_quantity_within(quantity: i128) -> bool {
     quantity_within(quantity, LOOKBACK_SCALED_HOURS)
 }
@@ -61,6 +64,7 @@ pub fn target_group_quantity_within(quantity: i128) -> bool {
 #[cfg_attr(flux, flux::sig(fn(available: i128{0 <= available && available <= 65535}) -> i128{v: v == LOOKBACK_SCALED_HOURS * available}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires available >= 0, available <= 65535, ensures result == LOOKBACK_SCALED_HOURS * available))]
+#[allow(clippy::arithmetic_side_effects)]
 pub fn capacity_maximum(available: i128) -> i128 {
     LOOKBACK_SCALED_HOURS * available
 }
@@ -104,40 +108,22 @@ pub fn capacity_reservation_inputs_admitted(
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(quantity: i128{quantity >= 0}, threshold: i128) -> bool[quantity > 0 && quantity >= threshold])
+    flux::sig(fn(quantity: i128) -> bool[quantity >= 0])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= threshold)))]
-pub fn reaches_threshold(quantity: i128, threshold: i128) -> bool {
-    quantity > 0 && quantity >= threshold
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(quantity: i128) -> bool[quantity > 0 && quantity >= TARGET_GROUP_THRESHOLD])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= TARGET_GROUP_THRESHOLD)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0)))]
 pub fn target_group_threshold_reached(quantity: i128) -> bool {
-    if quantity >= 0 {
-        reaches_threshold(quantity, TARGET_GROUP_THRESHOLD)
-    } else {
-        false
-    }
+    quantity >= 0
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(quantity: i128) -> bool[quantity > 0 && quantity >= CAPACITY_RESERVATION_THRESHOLD])
+    flux::sig(fn(quantity: i128) -> bool[quantity >= 0])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity > 0 && quantity >= CAPACITY_RESERVATION_THRESHOLD)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0)))]
 pub fn capacity_reservation_threshold_reached(quantity: i128) -> bool {
-    if quantity >= 0 {
-        reaches_threshold(quantity, CAPACITY_RESERVATION_THRESHOLD)
-    } else {
-        false
-    }
+    quantity >= 0
 }
 
 #[cfg_attr(

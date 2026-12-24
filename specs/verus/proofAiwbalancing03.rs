@@ -53,7 +53,7 @@ fn m7i_large() -> InstanceType {
 
 const TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS: i128 = 1_680_000_000_000i128;
 
-const CAPACITY_QUANTITY_WITNESS: i128 = 240_000_000_000i128;
+const CAPACITY_QUANTITY_WITNESS: i128 = 240 * SCALE;
 
 const CAPACITY_EVALUATOR_QUOTE_AMOUNT_WITNESS: i128 = 120_000_000_000i128;
 
@@ -69,17 +69,17 @@ pub fn scaled(value: u64) -> i128 {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true })))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true })))]
 pub fn witness_interval() -> Interval {
-    Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true }
+    Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true }
 }
 
 pub const WITNESS_NOW_MS: u64 = 1_797_854_400_000;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (Interval { start_ms: 1_000_000u64, end_ms: 605_800_000u64, complete: true })))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (Interval { start_ms: 1_000_000u64, end_ms: 2_593_000_000u64, complete: true })))]
 pub fn stale_witness_interval() -> Interval {
-    Interval { start_ms: 1_000_000u64, end_ms: 605_800_000u64, complete: true }
+    Interval { start_ms: 1_000_000u64, end_ms: 2_593_000_000u64, complete: true }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -112,7 +112,7 @@ pub fn capacity_subject() -> Subject {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.check == CheckId::UnattachedTargetGroup,
     result.evidence.subject == Some((Subject { kind: ResourceKind::TargetGroup, id: 11, scope: 77, account: 1, resource: 11, region: 1 })),
-    result.evidence.interval == Some((Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true })),
+    result.evidence.interval == Some((Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true })),
     result.evidence.source == Some(AwsSource::Elbv2DescribeTargetGroups),
     result.evidence.unit == Some(Unit::TargetGroupHours),
     result.evidence.provenance == Some(Provenance::AwsApi(41)),
@@ -146,7 +146,7 @@ pub fn target_request(hours: i128, attachments: u64) -> Request {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.check == CheckId::UnusedCapacityReservation,
     result.evidence.subject == Some((Subject { kind: ResourceKind::CapacityReservation, id: 21, scope: 77, account: 1, resource: 21, region: 1 })),
-    result.evidence.interval == Some((Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true })),
+    result.evidence.interval == Some((Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true })),
     result.evidence.source == Some(AwsSource::Ec2DescribeCapacityReservations),
     result.evidence.unit == Some(Unit::InstanceHours),
     result.evidence.provenance == Some(Provenance::AwsApi(42)),
@@ -204,7 +204,7 @@ pub fn witness_date() -> PriceDate {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.subject == (Subject { kind: ResourceKind::TargetGroup, id: 11, scope: 77, account: 1, resource: 11, region: 1 }),
-    result.interval == (Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true }),
+    result.interval == (Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true }),
     result.source == AwsSource::Elbv2DescribeTargetGroups,
     result.unit == Unit::TargetGroupHours,
     result.provenance == Provenance::AwsApi(41),
@@ -234,7 +234,7 @@ pub fn target_evaluator_quote(hours: i128, amount: i128) -> Quote {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.subject == (Subject { kind: ResourceKind::CapacityReservation, id: 21, scope: 77, account: 1, resource: 21, region: 1 }),
-    result.interval == (Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true }),
+    result.interval == (Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true }),
     result.source == AwsSource::Ec2DescribeCapacityReservations,
     result.unit == Unit::InstanceHours,
     result.provenance == Provenance::AwsApi(42),
@@ -276,7 +276,7 @@ fn pure_evaluator_target_group_accepts_supplied_matching_quote() -> (result: Ass
             },
         ),
         result.interval == Some(
-            Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true },
+            Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true },
         ),
         result.source == Some(AwsSource::Elbv2DescribeTargetGroups),
         result.unit == Some(Unit::TargetGroupHours),
@@ -284,8 +284,8 @@ fn pure_evaluator_target_group_accepts_supplied_matching_quote() -> (result: Ass
         result.evidence_reference == WITNESS_EVIDENCE_REFERENCE,
         result.decision == Decision::Priced(
             PricedComponent {
-                quantity: 1_680_000_000_000i128,
-                amount_minor: 1_680_000_000_000i128,
+                quantity: LOOKBACK_SCALED_HOURS,
+                amount_minor: TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS,
                 currency: [85, 83, 68],
                 rate_date: PriceDate { year: 2026, month: 12, day: 21 },
                 price_provenance: Provenance::AwsPrice(91),
@@ -327,7 +327,7 @@ fn pure_evaluator_target_group_accepts_supplied_matching_quote() -> (result: Ass
         },
     ));
     assert(result.interval == Some(
-        Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true },
+        Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true },
     ));
     assert(result.source == Some(AwsSource::Elbv2DescribeTargetGroups));
     assert(result.unit == Some(Unit::TargetGroupHours));
@@ -335,8 +335,8 @@ fn pure_evaluator_target_group_accepts_supplied_matching_quote() -> (result: Ass
     assert(result.evidence_reference == WITNESS_EVIDENCE_REFERENCE);
     assert(result.decision == Decision::Priced(
         PricedComponent {
-            quantity: 1_680_000_000_000i128,
-            amount_minor: 1_680_000_000_000i128,
+            quantity: LOOKBACK_SCALED_HOURS,
+            amount_minor: TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS,
             currency: [85, 83, 68],
             rate_date: PriceDate { year: 2026, month: 12, day: 21 },
             price_provenance: Provenance::AwsPrice(91),
@@ -368,7 +368,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
                     ),
                     interval: Some(
                         Interval {
-                            start_ms: 1_797_249_600_000u64,
+                            start_ms: 1_795_262_400_000u64,
                             end_ms: WITNESS_NOW_MS,
                             complete: true,
                         },
@@ -440,7 +440,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
                         region: 1,
                     },
                     interval: Interval {
-                        start_ms: 1_797_249_600_000u64,
+                        start_ms: 1_795_262_400_000u64,
                         end_ms: WITNESS_NOW_MS,
                         complete: true,
                     },
@@ -510,7 +510,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
             },
         ),
         result.interval == Some(
-            Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true },
+            Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true },
         ),
         result.source == Some(AwsSource::Ec2DescribeCapacityReservations),
         result.unit == Some(Unit::InstanceHours),
@@ -518,7 +518,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
         result.evidence_reference == WITNESS_EVIDENCE_REFERENCE,
         result.decision == Decision::Priced(
             PricedComponent {
-                quantity: 240_000_000_000i128,
+                quantity: CAPACITY_QUANTITY_WITNESS,
                 amount_minor: CAPACITY_EVALUATOR_QUOTE_AMOUNT_WITNESS,
                 currency: [85, 83, 68],
                 rate_date: PriceDate { year: 2026, month: 12, day: 21 },
@@ -561,7 +561,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
         },
     ));
     assert(result.interval == Some(
-        Interval { start_ms: 1_797_249_600_000u64, end_ms: WITNESS_NOW_MS, complete: true },
+        Interval { start_ms: 1_795_262_400_000u64, end_ms: WITNESS_NOW_MS, complete: true },
     ));
     assert(result.source == Some(AwsSource::Ec2DescribeCapacityReservations));
     assert(result.unit == Some(Unit::InstanceHours));
@@ -633,7 +633,7 @@ fn pure_evaluator_capacity_reservation_accepts_supplied_quote() -> (result: Asse
 
 fn witness_pure_evaluator_accepts_supplied_target_quote() {
     let quantity = LOOKBACK_SCALED_HOURS;
-    let amount = 1_680_000_000_000i128;
+    let amount = TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS;
     let request = target_request(quantity, 0);
     let quote = target_evaluator_quote(quantity, amount);
     let result = wbalancing03::evaluate_at(request, Some(quote), WITNESS_NOW_MS);
@@ -649,8 +649,8 @@ fn witness_pure_evaluator_accepts_supplied_target_quote() {
     assert(result.id == CheckId::UnattachedTargetGroup);
     assert(result.decision == Decision::Priced(
         PricedComponent {
-            quantity: 1_680_000_000_000i128,
-            amount_minor: 1_680_000_000_000i128,
+            quantity: LOOKBACK_SCALED_HOURS,
+            amount_minor: TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS,
             currency: [85, 83, 68],
             rate_date: PriceDate { year: 2026, month: 12, day: 21 },
             price_provenance: Provenance::AwsPrice(91),
@@ -666,8 +666,8 @@ fn witness_failure_and_recovery() {
     let accepted = wbalancing03::evaluate_at(valid, Some(valid_quote), WITNESS_NOW_MS);
     assert(accepted.decision == Decision::Priced(
         PricedComponent {
-            quantity: 1_680_000_000_000i128,
-            amount_minor: 1_680_000_000_000i128,
+            quantity: LOOKBACK_SCALED_HOURS,
+            amount_minor: TARGET_EVALUATOR_QUOTE_AMOUNT_WITNESS,
             currency: [85, 83, 68],
             rate_date: PriceDate { year: 2026, month: 12, day: 21 },
             price_provenance: Provenance::AwsPrice(91),
@@ -720,24 +720,17 @@ fn witness_threshold_and_price_boundaries() {
     let target_below_quantity = target_threshold - 1;
     let target_below = target_request(target_below_quantity, 0);
     let target_below_result = wbalancing03::evaluate_at(target_below, None, WITNESS_NOW_MS);
-    assert(target_below_result.decision == Decision::NoMatch(NoMatchReason::BelowThreshold));
-    let target_at = target_request(target_threshold, 0);
-    let target_at_quote = target_evaluator_quote(target_threshold, 1);
+    assert(target_below_result.decision == Decision::Unknown(UnknownReason::InvalidQuantity));
+    let target_at_quantity = target_threshold;
+    let target_at = target_request(target_at_quantity, 0);
+    let target_at_quote = target_evaluator_quote(target_at_quantity, 1);
     let target_at_result = wbalancing03::evaluate_at(
         target_at,
         Some(target_at_quote),
         WITNESS_NOW_MS,
     );
-    assert(target_at_result.decision == Decision::Priced(
-        PricedComponent {
-            quantity: target_threshold,
-            amount_minor: 1,
-            currency: [85, 83, 68],
-            rate_date: PriceDate { year: 2026, month: 12, day: 21 },
-            price_provenance: Provenance::AwsPrice(91),
-        },
-    ));
-    let target_above_quantity = target_threshold + 1;
+    assert(target_at_result.decision == Decision::NoMatch(NoMatchReason::CredibleZero));
+    let target_above_quantity = target_threshold + SCALE as i128;
     let target_above = target_request(target_above_quantity, 0);
     let target_above_quote = target_evaluator_quote(target_above_quantity, 1);
     let target_above_result = wbalancing03::evaluate_at(
@@ -757,24 +750,11 @@ fn witness_threshold_and_price_boundaries() {
 
     let capacity_below = capacity_request(CAPACITY_RESERVATION_THRESHOLD - 1, 1);
     let capacity_below_result = wbalancing03::evaluate_at(capacity_below, None, WITNESS_NOW_MS);
-    assert(capacity_below_result.decision == Decision::NoMatch(NoMatchReason::BelowThreshold));
+    assert(capacity_below_result.decision == Decision::Unknown(UnknownReason::InvalidQuantity));
     let capacity_at = capacity_request(CAPACITY_RESERVATION_THRESHOLD, 1);
-    let capacity_at_quote = capacity_evaluator_quote(CAPACITY_RESERVATION_THRESHOLD, 1);
-    let capacity_at_result = wbalancing03::evaluate_at(
-        capacity_at,
-        Some(capacity_at_quote),
-        WITNESS_NOW_MS,
-    );
-    assert(capacity_at_result.decision == Decision::Priced(
-        PricedComponent {
-            quantity: SCALE as i128,
-            amount_minor: 1,
-            currency: [85, 83, 68],
-            rate_date: PriceDate { year: 2026, month: 12, day: 21 },
-            price_provenance: Provenance::AwsPrice(91),
-        },
-    ));
-    let capacity_threshold_plus_one = CAPACITY_RESERVATION_THRESHOLD + 1;
+    let capacity_at_result = wbalancing03::evaluate_at(capacity_at, None, WITNESS_NOW_MS);
+    assert(capacity_at_result.decision == Decision::Unknown(UnknownReason::ConflictingEvidence));
+    let capacity_threshold_plus_one = CAPACITY_RESERVATION_THRESHOLD + SCALE as i128;
     let capacity_above = capacity_request(capacity_threshold_plus_one, 1);
     let capacity_above_quote = capacity_evaluator_quote(capacity_threshold_plus_one, 1);
     let capacity_above_result = wbalancing03::evaluate_at(

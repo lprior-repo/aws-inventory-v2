@@ -8,7 +8,7 @@ use crate::evidence::view::{
     ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::prices::p01::{
-    Currency, DecimalScaled, PriceDate as ProductionPriceDate, Rate, Unit as ProductionUnit,
+    Currency, DecimalScaled, Money, PriceDate as ProductionPriceDate, Unit as ProductionUnit,
     UsageQuantity, price_quantity,
 };
 use crate::prices::p02::{PriceIndex, PriceInstant};
@@ -27,13 +27,13 @@ use inventory_core::inventory::{
 use inventory_fleet_core::Partition;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_EVIDENCE_AGE_MS: u64 = LOOKBACK_MS;
-
+#[allow(clippy::arithmetic_side_effects)]
 pub(super) fn current_epoch_ms() -> Option<u64> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(elapsed.as_millis()).ok()
 }
 
+#[allow(clippy::arithmetic_side_effects)]
 fn interval_is_recent(interval: Interval, now_ms: u64) -> bool {
     interval_fresh(interval.start_ms, interval.end_ms, now_ms)
 }
@@ -58,15 +58,9 @@ pub struct PriceIdentity {
 pub struct ProductionPrice {
     identity: PriceIdentity,
     quantity: i128,
-    rate: Rate,
+    amount: Money,
+    rate_date: ProductionPriceDate,
     source_sha256: [u8; 32],
-}
-fn source_authority(digest: [u8; 32]) -> u64 {
-    digest
-        .iter()
-        .take(8)
-        .fold(0_u64, |authority, byte| (authority << 8) | u64::from(*byte))
-        .max(1)
 }
 
 pub fn resolve_price(
@@ -174,7 +168,17 @@ pub fn resolve_price(
             tenancy: None,
         },
         quantity: validated.quantity,
-        rate,
+        amount: price_quantity(
+            rate,
+            UsageQuantity::new(
+                ProductionUnit::Hours,
+                DecimalScaled::from_scaled(validated.quantity),
+            )
+            .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
+        )
+        .map_err(|_| UnpricedReason::PriceRejected)?
+        .amount(),
+        rate_date: rate.rate_date(),
         source_sha256: *index.source_sha256(),
     })
 }
@@ -234,10 +238,6 @@ fn resolve_capacity_price(
     if ec2_price.offer().sku() != sku {
         return Err(UnpricedReason::WrongSku);
     }
-    let rate = ec2_price
-        .rate()
-        .as_rate()
-        .ok_or(UnpricedReason::PriceRejected)?;
     Ok(ProductionPrice {
         identity: PriceIdentity {
             check: request.check,
@@ -254,7 +254,8 @@ fn resolve_capacity_price(
             tenancy: Some(tenancy),
         },
         quantity: validated.quantity,
-        rate,
+        amount: ec2_price.amount(),
+        rate_date: ec2_price.rate_date(),
         source_sha256: *index.source_sha256(),
     })
 }
@@ -279,88 +280,20 @@ pub fn region_id(region: &str) -> u64 {
     identity_hash(region)
 }
 
-pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
-    let validated = match validate(request) {
-        Ok(validated) => validated,
-        Err(assessment) => return assessment,
-    };
-    let Some(now_ms) = current_epoch_ms() else {
-        return unknown(request, UnknownReason::StaleInterval);
-    };
-    let freshness = decide_at(validated, None, now_ms);
-    if freshness.decision == Decision::Unknown(UnknownReason::StaleInterval) {
-        return freshness;
+fn production_evidence_unavailable(check: CheckId) -> UnknownReason {
+    // The sweep does not collect the listener/rule/ASG closure or ELB billing
+    // and target-allocation evidence required by this check.
+    match check {
+        CheckId::UnattachedTargetGroup => UnknownReason::MissingReferenceClosure,
+        CheckId::UnusedCapacityReservation => UnknownReason::MissingReservationBillingEvidence,
     }
-    let Some(price) = price else {
-        return freshness;
-    };
-    if price.source_sha256 == [0; 32] {
-        return unpriced(&validated, UnpricedReason::MissingPriceProvenance);
+}
+
+pub fn consume(request: Request, _price: Option<ProductionPrice>) -> Assessment {
+    match validate(request) {
+        Ok(_) => unknown(request, production_evidence_unavailable(request.check)),
+        Err(assessment) => assessment,
     }
-    if validated.request.evidence.protection != Protection::None {
-        return unpriced(&validated, UnpricedReason::ProtectionActive);
-    }
-    let (instance_type, platform, tenancy) = match validated.request.evidence.signal {
-        Some(Signal::CapacityReservation {
-            instance_type,
-            platform,
-            tenancy,
-            ..
-        }) => (instance_type, platform, tenancy),
-        _ => (None, None, None),
-    };
-    let identity = PriceIdentity {
-        check: validated.request.check,
-        subject: validated.subject,
-        scope: validated.subject.scope,
-        source: validated.source,
-        unit: validated.unit,
-        region: validated.subject.region,
-        interval: validated.interval,
-        provenance: validated.provenance,
-        evidence_reference: validated.evidence_reference,
-        instance_type,
-        platform,
-        tenancy,
-    };
-    if price.identity != identity || price.quantity != validated.quantity {
-        return unpriced(&validated, UnpricedReason::PriceEvidenceMismatch);
-    }
-    let quantity = match UsageQuantity::new(
-        ProductionUnit::Hours,
-        DecimalScaled::from_scaled(validated.quantity),
-    ) {
-        Ok(quantity) => quantity,
-        Err(_) => return unpriced(&validated, UnpricedReason::PriceRejected),
-    };
-    if price.rate.amount().currency() != Currency::USD {
-        return unpriced(&validated, UnpricedReason::PriceRejected);
-    }
-    let priced = match price_quantity(price.rate, quantity) {
-        Ok(priced) => priced,
-        Err(_) => return unpriced(&validated, UnpricedReason::PriceRejected),
-    };
-    let quote = Quote {
-        subject: validated.subject,
-        interval: validated.interval,
-        source: validated.source,
-        unit: validated.unit,
-        provenance: validated.provenance,
-        evidence_reference: validated.evidence_reference,
-        instance_type,
-        platform,
-        tenancy,
-        price_provenance: Provenance::AwsPrice(source_authority(price.source_sha256)),
-        quantity: validated.quantity,
-        amount_minor: priced.amount().scaled_units(),
-        currency: priced.amount().currency().code(),
-        rate_date: PriceDate {
-            year: priced.rate_date().year(),
-            month: priced.rate_date().month(),
-            day: priced.rate_date().day(),
-        },
-    };
-    decide_at(validated, Some(quote), now_ms)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -405,6 +338,7 @@ pub enum PublicationError {
     SavingsProjection(#[from] SavingsProjectionError),
 }
 
+#[allow(clippy::indexing_slicing)]
 fn source_details(source: AwsSource) -> Option<(&'static str, &'static str, &'static str)> {
     match source {
         AwsSource::Elbv2DescribeTargetGroups => Some((
@@ -500,7 +434,7 @@ fn publish(
     if !ResourceId::is_valid(resource_id) {
         return Err(PublicationError::InvalidIdentity);
     }
-    let subject_key = format!("{account}|{region}|{kind}|{resource_id}");
+    let subject_key = resource_id;
     let resource = ResourceKey {
         account: account_id.clone(),
         region: inventory_region.clone(),
@@ -517,14 +451,15 @@ fn publish(
         None,
     )
     .map_err(|_| PublicationError::InvalidIdentity)?;
-    let period = interval.end_ms;
+    let period = policy(assessment.id).lookback_ms;
+    let observed_at_ms = interval.end_ms;
     let scope_id = format!("aws/{account}");
     let context = EvidenceContext::known(Eligibility::Eligible, scope_id.as_bytes())?;
     let envelope = Envelope::new(
         context,
         CoverageClass::Fresh,
         ReasonCode::None,
-        period,
+        observed_at_ms,
         1000,
         AmountBasis::Gross { usd_micros },
     )?;
@@ -583,7 +518,7 @@ fn publish(
             scope_outcomes: &scopes,
             source_links: &links,
             scope_explanations: &[],
-            observed_at_ms: period,
+            observed_at_ms,
         },
         &bindings,
     )?;
@@ -598,7 +533,7 @@ fn publish(
         finding_view,
         Some(amount_text.as_str()),
         "USD",
-        BillingPeriod::Weekly,
+        BillingPeriod::Monthly,
     )?;
     let finding_id = recommendation.finding_id();
     if finding_id != finding.stable_id()
@@ -662,6 +597,8 @@ pub struct BatchPublication {
     pub publications: Vec<SavingsPublication>,
 }
 
+#[allow(clippy::result_large_err)]
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 pub fn consume_batch_and_publish(
     requests: &[Request],
     prices: &[Option<ProductionPrice>],
@@ -675,20 +612,58 @@ pub fn consume_batch_and_publish(
     publications
         .try_reserve_exact(assessments.len())
         .map_err(|_| BatchPublicationError::AllocationFailed)?;
+    let mut input_order = (0..requests.len()).collect::<Vec<_>>();
+    input_order.sort_by_key(|&index| {
+        let request = requests[index];
+        let subject = request.evidence.subject;
+        (
+            request.check,
+            subject.map(|value| value.kind),
+            subject.map(|value| value.scope),
+            subject.map(|value| value.id),
+            subject.map(|value| value.account),
+            subject.map(|value| value.resource),
+            subject.map(|value| value.region),
+        )
+    });
+    let mut input_index = 0;
     for assessment in &assessments {
-        let mut context = None;
-        for ((request, price), candidate) in requests.iter().zip(prices).zip(contexts) {
-            if consume(*request, *price) != *assessment {
-                continue;
+        let first_index = *input_order
+            .get(input_index)
+            .ok_or(BatchPublicationError::ContextCountMismatch)?;
+        let context = *contexts
+            .get(first_index)
+            .ok_or(BatchPublicationError::ContextCountMismatch)?;
+        input_index += 1;
+        while let Some(&duplicate_index) = input_order.get(input_index) {
+            let duplicate = requests[duplicate_index];
+            let subject = duplicate.evidence.subject;
+            let key = (
+                duplicate.check,
+                subject.map(|value| value.kind),
+                subject.map(|value| value.scope),
+                subject.map(|value| value.id),
+                subject.map(|value| value.account),
+                subject.map(|value| value.resource),
+                subject.map(|value| value.region),
+            );
+            let row = (
+                assessment.id,
+                assessment.subject.map(|value| value.kind),
+                assessment.subject.map(|value| value.scope),
+                assessment.subject.map(|value| value.id),
+                assessment.subject.map(|value| value.account),
+                assessment.subject.map(|value| value.resource),
+                assessment.subject.map(|value| value.region),
+            );
+            if key != row {
+                break;
             }
-            if context.is_some_and(|previous: PublicationContext<'_>| previous != *candidate) {
+            if contexts[duplicate_index] != context {
                 return Err(BatchPublicationError::ConflictingContext);
             }
-            context = Some(*candidate);
+            input_index += 1;
         }
-        let Some(context) = context else {
-            return Err(BatchPublicationError::ContextCountMismatch);
-        };
         if matches!(assessment.decision, Decision::Priced(_)) {
             let publication = publish(
                 *assessment,
