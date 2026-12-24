@@ -2,7 +2,7 @@
 use vstd::prelude::*;
 
 use super::decision::{
-    classify, CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, ResourceKind,
+    CheckId, Classification, MonthlyRate, NotAssessedReason, RdsEvidence, ResourceKind, classify,
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView};
@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use crate::prices::{
     p01::{Currency, DecimalScaled, Unit, UsageQuantity},
     p02::{PriceIndex, PriceInstant},
-    quote::{price_item_quantity, ItemPricingError, ItemRateQuery, RateCandidate},
+    quote::{ItemPricingError, ItemRateQuery, RateCandidate, price_item_quantity},
 };
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
