@@ -93,8 +93,7 @@ Classify(ev) ==
     ELSE "finding"
 
 Result(ev) == [evidence |-> ev, classification |-> Classify(ev),
-               economicEffect |-> "hygiene-only", savingsMicros |-> NoValue,
-               published |-> (Classify(ev) = "finding")]
+               economicEffect |-> "hygiene-only", savingsMicros |-> NoValue]
 ResultDomain == {Result(ev) : ev \in {Expired31, Expired30, ExpiredMissingDate,
     ExpiredMissingLifecycle, ExpiredHeld, ExpiredLocked, ExpiredManual,
     RedundantValid, RedundantMissingIdentity, RedundantDifferentIdentity,
@@ -104,7 +103,7 @@ ResultDomain == {Result(ev) : ev \in {Expired31, Expired30, ExpiredMissingDate,
 VARIABLES phase, call, current, history
 vars == <<phase, call, current, history>>
 NoResult == [evidence |-> Expired31, classification |-> "none",
-             economicEffect |-> "none", savingsMicros |-> NoValue, published |-> FALSE]
+             economicEffect |-> "none", savingsMicros |-> NoValue]
 
 Init == /\ phase = "ready"
         /\ call = 1
@@ -148,18 +147,6 @@ EvidenceWellFormed ==
         /\ ev.hold \in {TRUE, FALSE}
         /\ ev.lock \in {TRUE, FALSE}
         /\ ev.protectionKnown \in {TRUE, FALSE}
-
-NoEconomicClaim ==
-    /\ current.savingsMicros = NoValue
-    /\ current.economicEffect \in {"none", "hygiene-only"}
-    /\ \A i \in 1..Len(history):
-          /\ history[i].savingsMicros = NoValue
-          /\ history[i].economicEffect = "hygiene-only"
-
-PublishedOnlyForFinding ==
-    /\ current.published = (current.classification = "finding")
-    /\ \A i \in 1..Len(history):
-          history[i].published = (history[i].classification = "finding")
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -225,47 +212,21 @@ NotReachedScopeRecovery ==
         Result(RedundantIncomplete), Result(RedundantValid),
         Result(RedundantIncomplete)>>)
 
-SavingsStayAbsent ==
+\* Design constant of this model, not a pricing or overflow proof: the model
+\* has no arithmetic, so every result is unpriced and carries no savings.
+UnpricedDesignHoldsByConstruction ==
     /\ current.savingsMicros = NoValue
-    /\ \A i \in 1..Len(history): history[i].savingsMicros = NoValue
-
-OnlyPricedPublication ==
-    SavingsStayAbsent
-    /\ (current.published => current.classification = "finding")
+    /\ current.economicEffect \in {"none", "hygiene-only"}
     /\ \A i \in 1..Len(history):
-          history[i].published => history[i].classification = "finding"
+          /\ history[i].savingsMicros = NoValue
+          /\ history[i].economicEffect = "hygiene-only"
 
-OverflowNeverPrices == SavingsStayAbsent
-MissingPriceIsAbsent == SavingsStayAbsent
-PricedSavingsEqualsCost == SavingsStayAbsent
-UnusedRateDoesNotBlockPricing == SavingsStayAbsent
-ExcludedHasNoSavings ==
-    /\ \A i \in 1..Len(history):
-          history[i].classification \in {"excluded-legal-hold", "excluded-vault-lock",
-              "excluded-dr-role"} => ~history[i].published
-    /\ (current.classification \in {"excluded-legal-hold", "excluded-vault-lock",
-              "excluded-dr-role"} => ~current.published)
 MissingObservationWindowIsAbsent ==
     /\ Classify(ExpiredMissingDate) = "not-assessed-expiry"
     /\ Classify(ExpiredMissingLifecycle) = "not-assessed-lifecycle"
 ThresholdBoundaryExact ==
     /\ Classify(Expired31) = "finding"
     /\ Classify(Expired30) = "below-threshold"
-DayThresholdExact == ThresholdBoundaryExact
-OverflowGateExact == SavingsStayAbsent
-CheckIsolation ==
-    \A ev \in ResultDomain:
-        Result(ev).classification = Classify(ev)
-    /\ \A i \in 1..Len(history):
-          history[i].classification = Classify(history[i].evidence)
-
-ConsumerClassificationAndFactReasonStayDistinct ==
-    /\ \A i \in 1..Len(history):
-          history[i].evidence.check \in {ExpiredCheck, RedundantCheck}
-    /\ (current.evidence.check \in {ExpiredCheck, RedundantCheck})
-
-PublicationMatchesCurrent ==
-    current.published = (current.classification = "finding")
 
 ProjectionIdentityContract ==
     /\ (current.evidence.check = RedundantCheck /\
@@ -276,6 +237,9 @@ ProjectionIdentityContract ==
           history[i].evidence.subjectMatches # TRUE =>
               history[i].classification \in {"not-assessed-identity", "not-eligible"}
 
+\* Publication is not modelled as a separate state: a finding is the only
+\* classification that may be published, so the gate is checked on the
+\* classifier output for scope-incomplete evidence.
 ScopeCannotPublish ==
     /\ (current.evidence.check = RedundantCheck /\
         current.evidence.inventoryComplete # TRUE =>

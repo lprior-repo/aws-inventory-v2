@@ -6,8 +6,12 @@ positive, near-miss, missing-signal, protected, and incomplete-coverage cases.
 
 - `AssessmentWbackup02.tla` models expiry at 31 days and redundant copies only
   for the same recovery-point identity in a different region.
-- The model represents economics as `hygiene-only` and savings as absent for
-  every result; a finding may be published, but it does not assert savings.
+- The model carries no pricing: every result is `hygiene-only` with savings
+  absent. `UnpricedDesignHoldsByConstruction` records that modelling choice; it
+  is a design constant, not a pricing or overflow proof.
+- Publication is not a separate state in the model. `ScopeCannotPublish` and
+  `ProjectionIdentityContract` check the classifier output that intake gates
+  on; intake sequencing, retirement and deduplication are covered by tests.
 - `happy`, `edge`, `failure`, and `recovery` configurations each have a safety
   config and a `NotReached*` witness config. The edge scenario includes unknown
   copy protection so incomplete protection evidence is not silently accepted.
