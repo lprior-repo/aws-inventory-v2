@@ -208,8 +208,8 @@ impl ResolvedRates {
     }
 
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
-        result.storage_usd_micros_per_gib_month == storage_usd_micros_per_gib_month,
-        result.iops_usd_micros_per_unit_month == iops_usd_micros_per_unit_month,
+        storage_rate(result) == storage_usd_micros_per_gib_month,
+        iops_rate(result) == iops_usd_micros_per_unit_month,
     ))]
     pub(crate) fn from_usd_micros(
         storage_usd_micros_per_gib_month: Option<i128>,

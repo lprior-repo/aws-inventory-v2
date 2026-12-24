@@ -16,7 +16,16 @@ exec fn vol(
     iops: Option<i128>,
     days: Option<i128>,
     locked: bool,
-) -> VolumeEvidence {
+) -> (r: VolumeEvidence)
+    ensures
+        r.volume_type == vtype,
+        r.state == state,
+        r.provisioned_gib == gib,
+        r.provisioned_iops == iops,
+        r.unattached_days == days,
+        r.retention_locked == locked,
+        r.scope == DependencyScope::Ec2DescribeVolumes,
+{
     VolumeEvidence {
         volume_type: vtype,
         state,
@@ -28,15 +37,37 @@ exec fn vol(
     }
 }
 
-exec fn unattached_example() -> VolumeEvidence {
+exec fn unattached_example() -> (r: VolumeEvidence)
+    ensures
+        r.volume_type == VolumeType::Gp3,
+        r.state == VolumeState::Available,
+        r.provisioned_gib == 100,
+        r.provisioned_iops == None::<i128>,
+        r.unattached_days == Some(31i128),
+        r.retention_locked == false,
+        r.scope == DependencyScope::Ec2DescribeVolumes,
+{
     vol(VolumeState::Available, VolumeType::Gp3, 100, None, Some(31i128), false)
 }
 
-exec fn stale_iops_example() -> VolumeEvidence {
+exec fn stale_iops_example() -> (r: VolumeEvidence)
+    ensures
+        r.volume_type == VolumeType::Io2,
+        r.state == VolumeState::Available,
+        r.provisioned_gib == 100,
+        r.provisioned_iops == Some(5000i128),
+        r.unattached_days == Some(31i128),
+        r.retention_locked == false,
+        r.scope == DependencyScope::Ec2DescribeVolumes,
+{
     vol(VolumeState::Available, VolumeType::Io2, 100, Some(5000i128), Some(31i128), false)
 }
 
-exec fn fully_proven_rates() -> ResolvedRates {
+exec fn fully_proven_rates() -> (r: ResolvedRates)
+    ensures
+        storage_rate(r) == Some(8i128),
+        iops_rate(r) == Some(1i128),
+{
     ResolvedRates::from_usd_micros(Some(8), Some(1))
 }
 
@@ -195,8 +226,10 @@ exec fn witness_unknown_volume_type_not_assessed() {
         false,
     );
     let expected = Classification::NotAssessed(NotAssessedReason::MissingVolumeType);
-    assert(classify(CheckId::UnattachedVolume, evidence, fully_proven_rates()) == expected);
-    assert(classify(CheckId::DetachedStaleIops, evidence, fully_proven_rates()) == expected);
+    let unattached = classify(CheckId::UnattachedVolume, evidence, fully_proven_rates());
+    assert(unattached == expected);
+    let stale_iops = classify(CheckId::DetachedStaleIops, evidence, fully_proven_rates());
+    assert(stale_iops == expected);
 }
 
 exec fn witness_gp3_provisioned_iops_is_not_eligible_at_31_days() {
@@ -208,7 +241,8 @@ exec fn witness_gp3_provisioned_iops_is_not_eligible_at_31_days() {
         Some(31),
         false,
     );
-    assert(classify(CheckId::DetachedStaleIops, evidence, fully_proven_rates()) == Classification::NotEligible);
+    let result = classify(CheckId::DetachedStaleIops, evidence, fully_proven_rates());
+    assert(result == Classification::NotEligible);
 }
 
 exec fn witness_iops_at_threshold_boundaries() {
