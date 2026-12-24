@@ -297,9 +297,7 @@ impl CloudWatchRateQuote {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == date_leq(a, b)))]
 fn date_leq_exec(a: (u16, u8, u8), b: (u16, u8, u8)) -> bool {
-    a.0 < b.0
-        || (a.0 == b.0
-            && (a.1 < b.1 || (a.1 == b.1 && a.2 <= b.2)))
+    a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 <= b.2)))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

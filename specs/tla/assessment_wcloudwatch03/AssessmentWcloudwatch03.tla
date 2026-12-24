@@ -170,7 +170,7 @@ DimensionFor(input) == IF input.check = "unused-custom-metrics"
 RateAuthorized(input) ==
     input.ev.rate # MissingValue
       /\ input.ev.currency = "USD"
-      /\ input.ev.unit = IF input.check = "unused-custom-metrics" THEN "Metrics" ELSE "Alarms"
+      /\ input.ev.unit = (IF input.check = "unused-custom-metrics" THEN "Metrics" ELSE "Alarms")
       /\ input.ev.service = "AmazonCloudWatch"
       /\ input.ev.term = "OnDemand"
       /\ input.ev.region = "us-east-1"
