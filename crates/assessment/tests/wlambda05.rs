@@ -35,11 +35,20 @@ fn lambda_price_index(
     region: &str,
     include_arm: bool,
 ) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+    lambda_price_index_with_amounts(region, include_arm, "0.000020000", "0.000018000")
+}
+
+fn lambda_price_index_with_amounts(
+    region: &str,
+    include_arm: bool,
+    x86_amount: &str,
+    arm_amount: &str,
+) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     let mut products = serde_json::Map::new();
     let mut sku_terms = serde_json::Map::new();
     for (sku, architecture, amount) in [
-        ("LAMBDA-X86-SKU", "x86_64", "0.000020000"),
-        ("LAMBDA-ARM-SKU", "arm64", "0.000018000"),
+        ("LAMBDA-X86-SKU", "x86_64", x86_amount),
+        ("LAMBDA-ARM-SKU", "arm64", arm_amount),
     ] {
         if architecture == "arm64" && !include_arm {
             continue;
@@ -626,6 +635,27 @@ fn consumer_regional_lambda_prices_publish_priced_and_missing_results() -> Resul
             BillingPeriod::Monthly,
         )?
         .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn consumer_real_regional_lambda_rates_are_priced() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(15, 55)?;
+    let view = view_for(&finding, &resource)?;
+    let mut lambda_request = request(&finding, &resource);
+    assert_at_mut(&mut lambda_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let (index, _source) =
+        lambda_price_index_with_amounts(PRICE_REGION, true, "0.0000166667", "0.0000133334")?;
+    let assessment = assess_lambda_with_price_index(&view, &lambda_request, &index);
+    require_eq!(
+        assert_at(assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::Priced {
+            monthly_savings: 666,
+        }
     );
     Ok(())
 }

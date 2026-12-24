@@ -28,8 +28,8 @@ proof fn exactly_ten_percent_price_delta_is_priced()
             },
             LambdaPolicy,
             LambdaRates {
-                x86_rate_per_gb_second: Some(10),
-                arm_rate_per_gb_second: Some(9),
+                x86_rate_per_gb_second: Some(100_000),
+                arm_rate_per_gb_second: Some(90_000),
             },
         ) == (Classification::Priced { monthly_savings: 1 }),
 {
@@ -48,8 +48,8 @@ proof fn exactly_ten_percent_price_delta_is_priced()
         },
         LambdaPolicy,
         LambdaRates {
-            x86_rate_per_gb_second: Some(10),
-            arm_rate_per_gb_second: Some(9),
+            x86_rate_per_gb_second: Some(100_000),
+            arm_rate_per_gb_second: Some(90_000),
         },
     ) == (Classification::Priced { monthly_savings: 1 })) by (compute);
 }
@@ -72,8 +72,8 @@ proof fn positive_price_delta_is_priced()
             },
             LambdaPolicy,
             LambdaRates {
-                x86_rate_per_gb_second: Some(10),
-                arm_rate_per_gb_second: Some(9),
+                x86_rate_per_gb_second: Some(100_000),
+                arm_rate_per_gb_second: Some(90_000),
             },
         ) == (Classification::Priced { monthly_savings: 1 }),
 {
@@ -92,8 +92,8 @@ proof fn positive_price_delta_is_priced()
         },
         LambdaPolicy,
         LambdaRates {
-            x86_rate_per_gb_second: Some(10),
-            arm_rate_per_gb_second: Some(9),
+            x86_rate_per_gb_second: Some(100_000),
+            arm_rate_per_gb_second: Some(90_000),
         },
     ) == (Classification::Priced { monthly_savings: 1 })) by (compute);
 }
@@ -115,8 +115,8 @@ proof fn positive_delta_below_ten_percent_is_rejected()
             },
             LambdaPolicy,
             LambdaRates {
-                x86_rate_per_gb_second: Some(100),
-                arm_rate_per_gb_second: Some(91),
+                x86_rate_per_gb_second: Some(1_000_000),
+                arm_rate_per_gb_second: Some(910_000),
             },
         ) == Classification::NotEligible,
 {
@@ -124,7 +124,7 @@ proof fn positive_delta_below_ten_percent_is_rejected()
         FunctionEvidence {
             architecture: wlambda05::Architecture::X86_64,
             architecture_compatible: Some(true),
-            duration_gb_seconds: Some(200),
+            duration_gb_seconds: Some(1i128),
             requests: Some(1i128),
             arch_share_scaled: Some(10_000),
             alias_name: None,
@@ -135,8 +135,8 @@ proof fn positive_delta_below_ten_percent_is_rejected()
         },
         LambdaPolicy,
         LambdaRates {
-            x86_rate_per_gb_second: Some(100),
-            arm_rate_per_gb_second: Some(91),
+            x86_rate_per_gb_second: Some(1_000_000),
+            arm_rate_per_gb_second: Some(910_000),
         },
     ) == Classification::NotEligible);
 }

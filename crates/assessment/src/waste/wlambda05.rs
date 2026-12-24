@@ -38,6 +38,7 @@ pub struct FunctionEvidence {
     pub alias_has_event_source_mapping: Option<bool>,
 }
 
+/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
     pub x86_rate_per_gb_second: Option<i128>,
@@ -508,6 +509,7 @@ impl LambdaPolicy {
 }
 
 #[cfg(not(inventory_verus))]
+/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaRates {
     pub x86_rate_per_gb_second: Option<i128>,
@@ -576,14 +578,8 @@ impl LambdaRates {
                             return Err(LambdaPriceError::InvalidRate);
                         }
                     };
-                    let scaled_units = resolved_rate.rate().amount().scaled_units();
-                    let Some(rate_micros) = (scaled_units % 10_000 == 0)
-                        .then(|| scaled_units.checked_div(10_000))
-                        .flatten()
-                    else {
-                        return Err(LambdaPriceError::InvalidRate);
-                    };
-                    if resolved.replace(rate_micros).is_some() {
+                    let rate_scaled = resolved_rate.rate().amount().scaled_units();
+                    if resolved.replace(rate_scaled).is_some() {
                         return Err(LambdaPriceError::InvalidRate);
                     }
                 }
@@ -838,7 +834,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 architecture_evidence(Some(200), Some(1), Some(10_000)),
                 policy,
-                LambdaRates::resolved(100, 90),
+                LambdaRates::resolved(1_000_000, 900_000),
             ),
             Classification::Priced {
                 monthly_savings: 2_000
@@ -849,7 +845,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 architecture_evidence(Some(10_000), Some(1), Some(10_000)),
                 policy,
-                LambdaRates::resolved(20_000, 18_000),
+                LambdaRates::resolved(200_000_000, 180_000_000),
             ),
             Classification::Priced {
                 monthly_savings: 20_000_000
@@ -860,7 +856,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 architecture_evidence(None, Some(1), Some(10_000)),
                 policy,
-                LambdaRates::resolved(20_000, 18_000),
+                LambdaRates::resolved(200_000_000, 180_000_000),
             ),
             Classification::NotAssessed(NotAssessedReason::MissingDuration)
         );
@@ -884,7 +880,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 evidence.clone(),
                 policy,
-                LambdaRates::resolved(100, 91),
+                LambdaRates::resolved(1_000_000, 910_000),
             ),
             Classification::NotEligible
         );
@@ -893,7 +889,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 evidence,
                 policy,
-                LambdaRates::resolved(100, 90),
+                LambdaRates::resolved(1_000_000, 900_000),
             ),
             Classification::Priced {
                 monthly_savings: 10
@@ -910,7 +906,7 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 evidence.clone(),
                 policy,
-                LambdaRates::resolved(100, 91),
+                LambdaRates::resolved(1_000_000, 910_000),
             ),
             Classification::NotEligible
         );
@@ -919,11 +915,35 @@ mod tests {
                 CheckId::ArchPriceDelta,
                 evidence,
                 policy,
-                LambdaRates::resolved(100, 80),
+                LambdaRates::resolved(1_000_000, 800_000),
             ),
             Classification::Priced {
                 monthly_savings: 4_000
             }
+        );
+    }
+
+    #[test]
+    fn architecture_price_delta_truncates_to_whole_micro_usd() {
+        let policy = LambdaPolicy::default_policy();
+        let rates = LambdaRates::resolved(100_000, 90_000);
+        assert_eq!(
+            classify_with_rates(
+                CheckId::ArchPriceDelta,
+                architecture_evidence(Some(1), Some(1), Some(10_000)),
+                policy,
+                rates,
+            ),
+            Classification::Priced { monthly_savings: 1 }
+        );
+        assert_eq!(
+            classify_with_rates(
+                CheckId::ArchPriceDelta,
+                architecture_evidence(Some(1), Some(1), Some(9_999)),
+                policy,
+                rates,
+            ),
+            Classification::BelowThreshold { monthly_cost: 0 }
         );
     }
 

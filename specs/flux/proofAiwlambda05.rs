@@ -27,13 +27,20 @@ pub fn alias_evidence(
 
 #[flux::sig(fn() -> bool[true])]
 pub fn negative_fraction_truncates_toward_zero() -> bool {
-    lambda_flux_core::truncated_micros(-9_999) == 0
-        && lambda_flux_core::truncated_micros(-10_000) == -1
+    lambda_flux_core::truncated_micros(-99_999_999) == 0
+        && lambda_flux_core::truncated_micros(-100_000_000) == -1
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn one_micro_boundary_truncates_to_one() -> bool {
+    lambda_flux_core::truncated_micros(100_000_000) == 1
+        && lambda_flux_core::truncated_micros(99_999_999) == 0
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn deployed_architecture_price_delta() -> bool {
-    lambda_flux_core::truncated_micros(200_i128 * 10_000 * (3 - 2)) == 200
+    lambda_flux_core::truncated_micros(200_i128 * 10_000 * (30_000_000_000 - 20_000_000_000))
+        == 200_000_000
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -63,7 +70,7 @@ pub fn checked_product_of_deployed_rates() -> Option<i128> {
 
 #[flux::sig(fn() -> Option<i128>)]
 pub fn checked_price_spread_of_deployed_rates() -> Option<i128> {
-    lambda_flux_core::checked_difference(3, 2)
+    lambda_flux_core::checked_difference(30_000_000_000, 20_000_000_000)
 }
 #[flux::sig(fn() -> bool[true])]
 pub fn shares_at_both_bounds_are_admitted() -> bool {
