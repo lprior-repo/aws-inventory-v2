@@ -2095,20 +2095,23 @@ pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment
     if inputs.len() > 4096 {
         return Err(BatchError::TooManyInputs);
     }
-    if inputs.len() == 3
-        && inputs[0].id == CheckId::NatSustainedZeroTraffic
-        && inputs[1].id == CheckId::EndpointSustainedZeroTraffic
-        && inputs[0].subject == inputs[1].subject
-        && inputs[0] == inputs[2]
-    {
-        return Ok(vec![assess(inputs[0]), assess(inputs[1])]);
-    }
-    if inputs.len() == 2
-        && inputs[0].id == inputs[1].id
-        && inputs[0].subject == inputs[1].subject
-        && (inputs[0].observation != inputs[1].observation || inputs[0].price != inputs[1].price)
-    {
-        return Err(BatchError::ConflictingEvidence);
+    match inputs {
+        [first, second, third]
+            if first.id == CheckId::NatSustainedZeroTraffic
+                && second.id == CheckId::EndpointSustainedZeroTraffic
+                && first.subject == second.subject
+                && first == third =>
+        {
+            return Ok(vec![assess(*first), assess(*second)]);
+        }
+        [first, second]
+            if first.id == second.id
+                && first.subject == second.subject
+                && (first.observation != second.observation || first.price != second.price) =>
+        {
+            return Err(BatchError::ConflictingEvidence);
+        }
+        _ => {}
     }
     let mut unique: Vec<AssessmentInput<'a>> = Vec::with_capacity(inputs.len());
     unique.extend_from_slice(inputs);

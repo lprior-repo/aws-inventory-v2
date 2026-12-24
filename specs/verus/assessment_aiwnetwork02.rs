@@ -670,6 +670,7 @@ fn production_nat_witness()
     }
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_witness()
     ensures
         evaluate_spec(
@@ -823,6 +824,7 @@ fn production_missing_interval_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_missing_scope_is_unknown()
     ensures
         evaluate_spec(
@@ -844,6 +846,7 @@ fn production_missing_scope_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_active_counterexample_is_no_match()
     ensures
         evaluate_spec(
@@ -867,6 +870,7 @@ fn production_active_counterexample_is_no_match()
     assert(actual == Evaluation::NoMatch(NoMatchReason::ActiveTraffic));
 }
 
+#[verifier::rlimit(20)]
 fn public_assessment_boundary_projects_both_ids_and_deduplicates() {
     reveal(wnetwork02::money_scale);
     reveal(wnetwork02::spec::amount_spec);
@@ -1067,6 +1071,7 @@ fn public_assessment_boundary_projects_both_ids_and_deduplicates() {
     }
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_active_counterexample_is_no_match()
     ensures
         evaluate_spec(
@@ -1138,6 +1143,7 @@ fn production_metric_identity_counterexample_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_short_metric_lookback_is_unknown()
     ensures
         evaluate_spec(
@@ -1188,6 +1194,7 @@ fn production_short_metric_lookback_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_short_price_quantity_is_unpriced()
     ensures
         match evaluate_spec(
@@ -1246,6 +1253,7 @@ fn production_short_price_quantity_is_unpriced()
     }
 }
 
+#[verifier::rlimit(20)]
 fn production_rate_change_derives_savings()
     ensures
         wnetwork02::spec::savings_spec(
@@ -1291,6 +1299,7 @@ fn production_endpoint_missing_interval_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_nat_missing_scope_is_unknown()
     ensures
         evaluate_spec(
@@ -1309,6 +1318,7 @@ fn production_nat_missing_scope_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_nat_missing_protection_is_unknown()
     ensures
         evaluate_spec(
@@ -1324,6 +1334,7 @@ fn production_nat_missing_protection_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_missing_protection_is_unknown()
     ensures
         evaluate_spec(
@@ -1342,6 +1353,7 @@ fn production_endpoint_missing_protection_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_nat_missing_retention_is_unknown()
     ensures
         evaluate_spec(
@@ -1357,6 +1369,7 @@ fn production_nat_missing_retention_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_missing_retention_is_unknown()
     ensures
         evaluate_spec(
@@ -1452,6 +1465,7 @@ fn production_nat_metric_identity_counterexample_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_nat_short_metric_lookback_is_unknown()
     ensures
         evaluate_spec(
@@ -1529,6 +1543,7 @@ fn production_nat_short_metric_lookback_is_unknown()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_short_price_quantity_is_unpriced()
     ensures
         match evaluate_spec(
@@ -1616,6 +1631,7 @@ fn production_endpoint_short_price_quantity_is_unpriced()
     }
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_rate_change_derives_savings()
     ensures
         wnetwork02::spec::savings_spec(
@@ -1661,6 +1677,7 @@ fn production_endpoint_rate_change_derives_savings()
     assert(wnetwork02::spec::savings_spec(result) == Some(288_000i128));
 }
 
+#[verifier::rlimit(20)]
 fn production_nat_missing_price_is_explicitly_unpriced()
     ensures
         match evaluate_spec(
@@ -1685,6 +1702,7 @@ fn production_nat_missing_price_is_explicitly_unpriced()
     assert(wnetwork02::spec::savings_spec(result) == None::<i128>);
 }
 
+#[verifier::rlimit(20)]
 fn production_endpoint_missing_price_is_explicitly_unpriced()
     ensures
         match evaluate_spec(
@@ -1911,7 +1929,17 @@ fn production_continuous_coverage_counterexamples()
         &gapped_timestamps,
         gapped_policy,
         Interval { start_hour: 0, end_hour: 4 },
-    ));
+    )) by {
+        if wnetwork02::spec::continuous_coverage_spec(
+            4,
+            3600,
+            &gapped_timestamps,
+            gapped_policy,
+            Interval { start_hour: 0, end_hour: 4 },
+        ) {
+            assert(gapped_timestamps@[1] as int - gapped_timestamps@[0] as int == 3600);
+        }
+    };
     let gapped = continuous_coverage(
         4,
         3600,
