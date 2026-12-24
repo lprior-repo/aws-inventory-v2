@@ -201,8 +201,14 @@ pub enum UnpricedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum Evidence {
-    CacheCluster { covered_nodes: usize, days: u16 },
-    RedshiftCluster { query_days: u16, connection_days: u16 },
+    CacheCluster {
+        covered_nodes: usize,
+        days: u16,
+    },
+    RedshiftCluster {
+        query_days: u16,
+        connection_days: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
