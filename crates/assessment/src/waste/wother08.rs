@@ -451,7 +451,8 @@ impl<'a> Group<'a> {
 
 /// Produces at most one stack-level result per stack. Resource rows are grouped by
 /// stack, so they cannot create separate or additive savings claims. Results follow
-/// the first record of each stack; eligible-not-expired stacks produce no result.
+/// the first record of each non-conflicting stack; conflicting stacks resolve through
+/// conflict_outcome, and eligible-not-expired stacks produce no result.
 pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
     let mut groups: HashMap<&'a str, Group<'a>> = HashMap::with_capacity(records.len());
     let mut order: Vec<&'a str> = Vec::with_capacity(records.len());

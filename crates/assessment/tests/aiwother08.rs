@@ -178,6 +178,20 @@ fn disagreeing_stack_inventory_is_conflicting_evidence() {
 }
 
 #[test]
+fn records_naming_different_stacks_conflict() {
+    let expired = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    let mut other_stack = record(RESOURCE_B, evidence(Some(NOW - DAY)));
+    other_stack.inventory.stack_id =
+        "arn:aws:cloudformation:us-east-1:123456789012:stack/other/stack-002";
+    assert_eq!(
+        assess(&[expired, other_stack]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::ConflictingEvidence
+        ))]
+    );
+}
+
+#[test]
 fn inventory_for_another_stack_or_unlisted_resource_fails_closed() {
     let mut wrong_stack = record(RESOURCE_A, evidence(Some(NOW - DAY)));
     wrong_stack.inventory.stack_id =

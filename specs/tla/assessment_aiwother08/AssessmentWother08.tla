@@ -9,7 +9,6 @@ Mirrors crates/assessment/src/waste/wother08.rs:
               two records (a single-record stack repeats its record). Conflict means the
               records differ; a conflict fails closed when some record is actionable
               (its stack-level classification is not NotEligible) and is silent otherwise.
-              Scope is not compared: an out-of-scope record is a per-record overlay.
               The inventory/owner overlay applies only to would-be findings, using the
               first failing record. NotEligible is never recorded.
 
@@ -94,10 +93,9 @@ InventoryOutcome(c) ==
   ELSE Finding
 
 \* A stack is the pair p = <<first, second>> of its records.
-\* Records conflict when they differ in evidence or inventory (Group::absorb). Scope is
-\* not part of the comparison: an out-of-scope resource row is a per-record overlay.
-Core(c) == [c EXCEPT !.scope = "in_scope"]
-Conflicting(p) == Core(p[1]) # Core(p[2])
+\* Records conflict when they differ in any field: Group::absorb compares evidence and
+\* inventory, and scope is derived from inventory.stack_id (wother08.rs assess).
+Conflicting(p) == p[1] # p[2]
 
 Actionable(p) ==
   ClassifyEvidence(p[1]) # NotEligible \/ ClassifyEvidence(p[2]) # NotEligible
