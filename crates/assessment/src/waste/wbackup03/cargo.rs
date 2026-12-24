@@ -204,6 +204,11 @@ fn age_from(day: i64, window_end: i64) -> Option<i64> {
         && result == Observed::Known(days[position])
         && forall|other: int| 0 <= other < days.len() ==> days[other] <= days[position],
 ))]
+#[allow(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "The is_empty check proves index 0 is in bounds and the loop guard keeps index below len before incrementing"
+)]
 pub(crate) fn newest_epoch_day(days: Vec<i64>) -> Observed<i64> {
     if days.is_empty() {
         return Observed::Missing;
@@ -695,8 +700,13 @@ pub(crate) struct DerivedSchedulePair {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == derived_outcome_spec(pairs@),
 ))]
+#[allow(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "The loop guard keeps index below pairs.len() before each access and increment"
+)]
 pub(crate) fn derive_active_schedule_pairs(
-    pairs: &Vec<DerivedSchedulePair>,
+    pairs: &[DerivedSchedulePair],
 ) -> (Observed<bool>, Observed<i64>) {
     let mut rule_ids: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut frequencies: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());

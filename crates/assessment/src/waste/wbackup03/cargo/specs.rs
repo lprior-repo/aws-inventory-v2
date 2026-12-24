@@ -123,7 +123,7 @@ pub open spec fn duplicate_rule_pair_count_spec(
     }
 }
 
-pub open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+pub(crate) open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
     decreases end,
 {
     if end <= 0 {
@@ -135,7 +135,7 @@ pub open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, end: int) -> S
     }
 }
 
-pub open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+pub(crate) open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
     decreases end,
 {
     if end <= 0 {
@@ -147,7 +147,7 @@ pub open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, end: int) -
     }
 }
 
-pub open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+pub(crate) open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
     decreases end,
 {
     if end <= 0 {
@@ -159,7 +159,7 @@ pub open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, end: int) -
     }
 }
 
-pub open spec fn derived_outcome_spec(pairs: Seq<DerivedSchedulePair>) -> (Observed<bool>, Observed<i64>) {
+pub(crate) open spec fn derived_outcome_spec(pairs: Seq<DerivedSchedulePair>) -> (Observed<bool>, Observed<i64>) {
     if exists|i: int| 0 <= i < pairs.len()
         && (pairs[i].active == Observed::Missing || pairs[i].active == Observed::Partial)
     {
