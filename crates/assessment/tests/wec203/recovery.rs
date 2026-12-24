@@ -218,7 +218,11 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
         index: &index,
         region: &region,
     };
-    for hour_count in [19, 20, 21] {
+    for charge_scaled in [UNIT_SCALED - 1, UNIT_SCALED, UNIT_SCALED + 1] {
+        ensure_eq!(
+            classify_burst_quote_at_threshold(charge_scaled)?,
+            Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+        );
         let evidence = case.evidence(
             EvidenceSubject {
                 resource: &key,
@@ -226,10 +230,10 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             },
             Some(BURSTABLE_ALTERNATIVE_TYPE),
             Some(legacy_window()),
-            None,
+            Some(hours(40)?),
             Some(credit_charge(
-                hours(hour_count)?,
-                UNIT_SCALED,
+                hours(40)?,
+                charge_scaled,
                 Currency::USD,
                 Unit::Hours,
             )?),
@@ -245,8 +249,112 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
             wec203::priced_component(CheckId::BurstableCreditPremium, &evidence),
             None,
         );
+        let (_, csv) = publish(
+            CheckId::BurstableCreditPremium,
+            &evidence,
+            &key,
+            b"aws.ec2.instance-description+aws.cur.line-item",
+        )?;
+        ensure!(csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
     }
     Ok(())
+}
+
+#[test]
+fn burstable_caller_quote_stays_unpriced_after_duplicate_conflict_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNIT_SCALED + 1,
+        Currency::USD,
+        Unit::Hours,
+    )?);
+    ensure_eq!(
+        wec203::assess_one(CheckId::BurstableCreditPremium, &valid).classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingCreditHours),
+    );
+    ensure_eq!(
+        classify_burst_quote_at_threshold(UNIT_SCALED + 1)?,
+        Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
+    );
+    let conflicting = Ec2Evidence {
+        observation: None,
+        ..valid.clone()
+    };
+    assert_conflicting_duplicate_recovers(
+        CheckId::BurstableCreditPremium,
+        &valid,
+        &conflicting,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+        None,
+    )
+}
+
+#[test]
+fn burstable_caller_quote_stays_unpriced_after_invalid_observation_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(&region, [(CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE)])?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let mut valid = full_burstable(&case, &key)?;
+    valid.credit = Some(credit_charge(
+        hours(40)?,
+        UNIT_SCALED + 1,
+        Currency::USD,
+        Unit::Hours,
+    )?);
+    let rejected = Ec2Evidence {
+        observation: None,
+        ..valid.clone()
+    };
+    let counterexample = Ec2Evidence {
+        inventory_observation: super::instance_observation(&key, CURRENT_TYPE)?,
+        deployed_instance_type: CURRENT_TYPE,
+        ..valid.clone()
+    };
+    assert_valid_adverse_counterexample_and_recovery(
+        CheckId::BurstableCreditPremium,
+        &valid,
+        &rejected,
+        &counterexample,
+        &key,
+        b"aws.ec2.instance-description+aws.cur.line-item",
+        None,
+    )
+}
+
+fn classify_burst_quote_at_threshold(
+    charge_scaled: i128,
+) -> Result<Classification, Box<dyn Error>> {
+    let deployed = wec203::profile_for(BURSTABLE_TYPE).ok_or("test burstable type is invalid")?;
+    let target = wec203::profile_for(BURSTABLE_ALTERNATIVE_TYPE);
+    let facts = wec203::core::EvidenceFacts {
+        observation: Some(legacy_window()),
+        credit_hours_scaled: Some(40 * UNIT_SCALED),
+        credit_cost_scaled: Some(charge_scaled),
+        ..wec203::core::EvidenceFacts::default()
+    };
+    Ok(wec203::core::classify(
+        CheckId::BurstableCreditPremium,
+        deployed,
+        target,
+        facts,
+        CONFIG,
+    )
+    .classification)
 }
 
 fn assert_conflicting_duplicate_recovers(

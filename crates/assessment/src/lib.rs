@@ -71,8 +71,11 @@ pub mod waste {
     pub mod wdynamodb03;
     pub mod wdynamodb04;
     pub mod webs02;
+    pub mod webs03;
     pub mod webs04;
     pub mod webs05;
+    pub mod webs06;
+    pub mod wec201;
     pub mod wec202;
     pub mod wec203;
     pub mod wec205;
@@ -87,12 +90,15 @@ pub mod waste {
     pub mod wnetwork01;
     pub mod wnetwork07;
     pub mod wnetwork08;
+    pub mod wother01;
     pub mod wother06;
     pub mod wother07;
     pub mod wrds03;
+    pub mod wrds05;
     pub mod wrds06;
     pub mod wrds07;
     pub mod ws301;
+    pub mod ws302;
     pub mod ws303;
     pub mod ws304;
     pub mod ws306;
