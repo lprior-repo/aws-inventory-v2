@@ -14,8 +14,8 @@ Kinds == {"EcsService", "EcsCluster"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 
 Missing == -1
-I128Max == 2^127 - 1
-RateDomain == {Missing, 1, 10, I128Max}
+OverflowBound == 1000000
+RateDomain == {Missing, 1, 10, OverflowBound}
 QuantDomain == 0..100
 ThresholdMemory == 10
 ThresholdDesired == 20
@@ -35,7 +35,7 @@ Evidence(kind, mem_obs, prov, peak_mem, task_obs, desired, minimum, active_perio
 Rates(mem, task) == [mem |-> mem, task |-> task]
 FullRates == Rates(1, 10)
 NoRates == Rates(Missing, Missing)
-OverflowRates == Rates(I128Max, 10)
+OverflowRates == Rates(OverflowBound, 10)
 
 Input(check, ev, rates) ==
     [check |-> check, ev |-> ev, rates |-> rates, finding_period |-> ev.period,
@@ -158,8 +158,8 @@ Classify(input) ==
     ELSE IF Quantity(input) < 0 THEN "not-assessed"
     ELSE IF ~RatesPresent(input) THEN "not-assessed"
     ELSE IF Rate(input.check, input.rates) < 0 THEN "not-assessed"
-    ELSE IF Quantity(input) * Rate(input.check, input.rates) > I128Max
-            \/ Quantity(input) * Rate(input.check, input.rates) < -I128Max - 1
+    ELSE IF Quantity(input) * Rate(input.check, input.rates) > OverflowBound
+            \/ Quantity(input) * Rate(input.check, input.rates) < -OverflowBound - 1
          THEN "not-assessed"
     ELSE IF Quantity(input) * Rate(input.check, input.rates) > 0
             /\ Quantity(input) * Rate(input.check, input.rates) >= Threshold(input)
@@ -301,7 +301,7 @@ ProtectedMissingObservationOrdering ==
 
 OverflowFailsClosed ==
     /\ Quantity(Input("memory", SvcOverflow, OverflowRates)) = 2
-    /\ Quantity(Input("memory", SvcOverflow, OverflowRates)) * Rate("memory", OverflowRates) > I128Max
+    /\ Quantity(Input("memory", SvcOverflow, OverflowRates)) * Rate("memory", OverflowRates) > OverflowBound
     /\ Classify(Input("memory", SvcOverflow, OverflowRates)) = "not-assessed"
 
 EligibilityIsolatesCheck ==
@@ -332,13 +332,13 @@ ThresholdEitherSide ==
     \A input \in Inputs :
         (ValidQuantity(input) /\ Eligible(input) /\ ObservationPresent(input) /\ RatesPresent(input) =>
             (Classify(input) = "priced" <=>
-                 Quantity(input) * Rate(input.check, input.rates) <= I128Max
-                 /\ Quantity(input) * Rate(input.check, input.rates) >= -I128Max - 1
+                 Quantity(input) * Rate(input.check, input.rates) <= OverflowBound
+                 /\ Quantity(input) * Rate(input.check, input.rates) >= -OverflowBound - 1
                  /\ Quantity(input) * Rate(input.check, input.rates) > 0
                  /\ Quantity(input) * Rate(input.check, input.rates) >= Threshold(input))
             /\ (Classify(input) = "below-threshold" <=>
-                 Quantity(input) * Rate(input.check, input.rates) <= I128Max
-                 /\ Quantity(input) * Rate(input.check, input.rates) >= -I128Max - 1
+                 Quantity(input) * Rate(input.check, input.rates) <= OverflowBound
+                 /\ Quantity(input) * Rate(input.check, input.rates) >= -OverflowBound - 1
                  /\ (Quantity(input) * Rate(input.check, input.rates) <= 0
                      \/ Quantity(input) * Rate(input.check, input.rates) < Threshold(input))))
     /\ Classify(Input("memory", SvcBoundary, FullRates)) = "not-eligible"
