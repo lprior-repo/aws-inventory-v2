@@ -436,6 +436,12 @@ fn dependency_scope_matches(left: DependencyScope, right: DependencyScope) -> bo
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == is_unused_zone_spec(id),))]
+fn is_unused_zone(id: PolicyId) -> bool {
+    matches!(id, PolicyId::UnusedPrivateHostedZone)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == network_signal_matches_spec(left, right),))]
 fn network_signal_matches(left: NetworkSignal, right: NetworkSignal) -> bool {
     matches!(
@@ -615,13 +621,19 @@ pub fn evaluate(
         }
         return result;
     }
+    let active = network_signal_matches(evidence.signal, NetworkSignal::Active);
+    let unused_zone = is_unused_zone(id);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(active == network_signal_matches_spec(evidence.signal, NetworkSignal::Active));
+        assert(unused_zone == is_unused_zone_spec(id));
+    }
     // A hosted zone with any VPC association or query log is in use, so it is not a candidate.
-    let dependency_observed = network_signal_matches(evidence.signal, NetworkSignal::Active)
-        || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0);
+    let dependency_observed = active || (unused_zone && quantity > 0);
     #[cfg(inventory_verus)]
     proof! {
         assert(dependency_observed == (network_signal_matches_spec(evidence.signal, NetworkSignal::Active)
-            || (id == PolicyId::UnusedPrivateHostedZone && quantity > 0)));
+            || (is_unused_zone_spec(id) && quantity > 0)));
     }
     if dependency_observed {
         #[cfg(inventory_verus)]
@@ -1141,6 +1153,10 @@ verus! {
             ) => true,
             _ => false,
         }
+    }
+
+    pub open spec fn is_unused_zone_spec(id: PolicyId) -> bool {
+        id == PolicyId::UnusedPrivateHostedZone
     }
 
     pub open spec fn network_signal_matches_spec(left: NetworkSignal, right: NetworkSignal) -> bool {
