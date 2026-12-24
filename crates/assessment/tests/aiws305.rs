@@ -21,8 +21,8 @@ use inventory_assessment::waste::ws305::intake::{
 };
 use inventory_assessment::waste::ws305::{
     AccessLogCoverage, BucketEvidence, CheckId, Classification, NotAssessedReason,
-    ObjectBillingEvidence, RateTable, Remediation, ReplicationConfig, ReplicationScope,
-    TransitionRule, classify, cleanup_guidance,
+    ObjectBillingEvidence, ObservedGib, RateTable, Remediation, ReplicationConfig,
+    ReplicationScope, TransitionRule, classify, cleanup_guidance,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -558,13 +558,13 @@ fn transition_rejects_storage_only_and_incomplete_component_quotes() -> Result<(
 fn transition(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
     BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: gib,
+        small_object_gib: ObservedGib::from_option(gib),
         oldest_small_object_age_days: age,
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None,
         object_billing: ObjectBillingEvidence {
             minimum_billable_size_bytes: Some(131_072),
@@ -580,13 +580,13 @@ fn transition(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
 fn replication(gib: Option<i128>, days: Option<i128>) -> BucketEvidence {
     BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: None,
         replication: ReplicationConfig::Configured,
         replication_scope: Some(ReplicationScope::ReplicationOnly),
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: gib,
+        destination_gib: ObservedGib::from_option(gib),
         days_unused: days,
         object_billing: ObjectBillingEvidence {
             minimum_billable_size_bytes: None,

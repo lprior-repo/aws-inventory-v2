@@ -381,6 +381,7 @@ impl<'a> RateProvenance<'a> {
                 )?;
                 let gib = evidence
                     .destination_gib
+                    .as_option()
                     .ok_or(BucketIntakeError::IncompletePriceComponents)?;
                 storage_charge(rate.scaled_units, gib)?.round()?
             }
@@ -675,6 +676,7 @@ fn transition_monthly_cents(
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
     let small_object_gib = evidence
         .small_object_gib
+        .as_option()
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
     let source_class = dimension_value(&source_query, "storageClass")
         .and_then(storage_class_rank)
@@ -1115,11 +1117,11 @@ fn evidence_digest(
 }
 
 fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
-    !evidence.small_object_gib.is_some_and(|gib| gib < 0)
+    !evidence.small_object_gib.as_option().is_some_and(|gib| gib < 0)
         && !evidence
             .oldest_small_object_age_days
             .is_some_and(|age| age < 0)
-        && !evidence.destination_gib.is_some_and(|gib| gib < 0)
+        && !evidence.destination_gib.as_option().is_some_and(|gib| gib < 0)
         && !evidence.days_unused.is_some_and(|days| days < 0)
         && !evidence
             .object_billing
@@ -1153,11 +1155,11 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
                     .is_some_and(|size| size < 0)
                 && evidence.object_billing.small_object_count.is_some()
                 && evidence.object_billing.small_object_bytes.is_some()
-                && evidence.small_object_gib.is_some()
+                && evidence.small_object_gib.as_option().is_some()
                 && evidence.oldest_small_object_age_days.is_some()
                 && evidence.replication == super::ReplicationConfig::NotConfigured
                 && evidence.replication_scope.is_none()
-                && evidence.destination_gib.is_none()
+                && evidence.destination_gib.as_option().is_none()
                 && evidence.days_unused.is_none()
         }
         CheckId::UnusedReplicationDestination => {
@@ -1165,11 +1167,11 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
                 && evidence.object_billing.access_log_coverage == super::AccessLogCoverage::Complete
                 && evidence.object_billing.consumer_count.is_some()
                 && evidence.object_billing.reads_90d.is_some()
-                && evidence.small_object_gib.is_none()
+                && evidence.small_object_gib.as_option().is_none()
                 && evidence.oldest_small_object_age_days.is_none()
                 && evidence.replication == super::ReplicationConfig::Configured
                 && evidence.replication_scope == Some(super::ReplicationScope::ReplicationOnly)
-                && evidence.destination_gib.is_some()
+                && evidence.destination_gib.as_option().is_some()
                 && evidence.days_unused.is_some()
         }
     }
@@ -1208,7 +1210,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         super::TransitionRule::NotObserved => 0,
         super::TransitionRule::Observed => 1,
     }]);
-    hash_optional_amount(hasher, evidence.small_object_gib);
+    hash_optional_amount(hasher, evidence.small_object_gib.as_option());
     hash_optional_amount(hasher, evidence.oldest_small_object_age_days);
     hasher.update([match evidence.replication {
         super::ReplicationConfig::NotConfigured => 0,
@@ -1223,7 +1225,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         u8::from(evidence.cleanup_protected),
         u8::from(evidence.retention_active),
     ]);
-    hash_optional_amount(hasher, evidence.destination_gib);
+    hash_optional_amount(hasher, evidence.destination_gib.as_option());
     hash_optional_amount(hasher, evidence.days_unused);
     hash_optional_amount(hasher, evidence.object_billing.minimum_billable_size_bytes);
     hash_optional_amount(hasher, evidence.object_billing.small_object_count);

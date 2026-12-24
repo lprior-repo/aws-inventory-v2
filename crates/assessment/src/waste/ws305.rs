@@ -44,7 +44,7 @@ pub const REPLICATION_POLICY: CheckPolicy = CheckPolicy {
     aws_source: "s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory",
     evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
     signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
-    lookback_days: 30,
+    lookback_days: 90,
     threshold_cents: 100,
     exclusions: "buckets without configured replication are not eligible",
     remediation: "remove or repurpose the unused replication destination",
@@ -98,9 +98,9 @@ pub open spec fn monthly_usage_numerator_spec(observed_numerator: i128) -> Optio
 }
 
 pub open spec fn quantities_valid(ev: BucketEvidence) -> bool {
-    (match ev.small_object_gib { Some(value) => value >= 0, None => true })
+    (match ev.small_object_gib { ObservedGib::Present(value) => value >= 0, ObservedGib::Missing => true })
         && (match ev.oldest_small_object_age_days { Some(value) => value >= 0, None => true })
-        && (match ev.destination_gib { Some(value) => value >= 0, None => true })
+        && (match ev.destination_gib { ObservedGib::Present(value) => value >= 0, ObservedGib::Missing => true })
         && (match ev.days_unused { Some(value) => value >= 0, None => true })
 }
 
@@ -152,9 +152,22 @@ pub open spec fn read_evidence_status_spec(evidence: ObjectBillingEvidence) -> R
 }
 
 /// Bytes billed beyond the stored small-object bytes: every object is billed at the candidate minimum.
-pub open spec fn billing_penalty_bytes_spec(evidence: ObjectBillingEvidence) -> int {
-    opt_or_zero(evidence.small_object_count) * opt_or_zero(evidence.minimum_billable_size_bytes)
-        - opt_or_zero(evidence.small_object_bytes)
+/// Mirrors the exec `billing_penalty_bytes`: checked i128 multiply, then checked subtract.
+pub open spec fn billing_penalty_result_spec(evidence: ObjectBillingEvidence) -> Result<int, NotAssessedReason> {
+    match (evidence.small_object_count, evidence.minimum_billable_size_bytes, evidence.small_object_bytes) {
+        (Some(count), Some(minimum), Some(bytes)) => {
+            let billed = (count as int) * (minimum as int);
+            let penalty = billed - (bytes as int);
+            if billed < i128::MIN as int || billed > i128::MAX as int {
+                Err(NotAssessedReason::ArithmeticOverflow)
+            } else if penalty < i128::MIN as int || penalty > i128::MAX as int {
+                Err(NotAssessedReason::ArithmeticOverflow)
+            } else {
+                Ok(penalty)
+            }
+        }
+        _ => Err(NotAssessedReason::MissingObjectSizeEvidence),
+    }
 }
 
 pub open spec fn replication_has_readers_spec(evidence: ObjectBillingEvidence) -> bool {
@@ -186,18 +199,18 @@ pub open spec fn threshold_classification_spec(amount: int, threshold: int) -> C
     }
 }
 
-pub open spec fn gib_or_zero(value: Option<i128>) -> int {
+pub open spec fn gib_or_zero(value: ObservedGib) -> int {
     match value {
-        Some(gib) => gib as int,
-        None => 0,
+        ObservedGib::Present(gib) => gib as int,
+        ObservedGib::Missing => 0,
     }
 }
 
 /// Spec-level checked multiply: exact error mapping of the shared exec helpers.
-pub open spec fn checked_mul_spec(value: Option<i128>, rate: i128, missing: NotAssessedReason) -> Result<int, NotAssessedReason> {
+pub open spec fn checked_mul_spec(value: ObservedGib, rate: i128, missing: NotAssessedReason) -> Result<int, NotAssessedReason> {
     match value {
-        None => Err(missing),
-        Some(gib) =>
+        ObservedGib::Missing => Err(missing),
+        ObservedGib::Present(gib) =>
             if (gib as int) * (rate as int) >= i128::MIN as int && (gib as int) * (rate as int) <= i128::MAX as int {
                 Ok((gib as int) * (rate as int))
             } else {
@@ -228,13 +241,13 @@ pub open spec fn classify_spec(
                         Some(age) if age < policy.lookback_days => {
                             Classification::BelowThreshold { delta_cents: 0 }
                         }
-                        Some(_) if billing_penalty_bytes_spec(ev.object_billing) <= 0 => {
-                            Classification::BelowThreshold { delta_cents: 0 }
-                        }
-                        Some(_) if ev.small_object_gib.is_none() => {
-                            Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib)
-                        }
-                        Some(_) => match rates.transition_overhead_per_gib_month {
+                        Some(_) => match billing_penalty_result_spec(ev.object_billing) {
+                            Err(reason) => Classification::NotAssessed(reason),
+                            Ok(penalty) if penalty <= 0 => Classification::BelowThreshold { delta_cents: 0 },
+                            Ok(_) if (match ev.small_object_gib { ObservedGib::Missing => true, ObservedGib::Present(_) => false }) => {
+                                Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib)
+                            }
+                            Ok(_) => match rates.transition_overhead_per_gib_month {
                             None => Classification::NotAssessed(NotAssessedReason::MissingTransitionRate),
                             Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
                             Some(rate) => {
@@ -245,6 +258,7 @@ pub open spec fn classify_spec(
                                     threshold_classification_spec(amount, policy.threshold_cents as int)
                                 }
                             }
+                        },
                         },
                     },
                 },
@@ -266,7 +280,7 @@ pub open spec fn classify_spec(
                             Some(_) if replication_has_readers_spec(ev.object_billing) => {
                                 Classification::BelowThreshold { delta_cents: 0 }
                             }
-                            Some(_) if ev.destination_gib.is_none() => {
+                            Some(_) if (match ev.destination_gib { ObservedGib::Missing => true, ObservedGib::Present(_) => false }) => {
                                 Classification::NotAssessed(NotAssessedReason::MissingDestinationGib)
                             }
                             Some(_) => match rates.destination_per_gib_month {
@@ -378,7 +392,10 @@ pub fn small_object_evidence_status(
 /// Bytes billed beyond the stored small-object bytes, computed over validated evidence.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result is Ok ==> result->Ok_0 as int == billing_penalty_bytes_spec(evidence),
+    match billing_penalty_result_spec(evidence) {
+        Ok(penalty) => result is Ok && result->Ok_0 as int == penalty,
+        Err(reason) => result is Err && result->Err_0 == reason,
+    },
 ))]
 pub fn billing_penalty_bytes(evidence: ObjectBillingEvidence) -> Result<i128, NotAssessedReason> {
     match (
@@ -594,6 +611,32 @@ pub struct ObjectBillingEvidence {
     pub reads_90d: Option<i128>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(present: bool, value: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservedGib {
+    #[cfg_attr(flux, flux::variant(ObservedGib[false, 0]))]
+    Missing,
+    #[cfg_attr(flux, flux::variant((i128[@value]) -> ObservedGib[true, value]))]
+    Present(i128),
+}
+
+impl ObservedGib {
+    pub const fn from_option(value: Option<i128>) -> Self {
+        match value {
+            Some(value) => Self::Present(value),
+            None => Self::Missing,
+        }
+    }
+
+    pub const fn as_option(self) -> Option<i128> {
+        match self {
+            Self::Missing => None,
+            Self::Present(value) => Some(value),
+        }
+    }
+}
+
 /// Proven per-bucket evidence. Absent fields mean unknown, never zero.
 #[cfg_attr(flux, flux::refined_by(
     small_gib_present: bool,
@@ -606,8 +649,8 @@ pub struct ObjectBillingEvidence {
 pub struct BucketEvidence {
     pub transition_rule: TransitionRule,
     /// GiB of sub-128KiB transitioned objects beyond the lookback, proven from inventory.
-    #[cfg_attr(flux, flux::field(Option<i128[small_gib]>[small_gib_present]))]
-    pub small_object_gib: Option<i128>,
+    #[cfg_attr(flux, flux::field(ObservedGib[small_gib_present, small_gib]))]
+    pub small_object_gib: ObservedGib,
     /// Age in days of the oldest transitioned small object.
     pub oldest_small_object_age_days: Option<i128>,
     pub replication: ReplicationConfig,
@@ -618,8 +661,8 @@ pub struct BucketEvidence {
     /// Whether retention/Object Lock blocks cleanup guidance.
     pub retention_active: bool,
     /// GiB stored at the replication destination, proven from metrics.
-    #[cfg_attr(flux, flux::field(Option<i128[destination_gib]>[destination_gib_present]))]
-    pub destination_gib: Option<i128>,
+    #[cfg_attr(flux, flux::field(ObservedGib[destination_gib_present, destination_gib]))]
+    pub destination_gib: ObservedGib,
     /// Days since the destination last received replicated data.
     pub days_unused: Option<i128>,
     /// S3 object billing and destination access-log completeness evidence.
@@ -715,14 +758,14 @@ pub(crate) fn monthly_usage_numerator(observed_numerator: i128) -> Option<i128> 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if quantities_valid(ev) { Ok(()) } else { Err(NotAssessedReason::InvalidQuantity) }))]
 fn validate_quantities(ev: BucketEvidence) -> Result<(), NotAssessedReason> {
     let invalid = match ev.small_object_gib {
-        Some(value) => value < 0,
-        None => false,
+        ObservedGib::Present(value) => value < 0,
+        ObservedGib::Missing => false,
     } || match ev.oldest_small_object_age_days {
         Some(value) => value < 0,
         None => false,
     } || match ev.destination_gib {
-        Some(value) => value < 0,
-        None => false,
+        ObservedGib::Present(value) => value < 0,
+        ObservedGib::Missing => false,
     } || match ev.days_unused {
         Some(value) => value < 0,
         None => false,
@@ -741,8 +784,8 @@ pub fn transition_overhead_cents(
     rate_per_gib_month: i128,
 ) -> Result<i128, NotAssessedReason> {
     let gib = match ev.small_object_gib {
-        Some(gib) => gib,
-        None => return Err(NotAssessedReason::MissingSmallObjectGib),
+        ObservedGib::Present(gib) => gib,
+        ObservedGib::Missing => return Err(NotAssessedReason::MissingSmallObjectGib),
     };
     let amount = match flux_core::monthly_charge_cents(gib, rate_per_gib_month) {
         Some(amount) => amount,
@@ -766,8 +809,8 @@ pub fn destination_waste_cents(
     rate_per_gib_month: i128,
 ) -> Result<i128, NotAssessedReason> {
     let gib = match ev.destination_gib {
-        Some(gib) => gib,
-        None => return Err(NotAssessedReason::MissingDestinationGib),
+        ObservedGib::Present(gib) => gib,
+        ObservedGib::Missing => return Err(NotAssessedReason::MissingDestinationGib),
     };
     let amount = match flux_core::monthly_charge_cents(gib, rate_per_gib_month) {
         Some(amount) => amount,
@@ -892,8 +935,8 @@ pub fn classify_with_policy(
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
             let _small_gib = match ev.small_object_gib {
-                Some(value) => value,
-                None => {
+                ObservedGib::Present(value) => value,
+                ObservedGib::Missing => {
                     #[cfg(inventory_verus)]
                     proof! {
                         reveal(classify_spec);
@@ -930,7 +973,7 @@ pub fn classify_with_policy(
             let result = transition_overhead_cents(ev, rate);
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.small_object_gib == Some(_small_gib));
+                assert(ev.small_object_gib == ObservedGib::Present(_small_gib));
             }
             #[cfg(inventory_verus)]
             proof! {
@@ -1016,8 +1059,8 @@ pub fn classify_with_policy(
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
             let _destination_gib = match ev.destination_gib {
-                Some(value) => value,
-                None => {
+                ObservedGib::Present(value) => value,
+                ObservedGib::Missing => {
                     #[cfg(inventory_verus)]
                     proof! {
                         reveal(classify_spec);
@@ -1028,7 +1071,7 @@ pub fn classify_with_policy(
             };
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.destination_gib == Some(_destination_gib));
+                assert(ev.destination_gib == ObservedGib::Present(_destination_gib));
             }
             let rate = match rates.destination_per_gib_month {
                 Some(rate) => rate,
@@ -1058,11 +1101,11 @@ pub fn classify_with_policy(
             let result = destination_waste_cents(ev, rate);
             #[cfg(inventory_verus)]
             proof! {
-                assert(ev.destination_gib == Some(_destination_gib));
+                assert(ev.destination_gib == ObservedGib::Present(_destination_gib));
             }
             #[cfg(inventory_verus)]
             proof! {
-                assert(result == match checked_mul_spec(Some(_destination_gib), rate, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) });
+                assert(result == match checked_mul_spec(ObservedGib::Present(_destination_gib), rate, NotAssessedReason::MissingDestinationGib) { Ok(amount) => Ok(amount as i128), Err(reason) => Err(reason) });
             }
             match result {
                 Ok(amount) => threshold_classification(amount, policy.threshold_cents),
@@ -1122,13 +1165,13 @@ mod tests {
     fn transition_ev(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
         BucketEvidence {
             transition_rule: TransitionRule::Observed,
-            small_object_gib: gib,
+            small_object_gib: ObservedGib::from_option(gib),
             oldest_small_object_age_days: age,
             replication: ReplicationConfig::NotConfigured,
             replication_scope: None,
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: None,
+            destination_gib: ObservedGib::Missing,
             days_unused: None,
             object_billing: complete_object_billing(),
         }
@@ -1137,13 +1180,13 @@ mod tests {
     fn destination_ev(gib: Option<i128>, days: Option<i128>) -> BucketEvidence {
         BucketEvidence {
             transition_rule: TransitionRule::NotObserved,
-            small_object_gib: None,
+            small_object_gib: ObservedGib::Missing,
             oldest_small_object_age_days: None,
             replication: ReplicationConfig::Configured,
             replication_scope: Some(ReplicationScope::ReplicationOnly),
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: gib,
+            destination_gib: ObservedGib::from_option(gib),
             days_unused: days,
             object_billing: complete_object_billing(),
         }
@@ -1369,13 +1412,13 @@ mod tests {
         // Both signals proven: each check prices only its own quantity.
         let e = BucketEvidence {
             transition_rule: TransitionRule::Observed,
-            small_object_gib: Some(100),
+            small_object_gib: ObservedGib::Present(100),
             oldest_small_object_age_days: Some(45),
             replication: ReplicationConfig::Configured,
             replication_scope: Some(ReplicationScope::ReplicationOnly),
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: Some(50),
+            destination_gib: ObservedGib::Present(50),
             days_unused: Some(120),
             object_billing: complete_object_billing(),
         };
@@ -1627,13 +1670,13 @@ mod kani_proofs {
     fn transition(gib: i128, age: i128) -> BucketEvidence {
         BucketEvidence {
             transition_rule: TransitionRule::Observed,
-            small_object_gib: Some(gib),
+            small_object_gib: ObservedGib::Present(gib),
             oldest_small_object_age_days: Some(age),
             replication: ReplicationConfig::NotConfigured,
             replication_scope: None,
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: None,
+            destination_gib: ObservedGib::Missing,
             days_unused: None,
             object_billing: complete_object_billing(),
         }
@@ -1677,13 +1720,13 @@ mod kani_proofs {
     fn missing_dependency_scope_fails_closed() {
         let evidence = BucketEvidence {
             transition_rule: TransitionRule::NotObserved,
-            small_object_gib: None,
+            small_object_gib: ObservedGib::Missing,
             oldest_small_object_age_days: None,
             replication: ReplicationConfig::Configured,
             replication_scope: None,
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: Some(50),
+            destination_gib: ObservedGib::Present(50),
             days_unused: Some(120),
             object_billing: complete_object_billing(),
         };
@@ -1718,7 +1761,7 @@ mod kani_proofs {
         );
         evidence.replication = ReplicationConfig::Configured;
         evidence.replication_scope = Some(ReplicationScope::ReplicationOnly);
-        evidence.destination_gib = Some(50);
+        evidence.destination_gib = ObservedGib::Present(50);
         evidence.days_unused = Some(120);
         assert_eq!(
             classify(CheckId::UnusedReplicationDestination, evidence, rates),

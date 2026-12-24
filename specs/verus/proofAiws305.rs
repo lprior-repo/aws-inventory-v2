@@ -14,13 +14,13 @@ verus! {
 fn witness_runtime_fixture_component_prices_reach_current_classification() {
     let transition = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let transition_outcome = exact_classification(
@@ -34,13 +34,13 @@ fn witness_runtime_fixture_component_prices_reach_current_classification() {
 
     let replication = BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: None,
         replication: ReplicationConfig::Configured,
         replication_scope: Some(ReplicationScope::ReplicationOnly),
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: Some(50),
+        destination_gib: ObservedGib::Present(50),
         days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let replication_outcome = exact_classification(
@@ -71,13 +71,13 @@ fn witness_transition_interval_normalization_matches_monthly_result() {
 
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(
@@ -93,13 +93,13 @@ fn witness_transition_interval_normalization_matches_monthly_result() {
 fn witness_transition_priced() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
@@ -116,13 +116,13 @@ fn witness_transition_priced() {
 fn witness_replication_priced() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: None,
         replication: ReplicationConfig::Configured,
         replication_scope: Some(ReplicationScope::ReplicationOnly),
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: Some(50),
+        destination_gib: ObservedGib::Present(50),
         days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
@@ -139,13 +139,13 @@ fn witness_replication_priced() {
 fn witness_zero_quantity_componentized_charge_is_priced() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(0),
+        small_object_gib: ObservedGib::Present(0),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
@@ -157,13 +157,13 @@ fn witness_zero_quantity_componentized_charge_is_priced() {
 fn witness_zero_quantity_inside_lookback_is_unpriced() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(0),
+        small_object_gib: ObservedGib::Present(0),
         oldest_small_object_age_days: Some(10),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
@@ -175,13 +175,13 @@ fn witness_zero_quantity_inside_lookback_is_unpriced() {
 fn witness_missing_quantity_is_unknown() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
@@ -198,13 +198,13 @@ fn witness_missing_quantity_is_unknown() {
 fn witness_wrong_check_is_not_eligible() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
@@ -216,13 +216,13 @@ fn witness_wrong_check_is_not_eligible() {
 fn witness_missing_dependency_scope_is_unknown() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: None,
         replication: ReplicationConfig::Configured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: Some(50),
+        destination_gib: ObservedGib::Present(50),
         days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
@@ -234,13 +234,13 @@ fn witness_missing_dependency_scope_is_unknown() {
 fn witness_protected_or_retained_has_no_remediation() {
     let mut evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(45),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: true,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let rates = RateTable {
@@ -272,26 +272,26 @@ fn witness_threshold_either_side() {
 exec fn witness_production_component_arithmetic() {
     let protected = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(4),
+        small_object_gib: ObservedGib::Present(4),
         oldest_small_object_age_days: Some(30),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let protected_result = transition_overhead_cents(protected, 25);
     assert(protected_result == Ok(100));
     let transition = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(4),
+        small_object_gib: ObservedGib::Present(4),
         oldest_small_object_age_days: Some(30),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let transition_charge_result = transition_overhead_cents(transition, 25);
@@ -299,25 +299,25 @@ exec fn witness_production_component_arithmetic() {
 
     let replication = BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
-        small_object_gib: None,
+        small_object_gib: ObservedGib::Missing,
         oldest_small_object_age_days: None,
         replication: ReplicationConfig::Configured,
         replication_scope: Some(ReplicationScope::ReplicationOnly),
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: Some(4),
+        destination_gib: ObservedGib::Present(4),
         days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let replication_charge_result = destination_waste_cents(replication, 25);
     assert(replication_charge_result == Ok(100));
 
     let mut missing_transition = transition;
-    missing_transition.small_object_gib = None;
+    missing_transition.small_object_gib = ObservedGib::Missing;
     let missing_transition_charge_result = transition_overhead_cents(missing_transition, 25);
     assert(missing_transition_charge_result == Err(NotAssessedReason::MissingSmallObjectGib));
 
     let mut overflowing_replication = replication;
-    overflowing_replication.destination_gib = Some(i128::MAX);
+    overflowing_replication.destination_gib = ObservedGib::Present(i128::MAX);
     let overflowing_replication_charge_result = destination_waste_cents(overflowing_replication, 2);
     assert(overflowing_replication_charge_result == Err(NotAssessedReason::ArithmeticOverflow));
 }
@@ -331,13 +331,13 @@ fn witness_invalid_priced_amount_is_rejected() {
 fn witness_lookback_has_no_savings() {
     let evidence = BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: Some(100),
+        small_object_gib: ObservedGib::Present(100),
         oldest_small_object_age_days: Some(10),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: None,
+        destination_gib: ObservedGib::Missing,
         days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);

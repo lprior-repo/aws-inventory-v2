@@ -403,19 +403,19 @@ mod tests {
     };
     use crate::waste::ws305::{
         AccessLogCoverage, BucketEvidence, CheckId, Classification, NotAssessedReason,
-        ObjectBillingEvidence, ReplicationConfig, ReplicationScope, TransitionRule,
+        ObjectBillingEvidence, ObservedGib, ReplicationConfig, ReplicationScope, TransitionRule,
     };
 
     fn transition_evidence() -> BucketEvidence {
         BucketEvidence {
             transition_rule: TransitionRule::Observed,
-            small_object_gib: Some(100),
+            small_object_gib: ObservedGib::Present(100),
             oldest_small_object_age_days: Some(45),
             replication: ReplicationConfig::NotConfigured,
             replication_scope: None,
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: None,
+            destination_gib: ObservedGib::Missing,
             days_unused: None,
             object_billing: ObjectBillingEvidence {
                 minimum_billable_size_bytes: Some(131_072),
@@ -431,13 +431,13 @@ mod tests {
     fn replication_evidence() -> BucketEvidence {
         BucketEvidence {
             transition_rule: TransitionRule::NotObserved,
-            small_object_gib: None,
+            small_object_gib: ObservedGib::Missing,
             oldest_small_object_age_days: None,
             replication: ReplicationConfig::Configured,
             replication_scope: Some(ReplicationScope::ReplicationOnly),
             cleanup_protected: false,
             retention_active: false,
-            destination_gib: Some(50),
+            destination_gib: ObservedGib::Present(50),
             days_unused: Some(60),
             object_billing: ObjectBillingEvidence {
                 minimum_billable_size_bytes: Some(131_072),
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn zero_quantity_is_not_a_lookback_result() {
         let mut elapsed = transition_evidence();
-        elapsed.small_object_gib = Some(0);
+        elapsed.small_object_gib = ObservedGib::Present(0);
         let priced = exact_classification(CheckId::SmallObjectTransitionOverhead, elapsed, 300);
         assert_eq!(priced, Classification::Priced { monthly_cents: 300 });
         assert_eq!(
@@ -487,7 +487,7 @@ mod tests {
         );
 
         let mut recent = transition_evidence();
-        recent.small_object_gib = Some(0);
+        recent.small_object_gib = ObservedGib::Present(0);
         recent.oldest_small_object_age_days = Some(10);
         let below = exact_classification(CheckId::SmallObjectTransitionOverhead, recent, 300);
         assert_eq!(below, Classification::BelowThreshold { delta_cents: 0 });
@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn missing_evidence_and_scope_are_unpriced() {
         let mut missing_quantity = transition_evidence();
-        missing_quantity.small_object_gib = None;
+        missing_quantity.small_object_gib = ObservedGib::Missing;
         let unknown = exact_classification(
             CheckId::SmallObjectTransitionOverhead,
             missing_quantity,
