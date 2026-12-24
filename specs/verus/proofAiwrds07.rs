@@ -25,16 +25,16 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         result.resource_kind == ResourceKind::RdsDbInstance,
         result.lifecycle == lifecycle,
         result.scope_complete,
-        result.lookback_hours == Some(24),
-        result.observed_hours == Some(24),
-        result.status_age_hours == Some(24),
+        result.lookback_hours == Some::<i128>(720),
+        result.observed_hours == Some::<i128>(720),
+        result.status_age_hours == Some::<i128>(721),
         result.continuously_stopped == Some(true),
         result.continuously_unmatched == Some(true),
-        result.reservation_scope == Some(scope_spec()),
-        result.deployed_scope == Some(scope_spec()),
-        result.reserved_units == Some(2),
-        result.active_matching_units == Some(1),
-        result.retained_storage_gib == Some(100),
+        result.reservation_scope == Some::<ReservationScope>(scope_spec()),
+        result.deployed_scope == Some::<ReservationScope>(scope_spec()),
+        result.reserved_units == Some::<i128>(2),
+        result.active_matching_units == Some::<i128>(1),
+        result.retained_storage_gib == Some::<i128>(100),
         result.deletion_protected == Some(false),
         result.backup_retention_blocks_deletion == Some(false),
 {
@@ -76,16 +76,16 @@ fn evidence(id: u8, lifecycle: Lifecycle) -> (result: Evidence)
         resource_kind: ResourceKind::RdsDbInstance,
         lifecycle,
         scope_complete: true,
-        lookback_hours: Some(24),
-        observed_hours: Some(24),
-        status_age_hours: Some(24),
+        lookback_hours: Some::<i128>(720),
+        observed_hours: Some::<i128>(720),
+        status_age_hours: Some::<i128>(721),
         continuously_stopped: Some(true),
         continuously_unmatched: Some(true),
-        reservation_scope: Some(scope()),
-        deployed_scope: Some(scope()),
-        reserved_units: Some(2),
-        active_matching_units: Some(1),
-        retained_storage_gib: Some(100),
+        reservation_scope: Some::<ReservationScope>(scope()),
+        deployed_scope: Some::<ReservationScope>(scope()),
+        reserved_units: Some::<i128>(2),
+        active_matching_units: Some::<i128>(1),
+        retained_storage_gib: Some::<i128>(100),
         deletion_protected: Some(false),
         backup_retention_blocks_deletion: Some(false),
     }
@@ -98,6 +98,7 @@ fn exec_witness_unmatched_rds_scope() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
@@ -120,14 +121,15 @@ fn exec_witness_unmatched_interval_boundaries() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
     let mut below = evidence(3, Lifecycle::Available);
-    below.lookback_hours = Some(23);
+    below.lookback_hours = Some::<i128>(719);
     let below_result = decision::classify(CheckId::UnmatchedReservedDb, below);
     let mut short_observation = evidence(6, Lifecycle::Available);
-    short_observation.observed_hours = Some(23);
+    short_observation.observed_hours = Some::<i128>(719);
     let short_result = decision::classify(CheckId::UnmatchedReservedDb, short_observation);
     let exact = evidence(4, Lifecycle::Available);
     let result = decision::classify(CheckId::UnmatchedReservedDb, exact);
@@ -160,13 +162,17 @@ fn exec_witness_stopped_rds_retention() -> (result: Classification)
         }),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
     let e = evidence(2, Lifecycle::Stopped);
     let result = decision::classify(CheckId::StoppedRetainedCapacity, e);
+    let exact_age = Evidence { status_age_hours: Some::<i128>(720), ..e };
+    let exact_age_result = decision::classify(CheckId::StoppedRetainedCapacity, exact_age);
     let unmatched = decision::classify(CheckId::UnmatchedReservedDb, e);
     proof {
+        assert(exact_age_result == Classification::NotEligible);
         assert(result == (Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
         }));
@@ -219,7 +225,7 @@ fn exec_witness_stopped_wrong_check_rejected() -> (result: bool)
 
 fn exec_witness_other_report_check() -> (result: Option<CheckId>)
     ensures
-        result == None,
+        result == None::<CheckId>,
 {
     decision::report_check_for_lifecycle(Lifecycle::Other)
 }
@@ -229,6 +235,7 @@ fn exec_witness_missing_evidence_and_active() -> (result: Classification)
         result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
 {
     proof! {
+            reveal(decision::classify_spec);
             reveal(decision::classify_unmatched_spec);
             reveal(decision::classify_stopped_spec);
         }
