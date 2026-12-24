@@ -389,7 +389,7 @@ fn witness_retention_boundary() -> (result: (Classification, Classification, Cla
         ),
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), Some(2), Some(false), Some(14)),
+            metric_ev(40, Some(0), Some(0), Some(90), Some(2), Some(false), Some(14)),
             policy(),
         ),
         classify(
@@ -423,7 +423,7 @@ fn witness_quote_must_be_resolved_outside_verus() -> (result: (Classification, C
     (
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
+            metric_ev(40, Some(0), Some(0), Some(90), None, Some(false), Some(1)),
             policy(),
         ),
         classify(
@@ -476,7 +476,7 @@ fn witness_invalid_quantity_precedes_absent_rate() -> (result: (Classification, 
         ),
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(40, Some(0), Some(0), Some(30), None, Some(false), Some(1)),
+            metric_ev(40, Some(0), Some(0), Some(90), None, Some(false), Some(1)),
             policy(),
         ),
     )
@@ -498,7 +498,7 @@ fn witness_large_quantities_without_quotes_fail_closed() -> (result: (
     (
         classify(
             CheckId::UnusedCustomMetrics,
-            metric_ev(i128::MAX, Some(0), Some(0), Some(30), Some(2), Some(false), Some(1)),
+            metric_ev(i128::MAX, Some(0), Some(0), Some(90), Some(2), Some(false), Some(1)),
             metric_policy,
         ),
         classify(

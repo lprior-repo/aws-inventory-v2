@@ -295,6 +295,80 @@ impl CloudWatchRateQuote {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == date_leq(a, b)))]
+fn date_leq_exec(a: (u16, u8, u8), b: (u16, u8, u8)) -> bool {
+    a.0 < b.0
+        || (a.0 == b.0
+            && (a.1 < b.1 || (a.1 == b.1 && a.2 <= b.2)))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(r => ensures r == (match a {
+    CheckId::UnusedCustomMetrics => 0int,
+    CheckId::OrphanedPaidAlarms => 1int,
+} == match b {
+    CheckId::UnusedCustomMetrics => 0int,
+    CheckId::OrphanedPaidAlarms => 1int,
+})))]
+fn same_check(a: CheckId, b: CheckId) -> bool {
+    match a {
+        CheckId::UnusedCustomMetrics => match b {
+            CheckId::UnusedCustomMetrics => true,
+            CheckId::OrphanedPaidAlarms => false,
+        },
+        CheckId::OrphanedPaidAlarms => match b {
+            CheckId::UnusedCustomMetrics => false,
+            CheckId::OrphanedPaidAlarms => true,
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(r => ensures r == (lit@.len() <= actual@.len() && actual@.subrange(0, lit@.len() as int) == lit@)))]
+fn bytes_prefix_eq(actual: &[u8], lit: &[u8]) -> bool {
+    if lit.len() > actual.len() {
+        return false;
+    }
+    let mut index: usize = 0;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= lit.len(),
+            lit.len() <= actual.len(),
+            forall|k: int| 0 <= k < index ==> actual@[k] == lit@[k],
+        decreases lit.len() - index,
+    ))]
+    while index < lit.len() {
+        if actual[index] != lit[index] {
+            return false;
+        }
+        index += 1;
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(actual@.subrange(0, lit@.len() as int) =~= lit@);
+    }
+    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(r => ensures r == (forall|k: int| 0 <= k < 32 ==> bytes@[k] == 0u8)))]
+fn sha256_all_zero(bytes: &[u8; 32]) -> bool {
+    let mut all_zero = true;
+    let mut index: usize = 0;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= 32,
+            all_zero == (forall|k: int| 0 <= k < index as int ==> bytes@[k] == 0u8),
+        decreases 32 - index,
+    ))]
+    while index < 32 {
+        all_zero = all_zero && bytes[index] == 0;
+        index += 1;
+    }
+    all_zero
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == valid_price_date(date)))]
 fn valid_price_date_exec(date: (u16, u8, u8)) -> bool {
     let (year, month, day) = date;
@@ -403,20 +477,6 @@ impl CloudWatchRateQuote {
             None => &[],
         }
     }
-    #[cfg_attr(inventory_verus, verus_verify)]
-    pub fn service_code_bytes(&self) -> &[u8] {
-        match self.service_code.get(..usize::from(self.service_len)) {
-            Some(bytes) => bytes,
-            None => &[],
-        }
-    }
-    #[cfg_attr(inventory_verus, verus_verify)]
-    pub fn unit_bytes(&self) -> &[u8] {
-        match self.unit.get(..usize::from(self.unit_len)) {
-            Some(bytes) => bytes,
-            None => &[],
-        }
-    }
     pub const fn currency_code(self) -> [u8; 3] {
         self.currency
     }
@@ -432,28 +492,48 @@ impl CloudWatchRateQuote {
         {
             return false;
         }
-        let expected_unit: &[u8] = match check {
-            CheckId::UnusedCustomMetrics => b"Metrics",
-            CheckId::OrphanedPaidAlarms => b"Alarms",
+        let unit_matches = match check {
+            CheckId::UnusedCustomMetrics => bytes_prefix_eq(&self.unit, b"Metrics"),
+            CheckId::OrphanedPaidAlarms => bytes_prefix_eq(&self.unit, b"Alarms"),
         };
-        let effective = self.effective_date;
-        let catalog = self.catalog_date;
-        let resolved = self.resolved_on;
-        self.check == check
-            && self.source_sha256 != [0; 32]
-            && self.currency == *b"USD"
-            && self.effective_date <= self.resolved_on
-            && self.catalog_date <= self.resolved_on
-            && self.service_code_bytes() == b"AmazonCloudWatch"
-            && self.unit_bytes() == expected_unit
-            && self.region_len > 0
-            && self.sku_len > 0
-            && self.dimension_len > 0
-            && valid_price_date_exec(effective)
-            && valid_price_date_exec(catalog)
-            && valid_price_date_exec(resolved)
-            && effective <= resolved
-            && catalog <= resolved
+        let expected_unit_len: u8 = match check {
+            CheckId::UnusedCustomMetrics => 7,
+            CheckId::OrphanedPaidAlarms => 6,
+        };
+        if !same_check(self.check, check) {
+            return false;
+        }
+        if sha256_all_zero(&self.source_sha256)
+            || self.region_len == 0
+            || self.region_len > 32
+            || self.sku_len == 0
+            || self.sku_len > 256
+            || self.dimension_len == 0
+            || self.dimension_len > 256
+            || self.service_len != 16
+            || !bytes_prefix_eq(&self.service_code, b"AmazonCloudWatch")
+            || self.unit_len != expected_unit_len
+            || !unit_matches
+            || !bytes_prefix_eq(&self.currency, b"USD")
+        {
+            return false;
+        }
+        if !valid_price_date_exec(self.effective_date) {
+            return false;
+        }
+        if !valid_price_date_exec(self.catalog_date) {
+            return false;
+        }
+        if !valid_price_date_exec(self.resolved_on) {
+            return false;
+        }
+        if !date_leq_exec(self.effective_date, self.resolved_on) {
+            return false;
+        }
+        if !date_leq_exec(self.catalog_date, self.resolved_on) {
+            return false;
+        }
+        true
     }
 
     pub(crate) fn matches_observation(
@@ -885,8 +965,14 @@ pub open spec fn valid_price_date(date: (u16, u8, u8)) -> bool {
 }
 
 pub open spec fn quote_valid_for(check: CheckId, quote: CloudWatchRateQuote) -> bool {
-    quote.check == check
-        && exists|index: int| 0 <= index < 32 && quote.source_sha256@[index] != 0
+    (match quote.check {
+        CheckId::UnusedCustomMetrics => 0int,
+        CheckId::OrphanedPaidAlarms => 1int,
+    }) == (match check {
+        CheckId::UnusedCustomMetrics => 0int,
+        CheckId::OrphanedPaidAlarms => 1int,
+    })
+        && !(forall|k: int| 0 <= k < 32 ==> quote.source_sha256@[k] == 0u8)
         && quote.region_len > 0
         && quote.region_len <= 32
         && quote.sku_len > 0
@@ -903,7 +989,7 @@ pub open spec fn quote_valid_for(check: CheckId, quote: CloudWatchRateQuote) -> 
             CheckId::UnusedCustomMetrics => b"Metrics"@,
             CheckId::OrphanedPaidAlarms => b"Alarms"@,
         }
-        && quote.currency == *b"USD"
+        && quote.currency@.subrange(0, 3) == b"USD"@
         && valid_price_date(quote.effective_date)
         && valid_price_date(quote.catalog_date)
         && valid_price_date(quote.resolved_on)
