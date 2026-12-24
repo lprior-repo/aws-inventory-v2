@@ -127,6 +127,26 @@ exec fn witness_production_policy_boundaries() {
     assert(maximum_storage);
 }
 
+open spec fn observation_pair(observation: DailyIncomingObservation) -> (i64, i8) {
+    (
+        observation.day_utc,
+        match observation.incoming_bytes {
+            Observed::Known(0) => 0i8,
+            Observed::Known(_) => 1i8,
+            Observed::Missing => -1i8,
+            Observed::Partial => -2i8,
+        },
+    )
+}
+
+open spec fn abstract_observations_of(
+    observations: Seq<DailyIncomingObservation>,
+) -> Seq<(i64, i8)> {
+    observations.map(
+        |_: int, observation: DailyIncomingObservation| observation_pair(observation),
+    )
+}
+
 exec fn witness_production_daily_reducer_all_90_observations() {
     let mut observations: Vec<DailyIncomingObservation> = Vec::new();
     let mut index = 0usize;
@@ -148,39 +168,27 @@ exec fn witness_production_daily_reducer_all_90_observations() {
     }
 
     assert(observations@.len() == STALE_LOOKBACK_DAYS as int);
-    let abstract_observations: Seq<(i64, i8)> = observations@.map(
-        |_: int, observation: DailyIncomingObservation| {
-            (
-                observation.day_utc,
-                match observation.incoming_bytes {
-                    Observed::Known(0) => 0i8,
-                    Observed::Known(_) => 1i8,
-                    Observed::Missing => -1i8,
-                    Observed::Partial => -2i8,
-                },
-            )
-        },
-    );
+    let abstract_observations: Seq<(i64, i8)> = abstract_observations_of(observations@);
     assert(daily_observation_window_is_complete(abstract_observations, 89));
     assert(daily_observations_all_known_zero(abstract_observations));
     assert(daily_observation_window_is_zero(abstract_observations, 89));
     assert(daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Known(1);
-    abstract_observations = abstract_observations.update(47, (47i64, 1i8));
+    abstract_observations = abstract_observations_of(observations@);
     assert(daily_observations_contain_nonzero_known(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observation_window_is_zero(abstract_observations, 89));
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Missing;
-    abstract_observations = abstract_observations.update(47, (47i64, -1i8));
+    abstract_observations = abstract_observations_of(observations@);
     assert(daily_observations_contain_missing(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observations_are_zero(&observations, 89));
 
     observations[47].incoming_bytes = Observed::Partial;
-    abstract_observations = abstract_observations.update(47, (47i64, -2i8));
+    abstract_observations = abstract_observations_of(observations@);
     assert(daily_observations_contain_partial(abstract_observations));
     assert(!daily_observations_all_known_zero(abstract_observations));
     assert(!daily_observations_are_zero(&observations, 89));

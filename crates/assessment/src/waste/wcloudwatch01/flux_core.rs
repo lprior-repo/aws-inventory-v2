@@ -160,7 +160,7 @@ pub fn daily_observations_are_zero(
     observations: &[DailyIncomingObservation],
     window_end: i64,
 ) -> bool {
-    if observations.len() != STALE_LOOKBACK_DAYS {
+    if observations.len() != 90 {
         return false;
     }
     daily_observations_are_zero_90(observations, window_end)
