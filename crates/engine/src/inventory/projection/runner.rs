@@ -287,7 +287,7 @@ async fn deliver_window<S: ProjectionStore, G: GraphBackend>(
             Err(_) => {}
         }
     }
-    match read_error.or(write_error) {
+    match write_error.or(read_error) {
         Some(error) => Err(error),
         None => Ok(()),
     }
