@@ -463,6 +463,11 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         end_ms: fresh.end_ms,
         complete: true,
     };
+    let empty = Interval {
+        start_ms: fresh.end_ms,
+        end_ms: fresh.end_ms,
+        complete: true,
+    };
     let case = |interval| evaluate_at(with_interval(clean_balancer(), interval), None, Some(now));
     assert_eq!(
         case(incomplete).decision,
@@ -473,19 +478,24 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         Decision::Unknown(UnknownReason::InvalidInterval)
     );
     assert_eq!(
+        case(empty).decision,
+        Decision::Unknown(UnknownReason::InvalidInterval)
+    );
+    assert_eq!(
         case(short).decision,
         Decision::Unknown(UnknownReason::IntervalMismatch)
     );
+    let fresh_balancer = with_interval(clean_balancer(), fresh);
     assert_eq!(
-        evaluate_at(clean_balancer(), None, None).decision,
+        evaluate_at(fresh_balancer, None, None).decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(clean_balancer(), None, Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
+        evaluate_at(fresh_balancer, None, Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(clean_balancer(), None, Some(fresh.end_ms + LOOKBACK_MS)).decision,
+        evaluate_at(fresh_balancer, None, Some(fresh.end_ms + LOOKBACK_MS)).decision,
         Decision::Unpriced(UnpricedReason::MissingRate)
     );
 }
@@ -639,6 +649,10 @@ fn batch_publication_publishes_one_priced_load_balancer() -> Result<(), Box<dyn 
     )?;
     assert_eq!(batch.assessments.len(), 1);
     assert_eq!(batch.publications.len(), 1);
+    assert!(matches!(
+        consume_batch_and_publish(&[request, request], &[Some(price), Some(price)], &[context]),
+        Err(BatchPublicationError::ContextCountMismatch)
+    ));
     Ok(())
 }
 
