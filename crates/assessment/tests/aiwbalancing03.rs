@@ -4,9 +4,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use inventory_assessment::evidence::fact::EvidenceReference;
 use inventory_assessment::waste::wbalancing03::{
     AwsSource, CheckId, Decision, DependencyScope, Evidence, Interval, LOOKBACK_MS, Listing,
-    NoMatchReason, PublicationContext, PublicationError, Protection, Provenance, Request,
-    ResourceKind, Signal, Subject, Unit, UnknownReason, UnpricedReason, account_identity,
-    consume, consume_and_publish, consume_batch_and_publish, region_id, resource_identity,
+    NoMatchReason, Protection, Provenance, PublicationContext, PublicationError, Request,
+    ResourceKind, Signal, Subject, Unit, UnknownReason, UnpricedReason, account_identity, consume,
+    consume_and_publish, consume_batch_and_publish, region_id, resource_identity,
 };
 
 const ACCOUNT: &str = "123456789012";
@@ -101,10 +101,7 @@ fn request(check: CheckId) -> Request {
 #[test]
 fn unpriced_checks_are_never_published() {
     let target = consume(request(CheckId::UnattachedTargetGroup), None).decision;
-    assert_eq!(
-        target,
-        Decision::Unpriced(UnpricedReason::FreeResource)
-    );
+    assert_eq!(target, Decision::Unpriced(UnpricedReason::FreeResource));
     let balancer = consume(request(CheckId::UnusedCapacityReservation), None).decision;
     assert_eq!(balancer, Decision::Unpriced(UnpricedReason::MissingRate));
 

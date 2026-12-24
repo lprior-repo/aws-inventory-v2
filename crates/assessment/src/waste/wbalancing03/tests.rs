@@ -76,11 +76,7 @@ fn empty_listing() -> Option<Listing> {
     })
 }
 
-fn target(
-    listeners: Option<Listing>,
-    rules: Option<Listing>,
-    asgs: Option<Listing>,
-) -> Request {
+fn target(listeners: Option<Listing>, rules: Option<Listing>, asgs: Option<Listing>) -> Request {
     request(
         CheckId::UnattachedTargetGroup,
         Signal::TargetGroup {
@@ -237,7 +233,10 @@ fn publication_writes_exact_usd_savings_and_rejects_mismatched_identity()
         RESOURCE,
         evidence_reference(),
     );
-    assert!(matches!(wrong_region, Err(PublicationError::RegionMismatch)));
+    assert!(matches!(
+        wrong_region,
+        Err(PublicationError::RegionMismatch)
+    ));
     let wrong_evidence = consume_and_publish(
         request,
         Some(price),
@@ -459,12 +458,7 @@ fn interval_must_be_complete_ordered_exact_and_fresh() {
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
-        evaluate_at(
-            clean_balancer(),
-            None,
-            Some(fresh.end_ms + LOOKBACK_MS + 1)
-        )
-        .decision,
+        evaluate_at(clean_balancer(), None, Some(fresh.end_ms + LOOKBACK_MS + 1)).decision,
         Decision::Unknown(UnknownReason::StaleInterval)
     );
     assert_eq!(
@@ -535,7 +529,10 @@ fn resolve_price_rejects_sku_region_date_currency_unit_and_rate_term() -> Result
     let request = clean_balancer();
     let document = lb_document(REGION, "0.025", "Hrs", "USD");
     let good = index(REGION, &document)?;
-    let other_region = index(WEST_REGION, &lb_document(WEST_REGION, "0.025", "Hrs", "USD"))?;
+    let other_region = index(
+        WEST_REGION,
+        &lb_document(WEST_REGION, "0.025", "Hrs", "USD"),
+    )?;
     let future = ProductionPriceDate::new(2026, 12, 20)
         .map_err(|_| Box::<dyn Error>::from("valid date fixture rejected"))?;
 
@@ -612,9 +609,11 @@ fn batch_publication_publishes_one_priced_load_balancer() -> Result<(), Box<dyn 
         resource_id: RESOURCE,
         evidence_reference: evidence_reference(),
     };
-    let batch = consume_batch_and_publish(&[request, request], &[Some(price), Some(price)], &[
-        context, context,
-    ])?;
+    let batch = consume_batch_and_publish(
+        &[request, request],
+        &[Some(price), Some(price)],
+        &[context, context],
+    )?;
     assert_eq!(batch.assessments.len(), 1);
     assert_eq!(batch.publications.len(), 1);
     Ok(())

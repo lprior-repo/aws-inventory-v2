@@ -4,8 +4,8 @@
 mod decision;
 
 use decision::{
-    inputs_admitted, interval_fresh, load_balancer_unattached, reserved_quantity_within,
-    reserved_units_agree, target_group_unreferenced, LOOKBACK_MS, LOOKBACK_SCALED_HOURS,
+    LOOKBACK_MS, LOOKBACK_SCALED_HOURS, inputs_admitted, interval_fresh, load_balancer_unattached,
+    reserved_quantity_within, reserved_units_agree, target_group_unreferenced,
 };
 use vstd::prelude::*;
 

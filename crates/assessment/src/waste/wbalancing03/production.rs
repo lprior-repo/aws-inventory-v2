@@ -7,11 +7,11 @@ use crate::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
+use crate::prices::p01::Money;
 use crate::prices::p01::{
     Currency, DecimalScaled, PriceDate as ProductionPriceDate, Unit as ProductionUnit,
     UsageQuantity, price_quantity,
 };
-use crate::prices::p01::Money;
 use crate::prices::p02::PriceIndex;
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -91,9 +91,10 @@ pub fn resolve_price(
                     .dimensions()
                     .iter()
                     .any(|(key, value)| key == "servicecode" && value == expected_service)
-                && offer.dimensions().iter().any(|(key, value)| {
-                    key == "usagetype" && value.ends_with("LoadBalancerUsage")
-                })
+                && offer
+                    .dimensions()
+                    .iter()
+                    .any(|(key, value)| key == "usagetype" && value.ends_with("LoadBalancerUsage"))
         })
         .ok_or(UnpricedReason::WrongSku)?;
     let mut dated_rate = None;
@@ -135,11 +136,8 @@ pub fn resolve_price(
     })?;
     let priced = price_quantity(
         rate,
-        UsageQuantity::new(
-            ProductionUnit::Hours,
-            DecimalScaled::from_scaled(quantity),
-        )
-        .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
+        UsageQuantity::new(ProductionUnit::Hours, DecimalScaled::from_scaled(quantity))
+            .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
     )
     .map_err(|_| UnpricedReason::PriceRejected)?;
     Ok(ProductionPrice {
