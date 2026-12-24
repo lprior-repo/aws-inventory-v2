@@ -475,7 +475,7 @@ fn host_controls() -> [ControlRow; 26] {
             missing_scope,
             missing_scope,
             missing_scope,
-            short,
+            missing_scope,
         ),
         control(
             Wec204Evidence {
@@ -544,7 +544,7 @@ fn host_controls() -> [ControlRow; 26] {
             },
             Classification::Finding(FindingReason::IdleDedicatedHost),
             Classification::Finding(FindingReason::IdleDedicatedHost),
-            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
         ),
         control(
@@ -554,7 +554,7 @@ fn host_controls() -> [ControlRow; 26] {
             },
             Classification::Finding(FindingReason::IdleDedicatedHost),
             Classification::Finding(FindingReason::IdleDedicatedHost),
-            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
         ),
         control(
@@ -564,7 +564,7 @@ fn host_controls() -> [ControlRow; 26] {
             },
             Classification::Finding(FindingReason::IdleDedicatedHost),
             Classification::Finding(FindingReason::IdleDedicatedHost),
-            Classification::NoFinding(NoFindingReason::PredicateFalse),
+            Classification::Finding(FindingReason::IdleDedicatedHost),
             short,
         ),
         control(

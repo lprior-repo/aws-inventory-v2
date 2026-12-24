@@ -576,8 +576,6 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
     }
-    // Utilization observations do not substitute for assignment history or the
-    // explicit running-instance count used by this policy.
     let utilization_only = Wec204Evidence {
         utilization_percent: Some(i128::MAX),
         ..host()

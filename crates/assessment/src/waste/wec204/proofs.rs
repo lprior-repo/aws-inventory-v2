@@ -4,23 +4,24 @@ use vstd::prelude::*;
 
 use super::{
     CheckId, Classification, DependencyScope, Exclusion, FindingReason, NoFindingReason,
-    NotAssessedReason, ObservationEvidence, ResourceKind, Wec204Config, Wec204Evidence, classify,
+    NotAssessedReason, ObservationEvidence, ResourceKind, Wec204Config, Wec204Evidence,
+    classify_spec,
 };
 
 verus! {
 
-fn proof_cfg() -> Wec204Config {
+pub open spec fn proof_cfg() -> Wec204Config {
     Wec204Config { expiry_horizon_days: 30, required_lookback_days: 30 }
 }
 
-fn proof_observation() -> ObservationEvidence {
+pub open spec fn proof_observation() -> ObservationEvidence {
     ObservationEvidence {
         lookback_days: Some(30),
         dependency_scope: Some(DependencyScope::AccountRegion),
     }
 }
 
-fn reserved_witness() -> Wec204Evidence {
+pub open spec fn reserved_witness() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::ReservedCapacityReservation,
         end_days_away: Some(30),
@@ -45,7 +46,7 @@ fn reserved_witness() -> Wec204Evidence {
     }
 }
 
-fn host_witness() -> Wec204Evidence {
+pub open spec fn host_witness() -> Wec204Evidence {
     Wec204Evidence {
         resource_kind: ResourceKind::DedicatedHost,
         end_days_away: None,
@@ -72,10 +73,10 @@ fn host_witness() -> Wec204Evidence {
 
 exec fn reservation_boundary_and_near_miss_are_distinct() {
     let cfg = proof_cfg();
-    assert(classify(CheckId::ExpiringReservedCapacity, reserved_witness(), cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, reserved_witness(), cfg)
         == Classification::Finding(FindingReason::ExpiringReservedCapacity));
     let after = Wec204Evidence { end_days_away: Some(31), ..reserved_witness() };
-    assert(classify(CheckId::ExpiringReservedCapacity, after, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, after, cfg)
         == Classification::NoFinding(NoFindingReason::PredicateFalse));
 }
 
@@ -86,27 +87,27 @@ exec fn reservation_requires_every_eligibility_fact() {
     let missing_forecast = Wec204Evidence { eligible_workload_forecast: None, ..reserved_witness() };
     let future_workload = Wec204Evidence { eligible_workload_forecast: Some(1), ..reserved_witness() };
     let renewed = Wec204Evidence { renewal_planned: Some(true), ..reserved_witness() };
-    assert(classify(CheckId::ExpiringReservedCapacity, missing_term, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, missing_term, cfg)
         == Classification::NotAssessed(NotAssessedReason::MissingTerm));
-    assert(classify(CheckId::ExpiringReservedCapacity, missing_coverage, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, missing_coverage, cfg)
         == Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage));
-    assert(classify(CheckId::ExpiringReservedCapacity, missing_forecast, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, missing_forecast, cfg)
         == Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast));
-    assert(classify(CheckId::ExpiringReservedCapacity, future_workload, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, future_workload, cfg)
         == Classification::NoFinding(NoFindingReason::PredicateFalse));
-    assert(classify(CheckId::ExpiringReservedCapacity, renewed, cfg)
+    assert(classify_spec(CheckId::ExpiringReservedCapacity, renewed, cfg)
         == Classification::NoFinding(NoFindingReason::PredicateFalse));
 }
 
 exec fn idle_host_boundary_and_near_miss_are_distinct() {
     let cfg = proof_cfg();
-    assert(classify(CheckId::IdleDedicatedHost, host_witness(), cfg)
+    assert(classify_spec(CheckId::IdleDedicatedHost, host_witness(), cfg)
         == Classification::Finding(FindingReason::IdleDedicatedHost));
     let active = Wec204Evidence { running_instances: Some(1), ..host_witness() };
-    assert(classify(CheckId::IdleDedicatedHost, active, cfg)
+    assert(classify_spec(CheckId::IdleDedicatedHost, active, cfg)
         == Classification::NoFinding(NoFindingReason::PredicateFalse));
     let missing_history = Wec204Evidence { host_assignment_history_days: None, ..host_witness() };
-    assert(classify(CheckId::IdleDedicatedHost, missing_history, cfg)
+    assert(classify_spec(CheckId::IdleDedicatedHost, missing_history, cfg)
         == Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory));
 }
 
@@ -114,7 +115,7 @@ exec fn all_host_exclusions_remain_blocking() {
     let cfg = proof_cfg();
     for exclusion in [Exclusion::Compliance, Exclusion::DisasterRecovery, Exclusion::ReservedHost] {
         let excluded = Wec204Evidence { exclusion: Some(exclusion), ..host_witness() };
-        assert(classify(CheckId::IdleDedicatedHost, excluded, cfg) == Classification::Excluded(exclusion));
+        assert(classify_spec(CheckId::IdleDedicatedHost, excluded, cfg) == Classification::Excluded(exclusion));
     }
 }
 

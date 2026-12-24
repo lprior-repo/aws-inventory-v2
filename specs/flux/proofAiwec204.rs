@@ -45,8 +45,8 @@ fn host_running_instance_is_near_miss() -> u8 {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 1}))]
-fn host_utilization_above_one_hundred_is_invalid() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 0, true, 30, 30)
+fn host_negative_running_count_is_invalid() -> u8 {
+    flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, -1, true, 30, 30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 2}))]
@@ -54,9 +54,9 @@ fn host_mismatched_window_is_rejected() -> u8 {
     flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 0, true, 13, 30)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 3}))]
-fn host_active_hours_are_ineligible() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 1, true, 30, 30)
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 9}))]
+fn host_unallocated_is_not_idle() -> u8 {
+    flux_core::idle_dedicated_host_signal_gate(true, true, true, false, true, 0, true, 30, 30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 4}))]
@@ -64,9 +64,9 @@ fn host_exact_idle_threshold_is_unpriced() -> u8 {
     flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 0, true, 30, 30)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 3}))]
-fn host_one_percent_above_threshold_is_ineligible() -> u8 {
-    flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 0, true, 30, 30)
+#[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 9}))]
+fn host_running_instance_is_not_idle() -> u8 {
+    flux_core::idle_dedicated_host_signal_gate(true, true, true, true, true, 1, true, 30, 30)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{v: v == false}))]

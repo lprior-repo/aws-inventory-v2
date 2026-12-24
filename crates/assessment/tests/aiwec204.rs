@@ -16,8 +16,9 @@ use inventory_assessment::waste::wec204::savings::{
     ConsumedBatch, SavingsAmountBuffer, consume_batch, render_classified,
 };
 use inventory_assessment::waste::wec204::{
-    CheckId, Classification, ClassifiedResource, DependencyScope, Exclusion, NotAssessedReason,
-    ObservationEvidence, Publication, ResourceKind, UnpricedReason, Wec204Config, Wec204Evidence,
+    CheckId, Classification, ClassifiedResource, DependencyScope, Exclusion, FindingReason,
+    NoFindingReason, NotAssessedReason, ObservationEvidence, Publication, ResourceKind,
+    UnpricedReason, Wec204Config, Wec204Evidence,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -80,7 +81,7 @@ fn host_at(utilization_percent: i128) -> Wec204Evidence {
         on_demand_monthly_cents: None,
         hours_used_over_lookback: Some(0),
         utilization_percent: Some(utilization_percent),
-        utilization_lookback_days: Some(14),
+        utilization_lookback_days: Some(30),
         host_monthly_cents: Some(500),
         observation: observation(),
         exclusion: None,
@@ -375,7 +376,7 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
         )?;
         require_eq(
             row.reason(),
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
             "bound account reason",
         )?;
     }
@@ -399,13 +400,19 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
             batch.publications().iter().all(|publication| matches!(
                 publication,
                 Publication::Unpriced(row)
-                    if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+                    if row.reason() == UnpricedReason::Finding(match check {
+                        CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                        CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+                    })
             )),
             "retry results remain unpriced",
         )?;
     }
 
-    let adverse_evidence = host_at(6);
+    let adverse_evidence = Wec204Evidence {
+        running_instances: Some(1),
+        ..host_at(5)
+    };
     let adverse = ClassifiedResource::new_for_resource(
         &first_resource,
         period,
@@ -425,7 +432,7 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
             matches!(
                 batch.publications(),
                 [Publication::Unpriced(row)]
-                    if row.reason() == UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost)
+                    if row.reason() == UnpricedReason::Finding(FindingReason::IdleDedicatedHost)
                         && row.resource() == Some(&first_resource)
             ),
             "valid finding wins conflicting observation",
@@ -449,7 +456,7 @@ fn same_local_id_in_distinct_accounts_keeps_separate_publications() -> Result<()
         period,
         reference,
         host_at(5),
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
     )?;
     Ok(())
 }
@@ -475,7 +482,7 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
     );
     require_eq(
         horizon_classified.classification(),
-        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        Classification::Finding(FindingReason::ExpiringReservedCapacity),
         "horizon classification",
     )?;
     let horizon_report = assessment_view(&horizon_finding, &horizon_resource)?;
@@ -489,7 +496,7 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         103,
         horizon_reference,
         horizon,
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     )?;
     let horizon_retry = consume_batch(
         &horizon_report,
@@ -503,7 +510,7 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         103,
         horizon_reference,
         horizon,
-        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     )?;
     let cases = [
         (
@@ -518,7 +525,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             b"h-0123456789abcdef6".as_slice(),
             71u64,
             host_at(5),
-            host_at(6),
+            Wec204Evidence {
+                running_instances: Some(1),
+                ..host_at(5)
+            },
         ),
     ];
 
@@ -547,7 +557,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
 
         require_eq(
             valid.classification(),
-            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+            Classification::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
             "valid observation classification",
         )?;
         let accepted = consume_batch(&report, &safe_report, &[valid])?;
@@ -558,7 +571,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
 
         let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
@@ -569,12 +585,15 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
 
         require_eq(
             adverse.classification(),
-            Classification::NotEligible,
+            Classification::NoFinding(NoFindingReason::PredicateFalse),
             "adverse classification",
         )?;
         let mixed = consume_batch(&report, &safe_report, &[valid, adverse])?;
@@ -591,7 +610,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
         let active = consume_batch(&report, &safe_report, &[adverse])?;
         require(
@@ -608,7 +630,10 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
     }
     Ok(())
@@ -642,13 +667,13 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             host_at(5),
             Wec204Evidence {
                 observation: ObservationEvidence {
-                    lookback_days: Some(14),
+                    lookback_days: Some(30),
                     dependency_scope: None,
                 },
                 ..host_at(5)
             },
             Wec204Evidence {
-                hours_used_over_lookback: Some(1),
+                running_instances: Some(1),
                 ..host_at(5)
             },
             NotAssessedReason::MissingDependencyScope,
@@ -686,7 +711,10 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
 
         let missing_reference = missing_evidence.evidence_reference(check);
@@ -740,19 +768,25 @@ fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(),
             period,
             reference,
             valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
     }
     Ok(())
 }
 
 #[test]
-fn mismatched_deployed_utilization_window_is_preserved_as_unknown() -> Result<(), Box<dyn Error>> {
+fn mismatched_deployed_observation_window_is_preserved_as_unknown() -> Result<(), Box<dyn Error>> {
     let check = CheckId::IdleDedicatedHost;
     let subject = b"h-mismatched-window";
     let period = 94;
     let evidence = Wec204Evidence {
-        utilization_lookback_days: Some(13),
+        observation: ObservationEvidence {
+            lookback_days: Some(13),
+            ..observation()
+        },
         ..host_at(5)
     };
     let reference = evidence.evidence_reference(check);
@@ -769,7 +803,7 @@ fn mismatched_deployed_utilization_window_is_preserved_as_unknown() -> Result<()
     );
     require_eq(
         classified.classification(),
-        Classification::NotAssessed(NotAssessedReason::MismatchedObservationWindow),
+        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow),
         "mismatched-window classification",
     )?;
     let batch = consume_batch(&report, &safe_report, &[classified])?;
@@ -780,7 +814,7 @@ fn mismatched_deployed_utilization_window_is_preserved_as_unknown() -> Result<()
         period,
         reference,
         evidence,
-        UnpricedReason::NotAssessed(NotAssessedReason::MismatchedObservationWindow),
+        UnpricedReason::NotAssessed(NotAssessedReason::ShortObservationWindow),
     )?;
     Ok(())
 }
@@ -836,7 +870,10 @@ fn legacy_scalar_amounts_never_render_through_public_savings_api() -> Result<(),
             period,
             reference,
             evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+            UnpricedReason::Finding(match check {
+                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+            }),
         )?;
     }
     Ok(())

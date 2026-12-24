@@ -302,10 +302,12 @@ pub fn consume_publications<'a>(
         }
         if matches!(
             row.reason(),
-            super::UnpricedReason::NotEligible
-                | super::UnpricedReason::NoFinding(_)
-                | super::UnpricedReason::Excluded(_)
+            super::UnpricedReason::NotEligible | super::UnpricedReason::NoFinding(_)
         ) {
+            continue;
+        }
+        if matches!(row.reason(), super::UnpricedReason::Excluded(_)) {
+            bound.push(publication);
             continue;
         }
         let Some(finding) = current_finding(view, safe, &publication) else {

@@ -281,17 +281,121 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(check, ev),))]
-fn eligible_resource(check: CheckId, ev: Wec204Evidence) -> bool {
-    match (check, ev.resource_kind) {
-        (CheckId::ExpiringReservedCapacity, ResourceKind::ReservedCapacityReservation) => true,
-        (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost) => true,
-        _ => false,
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn classify_spec(
+        check: CheckId,
+        ev: Wec204Evidence,
+        cfg: Wec204Config,
+    ) -> Classification {
+        if cfg.expiry_horizon_days < 0 || cfg.required_lookback_days < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidConfig)
+        } else if ev.observation.dependency_scope is None {
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        } else if ev.observation.lookback_days is None {
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        } else if let Some(observed_days) = ev.observation.lookback_days {
+            if observed_days < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if observed_days < cfg.required_lookback_days {
+                Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+            } else if let Some(exclusion) = ev.exclusion {
+                Classification::Excluded(exclusion)
+            } else if ev.instance_count < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if ev.instance_count == 0 {
+                Classification::NotEligible
+            } else if check == CheckId::IdleDedicatedHost
+                && ev.resource_kind == ResourceKind::DedicatedHost
+                && ev.host_allocated is None {
+                Classification::NotAssessed(NotAssessedReason::MissingSignal)
+            } else if check == CheckId::IdleDedicatedHost
+                && ev.resource_kind == ResourceKind::DedicatedHost
+                && ev.host_compliance_exception is None {
+                Classification::NotAssessed(NotAssessedReason::MissingComplianceExceptionState)
+            } else if check == CheckId::IdleDedicatedHost
+                && ev.resource_kind == ResourceKind::DedicatedHost
+                && ev.host_disaster_recovery_exception is None {
+                Classification::NotAssessed(NotAssessedReason::MissingDisasterRecoveryExceptionState)
+            } else if check == CheckId::IdleDedicatedHost
+                && ev.resource_kind == ResourceKind::DedicatedHost
+                && ev.host_compliance_exception == Some(true) {
+                Classification::Excluded(Exclusion::Compliance)
+            } else if check == CheckId::IdleDedicatedHost
+                && ev.resource_kind == ResourceKind::DedicatedHost
+                && ev.host_disaster_recovery_exception == Some(true) {
+                Classification::Excluded(Exclusion::DisasterRecovery)
+            } else if !eligible_spec(check, ev) {
+                Classification::NotEligible
+            } else if check == CheckId::ExpiringReservedCapacity {
+                if ev.end_days_away is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                } else if ev.reservation_term_days is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingTerm)
+                } else if ev.reservation_coverage_complete != Some(true) {
+                    Classification::NotAssessed(NotAssessedReason::MissingReservationCoverage)
+                } else if ev.eligible_workload_forecast is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingWorkloadForecast)
+                } else if ev.renewal_planned is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingRenewalState)
+                } else if let (Some(days), Some(term), Some(forecast)) =
+                    (ev.end_days_away, ev.reservation_term_days, ev.eligible_workload_forecast) {
+                    if days < 0 || term <= 0 || forecast < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if days > cfg.expiry_horizon_days
+                        || ev.instance_count != 1
+                        || forecast != 0
+                        || ev.renewal_planned != Some(false) {
+                        Classification::NoFinding(NoFindingReason::PredicateFalse)
+                    } else {
+                        Classification::Finding(FindingReason::ExpiringReservedCapacity)
+                    }
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                }
+            } else {
+                if ev.host_allocated is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                } else if ev.running_instances is None || ev.host_assignment_history_days is None {
+                    Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory)
+                } else if let (Some(running), Some(days)) =
+                    (ev.running_instances, ev.host_assignment_history_days) {
+                    if running < 0 || days < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if days < cfg.required_lookback_days {
+                        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+                    } else if ev.host_allocated != Some(true) || running != 0 {
+                        Classification::NoFinding(NoFindingReason::PredicateFalse)
+                    } else {
+                        Classification::Finding(FindingReason::IdleDedicatedHost)
+                    }
+                } else {
+                    Classification::NotAssessed(NotAssessedReason::MissingAssignmentHistory)
+                }
+            }
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        }
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(check, ev),))]
+fn eligible_resource(check: CheckId, ev: Wec204Evidence) -> bool {
+    matches!(
+        (check, ev.resource_kind),
+        (
+            CheckId::ExpiringReservedCapacity,
+            ResourceKind::ReservedCapacityReservation
+        ) | (CheckId::IdleDedicatedHost, ResourceKind::DedicatedHost)
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(check, ev, cfg),
+))]
 pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classification {
     if cfg.expiry_horizon_days < 0 || cfg.required_lookback_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidConfig);
