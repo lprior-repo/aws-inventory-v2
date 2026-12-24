@@ -145,16 +145,12 @@ pub(crate) fn usage_rate_usd_micros(scaled_amount: i128, scaled_usage: i128) -> 
             scaled_usage as int,
         );
         assert(numerator % scaled_usage == 0);
-        vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
-            numerator as int,
-            scaled_usage as int,
-            rate as int,
-            (numerator % scaled_usage) as int,
-        );
         assert(numerator as int == rate as int * scaled_usage as int) by (nonlinear_arith)
             requires
-                numerator == scaled_usage * rate + numerator % scaled_usage,
-                numerator % scaled_usage == 0;
+                numerator as int == scaled_usage as int * (numerator as int / scaled_usage as int)
+                    + numerator as int % scaled_usage as int,
+                numerator as int % scaled_usage as int == 0,
+                rate as int == numerator as int / scaled_usage as int;
     }
     Some(rate)
 }
