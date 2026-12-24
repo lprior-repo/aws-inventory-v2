@@ -445,7 +445,7 @@ pub enum Classification<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-enum PriceSelection<S> {
+pub enum PriceSelection<S> {
     Missing,
     One(Price<S>),
     Conflict,
@@ -1133,7 +1133,7 @@ verus! {
         matched_with_pricing_spec(observation, pricing)
     }
 
-    open spec fn matched_selection_spec<S: SubjectIdentity>(
+    pub open spec fn matched_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {
@@ -1147,7 +1147,7 @@ verus! {
         }
     }
 
-    open spec fn classify_selection_spec<S: SubjectIdentity>(
+    pub open spec fn classify_selection_spec<S: SubjectIdentity>(
         observation: Observation<S>,
         selection: PriceSelection<S>,
     ) -> Classification<S> {
