@@ -895,11 +895,15 @@ fn deployed_batch_deduplicates_repeated_inputs_without_mixing_ids() -> Result<()
         assert_eq!(item.subject(), &finding.observation_key());
         assert!(matches!(
             item,
-            Item::Assessed(Assessment {
-                id: actual_id,
-                pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
-                ..
-            }) if *actual_id == id
+            Item::Assessed(assessment)
+                if matches!(
+                    &**assessment,
+                    Assessment {
+                        id: actual_id,
+                        pricing: Pricing::Unpriced(UnpricedReason::MissingPrice),
+                        ..
+                    } if *actual_id == id
+                )
         ));
         assert_eq!(item.amount_minor(), None);
     }

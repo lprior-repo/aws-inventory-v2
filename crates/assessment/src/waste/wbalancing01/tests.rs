@@ -2093,30 +2093,30 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     let mut missing_signal = observed;
     missing_signal.signal = None;
     assert_eq!(
-        encode_observation_scoped_savings(
-            &missing_signal,
-            &finding,
-            &fixture.resource,
-            &view,
-            &log,
-            &fixture.index,
-            fixture.evidence()?,
-            &safe_report,
-            BillingPeriod::Hourly,
-        )?,
+        encode_observation_scoped_savings(ObservedSavingsRequest {
+            observation: &missing_signal,
+            original: &finding,
+            resource: &fixture.resource,
+            view: &view,
+            log: &log,
+            index: &fixture.index,
+            price_evidence: fixture.evidence()?,
+            safe_report: &safe_report,
+            billing_period: BillingPeriod::Hourly,
+        })?,
         None
     );
-    let recovered_csv = encode_observation_scoped_savings(
-        &observed,
-        &finding,
-        &fixture.resource,
-        &view,
-        &log,
-        &fixture.index,
-        fixture.evidence()?,
-        &safe_report,
-        BillingPeriod::Hourly,
-    )?
+    let recovered_csv = encode_observation_scoped_savings(ObservedSavingsRequest {
+        observation: &observed,
+        original: &finding,
+        resource: &fixture.resource,
+        view: &view,
+        log: &log,
+        index: &fixture.index,
+        price_evidence: fixture.evidence()?,
+        safe_report: &safe_report,
+        billing_period: BillingPeriod::Hourly,
+    })?
     .ok_or_else(|| std::io::Error::other("valid observation produced no savings row"))?;
     assert_eq!(recovered_csv, production_csv);
     let adverse_deployed = match id {
