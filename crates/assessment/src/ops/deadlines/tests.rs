@@ -144,6 +144,34 @@ fn consumer_classifies_extreme_dates_and_recovers_after_unrepresentable_differen
 }
 
 #[test]
+fn pre_epoch_deadline_days_match_civil_arithmetic() {
+    let signals = [
+        signal(
+            "pre-epoch-1",
+            SignalState::Pending,
+            Some(date_after_as_of(-12)),
+            SOURCE,
+        ),
+        signal(
+            "pre-epoch-2",
+            SignalState::Pending,
+            Some(date_after_as_of(-1)),
+            SOURCE,
+        ),
+    ];
+    let report = assemble(&signals);
+
+    assert_eq!(report.pending.len(), 2);
+    for entry in &report.pending {
+        let expected = civil_days(entry.date) - civil_days(as_of());
+        assert_eq!(entry.days_remaining, expected);
+        assert_eq!(entry.bucket, DeadlineBucket::Overdue);
+    }
+    assert_eq!(report.bucket_counts.overdue, 2);
+    assert!(report.unknown.is_empty());
+}
+
+#[test]
 fn pending_twelve_days_lands_first_window() {
     let signals = [signal(
         "deadline-12",

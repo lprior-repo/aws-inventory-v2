@@ -190,11 +190,11 @@ fn envelope_for(
         .map_err(|_| RecommendationError::SubjectKeyTooLong)?;
     Envelope::new(
         context,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
+        CoverageClass::Fresh,
+        ReasonCode::None,
         provenance.observed_at_ms,
         provenance.confidence_permille,
-        AmountBasis::Absent,
+        AmountBasis::Uncertain { usd_micros: 0 },
     )
     .map_err(|_| RecommendationError::AmountOverflow)
 }

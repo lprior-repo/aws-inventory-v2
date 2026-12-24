@@ -354,6 +354,23 @@ exec fn witness_priced_gate_arithmetic() {
     assert(result == Classification::Priced { monthly_savings: 100 });
 }
 
+exec fn witness_priced_index_gate_arithmetic() {
+    proof {
+        reveal(priced_gate_spec);
+        reveal(capacity_cost_spec);
+        reveal(checked_product_spec);
+        reveal(threshold_classification_spec);
+        reveal(classify_idle_table_spec);
+    }
+    let evidence = index(true, 336, 0, 500, 200, 45);
+    let policy = policy_default();
+    let rates = rates_read();
+    let result = classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates);
+    assert(result == Classification::Priced { monthly_savings: 200 });
+    let wrong_check = classify(CheckId::IdleProvisionedTable, evidence, policy, rates);
+    assert(wrong_check == Classification::NotEligible);
+}
+
 exec fn witness_retention_gate() {
     proof {
         reveal(priced_gate_spec);
