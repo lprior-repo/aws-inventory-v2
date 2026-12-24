@@ -612,8 +612,7 @@ fn wrong_kind_or_check_is_not_eligible_and_duplicate_is_idempotent() -> Result<(
 }
 
 #[test]
-fn one_log_reject_recover_then_adverse_revoke_recover_leaves_no_stale_entry()
--> Result<(), FactError> {
+fn one_log_reject_recover_adverse_then_recover_replaces_in_place() -> Result<(), FactError> {
     let resource = resource("AWS::S3::Bucket");
     let check = CheckId::EmptyInventoryDestination;
     let at = |evidence: InventoryDestinationEvidence<'static>, observed_at_ms: u64| Observation {
@@ -653,12 +652,19 @@ fn one_log_reject_recover_then_adverse_revoke_recover_leaves_no_stale_entry()
         result.classification,
         Classification::NoFinding(NoFindingReason::ActiveCounterexample)
     );
-    assert!(
-        log.is_empty(),
-        "adverse counterexample revokes the earlier finding"
-    );
+    assert!(matches!(
+        result.economic_effect,
+        EconomicEffect::NoEconomicClaim(_)
+    ));
+    assert!(matches!(
+        result.finding,
+        Some(DedupOutcome::Replaced { .. })
+    ));
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 3);
 
-    assess_observation(&mut log, at(destination(), 4))?;
+    let recovered = assess_observation(&mut log, at(destination(), 4))?;
+    assert_eq!(recovered.classification, Classification::Finding);
     assert_eq!(log.len(), 1);
     assert_eq!(
         log.entries()[0].envelope().coverage_class(),

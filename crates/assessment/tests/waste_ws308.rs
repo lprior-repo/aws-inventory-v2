@@ -388,8 +388,7 @@ fn consumer_publishes_historical_cost_as_uncertain_not_savings() -> Result<(), B
 }
 
 #[test]
-fn observation_count_bound_admits_exactly_max_and_rejects_one_more() -> Result<(), Box<dyn Error>>
-{
+fn observation_count_bound_admits_exactly_max_and_rejects_one_more() -> Result<(), Box<dyn Error>> {
     let resources = (0..=MAX_OBSERVATIONS)
         .map(|index| {
             let mut key = resource()?;
@@ -404,7 +403,11 @@ fn observation_count_bound_admits_exactly_max_and_rejects_one_more() -> Result<(
         .map(|key| {
             observation(
                 key,
-                evidence(Observed::Known(90), Observed::Known(100), Observed::Known(1)),
+                evidence(
+                    Observed::Known(90),
+                    Observed::Known(100),
+                    Observed::Known(1),
+                ),
             )
         })
         .collect::<Vec<_>>();
@@ -453,41 +456,6 @@ fn consumer_rejects_mixed_account_or_region_scope() -> Result<(), Box<dyn Error>
         Err(PublishError::MixedScope)
     ));
     assert!(log.is_empty());
-    Ok(())
-}
-
-#[test]
-fn observation_count_bound_admits_exactly_max_and_rejects_one_more() -> Result<(), Box<dyn Error>>
-{
-    let resources = (0..=MAX_OBSERVATIONS)
-        .map(|index| {
-            let mut key = resource()?;
-            key.id = ResourceId::parse(&format!(
-                "arn:aws:s3:us-east-1:111122223333:object/bucket/key-{index}"
-            ))?;
-            Ok::<_, Box<dyn Error>>(key)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let observations = resources
-        .iter()
-        .map(|key| {
-            observation(
-                key,
-                evidence(Observed::Known(90), Observed::Known(100), Observed::Known(1)),
-            )
-        })
-        .collect::<Vec<_>>();
-    let mut log = FindingLog::new();
-    let publication = publish(&mut log, &observations[..MAX_OBSERVATIONS])?;
-    assert_eq!(publication.rows.len(), MAX_OBSERVATIONS);
-    drop(publication);
-    assert_eq!(log.len(), MAX_OBSERVATIONS);
-    let mut overflow = FindingLog::new();
-    assert!(matches!(
-        publish(&mut overflow, &observations),
-        Err(PublishError::TooManyObservations)
-    ));
-    assert!(overflow.is_empty());
     Ok(())
 }
 
