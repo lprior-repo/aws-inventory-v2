@@ -200,14 +200,12 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
         result.is_some() ==> result->Some_0 as int ==
             (5 * (p95_concurrent_requests as int) + 3) / 4,
 ))]
+#[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
 pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
-    if p95_concurrent_requests < 0 {
+    if p95_concurrent_requests < 0 || p95_concurrent_requests > 14_757_395_258_967_641_292 {
         return None;
     }
-    let p95 = u64::try_from(p95_concurrent_requests).ok()?;
-    if p95 > 14_757_395_258_967_641_292 {
-        return None;
-    }
+    let p95 = p95_concurrent_requests as u64;
     let quotient = p95 / 4;
     let remainder = match p95 % 4 {
         0 => 0,
@@ -215,7 +213,7 @@ pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
         2 => 3,
         _ => 4,
     };
-    quotient.checked_mul(5)?.checked_add(remainder)
+    Some(quotient * 5 + remainder)
 }
 
 #[cfg(test)]
