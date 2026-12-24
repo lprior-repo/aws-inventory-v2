@@ -692,7 +692,7 @@ fn postgres_given_database_password_when_debugging_config_then_url_is_never_prin
             debug
                 .split("database: ")
                 .nth(1)
-                .and_then(|value| value.split(", graph_url").next()),
+                .and_then(|value| value.split(", portable").next()),
             Some("Some(\"[PostgreSQL URL redacted]\")")
         );
         assert!(!debug.contains("secret-password"));
