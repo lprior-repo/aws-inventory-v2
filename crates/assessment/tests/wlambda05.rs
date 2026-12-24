@@ -31,7 +31,7 @@ const ALIAS_SOURCE: &[u8] = b"lambda://list-aliases";
 const OBSERVED_AT: u64 = 1_735_689_600_000;
 const PRICE_REGION: &str = "us-east-1";
 
-fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+fn lambda_price_index(region: &str, include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     let mut products = serde_json::Map::new();
     let mut sku_terms = serde_json::Map::new();
     for (sku, architecture, amount) in [
@@ -49,7 +49,7 @@ fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dy
                 "sku": sku,
                 "attributes": {
                     "location": "US East (N. Virginia)",
-                    "regionCode": PRICE_REGION,
+                    "regionCode": region,
                     "servicecode": "AWSLambda",
                     "processorArchitecture": architecture
                 }
@@ -84,7 +84,7 @@ fn lambda_price_index(include_arm: bool) -> Result<(PriceIndex, Vec<u8>), Box<dy
         "products": products,
         "terms": {"OnDemand": sku_terms}
     }))?;
-    let index = ingest_offer_file(Partition::Aws, Region::parse(PRICE_REGION)?, &source)?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(region)?, &source)?;
     Ok((index, source))
 }
 macro_rules! require {
@@ -289,6 +289,9 @@ fn request_for(
                 evidence_reference: finding.selected_provenance().evidence_reference(),
                 period: finding.period(),
                 observed_architecture_compatible: evidence.architecture_compatible,
+                observed_duration_gb_seconds: evidence.duration_gb_seconds,
+                observed_requests: evidence.requests,
+                observed_arch_share_scaled: evidence.arch_share_scaled,
                 observed_alias_name: None,
                 observed_alias_invocations_90d: None,
                 observed_alias_references_complete: None,
@@ -305,6 +308,13 @@ fn request_for(
 
 fn request(finding: &Finding, resource: &ResourceKey) -> LambdaRequest {
     request_for(finding, resource, CheckId::ArchPriceDelta, arch_evidence())
+}
+
+fn bind_arch_observation(input: &mut LambdaInput) {
+    input.binding.observed_architecture_compatible = input.evidence.architecture_compatible;
+    input.binding.observed_duration_gb_seconds = input.evidence.duration_gb_seconds;
+    input.binding.observed_requests = input.evidence.requests;
+    input.binding.observed_arch_share_scaled = input.evidence.arch_share_scaled;
 }
 
 fn alias_request(finding: &Finding, resource: &ResourceKey) -> LambdaRequest {
@@ -453,9 +463,9 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
         .is_none()
     );
 
-    assert_at_mut(&mut unknown_request.inputs, 0)?
-        .evidence
-        .duration_gb_seconds = None;
+    let unknown_input = assert_at_mut(&mut unknown_request.inputs, 0)?;
+    unknown_input.evidence.duration_gb_seconds = None;
+    bind_arch_observation(unknown_input);
     let missing_duration = assess_lambda(&view, &unknown_request);
     let missing_duration_projection = current_recommendations(&view, &missing_duration);
     assert_eq!(missing_duration_projection.len(), 1);
@@ -491,6 +501,7 @@ fn consumer_missing_evidence_and_invalid_quantities_keep_precedence() -> Result<
     let mut input = assert_at_mut(&mut request.inputs, 0)?;
     input.evidence.duration_gb_seconds = None;
     input.evidence.requests = Some(-1);
+    bind_arch_observation(input);
     let assessment = assess_lambda(&arch_view, &request);
     require_eq!(
         assert_at(assessment.items(), 0)?.classification,
@@ -501,6 +512,7 @@ fn consumer_missing_evidence_and_invalid_quantities_keep_precedence() -> Result<
 
     input = assert_at_mut(&mut request.inputs, 0)?;
     input.evidence.duration_gb_seconds = Some(-2);
+    bind_arch_observation(input);
     let invalid = assess_lambda(&arch_view, &request);
     require_eq!(
         assert_at(invalid.items(), 0)?.classification,
@@ -553,7 +565,7 @@ fn consumer_regional_lambda_prices_publish_priced_and_missing_results() -> Resul
     assert_at_mut(&mut priced_request.inputs, 0)?
         .evidence
         .duration_gb_seconds = Some(200);
-    let (priced_index, _priced_source) = lambda_price_index(true)?;
+    let (priced_index, _priced_source) = lambda_price_index(PRICE_REGION, true)?;
     let priced_assessment =
         assess_lambda_with_price_index(&priced_view, &priced_request, &priced_index);
     let priced_result = assert_at(priced_assessment.items(), 0)?;
@@ -583,7 +595,7 @@ fn consumer_regional_lambda_prices_publish_priced_and_missing_results() -> Resul
     assert_at_mut(&mut missing_request.inputs, 0)?
         .evidence
         .duration_gb_seconds = Some(200);
-    let (missing_index, _missing_source) = lambda_price_index(false)?;
+    let (missing_index, _missing_source) = lambda_price_index(PRICE_REGION, false)?;
     let missing_assessment =
         assess_lambda_with_price_index(&missing_view, &missing_request, &missing_index);
     require_eq!(
@@ -616,6 +628,79 @@ fn consumer_regional_lambda_prices_publish_priced_and_missing_results() -> Resul
 }
 
 #[test]
+fn consumer_arch_quantities_must_match_bound_observation() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let arch_finding = finding(13, 53)?;
+    let arch_view = view_for(&arch_finding, &resource)?;
+    let (priced_index, _priced_source) = lambda_price_index(PRICE_REGION, true)?;
+    let mutations: [fn(&mut FunctionEvidence); 3] = [
+        |evidence| evidence.duration_gb_seconds = Some(400),
+        |evidence| evidence.requests = Some(20_000),
+        |evidence| evidence.arch_share_scaled = Some(5_000),
+    ];
+    for mutate in mutations {
+        let mut replaced = request(&arch_finding, &resource);
+        mutate(&mut assert_at_mut(&mut replaced.inputs, 0)?.evidence);
+        let assessment = assess_lambda_with_price_index(&arch_view, &replaced, &priced_index);
+        require_eq!(
+            assert_at(assessment.items(), 0)?.classification,
+            inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+                NotAssessedReason::InvalidBinding,
+            )
+        );
+        let projected = current_recommendations(&arch_view, &assessment);
+        require_eq!(projected.len(), 1);
+        let recommendation = assert_at(&projected, 0)?;
+        require_eq!(
+            recommendation.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::InvalidBinding,
+            }
+        );
+        require!(priced_amount_text(recommendation).is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn consumer_arch_price_index_must_match_resource_region() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let arch_finding = finding(14, 54)?;
+    let arch_view = view_for(&arch_finding, &resource)?;
+    let arch_request = request(&arch_finding, &resource);
+    let (eu_index, _eu_source) = lambda_price_index("eu-west-1", true)?;
+    let assessment = assess_lambda_with_price_index(&arch_view, &arch_request, &eu_index);
+    require_eq!(
+        assert_at(assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::InvalidBinding,
+        )
+    );
+    let projected = current_recommendations(&arch_view, &assessment);
+    require_eq!(projected.len(), 1);
+    let recommendation = assert_at(&projected, 0)?;
+    require_eq!(
+        recommendation.outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::InvalidBinding,
+        }
+    );
+    require!(priced_amount_text(recommendation).is_none());
+    require!(
+        savings_input(
+            &arch_view,
+            &assessment,
+            recommendation,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none()
+    );
+    Ok(())
+}
+
+#[test]
 fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     let arch_finding = finding(20, 60)?;
@@ -626,6 +711,7 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     inputs.push(assert_at(&alias_request.inputs, 0)?.clone());
     let mut distinct_arch_duplicate = assert_at(&arch_request.inputs, 0)?.clone();
     distinct_arch_duplicate.evidence.duration_gb_seconds = Some(201);
+    bind_arch_observation(&mut distinct_arch_duplicate);
     inputs.push(distinct_arch_duplicate);
     let duplicates = inputs.clone();
     inputs.extend(duplicates);
@@ -997,6 +1083,7 @@ proptest! {
             arch_input.evidence.duration_gb_seconds = Some(duration);
             arch_input.evidence.requests = Some(requests);
             arch_input.evidence.arch_share_scaled = Some(share);
+            bind_arch_observation(arch_input);
             let arch_assessment = assess_lambda(&view, &arch_request);
             prop_assert_eq!(arch_assessment.items().len(), 1);
             let Some(arch_result) = arch_assessment.items().first() else {

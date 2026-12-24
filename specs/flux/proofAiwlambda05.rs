@@ -85,3 +85,22 @@ pub fn exact_and_adjacent_alias_boundaries() -> bool {
         && !alias_evidence(true, 0, true, true, false)
         && !alias_evidence(true, 0, true, false, true)
 }
+
+#[flux::sig(fn() -> bool[true])]
+pub fn deployed_arch_classification_boundaries() -> bool {
+    matches!(
+        lambda_flux_core::arch_classification(200, 10_000, 100, 90),
+        lambda_flux_core::Classification::Priced { .. }
+    ) && matches!(
+        lambda_flux_core::arch_classification(200, 10_000, 100, 91),
+        lambda_flux_core::Classification::NotEligible
+    )
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn arch_classification_overflow_is_not_assessed() -> bool {
+    matches!(
+        lambda_flux_core::arch_classification(1_000_000_000_000_000_000_000_000_000_000_000_000, 10_000, 100, 90),
+        lambda_flux_core::Classification::NotAssessed(lambda_flux_core::NotAssessedReason::ArithmeticOverflow)
+    )
+}

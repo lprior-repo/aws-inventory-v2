@@ -35,6 +35,14 @@ use vstd::prelude::{verus_spec, verus_verify};
 
 #[cfg(inventory_verus)]
 verus! {
+    pub open spec fn truncated_micros_spec(raw: int) -> int {
+        if raw >= 0 {
+            raw / 10_000
+        } else {
+            0 - ((0 - (raw + 1)) / 10_000) - (if (0 - (raw + 1)) % 10_000 == 9_999 { 1 } else { 0 })
+        }
+    }
+
     pub open spec fn discount_qualified_spec(x86: i128, arm: i128) -> bool {
         if x86 <= 0 || arm < 0 || arm > x86 {
             false
@@ -218,6 +226,8 @@ pub(super) fn checked_difference(left: i128, right: i128) -> Option<i128> {
     left.checked_sub(right)
 }
 #[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
 #[allow(clippy::arithmetic_side_effects)]
 pub(super) fn truncated_micros(raw: i128) -> i128 {
     if raw < 0 {
@@ -245,4 +255,18 @@ pub(super) fn architecture_delta_micros(
     let spread = checked_difference(x86, arm)?;
     let raw = checked_product(partial, spread)?;
     Some(truncated_micros(raw))
+}
+
+#[allow(clippy::arithmetic_side_effects)]
+pub(super) fn arch_classification(duration: i128, share: i128, x86: i128, arm: i128) -> Classification {
+    if !discount_qualified(x86, arm) {
+        return Classification::NotEligible;
+    }
+    match architecture_delta_micros(duration, share, x86, arm) {
+        Some(delta) if delta > 0 => Classification::Priced {
+            monthly_savings: delta,
+        },
+        Some(delta) => Classification::BelowThreshold { monthly_cost: delta },
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    }
 }

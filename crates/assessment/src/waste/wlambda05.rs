@@ -117,11 +117,6 @@ pub open spec fn checked_i128_difference_spec(left: i128, right: i128) -> Option
     checked_i128(left as int - right as int)
 }
 
-pub open spec fn arch_delta_spec(ev: FunctionEvidence, x86: int, arm: int) -> int {
-    ev.duration_gb_seconds.unwrap_or(0) * ev.arch_share_scaled.unwrap_or(0)
-        * (x86 - arm) / 10_000
-}
-
 pub open spec fn delta_classification_spec(cost: int) -> Classification {
     if cost < i128::MIN as int || cost > i128::MAX as int {
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
@@ -129,6 +124,85 @@ pub open spec fn delta_classification_spec(cost: int) -> Classification {
         Classification::Priced { monthly_savings: cost as i128 }
     } else {
         Classification::BelowThreshold { monthly_cost: cost as i128 }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
+fn rates_valid_exec(rates: LambdaRates) -> bool {
+    (match rates.x86_rate_per_gb_second { Some(value) => value >= 0, None => true })
+        && (match rates.arm_rate_per_gb_second { Some(value) => value >= 0, None => true })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_i128_product_spec(left, right)))]
+fn checked_i128_product_exec(left: i128, right: i128) -> Option<i128> {
+    left.checked_mul(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_i128_difference_spec(left, right)))]
+fn checked_i128_difference_exec(left: i128, right: i128) -> Option<i128> {
+    left.checked_sub(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_arch_spec(ev, policy, rates)))]
+fn classify_arch_with_rates(
+    ev: FunctionEvidence,
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> Classification {
+    match ev.architecture {
+        Architecture::Arm64 => Classification::NotEligible,
+        Architecture::X86_64 => match ev.architecture_compatible {
+            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
+            Some(false) => Classification::NotEligible,
+            Some(true) => match ev.duration_gb_seconds {
+                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
+                Some(duration) => match ev.requests {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
+                    Some(_) => match ev.arch_share_scaled {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
+                        Some(share) => {
+                            if !quantities_valid_exec(ev) {
+                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                            } else if !rates_valid_exec(rates) {
+                                Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                            } else {
+                                match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
+                                    (None, _) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                                    (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+                                    (Some(x86), Some(arm)) => {
+                                        if !flux_core::discount_qualified(x86, arm) {
+                                            Classification::NotEligible
+                                        } else {
+                                            match checked_i128_product_exec(duration, share) {
+                                                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                                Some(partial) => match checked_i128_difference_exec(x86, arm) {
+                                                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                                    Some(spread) => match checked_i128_product_exec(partial, spread) {
+                                                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                                        Some(raw) => {
+                                                            let cost = flux_core::truncated_micros(raw);
+                                                            if cost > 0 {
+                                                                Classification::Priced { monthly_savings: cost }
+                                                            } else {
+                                                                Classification::BelowThreshold { monthly_cost: cost }
+                                                            }
+                                                        }
+                                                    },
+                                                },
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                },
+            },
+        },
     }
 }
 
@@ -180,7 +254,7 @@ pub open spec fn classify_arch_spec(
                     None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                     Some(spread) => match checked_i128_product_spec(partial, spread) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(delta) => delta_classification_spec(delta as int / 10_000),
+                        Some(delta) => delta_classification_spec(flux_core::truncated_micros_spec(delta as int)),
                     },
                 },
             },
@@ -563,17 +637,6 @@ fn rates_valid(rates: LambdaRates) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
-fn delta_classification(cost: i128) -> Classification {
-    if cost > 0 {
-        Classification::Priced {
-            monthly_savings: cost,
-        }
-    } else {
-        Classification::BelowThreshold { monthly_cost: cost }
-    }
-}
-
-#[cfg(not(inventory_verus))]
 fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
     classify_arch_with_price_result(ev, policy, Ok(rates))
 }
@@ -621,13 +684,7 @@ fn classify_arch_with_price_result(
     else {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     };
-    if !flux_core::discount_qualified(x86, arm) {
-        return Classification::NotEligible;
-    }
-    let Some(delta) = flux_core::architecture_delta_micros(duration, share, x86, arm) else {
-        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-    };
-    delta_classification(delta)
+    flux_core::arch_classification(duration, share, x86, arm)
 }
 
 #[cfg(not(inventory_verus))]

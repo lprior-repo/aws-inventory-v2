@@ -30,6 +30,8 @@ X86Fn(duration, requests, share) ==
 ArmFn(duration, requests, share) ==
     [arch |-> "arm64", duration |-> duration, requests |-> requests,
      share |-> share, aliasState |-> "unobserved", compatibilityKnown |-> TRUE, compatible |-> TRUE]
+TestAliasNames == {"test-cleanup", "test-x"}
+
 AliasFn(state) ==
     [arch |-> "arm64", duration |-> -1, requests |-> -1,
      share |-> -1, aliasState |-> state,
@@ -155,7 +157,7 @@ Eligible(input) ==
             /\ DiscountQualified(input.rates)
             /\ HelperDelta(input, input.rates) > 0
     ELSE IF input.check = "expired-test-alias" THEN
-        input.fn.aliasName \in {"test-cleanup"}
+        input.fn.aliasName \in TestAliasNames
             /\ input.fn.aliasTargetsComplete
             /\ input.fn.invocations90d = 0 /\ input.fn.referencesComplete
             /\ ~input.fn.productionReference /\ ~input.fn.eventSourceMapping
@@ -192,7 +194,7 @@ HelperClassify(input, rates) ==
         THEN "not-assessed"
         ELSE IF input.fn.invocations90d < 0
              THEN "not-assessed"
-             ELSE IF ~(input.fn.aliasName \in {"test-cleanup"})
+             ELSE IF ~(input.fn.aliasName \in TestAliasNames)
                   \/ input.fn.invocations90d # 0
                   \/ input.fn.productionReference
                   \/ input.fn.eventSourceMapping
@@ -241,7 +243,7 @@ Classify(input) ==
         THEN "not-assessed"
         ELSE IF input.fn.invocations90d < 0
              THEN "not-assessed"
-             ELSE IF ~(input.fn.aliasName \in {"test-cleanup"})
+             ELSE IF ~(input.fn.aliasName \in TestAliasNames)
                   \/ input.fn.invocations90d # 0
                   \/ input.fn.productionReference
                   \/ input.fn.eventSourceMapping

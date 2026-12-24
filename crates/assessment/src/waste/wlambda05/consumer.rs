@@ -4,7 +4,7 @@ use super::{
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
-use inventory_core::inventory::ResourceKey;
+use inventory_core::inventory::{Region, ResourceKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaBinding {
@@ -14,6 +14,9 @@ pub struct LambdaBinding {
     pub evidence_reference: EvidenceReference,
     pub period: u64,
     pub observed_architecture_compatible: Option<bool>,
+    pub observed_duration_gb_seconds: Option<i128>,
+    pub observed_requests: Option<i128>,
+    pub observed_arch_share_scaled: Option<i128>,
     pub observed_alias_name: Option<[u8; 128]>,
     pub observed_alias_invocations_90d: Option<i128>,
     pub observed_alias_references_complete: Option<bool>,
@@ -74,7 +77,7 @@ pub fn classify_batch(
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> Vec<LambdaResult> {
-    classify_batch_with_rates(view, inputs, policy, Ok(rates))
+    classify_batch_with_rates(view, inputs, policy, Ok(rates), None)
 }
 
 pub fn classify_batch_with_price_index(
@@ -83,7 +86,13 @@ pub fn classify_batch_with_price_index(
     policy: LambdaPolicy,
     index: &crate::prices::p02::PriceIndex,
 ) -> Vec<LambdaResult> {
-    classify_batch_with_rates(view, inputs, policy, LambdaRates::from_price_index(index))
+    classify_batch_with_rates(
+        view,
+        inputs,
+        policy,
+        LambdaRates::from_price_index(index),
+        Some(index.region()),
+    )
 }
 
 fn classify_batch_with_rates(
@@ -91,6 +100,7 @@ fn classify_batch_with_rates(
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
     rates: Result<LambdaRates, super::LambdaPriceError>,
+    price_region: Option<&Region>,
 ) -> Vec<LambdaResult> {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
@@ -106,6 +116,11 @@ fn classify_batch_with_rates(
             CheckId::ArchPriceDelta => {
                 input.evidence.architecture_compatible
                     == input.binding.observed_architecture_compatible
+                    && input.evidence.duration_gb_seconds
+                        == input.binding.observed_duration_gb_seconds
+                    && input.evidence.requests == input.binding.observed_requests
+                    && input.evidence.arch_share_scaled == input.binding.observed_arch_share_scaled
+                    && price_region.is_none_or(|region| region == &input.binding.resource.region)
             }
             CheckId::ExpiredTestAlias => {
                 input.evidence.alias_name == input.binding.observed_alias_name
