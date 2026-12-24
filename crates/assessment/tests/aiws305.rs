@@ -276,7 +276,7 @@ fn scaled_interval_consumer_case(months: u32) -> Result<(), Box<dyn Error>> {
         ),
         (
             CheckId::UnusedReplicationDestination,
-            replication(Some(50), Some(60)),
+            replication(Some(50), Some(120)),
             TransitionMeasurement::default(),
             "ws305.scaled.replication",
             Classification::Priced { monthly_cents: 123 },
@@ -376,7 +376,7 @@ fn protection_and_retention_block_each_check_at_the_consumer() -> Result<(), Box
         ),
         (
             CheckId::UnusedReplicationDestination,
-            replication(Some(50), Some(60)),
+            replication(Some(50), Some(120)),
             "ws305.protected.replication",
             REPLICATION_RULE_ID,
         ),
@@ -567,8 +567,12 @@ fn transition(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
         destination_gib: None,
         days_unused: None,
         object_billing: ObjectBillingEvidence {
-            minimum_billable_size_bytes: None,
+            minimum_billable_size_bytes: Some(131_072),
             access_log_coverage: AccessLogCoverage::Missing,
+            small_object_count: Some(1_000),
+            small_object_bytes: Some(1_000 * 32_768),
+            consumer_count: None,
+            reads_90d: None,
         },
     }
 }
@@ -586,7 +590,11 @@ fn replication(gib: Option<i128>, days: Option<i128>) -> BucketEvidence {
         days_unused: days,
         object_billing: ObjectBillingEvidence {
             minimum_billable_size_bytes: None,
-            access_log_coverage: AccessLogCoverage::Missing,
+            access_log_coverage: AccessLogCoverage::Complete,
+            small_object_count: None,
+            small_object_bytes: None,
+            consumer_count: Some(0),
+            reads_90d: Some(0),
         },
     }
 }
@@ -701,7 +709,7 @@ fn each_check_isolated_through_the_consuming_boundary() -> Result<(), Box<dyn Er
         &mut replication_log,
         &mut builder,
         CheckId::UnusedReplicationDestination,
-        replication(Some(50), Some(60)),
+        replication(Some(50), Some(120)),
         &resource,
         "ws305.replication",
         1,
@@ -1305,7 +1313,7 @@ fn missing_fields_and_dependency_scope_are_unknown_without_guidance() {
         missing_days,
         Classification::NotAssessed(NotAssessedReason::MissingUnusedDays)
     );
-    let mut missing_scope = replication(Some(50), Some(60));
+    let mut missing_scope = replication(Some(50), Some(120));
     missing_scope.replication_scope = None;
     let scope_unknown = classify(
         CheckId::UnusedReplicationDestination,
@@ -1340,7 +1348,7 @@ fn unknown_bucket_observations_never_publish_priced_findings() -> Result<(), Box
         (
             CheckId::UnusedReplicationDestination,
             {
-                let mut evidence = replication(Some(50), Some(60));
+                let mut evidence = replication(Some(50), Some(120));
                 evidence.replication_scope = None;
                 evidence
             },
@@ -1653,7 +1661,7 @@ fn missing_replication_scope_is_unknown_before_valid_result() -> Result<(), Box<
         "AWS::S3::Bucket",
         "missing-scope-first",
     )?;
-    let mut missing_scope = replication(Some(50), Some(60));
+    let mut missing_scope = replication(Some(50), Some(120));
     missing_scope.replication_scope = None;
     let mut log = FindingLog::new();
     let mut builder = ViewBuilder::new();
@@ -1717,7 +1725,7 @@ fn missing_replication_scope_after_valid_result_is_rejected_by_consumer()
         &mut log,
         &mut builder,
         CheckId::UnusedReplicationDestination,
-        replication(Some(50), Some(60)),
+        replication(Some(50), Some(120)),
         &resource,
         "ws305.missing-scope",
         1,
@@ -1725,11 +1733,11 @@ fn missing_replication_scope_after_valid_result_is_rejected_by_consumer()
     assert_eq!(priced, Classification::Priced { monthly_cents: 123 });
     assert_eq!(amount, "1230000");
 
-    let mut missing_scope = replication(Some(50), Some(60));
+    let mut missing_scope = replication(Some(50), Some(120));
     missing_scope.replication_scope = None;
     let (valid_record, valid_quote) = try_fixture_provenance(
         CheckId::UnusedReplicationDestination,
-        replication(Some(50), Some(60)),
+        replication(Some(50), Some(120)),
         &resource,
         2,
         1_772_323_200_000,
@@ -1785,7 +1793,7 @@ fn missing_replication_scope_after_valid_result_is_rejected_by_consumer()
         &mut log,
         &mut builder,
         CheckId::UnusedReplicationDestination,
-        replication(Some(50), Some(60)),
+        replication(Some(50), Some(120)),
         &resource,
         "ws305.missing-scope",
         3,
@@ -1938,7 +1946,7 @@ fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Err
 
     // The deployed storage SKU is 2.46 cents/GiB: 41 GiB is $1.01 and
     // 40 GiB is $0.98, bracketing the policy threshold at the real consumer.
-    let replication_exact = replication(Some(41), Some(30));
+    let replication_exact = replication(Some(41), Some(120));
     let replication_record = BucketEvidenceRecord::new(
         BucketEvidenceSource::ReplicationMetricsAndDependencies,
         &resource,
@@ -2001,7 +2009,7 @@ fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Err
     )?;
     assert_eq!(replication_amount, "1010000");
 
-    let replication_below = replication(Some(40), Some(30));
+    let replication_below = replication(Some(40), Some(120));
     let below_replication_record = BucketEvidenceRecord::new(
         BucketEvidenceSource::ReplicationMetricsAndDependencies,
         &resource,

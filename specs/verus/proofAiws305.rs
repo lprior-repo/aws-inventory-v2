@@ -21,7 +21,7 @@ fn witness_runtime_fixture_component_prices_reach_current_classification() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let transition_outcome = exact_classification(
         CheckId::SmallObjectTransitionOverhead,
@@ -41,7 +41,7 @@ fn witness_runtime_fixture_component_prices_reach_current_classification() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: Some(50),
-        days_unused: Some(60),
+        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let replication_outcome = exact_classification(
         CheckId::UnusedReplicationDestination,
@@ -78,7 +78,7 @@ fn witness_transition_interval_normalization_matches_monthly_result() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(
         CheckId::SmallObjectTransitionOverhead,
@@ -100,7 +100,7 @@ fn witness_transition_priced() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
     assert(outcome == Classification::Priced { monthly_cents: 300 });
@@ -123,7 +123,7 @@ fn witness_replication_priced() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: Some(50),
-        days_unused: Some(60),
+        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
     assert(outcome == Classification::Priced { monthly_cents: 250 });
@@ -146,7 +146,7 @@ fn witness_zero_quantity_componentized_charge_is_priced() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
     assert(outcome == Classification::Priced { monthly_cents: 300 });
@@ -164,7 +164,7 @@ fn witness_zero_quantity_inside_lookback_is_unpriced() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
     assert(outcome == Classification::BelowThreshold { delta_cents: 0 });
@@ -182,7 +182,7 @@ fn witness_missing_quantity_is_unknown() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
     assert(outcome == Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib));
@@ -205,7 +205,7 @@ fn witness_wrong_check_is_not_eligible() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
     assert(outcome == Classification::NotEligible);
@@ -223,7 +223,7 @@ fn witness_missing_dependency_scope_is_unknown() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: Some(50),
-        days_unused: Some(60),
+        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
     assert(outcome == Classification::NotAssessed(NotAssessedReason::MissingReplicationScope));
@@ -241,7 +241,7 @@ fn witness_protected_or_retained_has_no_remediation() {
         cleanup_protected: true,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let rates = RateTable {
         transition_overhead_per_gib_month: Some(3),
@@ -279,7 +279,7 @@ exec fn witness_production_component_arithmetic() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let protected_result = transition_overhead_cents(protected, 25);
     assert(protected_result == Ok(100));
@@ -292,7 +292,7 @@ exec fn witness_production_component_arithmetic() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let transition_charge_result = transition_overhead_cents(transition, 25);
     assert(transition_charge_result == Ok(100));
@@ -306,7 +306,7 @@ exec fn witness_production_component_arithmetic() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: Some(4),
-        days_unused: Some(30),
+        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let replication_charge_result = destination_waste_cents(replication, 25);
     assert(replication_charge_result == Ok(100));
@@ -338,7 +338,7 @@ fn witness_lookback_has_no_savings() {
         cleanup_protected: false,
         retention_active: false,
         destination_gib: None,
-        days_unused: None,
+        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
     };
     let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
     assert(outcome == Classification::BelowThreshold { delta_cents: 0 });

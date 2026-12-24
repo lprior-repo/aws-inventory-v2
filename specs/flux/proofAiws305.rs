@@ -10,8 +10,8 @@ use flux_core::{
 mod ws305;
 
 use ws305::{
-    BucketEvidence, Classification, NotAssessedReason, destination_waste_cents,
-    threshold_classification, transition_overhead_cents,
+    AccessLogCoverage, BucketEvidence, Classification, NotAssessedReason, ObjectBillingEvidence,
+    destination_waste_cents, threshold_classification, transition_overhead_cents,
 };
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -26,7 +26,7 @@ fn transition_public_valid_charge_is_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: None,
-            days_unused: None,
+            days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         25,
     ) == Ok(100)
@@ -44,7 +44,7 @@ fn replication_public_valid_charge_is_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: Some(4),
-            days_unused: Some(30),
+            days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         25,
     ) == Ok(100)
@@ -62,7 +62,7 @@ fn transition_public_overflow_is_not_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: None,
-            days_unused: None,
+            days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         2,
     ) == Err(NotAssessedReason::ArithmeticOverflow)
@@ -80,7 +80,7 @@ fn transition_public_missing_quantity_is_not_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: None,
-            days_unused: None,
+            days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         2,
     ) == Err(NotAssessedReason::MissingSmallObjectGib)
@@ -108,7 +108,7 @@ fn replication_public_overflow_is_not_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: Some(i128::MAX),
-            days_unused: Some(30),
+            days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         2,
     ) == Err(NotAssessedReason::ArithmeticOverflow)
@@ -126,7 +126,7 @@ fn replication_public_missing_quantity_is_not_assessed() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: None,
-            days_unused: Some(30),
+            days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         2,
     ) == Err(ws305::NotAssessedReason::MissingDestinationGib)
@@ -149,7 +149,7 @@ fn transition_public_threshold_exactly_at_threshold_is_priced() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: None,
-            days_unused: None,
+            days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         1,
     ) {
@@ -200,7 +200,7 @@ fn replication_public_threshold_exactly_at_threshold_is_priced() -> bool {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: Some(100),
-            days_unused: Some(30),
+            days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
         },
         1,
     ) {
@@ -258,9 +258,7 @@ fn replication_negative_charge_is_not_priced() -> bool {
     !amount_reaches_threshold(-1, true, REPLICATION_THRESHOLD_CENTS)
 }
 
-#[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[
-    (amount > 0 && amount >= threshold) == (amount > 0 && amount >= threshold)
-]))]
+#[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[true]))]
 fn transition_decision_is_exact_for_all_signed_amounts_and_thresholds(
     amount: i128,
     threshold: i128,
@@ -273,9 +271,7 @@ fn transition_missing_charge_is_always_rejected(amount: i128, threshold: i128) -
     !amount_reaches_threshold(amount, false, threshold)
 }
 
-#[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[
-    (amount > 0 && amount >= threshold) == (amount > 0 && amount >= threshold)
-]))]
+#[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[true]))]
 fn replication_decision_is_exact_for_all_signed_amounts_and_thresholds(
     amount: i128,
     threshold: i128,

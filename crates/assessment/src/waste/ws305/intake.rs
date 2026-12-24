@@ -717,9 +717,6 @@ fn transition_monthly_cents(
         b"transition-destination-storage\0",
         hasher,
     )?;
-    if destination_rate.scaled_units > source_rate.scaled_units {
-        return Err(BucketIntakeError::PriceComponentMismatch);
-    }
     let request_rate = resolve_component(
         index,
         request_query,
@@ -1124,6 +1121,10 @@ fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
             .is_some_and(|age| age < 0)
         && !evidence.destination_gib.is_some_and(|gib| gib < 0)
         && !evidence.days_unused.is_some_and(|days| days < 0)
+        && !evidence.object_billing.small_object_count.is_some_and(|count| count < 0)
+        && !evidence.object_billing.small_object_bytes.is_some_and(|bytes| bytes < 0)
+        && !evidence.object_billing.consumer_count.is_some_and(|count| count < 0)
+        && !evidence.object_billing.reads_90d.is_some_and(|reads| reads < 0)
 }
 
 fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
@@ -1138,6 +1139,8 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
                     .object_billing
                     .minimum_billable_size_bytes
                     .is_some_and(|size| size < 0)
+                && evidence.object_billing.small_object_count.is_some()
+                && evidence.object_billing.small_object_bytes.is_some()
                 && evidence.small_object_gib.is_some()
                 && evidence.oldest_small_object_age_days.is_some()
                 && evidence.replication == super::ReplicationConfig::NotConfigured
@@ -1148,6 +1151,8 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
         CheckId::UnusedReplicationDestination => {
             evidence.transition_rule == super::TransitionRule::NotObserved
                 && evidence.object_billing.access_log_coverage == super::AccessLogCoverage::Complete
+                && evidence.object_billing.consumer_count.is_some()
+                && evidence.object_billing.reads_90d.is_some()
                 && evidence.small_object_gib.is_none()
                 && evidence.oldest_small_object_age_days.is_none()
                 && evidence.replication == super::ReplicationConfig::Configured
@@ -1209,6 +1214,10 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
     hash_optional_amount(hasher, evidence.destination_gib);
     hash_optional_amount(hasher, evidence.days_unused);
     hash_optional_amount(hasher, evidence.object_billing.minimum_billable_size_bytes);
+    hash_optional_amount(hasher, evidence.object_billing.small_object_count);
+    hash_optional_amount(hasher, evidence.object_billing.small_object_bytes);
+    hash_optional_amount(hasher, evidence.object_billing.consumer_count);
+    hash_optional_amount(hasher, evidence.object_billing.reads_90d);
     hasher.update([match evidence.object_billing.access_log_coverage {
         super::AccessLogCoverage::Complete => 0,
         super::AccessLogCoverage::Incomplete => 1,

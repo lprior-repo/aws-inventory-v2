@@ -420,6 +420,10 @@ mod tests {
             object_billing: ObjectBillingEvidence {
                 minimum_billable_size_bytes: Some(131_072),
                 access_log_coverage: AccessLogCoverage::Complete,
+                small_object_count: Some(1_000),
+                small_object_bytes: Some(1_000 * 32_768),
+                consumer_count: Some(0),
+                reads_90d: Some(0),
             },
         }
     }
@@ -438,6 +442,10 @@ mod tests {
             object_billing: ObjectBillingEvidence {
                 minimum_billable_size_bytes: Some(131_072),
                 access_log_coverage: AccessLogCoverage::Complete,
+                small_object_count: Some(1_000),
+                small_object_bytes: Some(1_000 * 32_768),
+                consumer_count: Some(0),
+                reads_90d: Some(0),
             },
         }
     }

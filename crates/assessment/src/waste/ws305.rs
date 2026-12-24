@@ -81,7 +81,7 @@ pub open spec fn replication_policy_spec() -> CheckPolicy {
         aws_source: "s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory",
         evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
         signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
-        lookback_days: 30,
+        lookback_days: 90,
         threshold_cents: 100,
         exclusions: "buckets without configured replication are not eligible",
         remediation: "remove or repurpose the unused replication destination",
@@ -120,12 +120,59 @@ pub open spec fn access_log_coverage_status_spec(evidence: ObjectBillingEvidence
     }
 }
 
+pub open spec fn opt_or_zero(value: Option<i128>) -> int {
+    match value {
+        Some(v) => v as int,
+        None => 0,
+    }
+}
+
+pub open spec fn small_object_evidence_status_spec(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+    match evidence.small_object_count {
+        None => Err(NotAssessedReason::MissingObjectSizeEvidence),
+        Some(count) if count < 0 => Err(NotAssessedReason::InvalidObjectSizeEvidence),
+        Some(_) => match evidence.small_object_bytes {
+            None => Err(NotAssessedReason::MissingObjectSizeEvidence),
+            Some(bytes) if bytes < 0 => Err(NotAssessedReason::InvalidObjectSizeEvidence),
+            Some(_) => Ok(()),
+        },
+    }
+}
+
+pub open spec fn read_evidence_status_spec(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+    match evidence.consumer_count {
+        None => Err(NotAssessedReason::MissingReadEvidence),
+        Some(count) if count < 0 => Err(NotAssessedReason::InvalidReadEvidence),
+        Some(_) => match evidence.reads_90d {
+            None => Err(NotAssessedReason::MissingReadEvidence),
+            Some(reads) if reads < 0 => Err(NotAssessedReason::InvalidReadEvidence),
+            Some(_) => Ok(()),
+        },
+    }
+}
+
+/// Bytes billed beyond the stored small-object bytes: every object is billed at the candidate minimum.
+pub open spec fn billing_penalty_bytes_spec(evidence: ObjectBillingEvidence) -> int {
+    opt_or_zero(evidence.small_object_count) * opt_or_zero(evidence.minimum_billable_size_bytes)
+        - opt_or_zero(evidence.small_object_bytes)
+}
+
+pub open spec fn replication_has_readers_spec(evidence: ObjectBillingEvidence) -> bool {
+    opt_or_zero(evidence.consumer_count) > 0 || opt_or_zero(evidence.reads_90d) > 0
+}
+
 pub open spec fn transition_billing_status_spec(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
-    minimum_billable_size_status_spec(evidence)
+    match minimum_billable_size_status_spec(evidence) {
+        Err(reason) => Err(reason),
+        Ok(()) => small_object_evidence_status_spec(evidence),
+    }
 }
 
 pub open spec fn replication_billing_status_spec(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
-    access_log_coverage_status_spec(evidence)
+    match access_log_coverage_status_spec(evidence) {
+        Err(reason) => Err(reason),
+        Ok(()) => read_evidence_status_spec(evidence),
+    }
 }
 
 
@@ -181,6 +228,9 @@ pub open spec fn classify_spec(
                         Some(age) if age < policy.lookback_days => {
                             Classification::BelowThreshold { delta_cents: 0 }
                         }
+                        Some(_) if billing_penalty_bytes_spec(ev.object_billing) <= 0 => {
+                            Classification::BelowThreshold { delta_cents: 0 }
+                        }
                         Some(_) if ev.small_object_gib.is_none() => {
                             Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib)
                         }
@@ -211,6 +261,9 @@ pub open spec fn classify_spec(
                         Ok(()) => match ev.days_unused {
                             None => Classification::NotAssessed(NotAssessedReason::MissingUnusedDays),
                             Some(days) if days < policy.lookback_days => {
+                                Classification::BelowThreshold { delta_cents: 0 }
+                            }
+                            Some(_) if replication_has_readers_spec(ev.object_billing) => {
                                 Classification::BelowThreshold { delta_cents: 0 }
                             }
                             Some(_) if ev.destination_gib.is_none() => {
@@ -300,7 +353,42 @@ pub fn access_log_coverage_status(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == transition_billing_status_spec(evidence)))]
 pub fn transition_billing_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
-    minimum_billable_size_status(evidence)
+    match minimum_billable_size_status(evidence) {
+        Err(reason) => Err(reason),
+        Ok(()) => small_object_evidence_status(evidence),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == small_object_evidence_status_spec(evidence)))]
+pub fn small_object_evidence_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+    match evidence.small_object_count {
+        None => Err(NotAssessedReason::MissingObjectSizeEvidence),
+        Some(count) if count < 0 => Err(NotAssessedReason::InvalidObjectSizeEvidence),
+        Some(_) => match evidence.small_object_bytes {
+            None => Err(NotAssessedReason::MissingObjectSizeEvidence),
+            Some(bytes) if bytes < 0 => Err(NotAssessedReason::InvalidObjectSizeEvidence),
+            Some(_) => Ok(()),
+        },
+    }
+}
+
+/// Bytes billed beyond the stored small-object bytes, computed over validated evidence.
+pub fn billing_penalty_bytes(evidence: ObjectBillingEvidence) -> Result<i128, NotAssessedReason> {
+    match (
+        evidence.small_object_count,
+        evidence.minimum_billable_size_bytes,
+        evidence.small_object_bytes,
+    ) {
+        (Some(count), Some(minimum), Some(bytes)) => match count.checked_mul(minimum) {
+            Some(billed) => match billed.checked_sub(bytes) {
+                Some(penalty) => Ok(penalty),
+                None => Err(NotAssessedReason::ArithmeticOverflow),
+            },
+            None => Err(NotAssessedReason::ArithmeticOverflow),
+        },
+        _ => Err(NotAssessedReason::MissingObjectSizeEvidence),
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -308,7 +396,30 @@ pub fn transition_billing_status(evidence: ObjectBillingEvidence) -> Result<(), 
 pub fn replication_billing_status(
     evidence: ObjectBillingEvidence,
 ) -> Result<(), NotAssessedReason> {
-    access_log_coverage_status(evidence)
+    match access_log_coverage_status(evidence) {
+        Err(reason) => Err(reason),
+        Ok(()) => read_evidence_status(evidence),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == read_evidence_status_spec(evidence)))]
+pub fn read_evidence_status(evidence: ObjectBillingEvidence) -> Result<(), NotAssessedReason> {
+    match evidence.consumer_count {
+        None => Err(NotAssessedReason::MissingReadEvidence),
+        Some(count) if count < 0 => Err(NotAssessedReason::InvalidReadEvidence),
+        Some(_) => match evidence.reads_90d {
+            None => Err(NotAssessedReason::MissingReadEvidence),
+            Some(reads) if reads < 0 => Err(NotAssessedReason::InvalidReadEvidence),
+            Some(_) => Ok(()),
+        },
+    }
+}
+
+/// A destination with a consumer reference or any read in the window is not waste.
+pub fn replication_has_readers(evidence: ObjectBillingEvidence) -> bool {
+    evidence.consumer_count.is_some_and(|count| count > 0)
+        || evidence.reads_90d.is_some_and(|reads| reads > 0)
 }
 
 // =====================================================================
@@ -401,6 +512,14 @@ pub enum NotAssessedReason {
     MissingAccessLogCoverage,
     #[cfg_attr(flux, flux::variant(NotAssessedReason[13]))]
     IncompleteAccessLogCoverage,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[14]))]
+    MissingObjectSizeEvidence,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[15]))]
+    InvalidObjectSizeEvidence,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[16]))]
+    MissingReadEvidence,
+    #[cfg_attr(flux, flux::variant(NotAssessedReason[17]))]
+    InvalidReadEvidence,
 }
 
 /// The outcome for one (check, bucket) pair.
@@ -452,6 +571,14 @@ pub struct ObjectBillingEvidence {
     pub minimum_billable_size_bytes: Option<i128>,
     /// Completeness of access-log coverage for the required destination observation window.
     pub access_log_coverage: AccessLogCoverage,
+    /// Objects below the candidate minimum billable size, proven from inventory.
+    pub small_object_count: Option<i128>,
+    /// Actual stored bytes of the small objects counted by `small_object_count`.
+    pub small_object_bytes: Option<i128>,
+    /// Consumer or policy references to the replication destination, proven from configuration.
+    pub consumer_count: Option<i128>,
+    /// Read requests against the replication destination over the trailing 90 days.
+    pub reads_90d: Option<i128>,
 }
 
 /// Proven per-bucket evidence. Absent fields mean unknown, never zero.
@@ -535,7 +662,7 @@ pub const REPLICATION_POLICY: CheckPolicy = CheckPolicy {
     aws_source: "s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory",
     evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
     signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
-    lookback_days: 30,
+    lookback_days: 90,
     threshold_cents: flux_core::REPLICATION_THRESHOLD_CENTS,
     exclusions: "buckets without configured replication are not eligible",
     remediation: "remove or repurpose the unused replication destination",
@@ -744,6 +871,13 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
+            let penalty = match billing_penalty_bytes(ev.object_billing) {
+                Ok(penalty) => penalty,
+                Err(reason) => return Classification::NotAssessed(reason),
+            };
+            if penalty <= 0 {
+                return Classification::BelowThreshold { delta_cents: 0 };
+            }
             let _small_gib = match ev.small_object_gib {
                 Some(value) => value,
                 None => {
@@ -865,6 +999,9 @@ pub fn classify_with_policy(
                 }
                 return Classification::BelowThreshold { delta_cents: 0 };
             }
+            if replication_has_readers(ev.object_billing) {
+                return Classification::BelowThreshold { delta_cents: 0 };
+            }
             let _destination_gib = match ev.destination_gib {
                 Some(value) => value,
                 None => {
@@ -962,6 +1099,10 @@ mod tests {
         ObjectBillingEvidence {
             minimum_billable_size_bytes: Some(131_072),
             access_log_coverage: AccessLogCoverage::Complete,
+            small_object_count: Some(1_000),
+            small_object_bytes: Some(1_000 * 32_768),
+            consumer_count: Some(0),
+            reads_90d: Some(0),
         }
     }
 
@@ -1014,6 +1155,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn exact_minimum_size_has_no_billing_penalty() {
+        let mut exact = transition_ev(Some(100), Some(45));
+        exact.object_billing.small_object_bytes = Some(1_000 * 131_072);
+        assert_eq!(
+            classify(CheckId::SmallObjectTransitionOverhead, exact, rates()),
+            Classification::BelowThreshold { delta_cents: 0 }
+        );
+    }
+
+    #[test]
+    fn missing_object_size_evidence_is_not_assessed() {
+        let mut missing = transition_ev(Some(100), Some(45));
+        missing.object_billing.small_object_count = None;
+        assert_eq!(
+            classify(CheckId::SmallObjectTransitionOverhead, missing, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingObjectSizeEvidence)
+        );
+    }
+
+    #[test]
+    fn replication_with_consumer_or_reads_is_not_waste() {
+        let mut consumer = destination_ev(Some(50), Some(120));
+        consumer.object_billing.consumer_count = Some(1);
+        assert_eq!(
+            classify(CheckId::UnusedReplicationDestination, consumer, rates()),
+            Classification::BelowThreshold { delta_cents: 0 }
+        );
+        let mut reads = destination_ev(Some(50), Some(120));
+        reads.object_billing.reads_90d = Some(3);
+        assert_eq!(
+            classify(CheckId::UnusedReplicationDestination, reads, rates()),
+            Classification::BelowThreshold { delta_cents: 0 }
+        );
+    }
+
+    #[test]
+    fn missing_read_evidence_is_not_assessed() {
+        let mut missing = destination_ev(Some(50), Some(120));
+        missing.object_billing.reads_90d = None;
+        assert_eq!(
+            classify(CheckId::UnusedReplicationDestination, missing, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingReadEvidence)
+        );
+    }
+
     // ---- small-object transition overhead happy path ----
 
     #[test]
@@ -1036,7 +1223,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidMinimumBillableSize)
         );
 
-        let mut replication = destination_ev(Some(50), Some(60));
+        let mut replication = destination_ev(Some(50), Some(120));
         replication.object_billing.access_log_coverage = AccessLogCoverage::Missing;
         assert_eq!(
             classify(CheckId::UnusedReplicationDestination, replication, rates()),
@@ -1104,7 +1291,7 @@ mod tests {
     #[test]
     fn destination_priced_when_unused_past_lookback() {
         // 50 GiB * 5 = 250 >= 100 => Priced(250).
-        let e = destination_ev(Some(50), Some(60));
+        let e = destination_ev(Some(50), Some(120));
         let c = classify(CheckId::UnusedReplicationDestination, e, rates());
         assert_eq!(c, Classification::Priced { monthly_cents: 250 });
         assert_eq!(
@@ -1137,7 +1324,7 @@ mod tests {
 
     #[test]
     fn unconfigured_replication_is_not_eligible() {
-        let mut e = destination_ev(Some(50), Some(60));
+        let mut e = destination_ev(Some(50), Some(120));
         e.replication = ReplicationConfig::NotConfigured;
         assert_eq!(
             classify(CheckId::UnusedReplicationDestination, e, rates()),
@@ -1147,7 +1334,7 @@ mod tests {
 
     #[test]
     fn incomplete_or_shared_destination_scope_never_guides_cleanup() {
-        let evidence = destination_ev(Some(50), Some(60));
+        let evidence = destination_ev(Some(50), Some(120));
         let mut missing = evidence;
         missing.replication_scope = None;
         assert_eq!(
@@ -1176,7 +1363,7 @@ mod tests {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: Some(50),
-            days_unused: Some(60),
+            days_unused: Some(120),
             object_billing: complete_object_billing(),
         };
         let a = classify(CheckId::SmallObjectTransitionOverhead, e, rates());
@@ -1239,7 +1426,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnusedReplicationDestination,
-                destination_ev(None, Some(60)),
+                destination_ev(None, Some(120)),
                 rates()
             ),
             Classification::NotAssessed(NotAssessedReason::MissingDestinationGib)
@@ -1271,7 +1458,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnusedReplicationDestination,
-                destination_ev(Some(50), Some(60)),
+                destination_ev(Some(50), Some(120)),
                 r
             ),
             Classification::NotAssessed(NotAssessedReason::MissingDestinationRate)
@@ -1295,7 +1482,7 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::UnusedReplicationDestination,
-                destination_ev(Some(50), Some(60)),
+                destination_ev(Some(50), Some(120)),
                 r
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -1484,7 +1671,7 @@ mod kani_proofs {
             cleanup_protected: false,
             retention_active: false,
             destination_gib: Some(50),
-            days_unused: Some(60),
+            days_unused: Some(120),
             object_billing: complete_object_billing(),
         };
         let rates = RateTable {
@@ -1519,7 +1706,7 @@ mod kani_proofs {
         evidence.replication = ReplicationConfig::Configured;
         evidence.replication_scope = Some(ReplicationScope::ReplicationOnly);
         evidence.destination_gib = Some(50);
-        evidence.days_unused = Some(60);
+        evidence.days_unused = Some(120);
         assert_eq!(
             classify(CheckId::UnusedReplicationDestination, evidence, rates),
             Classification::NotEligible
