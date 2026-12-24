@@ -315,6 +315,39 @@ fn hosted_zone_never_takes_an_hourly_quote() -> TestResult {
 }
 
 #[test]
+fn hosted_zone_price_must_bind_to_its_evidence() -> TestResult {
+    for control in 0..4 {
+        let mut item = observation(PolicyId::UnusedPrivateHostedZone)?;
+        let evidence = item.evidence;
+        item.price = Some(NetworkPrice {
+            subject: evidence.subject.ok_or("missing subject in test fixture")?,
+            interval_ms: evidence
+                .interval_ms
+                .ok_or("missing interval in test fixture")?,
+            source: evidence.source.ok_or("missing source in test fixture")?,
+            provenance: Some(PriceProvenance::AwsPriceList),
+            rate: Rate::new(
+                Money::new(RESOLVER_RATE_SCALED, Currency::USD),
+                Unit::Hours,
+                PriceDate::new(2026, 1, 1)?,
+            ),
+        });
+        let price = price_mut(&mut item)?;
+        match control {
+            0 => price.subject = SubjectId(999_999),
+            1 => price.interval_ms += 1,
+            2 => price.source = AwsSource::Route53Resolver,
+            _ => price.rate = Rate::new(price.rate.amount(), Unit::GBMonth, price.rate.rate_date()),
+        }
+        let result = assess(&item);
+        ensure_eq!(result.decision, Decision::Unknown);
+        ensure_eq!(result.unknown_reason, Some(UnknownReason::ConflictingPrice));
+        ensure_no_savings(&result)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn zero_observation_time_is_unknown_for_each_policy() -> TestResult {
     for id in [
         PolicyId::UnreferencedResolverEndpoint,

@@ -48,12 +48,12 @@ pub struct Assessment {
     pub remediation: Remediation,
 }
 
-fn production_price(evidence: &NetworkEvidence, price: NetworkPrice) -> CorePrice {
+fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: NetworkPrice) -> CorePrice {
     let bindings_match = Some(price.subject) == evidence.subject
         && Some(price.interval_ms) == evidence.interval_ms
         && Some(price.source) == evidence.source
         && price.rate.unit() == Unit::Hours;
-    let amount_minor = if bindings_match && price.provenance.is_some() {
+    let amount_minor = if hourly_quote_applies(id) && bindings_match && price.provenance.is_some() {
         evidence.quantity_scaled.and_then(|quantity| {
             UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(quantity))
                 .ok()
@@ -114,18 +114,19 @@ pub fn assess(observation: &NetworkObservation) -> Assessment {
     let preliminary = evaluate(observation.policy_id, observation.evidence, None);
     if preliminary.decision == Decision::Match
         && preliminary.unpriced_reason == Some(UnpricedReason::MissingPrice)
-        && hourly_quote_applies(observation.policy_id)
         && let Some(price) = observation.price
     {
-        let core_price = production_price(&observation.evidence, price);
-        return public_assessment(
-            evaluate(
-                observation.policy_id,
-                observation.evidence,
-                Some(core_price),
-            ),
-            observation.price,
+        let core_price = production_price(observation.policy_id, &observation.evidence, price);
+        let checked = evaluate(
+            observation.policy_id,
+            observation.evidence,
+            Some(core_price),
         );
+        // A quote that cannot price the policy stays unpriced; only a binding conflict overrides.
+        let keep_checked =
+            hourly_quote_applies(observation.policy_id) || checked.decision == Decision::Unknown;
+        let core = if keep_checked { checked } else { preliminary };
+        return public_assessment(core, observation.price);
     }
     public_assessment(preliminary, observation.price)
 }
