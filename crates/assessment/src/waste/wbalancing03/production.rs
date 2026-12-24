@@ -8,13 +8,11 @@ use crate::evidence::view::{
     ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::prices::p01::{
-    Currency, DecimalScaled, Money, PriceDate as ProductionPriceDate, Unit as ProductionUnit,
+    Currency, DecimalScaled, PriceDate as ProductionPriceDate, Unit as ProductionUnit,
     UsageQuantity, price_quantity,
 };
-use crate::prices::p02::{PriceIndex, PriceInstant};
-use crate::prices::p04::{
-    EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, price_ec2_hours,
-};
+use crate::prices::p01::Money;
+use crate::prices::p02::PriceIndex;
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -33,25 +31,15 @@ pub(super) fn current_epoch_ms() -> Option<u64> {
     u64::try_from(elapsed.as_millis()).ok()
 }
 
-#[allow(clippy::arithmetic_side_effects)]
-fn interval_is_recent(interval: Interval, now_ms: u64) -> bool {
-    interval_fresh(interval.start_ms, interval.end_ms, now_ms)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceIdentity {
     pub check: CheckId,
     pub subject: Subject,
-    pub scope: u64,
     pub source: AwsSource,
     pub unit: Unit,
-    pub region: u64,
     pub interval: Interval,
     pub provenance: Provenance,
     pub evidence_reference: [u8; 32],
-    pub instance_type: Option<InstanceType>,
-    pub platform: Option<InstancePlatform>,
-    pub tenancy: Option<InstanceTenancy>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +51,8 @@ pub struct ProductionPrice {
     source_sha256: [u8; 32],
 }
 
+/// Resolves the on-demand hourly rate for a load balancer's billed reserved
+/// hours from the AWS price index. Target groups are free and never priced.
 pub fn resolve_price(
     request: Request,
     index: &PriceIndex,
@@ -70,16 +60,7 @@ pub fn resolve_price(
     region: &str,
     at: ProductionPriceDate,
 ) -> Result<ProductionPrice, UnpricedReason> {
-    let validated = match validate(request) {
-        Ok(validated) => validated,
-        Err(_) => return Err(UnpricedReason::PriceEvidenceMismatch),
-    };
-    let Some(now_ms) = current_epoch_ms() else {
-        return Err(UnpricedReason::PriceEvidenceMismatch);
-    };
-    if !interval_is_recent(validated.interval, now_ms) {
-        return Err(UnpricedReason::PriceEvidenceMismatch);
-    }
+    let validated = validate(request).map_err(|_| UnpricedReason::PriceEvidenceMismatch)?;
     if index.partition() != Partition::Aws || region_id(region) != validated.subject.region {
         return Err(UnpricedReason::PriceRegionMismatch);
     }
@@ -89,13 +70,13 @@ pub fn resolve_price(
     if at > index.source_date() {
         return Err(UnpricedReason::PriceDateMismatch);
     }
-    if let Some(signal @ Signal::CapacityReservation { .. }) = request.evidence.signal {
-        return resolve_capacity_price(request, validated, index, sku, at, signal);
-    }
-    let (expected_service, expected_usage_suffix) = match validated.request.check {
-        CheckId::UnattachedTargetGroup => ("AWSELB", "TargetGroup-Hours"),
-        CheckId::UnusedCapacityReservation => ("AmazonEC2", "Reservation-Hours"),
+    let expected_service = match validated.request.check {
+        CheckId::UnattachedTargetGroup => return Err(UnpricedReason::FreeResource),
+        CheckId::UnusedCapacityReservation => "AWSELB",
     };
+    let quantity = validated
+        .quantity
+        .ok_or(UnpricedReason::PriceEvidenceMismatch)?;
     let offer = index
         .products()
         .binary_search_by(|offer| offer.sku().cmp(sku))
@@ -111,7 +92,7 @@ pub fn resolve_price(
                     .iter()
                     .any(|(key, value)| key == "servicecode" && value == expected_service)
                 && offer.dimensions().iter().any(|(key, value)| {
-                    key == "usagetype" && value.ends_with(expected_usage_suffix)
+                    key == "usagetype" && value.ends_with("LoadBalancerUsage")
                 })
         })
         .ok_or(UnpricedReason::WrongSku)?;
@@ -152,113 +133,32 @@ pub fn resolve_price(
     } else {
         UnpricedReason::PriceRejected
     })?;
+    let priced = price_quantity(
+        rate,
+        UsageQuantity::new(
+            ProductionUnit::Hours,
+            DecimalScaled::from_scaled(quantity),
+        )
+        .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
+    )
+    .map_err(|_| UnpricedReason::PriceRejected)?;
     Ok(ProductionPrice {
         identity: PriceIdentity {
             check: request.check,
             subject: validated.subject,
-            scope: validated.subject.scope,
             source: validated.source,
             unit: validated.unit,
-            region: validated.subject.region,
             interval: validated.interval,
             provenance: validated.provenance,
             evidence_reference: validated.evidence_reference,
-            instance_type: None,
-            platform: None,
-            tenancy: None,
         },
-        quantity: validated.quantity,
-        amount: price_quantity(
-            rate,
-            UsageQuantity::new(
-                ProductionUnit::Hours,
-                DecimalScaled::from_scaled(validated.quantity),
-            )
-            .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
-        )
-        .map_err(|_| UnpricedReason::PriceRejected)?
-        .amount(),
+        quantity,
+        amount: priced.amount(),
         rate_date: rate.rate_date(),
         source_sha256: *index.source_sha256(),
     })
 }
 
-fn resolve_capacity_price(
-    request: Request,
-    validated: Validated,
-    index: &PriceIndex,
-    sku: &str,
-    at: ProductionPriceDate,
-    signal: Signal,
-) -> Result<ProductionPrice, UnpricedReason> {
-    let Signal::CapacityReservation {
-        instance_type: Some(instance_type),
-        platform: Some(platform),
-        tenancy: Some(tenancy),
-        ..
-    } = signal
-    else {
-        return Err(UnpricedReason::PriceEvidenceMismatch);
-    };
-    let platform_query = match platform {
-        InstancePlatform::Linux => Platform::Linux,
-        InstancePlatform::Windows => Platform::Windows,
-    };
-    let ec2_price = price_ec2_hours(
-        index,
-        Ec2Query {
-            partition: Partition::Aws,
-            family: EC2_FAMILY,
-            instance_type: instance_type.as_str(),
-            platform: platform_query,
-            region: index.region(),
-            operating_system: match platform {
-                InstancePlatform::Linux => OperatingSystem::Linux,
-                InstancePlatform::Windows => OperatingSystem::Windows,
-            },
-            tenancy: match tenancy {
-                InstanceTenancy::Shared => Tenancy::Shared,
-                InstanceTenancy::Dedicated => Tenancy::Dedicated,
-                InstanceTenancy::Host => Tenancy::Host,
-            },
-            license_model: match platform {
-                InstancePlatform::Linux => LicenseModel::NoLicenseRequired,
-                InstancePlatform::Windows => LicenseModel::LicenseIncluded,
-            },
-            hours: UsageQuantity::new(
-                ProductionUnit::Hours,
-                DecimalScaled::from_scaled(validated.quantity),
-            )
-            .map_err(|_| UnpricedReason::PriceUnitMismatch)?,
-            currency: Currency::USD,
-            at: PriceInstant::midnight(at),
-        },
-    )
-    .map_err(|_| UnpricedReason::PriceRejected)?;
-    if ec2_price.offer().sku() != sku {
-        return Err(UnpricedReason::WrongSku);
-    }
-    Ok(ProductionPrice {
-        identity: PriceIdentity {
-            check: request.check,
-            subject: validated.subject,
-            scope: validated.subject.scope,
-            source: validated.source,
-            unit: validated.unit,
-            region: validated.subject.region,
-            interval: validated.interval,
-            provenance: validated.provenance,
-            evidence_reference: validated.evidence_reference,
-            instance_type: Some(instance_type),
-            platform: Some(platform),
-            tenancy: Some(tenancy),
-        },
-        quantity: validated.quantity,
-        amount: ec2_price.amount(),
-        rate_date: ec2_price.rate_date(),
-        source_sha256: *index.source_sha256(),
-    })
-}
 fn identity_hash(identity: &str) -> u64 {
     identity
         .as_bytes()
@@ -280,20 +180,38 @@ pub fn region_id(region: &str) -> u64 {
     identity_hash(region)
 }
 
-fn production_evidence_unavailable(check: CheckId) -> UnknownReason {
-    // The sweep does not collect the listener/rule/ASG closure or ELB billing
-    // and target-allocation evidence required by this check.
-    match check {
-        CheckId::UnattachedTargetGroup => UnknownReason::MissingReferenceClosure,
-        CheckId::UnusedCapacityReservation => UnknownReason::MissingReservationBillingEvidence,
+/// The price observation identifies the source price file, so it is never
+/// zero: the low bit is forced on.
+fn price_provenance(source_sha256: &[u8; 32]) -> Provenance {
+    let head = source_sha256
+        .first_chunk::<8>()
+        .map_or(0, |bytes| u64::from_le_bytes(*bytes));
+    Provenance::AwsPrice(head | 1)
+}
+
+fn quote_of(price: ProductionPrice) -> Quote {
+    Quote {
+        check: price.identity.check,
+        subject: price.identity.subject,
+        interval: price.identity.interval,
+        source: price.identity.source,
+        unit: price.identity.unit,
+        provenance: price.identity.provenance,
+        evidence_reference: price.identity.evidence_reference,
+        price_provenance: price_provenance(&price.source_sha256),
+        quantity: price.quantity,
+        amount_minor: price.amount.scaled_units(),
+        currency: price.amount.currency().code(),
+        rate_date: PriceDate {
+            year: price.rate_date.year(),
+            month: price.rate_date.month(),
+            day: price.rate_date.day(),
+        },
     }
 }
 
-pub fn consume(request: Request, _price: Option<ProductionPrice>) -> Assessment {
-    match validate(request) {
-        Ok(_) => unknown(request, production_evidence_unavailable(request.check)),
-        Err(assessment) => assessment,
-    }
+pub fn consume(request: Request, price: Option<ProductionPrice>) -> Assessment {
+    evaluate_at(request, price.map(quote_of), current_epoch_ms())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -338,28 +256,21 @@ pub enum PublicationError {
     SavingsProjection(#[from] SavingsProjectionError),
 }
 
-#[allow(clippy::indexing_slicing)]
 fn source_details(source: AwsSource) -> Option<(&'static str, &'static str, &'static str)> {
     match source {
-        AwsSource::Elbv2DescribeTargetGroups => Some((
-            "inventory://elbv2/DescribeTargetGroups",
+        AwsSource::Elbv2DescribeLoadBalancers => Some((
+            "inventory://elbv2/DescribeLoadBalancers",
             "elasticloadbalancing",
-            "DescribeTargetGroups",
+            "DescribeLoadBalancers",
         )),
-        AwsSource::Ec2DescribeCapacityReservations => Some((
-            "inventory://ec2/DescribeCapacityReservations",
-            "ec2",
-            "DescribeCapacityReservations",
-        )),
-        AwsSource::Other => None,
+        AwsSource::Elbv2DescribeTargetGroups | AwsSource::Other => None,
     }
 }
 
 fn kind_name(kind: ResourceKind) -> Option<&'static str> {
     match kind {
-        ResourceKind::TargetGroup => Some("AWS::ElasticLoadBalancingV2::TargetGroup"),
-        ResourceKind::CapacityReservation => Some("AWS::EC2::CapacityReservation"),
-        ResourceKind::Other => None,
+        ResourceKind::LoadBalancer => Some("AWS::ElasticLoadBalancingV2::LoadBalancer"),
+        ResourceKind::TargetGroup | ResourceKind::Other => None,
     }
 }
 
@@ -372,9 +283,8 @@ fn usd_amount_text(usd_micros: u64) -> String {
 
 fn unit_name(unit: Unit) -> Option<&'static str> {
     match unit {
-        Unit::TargetGroupHours => Some("target-group-hours"),
-        Unit::InstanceHours => Some("instance-hours"),
-        Unit::Other => None,
+        Unit::LoadBalancerHours => Some("load-balancer-hours"),
+        Unit::TargetGroupHours | Unit::Other => None,
     }
 }
 

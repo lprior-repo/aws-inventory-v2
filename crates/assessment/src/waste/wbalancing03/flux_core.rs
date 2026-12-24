@@ -5,6 +5,9 @@ use vstd::prelude::{verus, verus_spec, verus_verify, *};
 pub const SCALE: i128 = 10_000_000_000;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const LOOKBACK_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const LOOKBACK_SCALED_HOURS: i128 = 720 * SCALE;
+
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, now: u64) -> bool[end >= start && end <= now && now - end <= LOOKBACK_MS]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (end >= start && end <= now && now - end <= LOOKBACK_MS)))]
@@ -12,8 +15,6 @@ pub const LOOKBACK_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub fn interval_fresh(start: u64, end: u64, now: u64) -> bool {
     end >= start && end <= now && now - end <= LOOKBACK_MS
 }
-#[cfg_attr(inventory_verus, verus_verify)]
-pub const LOOKBACK_SCALED_HOURS: i128 = 720 * SCALE;
 
 #[cfg_attr(
     flux,
@@ -46,129 +47,32 @@ pub fn quantity_within(quantity: i128, maximum: i128) -> bool {
     quantity >= 0 && quantity <= maximum
 }
 
-#[cfg_attr(
-    flux,
-    flux::sig(fn(quantity: i128) -> bool[quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS])
-)]
+#[cfg_attr(flux, flux::sig(fn(quantity: i128, units: i128{0 <= units && units <= 65535}) -> bool[quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * units]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS)))]
+#[cfg_attr(inventory_verus, verus_spec(result => requires units >= 0, units <= 65535, ensures result == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * units)))]
 #[allow(clippy::arithmetic_side_effects)]
-pub fn target_group_quantity_within(quantity: i128) -> bool {
-    quantity_within(quantity, LOOKBACK_SCALED_HOURS)
-}
-
-#[cfg_attr(flux, flux::sig(fn(available: i128{0 <= available && available <= 65535}) -> i128{v: v == LOOKBACK_SCALED_HOURS * available}))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires available >= 0, available <= 65535, ensures result == LOOKBACK_SCALED_HOURS * available))]
-#[allow(clippy::arithmetic_side_effects)]
-pub fn capacity_maximum(available: i128) -> i128 {
-    LOOKBACK_SCALED_HOURS * available
-}
-
-#[cfg_attr(flux, flux::sig(fn(quantity: i128, available: i128{0 <= available && available <= 65535}) -> bool{v: v == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * available)}))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires available >= 0, available <= 65535, ensures result == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * available)))]
-pub fn capacity_quantity_within(quantity: i128, available: i128) -> bool {
-    quantity_within(quantity, capacity_maximum(available))
+pub fn reserved_quantity_within(quantity: i128, units: i128) -> bool {
+    quantity_within(quantity, LOOKBACK_SCALED_HOURS * units)
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(kind_matches: bool, source_matches: bool, unit_matches: bool, signal_matches: bool) -> bool[kind_matches && source_matches && unit_matches && signal_matches])
+    flux::sig(fn(reserved_units: u16, quantity: i128) -> bool[(reserved_units == 0) == (quantity == 0)])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (kind_matches && source_matches && unit_matches && signal_matches)))]
-pub fn target_group_inputs_admitted(
-    kind_matches: bool,
-    source_matches: bool,
-    unit_matches: bool,
-    signal_matches: bool,
-) -> bool {
-    kind_matches && source_matches && unit_matches && signal_matches
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == ((reserved_units == 0) == (quantity == 0))))]
+pub fn reserved_units_agree(reserved_units: u16, quantity: i128) -> bool {
+    (reserved_units == 0) == (quantity == 0)
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(kind_matches: bool, source_matches: bool, unit_matches: bool, signal_matches: bool) -> bool[kind_matches && source_matches && unit_matches && signal_matches])
+    flux::sig(fn(listeners: u64, rules: u64, asgs: u64) -> bool[listeners == 0 && rules == 0 && asgs == 0])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (kind_matches && source_matches && unit_matches && signal_matches)))]
-pub fn capacity_reservation_inputs_admitted(
-    kind_matches: bool,
-    source_matches: bool,
-    unit_matches: bool,
-    signal_matches: bool,
-) -> bool {
-    kind_matches && source_matches && unit_matches && signal_matches
-}
-
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(max_attachments_present: bool, unattached_hours_present: bool, reference_count_present: bool) -> bool[max_attachments_present && unattached_hours_present && reference_count_present])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (max_attachments_present && unattached_hours_present && reference_count_present)))]
-pub fn target_group_measurements_present(
-    max_attachments_present: bool,
-    unattached_hours_present: bool,
-    reference_count_present: bool,
-) -> bool {
-    max_attachments_present && unattached_hours_present && reference_count_present
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(total_instances_present: bool, available_instances_present: bool, unused_hours_present: bool, instance_type_present: bool, platform_present: bool, tenancy_present: bool, attached_targets_present: bool) -> bool[total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present && attached_targets_present])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (total_instances_present && available_instances_present && unused_hours_present && instance_type_present && platform_present && tenancy_present && attached_targets_present)))]
-pub fn capacity_reservation_measurements_present(
-    total_instances_present: bool,
-    available_instances_present: bool,
-    unused_hours_present: bool,
-    instance_type_present: bool,
-    platform_present: bool,
-    tenancy_present: bool,
-    attached_targets_present: bool,
-) -> bool {
-    total_instances_present
-        && available_instances_present
-        && unused_hours_present
-        && instance_type_present
-        && platform_present
-        && tenancy_present
-        && attached_targets_present
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(total: u16, available: u16) -> bool[total > 0 && available <= total])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (total > 0 && available <= total)))]
-pub fn capacity_reservation_counts_valid(total: u16, available: u16) -> bool {
-    total > 0 && available <= total
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(available: u16, quantity: i128) -> bool[((available == 0 && quantity == 0) || (available != 0 && quantity != 0))])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == ((available == 0) == (quantity == 0))))]
-pub fn capacity_reservation_counts_agree(available: u16, quantity: i128) -> bool {
-    (available == 0) == (quantity == 0)
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(available: u16, quantity: i128) -> bool[available > 0 && quantity > 0])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (available > 0 && quantity > 0)))]
-pub fn capacity_reservation_is_idle(available: u16, quantity: i128) -> bool {
-    available > 0 && quantity > 0
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (listeners == 0 && rules == 0 && asgs == 0)))]
+pub fn target_group_unreferenced(listeners: u64, rules: u64, asgs: u64) -> bool {
+    listeners == 0 && rules == 0 && asgs == 0
 }
 
 #[cfg_attr(
@@ -177,6 +81,21 @@ pub fn capacity_reservation_is_idle(available: u16, quantity: i128) -> bool {
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (attachments == 0)))]
-pub fn target_group_is_unattached(attachments: u64) -> bool {
+pub fn load_balancer_unattached(attachments: u64) -> bool {
     attachments == 0
+}
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(kind_matches: bool, source_matches: bool, unit_matches: bool, signal_matches: bool) -> bool[kind_matches && source_matches && unit_matches && signal_matches])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (kind_matches && source_matches && unit_matches && signal_matches)))]
+pub fn inputs_admitted(
+    kind_matches: bool,
+    source_matches: bool,
+    unit_matches: bool,
+    signal_matches: bool,
+) -> bool {
+    kind_matches && source_matches && unit_matches && signal_matches
 }

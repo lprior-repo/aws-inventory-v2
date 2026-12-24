@@ -1,32 +1,37 @@
+use std::error::Error;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inventory_assessment::evidence::fact::EvidenceReference;
 use inventory_assessment::waste::wbalancing03::{
-    AwsSource, CheckId, Decision, DependencyScope, Evidence, InstancePlatform, InstanceTenancy,
-    InstanceType, Interval, LOOKBACK_MS, LOOKBACK_SCALED_HOURS, Protection, Provenance,
-    PublicationContext, PublicationError, Request, ResourceKind, Signal, Subject, Unit,
-    UnknownReason, account_identity, consume, consume_and_publish, consume_batch_and_publish,
-    region_id, resource_identity,
+    AwsSource, CheckId, Decision, DependencyScope, Evidence, Interval, LOOKBACK_MS, Listing,
+    NoMatchReason, PublicationContext, PublicationError, Protection, Provenance, Request,
+    ResourceKind, Signal, Subject, Unit, UnknownReason, UnpricedReason, account_identity,
+    consume, consume_and_publish, consume_batch_and_publish, region_id, resource_identity,
 };
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
-const RESOURCE: &str = "tg-0abc123";
+const RESOURCE: &str = "lb-0abc123";
 const EVIDENCE_BYTES: [u8; 32] = [73; 32];
+
+fn evidence_reference() -> EvidenceReference {
+    EvidenceReference::from_bytes(EVIDENCE_BYTES)
+}
 
 fn context() -> PublicationContext<'static> {
     PublicationContext {
         account: ACCOUNT,
         region: REGION,
         resource_id: RESOURCE,
-        evidence_reference: EvidenceReference::from_bytes(EVIDENCE_BYTES),
+        evidence_reference: evidence_reference(),
     }
 }
 
 fn interval() -> Interval {
     let end_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(LOOKBACK_MS))
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
         .unwrap_or(LOOKBACK_MS);
     Interval {
         start_ms: end_ms.saturating_sub(LOOKBACK_MS),
@@ -35,22 +40,37 @@ fn interval() -> Interval {
     }
 }
 
-fn request(check: CheckId, kind: ResourceKind, id: u64) -> Request {
-    let signal = match check {
-        CheckId::UnattachedTargetGroup => Signal::TargetGroup {
-            max_attachments: Some(0),
-            unattached_hours: Some(LOOKBACK_SCALED_HOURS),
-            reference_count: Some(0),
-        },
-        CheckId::UnusedCapacityReservation => Signal::CapacityReservation {
-            total_instances: Some(4),
-            max_available_instances: Some(1),
-            unused_instance_hours: Some(LOOKBACK_SCALED_HOURS),
-            instance_type: InstanceType::parse("m5.large"),
-            platform: Some(InstancePlatform::Linux),
-            tenancy: Some(InstanceTenancy::Shared),
-            attached_targets: Some(0),
-        },
+fn clean_listing() -> Option<Listing> {
+    Some(Listing {
+        count: 0,
+        complete: true,
+    })
+}
+
+fn request(check: CheckId) -> Request {
+    let (kind, id, source, unit, signal) = match check {
+        CheckId::UnattachedTargetGroup => (
+            ResourceKind::TargetGroup,
+            101,
+            AwsSource::Elbv2DescribeTargetGroups,
+            Unit::TargetGroupHours,
+            Signal::TargetGroup {
+                listeners: clean_listing(),
+                rules: clean_listing(),
+                asgs: clean_listing(),
+            },
+        ),
+        CheckId::UnusedCapacityReservation => (
+            ResourceKind::LoadBalancer,
+            201,
+            AwsSource::Elbv2DescribeLoadBalancers,
+            Unit::LoadBalancerHours,
+            Signal::LoadBalancer {
+                reserved_units: Some(1),
+                billed_reserved_hours: Some(10_000_000_000),
+                attached_targets: Some(0),
+            },
+        ),
     };
     Request {
         check,
@@ -64,18 +84,9 @@ fn request(check: CheckId, kind: ResourceKind, id: u64) -> Request {
                 region: region_id(REGION),
             }),
             interval: Some(interval()),
-            source: Some(match check {
-                CheckId::UnattachedTargetGroup => AwsSource::Elbv2DescribeTargetGroups,
-                CheckId::UnusedCapacityReservation => AwsSource::Ec2DescribeCapacityReservations,
-            }),
-            unit: Some(match check {
-                CheckId::UnattachedTargetGroup => Unit::TargetGroupHours,
-                CheckId::UnusedCapacityReservation => Unit::InstanceHours,
-            }),
-            provenance: Some(Provenance::AwsApi(match check {
-                CheckId::UnattachedTargetGroup => 41,
-                CheckId::UnusedCapacityReservation => 42,
-            })),
+            source: Some(source),
+            unit: Some(unit),
+            provenance: Some(Provenance::AwsApi(41)),
             evidence_reference: EVIDENCE_BYTES,
             dependency_scope: Some(DependencyScope {
                 scope: 77,
@@ -88,81 +99,71 @@ fn request(check: CheckId, kind: ResourceKind, id: u64) -> Request {
 }
 
 #[test]
-fn checks_without_production_reference_and_billing_sources_never_publish() {
-    let target = request(
-        CheckId::UnattachedTargetGroup,
-        ResourceKind::TargetGroup,
-        101,
-    );
-    let capacity = request(
-        CheckId::UnusedCapacityReservation,
-        ResourceKind::CapacityReservation,
-        201,
-    );
-    let target_assessment = consume(target, None);
+fn unpriced_checks_are_never_published() {
+    let target = consume(request(CheckId::UnattachedTargetGroup), None).decision;
     assert_eq!(
-        target_assessment.decision,
-        Decision::Unknown(UnknownReason::MissingReferenceClosure)
+        target,
+        Decision::Unpriced(UnpricedReason::FreeResource)
     );
-    let capacity_assessment = consume(capacity, None);
-    assert_eq!(
-        capacity_assessment.decision,
-        Decision::Unknown(UnknownReason::MissingReservationBillingEvidence)
-    );
-    assert!(
-        consume_and_publish(
-            target,
-            None,
-            ACCOUNT,
-            REGION,
-            RESOURCE,
-            EvidenceReference::from_bytes(EVIDENCE_BYTES),
-        )
-        .is_err_and(|error| matches!(error, PublicationError::NotPriced))
-    );
-    assert!(
-        consume_and_publish(
-            capacity,
-            None,
-            ACCOUNT,
-            REGION,
-            RESOURCE,
-            EvidenceReference::from_bytes(EVIDENCE_BYTES),
-        )
-        .is_err_and(|error| matches!(error, PublicationError::NotPriced))
-    );
+    let balancer = consume(request(CheckId::UnusedCapacityReservation), None).decision;
+    assert_eq!(balancer, Decision::Unpriced(UnpricedReason::MissingRate));
 
-    let requests = [target, capacity, target, capacity];
-    let prices = [None; 4];
-    let contexts = [context(); 4];
-    let batch = consume_batch_and_publish(&requests, &prices, &contexts).unwrap();
-    assert_eq!(
-        batch.assessments,
-        vec![target_assessment, capacity_assessment]
+    let refused = consume_and_publish(
+        request(CheckId::UnusedCapacityReservation),
+        None,
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
     );
-    assert!(batch.publications.is_empty());
+    assert!(matches!(refused, Err(PublicationError::NotPriced)));
 }
 
 #[test]
-fn incomplete_signals_remain_unassessed_before_source_availability_gate() {
-    let mut target = request(
-        CheckId::UnattachedTargetGroup,
-        ResourceKind::TargetGroup,
-        101,
+fn identical_batch_rows_collapse_without_publishing() -> Result<(), Box<dyn Error>> {
+    let requests = [
+        request(CheckId::UnattachedTargetGroup),
+        request(CheckId::UnusedCapacityReservation),
+        request(CheckId::UnattachedTargetGroup),
+        request(CheckId::UnusedCapacityReservation),
+    ];
+    let prices = [None, None, None, None];
+    let contexts = [context(), context(), context(), context()];
+    let batch = consume_batch_and_publish(&requests, &prices, &contexts)?;
+    assert_eq!(batch.assessments.len(), 2);
+    assert!(batch.publications.is_empty());
+    Ok(())
+}
+
+#[test]
+fn active_target_group_reference_is_a_counterexample_not_a_saving() {
+    let mut target = request(CheckId::UnattachedTargetGroup);
+    target.evidence.signal = Some(Signal::TargetGroup {
+        listeners: Some(Listing {
+            count: 1,
+            complete: true,
+        }),
+        rules: clean_listing(),
+        asgs: clean_listing(),
+    });
+    assert_eq!(
+        consume(target, None).decision,
+        Decision::NoMatch(NoMatchReason::ActiveCounterexample)
     );
+}
+
+#[test]
+fn missing_signals_remain_unknown_for_both_checks() {
+    let mut target = request(CheckId::UnattachedTargetGroup);
     target.evidence.signal = None;
-    let mut capacity = request(
-        CheckId::UnusedCapacityReservation,
-        ResourceKind::CapacityReservation,
-        201,
-    );
-    capacity.evidence.signal = None;
+    let mut balancer = request(CheckId::UnusedCapacityReservation);
+    balancer.evidence.signal = None;
     assert_eq!(
         consume(target, None).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
     );
     assert_eq!(
-        consume(capacity, None).decision,
+        consume(balancer, None).decision,
         Decision::Unknown(UnknownReason::MissingSignal)
     );
 }
