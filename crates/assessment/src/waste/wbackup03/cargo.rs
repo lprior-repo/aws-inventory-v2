@@ -689,11 +689,11 @@ pub(crate) fn duplicate_rule_pair_count(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) struct DerivedSchedulePair {
-    pub(crate) active: Observed<bool>,
-    pub(crate) rule_id: Vec<u8>,
-    pub(crate) frequency: Vec<u8>,
-    pub(crate) expression: Vec<u8>,
+pub struct DerivedSchedulePair {
+    pub active: Observed<bool>,
+    pub rule_id: Vec<u8>,
+    pub frequency: Vec<u8>,
+    pub expression: Vec<u8>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -720,14 +720,23 @@ pub(crate) fn derive_active_schedule_pairs(
         decreases pairs.len(),
     ))]
     while !pairs.is_empty() {
+        proof! {
+            assert(pairs@[pairs@.len() as int - 1] == original[pairs@.len() as int - 1]);
+        }
         let pair = match pairs.pop() {
             Some(pair) => pair,
             None => break,
         };
+        proof! {
+            assert(original[pairs@.len() as int].active == pair.active);
+        }
         match pair.active {
             Observed::Missing | Observed::Partial => {
                 proof! {
                     reveal(derived_outcome_spec);
+                    assert(exists|i: int| 0 <= i < original.len()
+                        && (original[i].active == Observed::Missing
+                            || original[i].active == Observed::Partial));
                 }
                 return (Observed::Missing, Observed::Missing);
             }
@@ -741,6 +750,12 @@ pub(crate) fn derive_active_schedule_pairs(
         }
     }
     proof! {
+        assert(pairs@.len() == 0);
+        assert(rule_ids@ == active_rule_ids(original, 0));
+        assert(frequencies@ == active_frequencies(original, 0));
+        assert(expressions@ == active_expressions(original, 0));
+        assert(forall|i: int| 0 <= i < original.len() ==>
+            original[i].active != Observed::Missing && original[i].active != Observed::Partial);
         reveal(derived_outcome_spec);
     }
     let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
