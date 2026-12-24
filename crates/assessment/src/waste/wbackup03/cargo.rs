@@ -683,6 +683,7 @@ pub(crate) fn duplicate_rule_pair_count(
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) struct DerivedSchedulePair {
     pub(crate) active: Observed<bool>,
     pub(crate) rule_id: Vec<u8>,
@@ -692,18 +693,21 @@ pub(crate) struct DerivedSchedulePair {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (exists|i: int| 0 <= i < old(pairs)@.len()
-        && (old(pairs)@[i].active == Observed::Missing
-            || old(pairs)@[i].active == Observed::Partial))
-        ==> result == (Observed::Missing, Observed::Missing),
+    result == derived_outcome_spec(pairs@),
 ))]
 pub(crate) fn derive_active_schedule_pairs(
-    pairs: &mut Vec<DerivedSchedulePair>,
+    pairs: &Vec<DerivedSchedulePair>,
 ) -> (Observed<bool>, Observed<i64>) {
+    let mut rule_ids: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
+    let mut frequencies: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
+    let mut expressions: Vec<Vec<u8>> = Vec::with_capacity(pairs.len());
     let mut index = 0;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             index <= pairs.len(),
+            rule_ids@ == active_rule_ids(pairs@, index as int),
+            frequencies@ == active_frequencies(pairs@, index as int),
+            expressions@ == active_expressions(pairs@, index as int),
             forall|item: int| 0 <= item < index ==>
                 pairs@[item].active != Observed::Missing
                     && pairs@[item].active != Observed::Partial,
@@ -714,28 +718,15 @@ pub(crate) fn derive_active_schedule_pairs(
             Observed::Missing | Observed::Partial => {
                 return (Observed::Missing, Observed::Missing);
             }
-            Observed::Known(_) => {}
+            Observed::Known(active) => {
+                if active {
+                    rule_ids.push(pairs[index].rule_id.clone());
+                    frequencies.push(pairs[index].frequency.clone());
+                    expressions.push(pairs[index].expression.clone());
+                }
+            }
         }
         index += 1;
-    }
-    let mut rule_ids = Vec::with_capacity(pairs.len());
-    let mut frequencies = Vec::with_capacity(pairs.len());
-    let mut expressions = Vec::with_capacity(pairs.len());
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            rule_ids.len() == frequencies.len(),
-            rule_ids.len() == expressions.len(),
-        decreases pairs.len(),
-    ))]
-    loop {
-        let Some(pair) = pairs.pop() else {
-            break;
-        };
-        if pair.active == Observed::Known(true) {
-            rule_ids.push(pair.rule_id);
-            frequencies.push(pair.frequency);
-            expressions.push(pair.expression);
-        }
     }
     let (duplicate, count) = duplicate_rule_pair_count(rule_ids, frequencies, expressions);
     if count < 0 {
@@ -797,7 +788,7 @@ mod schedule_pair_identity {
                 expression,
             });
         }
-        derive_active_schedule_pairs(&mut identities)
+        derive_active_schedule_pairs(&identities)
     }
 }
 

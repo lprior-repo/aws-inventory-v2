@@ -123,6 +123,61 @@ pub open spec fn duplicate_rule_pair_count_spec(
     }
 }
 
+pub open spec fn active_rule_ids(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+    decreases end,
+{
+    if end <= 0 {
+        Seq::empty()
+    } else if pairs[end - 1].active == Observed::Known(true) {
+        active_rule_ids(pairs, end - 1).push(pairs[end - 1].rule_id)
+    } else {
+        active_rule_ids(pairs, end - 1)
+    }
+}
+
+pub open spec fn active_frequencies(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+    decreases end,
+{
+    if end <= 0 {
+        Seq::empty()
+    } else if pairs[end - 1].active == Observed::Known(true) {
+        active_frequencies(pairs, end - 1).push(pairs[end - 1].frequency)
+    } else {
+        active_frequencies(pairs, end - 1)
+    }
+}
+
+pub open spec fn active_expressions(pairs: Seq<DerivedSchedulePair>, end: int) -> Seq<Vec<u8>>
+    decreases end,
+{
+    if end <= 0 {
+        Seq::empty()
+    } else if pairs[end - 1].active == Observed::Known(true) {
+        active_expressions(pairs, end - 1).push(pairs[end - 1].expression)
+    } else {
+        active_expressions(pairs, end - 1)
+    }
+}
+
+pub open spec fn derived_outcome_spec(pairs: Seq<DerivedSchedulePair>) -> (Observed<bool>, Observed<i64>) {
+    if exists|i: int| 0 <= i < pairs.len()
+        && (pairs[i].active == Observed::Missing || pairs[i].active == Observed::Partial)
+    {
+        (Observed::Missing, Observed::Missing)
+    } else {
+        let counted = duplicate_rule_pair_count_spec(
+            active_rule_ids(pairs, pairs.len() as int),
+            active_frequencies(pairs, pairs.len() as int),
+            active_expressions(pairs, pairs.len() as int),
+        );
+        if counted.1 < 0 {
+            (Observed::Missing, Observed::Missing)
+        } else {
+            (Observed::Known(counted.0), Observed::Known(counted.1 as i64))
+        }
+    }
+}
+
 pub open spec fn age_from_spec(day: i64, window_end: i64) -> Option<i64> {
     let age = window_end as int - day as int;
     if age >= 0 && age <= i64::MAX as int {

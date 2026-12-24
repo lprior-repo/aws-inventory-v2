@@ -188,7 +188,7 @@ fn witness_duplicate_accepted_actual_output() {
 }
 
 fn witness_derive_unknown_active_missing() {
-    let mut pairs = vec![
+    let pairs = vec![
         DerivedSchedulePair {
             active: Observed::Known(true),
             rule_id: vec![114u8],
@@ -202,13 +202,121 @@ fn witness_derive_unknown_active_missing() {
             expression: vec![101u8],
         },
     ];
-    let ghost before = pairs@;
-    let result = derive_active_schedule_pairs(&mut pairs);
+    let result = derive_active_schedule_pairs(&pairs);
     proof {
-        assert(before.len() == 2);
-        assert(before[1].active == Observed::Partial);
+        reveal(derived_outcome_spec);
+        assert(pairs@[1int].active == Observed::Partial);
+        assert(exists|i: int| 0 <= i < pairs@.len()
+            && (pairs@[i].active == Observed::Missing || pairs@[i].active == Observed::Partial));
     }
     assert(result == (Observed::Missing, Observed::Missing));
+}
+
+fn witness_derive_two_active_counts_both() {
+    let pairs = vec![
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8, 98u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+    ];
+    let result = derive_active_schedule_pairs(&pairs);
+    proof {
+        reveal(derived_outcome_spec);
+        reveal_with_fuel(active_rule_ids, 3);
+        reveal_with_fuel(active_frequencies, 3);
+        reveal_with_fuel(active_expressions, 3);
+        reveal(duplicate_rule_pair_count_spec);
+        reveal(duplicate_rule_pair_count_is_valid);
+        reveal(byte_rows);
+        reveal_with_fuel(schedule_pair_max_occurrences_before, 3);
+        reveal_with_fuel(schedule_pair_occurrences_from, 4);
+        assert(pairs@[0int].active == Observed::Known(true));
+        assert(pairs@[1int].active == Observed::Known(true));
+        assert(duplicate_rule_pair_count_spec(
+            active_rule_ids(pairs@, 2),
+            active_frequencies(pairs@, 2),
+            active_expressions(pairs@, 2),
+        ) == (true, 2int));
+    }
+    assert(result == (Observed::Known(true), Observed::Known(2)));
+}
+
+fn witness_derive_inactive_excluded_from_count() {
+    let pairs = vec![
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+        DerivedSchedulePair {
+            active: Observed::Known(false),
+            rule_id: vec![114u8, 98u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+    ];
+    let result = derive_active_schedule_pairs(&pairs);
+    proof {
+        reveal(derived_outcome_spec);
+        reveal_with_fuel(active_rule_ids, 3);
+        reveal_with_fuel(active_frequencies, 3);
+        reveal_with_fuel(active_expressions, 3);
+        reveal(duplicate_rule_pair_count_spec);
+        reveal(duplicate_rule_pair_count_is_valid);
+        reveal(byte_rows);
+        reveal_with_fuel(schedule_pair_max_occurrences_before, 3);
+        reveal_with_fuel(schedule_pair_occurrences_from, 4);
+        assert(pairs@[1int].active == Observed::Known(false));
+        assert(active_rule_ids(pairs@, 2).len() == 1);
+    }
+    assert(result == (Observed::Known(false), Observed::Known(1)));
+}
+
+fn witness_derive_mixed_active_inactive_counts() {
+    let pairs = vec![
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+        DerivedSchedulePair {
+            active: Observed::Known(false),
+            rule_id: vec![114u8, 98u8],
+            frequency: vec![100u8],
+            expression: vec![101u8],
+        },
+        DerivedSchedulePair {
+            active: Observed::Known(true),
+            rule_id: vec![114u8, 99u8],
+            frequency: vec![102u8],
+            expression: vec![103u8],
+        },
+    ];
+    let result = derive_active_schedule_pairs(&pairs);
+    proof {
+        reveal(derived_outcome_spec);
+        reveal_with_fuel(active_rule_ids, 4);
+        reveal_with_fuel(active_frequencies, 4);
+        reveal_with_fuel(active_expressions, 4);
+        reveal(duplicate_rule_pair_count_spec);
+        reveal(duplicate_rule_pair_count_is_valid);
+        reveal(byte_rows);
+        reveal_with_fuel(schedule_pair_max_occurrences_before, 3);
+        reveal_with_fuel(schedule_pair_occurrences_from, 4);
+        assert(pairs@[1int].active == Observed::Known(false));
+        assert(active_rule_ids(pairs@, 3).len() == 2);
+    }
+    assert(result == (Observed::Known(false), Observed::Known(2)));
 }
 
 fn witness_duplicate_short_window_actual_output() {
