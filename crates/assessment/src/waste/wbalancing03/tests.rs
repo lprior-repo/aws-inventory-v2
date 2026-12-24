@@ -98,8 +98,31 @@ fn balancer(units: u16, hours: i128, attached: u64) -> Request {
             reserved_units: Some(units),
             billed_reserved_hours: Some(hours),
             attached_targets: Some(attached),
+            availability_reserve_units: Some(0),
         },
     )
+}
+
+fn quote_for(request: Request, price_provenance: Provenance) -> Option<Quote> {
+    let evidence = request.evidence;
+    Some(Quote {
+        check: request.check,
+        subject: evidence.subject?,
+        interval: evidence.interval?,
+        source: evidence.source?,
+        unit: evidence.unit?,
+        provenance: evidence.provenance?,
+        evidence_reference: evidence.evidence_reference,
+        price_provenance,
+        quantity: 10 * SCALE,
+        amount_minor: 2_500_000_000,
+        currency: *b"USD",
+        rate_date: PriceDate {
+            year: 2026,
+            month: 12,
+            day: 19,
+        },
+    })
 }
 
 fn clean_balancer() -> Request {
@@ -616,5 +639,159 @@ fn batch_publication_publishes_one_priced_load_balancer() -> Result<(), Box<dyn 
     )?;
     assert_eq!(batch.assessments.len(), 1);
     assert_eq!(batch.publications.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn missing_load_balancer_fields_are_unknown_never_priced() -> Result<(), Box<dyn Error>> {
+    let price = priced(clean_balancer(), "0.025")?;
+    let missing = [
+        Signal::LoadBalancer {
+            reserved_units: None,
+            billed_reserved_hours: Some(10 * SCALE),
+            attached_targets: Some(0),
+            availability_reserve_units: Some(0),
+        },
+        Signal::LoadBalancer {
+            reserved_units: Some(1),
+            billed_reserved_hours: None,
+            attached_targets: Some(0),
+            availability_reserve_units: Some(0),
+        },
+        Signal::LoadBalancer {
+            reserved_units: Some(1),
+            billed_reserved_hours: Some(10 * SCALE),
+            attached_targets: None,
+            availability_reserve_units: Some(0),
+        },
+        Signal::LoadBalancer {
+            reserved_units: Some(1),
+            billed_reserved_hours: Some(10 * SCALE),
+            attached_targets: Some(0),
+            availability_reserve_units: None,
+        },
+    ];
+    for signal in missing {
+        let mut request = clean_balancer();
+        request.evidence.signal = Some(signal);
+        assert_eq!(
+            consume(request, Some(price)).decision,
+            Decision::Unknown(UnknownReason::MissingSignal)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn availability_reserve_is_excluded_from_unused_capacity() -> Result<(), Box<dyn Error>> {
+    let base = clean_balancer();
+    let price = priced(base, "0.025")?;
+    let with_reserve = |units: u16, hours: i128, availability: u16| {
+        let mut request = base;
+        request.evidence.signal = Some(Signal::LoadBalancer {
+            reserved_units: Some(units),
+            billed_reserved_hours: Some(hours),
+            attached_targets: Some(0),
+            availability_reserve_units: Some(availability),
+        });
+        request
+    };
+    assert_eq!(
+        consume(with_reserve(1, 10 * SCALE, 1), Some(price)).decision,
+        Decision::NoMatch(NoMatchReason::NotEligible)
+    );
+    assert_eq!(
+        consume(with_reserve(1, 10 * SCALE, 2), Some(price)).decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    assert_eq!(
+        consume(with_reserve(2, 20 * SCALE, 1), Some(price)).decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    assert!(matches!(
+        consume(with_reserve(1, 10 * SCALE, 0), Some(price)).decision,
+        Decision::Priced(_)
+    ));
+    Ok(())
+}
+
+#[test]
+fn freshness_is_exact_at_the_lookback_edge_and_rejects_future_intervals() {
+    let now = 1_800_000_000_000_u64;
+    let fresh_cases = [
+        (
+            clean_balancer(),
+            Decision::Unpriced(UnpricedReason::MissingRate),
+        ),
+        (
+            clean_target(),
+            Decision::Unpriced(UnpricedReason::FreeResource),
+        ),
+    ];
+    for (base, fresh_decision) in fresh_cases {
+        let decide = |end_ms: u64| {
+            let interval = Interval {
+                start_ms: end_ms - LOOKBACK_MS,
+                end_ms,
+                complete: true,
+            };
+            evaluate_at(with_interval(base, interval), None, Some(now)).decision
+        };
+        assert_eq!(decide(now - LOOKBACK_MS), fresh_decision);
+        assert_eq!(decide(now), fresh_decision);
+        assert_eq!(
+            decide(now - LOOKBACK_MS - 1),
+            Decision::Unknown(UnknownReason::StaleInterval)
+        );
+        assert_eq!(
+            decide(now + 1),
+            Decision::Unknown(UnknownReason::StaleInterval)
+        );
+    }
+}
+
+#[test]
+fn batch_accepts_exactly_the_maximum_input_count() -> Result<(), Box<dyn Error>> {
+    let request = clean_balancer();
+    let requests = vec![request; MAX_BATCH_INPUTS];
+    let prices = vec![None; MAX_BATCH_INPUTS];
+    assert_eq!(consume_batch(&requests, &prices)?.len(), 1);
+
+    let price = priced(request, "0.025")?;
+    let context = PublicationContext {
+        account: ACCOUNT,
+        region: REGION,
+        resource_id: RESOURCE,
+        evidence_reference: evidence_reference(),
+    };
+    let batch = consume_batch_and_publish(
+        &requests,
+        &vec![Some(price); MAX_BATCH_INPUTS],
+        &vec![context; MAX_BATCH_INPUTS],
+    )?;
+    assert_eq!(batch.publications.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn unverified_price_provenance_is_unpriced_even_for_a_valid_quote() -> Result<(), Box<dyn Error>> {
+    let interval = interval();
+    let request = with_interval(clean_balancer(), interval);
+    let quote = |provenance| quote_for(request, provenance).ok_or("request evidence is incomplete");
+    assert_eq!(
+        evaluate_at(request, Some(quote(Provenance::AwsPrice(0))?), Some(interval.end_ms))
+            .decision,
+        Decision::Unpriced(UnpricedReason::MissingPriceProvenance)
+    );
+    assert_eq!(
+        evaluate_at(request, Some(quote(Provenance::Estimated(1))?), Some(interval.end_ms))
+            .decision,
+        Decision::Unpriced(UnpricedReason::MissingPriceProvenance)
+    );
+    assert!(matches!(
+        evaluate_at(request, Some(quote(Provenance::AwsPrice(1))?), Some(interval.end_ms))
+            .decision,
+        Decision::Priced(_)
+    ));
     Ok(())
 }

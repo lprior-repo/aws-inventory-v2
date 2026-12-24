@@ -69,6 +69,7 @@ fn request(check: CheckId) -> Request {
                 reserved_units: Some(1),
                 billed_reserved_hours: Some(10_000_000_000),
                 attached_targets: Some(0),
+                availability_reserve_units: Some(0),
             },
         ),
     };

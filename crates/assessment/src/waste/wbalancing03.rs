@@ -108,6 +108,7 @@ pub enum Signal {
         reserved_units: Option<u16>,
         billed_reserved_hours: Option<i128>,
         attached_targets: Option<u64>,
+        availability_reserve_units: Option<u16>,
     },
 }
 
@@ -401,8 +402,10 @@ fn unpriced(validated: &Validated, reason: UnpricedReason) -> Assessment {
 
 /// Checks the signal-specific evidence. Target groups must have complete,
 /// empty listener, rule and ASG reference listings; load balancers must have
-/// exact billed reserved hours that agree with a positive reserved unit count
-/// and no attached eligible targets.
+/// exact billed reserved hours that agree with a positive reserved unit count,
+/// no attached eligible targets, and no units held only for availability. A
+/// reservation entirely held for availability is excluded; a partial split
+/// between availability and unused units cannot be priced from billed hours.
 #[allow(clippy::result_large_err)]
 fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, Assessment> {
     match signal {
@@ -426,16 +429,26 @@ fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, A
             reserved_units,
             billed_reserved_hours,
             attached_targets,
+            availability_reserve_units,
         } => {
-            let (Some(units), Some(hours), Some(attached)) =
-                (reserved_units, billed_reserved_hours, attached_targets)
-            else {
+            let (Some(units), Some(hours), Some(attached), Some(availability)) = (
+                reserved_units,
+                billed_reserved_hours,
+                attached_targets,
+                availability_reserve_units,
+            ) else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
             if units == 0 || !reserved_quantity_within(hours, i128::from(units)) {
                 return Err(unknown(request, UnknownReason::InvalidQuantity));
             }
             if !reserved_units_agree(units, hours) {
+                return Err(unknown(request, UnknownReason::ConflictingEvidence));
+            }
+            if availability == units {
+                return Err(no_match(request, NoMatchReason::NotEligible));
+            }
+            if availability != 0 {
                 return Err(unknown(request, UnknownReason::ConflictingEvidence));
             }
             if !load_balancer_unattached(attached) {
