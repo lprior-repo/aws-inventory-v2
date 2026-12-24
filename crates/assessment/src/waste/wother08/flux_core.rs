@@ -7,7 +7,7 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (expiry <= cutoff),))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(expiry: i128[@expiry], cutoff: i128[@cutoff]) -> bool[expiry <= cutoff])
+    flux::sig(fn(expiry: i128[@e], cutoff: i128[@c]) -> bool[e <= c])
 )]
 pub(crate) const fn expiry_passed(expiry: i128, cutoff: i128) -> bool {
     expiry <= cutoff

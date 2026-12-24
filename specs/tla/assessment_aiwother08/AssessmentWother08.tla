@@ -21,7 +21,8 @@ Cutoff == 9
 
 Envs == {"sandbox", "production", "unobserved"}
 Statuses == {"terminal", "active", "unobserved"}
-Expiries == {"missing", 8, 9, 10, 11}
+ExpiryMissing == -9999
+Expiries == {ExpiryMissing, 8, 9, 10, 11}
 Protections == {"protected", "unprotected", "unobserved"}
 Inventories == {"complete", "missing", "incomplete"}
 Owners == {"clear", "exempt", "missing", "incomplete"}
@@ -39,7 +40,7 @@ CaseList == <<
   Case("unobserved", "terminal", 8, "unprotected", "complete", "clear", "in_scope", "none"),
   Case("sandbox", "unobserved", 8, "unprotected", "complete", "clear", "in_scope", "none"),
   Case("sandbox", "active", 8, "unprotected", "complete", "clear", "in_scope", "none"),
-  Case("sandbox", "terminal", "missing", "unprotected", "complete", "clear", "in_scope", "none"),
+  Case("sandbox", "terminal", ExpiryMissing, "unprotected", "complete", "clear", "in_scope", "none"),
   Case("sandbox", "terminal", 11, "unprotected", "complete", "clear", "in_scope", "none"),
   Case("sandbox", "terminal", 9, "unprotected", "complete", "clear", "in_scope", "none"),
   Case("sandbox", "terminal", 10, "unprotected", "complete", "clear", "in_scope", "none"),
@@ -79,7 +80,7 @@ ClassifyEvidence(c) ==
   ELSE IF c.env = "production" THEN NotEligible
   ELSE IF c.status = "unobserved" THEN NA_MissingStatus
   ELSE IF c.status = "active" THEN NotEligible
-  ELSE IF c.expiry = "missing" THEN NA_MissingExpiry
+  ELSE IF c.expiry = ExpiryMissing THEN NA_MissingExpiry
   ELSE IF c.expiry > Cutoff THEN NotEligible
   ELSE IF c.prot = "unobserved" THEN NA_MissingProtection
   ELSE IF c.prot = "protected" THEN Retained
@@ -135,7 +136,7 @@ FindingRequiresEligibility ==
     records[s] = <<Finding>> =>
       /\ cases[s].env = "sandbox"
       /\ cases[s].status = "terminal"
-      /\ cases[s].expiry # "missing"
+      /\ cases[s].expiry # ExpiryMissing
       /\ cases[s].expiry <= Cutoff
       /\ cases[s].prot = "unprotected"
       /\ cases[s].conflict = "none"

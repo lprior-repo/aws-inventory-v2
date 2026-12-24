@@ -3,7 +3,7 @@
 #[path = "../../crates/assessment/src/waste/wother08/flux_core.rs"]
 mod flux_core;
 
-#[cfg_attr(flux, flux::sig(fn(expiry: i128[@expiry], cutoff: i128[@cutoff]) -> bool[expiry <= cutoff]))]
+#[cfg_attr(flux, flux::sig(fn(expiry: i128[@e], cutoff: i128[@c]) -> bool[e <= c]))]
 pub fn expiry_is_at_or_before_cutoff(expiry: i128, cutoff: i128) -> bool {
     flux_core::expiry_passed(expiry, cutoff)
 }
