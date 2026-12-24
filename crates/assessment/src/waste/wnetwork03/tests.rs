@@ -750,7 +750,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let ids = consumer.finding_ids().unwrap();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
 
         if policy == PolicyId::VpnSustainedIdle {
@@ -772,7 +772,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
             assert_eq!(rejected.savings, Savings::NotAssessed);
             assert_blank_savings(&consumer, policy);
             assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-            assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+            assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         }
 
         let (mut observation, rate) = report_evidence(policy, &resource);
@@ -795,7 +795,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
 
         let publication = apply_one(&mut consumer, valid.clone());
         assert_priced(publication, policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             ids.first().map(|(_, id)| *id)
@@ -818,7 +818,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
 
         let publication = apply_one(&mut consumer, valid);
         assert_priced(publication, policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             ids.first().map(|(_, id)| *id)
@@ -861,7 +861,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() {
         );
 
         assert_priced(apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
@@ -944,7 +944,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert_blank_savings(&consumer, policy);
 
         assert_priced(apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
@@ -985,13 +985,13 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() {
     let first_id = ids_iter.next();
     let second_id = ids_iter.next();
     assert_ne!(first_id, second_id);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5", "5"]);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
 
     let publications = consumer.apply(&batch).unwrap();
     assert_eq!(publications.len(), 2);
     assert_eq!(consumer.findings().count(), 2);
     assert_eq!(consumer.finding_ids().unwrap(), ids);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5", "5"]);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
 }
 
 #[test]
@@ -1015,7 +1015,7 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
     assert_eq!(consumer.findings().count(), 3);
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(true).unwrap()),
-        ["5", "6", "7"],
+        ["50", "60", "70"],
     );
     let finding_ids = consumer.finding_ids().unwrap();
     assert_eq!(finding_ids.len(), 3);
@@ -1043,23 +1043,23 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
     );
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(true).unwrap()),
-        ["", "5", "7"],
+        ["", "50", "70"],
     );
 
     consumer.apply(&[account_request]).unwrap();
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(true).unwrap()),
-        ["5", "6", "7"],
+        ["50", "60", "70"],
     );
 }
 
 #[test]
-fn hourly_report_savings_project_rate_instead_of_aggregate_total() {
+fn hourly_report_savings_project_billed_total_not_rate() {
     let policy = PolicyId::EmptyTransitGateway;
     let resource = resource_for(policy, "tgw-hourly-savings");
     let base = report_request(policy, resource.clone());
     let mut observation = base.request.observation;
-    observation.quantity.as_mut().unwrap().amount_scaled = PRICE_SCALE;
+    observation.quantity.as_mut().unwrap().amount_scaled = 2 * PRICE_SCALE;
     let request =
         ReportRequest::new(Request::new(observation, base.request.rate), resource).unwrap();
     let mut consumer = ReportConsumer::new();
@@ -1070,10 +1070,10 @@ fn hourly_report_savings_project_rate_instead_of_aggregate_total() {
     assert!(matches!(
         publication.savings,
         Savings::Priced(amount)
-            if amount.minor() == 50_000_000_000
-                && amount.quantity_scaled() == PRICE_SCALE
+            if amount.minor() == 100_000_000_000
+                && amount.quantity_scaled() == 2 * PRICE_SCALE
     ));
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["10"]);
     assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
 }
 
@@ -1249,7 +1249,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() {
     let valid = report_request(policy, resource.clone());
     let mut consumer = ReportConsumer::new();
     assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
 
     let (mut observation, rate) = report_evidence(policy, &resource);
     observation.attachments = Some(1);
@@ -1261,7 +1261,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() {
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
 
     assert_priced(apply_one(&mut consumer, valid), policy);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["5"]);
+    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
 }
 
 #[test]

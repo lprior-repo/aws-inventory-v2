@@ -392,9 +392,7 @@ fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, Re
     let Savings::Priced(amount) = publication.savings else {
         return Ok(None);
     };
-    if amount.unit() != Unit::Hours
-        || amount.minor() < 0
-        || amount.minor() % SCALED_TO_MICROS != 0
+    if amount.unit() != Unit::Hours || amount.minor() < 0 || amount.minor() % SCALED_TO_MICROS != 0
     {
         return Ok(None);
     }

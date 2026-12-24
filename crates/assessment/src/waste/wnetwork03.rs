@@ -816,10 +816,9 @@ fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == end_ms as int - start_ms as int))]
 fn interval_duration(start_ms: i64, end_ms: i64) -> i128 {
-    match i128::from(end_ms).checked_sub(i128::from(start_ms)) {
-        Some(duration) => duration,
-        None => 0,
-    }
+    i128::from(end_ms)
+        .checked_sub(i128::from(start_ms))
+        .unwrap_or_default()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
