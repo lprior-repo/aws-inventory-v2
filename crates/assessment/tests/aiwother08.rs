@@ -208,3 +208,77 @@ fn resource_outside_the_stack_inventory_fails_the_whole_stack() {
         ))]
     );
 }
+
+#[test]
+fn missing_status_fails_closed_even_when_expired() {
+    let mut no_status = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    no_status.evidence.status = None;
+    assert_eq!(
+        assess(&[no_status]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::MissingStatus
+        ))]
+    );
+}
+
+#[test]
+fn production_stacks_are_never_eligible() {
+    let mut production = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    production.evidence.environment = Some(Environment::Production);
+    assert!(assess(&[production]).is_empty());
+}
+
+#[test]
+fn every_terminal_stack_state_is_assessed() {
+    let terminal = [
+        StackState::CreateComplete,
+        StackState::UpdateComplete,
+        StackState::RollbackComplete,
+        StackState::UpdateRollbackComplete,
+        StackState::CreateFailed,
+        StackState::RollbackFailed,
+        StackState::UpdateFailed,
+    ];
+    for status in terminal {
+        let mut expired = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+        expired.evidence.status = Some(status);
+        assert_eq!(
+            assess(&[expired]),
+            vec![result(Classification::Finding)],
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
+fn missing_environment_tag_or_assessment_time_fails_closed() {
+    let mut no_environment = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    no_environment.evidence.environment = None;
+    assert_eq!(
+        assess(&[no_environment]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::MissingEnvironmentTag
+        ))]
+    );
+
+    let mut no_assessment_time = record(RESOURCE_A, evidence(Some(NOW - DAY)));
+    no_assessment_time.evidence.assessed_at_unix_seconds = None;
+    assert_eq!(
+        assess(&[no_assessment_time]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::MissingAssessmentTime
+        ))]
+    );
+}
+
+#[test]
+fn assessment_time_that_underflows_the_cutoff_fails_closed() {
+    let mut extreme = record(RESOURCE_A, evidence(Some(i128::MIN)));
+    extreme.evidence.assessed_at_unix_seconds = Some(i128::MIN);
+    assert_eq!(
+        assess(&[extreme]),
+        vec![result(Classification::NotAssessed(
+            NotAssessedReason::InvalidAssessmentTime
+        ))]
+    );
+}
