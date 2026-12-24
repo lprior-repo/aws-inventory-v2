@@ -10,6 +10,10 @@ use vstd::prelude::*;
         && observed_at_ms - started_at_ms >= lookback_days * 86_400_000),
 ))]
 #[cfg_attr(not(inventory_verus), allow(dead_code))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "started_at_ms and lookback_days are range-checked before the subtraction and multiplication"
+)]
 pub(crate) fn observation_interval_covers(
     started_at_ms: i64,
     observed_at_ms: i64,
@@ -34,6 +38,10 @@ pub(crate) fn observation_interval_covers(
         && lookback_days > 0 && lookback_days <= 106_751_991_167
         && observed_at_ms - started_at_ms >= lookback_days * 86_400_000),
 ))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "started_at_ms and lookback_days are range-checked before the subtraction and multiplication"
+)]
 pub(crate) fn observation_interval_covers_i128(
     started_at_ms: i128,
     observed_at_ms: i128,
@@ -85,7 +93,14 @@ pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
     result == (stored_gib > 0
         && stored_gib as int * scaled_usd_per_gigabyte_month as int > i128::MAX as int),
 ))]
-pub(crate) fn monthly_cost_overflows(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> bool {
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "stored_gib > 0 is checked before the division by stored_gib"
+)]
+pub(crate) fn monthly_cost_overflows(
+    stored_gib: i128,
+    scaled_usd_per_gigabyte_month: i128,
+) -> bool {
     #[cfg(inventory_verus)]
     proof! {
         if stored_gib > 0 {

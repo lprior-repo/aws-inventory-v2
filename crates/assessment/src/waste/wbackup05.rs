@@ -637,6 +637,10 @@ fn text_matches(value: &str, expected: &str) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b),))]
+#[expect(
+    clippy::match_like_matches_macro,
+    reason = "explicit variant pairs keep the Verus spec in a form Verus accepts"
+)]
 fn backup_kind_eq(a: BackupKind, b: BackupKind) -> bool {
     match (a, b) {
         (BackupKind::RecoveryPoint, BackupKind::RecoveryPoint) => true,
@@ -1017,17 +1021,29 @@ pub fn classify(
             if matches!(evidence.vault_lock_status, VaultLockStatus::Unknown)
                 || matches!(evidence.protection_status, ProtectionStatus::Unknown)
                 || matches!(evidence.retention_status, RetentionStatus::Unknown)
-                || !matches!(evidence.cluster_absence_proof_status, AbsenceProofStatus::Trusted)
-                || matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Unknown)
+                || !matches!(
+                    evidence.cluster_absence_proof_status,
+                    AbsenceProofStatus::Trusted
+                )
+                || matches!(
+                    evidence.cluster_ownership_status,
+                    ClusterOwnershipStatus::Unknown
+                )
             {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
             }
-            if !matches!(evidence.cluster_inventory_status, ClusterInventoryStatus::Complete) {
+            if !matches!(
+                evidence.cluster_inventory_status,
+                ClusterInventoryStatus::Complete
+            ) {
                 return Classification::NotAssessed(
                     EvidenceUnavailable::IncompleteClusterInventory,
                 );
             }
-            if matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Active) {
+            if matches!(
+                evidence.cluster_ownership_status,
+                ClusterOwnershipStatus::Active
+            ) {
                 return Classification::NotMatched;
             }
             let Some(snapshot_age_days) = evidence.snapshot_age_days else {
@@ -1037,9 +1053,18 @@ pub fn classify(
                 return Classification::NotMatched;
             }
             match flux_core::orphan_snapshot_gate_code(
-                matches!(evidence.cluster_absence_proof_status, AbsenceProofStatus::Trusted),
-                !matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Unknown),
-                matches!(evidence.cluster_ownership_status, ClusterOwnershipStatus::Active),
+                matches!(
+                    evidence.cluster_absence_proof_status,
+                    AbsenceProofStatus::Trusted
+                ),
+                !matches!(
+                    evidence.cluster_ownership_status,
+                    ClusterOwnershipStatus::Unknown
+                ),
+                matches!(
+                    evidence.cluster_ownership_status,
+                    ClusterOwnershipStatus::Active
+                ),
                 !matches!(evidence.vault_lock_status, VaultLockStatus::Unknown),
                 matches!(evidence.vault_lock_status, VaultLockStatus::Disabled),
                 matches!(evidence.protection_status, ProtectionStatus::None),
@@ -1077,7 +1102,10 @@ pub fn classify(
             };
             let scaled_price = rate.scaled_usd_per_gigabyte_month;
             if stored_gib < 0
-                || !matches!(storage_class, BackupStorageClass::Warm | BackupStorageClass::Cold)
+                || !matches!(
+                    storage_class,
+                    BackupStorageClass::Warm | BackupStorageClass::Cold
+                )
                 || scaled_price < 0
                 || !matches!(rate.unit, PriceUnit::GigabyteMonth)
                 || !text_matches(rate.currency, "USD")
@@ -1091,8 +1119,7 @@ pub fn classify(
             if flux_core::monthly_cost_overflows(stored_gib, scaled_price) {
                 return Classification::ArithmeticOverflow;
             }
-            let Some(monthly_cost) = flux_core::monthly_cost(stored_gib, scaled_price)
-            else {
+            let Some(monthly_cost) = flux_core::monthly_cost(stored_gib, scaled_price) else {
                 return Classification::ArithmeticOverflow;
             };
             if measured_charge != monthly_cost {
@@ -1371,6 +1398,10 @@ fn evidence_link_matches(
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the public recommendation API takes its inputs as separate values"
+)]
 pub fn priced_recommendation<'a>(
     check: CheckId,
     evidence: BackupEvidence<'_>,

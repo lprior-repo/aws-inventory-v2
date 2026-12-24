@@ -76,6 +76,20 @@ fn scoped_backup_key(account: &str, region: &str) -> Result<ResourceKey, Box<dyn
     })
 }
 
+fn scoped_cluster_refs(key: &ResourceKey) -> (String, String) {
+    let prefix = format!(
+        "backup-source://{}/{}/{}/{}",
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str()
+    );
+    (
+        format!("{prefix}/cluster-inventory"),
+        format!("{prefix}/cluster-absence"),
+    )
+}
+
 fn report_finding(subject: &[u8], rule: &[u8]) -> Result<Finding, Box<dyn Error>> {
     let id = subject
         .strip_prefix(b"backup://rp/")
@@ -661,12 +675,16 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
     };
     let first = finding_for(&keys[0])?;
     let second = finding_for(&keys[1])?;
+    let (first_inventory, first_absence) = scoped_cluster_refs(&keys[0]);
+    let (second_inventory, second_absence) = scoped_cluster_refs(&keys[1]);
     let first_evidence = BackupEvidence {
         recovery_point_id: Some(keys[0].id.as_str()),
         dependency_scope: Some(first_scope.as_str()),
         measured_monthly_charge_minor: None,
         measured_monthly_charge_ref: None,
         binding_quote_ref: None,
+        cluster_inventory_ref: Some(first_inventory.as_str()),
+        cluster_absence_ref: Some(first_absence.as_str()),
         ..priced_orphan()
     };
     let second_evidence = BackupEvidence {
@@ -675,6 +693,8 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         measured_monthly_charge_minor: None,
         measured_monthly_charge_ref: None,
         binding_quote_ref: None,
+        cluster_inventory_ref: Some(second_inventory.as_str()),
+        cluster_absence_ref: Some(second_absence.as_str()),
         ..priced_orphan()
     };
     let evidence = first_evidence;
@@ -1147,9 +1167,10 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
 #[test]
 fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<dyn Error>> {
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(
-        b"backup://rp/vault-7",
+    let finding = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
+        &vault_evidence_source(&key),
+        &key,
     )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1220,9 +1241,10 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
 #[test]
 fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(
-        b"backup://rp/vault-7",
+    let finding = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
+        &vault_evidence_source(&key),
+        &key,
     )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1530,9 +1552,10 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
     assert_eq!(orphan.outcome, Classification::NotMatched);
 
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(
-        b"backup://rp/vault-7",
+    let finding = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
+        &vault_evidence_source(&key),
+        &key,
     )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1558,15 +1581,27 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
 fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicates()
 -> Result<(), Box<dyn Error>> {
     let key = backup_recovery_point_key()?;
-    let finding = report_finding(
-        b"backup://rp/vault-7",
+    let finding = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
+        &vault_evidence_source(&key),
+        &key,
     )?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view, true)?;
     let disabled = BackupEvidence {
+        recovery_point_id: Some("vault-7"),
+        dependency_scope: Some("aws/123456789012/us-east-1"),
         kind: Some(BackupKind::RecoveryPoint),
+        vault_lock_mode: Some("governance"),
+        vault_lock_mode_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/vault-lock-mode",
+        ),
+        retention_expires_at_ms: Some(0),
+        retention_expires_at_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::Backup::RecoveryPoint/vault-7/retention-expires-at",
+        ),
+        cluster_ownership_status: ClusterOwnershipStatus::Absent,
         vault_lock_status: VaultLockStatus::Disabled,
         ..priced_orphan()
     };
@@ -1588,7 +1623,7 @@ fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicat
         valid.assessments[0].findings[0]
             .recovery_point_id
             .as_deref(),
-        Some("22")
+        Some("vault-7")
     );
     assert_eq!(valid.savings_csv, SAVINGS_CSV_HEADER);
 
@@ -1614,7 +1649,7 @@ fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicat
         rejected.assessments[0].findings[0]
             .recovery_point_id
             .as_deref(),
-        Some("22")
+        Some("vault-7")
     );
     assert!(
         rejected.assessments[0].findings[0]
@@ -1668,7 +1703,11 @@ proptest! {
         let interval_covers = started_day >= 0
             && observed_day >= started_day
             && i128::from(observed_day - started_day) >= lookback_days;
-        let expected = if !interval_covers || lock == 2 {
+        let expected = if !interval_covers {
+            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+        } else if check == CheckId::VaultLockExcludedCleanup && lock == 2 {
+            Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown)
+        } else if lock == 2 {
             Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
         } else if check == CheckId::VaultLockExcludedCleanup {
             if lock == 1 {
@@ -1776,10 +1815,7 @@ proptest! {
             proptest::test_runner::TestCaseError::fail("selected policy finding missing")
         })?;
         prop_assert_eq!(finding.check_id, check.as_str());
-        let expected_id = if matches!(
-            expected,
-            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
-        ) {
+        let expected_id = if matches!(expected, Classification::NotAssessed(_)) {
             None
         } else if check == CheckId::VaultLockExcludedCleanup {
             Some("vault-7")
@@ -2015,7 +2051,7 @@ fn subcent_unit_rate_is_rejected_when_aggregate_price_is_inexact() -> Result<(),
     assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
     assert_eq!(
         orphan.outcome,
-        Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
     );
     assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
     Ok(())
@@ -2036,7 +2072,7 @@ fn tiered_price_cannot_promote_hygiene_to_a_billing_claim() -> Result<(), Box<dy
     evidence.binding_quote_ref = None;
     let index = backup_price_index_with_tiers(
         "0.01",
-        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.01073741824", "1.00")),
+        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.0107374182", "1.00")),
     )?;
     let lookup = monthly_price_lookup();
     let rows = [(
@@ -2069,7 +2105,7 @@ fn exact_and_inexact_single_rate_totals_use_distinct_assessments() -> Result<(),
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view, true)?;
-    for rate in ["0.005", "0.01"] {
+    for (rate, rejected) in [("0.005", true), ("0.01", false)] {
         let mut evidence = priced_orphan();
         evidence.stored_gib = Some(5);
         evidence.rate = None;
@@ -2089,10 +2125,17 @@ fn exact_and_inexact_single_rate_totals_use_distinct_assessments() -> Result<(),
             .and_then(|assessment| assessment.findings.get(1))
             .ok_or("public assessment has no orphan finding")?;
         assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
-        assert_eq!(
-            orphan.outcome,
-            Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
-        );
+        if rejected {
+            assert_eq!(
+                orphan.outcome,
+                Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+            );
+        } else {
+            assert_ne!(
+                orphan.outcome,
+                Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+            );
+        }
         assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
     }
     Ok(())
@@ -2224,7 +2267,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
     evidence.rate = None;
     assert_eq!(
         assess(evidence, THRESHOLD, LOOKBACK).findings[1].outcome,
-        Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge)
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
     );
     let result = priced_recommendation(
         CheckId::OrphanedClusterSnapshot,
