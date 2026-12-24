@@ -263,21 +263,21 @@ async fn member_round(
     alternate_partial: bool,
     children: &[&str],
 ) -> TestResult {
-        let roots = [
-            pages::work(sweep, None)?,
-            pages::work(sweep, Some(pages::key("source-original")?))?,
-            pages::work(sweep, Some(pages::key("source-alternate")?))?,
-        ];
-        let mut work = roots.into_iter().collect::<Vec<_>>();
-        for &child in children {
+    let roots = [
+        pages::work(sweep, None)?,
+        pages::work(sweep, Some(pages::key("source-original")?))?,
+        pages::work(sweep, Some(pages::key("source-alternate")?))?,
+    ];
+    let mut work = roots.into_iter().collect::<Vec<_>>();
+    for &child in children {
         work.push(pages::work(
             sweep,
             Some(pages::key(&format!("owner-{child}"))?),
         )?);
     }
-        pages::create_planned_manifest(store, &work).await?;
-        store.seed_works(&work).await?;
-        let count = u16::try_from(work.len())?;
+    pages::create_planned_manifest(store, &work).await?;
+    store.seed_works(&work).await?;
+    let count = u16::try_from(work.len())?;
     let mut leases = store
         .claim_batch(&SweepId::new(sweep.to_owned())?, at, 10_000, count)
         .await?;
