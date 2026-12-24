@@ -189,6 +189,8 @@ pub struct BackupEvidence<'a> {
     pub measured_monthly_charge_minor: Option<i128>,
     pub measured_monthly_charge_ref: Option<&'a str>,
     pub binding_quote_ref: Option<&'a str>,
+    pub cluster_inventory_ref: Option<&'a str>,
+    pub cluster_absence_ref: Option<&'a str>,
     pub cluster_inventory_status: ClusterInventoryStatus,
     pub vault_lock_mode: Option<&'a str>,
     pub vault_lock_mode_ref: Option<&'a str>,
@@ -493,6 +495,12 @@ verus! {
                                     || evidence.retention_status != RetentionStatus::None
                                 {
                                     Classification::Excluded
+                                } else if required_text_missing_spec(evidence.cluster_inventory_ref)
+                                    || required_text_missing_spec(evidence.cluster_absence_ref)
+                                {
+                                    Classification::NotAssessed(
+                                        EvidenceUnavailable::MissingEvidence,
+                                    )
                                 } else if (match evidence.measured_monthly_charge_minor {
                                     Some(amount) => amount < 0,
                                     None => false,
@@ -1007,6 +1015,11 @@ pub fn classify(
                 2 => return Classification::Excluded,
                 _ => {}
             }
+            if required_text_missing(evidence.cluster_inventory_ref)
+                || required_text_missing(evidence.cluster_absence_ref)
+            {
+                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
+            }
             let (Some(stored_gib), Some(storage_class)) =
                 (evidence.stored_gib, evidence.storage_class)
             else {
@@ -1394,6 +1407,8 @@ mod tests {
             measured_monthly_charge_minor: None,
             measured_monthly_charge_ref: None,
             binding_quote_ref: None,
+            cluster_inventory_ref: None,
+            cluster_absence_ref: None,
             cluster_inventory_status: ClusterInventoryStatus::Complete,
             vault_lock_mode: Some("compliance"),
             vault_lock_mode_ref: Some(
@@ -1520,6 +1535,12 @@ mod tests {
             ),
             binding_quote_ref: Some(
                 "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/binding-quote",
+            ),
+            cluster_inventory_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/cluster-inventory",
+            ),
+            cluster_absence_ref: Some(
+                "backup-source://210987654321/us-east-1/AWS::RDS::DBClusterSnapshot/cluster-snapshot-1/cluster-absence",
             ),
             retention_expires_at_ms: Some(0),
             kind: Some(BackupKind::ClusterSnapshot),

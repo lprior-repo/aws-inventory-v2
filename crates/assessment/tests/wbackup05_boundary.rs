@@ -317,6 +317,12 @@ fn priced_orphan() -> BackupEvidence<'static> {
         binding_quote_ref: Some(
             "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/binding-quote",
         ),
+        cluster_inventory_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/cluster-inventory",
+        ),
+        cluster_absence_ref: Some(
+            "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/22/cluster-absence",
+        ),
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("governance"),
         vault_lock_mode_ref: Some(
@@ -1165,6 +1171,8 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
         measured_monthly_charge_minor: None,
         measured_monthly_charge_ref: None,
         binding_quote_ref: None,
+        cluster_inventory_ref: None,
+        cluster_absence_ref: None,
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("compliance"),
         vault_lock_mode_ref: Some(
@@ -1236,6 +1244,8 @@ fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
         measured_monthly_charge_minor: None,
         measured_monthly_charge_ref: None,
         binding_quote_ref: None,
+        cluster_inventory_ref: None,
+        cluster_absence_ref: None,
         cluster_inventory_status: ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("governance"),
         vault_lock_mode_ref: Some(
@@ -1461,6 +1471,27 @@ fn unknown_and_excluded_findings_project_no_row() -> Result<(), Box<dyn Error>> 
             },
             missing,
         ),
+        (
+            BackupEvidence {
+                cluster_inventory_ref: None,
+                ..priced_orphan()
+            },
+            missing,
+        ),
+        (
+            BackupEvidence {
+                cluster_absence_ref: None,
+                ..priced_orphan()
+            },
+            missing,
+        ),
+        (
+            BackupEvidence {
+                cluster_inventory_status: ClusterInventoryStatus::Incomplete,
+                ..priced_orphan()
+            },
+            Classification::NotAssessed(EvidenceUnavailable::IncompleteClusterInventory),
+        ),
     ];
     for (rejected, expected) in rejected_cases {
         assert_eq!(
@@ -1622,6 +1653,7 @@ proptest! {
         started_day in -2i64..3,
         observed_day in -2i64..40,
         active_owner in any::<bool>(),
+        inventory in 0u8..2,
     ) {
         let check = if selector == 0 {
             CheckId::VaultLockExcludedCleanup
@@ -1645,6 +1677,8 @@ proptest! {
             } else {
                 Classification::NotMatched
             }
+        } else if inventory == 0 {
+            Classification::NotAssessed(EvidenceUnavailable::IncompleteClusterInventory)
         } else if active_owner {
             Classification::NotMatched
         } else if lock == 1 {
@@ -1695,6 +1729,11 @@ proptest! {
             evidence.measured_monthly_charge_minor = None;
             evidence.measured_monthly_charge_ref = None;
             evidence.binding_quote_ref = None;
+            evidence.cluster_inventory_status = if inventory == 0 {
+                ClusterInventoryStatus::Incomplete
+            } else {
+                ClusterInventoryStatus::Complete
+            };
         }
         evidence.vault_lock_status = match lock {
             0 => VaultLockStatus::Disabled,

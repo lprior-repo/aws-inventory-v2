@@ -30,6 +30,8 @@ fn evidence_for(
         measured_monthly_charge_minor: None,
         measured_monthly_charge_ref: None,
         binding_quote_ref: None,
+        cluster_inventory_ref: Some("backup-source://scope/cluster-inventory"),
+        cluster_absence_ref: Some("backup-source://scope/cluster-absence"),
         cluster_inventory_status: production_wbackup05::ClusterInventoryStatus::Complete,
         vault_lock_mode: Some("compliance"),
         vault_lock_mode_ref: Some("backup-source://scope/vault-lock-mode"),

@@ -203,20 +203,7 @@ fn source_matches_evidence(
     if scope != expected_scope {
         return false;
     }
-    let fields = match check {
-        CheckId::OrphanedClusterSnapshot => [
-            (
-                evidence.measured_monthly_charge_ref,
-                "measured-monthly-charge",
-            ),
-            (evidence.binding_quote_ref, "binding-quote"),
-        ],
-        CheckId::VaultLockExcludedCleanup => [
-            (evidence.vault_lock_mode_ref, "vault-lock-mode"),
-            (evidence.retention_expires_at_ref, "retention-expires-at"),
-        ],
-    };
-    fields.into_iter().all(|(reference, field)| {
+    let resource_matches = |reference: Option<&str>, field: &str| {
         reference.is_none_or(|reference| {
             super::resource_evidence_reference_matches(
                 Some(scope),
@@ -226,7 +213,21 @@ fn source_matches_evidence(
                 Some(reference),
             )
         })
-    })
+    };
+    match check {
+        CheckId::OrphanedClusterSnapshot => {
+            resource_matches(
+                evidence.measured_monthly_charge_ref,
+                "measured-monthly-charge",
+            ) && resource_matches(evidence.binding_quote_ref, "binding-quote")
+                && resource_matches(evidence.cluster_inventory_ref, "cluster-inventory")
+                && resource_matches(evidence.cluster_absence_ref, "cluster-absence")
+        }
+        CheckId::VaultLockExcludedCleanup => {
+            resource_matches(evidence.vault_lock_mode_ref, "vault-lock-mode")
+                && resource_matches(evidence.retention_expires_at_ref, "retention-expires-at")
+        }
+    }
 }
 
 pub(super) fn evidence_source_matches(
@@ -264,6 +265,24 @@ pub(super) fn evidence_source_matches(
                         Some(id),
                         kind,
                         "binding-quote",
+                        Some(reference),
+                    )
+                })
+                && evidence.cluster_inventory_ref.is_none_or(|reference| {
+                    super::resource_evidence_reference_matches(
+                        Some(scope),
+                        Some(id),
+                        kind,
+                        "cluster-inventory",
+                        Some(reference),
+                    )
+                })
+                && evidence.cluster_absence_ref.is_none_or(|reference| {
+                    super::resource_evidence_reference_matches(
+                        Some(scope),
+                        Some(id),
+                        kind,
+                        "cluster-absence",
                         Some(reference),
                     )
                 })
