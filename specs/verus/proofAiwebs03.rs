@@ -156,12 +156,19 @@ verus! {
         });
     }
 
+    fn witness_headroom_overflow_not_assessed() {
+        assert(classify(
+            CheckId::ExcessGp3Throughput,
+            gp3_vol(Some(500), Some(obs(i128::MAX)), None, None, ProtectionState::Unprotected, Some(2), Some(375), None, None),
+        ) == Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow));
+    }
+
     fn witness_ceiling_exact_symbolic() {
-        assert(forall|p95: i128| (p95 >= 0) ==> ceiling_exact(p95));
+        assert(forall|p95: i128| (p95 >= 0 && p95 as int * 5 + 3 <= i128::MAX as int) ==> ceiling_exact(p95));
     }
 
     fn witness_zero_boundary_symbolic() {
-        assert(forall|prov: i128, p95: i128| (prov >= 0 && p95 >= 0)
+        assert(forall|prov: i128, p95: i128| (prov >= 0 && p95 >= 0 && p95 as int * 5 + 3 <= i128::MAX as int)
             ==> zero_boundary_exact(prov, p95, gp3_throughput_floor()));
     }
 
