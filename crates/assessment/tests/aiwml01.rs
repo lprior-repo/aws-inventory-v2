@@ -118,6 +118,7 @@ fn quote(
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonSageMaker"),
         ("instanceType", "ml.m5.large"),
+        ("location", "US East (N. Virginia)"),
     ];
     let query = ItemRateQuery {
         partition: Partition::Aws,
@@ -157,6 +158,7 @@ fn paired_quote_rejects_rate_for_another_instance_type() -> Result<(), Box<dyn E
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonSageMaker"),
         ("instanceType", "ml.m5.large"),
+        ("location", "US East (N. Virginia)"),
     ];
     let query = ItemRateQuery {
         partition: Partition::Aws,

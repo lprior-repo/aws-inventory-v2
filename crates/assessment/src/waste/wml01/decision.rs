@@ -204,7 +204,11 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
         result.is_some() ==> result->Some_0 as int ==
             (5 * (p95_concurrent_requests as int) + 3) / 4,
 ))]
-#[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::as_conversions,
+    clippy::arithmetic_side_effects,
+    clippy::manual_range_contains
+)]
 pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
     if p95_concurrent_requests < 0 || p95_concurrent_requests > 14_757_395_258_967_641_292 {
         return None;
@@ -271,6 +275,7 @@ fn paired_delta(
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
+#[allow(clippy::manual_range_contains)]
 pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -> Classification {
     if evidence.deployed_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint);
