@@ -36,10 +36,11 @@ use vstd::prelude::{verus_spec, verus_verify};
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn truncated_micros_spec(raw: int) -> int {
-        if raw >= 0 {
-            raw / 10_000
+        if raw >= 0int {
+            raw / 10_000int
         } else {
-            0 - ((0 - (raw + 1)) / 10_000) - (if (0 - (raw + 1)) % 10_000 == 9_999 { 1 } else { 0 })
+            0int - ((0int - (raw + 1int)) / 10_000int)
+                - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
         }
     }
 
