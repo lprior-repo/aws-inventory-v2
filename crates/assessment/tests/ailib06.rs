@@ -210,6 +210,16 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             CapturedDetail::Complete,
         )?,
         resource(
+            ACCOUNT_A,
+            EAST,
+            "198.51.100.15",
+            paths,
+            Some("eipassoc-a5"),
+            None,
+            None,
+            CapturedDetail::Complete,
+        )?,
+        resource(
             ACCOUNT_B,
             WEST,
             "198.51.100.23",
@@ -255,6 +265,7 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                 row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.10")]),
                 row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.11")]),
                 row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.13")]),
+                row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.15")]),
                 row(vec![text(ACCOUNT_A), text(WEST), text("198.51.100.12")]),
                 row(vec![text(ACCOUNT_A), text(WEST), text("198.51.100.14")]),
                 row(vec![text(ACCOUNT_B), text(WEST), text("198.51.100.20")]),
@@ -266,14 +277,14 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
         Question::CountByAccount => (
             vec!["account_id", "resource_count"],
             vec![
-                row(vec![text(ACCOUNT_A), integer(5)]),
+                row(vec![text(ACCOUNT_A), integer(6)]),
                 row(vec![text(ACCOUNT_B), integer(4)]),
             ],
         ),
         Question::CountByRegion => (
             vec!["region", "resource_count"],
             vec![
-                row(vec![text(EAST), integer(3)]),
+                row(vec![text(EAST), integer(4)]),
                 row(vec![text(WEST), integer(6)]),
             ],
         ),
@@ -284,7 +295,7 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                     text(ACCOUNT_A),
                     text(EAST),
                     text("associated"),
-                    integer(2),
+                    integer(3),
                 ]),
                 row(vec![
                     text(ACCOUNT_A),
@@ -636,7 +647,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         )
         .await?,
         Question::CountByAccount,
-        vec![row(vec![text(ACCOUNT_A), integer(5)])],
+        vec![row(vec![text(ACCOUNT_A), integer(6)])],
     )?;
 
     let adverse = fixture
@@ -714,7 +725,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         )
         .await?,
         Question::CountByRegion,
-        vec![row(vec![text(EAST), integer(3)])],
+        vec![row(vec![text(EAST), integer(4)])],
     )?;
     assert_rows(
         run_consumer(
@@ -730,6 +741,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
             row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.10")]),
             row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.11")]),
             row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.13")]),
+            row(vec![text(ACCOUNT_A), text(EAST), text("198.51.100.15")]),
         ],
     )?;
 
