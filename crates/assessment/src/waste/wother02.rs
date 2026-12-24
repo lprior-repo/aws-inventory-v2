@@ -173,14 +173,10 @@ pub enum NotAssessedReason {
     MissingDeploymentSource,
     /// The signal observation or its dependency scope is absent.
     MissingSignalSource,
-    /// Deployment, signal, or price evidence belongs to another resource scope.
-    DependencyScopeMismatch,
     /// An observation came from an AWS source not accepted by this policy.
     SourceMismatch,
     /// The resolved rate has no resource dependency scope.
     MissingPriceScope,
-    /// The resolved rate and proven quantity use different units.
-    UnitMismatch,
     /// The resolved price and threshold use different currencies.
     CurrencyMismatch,
     /// The resolved price is not exact at the money scale.
@@ -221,6 +217,10 @@ pub enum NoFindingReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoEconomicClaimReason {
     MissingPriceQuote,
+    /// The resolved rate and proven quantity use different units.
+    UnitMismatch,
+    /// The resolved rate belongs to another dependency or subject scope.
+    ScopeMismatch,
 }
 
 /// Whether the emitted cleanup guidance may recommend deletion.
@@ -556,6 +556,8 @@ pub open spec fn policy_signal_failure(check: CheckId, ev: ResourceEvidence) -> 
             }
             else if minimum < 0 || minimum > ev.deployed.provisioned_throughput_mbps.unwrap() {
                 Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
+            } else if ev.deployed.provisioned_throughput_mbps.unwrap() == 0 {
+                Some(Classification::NoFinding(NoFindingReason::PredicateFalse { observed: 0, threshold: 0 }))
             } else if ev.measurement.unused_quantity.is_Some()
                 && ev.measurement.unused_quantity.unwrap() > ev.deployed.provisioned_throughput_mbps.unwrap() - minimum {
                 Some(Classification::NotAssessed(NotAssessedReason::InvalidQuantity))
@@ -707,18 +709,18 @@ pub open spec fn rate_failure_view(
     scope: EvidenceScope,
     rate: ScopedRate,
     threshold: MoneyThreshold,
-) -> Option<NotAssessedReason> {
+) -> Option<Classification> {
     if rate.dependency.is_None() || !valid_dependency(rate.dependency.unwrap())
         || rate.subject.is_None() || rate.subject.unwrap() == 0 {
-        Some(NotAssessedReason::MissingPriceScope)
+        Some(Classification::NotAssessed(NotAssessedReason::MissingPriceScope))
     } else if rate.dependency != scope.dependency || rate.subject != scope.subject {
-        Some(NotAssessedReason::DependencyScopeMismatch)
+        Some(Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch))
     } else if rate.currency != threshold.currency || rate.currency != Currency::Usd {
-        Some(NotAssessedReason::CurrencyMismatch)
+        Some(Classification::NotAssessed(NotAssessedReason::CurrencyMismatch))
     } else if rate.unit != expected_unit(check) {
-        Some(NotAssessedReason::UnitMismatch)
+        Some(Classification::NoEconomicClaim(NoEconomicClaimReason::UnitMismatch))
     } else if rate.amount_micros < 0 {
-        Some(NotAssessedReason::InvalidPrice)
+        Some(Classification::NotAssessed(NotAssessedReason::InvalidPrice))
     } else {
         None
     }
@@ -776,7 +778,7 @@ pub open spec fn classify_scoped_view(
             None => match rate {
                 None => Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote),
                 Some(resolved) => match rate_failure_view(check, scope, resolved, threshold) {
-                    Some(reason) => Classification::NotAssessed(reason),
+                    Some(failure) => failure,
                     None => if threshold.amount_micros < 0 {
                         Classification::NotAssessed(NotAssessedReason::InvalidThreshold)
                     } else {
@@ -878,6 +880,12 @@ fn policy_signal_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), Clas
                 return Err(Classification::NotAssessed(
                     NotAssessedReason::InvalidQuantity,
                 ));
+            }
+            if provisioned == 0 {
+                return Err(Classification::NoFinding(NoFindingReason::PredicateFalse {
+                    observed: provisioned,
+                    threshold: 0,
+                }));
             }
             let max_unused =
                 provisioned
@@ -1061,7 +1069,7 @@ pub fn rate_failure(
     scope: EvidenceScope,
     rate: ScopedRate,
     threshold: MoneyThreshold,
-) -> Option<NotAssessedReason> {
+) -> Option<Classification> {
     let dependency_valid = match rate.dependency {
         Some(dependency) => {
             dependency.account_id > 0 && !matches!(dependency.region, Region::Unspecified)
@@ -1073,7 +1081,9 @@ pub fn rate_failure(
         None => false,
     };
     if !dependency_valid || !subject_valid {
-        return Some(NotAssessedReason::MissingPriceScope);
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::MissingPriceScope,
+        ));
     }
     let same_dependency = match (rate.dependency, scope.dependency) {
         (Some(rate_dependency), Some(scope_dependency)) => {
@@ -1090,29 +1100,37 @@ pub fn rate_failure(
         _ => false,
     };
     if !same_dependency || !same_subject {
-        return Some(NotAssessedReason::DependencyScopeMismatch);
+        return Some(Classification::NoEconomicClaim(
+            NoEconomicClaimReason::ScopeMismatch,
+        ));
     }
     if !matches!(
         (rate.currency, threshold.currency),
         (Currency::Usd, Currency::Usd)
     ) {
-        return Some(NotAssessedReason::CurrencyMismatch);
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::CurrencyMismatch,
+        ));
     }
     let unit_matches = match check {
         CheckId::IdleOpenSearchDomain => matches!(rate.unit, RateUnit::NodeMonth),
         CheckId::UnusedEfsThroughput => matches!(rate.unit, RateUnit::MbpsMonth),
     };
     if !unit_matches {
-        return Some(NotAssessedReason::UnitMismatch);
+        return Some(Classification::NoEconomicClaim(
+            NoEconomicClaimReason::UnitMismatch,
+        ));
     }
     if rate.amount_micros < 0 {
-        return Some(NotAssessedReason::InvalidPrice);
+        return Some(Classification::NotAssessed(NotAssessedReason::InvalidPrice));
     }
     None
 }
 /// Scoped production boundary used by the consumer. It joins a rate only when
-/// account, region, subject, source, unit, and currency all agree; otherwise
-/// the affected check is not assessed and no savings is emitted.
+/// account, region, subject, source, unit, and currency all agree. A rate that
+/// disagrees on scope or unit yields no economic claim; a rate that disagrees on
+/// currency or sign, or has no scope, is not assessed. No savings is emitted in
+/// either case.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_scoped_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_view(check, ev, scope, rate, threshold)))]
@@ -1135,8 +1153,8 @@ pub fn classify_scoped_optional(
             return Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote);
         }
     };
-    if let Some(reason) = rate_failure(check, scope, rate, threshold) {
-        return Classification::NotAssessed(reason);
+    if let Some(failure) = rate_failure(check, scope, rate, threshold) {
+        return failure;
     }
     let threshold_is_valid = match policy_specification(check).threshold_rule {
         ThresholdRule::CallerSuppliedNonnegativeUsdMicrosInclusive => threshold.amount_micros >= 0,
@@ -1488,6 +1506,26 @@ mod tests {
                 monthly_savings: 192_000_000
             }
         );
+    }
+
+    #[test]
+    fn zero_provisioned_efs_is_predicate_false() {
+        let mut ev = efs(Some(0), Some(0));
+        ev.signal = PolicySignalEvidence::Efs {
+            p95_utilization_percent: Some(20),
+            active_mount_consumers: Some(false),
+            minimum_throughput_mbps: Some(0),
+            coverage: Some(SignalCoverage::Complete),
+        };
+        let a = assess(CheckId::UnusedEfsThroughput, ev, rates(), THRESHOLD);
+        assert_eq!(
+            a.classification,
+            Classification::NoFinding(NoFindingReason::PredicateFalse {
+                observed: 0,
+                threshold: 0
+            })
+        );
+        assert_eq!(a.guidance, Guidance::NotRecommended);
     }
 
     // ---- eligibility isolation: only its own ID matches ----
@@ -1987,11 +2025,11 @@ mod tests {
     fn check_id_strings_are_stable() {
         assert_eq!(
             CheckId::IdleOpenSearchDomain.as_str(),
-            "wother02.idle_opensearch_domain"
+            "other.idle_opensearch_domain"
         );
         assert_eq!(
             CheckId::UnusedEfsThroughput.as_str(),
-            "wother02.unused_efs_throughput"
+            "other.unused_efs_throughput"
         );
     }
 

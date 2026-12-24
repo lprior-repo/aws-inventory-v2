@@ -476,8 +476,8 @@ mod tests {
         quote::{ItemRateError, RateCandidate, UnpricedReason},
     };
     use crate::waste::wother02::{
-        DeployedQuantity, Measurement, NoEconomicClaimReason, PolicySignalEvidence, ResourceKind,
-        SignalCoverage,
+        DeployedQuantity, Measurement, NoEconomicClaimReason, NoFindingReason,
+        PolicySignalEvidence, ResourceKind, SignalCoverage,
     };
     use inventory_core::inventory::Region as PriceRegion;
     use inventory_fleet_core::Partition;
@@ -1477,7 +1477,7 @@ mod tests {
     }
 
     #[test]
-    fn cross_account_rate_is_explicitly_not_assessed() {
+    fn cross_account_rate_has_no_economic_claim() {
         let mut observation = opensearch();
         observation.rate = Some(scoped_rate(
             dependency(210987654321, Region::UsEast1),
@@ -1485,14 +1485,36 @@ mod tests {
             RateUnit::NodeMonth,
             58_400_000,
         ));
-        assert_eq!(
-            resolve_price(
-                PolicyId::IdleOpenSearchDomain,
-                observation,
-                usd_threshold(0)
-            ),
-            Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch)
+        let result = evaluate(
+            PolicyId::IdleOpenSearchDomain,
+            observation,
+            usd_threshold(100_000_000),
         );
+        assert_eq!(
+            result.classification,
+            Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch)
+        );
+        assert_eq!(result.guidance, Guidance::NotRecommended);
+    }
+
+    #[test]
+    fn zero_provisioned_efs_is_predicate_false() {
+        let mut observation = efs();
+        observation.evidence.deployed.provisioned_throughput_mbps = Some(0);
+        observation.evidence.measurement = measurement(Some(0), 45);
+        let result = evaluate(
+            PolicyId::UnusedEfsThroughput,
+            observation,
+            usd_threshold(100_000_000),
+        );
+        assert_eq!(
+            result.classification,
+            Classification::NoFinding(NoFindingReason::PredicateFalse {
+                observed: 0,
+                threshold: 0
+            })
+        );
+        assert_eq!(result.guidance, Guidance::NotRecommended);
     }
 
     #[test]
@@ -1541,7 +1563,7 @@ mod tests {
                 usd_threshold(100_000_000)
             )
             .classification,
-            Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch)
+            Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch)
         );
     }
 
@@ -1549,15 +1571,16 @@ mod tests {
     fn wrong_unit_currency_and_negative_threshold_are_not_priced() {
         let mut wrong_unit = opensearch();
         wrong_unit.rate = Some(scoped_rate(SCOPE, SUBJECT, RateUnit::MbpsMonth, 58_400_000));
-        assert_eq!(
-            evaluate(
-                PolicyId::IdleOpenSearchDomain,
-                wrong_unit,
-                usd_threshold(100_000_000)
-            )
-            .classification,
-            Classification::NotAssessed(NotAssessedReason::UnitMismatch)
+        let unit_result = evaluate(
+            PolicyId::IdleOpenSearchDomain,
+            wrong_unit,
+            usd_threshold(100_000_000),
         );
+        assert_eq!(
+            unit_result.classification,
+            Classification::NoEconomicClaim(NoEconomicClaimReason::UnitMismatch)
+        );
+        assert_eq!(unit_result.guidance, Guidance::NotRecommended);
 
         let wrong_currency = evaluate(
             PolicyId::IdleOpenSearchDomain,

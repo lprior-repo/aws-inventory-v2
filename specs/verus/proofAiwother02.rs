@@ -284,7 +284,7 @@ fn witness_missing_dependency_scope_not_assessed() {
     ) == Classification::NotAssessed(NotAssessedReason::MissingDeploymentSource));
 }
 
-fn witness_cross_account_rate_not_assessed() {
+fn witness_cross_account_rate_no_economic_claim() {
     let rate = ScopedRate {
         dependency: Some(DependencyScope { account_id: 210987654321, region: Region::UsEast1 }),
         subject: Some(42),
@@ -298,7 +298,7 @@ fn witness_cross_account_rate_not_assessed() {
         opensearch_scope(),
         rate,
         threshold(100_000_000),
-    ) == Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch));
+    ) == Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch));
 }
 
 /// Model the successful typed USD Hours quote: the published unit price is
@@ -498,7 +498,7 @@ fn witness_unit_and_currency_mismatch_not_assessed() {
         opensearch_scope(),
         wrong_unit,
         threshold(100_000_000),
-    ) == Classification::NotAssessed(NotAssessedReason::UnitMismatch));
+    ) == Classification::NoEconomicClaim(NoEconomicClaimReason::UnitMismatch));
     let wrong_currency = MoneyThreshold { amount_micros: 100, currency: Currency::Other };
     assert(classify_scoped(
         CheckId::IdleOpenSearchDomain,
@@ -553,7 +553,7 @@ fn witness_source_region_and_threshold_fail_closed() {
         opensearch_scope(),
         cross_region,
         threshold(100_000_000),
-    ) == Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch));
+    ) == Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch));
     assert(classify_scoped(
         CheckId::IdleOpenSearchDomain,
         opensearch_ev(4, 5, ControlScope::None),
