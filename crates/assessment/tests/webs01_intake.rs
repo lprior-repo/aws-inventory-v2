@@ -377,7 +377,7 @@ fn subject_key_is_stable_across_calls() {
 }
 
 #[test]
-fn retained_observations_remain_priced_and_recovery_reaches_public_csv_for_each_policy() {
+fn retained_observations_are_protected_exclusions_and_recovery_reaches_public_csv_for_each_policy() {
     for (check, expected_amount) in [
         (CheckId::UnattachedVolume, "800.00"),
         (CheckId::DetachedStaleIops, "5000.00"),
@@ -396,11 +396,10 @@ fn retained_observations_remain_priced_and_recovery_reaches_public_csv_for_each_
         );
         publish_observations(&log, &mut builder, &publications)
             .must("publish retained observation");
-        let protected = recommendation(&builder, check, &key, 1)
-            .must("retained observation has a current recommendation");
         assert_eq!(
-            protected.amount().must("eligible retained claim").as_str(),
-            expected_amount
+            recommendation(&builder, check, &key, 1),
+            Err(Webs01ProjectionError::NoPricedAmount),
+            "a retention-locked volume carries no savings claim"
         );
         let protected_view = builder.finish();
         let protected_finding = protected_view
@@ -408,21 +407,20 @@ fn retained_observations_remain_priced_and_recovery_reaches_public_csv_for_each_
             .and_then(|section| section.findings().first())
             .must("retained finding remains in the public section");
         assert_eq!(protected_finding.finding().period(), 1);
-        assert_eq!(protected_finding.next_action(), NextAction::Assess);
+        assert_eq!(
+            protected_finding.finding().amount_basis(),
+            AmountBasis::KnownZero
+        );
         let protected_safe = share_view(
             &protected_view,
             &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
         )
-        .must("retained claim is share-safe with explicit cost consent");
-        let protected_input = protected.input().must("borrow retained report input");
-        let protected_csv =
-            encode_savings_csv(&protected_view, &protected_safe, &[protected_input])
-                .must("encode retained assessment");
+        .must("retained finding is share-safe");
+        let protected_csv = encode_savings_csv(&protected_view, &protected_safe, &[])
+            .must("encode retained assessment");
         assert_eq!(
             protected_csv,
-            format!(
-                "account,amount,currency,period,coverage\r\n123456789012,{expected_amount},USD,monthly,known\r\n"
-            )
+            "account,amount,currency,period,coverage\r\n"
         );
 
         let mut recovery_log = FindingLog::new();
@@ -473,7 +471,12 @@ fn retained_observations_remain_priced_and_recovery_reaches_public_csv_for_each_
         let recovery_input = recovered.input().must("borrow recovered report input");
         let recovery_csv = encode_savings_csv(&recovery_view, &recovery_safe, &[recovery_input])
             .must("encode recovered assessment");
-        assert_eq!(protected_csv, recovery_csv);
+        assert_eq!(
+            recovery_csv,
+            format!(
+                "account,amount,currency,period,coverage\r\n123456789012,{expected_amount},USD,monthly,known\r\n"
+            )
+        );
     }
 }
 
@@ -1888,7 +1891,7 @@ fn classified_priced_outcome_maps_to_a_gross_amount() {
         classified,
         inventory_assessment::waste::webs01::Classification::Priced {
             monthly_savings: 800_000_000,
-            remediation: Some(inventory_assessment::waste::webs01::Remediation::DeleteVolume),
+            remediation: inventory_assessment::waste::webs01::Remediation::DeleteVolume,
         }
     );
 }

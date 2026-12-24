@@ -98,7 +98,7 @@ fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
         classify(CheckId::UnattachedVolume, evidence, resolved),
         Classification::Priced {
             monthly_savings: 10_000_000,
-            remediation: Some(Remediation::DeleteVolume),
+            remediation: Remediation::DeleteVolume,
         }
     );
 
@@ -145,7 +145,7 @@ fn unattached_priced_at_exact_stale_days() {
         c,
         Classification::Priced {
             monthly_savings: 800_000_000,
-            remediation: Some(Remediation::DeleteVolume),
+            remediation: Remediation::DeleteVolume,
         }
     );
 }
@@ -161,7 +161,7 @@ fn stale_iops_priced_at_exact_stale_days() {
         c,
         Classification::Priced {
             monthly_savings: 5_000_000_000,
-            remediation: Some(Remediation::ReduceIopsToBaseline),
+            remediation: Remediation::ReduceIopsToBaseline,
         }
     );
 }
@@ -260,7 +260,7 @@ fn stale_iops_io1_prices_all_provisioned_units_at_boundary() {
         c,
         Classification::Priced {
             monthly_savings: 1_000_000,
-            remediation: Some(Remediation::ReduceIopsToBaseline),
+            remediation: Remediation::ReduceIopsToBaseline,
         }
     );
 }
@@ -293,7 +293,7 @@ fn stale_iops_io1_and_io2_price_all_provisioned_iops() {
             classify(CheckId::DetachedStaleIops, v, full_rates()),
             Classification::Priced {
                 monthly_savings: 300_000_000,
-                remediation: Some(Remediation::ReduceIopsToBaseline),
+                remediation: Remediation::ReduceIopsToBaseline,
             }
         );
     }
@@ -490,7 +490,7 @@ fn missing_storage_rate_is_not_assessed_for_unattached_id_only() {
         classify(CheckId::DetachedStaleIops, v, rates(None, Some(1_000_000))),
         Classification::Priced {
             monthly_savings: 5_000_000_000,
-            remediation: Some(Remediation::ReduceIopsToBaseline),
+            remediation: Remediation::ReduceIopsToBaseline,
         }
     );
 }
@@ -506,7 +506,7 @@ fn missing_iops_rate_is_not_assessed_for_stale_id_only() {
         classify(CheckId::UnattachedVolume, v, rates(Some(8_000_000), None)),
         Classification::Priced {
             monthly_savings: 800_000_000,
-            remediation: Some(Remediation::DeleteVolume),
+            remediation: Remediation::DeleteVolume,
         }
     );
 }
@@ -560,7 +560,7 @@ fn iops_overflow_is_not_assessed_not_panicked() {
 }
 
 #[test]
-fn retention_lock_blocks_guidance_but_not_pricing() {
+fn retention_lock_is_a_protected_exclusion_not_a_saving() {
     let locked = vol(
         VolumeState::Available,
         VolumeType::Gp3,
@@ -571,10 +571,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
     );
     assert_eq!(
         classify(CheckId::UnattachedVolume, locked, full_rates()),
-        Classification::Priced {
-            monthly_savings: 800_000_000,
-            remediation: None,
-        }
+        Classification::Protected
     );
     let locked_iops = VolumeEvidence {
         retention_locked: true,
@@ -582,10 +579,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
     };
     assert_eq!(
         classify(CheckId::DetachedStaleIops, locked_iops, full_rates()),
-        Classification::Priced {
-            monthly_savings: 5_000_000_000,
-            remediation: None,
-        }
+        Classification::Protected
     );
 }
 
@@ -598,7 +592,7 @@ fn each_id_is_independent_and_single() {
         a,
         Classification::Priced {
             monthly_savings: 800_000_000,
-            remediation: Some(Remediation::DeleteVolume),
+            remediation: Remediation::DeleteVolume,
         }
     );
     assert_eq!(b, Classification::NotEligible);
@@ -703,13 +697,15 @@ proptest! {
         );
         let unattached = if days < UNATTACHED_THRESHOLD {
             Classification::BelowThreshold { unattached_days: days }
+        } else if retention_locked {
+            Classification::Protected
         } else {
             Classification::Priced {
                 monthly_savings: match gib.checked_mul(storage_rate) {
                     Some(amount) => amount,
                     None => return Err(TestCaseError::fail("bounded storage oracle overflowed")),
                 },
-                remediation: if retention_locked { None } else { Some(Remediation::DeleteVolume) },
+                remediation: Remediation::DeleteVolume,
             }
         };
         prop_assert_eq!(result.first().map(|item| item.classification), Some(unattached));
@@ -719,13 +715,15 @@ proptest! {
         );
         let stale_iops = if days < STALE_IOPS_THRESHOLD {
             Classification::BelowThreshold { unattached_days: days }
+        } else if retention_locked {
+            Classification::Protected
         } else {
             Classification::Priced {
                 monthly_savings: match iops.checked_mul(iops_rate) {
                     Some(amount) => amount,
                     None => return Err(TestCaseError::fail("bounded IOPS oracle overflowed")),
                 },
-                remediation: if retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
+                remediation: Remediation::ReduceIopsToBaseline,
             }
         };
         prop_assert_eq!(result.get(1).map(|item| item.classification), Some(stale_iops));
@@ -746,7 +744,7 @@ fn consumer_observes_independent_unattached_and_iops_policy_edges() {
             available(VolumeType::Gp3, 100, Some(0), 31),
             Classification::Priced {
                 monthly_savings: 800_000_000,
-                remediation: Some(Remediation::DeleteVolume),
+                remediation: Remediation::DeleteVolume,
             },
             Classification::NotEligible,
         ),
@@ -763,11 +761,11 @@ fn consumer_observes_independent_unattached_and_iops_policy_edges() {
             available(VolumeType::Io2, 100, Some(1), 31),
             Classification::Priced {
                 monthly_savings: 800_000_000,
-                remediation: Some(Remediation::DeleteVolume),
+                remediation: Remediation::DeleteVolume,
             },
             Classification::Priced {
                 monthly_savings: 1_000_000,
-                remediation: Some(Remediation::ReduceIopsToBaseline),
+                remediation: Remediation::ReduceIopsToBaseline,
             },
         ),
     ];
@@ -813,7 +811,7 @@ fn consumer_emits_one_item_per_subject_and_id() {
             CheckId::UnattachedVolume,
             Classification::Priced {
                 monthly_savings: 800_000_000,
-                remediation: Some(Remediation::DeleteVolume),
+                remediation: Remediation::DeleteVolume,
             },
         ))
     );
@@ -825,7 +823,7 @@ fn consumer_emits_one_item_per_subject_and_id() {
             CheckId::DetachedStaleIops,
             Classification::Priced {
                 monthly_savings: 4_000_000_000,
-                remediation: Some(Remediation::ReduceIopsToBaseline),
+                remediation: Remediation::ReduceIopsToBaseline,
             },
         ))
     );

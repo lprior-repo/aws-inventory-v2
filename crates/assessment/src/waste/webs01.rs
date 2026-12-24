@@ -23,7 +23,8 @@
 //!
 //! Exclusions: a volume whose evidenced state is `in-use` is not eligible; an
 //! unknown state, a missing observation interval, or an unknown dependency scope
-//! is not assessed. A retention-locked volume still prices its waste but emits no
+//! is not assessed. A retention-locked volume that would otherwise be priced is
+//! [`Classification::Protected`]: an exclusion with no savings amount and no
 //! cleanup guidance. A hygiene flag alone never produces a billing claim: the
 //! priced component is the computed monthly cost of the proven quantity. Pricing
 //! is joined only on proven quantities; missing required evidence yields
@@ -338,12 +339,14 @@ pub enum NotAssessedReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly savings from the proven quantity; remediation guidance is
-    /// suppressed when the volume is retention-locked.
+    /// Priced monthly savings from the proven quantity and its cleanup guidance.
     Priced {
         monthly_savings: i128,
-        remediation: Option<Remediation>,
+        remediation: Remediation,
     },
+    /// Retention-locked volume whose waste would otherwise be priced: a
+    /// protected-resource exclusion with no savings claim and no guidance.
+    Protected,
     /// Evidence complete but the stale window or a priced quantity was not met.
     BelowThreshold { unattached_days: i128 },
     /// Evidence insufficient — no savings claim is made.
@@ -401,7 +404,7 @@ verus! {
     pub open spec fn priced_matches(
         result: Classification,
         amount: int,
-        expected_remediation: Option<Remediation>,
+        expected_remediation: Remediation,
     ) -> bool {
         match result {
             Classification::Priced { monthly_savings, remediation } => {
@@ -570,10 +573,11 @@ pub(crate) fn checked_product(left: i128, right: i128) -> Option<i128> {
             Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
             Some(rate) if !product_fits(vol.provisioned_gib as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+            Some(rate) if vol.retention_locked => result == Classification::Protected,
             Some(rate) => priced_matches(
                 result,
                 vol.provisioned_gib as int * rate as int,
-                if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) },
+                Remediation::DeleteVolume,
             ),
         }
     },
@@ -633,13 +637,12 @@ pub(super) fn classify_unattached(
             unattached_days: days,
         };
     }
+    if vol.retention_locked {
+        return Classification::Protected;
+    }
     Classification::Priced {
         monthly_savings: savings,
-        remediation: if vol.retention_locked {
-            None
-        } else {
-            Some(remediation_for(CheckId::UnattachedVolume))
-        },
+        remediation: remediation_for(CheckId::UnattachedVolume),
     }
 }
 
@@ -670,10 +673,11 @@ pub(super) fn classify_unattached(
                 Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
                 Some(rate) if !product_fits(iops as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(rate) if iops as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+                Some(rate) if vol.retention_locked => result == Classification::Protected,
                 Some(rate) => priced_matches(
                     result,
                     iops as int * rate as int,
-                    if vol.retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
+                    Remediation::ReduceIopsToBaseline,
                 ),
             },
         }
@@ -752,13 +756,12 @@ pub(super) fn classify_stale_iops(
             unattached_days: days,
         };
     }
+    if vol.retention_locked {
+        return Classification::Protected;
+    }
     Classification::Priced {
         monthly_savings: savings,
-        remediation: if vol.retention_locked {
-            None
-        } else {
-            Some(remediation_for(CheckId::DetachedStaleIops))
-        },
+        remediation: remediation_for(CheckId::DetachedStaleIops),
     }
 }
 
@@ -781,7 +784,8 @@ pub(super) fn classify_stale_iops(
                         Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
                         Some(rate) if !product_fits(vol.provisioned_gib as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                         Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
-                        Some(rate) => priced_matches(result, vol.provisioned_gib as int * rate as int, if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) }),
+                        Some(rate) if vol.retention_locked => result == Classification::Protected,
+                        Some(rate) => priced_matches(result, vol.provisioned_gib as int * rate as int, Remediation::DeleteVolume),
                     } },
                     CheckId::DetachedStaleIops => if matches!(vol.volume_type, VolumeType::Unknown) {
                         result == Classification::NotAssessed(NotAssessedReason::MissingVolumeType)
@@ -798,7 +802,8 @@ pub(super) fn classify_stale_iops(
                                Some(rate) if days < 31 => result == Classification::BelowThreshold { unattached_days: days },
                                 Some(rate) if !product_fits(iops as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                                 Some(rate) if (iops as int - iops_baseline(vol.volume_type)) * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
-                                Some(rate) => priced_matches(result, (iops as int - iops_baseline(vol.volume_type)) * rate as int, if vol.retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) }),
+                                Some(rate) if vol.retention_locked => result == Classification::Protected,
+                                Some(rate) => priced_matches(result, (iops as int - iops_baseline(vol.volume_type)) * rate as int, Remediation::ReduceIopsToBaseline),
                             },
                         }
                     },

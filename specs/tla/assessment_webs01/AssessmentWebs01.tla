@@ -12,7 +12,7 @@ Checks == {"ebs.unattached_volume", "ebs.detached_stale_provisioned_iops"}
 VolumeTypes == {"gp2", "gp3", "io1", "io2", "standard", "sc1", "st1", "unknown"}
 VolumeStates == {"available", "in-use", "unknown"}
 Scopes == {"ec2-describe-volumes", "unknown"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
+Classifications == {"priced", "protected", "below-threshold", "not-assessed", "not-eligible"}
 Remediations == {"delete-volume", "reduce-iops-to-baseline", "none"}
 MissingRate == -1
 MissingDays == -1
@@ -180,7 +180,9 @@ ClassifyUnattached(input) ==
               THEN "below-threshold"
               ELSE IF input.vol.gib * input.rates.storage <= 0
                    THEN "below-threshold"
-                   ELSE "priced"
+                   ELSE IF input.vol.locked
+                        THEN "protected"
+                        ELSE "priced"
 
 ClassifyStaleIops(input) ==
     IF input.vol.vtype = "unknown"
@@ -199,7 +201,9 @@ ClassifyStaleIops(input) ==
                         THEN "below-threshold"
                         ELSE IF (input.vol.iops - BaselineIops(input.vol)) * input.rates.iops <= 0
                              THEN "below-threshold"
-                             ELSE "priced"
+                             ELSE IF input.vol.locked
+                                  THEN "protected"
+                                  ELSE "priced"
 
 Classify(input) ==
     IF ~ScopeKnown(input)
@@ -235,9 +239,7 @@ Savings(input) ==
 Remediation(input) ==
     IF Classify(input) # "priced"
     THEN "none"
-    ELSE IF input.vol.locked
-         THEN "none"
-         ELSE IF input.check = "ebs.unattached_volume"
+    ELSE IF input.check = "ebs.unattached_volume"
               THEN "delete-volume"
               ELSE "reduce-iops-to-baseline"
 
@@ -458,10 +460,10 @@ StaleIopsNonBilledTypesNotEligible ==
 
 RetentionBlocksGuidance ==
     \A input \in AllInputs :
-        Classify(input) = "priced" =>
-            (input.vol.locked => Remediation(input) = "none")
+        input.vol.locked => Classify(input) # "priced"
+    /\ Classify(LockedInput) = "protected"
+    /\ Savings(LockedInput) = 0
     /\ Remediation(LockedInput) = "none"
-    /\ Savings(LockedInput) = 800
 
 HistoryEntry(input) ==
     IF input \in FailureInputs THEN IntakeFailure(input) ELSE Result(input)
@@ -663,6 +665,7 @@ NoUnverifiedPublication ==
     /\ (public_result.kind = "assessment" /\ public_result.classification = "not-assessed" => section_status = "partial")
     /\ (public_result.kind = "assessment" /\ public_result.classification = "not-eligible" => publication = <<>>)
     /\ (public_result.kind = "assessment" /\ public_result.classification = "below-threshold" => publication = <<>>)
+    /\ (public_result.kind = "assessment" /\ public_result.classification = "protected" => publication = <<>>)
     /\ (public_result.kind = "assessment" /\ public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 

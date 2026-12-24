@@ -563,7 +563,7 @@ fn classification_evidence(
             ReasonCode::None,
             AmountBasis::KnownZero,
         )),
-        Classification::NotEligible => Ok((
+        Classification::NotEligible | Classification::Protected => Ok((
             CoverageClass::Fresh,
             ReasonCode::None,
             AmountBasis::KnownZero,

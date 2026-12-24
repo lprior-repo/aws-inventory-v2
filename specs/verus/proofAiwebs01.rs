@@ -77,7 +77,7 @@ exec fn witness_unattached_priced() {
     let result = classify(CheckId::UnattachedVolume, evidence, rates);
     let expected = Classification::Priced {
         monthly_savings: 800,
-        remediation: Some(Remediation::DeleteVolume),
+        remediation: Remediation::DeleteVolume,
     };
     assert(result == expected);
 }
@@ -94,7 +94,7 @@ exec fn witness_stale_iops_priced() {
     let result = classify(CheckId::DetachedStaleIops, evidence, rates);
     let expected = Classification::Priced {
         monthly_savings: 5_000,
-        remediation: Some(Remediation::ReduceIopsToBaseline),
+        remediation: Remediation::ReduceIopsToBaseline,
     };
     assert(result == expected);
 }
@@ -138,11 +138,11 @@ exec fn witness_threshold_either_side() {
     );
     let unattached_expected = Classification::Priced {
         monthly_savings: 800,
-        remediation: Some(Remediation::DeleteVolume),
+        remediation: Remediation::DeleteVolume,
     };
     let stale_iops_expected = Classification::Priced {
         monthly_savings: 5_000,
-        remediation: Some(Remediation::ReduceIopsToBaseline),
+        remediation: Remediation::ReduceIopsToBaseline,
     };
     assert(unattached_at_threshold == unattached_expected);
     assert(stale_iops_at_threshold == stale_iops_expected);
@@ -210,7 +210,7 @@ exec fn witness_gp2_stale_iops_not_eligible() {
     match result {
         Classification::Priced { monthly_savings, remediation } => {
             assert(monthly_savings == 800);
-            assert(remediation == Some(Remediation::DeleteVolume));
+            assert(remediation == Remediation::DeleteVolume);
         },
         _ => assert(false),
     }
@@ -259,7 +259,7 @@ exec fn witness_iops_at_threshold_boundaries() {
     assert(below == Classification::BelowThreshold { unattached_days: 30 });
     assert(at == Classification::Priced {
         monthly_savings: 5000,
-        remediation: Some(Remediation::ReduceIopsToBaseline),
+        remediation: Remediation::ReduceIopsToBaseline,
     });
 }
 
@@ -285,25 +285,13 @@ exec fn witness_retention_blocks_guidance() {
         vol(VolumeState::Available, VolumeType::Gp3, 100, None, Some(31), true),
         fully_proven_rates(),
     );
-    match unattached {
-        Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 800);
-            assert(remediation.is_none());
-        },
-        _ => assert(false),
-    }
+    assert(unattached == Classification::Protected);
     let stale_iops = classify(
         CheckId::DetachedStaleIops,
         vol(VolumeState::Available, VolumeType::Io2, 100, Some(5000), Some(31), true),
         fully_proven_rates(),
     );
-    match stale_iops {
-        Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 5_000);
-            assert(remediation.is_none());
-        },
-        _ => assert(false),
-    }
+    assert(stale_iops == Classification::Protected);
 }
 
 exec fn witness_negative_quantities_not_assessed() {
@@ -347,7 +335,7 @@ exec fn witness_helper_revalidates_negative_inputs() {
 exec fn witness_core_invariants(check: CheckId, v: VolumeEvidence, rates: ResolvedRates) {
     let result = classify(check, v, rates);
     match result {
-        Classification::Priced { monthly_savings, remediation } => {
+        Classification::Priced { monthly_savings, .. } => {
             assert(monthly_savings > 0);
             match v.unattached_days {
                 Some(days) => {
@@ -355,11 +343,6 @@ exec fn witness_core_invariants(check: CheckId, v: VolumeEvidence, rates: Resolv
                     assert(days >= threshold);
                 },
                 None => assert(false),
-            }
-            if v.retention_locked {
-                assert(remediation.is_none());
-            } else {
-                assert(remediation.is_some());
             }
         },
         _ => {},
