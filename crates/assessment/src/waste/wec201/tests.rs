@@ -121,6 +121,24 @@ fn stopped_missing_attached_charge_evidence() {
 }
 
 #[test]
+fn stopped_charged_evidence_with_incomplete_inventory_is_not_assessed() {
+    let mut evidence = stopped(Some(100), Some(10), None);
+    evidence.attachment_inventory_complete = false;
+    let c = classify(CheckId::StoppedWithAttachedCharges, &evidence, &T);
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+    let mut evidence = stopped(None, None, Some(10));
+    evidence.attachment_inventory_complete = false;
+    let c = classify(CheckId::StoppedWithAttachedCharges, &evidence, &T);
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+}
+
+#[test]
 fn stopped_complete_empty_attachment_inventory_is_not_matched() {
     assert_eq!(
         classify(
