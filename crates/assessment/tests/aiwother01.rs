@@ -181,7 +181,37 @@ fn idle_cache_yields_only_its_evidence_and_explicit_unpriced_reason() {
 }
 
 #[test]
-fn idle_redshift_requires_both_cluster_level_series_and_yields_only_its_id() {
+fn idle_redshift_requires_both_cluster_level_series_yielding_only_its_id() {
+    let mut partial_connections = redshift();
+    partial_connections.connections.samples.pop();
+    assert_eq!(
+        wother01::classify_redshift(&partial_connections),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::PartialWindow,
+        }
+    );
+
+    let mut misplaced_connections = redshift();
+    misplaced_connections.connections.scope = MetricScope::CacheNode;
+    assert_eq!(
+        wother01::classify_redshift(&misplaced_connections),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::WrongScope,
+        }
+    );
+
+    let mut misplaced_queries = redshift();
+    misplaced_queries.queries.scope = MetricScope::CacheNode;
+    assert_eq!(
+        wother01::classify_redshift(&misplaced_queries),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::WrongScope,
+        }
+    );
+
     let result = wother01::classify_redshift(&redshift());
     assert_eq!(
         result,
@@ -618,6 +648,83 @@ fn redshift_cpu_series_is_not_query_evidence() {
         Classification::NotAssessed {
             check: CheckId::IdleRedshiftCluster,
             reason: NotAssessedReason::WrongMetric,
+        }
+    );
+}
+
+#[test]
+fn active_and_incomplete_cache_evidence_report_consistent_classification() {
+    let mut commands = zeros_count();
+    commands[19] = 1;
+    let active = node(CACHE_NODE_A, &commands);
+    let partial = node(CACHE_NODE_B, &zeros_count()[..29]);
+    let expected = Classification::NotAssessed {
+        check: CheckId::IdleElastiCacheCluster,
+        reason: NotAssessedReason::PartialWindow,
+    };
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![partial.clone(), active.clone()])),
+        expected
+    );
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![active, partial])),
+        expected
+    );
+}
+
+#[test]
+fn active_cache_node_does_not_hide_a_malformed_node_in_either_order() {
+    let mut commands = zeros_count();
+    commands[19] = 1;
+    let active = node(CACHE_NODE_A, &commands);
+    let mut malformed = node(CACHE_NODE_B, &zeros_count());
+    malformed.processed_commands.unit = MetricUnit::Percent;
+    let expected = Classification::NotAssessed {
+        check: CheckId::IdleElastiCacheCluster,
+        reason: NotAssessedReason::WrongUnit,
+    };
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![active.clone(), malformed.clone()])),
+        expected
+    );
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![malformed, active])),
+        expected
+    );
+}
+
+#[test]
+fn missing_workload_history_is_not_assessed_for_both_checks() {
+    let mut cache_input = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    cache_input.nodes[0].processed_commands.samples.clear();
+    assert_eq!(
+        wother01::classify_cache(&cache_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::EmptySeries,
+        }
+    );
+
+    let mut redshift_input = redshift();
+    redshift_input.queries.samples.clear();
+    assert_eq!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::EmptySeries,
+        }
+    );
+
+    let mut redshift_input = redshift();
+    redshift_input.connections.samples.clear();
+    assert_eq!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::EmptySeries,
         }
     );
 }

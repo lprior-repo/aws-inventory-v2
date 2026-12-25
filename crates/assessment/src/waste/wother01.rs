@@ -675,8 +675,8 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
     Ok(())
 }
 
-/// Validates the cache evidence in the order the contract reports it. Stops at the first
-/// nonzero node, so a malformed later node is not reported once a nonzero day is seen.
+/// Validates every node's evidence before activity decides, so a malformed node is reported
+/// whichever node order the input uses.
 fn validate_cache(
     input: &CacheInput,
     definition: &PolicyDefinition,
@@ -689,6 +689,7 @@ fn validate_cache(
     let Some(rule) = definition.signals.first().copied() else {
         return Err(NotAssessedReason::WrongMetric);
     };
+    let mut all_nodes_zero = true;
     for node in &input.nodes {
         let all_zero = validate_series(
             &node.processed_commands,
@@ -699,11 +700,9 @@ fn validate_cache(
             input.window_start_ms,
             end,
         )?;
-        if !all_zero {
-            return Ok(false);
-        }
+        all_nodes_zero &= all_zero;
     }
-    Ok(true)
+    Ok(all_nodes_zero)
 }
 
 fn validate_redshift(
