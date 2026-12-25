@@ -167,6 +167,36 @@ fn list_ref_rejects_structurally_malformed_items_that_skip_would_swallow() {
 }
 
 #[test]
+fn list_ref_enforces_the_record_size_limit_and_one_definite_array() -> TestResult {
+    let payload = crate::record::MAX_RECORD_BYTES.saturating_sub(6);
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    encoder.array(1)?.bytes(&vec![0; payload])?;
+    let largest = encoder.into_writer();
+    assert_eq!(largest.len(), crate::record::MAX_RECORD_BYTES);
+    assert_eq!(ListRef::from_bytes(&largest)?.encoded_bytes()?, largest);
+
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    encoder
+        .array(1)?
+        .bytes(&vec![0; payload.saturating_add(1)])?;
+    assert_eq!(
+        ListRef::from_bytes(&encoder.into_writer()).err(),
+        Some(RecordError::SizeLimit)
+    );
+
+    assert_eq!(
+        ListRef::from_bytes(&[0x81, 1, 2]).err(),
+        Some(RecordError::NotOneItem { offset: 2 })
+    );
+    assert_eq!(
+        ListRef::from_bytes(&[0x9F, 0xFF]).err(),
+        Some(RecordError::IndefiniteLength { offset: 0 })
+    );
+    assert!(ListRef::from_bytes(&[0xA0]).is_err());
+    Ok(())
+}
+
+#[test]
 fn map_view_round_trips_original_encoded_bytes() -> TestResult {
     let record = Record::from_bytes(vec![0xa1, 1, 2])?;
     assert_eq!(record.root().as_bytes()?, record.as_bytes());
