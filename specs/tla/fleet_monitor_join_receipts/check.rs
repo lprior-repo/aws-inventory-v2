@@ -244,7 +244,7 @@ fn check(root: &Path) -> Result<()> {
     pin(
         directory,
         &directory.join("pinned.rs"),
-        "7e13b8a9ab86c378d0101a0ff1596d6f0a23f6cf20431ea21751501b527216d7",
+        "f32096b1898d9627b573189cf14f845c797e87b77e5b42ed58f75b1b9237f903",
     )?;
     let body = exact
         .strip_prefix("pub(super) ")
@@ -297,8 +297,8 @@ fn check(root: &Path) -> Result<()> {
         directory.join("src/production.rs"),
         replace_once(
             body,
-            "result = Err(error);",
-            "result = Err(error);\n            return result;",
+            "result = ended;",
+            "result = ended;\n            if result.is_err() {\n                return result;\n            }",
         )?,
     )?;
     let negative = rows(&cargo(

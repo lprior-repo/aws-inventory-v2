@@ -1,6 +1,6 @@
 use super::{
-    AccountSweepSummary, FleetPlan, Outcome, StoreError, SweepError, Target, record_aws_limits, recover_poisoned,
-    report, sweep_failure_code,
+    AccountSweepSummary, FleetPlan, Outcome, StoreError, SweepError, Target, record_aws_limits,
+    recover_poisoned, report, sweep_failure_code,
 };
 use inventory_sweep::ScopeOutcomes;
 
