@@ -28,9 +28,12 @@ fn listed_version_bulk_selection_preserves_explicit_and_legacy_paths() -> TestRe
     );
     assert!(bulk_version_field(&catalog, &selectors(&["lambda:ListFunctions"]))?.is_some());
     assert!(bulk_version_field(&catalog, &[])?.is_some());
-    let bytes = lambda_catalog_bytes(&["ListVersionsByFunction"])?;
-    let without_function = RuntimeCatalog::from_bytes(&bytes)?;
-    assert!(bulk_version_field(&without_function, &[])?.is_none());
+    let bytes = lambda_catalog_bytes(&["ListFunctions"])?;
+    let without_versions = RuntimeCatalog::from_bytes(&bytes)?;
+    assert!(bulk_version_field(&without_versions, &[])?.is_none());
+    assert!(
+        bulk_version_field(&without_versions, &selectors(&["lambda:ListFunctions"]))?.is_some()
+    );
     Ok(())
 }
 
