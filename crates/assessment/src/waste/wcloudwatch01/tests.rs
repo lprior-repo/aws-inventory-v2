@@ -146,6 +146,29 @@ fn infinite_retention_requires_all_exclusion_and_storage_evidence() {
         ))
     );
 
+    let mut missing_retention = evidence();
+    missing_retention.retention = Observed::Missing;
+    assert_eq!(
+        evaluate_infinite_log_retention(&missing_retention).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(MissingField::Retention))
+    );
+
+    let mut partial_retention = evidence();
+    partial_retention.retention = Observed::Partial;
+    assert_eq!(
+        evaluate_infinite_log_retention(&partial_retention).disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(MissingField::Retention))
+    );
+
+    let known_retention = evidence();
+    assert_eq!(
+        evaluate_infinite_log_retention(&known_retention).disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::InfiniteLogRetention,
+        }
+    );
+
     let mut audit = evidence();
     audit.security_or_audit = Observed::Known(true);
     assert_eq!(

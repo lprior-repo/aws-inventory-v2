@@ -184,6 +184,7 @@ pub fn daily_observations_are_zero(
         window_end,
     ),
 ))]
+#[allow(clippy::collapsible_if)]
 fn daily_observations_are_zero_90(
     observations: &[DailyIncomingObservation],
     window_end: i64,

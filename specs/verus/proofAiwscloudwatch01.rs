@@ -5,10 +5,9 @@ mod flux_core;
 use flux_core::{
     DailyIncomingObservation, Observed, STALE_LOOKBACK_DAYS, daily_observation_window_is_complete,
     daily_observation_window_is_zero, daily_observations_all_known_zero,
-    daily_observations_are_zero, daily_observations_contain_missing,
-    daily_observations_contain_nonzero_known, daily_observations_contain_partial,
-    daily_window_matches_policy, daily_window_matches_policy_spec, stale_storage_qualifies,
-    stale_storage_qualifies_spec,
+    daily_observations_contain_missing, daily_observations_contain_nonzero_known,
+    daily_observations_contain_partial, daily_window_matches_policy,
+    daily_window_matches_policy_spec, stale_storage_qualifies, stale_storage_qualifies_spec,
 };
 use vstd::prelude::*;
 
