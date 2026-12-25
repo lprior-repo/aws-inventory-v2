@@ -1002,10 +1002,7 @@ fn add_bucket_section<'s>(
                 evidence_source,
             )];
             let amounts_known = findings.iter().all(|finding| {
-                matches!(
-                    finding.envelope().amount_basis(),
-                    AmountBasis::Gross { .. }
-                )
+                matches!(finding.envelope().amount_basis(), AmountBasis::Gross { .. })
             });
             let bindings: Vec<FindingResourceBinding<'s>> = findings
                 .iter()
