@@ -320,12 +320,12 @@ impl<'c, 'a> Xml<'c, 'a> {
         let mut variant = Variant::Absent;
         while let Some(mut inner) = tag.next_tag() {
             let Some(member) = find(shape, inner.start_el(), false, self.lenient) else {
-                if !self.lenient {
+                if !self.lenient || matches!(variant, Variant::Absent) {
                     variant = Variant::Unknown;
                 }
                 continue;
             };
-            if self.lenient && !matches!(variant, Variant::Absent) {
+            if self.lenient && matches!(variant, Variant::Known(_)) {
                 return Err(DecodeError::malformed(MIXED_VARIANTS));
             }
             let mut fields = BTreeMap::new();

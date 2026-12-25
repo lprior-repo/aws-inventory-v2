@@ -384,6 +384,11 @@ pub const SCHEMA_CASES: &[Case] = &[
     ),
     (
         "Everything",
+        "<Result><Choice><Future>1</Future></Choice></Result>",
+        "ERR unknown union variant in Choice",
+    ),
+    (
+        "Everything",
         "<Result><Scalars><Precise>1e3</Precise><Ratio>Infinity</Ratio></Scalars></Result>",
         "{Scalars={Precise=f1000,Ratio=finf}}",
     ),
