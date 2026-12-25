@@ -569,10 +569,37 @@ fn given_invalid_options_when_configuring_then_no_provider_work_is_possible() ->
     assert!(too_long.validate().is_err());
     assert!(super::options::validate_region("aws-global").is_err());
     assert!(super::options::validate_region("us--east-1").is_err());
+    for region in ["0", "east-1", "us-1"] {
+        assert!(super::options::validate_region(region).is_err(), "{region}");
+    }
     assert!(super::options::validate_profile(Some("private\nprofile")).is_err());
     for region in ["us-east-1", "us-gov-west-1", "cn-north-1", "eusc-de-east-1"] {
         super::options::validate_region(region)?;
     }
+    Ok(())
+}
+
+#[test]
+fn given_published_credentials_when_they_lapse_at_once_then_the_publisher_still_gets_them()
+-> TestResult {
+    let now = cache::Now {
+        wall: SystemTime::UNIX_EPOCH,
+        monotonic: tokio::time::Instant::now(),
+    };
+    let options = CredentialCacheOptions {
+        refresh_before_expiry: Duration::from_secs(10),
+        ..Default::default()
+    };
+    let expiry = SystemTime::UNIX_EPOCH + Duration::from_secs(11);
+    let cached = cache::Cached::new(credentials(Some(expiry)), now, options)?;
+    let store = cache::Cache::default();
+    let published = store.publish(Ok(cached), now, options.failure_backoff)?;
+    let lapsed = cache::Now {
+        wall: SystemTime::UNIX_EPOCH + Duration::from_secs(2),
+        monotonic: now.monotonic + Duration::from_secs(2),
+    };
+    assert_eq!(published.access_key_id(), "TESTACCESS");
+    assert!(store.read(lapsed, |_| ())?.is_none());
     Ok(())
 }
 
