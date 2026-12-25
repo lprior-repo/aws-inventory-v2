@@ -557,12 +557,6 @@ fn classify_h(observation: Observation<u64>, price: Option<Price<u64>>) -> (resu
     balancing_core::classify_selection(observation, selection, facts)
 }
 
-fn publication_h(observation: Observation<u64>, price: Option<Price<u64>>) -> (result: Option<Publication<u64>>)
-    ensures result == balancing_core::publication_spec(observation, price),
-{
-    balancing_core::publication_of(classify_h(observation, price))
-}
-
 fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u64>)
     ensures
         result == balancing_core::classify_spec(
@@ -573,8 +567,7 @@ fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u6
                 id: CheckId::UnreferencedSharedListener,
                 subject: 7,
                 evidence: evidence(CheckId::UnreferencedSharedListener, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::NoAvoidableCharge,
             },
         ),
 {
@@ -590,8 +583,7 @@ fn witness_unreferenced_shared_listener_unpriced() -> (result: Classification<u6
             id: CheckId::UnreferencedSharedListener,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::NoAvoidableCharge,
         },
     ));
     result
@@ -607,8 +599,7 @@ fn witness_duplicate_overlapping_load_balancer_unpriced() -> (result: Classifica
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 8,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 8),
-                pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
             },
         ),
 {
@@ -624,8 +615,7 @@ fn witness_duplicate_overlapping_load_balancer_unpriced() -> (result: Classifica
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 8,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
         },
     ));
     result
@@ -641,8 +631,7 @@ fn witness_other_id_price_is_not_joined() -> (result: Classification<u64>)
                 id: CheckId::UnreferencedSharedListener,
                 subject: 7,
                 evidence: evidence(CheckId::UnreferencedSharedListener, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::CheckMismatch),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::CheckMismatch,
             },
         ),
 {
@@ -658,8 +647,7 @@ fn witness_other_id_price_is_not_joined() -> (result: Classification<u64>)
             id: CheckId::UnreferencedSharedListener,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::CheckMismatch),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::CheckMismatch,
         },
     ));
     result
@@ -691,8 +679,7 @@ fn witness_missing_interval_unknown_after_success() -> (result: (
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 8,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 8),
-                pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
             },
         ) && result.1 == Classification::Unknown(NotAssessedReason::MissingInterval),
 {
@@ -710,8 +697,7 @@ fn witness_missing_interval_unknown_after_success() -> (result: (
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 8,
             evidence: valid,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
         },
     ));
     let rejected = missing_interval_result;
@@ -811,8 +797,7 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
                 id: CheckId::UnreferencedSharedListener,
                 subject: 7,
                 evidence: evidence(CheckId::UnreferencedSharedListener, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::NoAvoidableCharge,
             },
         ),
 {
@@ -828,14 +813,13 @@ fn witness_missing_price_explicitly_unpriced() -> (result: Classification<u64>)
             id: CheckId::UnreferencedSharedListener,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::NoAvoidableCharge),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::NoAvoidableCharge,
         },
     ));
     result
 }
 
-fn witness_duplicate_pair_membership_and_single_publication() -> (result: bool)
+fn witness_duplicate_pair_membership_and_unpriced_pair() -> (result: bool)
     ensures result,
 {
     let first = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
@@ -952,8 +936,7 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
                     ),
                     ..evidence(CheckId::DuplicateOverlappingLoadBalancer, 7)
                 },
-                pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
             },
         ),
 {
@@ -1001,7 +984,6 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
-        reveal(balancing_core::spec::decision_spec);
         reveal(balancing_core::spec::price_fault_spec);
         assert(result == balancing_core::classify_spec(observed, Some(zero)));
     }
@@ -1010,14 +992,13 @@ fn witness_duplicate_zero_quantity_unpriced() -> (result: Classification<u64>)
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
         },
     ));
     result
 }
 
-fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Classification<u64>))
+fn witness_protection_stays_unpriced() -> (result: (Classification<u64>, Classification<u64>))
     ensures
         result.0 == balancing_core::classify_spec(
             Observation {
@@ -1039,8 +1020,7 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
                     protection: Protection::Protected,
                     ..evidence(CheckId::DuplicateOverlappingLoadBalancer, 8)
                 },
-                pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
             },
         ) && result.1 == Classification::Match(
             Assessment {
@@ -1050,8 +1030,7 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
                     protection: Protection::RetentionLocked,
                     ..evidence(CheckId::DuplicateOverlappingLoadBalancer, 8)
                 },
-                pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
             },
         ),
 {
@@ -1062,7 +1041,6 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
-        reveal(balancing_core::spec::decision_spec);
         reveal(balancing_core::spec::price_fault_spec);
         assert(protected_result == balancing_core::classify_spec(protected, Some(own_price)));
     }
@@ -1071,8 +1049,7 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 8,
             evidence: protected,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
         },
     ));
     let mut retained = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 8);
@@ -1081,7 +1058,6 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
     proof! {
         reveal(balancing_core::classify_spec);
         reveal(balancing_core::spec::matched_selection_spec);
-        reveal(balancing_core::spec::decision_spec);
         reveal(balancing_core::spec::price_fault_spec);
         assert(retained_result == balancing_core::classify_spec(retained, Some(own_price)));
     }
@@ -1090,122 +1066,134 @@ fn witness_protection_blocks_remediation() -> (result: (Classification<u64>, Cla
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 8,
             evidence: retained,
-            pricing: Pricing::Unpriced(UnpricedReason::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
         },
     ));
     (protected_result, retained_result)
 }
 
-fn witness_publication_rejects_forged_rate_and_recovers() -> (result: (
-    Option<Publication<u64>>,
-    Option<Publication<u64>>,
-    Option<Publication<u64>>,
+fn witness_forged_rate_rejects_and_recovers() -> (result: (
+    Classification<u64>,
     Classification<u64>,
 ))
     ensures
-        result.0 == None && result.1 == None && result.2 == result.0 && result.3
-            == Classification::Match(
+        result.0 == Classification::Match(
             Assessment {
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 7,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::RateMismatch),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
+            },
+        ) && result.1 == Classification::Match(
+            Assessment {
+                id: CheckId::DuplicateOverlappingLoadBalancer,
+                subject: 7,
+                evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
+                pricing: UnpricedReason::RateMismatch,
             },
         ),
 {
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
     let valid = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);
-    let accepted = publication_h(observed, Some(valid));
-    assert(accepted.is_none());
+    let accepted = classify_h(observed, Some(valid));
+    assert(accepted == Classification::Match(
+        Assessment {
+            id: CheckId::DuplicateOverlappingLoadBalancer,
+            subject: 7,
+            evidence: observed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
+        },
+    ));
     let mut forged = valid;
     forged.rate_minor_per_scaled_hour = 26;
     forged.amount_minor = 26;
-    let rejected = publication_h(observed, Some(forged));
-    assert(rejected.is_none());
     let adverse = classify_h(observed, Some(forged));
     assert(adverse == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::RateMismatch),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::RateMismatch,
         },
     ));
-    let recovered = publication_h(observed, Some(valid));
+    let recovered = classify_h(observed, Some(valid));
     assert(recovered == accepted);
-    (accepted, rejected, recovered, adverse)
+    (accepted, adverse)
 }
 
 fn witness_region_binding_rejects_foreign_rate_and_recovers() -> (result: (
-    Option<Publication<u64>>,
-    Option<Publication<u64>>,
+    Classification<u64>,
     Classification<u64>,
 ))
     ensures
-        result.0 == None && result.1 == None && result.2 == Classification::Match(
+        result.0 == Classification::Match(
             Assessment {
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 7,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::RegionMismatch),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::MissingQuantityEvidence,
+            },
+        ) && result.1 == Classification::Match(
+            Assessment {
+                id: CheckId::DuplicateOverlappingLoadBalancer,
+                subject: 7,
+                evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
+                pricing: UnpricedReason::RegionMismatch,
             },
         ),
 {
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
     let valid = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);
+    let accepted = classify_h(observed, Some(valid));
+    assert(accepted == Classification::Match(
+        Assessment {
+            id: CheckId::DuplicateOverlappingLoadBalancer,
+            subject: 7,
+            evidence: observed,
+            pricing: UnpricedReason::MissingQuantityEvidence,
+        },
+    ));
     let mut foreign_provenance = make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer);
     foreign_provenance.region.bytes[3] = b'w';
     foreign_provenance.region.bytes[4] = b'e';
     foreign_provenance.region.bytes[8] = b'2';
     let mut foreign = valid;
     foreign.rate_provenance = Some(foreign_provenance);
-    let rejected = publication_h(observed, Some(foreign));
-    assert(rejected.is_none());
     let adverse = classify_h(observed, Some(foreign));
     assert(adverse == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::RegionMismatch),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::RegionMismatch,
         },
     ));
-    let recovered = publication_h(observed, Some(valid));
-    assert(recovered.is_none());
-    (rejected, recovered, adverse)
+    let recovered = classify_h(observed, Some(valid));
+    assert(recovered == accepted);
+    (accepted, adverse)
 }
 
-fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
-    Option<Publication<u64>>,
-    Option<Publication<u64>>,
-    Option<Publication<u64>>,
+fn witness_stale_unverified_and_protected_are_unpriced() -> (result: (
     Classification<u64>,
     Classification<u64>,
+    bool,
 ))
     ensures
-        result.0 == None && result.1 == None && result.2 == None && result.3
-            == Classification::Match(
+        result.0 == Classification::Match(
             Assessment {
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 7,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::StaleRate),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::StaleRate,
             },
-        ) && result.4 == Classification::Match(
+        ) && result.1 == Classification::Match(
             Assessment {
                 id: CheckId::DuplicateOverlappingLoadBalancer,
                 subject: 7,
                 evidence: evidence(CheckId::DuplicateOverlappingLoadBalancer, 7),
-                pricing: Pricing::Unpriced(UnpricedReason::UnverifiedRate),
-                decision: Decision::NotAssessed,
+                pricing: UnpricedReason::UnverifiedRate,
             },
-        ),
+        ) && result.2,
 {
     let observed = make_evidence(CheckId::DuplicateOverlappingLoadBalancer, 7);
     let valid = make_price(CheckId::DuplicateOverlappingLoadBalancer, 7);
@@ -1216,16 +1204,13 @@ fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
             ..make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer)
         },
     );
-    let stale_result = publication_h(observed, Some(stale));
-    assert(stale_result.is_none());
     let stale_classification = classify_h(observed, Some(stale));
     assert(stale_classification == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::StaleRate),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::StaleRate,
         },
     ));
 
@@ -1236,29 +1221,40 @@ fn witness_stale_unverified_and_protected_are_not_published() -> (result: (
             ..make_rate_provenance(CheckId::DuplicateOverlappingLoadBalancer)
         },
     );
-    let unverified_result = publication_h(observed, Some(unverified));
-    assert(unverified_result.is_none());
     let unverified_classification = classify_h(observed, Some(unverified));
     assert(unverified_classification == Classification::Match(
         Assessment {
             id: CheckId::DuplicateOverlappingLoadBalancer,
             subject: 7,
             evidence: observed,
-            pricing: Pricing::Unpriced(UnpricedReason::UnverifiedRate),
-            decision: Decision::NotAssessed,
+            pricing: UnpricedReason::UnverifiedRate,
         },
     ));
 
     let mut protected = observed;
     protected.protection = Protection::Protected;
-    let protected_result = publication_h(protected, Some(valid));
-    assert(protected_result.is_none());
+    let protected_classification = classify_h(protected, Some(valid));
+    proof! {
+        assert(protected_classification == balancing_core::classify_spec(protected, Some(valid)));
+        reveal(balancing_core::classify_spec);
+        reveal(balancing_core::spec::matched_selection_spec);
+        reveal(balancing_core::spec::price_fault_spec);
+        reveal(balancing_core::spec::post_amount_fault_spec);
+        reveal(balancing_core::spec::quantity_matches_spec);
+        reveal(balancing_core::spec::amount_fault_spec);
+    }
+    assert(protected_classification == Classification::Match(
+        Assessment {
+            id: CheckId::DuplicateOverlappingLoadBalancer,
+            subject: 7,
+            evidence: protected,
+            pricing: UnpricedReason::MissingQuantityEvidence,
+        },
+    ));
     (
-        stale_result,
-        unverified_result,
-        protected_result,
         stale_classification,
         unverified_classification,
+        true,
     )
 }
 

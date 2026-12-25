@@ -109,7 +109,6 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let index = offer_index_in_region("0.0000000025", &region);
     let listener = observation_in_region(Listener, 77, &region);
     let listener_only = catalog_report(&[listener], &index);
-    assert_eq!(listener_only.recommended_savings_minor, 0);
     assert_eq!(listener_only.items.len(), 1);
     assert_eq!(listener_only.items.get(0).required().id(), Listener);
     let Item::Assessed(listener_assessment) = &listener_only.items.get(0).required() else {
@@ -117,13 +116,11 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     };
     assert_eq!(
         listener_assessment.pricing,
-        Pricing::Unpriced(U::NoAvoidableCharge)
+        U::NoAvoidableCharge
     );
-    assert_eq!(listener_assessment.decision, Decision::NotAssessed);
 
     let duplicate = observation_in_region(Duplicate, 77, &region);
     let duplicate_only = catalog_report(&[duplicate], &index);
-    assert_eq!(duplicate_only.recommended_savings_minor, 0);
     assert_eq!(duplicate_only.items.len(), 1);
     assert_eq!(duplicate_only.items.get(0).required().id(), Duplicate);
     let Item::Assessed(duplicate_assessment) = &duplicate_only.items.get(0).required() else {
@@ -131,12 +128,10 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     };
     assert_eq!(
         duplicate_assessment.pricing,
-        Pricing::Unpriced(U::MissingQuantityEvidence)
+        U::MissingQuantityEvidence
     );
-    assert_eq!(duplicate_assessment.decision, Decision::NotAssessed);
 
     let report = catalog_report(&[listener, duplicate], &index);
-    assert_eq!(report.recommended_savings_minor, 0);
     assert_eq!(report.items.len(), 2);
     let listener_item = report
         .items
@@ -148,18 +143,21 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     };
     assert_eq!(
         listener_assessment.pricing,
-        Pricing::Unpriced(U::NoAvoidableCharge)
+        U::NoAvoidableCharge
     );
-    assert_eq!(listener_assessment.decision, Decision::NotAssessed);
-    assert_eq!(listener_item.publication(), None);
 
     let duplicate_item = report
         .items
         .iter()
         .find(|item| item.id() == Duplicate)
         .required();
-    assert_eq!(duplicate_item.amount_minor(), None);
-    assert_eq!(duplicate_item.publication(), None);
+    let Item::Assessed(duplicate_assessment) = duplicate_item else {
+        fixture_failure("duplicate footprint must remain an assessed result");
+    };
+    assert_eq!(
+        duplicate_assessment.pricing,
+        U::MissingQuantityEvidence
+    );
 }
 
 #[test]
@@ -182,30 +180,7 @@ fn production_pricing_adapter_binds_real_offer_product_date_currency_and_amount(
             );
             continue;
         }
-        let adapted = adapt(&evidence, &index).required();
-        let provenance = adapted.rate_provenance.required();
-        assert_eq!(adapted.amount_minor, 250);
-        assert_eq!(adapted.unit, id.core().price_unit);
-        assert_eq!(provenance.source_sha256, *index.source_sha256());
-        assert_eq!(provenance.verification, RateVerification::Verified);
-        assert_eq!(provenance.product, id.core().price_unit);
-        assert_eq!(provenance.currency, *b"USD");
-        assert_eq!(provenance.rate_date, RATE_DATE);
-        assert_eq!(provenance.interval, INTERVAL);
-        assert_eq!(provenance.effective_start, RateDate::new(2026, 1, 1));
-        assert_eq!(provenance.effective_end, None);
-        assert_eq!(
-            provenance.region,
-            RegionBinding::from_region(index.region()).required()
-        );
-        let Classification::Match(assessment) = classify(evidence, Some(adapted)) else {
-            fixture_failure("production price did not join");
-        };
-        assert_eq!(assessment.decision, RemediationRecommended);
-        assert_eq!(assessment.pricing, Pricing::Priced(Box::new(adapted)));
-        let published = publication(evidence, Some(adapted)).required();
-        assert_eq!(published.amount_minor, 250);
-        assert_eq!(published.rate_provenance, provenance);
+        fixture_failure("every balancing check is unpriced under the production adapter");
     }
 }
 
@@ -225,10 +200,7 @@ fn production_region_binding_rejects_foreign_valid_quote_then_recovers() {
         Err(ProvenPriceError::RegionMismatch)
     );
     let report = catalog_report(&[east_evidence], &east_index);
-    assert_eq!(report.recommended_savings_minor, 0);
     assert_eq!(report.items.len(), 1);
-    assert_eq!(report.items.get(0).required().amount_minor(), None);
-    assert_eq!(report.items.get(0).required().publication(), None);
 }
 
 #[test]
@@ -236,8 +208,6 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
     let evidence = observation(Duplicate, 77);
     let valid = price(Duplicate, 77);
     let accepted = assess_batch(&[evidence], &[valid]).required();
-    assert_eq!(accepted.items.get(0).required().amount_minor(), None);
-    assert_eq!(accepted.items.get(0).required().publication(), None);
 
     let mut forged = valid;
     forged.rate_minor_per_scaled_hour = 26;
@@ -246,10 +216,7 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
     let Item::Assessed(assessment) = &adverse.items.get(0).required() else {
         fixture_failure("forged rate should remain an assessed item");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::RateMismatch));
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(adverse.items.get(0).required().publication(), None);
-    assert_eq!(publication(evidence, Some(forged)), None);
+    assert_eq!(assessment.pricing, U::RateMismatch);
 
     let recovered = assess_batch(&[evidence], &[valid]).required();
     assert_eq!(recovered, accepted);
@@ -258,12 +225,9 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
     };
     assert_eq!(
         assessment.pricing,
-        Pricing::Unpriced(U::MissingQuantityEvidence)
+        U::MissingQuantityEvidence
     );
-    assert_eq!(assessment.decision, Decision::NotAssessed);
     assert_eq!(recovered.items.len(), 1);
-    assert_eq!(recovered.items.get(0).required().amount_minor(), None);
-    assert_eq!(recovered.items.get(0).required().publication(), None);
 }
 
 #[test]
@@ -280,35 +244,30 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
             id: Duplicate,
             subject: 7,
             evidence,
-            pricing: Pricing::Unpriced(U::StaleRate),
-            decision: Decision::NotAssessed,
+            pricing: U::StaleRate,
         }))
     );
-    assert_eq!(publication(evidence, Some(stale)), None);
 
     let mut unverified = valid;
     unverified.rate_provenance.as_mut().required().verification = RateVerification::Unverified;
     let Classification::Match(assessment) = classify(evidence, Some(unverified)) else {
         fixture_failure("unverified rate should match as unpriced");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::UnverifiedRate));
-    assert_eq!(publication(evidence, Some(unverified)), None);
+    assert_eq!(assessment.pricing, U::UnverifiedRate);
 
     let mut wrong_product = valid;
     wrong_product.rate_provenance.as_mut().required().product = PriceUnit::Other;
     let Classification::Match(assessment) = classify(evidence, Some(wrong_product)) else {
         fixture_failure("wrong product should match as unpriced");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::ProductMismatch));
-    assert_eq!(publication(evidence, Some(wrong_product)), None);
+    assert_eq!(assessment.pricing, U::ProductMismatch);
 
     let mut wrong_currency = valid;
     wrong_currency.rate_provenance.as_mut().required().currency = *b"EUR";
     let Classification::Match(assessment) = classify(evidence, Some(wrong_currency)) else {
         fixture_failure("wrong currency should match as unpriced");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::CurrencyMismatch));
-    assert_eq!(publication(evidence, Some(wrong_currency)), None);
+    assert_eq!(assessment.pricing, U::CurrencyMismatch);
 
     assert_eq!(
         adapt_with(
@@ -440,9 +399,7 @@ fn missing_negative_and_mismatched_quantities_cannot_create_savings() {
     let Classification::Match(assessment) = classify(evidence, Some(mismatched)) else {
         fixture_failure("quantity mismatch should remain an assessed, unpriced match");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::QuantityMismatch));
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(assessment.remediation(), None);
+    assert_eq!(assessment.pricing, U::QuantityMismatch);
 }
 
 #[test]
@@ -489,11 +446,9 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
             id: Duplicate,
             subject: 7,
             evidence: mislabeled,
-            pricing: Pricing::Unpriced(U::IntervalMismatch),
-            decision: Decision::NotAssessed,
+            pricing: U::IntervalMismatch,
         }))
     );
-    assert_eq!(publication(mislabeled, Some(mislabeled_price)), None);
     assert_eq!(
         adapt(&mislabeled, &offer_index("0.0000000025")),
         Err(ProvenPriceError::InvalidInterval)
@@ -509,12 +464,7 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
     else {
         fixture_failure("expired rate should remain an assessed item");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::StaleRate));
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(
-        publication(evidence, Some(expires_before_interval_end)),
-        None
-    );
+    assert_eq!(assessment.pricing, U::StaleRate);
 
     let recovered = price(Duplicate, 7);
     let Classification::Match(recovered_assessment) = classify(evidence, Some(recovered)) else {
@@ -522,9 +472,8 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
     };
     assert_eq!(
         recovered_assessment.pricing,
-        Pricing::Unpriced(U::MissingQuantityEvidence)
+        U::MissingQuantityEvidence
     );
-    assert_eq!(publication(evidence, Some(recovered)), None);
     assert_eq!(
         adapt(&evidence, &offer_index("0.0000000025")),
         Err(ProvenPriceError::MissingQuantityEvidence)
@@ -537,9 +486,7 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
     let index = offer_index_in_region("0.0000000025", &region);
     let valid = observation_in_region(Duplicate, 91, &region);
     let valid_report = catalog_report(&[valid], &index);
-    assert_eq!(valid_report.recommended_savings_minor, 0);
     assert_eq!(valid_report.items.len(), 1);
-    assert_eq!(valid_report.items.get(0).required().publication(), None);
 
     let listener = observation_in_region(Listener, 91, &region);
     assert_eq!(
@@ -547,33 +494,22 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
         Err(ProvenPriceError::NoAvoidableCharge)
     );
     let listener_report = catalog_report(&[listener], &index);
-    assert_eq!(listener_report.recommended_savings_minor, 0);
     assert_eq!(listener_report.items.len(), 1);
     assert_eq!(listener_report.items.get(0).required().id(), Listener);
     let Item::Assessed(assessment) = &listener_report.items.get(0).required() else {
         fixture_failure("complete listener evidence should be an assessed unpriced item");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(listener_report.items.get(0).required().publication(), None);
+    assert_eq!(assessment.pricing, U::NoAvoidableCharge);
 
     let mut missing_interval = valid;
     missing_interval.interval = None;
     let rejected_after_listener = catalog_report(&[listener, missing_interval], &index);
-    assert_eq!(rejected_after_listener.recommended_savings_minor, 0);
     assert_eq!(rejected_after_listener.items.len(), 2);
-    assert!(
-        rejected_after_listener
-            .items
-            .iter()
-            .all(|item| item.publication().is_none())
-    );
     assert!(rejected_after_listener.items.iter().any(|item| matches!(
         item,
         Item::Unknown { id, reason: N::MissingInterval, .. } if *id == Duplicate
     )));
     let rejected = catalog_report(&[missing_interval], &index);
-    assert_eq!(rejected.recommended_savings_minor, 0);
     assert_eq!(rejected.items.len(), 1);
     assert!(matches!(
         rejected.items.get(0).required(),
@@ -582,7 +518,6 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
             ..
         }
     ));
-    assert_eq!(rejected.items.get(0).required().publication(), None);
     assert_eq!(
         catalog_report(&[valid], &index),
         valid_report,
@@ -593,7 +528,6 @@ fn public_price_index_consumer_isolates_results_and_does_not_retain_prior_public
     active.signal.as_mut().required().active_counterexample = true;
     let rejected_active = catalog_report(&[active], &index);
     assert!(rejected_active.items.is_empty());
-    assert_eq!(rejected_active.recommended_savings_minor, 0);
 }
 
 #[test]
@@ -607,25 +541,19 @@ fn region_price_catalog_rejects_mismatch_and_recovers_in_public_consumer() {
         Err(ProvenPriceError::RegionMismatch)
     );
     let mismatch = catalog_report(&[west_evidence], &east_index);
-    assert_eq!(mismatch.recommended_savings_minor, 0);
     assert_eq!(mismatch.items.len(), 1);
     let Item::Assessed(assessment) = &mismatch.items.get(0).required() else {
         fixture_failure("complete mismatched-region evidence remains an assessed item");
     };
     assert_eq!(
         assessment.pricing,
-        Pricing::Unpriced(U::MissingQuantityEvidence)
+        U::MissingQuantityEvidence
     );
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(mismatch.items.get(0).required().publication(), None);
 
     let west_index = offer_index_in_region("0.0000000025", &west);
     let recovered = catalog_report(&[west_evidence], &west_index);
-    assert_eq!(recovered.recommended_savings_minor, 0);
     assert_eq!(recovered.items.len(), 1);
     assert_eq!(recovered.items.get(0).required().id(), Duplicate);
-    assert_eq!(recovered.items.get(0).required().amount_minor(), None);
-    assert_eq!(recovered.items.get(0).required().publication(), None);
 }
 
 #[test]
@@ -646,7 +574,7 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
         listener_at_report.items.get(0).required(),
         Item::Assessed(assessment) if matches!(
             assessment.pricing,
-            Pricing::Unpriced(U::NoAvoidableCharge)
+            U::NoAvoidableCharge
         )
     ));
     let mut listener_above = listener_at;
@@ -656,41 +584,38 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     let at = observation_in_region(Duplicate, 95, &region);
     let at_report = catalog_report(&[at], &index);
     assert_eq!(at_report.items.len(), 1);
-    assert_eq!(at_report.items.get(0).required().amount_minor(), None);
     let mut above = at;
     above.signal.as_mut().required().count = 2;
     let above_report = catalog_report(&[above], &index);
     assert_eq!(above_report.items.len(), 1);
-    assert_eq!(above_report.items.get(0).required().amount_minor(), None);
     let report = catalog_report(&[at, at, at], &index);
     assert_eq!(report.items.len(), 1);
     assert_eq!(report.items.get(0).required().id(), Duplicate);
     assert_eq!(report.items.get(0).required().subject(), &95);
-    assert_eq!(report.items.get(0).required().amount_minor(), None);
-    assert_eq!(report.recommended_savings_minor, 0);
-    assert_eq!(report.items.get(0).required().publication(), None);
 
     let mut protected = observation_in_region(Duplicate, 96, &region);
     protected.protection = Prot::Protected;
     let protected_report = catalog_report(&[protected], &index);
-    assert_eq!(protected_report.recommended_savings_minor, 0);
     assert_eq!(protected_report.items.len(), 1);
-    let Item::Assessed(assessment) = &protected_report.items.get(0).required() else {
+    let Item::Assessed(protected_assessment) = &protected_report.items.get(0).required() else {
         fixture_failure("protected matching evidence must remain assessed");
     };
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(protected_report.items.get(0).required().publication(), None);
+    assert_eq!(
+        protected_assessment.pricing,
+        U::MissingQuantityEvidence
+    );
 
     let mut retention = observation_in_region(Duplicate, 97, &region);
     retention.protection = Prot::RetentionLocked;
     let retention_report = catalog_report(&[retention], &index);
-    assert_eq!(retention_report.recommended_savings_minor, 0);
     assert_eq!(retention_report.items.len(), 1);
-    let Item::Assessed(assessment) = &retention_report.items.get(0).required() else {
+    let Item::Assessed(retention_assessment) = &retention_report.items.get(0).required() else {
         fixture_failure("retention-locked matching evidence must remain assessed");
     };
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(retention_report.items.get(0).required().publication(), None);
+    assert_eq!(
+        retention_assessment.pricing,
+        U::MissingQuantityEvidence
+    );
 }
 
 proptest::proptest! {
@@ -738,23 +663,16 @@ proptest::proptest! {
             Listener => {
                 proptest::prop_assert_eq!(
                     &assessment.pricing,
-                    &Pricing::Unpriced(U::NoAvoidableCharge),
+                    &U::NoAvoidableCharge,
                     "listener policy remains unpriced",
                 );
-                proptest::prop_assert_eq!(assessment.decision, Decision::NotAssessed);
-                proptest::prop_assert_eq!(report.recommended_savings_minor, 0);
-                proptest::prop_assert_eq!(report.items.get(0).required().publication(), None);
             }
             Duplicate => {
                 proptest::prop_assert_eq!(
                     &assessment.pricing,
-                    &Pricing::Unpriced(U::MissingQuantityEvidence),
+                    &U::MissingQuantityEvidence,
                     "duplicate policy remains unpriced",
                 );
-                proptest::prop_assert_eq!(assessment.decision, Decision::NotAssessed);
-                proptest::prop_assert_eq!(report.items.get(0).required().amount_minor(), None);
-                proptest::prop_assert_eq!(report.recommended_savings_minor, 0);
-                proptest::prop_assert_eq!(report.items.get(0).required().publication(), None);
             }
         }
     }
@@ -767,10 +685,7 @@ fn listener_reference_counts_never_publish_an_unsupported_charge() {
     let Classification::Match(assessment) = classify(evidence, Some(listener_price)) else {
         fixture_failure("listener evidence should match");
     };
-    assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
-    assert_eq!(assessment.decision, Decision::NotAssessed);
-    assert_eq!(assessment.remediation(), None);
-    assert_eq!(publication(evidence, Some(listener_price)), None);
+    assert_eq!(assessment.pricing, U::NoAvoidableCharge);
     assert_eq!(
         adapt(&evidence, &offer_index("0.0000000025")),
         Err(ProvenPriceError::NoAvoidableCharge)

@@ -6,7 +6,7 @@ use crate::evidence::fact::{
     EvidenceReference, FactError, Finding, FindingLog, MAX_SCOPE_ID_BYTES, ReasonCode,
 };
 
-use super::core::{Classification, Decision, NotAssessedReason, Observation, Price, classify};
+use super::core::{Classification, NotAssessedReason, Observation, Price, classify};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScopedObservation<'a> {
@@ -101,16 +101,11 @@ impl BalancingLog {
         }
         let classification = classify(input.observation, price);
         let (coverage, reason, confidence, amount_basis) = match classification {
-            Classification::Match(assessment) => {
-                let confidence = if assessment.decision == Decision::NotAssessed {
-                    500
-                } else {
-                    1000
-                };
+            Classification::Match(_) => {
                 (
                     CoverageClass::Fresh,
                     ReasonCode::None,
-                    confidence,
+                    500,
                     AmountBasis::Uncertain { usd_micros: 0 },
                 )
             }

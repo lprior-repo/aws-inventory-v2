@@ -137,13 +137,6 @@ pub enum Exclusion {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub enum Remediation {
-    ReviewAndRemoveUnreferencedSharedListener,
-    ReviewAndConsolidateDuplicateLoadBalancer,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(inventory_verus, verus_verify)]
 pub enum PriceUnit {
     ListenerHours,
     LoadBalancerHours,
@@ -802,7 +795,6 @@ pub struct Policy {
     pub threshold_rule: &'static str,
     pub lookback: &'static str,
     pub exclusions: [Exclusion; 2],
-    pub remediation: Remediation,
     pub remediation_guidance: &'static str,
 }
 
@@ -817,7 +809,6 @@ pub const POLICIES: [Policy; 2] = [
         threshold_rule: "reference count == 0",
         lookback: "complete 30-day observation interval",
         exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
-        remediation: Remediation::ReviewAndRemoveUnreferencedSharedListener,
         remediation_guidance: "Review listener ownership, rule, target, and service dependencies before any cleanup.",
     },
     Policy {
@@ -833,7 +824,6 @@ pub const POLICIES: [Policy; 2] = [
         threshold_rule: "complete 30-day pair evidence and identical configurations",
         lookback: "complete 30-day observation interval",
         exclusions: [Exclusion::Protection, Exclusion::RetentionLock],
-        remediation: Remediation::ReviewAndConsolidateDuplicateLoadBalancer,
         remediation_guidance: "Review pair ownership and traffic dependencies before any consolidation.",
     },
 ];
@@ -949,27 +939,6 @@ pub enum UnpricedReason {
     RegionMismatch,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub enum Decision {
-    NotAssessed,
-    NoSavings,
-    RemediationRecommended,
-    Protected,
-    RetentionBlocked,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(any(inventory_verus, flux), derive(Copy))]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub enum Pricing<S> {
-    #[cfg(any(inventory_verus, flux))]
-    Priced(Price<S>),
-    #[cfg(not(any(inventory_verus, flux)))]
-    Priced(Box<Price<S>>),
-    Unpriced(UnpricedReason),
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(any(inventory_verus, flux), derive(Copy))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -977,28 +946,7 @@ pub struct Assessment<S> {
     pub id: CheckId,
     pub subject: S,
     pub evidence: Observation<S>,
-    pub pricing: Pricing<S>,
-    pub decision: Decision,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub struct Publication<S> {
-    pub id: CheckId,
-    pub subject: S,
-    pub amount_minor: i128,
-    pub rate_provenance: RateProvenance,
-}
-
-#[cfg(not(inventory_verus))]
-impl<S> Assessment<S> {
-    pub fn remediation(&self) -> Option<Remediation> {
-        if self.decision == Decision::RemediationRecommended {
-            Some(self.id.policy().remediation)
-        } else {
-            None
-        }
-    }
+    pub pricing: UnpricedReason,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1573,20 +1521,20 @@ fn quantity_matches<S: Copy>(observation: &Observation<S>, price: &Price<S>) -> 
 fn post_amount_fault<S: Copy + PartialEq>(
     observation: &Observation<S>,
     price: &Price<S>,
-) -> Option<UnpricedReason> {
+) -> UnpricedReason {
     let quantity_matches = quantity_matches(observation, price);
     let amount_fault_result = amount_fault(price);
     let result = match (amount_fault_result, quantity_matches, observation.id) {
-        (Some(reason), _, _) => Some(reason),
+        (Some(reason), _, _) => reason,
         (None, None, CheckId::DuplicateOverlappingLoadBalancer) => {
-            Some(UnpricedReason::MissingQuantityEvidence)
+            UnpricedReason::MissingQuantityEvidence
         }
-        (None, None, _) => Some(UnpricedReason::QuantityMismatch),
-        (None, Some(false), _) => Some(UnpricedReason::QuantityMismatch),
+        (None, None, _) => UnpricedReason::QuantityMismatch,
+        (None, Some(false), _) => UnpricedReason::QuantityMismatch,
         (None, Some(true), CheckId::DuplicateOverlappingLoadBalancer) => {
-            Some(UnpricedReason::MissingQuantityEvidence)
+            UnpricedReason::MissingQuantityEvidence
         }
-        (None, Some(true), _) => Some(UnpricedReason::NoAvoidableCharge),
+        (None, Some(true), _) => UnpricedReason::NoAvoidableCharge,
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -1629,7 +1577,7 @@ proof fn price_fault_head_mismatch<S: Copy>(
         observation.interval == Some(interval),
         !interval_head_agrees_spec(price.interval, interval),
     ensures
-        price_fault_spec(observation, price, facts) == Some(UnpricedReason::IntervalMismatch),
+        price_fault_spec(observation, price, facts) == UnpricedReason::IntervalMismatch,
 {
     reveal(price_fault_spec);
     assert(!interval_head_agrees_spec(price.interval, interval));
@@ -1651,7 +1599,7 @@ proof fn price_fault_date_mismatch<S: Copy>(
         price.interval.complete == interval.complete,
         price.interval.date != interval.date,
     ensures
-        price_fault_spec(observation, price, facts) == Some(UnpricedReason::IntervalMismatch),
+        price_fault_spec(observation, price, facts) == UnpricedReason::IntervalMismatch,
 {
     reveal(price_fault_spec);
     assert(!date_agrees_spec(price.interval.date, interval.date)) by {
@@ -1665,9 +1613,9 @@ fn price_fault<S: Copy + PartialEq>(
     observation: &Observation<S>,
     price: &Price<S>,
     facts: SubjectFacts,
-) -> Option<UnpricedReason> {
+) -> UnpricedReason {
     let result = if !facts.price_subject_matches {
-        Some(UnpricedReason::SubjectMismatch)
+        UnpricedReason::SubjectMismatch
     } else if !matches!(
         (price.id, observation.id),
         (
@@ -1678,10 +1626,10 @@ fn price_fault<S: Copy + PartialEq>(
             CheckId::DuplicateOverlappingLoadBalancer
         )
     ) {
-        Some(UnpricedReason::CheckMismatch)
+        UnpricedReason::CheckMismatch
     } else {
         match observation.interval {
-            None => Some(UnpricedReason::IntervalMismatch),
+            None => UnpricedReason::IntervalMismatch,
             Some(interval) => {
                 #[cfg(inventory_verus)]
                 proof! {
@@ -1692,28 +1640,28 @@ fn price_fault<S: Copy + PartialEq>(
                     proof! {
                         price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 if price.interval.end_ms != interval.end_ms {
                     #[cfg(inventory_verus)]
                     proof! {
                         price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 if price.interval.complete != interval.complete {
                     #[cfg(inventory_verus)]
                     proof! {
                         price_fault_head_mismatch(*observation, *price, interval, facts);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 if !rate_date_eq(price.interval.date, interval.date) {
                     #[cfg(inventory_verus)]
                     proof! {
                         price_fault_date_mismatch(*observation, *price, interval, facts);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 let dates = interval_dates(&interval);
                 let Some((start_date, end_date)) = dates else {
@@ -1725,9 +1673,9 @@ fn price_fault<S: Copy + PartialEq>(
                         assert(price.interval.complete == interval.complete);
                         assert(price.interval.date == interval.date);
                         assert(dates.is_none());
-                        assert(price_fault_spec(*observation, *price, facts) == Some(UnpricedReason::IntervalMismatch));
+                        assert(price_fault_spec(*observation, *price, facts) == UnpricedReason::IntervalMismatch);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 };
                 if !rate_date_eq(interval.date, start_date) {
                     #[cfg(inventory_verus)]
@@ -1744,44 +1692,44 @@ fn price_fault<S: Copy + PartialEq>(
                         reveal(date_agrees_spec);
                         assert(interval.date != start_date);
                         assert(!date_agrees_spec(interval.date, start_date));
-                        assert(price_fault_spec(*observation, *price, facts) == Some(UnpricedReason::IntervalMismatch));
+                        assert(price_fault_spec(*observation, *price, facts) == UnpricedReason::IntervalMismatch);
                     }
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 if !price_unit_eq(price.unit, observation.id.core().price_unit) {
-                    return Some(UnpricedReason::UnitMismatch);
+                    return UnpricedReason::UnitMismatch;
                 }
                 if !matches!(price.source, PriceSource::AwsPriceList) {
-                    return Some(UnpricedReason::UnknownSource);
+                    return UnpricedReason::UnknownSource;
                 }
                 if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
-                    return Some(UnpricedReason::InvalidQuantity);
+                    return UnpricedReason::InvalidQuantity;
                 }
                 if price.amount_minor < 0 {
-                    return Some(UnpricedReason::InvalidAmount);
+                    return UnpricedReason::InvalidAmount;
                 }
                 let Some(provenance) = price.rate_provenance else {
-                    return Some(UnpricedReason::MissingProvenance);
+                    return UnpricedReason::MissingProvenance;
                 };
                 if !matches!(provenance.verification, RateVerification::Verified) {
-                    return Some(UnpricedReason::UnverifiedRate);
+                    return UnpricedReason::UnverifiedRate;
                 }
                 if sha256_all_zero(provenance.source_sha256) {
-                    return Some(UnpricedReason::MissingProvenance);
+                    return UnpricedReason::MissingProvenance;
                 }
                 if !price_unit_eq(provenance.product, price.unit)
                     || !price_unit_eq(provenance.product, observation.id.core().price_unit)
                 {
-                    return Some(UnpricedReason::ProductMismatch);
+                    return UnpricedReason::ProductMismatch;
                 }
                 if !region_binding_eq(provenance.region, observation.region) {
-                    return Some(UnpricedReason::RegionMismatch);
+                    return UnpricedReason::RegionMismatch;
                 }
                 if !byte_array_eq(provenance.currency, *b"USD") {
-                    return Some(UnpricedReason::CurrencyMismatch);
+                    return UnpricedReason::CurrencyMismatch;
                 }
                 if !interval_eq(provenance.interval, price.interval) {
-                    return Some(UnpricedReason::IntervalMismatch);
+                    return UnpricedReason::IntervalMismatch;
                 }
                 if !rate_date_eq(provenance.rate_date, start_date)
                     || rate_date_gt(provenance.effective_start, start_date)
@@ -1790,13 +1738,13 @@ fn price_fault<S: Copy + PartialEq>(
                         None => false,
                     }
                 {
-                    return Some(UnpricedReason::StaleRate);
+                    return UnpricedReason::StaleRate;
                 }
                 if provenance.rate_minor_per_scaled_hour != price.rate_minor_per_scaled_hour {
-                    return Some(UnpricedReason::RateMismatch);
+                    return UnpricedReason::RateMismatch;
                 }
                 if provenance.quantity_scaled != price.quantity_scaled {
-                    return Some(UnpricedReason::QuantityMismatch);
+                    return UnpricedReason::QuantityMismatch;
                 }
                 post_amount_fault(observation, price)
             }
@@ -1811,20 +1759,6 @@ fn price_fault<S: Copy + PartialEq>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == decision_spec(*observation, amount_minor)))]
-fn decision<S: Copy>(observation: &Observation<S>, amount_minor: i128) -> Decision {
-    #[cfg(inventory_verus)]
-    proof! { reveal(decision_spec); }
-    if amount_minor == 0 {
-        return Decision::NoSavings;
-    }
-    match observation.protection {
-        Protection::None => Decision::RemediationRecommended,
-        Protection::Protected => Decision::Protected,
-        Protection::RetentionLocked => Decision::RetentionBlocked,
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == matched_selection_spec(observation, selection, facts)))]
 fn matched<S: Copy + PartialEq>(
@@ -1835,35 +1769,18 @@ fn matched<S: Copy + PartialEq>(
     #[cfg(inventory_verus)]
     proof! {
         reveal(matched_selection_spec);
-        reveal(decision_spec);
     }
     let pricing = match selection {
-        PriceSelection::Missing => Pricing::Unpriced(match observation.id {
+        PriceSelection::Missing => match observation.id {
             CheckId::UnreferencedSharedListener => UnpricedReason::NoAvoidableCharge,
             CheckId::DuplicateOverlappingLoadBalancer => UnpricedReason::MissingQuantityEvidence,
-        }),
-        PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
+        },
+        PriceSelection::Conflict => UnpricedReason::ConflictingPrice,
         PriceSelection::One(price) => {
             #[cfg(not(any(inventory_verus, flux)))]
             let price = *price;
-            match price_fault(&observation, &price, facts) {
-                Some(reason) => Pricing::Unpriced(reason),
-                None => {
-                    #[cfg(any(inventory_verus, flux))]
-                    {
-                        Pricing::Priced(price)
-                    }
-                    #[cfg(not(any(inventory_verus, flux)))]
-                    {
-                        Pricing::Priced(Box::new(price))
-                    }
-                }
-            }
+            price_fault(&observation, &price, facts)
         }
-    };
-    let decision = match &pricing {
-        Pricing::Priced(price) => decision(&observation, price.amount_minor),
-        Pricing::Unpriced(_) => Decision::NotAssessed,
     };
     #[cfg(any(inventory_verus, flux))]
     let result = Classification::Match(Assessment {
@@ -1871,7 +1788,6 @@ fn matched<S: Copy + PartialEq>(
         subject: observation.subject,
         evidence: observation,
         pricing,
-        decision,
     });
     #[cfg(not(any(inventory_verus, flux)))]
     let result = Classification::Match(Box::new(Assessment {
@@ -1879,7 +1795,6 @@ fn matched<S: Copy + PartialEq>(
         subject: observation.subject,
         evidence: observation,
         pricing,
-        decision,
     }));
     result
 }
@@ -1926,36 +1841,6 @@ pub fn classify<S: Copy + Ord + PartialEq>(
     classify_selection(observation, selection, facts)
 }
 
-#[cfg(not(inventory_verus))]
-pub fn publication<S: Copy + Ord + PartialEq>(
-    observation: Observation<S>,
-    price: Option<Price<S>>,
-) -> Option<Publication<S>> {
-    publication_of(classify(observation, price))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == publication_of_spec(classification)))]
-pub fn publication_of<S: Copy + Ord + PartialEq>(
-    classification: Classification<S>,
-) -> Option<Publication<S>> {
-    let Classification::Match(assessment) = classification else {
-        return None;
-    };
-    if !matches!(assessment.decision, Decision::RemediationRecommended) {
-        return None;
-    }
-    let Pricing::Priced(price) = &assessment.pricing else {
-        return None;
-    };
-    Some(Publication {
-        id: assessment.id,
-        subject: assessment.subject,
-        amount_minor: price.amount_minor,
-        rate_provenance: price.rate_provenance?,
-    })
-}
-
 #[cfg(not(any(inventory_verus, flux)))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Item<S> {
@@ -1991,31 +1876,6 @@ impl<S> Item<S> {
         }
     }
 
-    pub fn amount_minor(&self) -> Option<i128> {
-        match self {
-            Self::Assessed(assessment) => match &assessment.pricing {
-                Pricing::Priced(price) => Some(price.amount_minor),
-                Pricing::Unpriced(_) => None,
-            },
-            _ => None,
-        }
-    }
-
-    pub fn publication(&self) -> Option<Publication<S>>
-    where
-        S: Copy + Ord + PartialEq,
-    {
-        match self {
-            Self::Assessed(assessment) => {
-                let price = match &assessment.pricing {
-                    Pricing::Priced(price) => Some(**price),
-                    Pricing::Unpriced(_) => None,
-                };
-                publication(assessment.evidence, price)
-            }
-            Self::Unknown { .. } => None,
-        }
-    }
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -2028,7 +1888,6 @@ pub struct Batch<S> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BalancingReport<S> {
     pub items: Vec<Item<S>>,
-    pub recommended_savings_minor: i128,
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -2037,7 +1896,6 @@ pub enum BatchError {
     TooManyObservations,
     TooManyPrices,
     AllocationFailed,
-    SavingsOverflow,
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -2215,24 +2073,7 @@ pub fn assess_report<S: Copy + Ord + PartialEq>(
     prices: &[Price<S>],
 ) -> Result<BalancingReport<S>, BatchError> {
     let batch = assess_batch(observations, prices)?;
-    let recommended_savings_minor = batch.items.iter().try_fold(0i128, |total, item| {
-        let amount = match item {
-            Item::Assessed(assessment)
-                if assessment.decision == Decision::RemediationRecommended =>
-            {
-                match &assessment.pricing {
-                    Pricing::Priced(price) => price.amount_minor,
-                    Pricing::Unpriced(_) => 0,
-                }
-            }
-            Item::Assessed(_) | Item::Unknown { .. } => 0,
-        };
-        total.checked_add(amount).ok_or(BatchError::SavingsOverflow)
-    })?;
-    Ok(BalancingReport {
-        items: batch.items,
-        recommended_savings_minor,
-    })
+    Ok(BalancingReport { items: batch.items })
 }
 
 #[cfg(inventory_verus)]
@@ -2242,4 +2083,4 @@ pub mod spec {
 #[cfg(inventory_verus)]
 use spec::*;
 #[cfg(inventory_verus)]
-pub use spec::{classify_spec, publication_of_spec, publication_spec};
+pub use spec::classify_spec;

@@ -224,14 +224,7 @@ CoreClassify(input) ==
         fault == ObservationFault(o)
     IN IF fault # "none" THEN UnknownResult(o, fault)
        ELSE IF ~Eligible(o) THEN NoMatchResult(o)
-       ELSE IF PriceFault(o, input.price) # "none"
-       THEN MatchResult(o, input.price, "unpriced", PriceFault(o, input.price), NoAmount, "not-assessed")
-       ELSE LET amount == input.price.amount
-                decision == IF amount = 0 THEN "no-savings"
-                            ELSE IF o.protection = "protected" THEN "protected"
-                            ELSE IF o.protection = "retention" THEN "retention-blocked"
-                            ELSE "remediation-recommended"
-            IN MatchResult(o, input.price, "priced", "none", amount, decision)
+       ELSE MatchResult(o, input.price, "unpriced", PriceFault(o, input.price), NoAmount, "not-assessed")
 
 CatalogPrice(input) ==
     LET observation == input.observation
@@ -290,12 +283,7 @@ ReportResult(input) ==
     LET report_input == [input EXCEPT !.price = CatalogPrice(input)]
     IN ResultFor(report_input, {report_input})
 
-Published(result) ==
-    IF result.classification = "match" /\ result.pricing = "priced"
-    THEN result.decision = "remediation-recommended" /\ result.amount > 0
-        /\ result.price.rate_provenance.kind # "missing"
-        /\ result.price.rate_provenance.verification = "verified"
-    ELSE FALSE
+Published(result) == FALSE
 
 Publication(results) == {result \in results : Published(result)}
 
@@ -394,28 +382,18 @@ IdIsolation ==
             /\ result.subject = result.evidence.subject
 
 PricedBinding ==
-    \A input \in AllInputs :
+    /\ \A input \in AllInputs :
         LET result == Classify(input)
-            price == input.price
-        IN result.pricing = "priced" =>
-            /\ price.kind # "missing"
-            /\ price.id = result.id /\ price.subject = result.subject
-            /\ price.interval = result.evidence.interval
-            /\ price.rate_provenance.kind # "missing"
-            /\ price.rate_provenance.verification = "verified"
-            /\ price.rate_provenance.source_sha256 # 0
-            /\ price.rate_provenance.product = price.unit
-            /\ price.rate_provenance.product = Core(price.id).price_unit
-            /\ price.rate_provenance.currency = "USD"
-            /\ price.rate_provenance.interval = price.interval
-            /\ price.rate_provenance.rate_date = price.interval.date
-            /\ IntervalDates(price.interval).start = price.interval.date
-            /\ ~RateExpired(price.rate_provenance, IntervalDates(price.interval).end)
-            /\ price.rate_provenance.rate = price.rate
-            /\ price.rate_provenance.quantity = price.quantity
-            /\ price.quantity = result.evidence.signal.quantity
-            /\ result.amount = price.amount
-            /\ result.amount = (price.quantity * price.rate) \div MoneyScale
+        IN result.classification = "match" =>
+            /\ result.pricing = "unpriced"
+            /\ result.amount = NoAmount
+            /\ result.decision = "not-assessed"
+            /\ result.reason = PriceFault(input.observation, input.price)
+    /\ \A result \in AllResults :
+        result.classification = "match" =>
+            /\ result.pricing = "unpriced"
+            /\ result.amount = NoAmount
+            /\ result.decision = "not-assessed"
 
 ThresholdEitherSide ==
     /\ \A input \in AllInputs :
@@ -463,9 +441,10 @@ ActiveCounterexampleNoMatch ==
 
 ProtectionBlocksCleanup ==
     \A input \in AllInputs :
-        Classify(input).pricing = "priced"
-        /\ input.observation.protection # "none" =>
-            Classify(input).decision # "remediation-recommended"
+        input.observation.protection # "none" =>
+            /\ Classify(input).decision # "remediation-recommended"
+            /\ Classify(input).decision = "not-assessed"
+            /\ Classify(input).classification # "match" \/ Classify(input).pricing = "unpriced"
 
 OneItemPerRegionScopedIdentity ==
     \A key \in Keys(current_inputs) :
@@ -495,31 +474,19 @@ ConsumerBoundaryMatchesPublic ==
     /\ consumer_result = public_result
 
 NoUnverifiedPublication ==
-    /\ publication = Publication(public_result)
-    /\ \A result \in publication :
-         /\ result.classification = "match"
-         /\ result.pricing = "priced"
-         /\ result.decision = "remediation-recommended"
-         /\ result.amount > 0
-         /\ result.price.rate_provenance.kind # "missing"
-         /\ result.price.rate_provenance.verification = "verified"
-         /\ result.price.rate_provenance.source_sha256 # 0
-         /\ result.price.rate_provenance.product = result.price.unit
-         /\ result.price.rate_provenance.region = result.evidence.region
-         /\ result.price.rate_provenance.currency = "USD"
-         /\ result.price.rate_provenance.interval = result.price.interval
-         /\ result.price.rate_provenance.rate_date = result.price.interval.date
-         /\ IntervalDates(result.price.interval).start = result.price.interval.date
-         /\ ~RateExpired(result.price.rate_provenance, IntervalDates(result.price.interval).end)
-         /\ result.price.rate_provenance.rate = result.price.rate
-         /\ result.price.rate_provenance.quantity = result.price.quantity
-         /\ result.price.quantity = result.evidence.signal.quantity
-         /\ result.amount = result.price.amount
-         /\ result.amount = (result.price.quantity * result.price.rate) \div MoneyScale
+    /\ Publication(public_result) = {}
+    /\ \A result \in AllResults : ~Published(result)
+    /\ \A input \in AllInputs :
+        Publication({Classify(input)}) = {}
+    /\ \A input \in AllInputs :
+        Publication({ReportResult(input)}) = {}
 
 NoDoubleCounting ==
-    \A left \in publication : \A right \in publication :
-        ResultKey(left) = ResultKey(right) => left = right
+    /\ \A result \in public_result :
+        result.classification = "match" => result.amount = NoAmount
+    /\ \A result \in public_result :
+        result.classification = "match" => result.decision = "not-assessed"
+    /\ publication = {}
 
 ForgedRateValidAdverseRecoveryFacts ==
     /\ Classify(ListenerMissingPrice).pricing = "unpriced"

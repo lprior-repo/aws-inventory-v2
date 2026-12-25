@@ -296,22 +296,22 @@ pub open spec fn quantity_matches_spec<S>(
 pub open spec fn post_amount_fault_spec<S>(
     observation: Observation<S>,
     price: Price<S>,
-) -> Option<UnpricedReason> {
+) -> UnpricedReason {
     match (
         amount_fault_spec(price),
         quantity_matches_spec(observation, price),
         observation.id,
     ) {
-        (Some(reason), _, _) => Some(reason),
+        (Some(reason), _, _) => reason,
         (None, None, CheckId::DuplicateOverlappingLoadBalancer) => {
-            Some(UnpricedReason::MissingQuantityEvidence)
+            UnpricedReason::MissingQuantityEvidence
         }
-        (None, None, _) => Some(UnpricedReason::QuantityMismatch),
-        (None, Some(false), _) => Some(UnpricedReason::QuantityMismatch),
+        (None, None, _) => UnpricedReason::QuantityMismatch,
+        (None, Some(false), _) => UnpricedReason::QuantityMismatch,
         (None, Some(true), CheckId::DuplicateOverlappingLoadBalancer) => {
-            Some(UnpricedReason::MissingQuantityEvidence)
+            UnpricedReason::MissingQuantityEvidence
         }
-        (None, Some(true), _) => Some(UnpricedReason::NoAvoidableCharge),
+        (None, Some(true), _) => UnpricedReason::NoAvoidableCharge,
     }
 }
 
@@ -319,55 +319,53 @@ pub open spec fn price_fault_spec<S>(
     observation: Observation<S>,
     price: Price<S>,
     facts: SubjectFacts,
-) -> Option<
-    UnpricedReason,
-> {
+) -> UnpricedReason {
     let interval_dates = interval_dates_spec(price.interval);
     if !facts.price_subject_matches {
-        Some(UnpricedReason::SubjectMismatch)
+        UnpricedReason::SubjectMismatch
     } else if match (price.id, observation.id) {
         (CheckId::UnreferencedSharedListener, CheckId::UnreferencedSharedListener) => false,
         (CheckId::DuplicateOverlappingLoadBalancer, CheckId::DuplicateOverlappingLoadBalancer) => false,
         _ => true,
     } {
-        Some(UnpricedReason::CheckMismatch)
+        UnpricedReason::CheckMismatch
     } else if observation.interval.is_none()
         || !interval_head_agrees_spec(price.interval, observation.interval->Some_0) {
-        Some(UnpricedReason::IntervalMismatch)
+        UnpricedReason::IntervalMismatch
     } else if !date_agrees_spec(price.interval.date, observation.interval->Some_0.date) {
-        Some(UnpricedReason::IntervalMismatch)
+        UnpricedReason::IntervalMismatch
     } else if interval_dates.is_none() || !date_agrees_spec(
         interval_dates->Some_0.0,
         price.interval.date,
     ) {
-        Some(UnpricedReason::IntervalMismatch)
+        UnpricedReason::IntervalMismatch
     } else if price.unit != policy_core_spec(observation.id).price_unit {
-        Some(UnpricedReason::UnitMismatch)
+        UnpricedReason::UnitMismatch
     } else if price.source != PriceSource::AwsPriceList {
-        Some(UnpricedReason::UnknownSource)
+        UnpricedReason::UnknownSource
     } else if price.quantity_scaled < 0 || price.rate_minor_per_scaled_hour < 0 {
-        Some(UnpricedReason::InvalidQuantity)
+        UnpricedReason::InvalidQuantity
     } else if price.amount_minor < 0 {
-        Some(UnpricedReason::InvalidAmount)
+        UnpricedReason::InvalidAmount
     } else if price.rate_provenance.is_none() {
-        Some(UnpricedReason::MissingProvenance)
+        UnpricedReason::MissingProvenance
     } else {
         let provenance = price.rate_provenance->Some_0;
         if provenance.verification != RateVerification::Verified {
-            Some(UnpricedReason::UnverifiedRate)
+            UnpricedReason::UnverifiedRate
         } else if sha256_zero_spec(provenance.source_sha256) {
-            Some(UnpricedReason::MissingProvenance)
+            UnpricedReason::MissingProvenance
         } else if provenance.product != price.unit || provenance.product != policy_core_spec(
             observation.id,
         ).price_unit {
-            Some(UnpricedReason::ProductMismatch)
+            UnpricedReason::ProductMismatch
         } else if provenance.region != observation.region {
-            Some(UnpricedReason::RegionMismatch)
+            UnpricedReason::RegionMismatch
         } else if provenance.currency != *b"USD" {
-            Some(UnpricedReason::CurrencyMismatch)
+            UnpricedReason::CurrencyMismatch
         } else if !interval_head_agrees_spec(provenance.interval, price.interval)
             || !date_agrees_spec(provenance.interval.date, price.interval.date) {
-            Some(UnpricedReason::IntervalMismatch)
+            UnpricedReason::IntervalMismatch
         } else if !date_agrees_spec(
             provenance.rate_date,
             interval_dates->Some_0.0,
@@ -376,25 +374,13 @@ pub open spec fn price_fault_spec<S>(
                 Some(end) => date_le(end, interval_dates->Some_0.1),
                 None => false,
             }) {
-            Some(UnpricedReason::StaleRate)
+            UnpricedReason::StaleRate
         } else if provenance.rate_minor_per_scaled_hour != price.rate_minor_per_scaled_hour {
-            Some(UnpricedReason::RateMismatch)
+            UnpricedReason::RateMismatch
         } else if provenance.quantity_scaled != price.quantity_scaled {
-            Some(UnpricedReason::QuantityMismatch)
+            UnpricedReason::QuantityMismatch
         } else {
             post_amount_fault_spec(observation, price)
-        }
-    }
-}
-
-pub open spec fn decision_spec<S>(observation: Observation<S>, amount_minor: i128) -> Decision {
-    if amount_minor == 0 {
-        Decision::NoSavings
-    } else {
-        match observation.protection {
-            Protection::None => Decision::RemediationRecommended,
-            Protection::Protected => Decision::Protected,
-            Protection::RetentionLocked => Decision::RetentionBlocked,
         }
     }
 }
@@ -405,19 +391,12 @@ pub open spec fn matched_selection_spec<S>(
     facts: SubjectFacts,
 ) -> Classification<S> {
     let pricing = match selection {
-        PriceSelection::Missing => Pricing::Unpriced(match observation.id {
+        PriceSelection::Missing => match observation.id {
             CheckId::UnreferencedSharedListener => UnpricedReason::NoAvoidableCharge,
             CheckId::DuplicateOverlappingLoadBalancer => UnpricedReason::MissingQuantityEvidence,
-        }),
-        PriceSelection::Conflict => Pricing::Unpriced(UnpricedReason::ConflictingPrice),
-        PriceSelection::One(price) => match price_fault_spec(observation, price, facts) {
-            Some(reason) => Pricing::Unpriced(reason),
-            None => Pricing::Priced(price),
         },
-    };
-    let decision = match pricing {
-        Pricing::Priced(price) => decision_spec(observation, price.amount_minor),
-        Pricing::Unpriced(_) => Decision::NotAssessed,
+        PriceSelection::Conflict => UnpricedReason::ConflictingPrice,
+        PriceSelection::One(price) => price_fault_spec(observation, price, facts),
     };
     Classification::Match(
         Assessment {
@@ -425,7 +404,6 @@ pub open spec fn matched_selection_spec<S>(
             subject: observation.subject,
             evidence: observation,
             pricing,
-            decision,
         },
     )
 }
@@ -500,40 +478,6 @@ pub open spec fn classify_spec<S: Copy + Ord + PartialEq>(
             },
         ),
     )
-}
-
-pub open spec fn publication_spec<S: Copy + Ord + PartialEq>(
-    observation: Observation<S>,
-    price: Option<Price<S>>,
-) -> Option<Publication<S>> {
-    publication_of_spec(classify_spec(observation, price))
-}
-
-pub open spec fn publication_of_spec<S: Copy + Ord + PartialEq>(
-    classification: Classification<S>,
-) -> Option<Publication<S>> {
-    match classification {
-        Classification::Match(
-            Assessment {
-                id,
-                subject,
-                pricing: Pricing::Priced(price),
-                decision: Decision::RemediationRecommended,
-                ..
-            },
-        ) => match price.rate_provenance {
-            Some(provenance) => Some(
-                Publication {
-                    id,
-                    subject,
-                    amount_minor: price.amount_minor,
-                    rate_provenance: provenance,
-                },
-            ),
-            None => None,
-        },
-        _ => None,
-    }
 }
 
 }

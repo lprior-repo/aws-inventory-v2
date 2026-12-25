@@ -5,8 +5,7 @@ use crate::prices::rate::RateQuery;
 use CheckId::{
     DuplicateOverlappingLoadBalancer as Duplicate, UnreferencedSharedListener as Listener,
 };
-use Decision::RemediationRecommended;
-use Expect::{NoMatch, Priced, Unknown, Unpriced};
+use Expect::{NoMatch, Unknown, Unpriced};
 use NotAssessedReason as N;
 use ObsMutation as O;
 use PriceMutation as P;
@@ -198,7 +197,6 @@ enum PriceMutation {
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {
-    Priced(Decision),
     Unpriced(U),
     Unknown(N),
     NoMatch,
@@ -363,23 +361,10 @@ fn apply_price(control: &Control) -> Option<Price<u64>> {
 fn run_control(control: &Control) {
     let result = classify(apply_observation(control), apply_price(control));
     match control.expected {
-        Priced(decision) => match result {
-            Classification::Match(assessment) => {
-                assert_eq!(assessment.id, control.id);
-                assert_eq!(assessment.subject, control.subject);
-                assert!(matches!(assessment.pricing, Pricing::Priced(_)));
-                assert_eq!(assessment.decision, decision);
-            }
-            other => fixture_failure(&format!(
-                "expected priced {} control, got {other:?}",
-                control.id.as_str()
-            )),
-        },
         Unpriced(reason) => match result {
             Classification::Match(assessment) => {
                 assert_eq!(assessment.id, control.id);
-                assert_eq!(assessment.pricing, Pricing::Unpriced(reason));
-                assert_eq!(assessment.decision, Decision::NotAssessed);
+                assert_eq!(assessment.pricing, reason);
             }
             other => fixture_failure(&format!(
                 "expected unpriced {} control, got {other:?}",
@@ -468,7 +453,6 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             Classification::Unknown(expected)
         );
         let report = assess_report(&[incomplete], &[]).required();
-        assert_eq!(report.recommended_savings_minor, 0);
         assert!(
             matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
         );
@@ -523,8 +507,7 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             id: Duplicate,
             subject: 7,
             evidence: first,
-            pricing: Pricing::Unpriced(U::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: U::MissingQuantityEvidence,
         }))
     );
     assert_eq!(
@@ -533,13 +516,11 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             id: Duplicate,
             subject: 8,
             evidence: second,
-            pricing: Pricing::Unpriced(U::MissingQuantityEvidence),
-            decision: Decision::NotAssessed,
+            pricing: U::MissingQuantityEvidence,
         }))
     );
     let report = assess_report(&[first, second], &[]).required();
     assert_eq!(report.items.len(), 1);
-    assert_eq!(report.recommended_savings_minor, 0);
 
     let mut changed_targets = first;
     changed_targets
@@ -588,7 +569,6 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             Classification::Unknown(expected)
         );
         let report = assess_report(&[incomplete], &[]).required();
-        assert_eq!(report.recommended_savings_minor, 0);
         assert!(
             matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
         );
@@ -615,9 +595,7 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
             let Item::Assessed(assessment) = &first.items.get(0).required() else {
                 fixture_failure("listener batch result must preserve the assessed unpriced match");
             };
-            assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
-            assert_eq!(assessment.decision, Decision::NotAssessed);
-            assert_eq!(first.items.get(0).required().publication(), None);
+            assert_eq!(assessment.pricing, U::NoAvoidableCharge);
 
             for (expected_reason, mutate) in
                 [(N::MissingInterval, 0u8), (N::MissingDependencySource, 1u8)]
@@ -633,10 +611,7 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
                     rejected.items.get(0).required(),
                     Item::Unknown { reason, .. } if *reason == expected_reason
                 ));
-                assert_eq!(rejected.items.get(0).required().amount_minor(), None);
-                assert_eq!(rejected.items.get(0).required().publication(), None);
                 let rejected_report = assess_report(&[rejected_evidence], &[own_price]).required();
-                assert_eq!(rejected_report.recommended_savings_minor, 0);
                 assert_eq!(rejected_report.items, rejected.items);
                 assert!(matches!(
                     rejected.items.get(0).required(),
@@ -646,43 +621,26 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
                 let recovered = assess_batch(&[evidence], &[own_price]).required();
                 assert_eq!(recovered, first);
                 let recovered_report = assess_report(&[evidence], &[own_price]).required();
-                assert_eq!(
-                    recovered_report.items.get(0).required().amount_minor(),
-                    None
-                );
-                assert_eq!(recovered_report.recommended_savings_minor, 0);
-                assert_eq!(recovered_report.items.get(0).required().publication(), None);
+                assert_eq!(recovered_report.items, first.items);
             }
         }
         let report = assess_report(&[evidence], &[own_price, other_price]).required();
         assert_eq!(report.items, first.items);
-        match id {
-            Listener => {
-                assert_eq!(report.recommended_savings_minor, 0);
-                let Item::Assessed(assessment) = &report.items.get(0).required() else {
-                    fixture_failure(
-                        "listener with complete evidence must remain an assessed unpriced match",
-                    );
-                };
-                assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
-                assert_eq!(assessment.decision, Decision::NotAssessed);
-                assert_eq!(assessment.remediation(), None);
-            }
-            Duplicate => assert_eq!(report.recommended_savings_minor, 0),
-        }
+        let Item::Assessed(assessment) = &report.items.get(0).required() else {
+            fixture_failure("complete evidence must remain an assessed unpriced match");
+        };
         assert_eq!(
-            first.items.get(0).required().amount_minor(),
+            assessment.pricing,
             match id {
-                Listener => None,
-                Duplicate => None,
+                Listener => U::NoAvoidableCharge,
+                Duplicate => U::MissingQuantityEvidence,
             }
         );
         let Classification::Match(assessment) = classify(evidence, Some(own_price)) else {
             fixture_failure("own price did not match");
         };
         if id == Listener {
-            assert_eq!(assessment.pricing, Pricing::Unpriced(U::NoAvoidableCharge));
-            assert_eq!(assessment.decision, Decision::NotAssessed);
+            assert_eq!(assessment.pricing, U::NoAvoidableCharge);
         }
     }
 }
@@ -715,14 +673,7 @@ fn exact_duplicates_and_reordering_produce_one_item_per_subject_and_id() {
     .required();
     assert_eq!(forward, reverse);
     assert_eq!(forward.items.len(), 2);
-    assert_eq!(
-        forward
-            .items
-            .iter()
-            .filter_map(Item::amount_minor)
-            .sum::<i128>(),
-        0
-    );
+    assert!(forward.items.iter().all(|item| matches!(item, Item::Assessed(_))));
 }
 
 #[test]
@@ -732,7 +683,6 @@ fn conflicting_evidence_is_unknown_and_has_no_savings() {
     second.signal.as_mut().required().count = 1;
     let batch = assess_batch(&[first, second], &[price(Listener, 7)]).required();
     assert_eq!(batch.items.len(), 1);
-    assert_eq!(batch.items.get(0).required().amount_minor(), None);
     assert!(matches!(
         batch.items.get(0).required(),
         Item::Unknown {
@@ -750,12 +700,9 @@ fn conflicting_prices_are_explicitly_unpriced() {
     second.amount_minor = 26;
     let batch = assess_batch(&[evidence], &[first, second]).required();
     assert_eq!(batch.items.len(), 1);
-    assert_eq!(batch.items.get(0).required().amount_minor(), None);
     match &batch.items.get(0).required() {
         Item::Assessed(assessment) => {
-            assert_eq!(assessment.pricing, Pricing::Unpriced(U::ConflictingPrice));
-            assert_eq!(assessment.decision, Decision::NotAssessed);
-            assert_eq!(assessment.remediation(), None);
+            assert_eq!(assessment.pricing, U::ConflictingPrice);
         }
         other => fixture_failure(&format!("expected assessed unpriced item, got {other:?}")),
     }
@@ -782,18 +729,13 @@ fn removed_evidence_and_active_case_leave_no_stale_success_then_recover() {
     let valid = observation(Duplicate, 7);
     let valid_price = price(Duplicate, 7);
     let accepted = assess_batch(&[valid], &[valid_price]).required();
-    assert_eq!(accepted.items.get(0).required().amount_minor(), None);
-    assert_eq!(accepted.items.get(0).required().publication(), None);
     let accepted_report = assess_report(&[valid], &[valid_price]).required();
-    assert_eq!(accepted_report.recommended_savings_minor, 0);
 
     let mut missing = valid;
     missing.interval = None;
     let rejected = assess_batch(&[missing], &[valid_price]).required();
     assert_eq!(rejected.items.len(), 1);
-    assert_eq!(rejected.items.get(0).required().amount_minor(), None);
     let rejected_report = assess_report(&[missing], &[valid_price]).required();
-    assert_eq!(rejected_report.recommended_savings_minor, 0);
     assert!(matches!(
         rejected_report.items.get(0).required(),
         Item::Unknown {
@@ -832,15 +774,25 @@ fn protection_and_retention_block_cleanup_guidance() {
             let Classification::Match(assessment) = classify(evidence, Some(price(id, 7))) else {
                 fixture_failure("protected evidence did not match");
             };
-            assert_eq!(assessment.decision, Decision::NotAssessed);
-            assert_eq!(assessment.remediation(), None);
+            assert_eq!(
+                assessment.pricing,
+                match id {
+                    Listener => U::NoAvoidableCharge,
+                    Duplicate => U::MissingQuantityEvidence,
+                }
+            );
         }
         let Classification::Match(assessment) = classify(observation(id, 7), Some(price(id, 7)))
         else {
             fixture_failure("unprotected evidence did not match");
         };
-        assert_eq!(assessment.decision, Decision::NotAssessed);
-        assert_eq!(assessment.remediation(), None);
+        assert_eq!(
+            assessment.pricing,
+            match id {
+                Listener => U::NoAvoidableCharge,
+                Duplicate => U::MissingQuantityEvidence,
+            }
+        );
     }
 }
 
@@ -878,8 +830,7 @@ fn unknown_no_match_and_credible_zero_remain_distinct() {
     ) else {
         fixture_failure("zero price did not match");
     };
-    assert_eq!(zero.decision, Decision::NotAssessed);
-    assert_eq!(zero.pricing, Pricing::Unpriced(U::MissingQuantityEvidence));
+    assert_eq!(zero.pricing, U::MissingQuantityEvidence);
 }
 
 include!("tests/production.rs");
@@ -917,7 +868,6 @@ fn observations_with_reused_local_subject_ids_remain_region_scoped() {
 
     let report = assess_report(&[east, west], &[]).required();
     assert_eq!(report.items.len(), 2);
-    assert_eq!(report.recommended_savings_minor, 0);
     assert_eq!(
         assess_batch(&[east, east], &[]).required().items.len(),
         1,
@@ -935,12 +885,11 @@ fn observations_with_reused_local_subject_ids_remain_region_scoped() {
     let regional_prices =
         assess_report(&[east_duplicate, west_duplicate], &[east_price, west_price]).required();
     assert_eq!(regional_prices.items.len(), 2);
-    assert_eq!(regional_prices.recommended_savings_minor, 0);
     assert!(
-        regional_prices
-            .items
-            .iter()
-            .all(|item| { item.amount_minor().is_none() && item.publication().is_none() })
+        regional_prices.items.iter().all(|item| matches!(
+            item,
+            Item::Assessed(assessment) if assessment.pricing == U::MissingQuantityEvidence
+        ))
     );
 }
 
