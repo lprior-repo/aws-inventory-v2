@@ -2316,11 +2316,14 @@ fn unsupported_observation<'a>(
     }
 }
 
+/// Resource id and evidence source of each source link.
+type SectionLinks = Vec<(String, Vec<u8>)>;
+
 /// Records both observations, then publishes each one in its own call.
 fn section_after_separate_updates(
     first: Webs01Observation<'_>,
     second: Webs01Observation<'_>,
-) -> (Vec<(String, Vec<u8>)>, Vec<String>, u64) {
+) -> (SectionLinks, Vec<String>, u64) {
     let check = first.check;
     let mut log = FindingLog::new();
     let (first, _) = record_volume_observation(&mut log, first);

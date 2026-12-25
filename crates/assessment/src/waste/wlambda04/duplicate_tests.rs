@@ -4,11 +4,20 @@ use super::{
     LambdaPolicy, LambdaRates, NotAssessedReason, assess_lambda, assess_lambda_bound,
     assess_lambda_savings_csv,
 };
+use crate::evidence::view::AssessmentView;
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
 use crate::report::redaction::{RedactionPolicy, share_view};
+use inventory_core::inventory::{ResourceId, ResourceKey};
 
 fn rates() -> LambdaRates {
     LambdaRates::resolved(1_000 * 10_000)
+}
+
+fn current_binding(view: &AssessmentView<'_>) -> LambdaBinding {
+    match view.findings().next() {
+        Some(finding) => LambdaBinding::from_finding(finding),
+        None => unreachable!("the fixture view has one finding"),
+    }
 }
 
 /// Rows for one `(check, resource)` that all differ from `valid` and from each other.
@@ -63,10 +72,16 @@ fn disagreeing_rows(valid: &LambdaInput) -> Vec<(&'static str, LambdaInput)> {
 }
 
 fn assert_conflict(assessment: &LambdaAssessment, case: &str) {
-    assert_eq!(assessment.items().len(), 1, "{case}");
+    let classifications: Vec<_> = assessment
+        .items()
+        .iter()
+        .map(|item| item.classification)
+        .collect();
     assert_eq!(
-        assessment.items()[0].classification,
-        Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate),
+        classifications,
+        [Classification::NotAssessed(
+            NotAssessedReason::ConflictingDuplicate
+        )],
         "{case}"
     );
     assert!(assessment.publication().is_empty(), "{case}");
@@ -94,10 +109,12 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
         check: CheckId::HighRetrySpend,
         resource: key.clone(),
         evidence: evidence(),
-        binding: LambdaBinding::from_finding(view.sections()[0].findings()[0]),
+        binding: current_binding(&view),
     };
     let redaction = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let report = share_view(&view, &redaction).expect("share-safe report");
+    let Ok(report) = share_view(&view, &redaction) else {
+        unreachable!("the fixture view is share-safe");
+    };
     let policy = LambdaPolicy::default_policy();
     let assess_both = |rows: &[LambdaInput], case: &str| {
         let unbound = assess_lambda(rows, policy, rates());
@@ -105,9 +122,8 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
         assert_conflict(&unbound, case);
         assert_conflict(&bound, case);
         assert_eq!(
-            assess_lambda_savings_csv(&view, &report, rows, policy, rates())
-                .expect("conflicting rows project no savings"),
-            SAVINGS_CSV_HEADER,
+            assess_lambda_savings_csv(&view, &report, rows, policy, rates()).as_deref(),
+            Ok(SAVINGS_CSV_HEADER),
             "{case}"
         );
         (unbound, bound)
@@ -127,11 +143,14 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
                 continue;
             }
             let case = format!("{case} + {third_case}");
-            let mut orders = permutations([&valid, other, third]).into_iter();
-            let first = assess_both(&orders.next().expect("six orders"), &case);
-            for order in orders {
-                assert_eq!(assess_both(&order, &case), first, "{case}");
-            }
+            let results =
+                permutations([&valid, other, third]).map(|rows| assess_both(&rows, &case));
+            assert!(
+                results
+                    .array_windows::<2>()
+                    .all(|[left, right]| left == right),
+                "{case}"
+            );
         }
     }
 }
@@ -145,7 +164,7 @@ fn exact_duplicates_keep_the_single_row_result_for_every_classification() {
         check: CheckId::HighRetrySpend,
         resource: key.clone(),
         evidence: evidence(),
-        binding: LambdaBinding::from_finding(view.sections()[0].findings()[0]),
+        binding: current_binding(&view),
     };
     let policy = LambdaPolicy::default_policy();
     let mut rows = disagreeing_rows(&valid);
@@ -171,11 +190,14 @@ fn a_conflict_keeps_first_seen_order_and_leaves_other_subjects_priced() {
     let key = resource();
     let finding = finding_for(CheckId::HighRetrySpend);
     let view = view(&finding, &key);
-    let binding = LambdaBinding::from_finding(view.sections()[0].findings()[0]);
+    let binding = current_binding(&view);
     let row = |id: &str| LambdaInput {
         check: CheckId::HighRetrySpend,
-        resource: inventory_core::inventory::ResourceKey {
-            id: inventory_core::inventory::ResourceId::parse(id).expect("function"),
+        resource: ResourceKey {
+            id: match ResourceId::parse(id) {
+                Ok(id) => id,
+                Err(error) => unreachable!("fixture function id: {error}"),
+            },
             ..key.clone()
         },
         evidence: evidence(),

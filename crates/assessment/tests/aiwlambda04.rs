@@ -956,13 +956,14 @@ fn evidence_reference_binds_eligibility_explanation_and_evidence_id() -> Result<
     ];
     for (index, left) in references.iter().enumerate() {
         for right in references.iter().skip(index.saturating_add(1)) {
-            assert_ne!(left, right);
+            if left == right {
+                return Err("different eligibility evidence shares one reference".into());
+            }
         }
     }
-    assert_eq!(
-        reference(ineligible("ab", "c"))?,
-        reference(ineligible("ab", "c"))?
-    );
+    if reference(ineligible("ab", "c"))? != reference(ineligible("ab", "c"))? {
+        return Err("equal eligibility evidence changed its reference".into());
+    }
     Ok(())
 }
 
@@ -984,12 +985,13 @@ fn eligible_telemetry_keeps_its_v1_evidence_reference() -> Result<(), Box<dyn Er
                 .collect::<String>(),
         );
     }
-    assert_eq!(
-        actual,
-        [
+    if actual
+        != [
             "86bd61b527512200fd2c5253d43e0cc9bbac8528bda67bf4a332c8362c609a6d",
             "d2b1341fecb2932a5ff1ed69cfe81dcd8d3a3760f4704d7bda50a9af6afbc22a",
         ]
-    );
+    {
+        return Err(format!("eligible telemetry references moved: {actual:?}").into());
+    }
     Ok(())
 }
