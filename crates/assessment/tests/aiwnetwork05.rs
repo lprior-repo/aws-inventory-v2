@@ -299,7 +299,11 @@ fn input<'resource, 'snapshot>(
 #[test]
 fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     let snapshot = manifest(END);
-    let valid = ipam(END - LOOKBACK - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    let valid = ipam(
+        END - LOOKBACK - HOUR,
+        Some(Value::Null),
+        Some("10.0.0.0/24"),
+    );
     let accepted = input(
         PolicyId::UnassociatedIpamAllocationCost,
         &valid,
@@ -752,7 +756,11 @@ fn ipam_allocation_requires_more_than_lookback_duration() {
             )
         ));
     }
-    let proven = ipam(END - LOOKBACK - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    let proven = ipam(
+        END - LOOKBACK - HOUR,
+        Some(Value::Null),
+        Some("10.0.0.0/24"),
+    );
     let report = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &proven,

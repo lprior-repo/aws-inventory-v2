@@ -247,16 +247,8 @@ pub const CONTROLS: [(Control, Control); 89] = [
     both!(QuantityTwoEndpoint, UP, n(N::BelowQuantityThreshold)),
     both!(PriceOne, UP, n(N::BelowSavingsThreshold)),
     both!(PriceMax, UP, p(u64::MAX)),
-    both!(
-        IntervalTwoHours,
-        n(N::BelowDurationThreshold),
-        p(2_000_000)
-    ),
-    both!(
-        IntervalAgeOneMs,
-        n(N::BelowDurationThreshold),
-        p(1_000_000)
-    ),
+    both!(IntervalTwoHours, n(N::BelowDurationThreshold), p(2_000_000)),
+    both!(IntervalAgeOneMs, n(N::BelowDurationThreshold), p(1_000_000)),
     both!(
         IntervalAgeLookback,
         n(N::BelowDurationThreshold),
