@@ -59,13 +59,50 @@ fn proxy_rule_contract_boundaries() {
             },
         ),
         (
+            40,
+            10,
+            30,
+            Classification::Priced {
+                monthly_savings: 10_000,
+            },
+        ),
+        (40, 11, 30, Classification::BelowThreshold { delta: 0 }),
+        (
             99,
+            24,
+            94,
+            Classification::Priced {
+                monthly_savings: 5_000,
+            },
+        ),
+        (99, 25, 94, Classification::BelowThreshold { delta: 0 }),
+        (
+            101,
             25,
             94,
-            Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum),
+            Classification::Priced {
+                monthly_savings: 7_000,
+            },
+        ),
+        (101, 26, 94, Classification::BelowThreshold { delta: 0 }),
+        (
+            5000,
+            1250,
+            4000,
+            Classification::Priced {
+                monthly_savings: 1_000_000,
+            },
+        ),
+        (
+            5000,
+            1251,
+            4000,
+            Classification::BelowThreshold { delta: 0 },
         ),
         (100, 26, 94, Classification::BelowThreshold { delta: 0 }),
         (100, 0, 100, Classification::BelowThreshold { delta: 0 }),
+        (0, 0, 0, Classification::BelowThreshold { delta: 0 }),
+        (0, 1, 0, Classification::BelowThreshold { delta: 0 }),
     ] {
         let mut evidence = proxy_evidence(Some(capacity), Some(needed), Some(720));
         evidence.proxy_p95_connections = Some(p95);
@@ -98,11 +135,12 @@ fn proxy_overprovisioned_happy_path() {
 }
 
 #[test]
-fn proxy_capacity_must_be_at_contract_maximum() {
-    let e = proxy_evidence(Some(99), Some(25), Some(720));
+fn proxy_ratio_overflow_is_not_low() {
+    let mut e = proxy_evidence(Some(100), Some(94), Some(720));
+    e.proxy_p95_connections = Some(i128::MAX / 2);
     assert_eq!(
         classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000)),
-        Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum)
+        Classification::BelowThreshold { delta: 0 }
     );
 }
 

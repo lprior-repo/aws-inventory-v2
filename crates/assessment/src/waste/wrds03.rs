@@ -95,7 +95,6 @@ pub enum NotAssessedReason {
     MissingProxyCapacity,
     MissingObservedNeed,
     MissingProxyP95Connections,
-    ProxyCapacityNotAtContractMaximum,
     MissingConnectionCount,
     MissingQueryCount,
     MissingClusterState,
@@ -230,15 +229,13 @@ pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128) -> Classificati
                     Some(hours) if hours < 720 => Classification::NotAssessed(
                         NotAssessedReason::InsufficientLookbackHours,
                     ),
-                    Some(_) if capacity != 100 => {
-                        Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum)
-                    }
                     Some(_) if e.proxy_p95_connections.is_none() => Classification::NotAssessed(
                         NotAssessedReason::MissingProxyP95Connections,
                     ),
-                    Some(_) if e.proxy_p95_connections.unwrap() > 25 => {
-                        Classification::BelowThreshold { delta: 0 }
-                    }
+                    Some(_) if match e.proxy_p95_connections.unwrap().checked_mul(4) {
+                        Some(limit) => limit > capacity,
+                        None => true,
+                    } => Classification::BelowThreshold { delta: 0 },
                     Some(_) => {
                         match capacity.checked_sub(needed) {
                             None => Classification::NotAssessed(
@@ -522,9 +519,8 @@ pub fn threshold_classification(delta: i128) -> Classification {
     else if e.observed_needed_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed) }
     else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
     else if e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
-    else if e.proxy_capacity_units.unwrap() != 100 { v == Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum) }
     else if e.proxy_p95_connections == None { v == Classification::NotAssessed(NotAssessedReason::MissingProxyP95Connections) }
-    else if e.proxy_p95_connections.unwrap() > 25 { v == Classification::BelowThreshold { delta: 0 } }
+    else if match e.proxy_p95_connections.unwrap().checked_mul(4) { Some(limit) => limit > e.proxy_capacity_units.unwrap(), None => true } { v == Classification::BelowThreshold { delta: 0 } }
     else if i128::MIN > e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()
         || e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX
         || i128::MIN > (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost
@@ -616,15 +612,13 @@ fn classify_proxy(e: RdsEvidence, cost: i128) -> Classification {
             }
         }
     }
-    if capacity != 100 {
-        return Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum);
-    }
     let p95_connections = match e.proxy_p95_connections {
         Some(value) => value,
         None => return Classification::NotAssessed(NotAssessedReason::MissingProxyP95Connections),
     };
-    if p95_connections > 25 {
-        return Classification::BelowThreshold { delta: 0 };
+    match p95_connections.checked_mul(4) {
+        Some(limit) if limit <= capacity => {}
+        _ => return Classification::BelowThreshold { delta: 0 },
     }
     let capacity_savings = capacity.checked_sub(needed);
     #[cfg(inventory_verus)]
