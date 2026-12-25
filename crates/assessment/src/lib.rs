@@ -59,6 +59,7 @@ pub mod waste {
     pub mod wbalancing01;
     pub mod wbalancing02;
     pub mod wbalancing04;
+    pub mod wcloudwatch01;
     pub mod wcloudwatch02;
     pub mod wcloudwatch04;
     pub mod wcontainers01;
