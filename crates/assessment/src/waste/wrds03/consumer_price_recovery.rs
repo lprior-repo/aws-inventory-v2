@@ -71,6 +71,63 @@ fn proxy_resolved_offer_rejects_wrong_finding_then_recovers() {
 }
 
 #[test]
+fn fractional_micro_month_price_is_priced_and_truncates_after_excess_product() {
+    let input = valid_input(CheckId::OverprovisionedProxyCapacity, "proxy-sub-micro");
+    with_view(&[input.clone()], |view| {
+        let finding = view
+            .findings()
+            .find(|finding| finding.resource() == &input.binding.resource)
+            .expect("authoritative proxy finding");
+        let index = offer_index_for_hourly_units(CheckId::OverprovisionedProxyCapacity, 140_001)
+            .expect("fractional scaled offer fixture");
+        let region = finding.resource().region.clone();
+        let dimensions = [
+            ("regionCode", region.as_str()),
+            ("servicecode", "AmazonRDS"),
+        ];
+        let candidates = [RateCandidate {
+            sku: "RDS-SKU",
+            dimension_code: "RDS-SKU.TERM.hourly",
+        }];
+        let quote = price_item_quantity(
+            &index,
+            ItemRateQuery {
+                partition: Partition::Aws,
+                region: &region,
+                service_code: "AmazonRDS",
+                dimensions: &dimensions,
+                candidates: &candidates,
+                term_attributes: &[],
+                applicable_to: &[],
+                term_type: "OnDemand",
+                currency: Currency::USD,
+                at: PriceInstant::parse("2024-12-01T00:00:00Z").expect("price instant"),
+                tier: 0,
+            },
+            UsageQuantity::new(
+                Unit::Hours,
+                DecimalScaled::parse("720").expect("monthly usage"),
+            )
+            .expect("valid usage"),
+        )
+        .expect("resolved fractional production price quote");
+        assert_eq!(quote.priced().amount().scaled_units(), 100_800_720);
+        let bound = input
+            .clone()
+            .with_proxy_item_price(quote, finding)
+            .expect("sub-micro monthly cost is priced");
+        assert_eq!(bound.cost.usd_micros_per_month, Some(10_080));
+        assert_eq!(bound.cost.scaled_units_per_month, Some(100_800_720));
+        let assessment = assess_rds(view, &[bound]);
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(
+            assessment.items()[0].priced_monthly_savings_micros(),
+            Some(151_201)
+        );
+    });
+}
+
+#[test]
 fn aurora_instance_offer_cannot_publish_cluster_month_savings() {
     let input = valid_input(CheckId::IdleAuroraCluster, "aurora-priced");
     let other = valid_input(CheckId::IdleAuroraCluster, "aurora-other");

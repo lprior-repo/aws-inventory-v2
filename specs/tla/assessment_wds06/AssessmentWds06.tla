@@ -13,7 +13,7 @@ Checks == {"extended-support-premium", "previous-generation-delta"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Classes == {"current", "previous", "unknown"}
 MissingRate == -1
-RateDomain == {MissingRate, -240, 60, 120, 240, 300}
+RateDomain == {MissingRate, -2400000, 600000, 1200000, 2400000, 3000000}
 Threshold == 100
 Hours == 720
 
@@ -22,11 +22,11 @@ DbInstance(class, extended, running, lookback) ==
 
 Rates(base, premium, previous, current) ==
     [base |-> base, premium |-> premium, previous |-> previous, current |-> current]
-FullRates == Rates(240, 60, 300, 120)
-NoPremiumRates == Rates(240, MissingRate, 300, 120)
-NoCurrentRates == Rates(240, 60, 300, MissingRate)
-PreviousOnlyRates == Rates(MissingRate, MissingRate, 300, 120)
-RatesInvalid == Rates(-240, 60, 300, 120)
+FullRates == Rates(2400000, 600000, 3000000, 1200000)
+NoPremiumRates == Rates(2400000, MissingRate, 3000000, 1200000)
+NoCurrentRates == Rates(2400000, 600000, 3000000, MissingRate)
+PreviousOnlyRates == Rates(MissingRate, MissingRate, 3000000, 1200000)
+RatesInvalid == Rates(-2400000, 600000, 3000000, 1200000)
 
 Input(check, db, rates, source, reference, measured_for) ==
     [check |-> check, db |-> db, rates |-> rates, threshold |-> Threshold,
@@ -118,8 +118,8 @@ Eligible(input) ==
     CASE input.check = "extended-support-premium" -> PremiumEligible(input)
       [] input.check = "previous-generation-delta" -> PreviousGenerationEligible(input)
 
-PremiumDelta(input) == input.db.running * input.rates.premium
-PreviousDelta(input) == input.db.running * (input.rates.previous - input.rates.current)
+PremiumDelta(input) == (input.db.running * input.rates.premium) \div 10000
+PreviousDelta(input) == (input.db.running * (input.rates.previous - input.rates.current)) \div 10000
 
 
 Delta(input) ==
@@ -283,9 +283,9 @@ ThresholdEitherSide ==
      /\ Classify(ThresholdBoundaryBelowInput) = "below-threshold"
      /\ Classify(ThresholdBoundaryExactInput) = "priced"
      /\ Classify(ThresholdBoundaryAboveInput) = "priced"
-    /\ Delta(PremiumInput) = Hours * 60
-    /\ Delta(PreviousInput) = Hours * (300 - 120)
-    /\ Delta(PreviousWithoutPremiumInput) = Hours * (300 - 120)
+    /\ Delta(PremiumInput) = (Hours * 600000) \div 10000
+    /\ Delta(PreviousInput) = (Hours * (3000000 - 1200000)) \div 10000
+    /\ Delta(PreviousWithoutPremiumInput) = (Hours * (3000000 - 1200000)) \div 10000
     /\ Classify(PremiumInput) = "priced"
     /\ Classify(PreviousInput) = "priced"
     /\ Project(ThresholdBoundaryBelowInput).classification = "not-assessed"
