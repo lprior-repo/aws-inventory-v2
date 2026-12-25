@@ -135,8 +135,6 @@ pub(super) struct RateBinding {
     pub usd_scaled_per_hour: i128,
 }
 
-/// Resolved on-demand USD rate in 10^-10 USD per hour. `None` means the quote
-/// was not resolved; a hygiene flag never claims billing on its own.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnDemandRate {
