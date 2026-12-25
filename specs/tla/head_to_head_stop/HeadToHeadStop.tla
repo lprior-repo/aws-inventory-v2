@@ -56,7 +56,7 @@ FinalSignalPoll ==
 Publish(ok) ==
     /\ (phase = "Publish" \/ (Mode = "Early" /\ phase = "Cleanup"))
     /\ reported' = ok
-    /\ ready' = (ok /\ compared /\ ~stopped /\
+    /\ ready' = (ok /\ compared /\ ~stopped /\ ~late /\
                  (Mode = "IgnoreCleanup" \/ (cleanupOK /\ dbOK)))
     /\ phase' = "Returned"
     /\ UNCHANGED <<pending,stopped,snapshotOK,started,compared,settled,cleanupOK,dbOK,late>>

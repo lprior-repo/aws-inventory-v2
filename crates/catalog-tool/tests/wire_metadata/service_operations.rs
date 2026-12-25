@@ -138,3 +138,18 @@ fn every_supported_protocol_survives_trait_payload_retention() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn checksum_required_trait_payload_is_preserved_when_compiled() -> TestResult {
+    for (payload, expected) in [("true", true), ("false", false), ("{}", true)] {
+        let model = format!(
+            r#"{{"smithy":"2.0","shapes":{{"example#Service":{{"type":"service","version":"1"}},"example#Op":{{"type":"operation","traits":{{"smithy.api#httpChecksumRequired":{payload}}}}}}}}}"#
+        );
+        let (_source, bytes) = compile_model(&model, "")?;
+        let service = fixture_service(&bytes)?;
+        let mut operations = service.operations()?;
+        let operation = operations.next().ok_or("operation missing")??;
+        assert_eq!(operation.checksum_required()?, expected, "payload {payload}");
+    }
+    Ok(())
+}

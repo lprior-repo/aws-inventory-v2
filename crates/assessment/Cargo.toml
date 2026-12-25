@@ -136,5 +136,29 @@ path = "tests/aiwlambda03.rs"
 name = "webs01_intake"
 path = "tests/webs01_intake.rs"
 
+[[test]]
+name = "wlambda05"
+path = "tests/wlambda05.rs"
+
+[[test]]
+name = "aiwbalancing01"
+path = "tests/aiwbalancing01.rs"
+
+[[test]]
+name = "aib23"
+path = "tests/aib23.rs"
+
+[[test]]
+name = "aiwrds04"
+path = "tests/aiwrds04.rs"
+
+[[test]]
+name = "aiwcloudwatch01"
+path = "tests/aiwcloudwatch01.rs"
+
+[[test]]
+name = "aiwbackup03"
+path = "tests/aiwbackup03.rs"
+
 [lints]
 workspace = true
