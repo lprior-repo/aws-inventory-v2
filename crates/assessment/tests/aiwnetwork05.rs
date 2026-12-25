@@ -28,10 +28,10 @@ const END: i64 = 1_748_822_400_000;
 const HOUR: i64 = 3_600_000;
 const LOOKBACK: i64 = 2_592_000_000;
 
-fn fields(entries: &[(u32, Value)]) -> BTreeMap<Key, Value> {
+fn fields(entries: &[(u32, Value)]) -> Result<BTreeMap<Key, Value>, Box<dyn std::error::Error>> {
     entries
         .iter()
-        .map(|(field, value)| (Key::Field(FieldId::new(*field).unwrap()), value.clone()))
+        .map(|(field, value)| Ok((Key::Field(FieldId::new(*field)?), value.clone())))
         .collect()
 }
 
@@ -40,16 +40,16 @@ fn resource(
     id: &str,
     last_changed: i64,
     fields: BTreeMap<Key, Value>,
-) -> StoredResource {
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
     let key = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse(kind).unwrap(),
-        id: ResourceId::parse(id).unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
     };
-    let record = Record::encode(&Value::Map(fields)).unwrap();
-    let content_hash = record.content_hash(&Exclusions::none()).unwrap();
-    StoredResource {
+    let record = Record::encode(&Value::Map(fields))?;
+    let content_hash = record.content_hash(&Exclusions::none())?;
+    Ok(StoredResource {
         key,
         name: None,
         content_hash,
@@ -59,10 +59,14 @@ fn resource(
         tags: vec![],
         tags_truncated: false,
         tag_observation: None,
-    }
+    })
 }
 
-fn ipam(last_changed: i64, resource_id: Option<Value>, cidr: Option<&str>) -> StoredResource {
+fn ipam(
+    last_changed: i64,
+    resource_id: Option<Value>,
+    cidr: Option<&str>,
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
     let mut items = Vec::new();
     if let Some(value) = resource_id {
         items.push((1, value));
@@ -74,11 +78,15 @@ fn ipam(last_changed: i64, resource_id: Option<Value>, cidr: Option<&str>) -> St
         "AWS::EC2::IPAMAllocation",
         "ipam-allocation-1",
         last_changed,
-        fields(&items),
+        fields(&items)?,
     )
 }
 
-fn endpoint(id: &str, last_changed: i64, enis: &[&str]) -> StoredResource {
+fn endpoint(
+    id: &str,
+    last_changed: i64,
+    enis: &[&str],
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
     resource(
         "AWS::EC2::VPCEndpoint",
         id,
@@ -90,7 +98,7 @@ fn endpoint(id: &str, last_changed: i64, enis: &[&str]) -> StoredResource {
                 5,
                 Value::List(enis.iter().map(|eni| Value::Text((*eni).into())).collect()),
             ),
-        ]),
+        ])?,
     )
 }
 
@@ -99,7 +107,7 @@ fn endpoint_with_type_and_state(
     last_changed: i64,
     endpoint_type: &str,
     state: &str,
-) -> StoredResource {
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
     resource(
         "AWS::EC2::VPCEndpoint",
         id,
@@ -108,7 +116,7 @@ fn endpoint_with_type_and_state(
             (3, Value::Text(endpoint_type.into())),
             (4, Value::Text(state.into())),
             (5, Value::List(Vec::new())),
-        ]),
+        ])?,
     )
 }
 
@@ -172,8 +180,10 @@ fn spec<'a>(
     }
 }
 
-fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote {
-    let region = Region::parse("us-east-1").unwrap();
+fn price(
+    micro_usd: &str,
+) -> Result<inventory_assessment::waste::wnetwork05::PriceQuote, Box<dyn std::error::Error>> {
+    let region = Region::parse("us-east-1")?;
     let offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T00:00:00Z",
@@ -191,7 +201,7 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
         }}}}
     })
     .to_string();
-    let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes()).unwrap();
+    let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes())?;
     let dims = [("regionCode", "us-east-1"), ("servicecode", "AmazonVPC")];
     let missing = [("regionCode", "us-east-1"), ("servicecode", "AmazonEC2")];
     let components = [
@@ -228,15 +238,15 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
         partition: Partition::Aws,
         region: &region,
         currency: Currency::USD,
-        at: PriceInstant::parse("2025-06-01T00:00:00Z").unwrap(),
+        at: PriceInstant::parse("2025-06-01T00:00:00Z")?,
         components,
     };
     let resource = [NetworkingResource {
         component: NetworkingComponent::VpcEndpoint,
-        hours: DecimalScaled::parse("2").unwrap(),
+        hours: DecimalScaled::parse("2")?,
         shared_address: None,
     }];
-    let pricing = price_networking_fixed(&index, query, &resource, None, None).unwrap();
+    let pricing = price_networking_fixed(&index, query, &resource, None, None)?;
     let charge = pricing
         .charges()
         .iter()
@@ -248,14 +258,15 @@ fn price(micro_usd: &str) -> inventory_assessment::waste::wnetwork05::PriceQuote
             }
             _ => None,
         })
-        .unwrap();
-    inventory_assessment::waste::wnetwork05::PriceQuote::from_p06(
-        PolicyId::OrphanedInterfaceEndpoint,
-        charge,
-        &index,
-        query,
+        .ok_or("missing endpoint charge")?;
+    Ok(
+        inventory_assessment::waste::wnetwork05::PriceQuote::from_p06(
+            PolicyId::OrphanedInterfaceEndpoint,
+            charge,
+            &index,
+            query,
+        )?,
     )
-    .unwrap()
 }
 
 fn input<'resource, 'snapshot>(
@@ -263,19 +274,20 @@ fn input<'resource, 'snapshot>(
     resource: &'resource StoredResource,
     snapshot: &'snapshot SnapshotManifest<'static, 'static>,
     price: Option<inventory_assessment::waste::wnetwork05::PriceQuote>,
-) -> NetworkInventoryInput<'resource, 'snapshot, 'static, 'static> {
+) -> Result<NetworkInventoryInput<'resource, 'snapshot, 'static, 'static>, Box<dyn std::error::Error>>
+{
     let fields = match policy {
         PolicyId::UnassociatedIpamAllocationCost => NetworkEvidenceFields::IpamAllocation {
-            resource_id: FieldId::new(1).unwrap(),
-            cidr: FieldId::new(2).unwrap(),
+            resource_id: FieldId::new(1)?,
+            cidr: FieldId::new(2)?,
         },
         PolicyId::OrphanedInterfaceEndpoint => NetworkEvidenceFields::InterfaceEndpoint {
-            endpoint_type: FieldId::new(3).unwrap(),
-            state: FieldId::new(4).unwrap(),
-            network_interface_ids: FieldId::new(5).unwrap(),
+            endpoint_type: FieldId::new(3)?,
+            state: FieldId::new(4)?,
+            network_interface_ids: FieldId::new(5)?,
         },
     };
-    NetworkInventoryInput {
+    Ok(NetworkInventoryInput {
         id: policy,
         resource,
         snapshot,
@@ -293,24 +305,25 @@ fn input<'resource, 'snapshot>(
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    }
+    })
 }
 
 #[test]
-fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
+fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing()
+-> Result<(), Box<dyn std::error::Error>> {
     let snapshot = manifest(END);
     let valid = ipam(
         END - LOOKBACK - HOUR,
         Some(Value::Null),
         Some("10.0.0.0/24"),
-    );
+    )?;
     let accepted = input(
         PolicyId::UnassociatedIpamAllocationCost,
         &valid,
         &snapshot,
         None,
-    );
-    let first = assess_inventory_report(&[accepted]).unwrap();
+    )?;
+    let first = assess_inventory_report(&[accepted])?;
     assert!(matches!(first.items(), [Assessment::Match {
         id: PolicyId::UnassociatedIpamAllocationCost,
         evidence,
@@ -318,20 +331,19 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
     }] if evidence.quantity.value() == 256 && evidence.hours == 721 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
     assert_eq!(first.priced_total_micro_usd(), 0);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
 
     let associated = ipam(
         END - LOOKBACK - HOUR,
         Some(Value::Text("vpc-1".into())),
         Some("10.0.0.0/24"),
-    );
+    )?;
     let rejected = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &associated,
         &snapshot,
         None,
-    )])
-    .unwrap();
+    )?])?;
     assert!(matches!(
         rejected.items(),
         [Assessment::NoMatch {
@@ -347,9 +359,8 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
             &associated,
             &snapshot,
             None,
-        ),
-    ])
-    .unwrap();
+        )?,
+    ])?;
     assert!(matches!(
         adverse_after_success.items(),
         [Assessment::NoMatch {
@@ -358,17 +369,16 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         }]
     ));
     assert_eq!(adverse_after_success.priced_total_micro_usd(), 0);
-    let recovered = assess_inventory_report(&[accepted]).unwrap();
+    let recovered = assess_inventory_report(&[accepted])?;
     assert_eq!(recovered, first);
 
-    let missing_signal = ipam(END - LOOKBACK - HOUR, None, Some("10.0.0.0/24"));
+    let missing_signal = ipam(END - LOOKBACK - HOUR, None, Some("10.0.0.0/24"))?;
     let unknown = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &missing_signal,
         &snapshot,
         None,
-    )])
-    .unwrap();
+    )?])?;
     assert!(matches!(
         unknown.items(),
         [Assessment::Unknown {
@@ -377,14 +387,13 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         }]
     ));
     assert_eq!(unknown.priced_total_micro_usd(), 0);
-    let missing_cidr = ipam(END - LOOKBACK - HOUR, Some(Value::Null), None);
+    let missing_cidr = ipam(END - LOOKBACK - HOUR, Some(Value::Null), None)?;
     let unknown_quantity = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &missing_cidr,
         &snapshot,
         None,
-    )])
-    .unwrap();
+    )?])?;
     assert!(matches!(
         unknown_quantity.items(),
         [Assessment::Unknown {
@@ -402,7 +411,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         },
         ..accepted
     };
-    let unknown_scope = assess_inventory_report(&[incomplete]).unwrap();
+    let unknown_scope = assess_inventory_report(&[incomplete])?;
     assert!(matches!(
         unknown_scope.items(),
         [Assessment::Unknown {
@@ -411,7 +420,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         }]
     ));
     assert_eq!(unknown_scope.priced_total_micro_usd(), 0);
-    let duplicate = assess_inventory_report(&[accepted, accepted]).unwrap();
+    let duplicate = assess_inventory_report(&[accepted, accepted])?;
     assert_eq!(duplicate.items().len(), 1);
     assert_eq!(duplicate.priced_total_micro_usd(), 0);
     let retained = NetworkInventoryInput {
@@ -421,7 +430,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         },
         ..accepted
     };
-    let retained_report = assess_inventory_report(&[retained]).unwrap();
+    let retained_report = assess_inventory_report(&[retained])?;
     assert!(matches!(
         retained_report.items(),
         [Assessment::Match {
@@ -434,7 +443,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         }]
     ));
     assert_eq!(retained_report.priced_total_micro_usd(), 0);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
 
     let protected = NetworkInventoryInput {
         options: NetworkAssessmentOptions {
@@ -443,7 +452,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         },
         ..accepted
     };
-    let protected_report = assess_inventory_report(&[protected]).unwrap();
+    let protected_report = assess_inventory_report(&[protected])?;
     assert!(matches!(protected_report.items(), [Assessment::Match {
         id: PolicyId::UnassociatedIpamAllocationCost,
         decision: CostDecision::Excluded { reason: inventory_assessment::waste::wnetwork05::ExclusionReason::Protected },
@@ -451,20 +460,22 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         evidence,
     }] if evidence.quantity.value() == 256 && evidence.hours == 721 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
     assert_eq!(protected_report.priced_total_micro_usd(), 0);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
+    Ok(())
 }
 
 #[test]
-fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
+fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
     let snapshot = manifest(END);
-    let valid = endpoint("vpce-1", END - HOUR, &[]);
+    let valid = endpoint("vpce-1", END - HOUR, &[])?;
     let accepted = input(
         PolicyId::OrphanedInterfaceEndpoint,
         &valid,
         &snapshot,
-        Some(price("1.0")),
-    );
-    let first = assess_inventory_report(&[accepted]).unwrap();
+        Some(price("1.0")?),
+    )?;
+    let first = assess_inventory_report(&[accepted])?;
     assert!(matches!(first.items(), [Assessment::Match {
         id: PolicyId::OrphanedInterfaceEndpoint,
         evidence,
@@ -472,29 +483,28 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         remediation: Some(Remediation::ReviewAndDeleteOrphanedEndpoint),
     }] if evidence.hours == 1 && evidence.quantity.value() == 1 && evidence.resource_identity == Some(("123456789012", "us-east-1", "vpce-1"))));
     assert_eq!(first.priced_total_micro_usd(), 1_000_000);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
 
     let below = input(
         PolicyId::OrphanedInterfaceEndpoint,
         &valid,
         &snapshot,
-        Some(price("0.999999")),
-    );
+        Some(price("0.999999")?),
+    )?;
     assert!(matches!(
-        assess_inventory_report(&[below]).unwrap().items(),
+        assess_inventory_report(&[below])?.items(),
         [Assessment::NoMatch {
             id: PolicyId::OrphanedInterfaceEndpoint,
             reason: NoMatchReason::BelowSavingsThreshold,
         }]
     ));
-    let gateway = endpoint_with_type_and_state("vpce-gateway", END - HOUR, "gateway", "available");
+    let gateway = endpoint_with_type_and_state("vpce-gateway", END - HOUR, "gateway", "available")?;
     let gateway_report = assess_inventory_report(&[input(
         PolicyId::OrphanedInterfaceEndpoint,
         &gateway,
         &snapshot,
-        Some(price("1.0")),
-    )])
-    .unwrap();
+        Some(price("1.0")?),
+    )?])?;
     assert!(matches!(
         gateway_report.items(),
         [Assessment::NoMatch {
@@ -504,14 +514,13 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
     ));
     assert_eq!(gateway_report.priced_total_micro_usd(), 0);
 
-    let pending = endpoint_with_type_and_state("vpce-pending", END - HOUR, "Interface", "pending");
+    let pending = endpoint_with_type_and_state("vpce-pending", END - HOUR, "Interface", "pending")?;
     let pending_report = assess_inventory_report(&[input(
         PolicyId::OrphanedInterfaceEndpoint,
         &pending,
         &snapshot,
-        Some(price("1.0")),
-    )])
-    .unwrap();
+        Some(price("1.0")?),
+    )?])?;
     assert!(matches!(
         pending_report.items(),
         [Assessment::NoMatch {
@@ -521,18 +530,17 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
     ));
     assert_eq!(pending_report.priced_total_micro_usd(), 0);
 
-    let duplicate = assess_inventory_report(&[accepted, accepted]).unwrap();
+    let duplicate = assess_inventory_report(&[accepted, accepted])?;
     assert_eq!(duplicate.items().len(), 1);
     assert_eq!(duplicate.priced_total_micro_usd(), 1_000_000);
 
-    let active = endpoint("vpce-1", END - HOUR, &["eni-1"]);
+    let active = endpoint("vpce-1", END - HOUR, &["eni-1"])?;
     let rejected = assess_inventory_report(&[input(
         PolicyId::OrphanedInterfaceEndpoint,
         &active,
         &snapshot,
-        Some(price("1.0")),
-    )])
-    .unwrap();
+        Some(price("1.0")?),
+    )?])?;
     assert!(matches!(
         rejected.items(),
         [Assessment::NoMatch {
@@ -547,10 +555,9 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
             PolicyId::OrphanedInterfaceEndpoint,
             &active,
             &snapshot,
-            Some(price("1.0")),
-        ),
-    ])
-    .unwrap();
+            Some(price("1.0")?),
+        )?,
+    ])?;
     assert!(matches!(
         adverse_after_success.items(),
         [Assessment::NoMatch {
@@ -559,7 +566,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         }]
     ));
     assert_eq!(adverse_after_success.priced_total_micro_usd(), 0);
-    let recovered = assess_inventory_report(&[accepted]).unwrap();
+    let recovered = assess_inventory_report(&[accepted])?;
     assert_eq!(recovered, first);
 
     let missing_eni_list = resource(
@@ -569,15 +576,14 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         fields(&[
             (3, Value::Text("Interface".into())),
             (4, Value::Text("available".into())),
-        ]),
-    );
+        ])?,
+    )?;
     let missing_eni_list_report = assess_inventory_report(&[input(
         PolicyId::OrphanedInterfaceEndpoint,
         &missing_eni_list,
         &snapshot,
-        Some(price("1.0")),
-    )])
-    .unwrap();
+        Some(price("1.0")?),
+    )?])?;
     assert!(matches!(
         missing_eni_list_report.items(),
         [Assessment::Unknown {
@@ -592,10 +598,9 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
             PolicyId::OrphanedInterfaceEndpoint,
             &missing_eni_list,
             &snapshot,
-            Some(price("1.0")),
-        ),
-    ])
-    .unwrap();
+            Some(price("1.0")?),
+        )?,
+    ])?;
     assert_eq!(missing_eni_after_valid.priced_total_micro_usd(), 0);
     assert!(matches!(
         missing_eni_after_valid.items(),
@@ -604,7 +609,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
             ..
         }]
     ));
-    let recovered_after_missing_eni = assess_inventory_report(&[accepted]).unwrap();
+    let recovered_after_missing_eni = assess_inventory_report(&[accepted])?;
     assert_eq!(recovered_after_missing_eni, first);
     let missing_state = resource(
         "AWS::EC2::VPCEndpoint",
@@ -613,15 +618,14 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         fields(&[
             (3, Value::Text("Interface".into())),
             (5, Value::List(vec![])),
-        ]),
-    );
+        ])?,
+    )?;
     let unknown = assess_inventory_report(&[input(
         PolicyId::OrphanedInterfaceEndpoint,
         &missing_state,
         &snapshot,
-        Some(price("1.0")),
-    )])
-    .unwrap();
+        Some(price("1.0")?),
+    )?])?;
     assert!(matches!(
         unknown.items(),
         [Assessment::Unknown {
@@ -639,7 +643,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         ..accepted
     };
     assert!(matches!(
-        assess_inventory_report(&[incomplete]).unwrap().items(),
+        assess_inventory_report(&[incomplete])?.items(),
         [Assessment::Unknown {
             id: PolicyId::OrphanedInterfaceEndpoint,
             reason: UnknownReason::IncompleteDependencyScope,
@@ -652,7 +656,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         },
         ..accepted
     };
-    let retained_report = assess_inventory_report(&[retained]).unwrap();
+    let retained_report = assess_inventory_report(&[retained])?;
     assert!(matches!(
         retained_report.items(),
         [Assessment::Match {
@@ -665,7 +669,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         }]
     ));
     assert_eq!(retained_report.priced_total_micro_usd(), 0);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
     let protected = NetworkInventoryInput {
         options: NetworkAssessmentOptions {
             protected: true,
@@ -673,7 +677,7 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         },
         ..accepted
     };
-    let protected_report = assess_inventory_report(&[protected]).unwrap();
+    let protected_report = assess_inventory_report(&[protected])?;
     assert!(matches!(
         protected_report.items(),
         [Assessment::Match {
@@ -686,69 +690,73 @@ fn public_endpoint_consumer_proves_threshold_and_rejects_then_recovers() {
         }]
     ));
     assert_eq!(protected_report.priced_total_micro_usd(), 0);
-    assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
-    let unobserved = endpoint("vpce-unobserved", END, &[]);
+    assert_eq!(assess_inventory_report(&[accepted])?, first);
+    let unobserved = endpoint("vpce-unobserved", END, &[])?;
     assert!(matches!(
         assess_inventory_report(&[input(
             PolicyId::OrphanedInterfaceEndpoint,
             &unobserved,
             &snapshot,
-            Some(price("1.0")),
-        )]),
+            Some(price("1.0")?),
+        )?]),
         Err(
             inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
                 inventory_assessment::waste::wnetwork05::EvidenceError::OrphanDurationNotProven
             )
         )
     ));
+    Ok(())
 }
 
 #[test]
-fn public_consumer_rejects_resource_regions_outside_snapshot_partition() {
+fn public_consumer_rejects_resource_regions_outside_snapshot_partition()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut snapshot = manifest(END);
     snapshot.identity.partition = Partition::AwsCn;
-    let ipam = ipam(END - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    let ipam = ipam(END - HOUR, Some(Value::Null), Some("10.0.0.0/24"))?;
     assert!(matches!(
         assess_inventory_report(&[input(
             PolicyId::UnassociatedIpamAllocationCost,
             &ipam,
             &snapshot,
             None,
-        )]),
+        )?]),
         Err(
             inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
                 inventory_assessment::waste::wnetwork05::EvidenceError::InventoryScopeMismatch
             )
         )
     ));
-    let endpoint = endpoint("vpce-1", END - HOUR, &[]);
+    let endpoint = endpoint("vpce-1", END - HOUR, &[])?;
     assert!(matches!(
         assess_inventory_report(&[input(
             PolicyId::OrphanedInterfaceEndpoint,
             &endpoint,
             &snapshot,
-            Some(price("1.0")),
-        )]),
+            Some(price("1.0")?),
+        )?]),
         Err(
             inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
                 inventory_assessment::waste::wnetwork05::EvidenceError::InventoryScopeMismatch
             )
         )
     ));
+    Ok(())
 }
 
 #[test]
-fn ipam_allocation_requires_more_than_lookback_duration() {
+fn ipam_allocation_requires_more_than_lookback_duration() -> Result<(), Box<dyn std::error::Error>>
+{
     let snapshot = manifest(END);
     for last_changed in [END - HOUR, END - LOOKBACK] {
-        let young = ipam(last_changed, Some(Value::Null), Some("10.0.0.0/24"));
+        let young = ipam(last_changed, Some(Value::Null), Some("10.0.0.0/24"))?;
         assert!(matches!(
             assess_inventory_report(&[input(
                 PolicyId::UnassociatedIpamAllocationCost,
                 &young,
                 &snapshot,
                 None,
-            )]),
+            )?]),
             Err(
                 inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
                     inventory_assessment::waste::wnetwork05::EvidenceError::OrphanDurationNotProven
@@ -760,18 +768,18 @@ fn ipam_allocation_requires_more_than_lookback_duration() {
         END - LOOKBACK - HOUR,
         Some(Value::Null),
         Some("10.0.0.0/24"),
-    );
+    )?;
     let report = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &proven,
         &snapshot,
         None,
-    )])
-    .unwrap();
+    )?])?;
     assert!(matches!(report.items(), [Assessment::Match {
         id: PolicyId::UnassociatedIpamAllocationCost,
         evidence,
         decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
         remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
     }] if evidence.hours == 721));
+    Ok(())
 }

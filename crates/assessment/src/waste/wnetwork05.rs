@@ -2644,7 +2644,11 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: Some(spec.remediation),
         };
     };
-    let amount = match hourly.checked_add(data.unwrap_or(0)) {
+    let amount = match data {
+        Some(data) => hourly.checked_add(data),
+        None => Some(hourly),
+    };
+    let amount = match amount {
         Some(amount) => amount,
         None => {
             return Assessment::Unknown {

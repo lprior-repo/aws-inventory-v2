@@ -10,7 +10,7 @@ fn by_id<'a, 'b>(items: &'a [Assessment<'b>], id: PolicyId) -> Option<&'a Assess
 }
 
 fn savings(item: &Assessment<'_>) -> u64 {
-    item.amount_micro_usd().unwrap_or(0)
+    item.amount_micro_usd().into_iter().sum()
 }
 
 proptest! {

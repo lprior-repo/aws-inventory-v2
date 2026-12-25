@@ -1,18 +1,4 @@
 use super::super::*;
-macro_rules! test_ok {
-    ($expression:expr) => {{
-        let result = $expression;
-        assert!(
-            result.is_ok(),
-            "expected success, got {:?}",
-            result.as_ref().err()
-        );
-        let Ok(value) = result else {
-            return;
-        };
-        value
-    }};
-}
 use crate::prices::{
     p01::{Currency, DecimalScaled},
     p02::{PriceInstant, ingest_offer_file},
@@ -34,15 +20,19 @@ const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T0
 
 const EXPIRING_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"ENDPOINT-SKU":{"sku":"ENDPOINT-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonVPC"}}},"terms":{"OnDemand":{"ENDPOINT-SKU":{"ENDPOINT-SKU.T1":{"sku":"ENDPOINT-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"ENDPOINT-SKU.T1.SharedRate":{"rateCode":"ENDPOINT-SKU.T1.SharedRate","description":"endpoint hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0"}}}},"ENDPOINT-SKU.T2":{"sku":"ENDPOINT-SKU","offerTermCode":"T2","effectiveDate":"2025-06-01T00:00:00Z","termAttributes":{},"priceDimensions":{"ENDPOINT-SKU.T2.SharedRate":{"rateCode":"ENDPOINT-SKU.T2.SharedRate","description":"endpoint hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0"}}}}}}}}"#;
 
-fn observation(kind: &str, id: &str, fields: BTreeMap<Key, Value>) -> Observation {
+fn observation(
+    kind: &str,
+    id: &str,
+    fields: BTreeMap<Key, Value>,
+) -> Result<Observation, Box<dyn std::error::Error>> {
     let key = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse(kind).unwrap(),
-        id: ResourceId::parse(id).unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
     };
-    let record = Record::encode(&Value::Map(fields)).unwrap();
-    Observation::new(key, record, &Exclusions::none(), None).unwrap()
+    let record = Record::encode(&Value::Map(fields))?;
+    Ok(Observation::new(key, record, &Exclusions::none(), None)?)
 }
 
 fn stored(
@@ -51,16 +41,16 @@ fn stored(
     fields: BTreeMap<Key, Value>,
     first_seen_ms: i64,
     last_changed_ms: i64,
-) -> StoredResource {
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
     let key = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse(kind).unwrap(),
-        id: ResourceId::parse(id).unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
     };
-    let record = Record::encode(&Value::Map(fields)).unwrap();
-    let content_hash = record.content_hash(&Exclusions::none()).unwrap();
-    StoredResource {
+    let record = Record::encode(&Value::Map(fields))?;
+    let content_hash = record.content_hash(&Exclusions::none())?;
+    Ok(StoredResource {
         key,
         name: None,
         content_hash,
@@ -70,7 +60,7 @@ fn stored(
         tags: vec![],
         tags_truncated: false,
         tag_observation: None,
-    }
+    })
 }
 
 fn manifest(finished_at_ms: i64) -> SnapshotManifest<'static, 'static> {
@@ -85,12 +75,12 @@ fn manifest(finished_at_ms: i64) -> SnapshotManifest<'static, 'static> {
     }
 }
 
-fn endpoint_fields() -> NetworkEvidenceFields {
-    NetworkEvidenceFields::InterfaceEndpoint {
-        endpoint_type: FieldId::new(1).unwrap(),
-        state: FieldId::new(2).unwrap(),
-        network_interface_ids: FieldId::new(3).unwrap(),
-    }
+fn endpoint_fields() -> Result<NetworkEvidenceFields, Box<dyn std::error::Error>> {
+    Ok(NetworkEvidenceFields::InterfaceEndpoint {
+        endpoint_type: FieldId::new(1)?,
+        state: FieldId::new(2)?,
+        network_interface_ids: FieldId::new(3)?,
+    })
 }
 
 fn endpoint_scope(snapshot: &SnapshotManifest<'_, '_>) -> NetworkScopeEvidence<'static> {
@@ -119,10 +109,14 @@ fn endpoint_scope(snapshot: &SnapshotManifest<'_, '_>) -> NetworkScopeEvidence<'
     }
 }
 
-fn endpoint_resource(state: &str, enis: &[&str], last_changed_ms: i64) -> StoredResource {
-    let endpoint_type = FieldId::new(1).unwrap();
-    let state_field = FieldId::new(2).unwrap();
-    let network_interface_ids = FieldId::new(3).unwrap();
+fn endpoint_resource(
+    state: &str,
+    enis: &[&str],
+    last_changed_ms: i64,
+) -> Result<StoredResource, Box<dyn std::error::Error>> {
+    let endpoint_type = FieldId::new(1)?;
+    let state_field = FieldId::new(2)?;
+    let network_interface_ids = FieldId::new(3)?;
     let fields = BTreeMap::from([
         (
             Key::Field(endpoint_type),
@@ -156,20 +150,24 @@ const TWO_HOUR_MS_I64: i64 = 7_200_000;
 const TWO_HOUR_MS_U64: u64 = 7_200_000;
 const LOOKBACK_PLUS_HOUR_MS_I64: i64 = 2_595_600_000;
 
-fn endpoint_quote() -> PriceQuote {
+fn endpoint_quote() -> Result<PriceQuote, Box<dyn std::error::Error>> {
     endpoint_quote_from(OFFER, QUERY_AT, "ENDPOINT-SKU.T1.SharedRate")
 }
 
-fn endpoint_quote_from(offer: &[u8], at: &str, dimension_code: &str) -> PriceQuote {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = ingest_offer_file(Partition::Aws, region.clone(), offer).unwrap();
+fn endpoint_quote_from(
+    offer: &[u8],
+    at: &str,
+    dimension_code: &str,
+) -> Result<PriceQuote, Box<dyn std::error::Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), offer)?;
     let dimensions = [("regionCode", "us-east-1"), ("servicecode", "AmazonVPC")];
     let specs = quote_specs(&dimensions, dimension_code);
     let query = NetworkingFixedQuery {
         partition: Partition::Aws,
         region: &region,
         currency: Currency::USD,
-        at: PriceInstant::parse(at).unwrap(),
+        at: PriceInstant::parse(at)?,
         components: specs,
     };
     let resources = [NetworkingResource {
@@ -177,7 +175,7 @@ fn endpoint_quote_from(offer: &[u8], at: &str, dimension_code: &str) -> PriceQuo
         hours: DecimalScaled::from_scaled(10_000_000_000),
         shared_address: None,
     }];
-    let priced = price_networking_fixed(&index, query, &resources, None, None).unwrap();
+    let priced = price_networking_fixed(&index, query, &resources, None, None)?;
     assert!(std::ptr::eq(priced.source(), &index));
     let charge = priced
         .charges()
@@ -190,8 +188,13 @@ fn endpoint_quote_from(offer: &[u8], at: &str, dimension_code: &str) -> PriceQuo
             }
             _ => None,
         })
-        .expect("real endpoint component charge");
-    PriceQuote::from_p06(PolicyId::OrphanedInterfaceEndpoint, charge, &index, query).unwrap()
+        .ok_or("real endpoint component charge")?;
+    Ok(PriceQuote::from_p06(
+        PolicyId::OrphanedInterfaceEndpoint,
+        charge,
+        &index,
+        query,
+    )?)
 }
 
 fn quote_specs<'a>(
@@ -250,9 +253,9 @@ fn spec<'a>(
 }
 
 #[test]
-fn price_quote_requires_a_matching_real_p06_component() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = ingest_offer_file(Partition::Aws, region.clone(), OFFER).unwrap();
+fn price_quote_requires_a_matching_real_p06_component() -> Result<(), Box<dyn std::error::Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), OFFER)?;
     let dimensions = [("regionCode", "us-east-1"), ("servicecode", "AmazonNAT")];
     let endpoint_dimensions = [("regionCode", "us-east-1"), ("servicecode", "AmazonVPC")];
     let specs = [
@@ -289,7 +292,7 @@ fn price_quote_requires_a_matching_real_p06_component() {
         partition: Partition::Aws,
         region: &region,
         currency: Currency::USD,
-        at: PriceInstant::parse("2025-06-01T00:00:00Z").unwrap(),
+        at: PriceInstant::parse("2025-06-01T00:00:00Z")?,
         components: specs,
     };
     let resources = [
@@ -304,7 +307,7 @@ fn price_quote_requires_a_matching_real_p06_component() {
             shared_address: None,
         },
     ];
-    let priced = price_networking_fixed(&index, query, &resources, None, None).unwrap();
+    let priced = price_networking_fixed(&index, query, &resources, None, None)?;
     let mut nat = None;
     let mut endpoint = None;
     for charge in priced.charges() {
@@ -317,11 +320,10 @@ fn price_quote_requires_a_matching_real_p06_component() {
             _ => {}
         }
     }
-    let nat = nat.expect("real NAT component charge");
-    let endpoint = endpoint.expect("real endpoint component charge");
-    let quote =
-        PriceQuote::from_p06(PolicyId::OrphanedInterfaceEndpoint, endpoint, &index, query).unwrap();
-    let other_index = ingest_offer_file(Partition::Aws, region.clone(), OFFER).unwrap();
+    let nat = nat.ok_or("real NAT component charge")?;
+    let endpoint = endpoint.ok_or("real endpoint component charge")?;
+    let quote = PriceQuote::from_p06(PolicyId::OrphanedInterfaceEndpoint, endpoint, &index, query)?;
+    let other_index = ingest_offer_file(Partition::Aws, region.clone(), OFFER)?;
     assert!(matches!(
         PriceQuote::from_p06(
             PolicyId::OrphanedInterfaceEndpoint,
@@ -331,7 +333,7 @@ fn price_quote_requires_a_matching_real_p06_component() {
         ),
         Err(EvidenceError::RateIndexMismatch)
     ));
-    let foreign_region = test_ok!(Region::parse("us-west-2"));
+    let foreign_region = Region::parse("us-west-2")?;
     let foreign_query = NetworkingFixedQuery {
         partition: Partition::Aws,
         region: &foreign_region,
@@ -370,18 +372,20 @@ fn price_quote_requires_a_matching_real_p06_component() {
         ),
         Err(EvidenceError::UnsupportedComponent)
     ));
+    Ok(())
 }
 
 #[test]
-fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_scope() {
-    let quote = endpoint_quote();
+fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_scope()
+-> Result<(), Box<dyn std::error::Error>> {
+    let quote = endpoint_quote()?;
     let snapshot = manifest(TEST_END_MS);
-    let foreign_region = test_ok!(Region::parse("us-west-2"));
+    let foreign_region = Region::parse("us-west-2")?;
     let mut foreign = endpoint_resource(
         "available",
         &[],
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
+    )?;
     foreign.key.region = foreign_region;
 
     assert!(matches!(
@@ -389,7 +393,7 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
             PolicyId::OrphanedInterfaceEndpoint,
             &foreign,
             &snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
@@ -406,12 +410,12 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
         "available",
         &[],
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
-    let recovered = test_ok!(NetworkObservation::from_inventory(
+    )?;
+    let recovered = NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &matching,
         &snapshot,
-        endpoint_fields(),
+        endpoint_fields()?,
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             endpoint_scope: Some(endpoint_scope(&snapshot)),
@@ -420,7 +424,7 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(matches!(
         consume(&[recovered]).as_slice(),
         [Assessment::Match {
@@ -430,10 +434,12 @@ fn resolved_price_scope_must_match_endpoint_region_and_recovers_for_matching_sco
             ..
         }]
     ));
+    Ok(())
 }
 
 #[test]
-fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
+fn aws_cn_snapshot_rejects_commercial_region_for_each_policy()
+-> Result<(), Box<dyn std::error::Error>> {
     let snapshot = SnapshotManifest {
         major: 1,
         identity: SnapshotIdentity {
@@ -447,13 +453,13 @@ fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
         "available",
         &[],
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
+    )?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::OrphanedInterfaceEndpoint,
             &endpoint,
             &snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
@@ -466,8 +472,8 @@ fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
         Err(EvidenceError::InventoryScopeMismatch)
     ));
 
-    let resource_id = test_ok!(FieldId::new(8));
-    let cidr = test_ok!(FieldId::new(7));
+    let resource_id = FieldId::new(8)?;
+    let cidr = FieldId::new(7)?;
     let ipam = stored(
         "AWS::EC2::IPAMAllocation",
         "ipam-allocation-1",
@@ -477,7 +483,7 @@ fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
         ]),
         0,
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
+    )?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::UnassociatedIpamAllocationCost,
@@ -495,37 +501,39 @@ fn aws_cn_snapshot_rejects_commercial_region_for_each_policy() {
         ),
         Err(EvidenceError::InventoryScopeMismatch)
     ));
+    Ok(())
 }
 #[test]
-fn ipam_quantity_comes_from_the_inventory_observation() {
-    let cidr_field = test_ok!(FieldId::new(7));
+fn ipam_quantity_comes_from_the_inventory_observation() -> Result<(), Box<dyn std::error::Error>> {
+    let cidr_field = FieldId::new(7)?;
     let fields = BTreeMap::from([(
         Key::Field(cidr_field),
         Value::Text("10.0.0.0/24".to_owned()),
     )]);
-    let observed = observation("AWS::EC2::IPAMAllocation", "ipam-allocation-1", fields);
-    let quantity = test_ok!(ProvenQuantity::from_ipam_allocation(&observed, cidr_field));
+    let observed = observation("AWS::EC2::IPAMAllocation", "ipam-allocation-1", fields)?;
+    let quantity = ProvenQuantity::from_ipam_allocation(&observed, cidr_field)?;
     assert_eq!(quantity.subject(), "ipam-allocation-1");
     assert_eq!(quantity.value(), 256);
     assert_eq!(quantity.unit(), Unit::Address);
     assert_eq!(quantity.source(), AwsSource::Ec2DescribeIpamPoolAllocations);
     assert_eq!(quantity.provenance(), Provenance::AllocationCidr);
+    Ok(())
 }
 
 #[test]
-fn future_price_cannot_cover_an_earlier_snapshot() {
+fn future_price_cannot_cover_an_earlier_snapshot() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot = manifest(TWO_HOUR_MS_I64);
-    let resource = endpoint_resource("available", &[], 0);
+    let resource = endpoint_resource("available", &[], 0)?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::OrphanedInterfaceEndpoint,
             &resource,
             &snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
-                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
                 protected: false,
                 retention_blocks_cleanup: false,
                 active_counterexample: false,
@@ -533,15 +541,17 @@ fn future_price_cannot_cover_an_earlier_snapshot() {
         ),
         Err(EvidenceError::PriceIntervalNotCovered)
     ));
+    Ok(())
 }
 
 #[test]
-fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
+fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let quote = endpoint_quote_from(
         EXPIRING_OFFER,
         "2025-05-01T00:00:00Z",
         "ENDPOINT-SKU.T1.SharedRate",
-    );
+    )?;
     assert_eq!(quote.queried_at_ms(), 1_746_057_600_000);
     assert_eq!(quote.effective_start_ms(), 1_735_689_600_000);
     assert_eq!(quote.effective_end_ms(), Some(EXPIRY_MS));
@@ -551,13 +561,13 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
     let crossing_end = expiry_ms.saturating_add(hour_ms);
     let crossing_start = expiry_ms.saturating_sub(hour_ms);
     let crossing_snapshot = manifest(crossing_end);
-    let crossing = endpoint_resource("available", &[], crossing_start);
+    let crossing = endpoint_resource("available", &[], crossing_start)?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::OrphanedInterfaceEndpoint,
             &crossing,
             &crossing_snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&crossing_snapshot)),
@@ -572,12 +582,12 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
 
     let boundary_snapshot = manifest(expiry_ms);
     let two_hours_ms = hour_ms.saturating_mul(2);
-    let boundary = endpoint_resource("available", &[], expiry_ms.saturating_sub(two_hours_ms));
-    let recovered = test_ok!(NetworkObservation::from_inventory(
+    let boundary = endpoint_resource("available", &[], expiry_ms.saturating_sub(two_hours_ms))?;
+    let recovered = NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &boundary,
         &boundary_snapshot,
-        endpoint_fields(),
+        endpoint_fields()?,
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             endpoint_scope: Some(endpoint_scope(&boundary_snapshot)),
@@ -586,7 +596,7 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(matches!(
         assess(recovered),
         Assessment::Match {
@@ -596,23 +606,25 @@ fn price_expiry_rejects_uncovered_hours_and_recovers_at_the_boundary() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn newly_orphaned_endpoint_cannot_claim_the_full_window() {
+fn newly_orphaned_endpoint_cannot_claim_the_full_window() -> Result<(), Box<dyn std::error::Error>>
+{
     let end = TEST_END_MS;
     let snapshot = manifest(end);
-    let recent = endpoint_resource("available", &[], end.saturating_sub(1_800_000));
+    let recent = endpoint_resource("available", &[], end.saturating_sub(1_800_000))?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::OrphanedInterfaceEndpoint,
             &recent,
             &snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
-                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
                 protected: false,
                 retention_blocks_cleanup: false,
                 active_counterexample: false,
@@ -622,32 +634,31 @@ fn newly_orphaned_endpoint_cannot_claim_the_full_window() {
     ));
 
     let two_hours_ms = TWO_HOUR_MS_I64;
-    let two_hours = endpoint_resource("available", &[], end.saturating_sub(two_hours_ms));
-    let observation = test_ok!(NetworkObservation::from_inventory(
+    let two_hours = endpoint_resource("available", &[], end.saturating_sub(two_hours_ms))?;
+    let observation = NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &two_hours,
         &snapshot,
-        endpoint_fields(),
+        endpoint_fields()?,
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             endpoint_scope: Some(endpoint_scope(&snapshot)),
-            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(
         observation.interval.is_some(),
         "validated inventory interval is present"
     );
     let Some(interval) = observation.interval else {
-        assert!(false, "validated inventory interval is present");
-        return;
+        return Err("validated inventory interval is present".into());
     };
     assert!(u64::try_from(end).is_ok(), "test timestamp is nonnegative");
     let Ok(end_ms) = u64::try_from(end) else {
-        return;
+        return Ok(());
     };
     assert_eq!(interval.start_ms, end_ms.saturating_sub(TWO_HOUR_MS_U64));
     assert!(matches!(
@@ -659,27 +670,28 @@ fn newly_orphaned_endpoint_cannot_claim_the_full_window() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn stale_and_deleted_endpoints_are_not_priced() {
+fn stale_and_deleted_endpoints_are_not_priced() -> Result<(), Box<dyn std::error::Error>> {
     let end = TEST_END_MS;
     let snapshot = manifest(end);
     let stale = endpoint_resource(
         "available",
         &[],
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
-    );
+    )?;
     assert!(matches!(
         NetworkObservation::from_inventory(
             PolicyId::OrphanedInterfaceEndpoint,
             &stale,
             &snapshot,
-            endpoint_fields(),
+            endpoint_fields()?,
             NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
-                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
                 protected: false,
                 retention_blocks_cleanup: false,
                 active_counterexample: false,
@@ -688,21 +700,21 @@ fn stale_and_deleted_endpoints_are_not_priced() {
         Err(EvidenceError::ObservationOutsideLookback)
     ));
 
-    let deleted = endpoint_resource("deleted", &[], end.saturating_sub(TWO_HOUR_MS_I64));
-    let observation = test_ok!(NetworkObservation::from_inventory(
+    let deleted = endpoint_resource("deleted", &[], end.saturating_sub(TWO_HOUR_MS_I64))?;
+    let observation = NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &deleted,
         &snapshot,
-        endpoint_fields(),
+        endpoint_fields()?,
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             endpoint_scope: Some(endpoint_scope(&snapshot)),
-            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(matches!(
         assess(observation),
         Assessment::NoMatch {
@@ -710,28 +722,30 @@ fn stale_and_deleted_endpoints_are_not_priced() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
+fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
+-> Result<(), Box<dyn std::error::Error>> {
     let end = TEST_END_MS;
     let snapshot = manifest(end);
     let associated =
-        endpoint_resource("available", &["eni-1"], end.saturating_sub(TWO_HOUR_MS_I64));
-    let observation = test_ok!(NetworkObservation::from_inventory(
+        endpoint_resource("available", &["eni-1"], end.saturating_sub(TWO_HOUR_MS_I64))?;
+    let observation = NetworkObservation::from_inventory(
         PolicyId::OrphanedInterfaceEndpoint,
         &associated,
         &snapshot,
-        endpoint_fields(),
+        endpoint_fields()?,
         NetworkAssessmentOptions {
             inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
             endpoint_scope: Some(endpoint_scope(&snapshot)),
-            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
             protected: false,
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(matches!(
         assess(observation),
         Assessment::NoMatch {
@@ -740,8 +754,8 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         }
     ));
 
-    let resource_id = test_ok!(FieldId::new(8));
-    let cidr = test_ok!(FieldId::new(7));
+    let resource_id = FieldId::new(8)?;
+    let cidr = FieldId::new(7)?;
     let fields = BTreeMap::from([
         (Key::Field(resource_id), Value::Text("eni-1".to_owned())),
         (Key::Field(cidr), Value::Text("10.0.0.0/24".to_owned())),
@@ -752,8 +766,8 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         fields,
         0,
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
-    );
-    let observation = test_ok!(NetworkObservation::from_inventory(
+    )?;
+    let observation = NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
         &ipam,
         &snapshot,
@@ -766,7 +780,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     assert!(matches!(
         assess(observation),
         Assessment::NoMatch {
@@ -785,8 +799,8 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         orphan_fields,
         0,
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
-    );
-    let observation = test_ok!(NetworkObservation::from_inventory(
+    )?;
+    let observation = NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
         &orphan,
         &snapshot,
@@ -799,10 +813,9 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
             retention_blocks_cleanup: false,
             active_counterexample: false,
         },
-    ));
+    )?;
     let Some(quantity) = observation.quantity else {
-        assert!(false, "validated IPAM quantity is present");
-        return;
+        return Err("validated IPAM quantity is present".into());
     };
     assert_eq!(quantity.value(), 256);
     assert!(matches!(
@@ -812,12 +825,14 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge() {
-    let resource_id = test_ok!(FieldId::new(4));
-    let cidr = test_ok!(FieldId::new(5));
+fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let resource_id = FieldId::new(4)?;
+    let cidr = FieldId::new(5)?;
     let ipam = stored(
         "AWS::EC2::IPAMAllocation",
         "ipam-allocation-1",
@@ -827,23 +842,23 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         ]),
         0,
         TEST_END_MS.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
-    );
+    )?;
     let endpoint = endpoint_resource(
         "available",
         &[],
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
-    let endpoint_type_field = test_ok!(FieldId::new(1));
+    )?;
+    let endpoint_type_field = FieldId::new(1)?;
     let canonical_fields = BTreeMap::from([
         (
             Key::Field(endpoint_type_field),
             Value::Text("Interface".to_owned()),
         ),
         (
-            Key::Field(test_ok!(FieldId::new(2))),
+            Key::Field(FieldId::new(2)?),
             Value::Text("available".to_owned()),
         ),
-        (Key::Field(test_ok!(FieldId::new(3))), Value::List(vec![])),
+        (Key::Field(FieldId::new(3)?), Value::List(vec![])),
     ]);
     let canonical_endpoint = stored(
         "AWS::EC2::VPCEndpoint",
@@ -851,7 +866,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         canonical_fields,
         0,
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
+    )?;
     let snapshot = manifest(TEST_END_MS);
     let inputs = [
         NetworkInventoryInput {
@@ -872,11 +887,11 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             id: PolicyId::OrphanedInterfaceEndpoint,
             resource: &endpoint,
             snapshot: &snapshot,
-            fields: endpoint_fields(),
+            fields: endpoint_fields()?,
             options: NetworkAssessmentOptions {
                 inventory_scope: Some(inventory_core::inventory::ScopeOutcome::Complete),
                 endpoint_scope: Some(endpoint_scope(&snapshot)),
-                prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+                prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
                 protected: false,
                 retention_blocks_cleanup: false,
                 active_counterexample: false,
@@ -885,16 +900,14 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     ];
 
     let Some(ipam_input) = inputs.first().copied() else {
-        assert!(false, "IPAM input is present");
-        return;
+        return Err("IPAM input is present".into());
     };
     let Some(endpoint_input) = inputs.get(1).copied() else {
-        assert!(false, "endpoint input is present");
-        return;
+        return Err("endpoint input is present".into());
     };
     let priced_ipam = NetworkInventoryInput {
         options: NetworkAssessmentOptions {
-            prices: EndpointPriceComponents::hourly(Some(endpoint_quote())),
+            prices: EndpointPriceComponents::hourly(Some(endpoint_quote()?)),
             ..ipam_input.options
         },
         ..ipam_input
@@ -915,7 +928,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         options: canonical_options,
         ..endpoint_input
     };
-    let canonical_report = test_ok!(assess_inventory_report(&[canonical_input]));
+    let canonical_report = assess_inventory_report(&[canonical_input])?;
     assert_eq!(canonical_report.items().len(), 1);
     assert_eq!(canonical_report.priced_total_micro_usd(), 2_000_000);
     assert!(matches!(
@@ -932,8 +945,8 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             ..
         }]
     ));
-    let report = test_ok!(assess_inventory_report(&inputs));
-    assert_eq!(test_ok!(assess_inventory_report(&inputs)), report);
+    let report = assess_inventory_report(&inputs)?;
+    assert_eq!(assess_inventory_report(&inputs)?, report);
     assert_eq!(report.items().len(), 2);
     assert_eq!(report.priced_total_micro_usd(), 2_000_000);
     assert_eq!(report.priced_items().count(), 1);
@@ -942,8 +955,8 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         "available",
         &["eni-attached"],
         TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
-    );
-    let rejected_after_success = test_ok!(assess_inventory_report(&[
+    )?;
+    let rejected_after_success = assess_inventory_report(&[
         endpoint_input,
         NetworkInventoryInput {
             resource: &active_endpoint,
@@ -953,7 +966,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             },
             ..endpoint_input
         },
-    ]));
+    ])?;
     assert_eq!(rejected_after_success.items().len(), 1);
     assert_eq!(rejected_after_success.priced_total_micro_usd(), 0);
     assert!(matches!(
@@ -985,8 +998,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     ));
 
     let Some(endpoint_input_for_rejection) = inputs.get(1).copied() else {
-        assert!(false, "endpoint input exists");
-        return;
+        return Err("endpoint input exists".into());
     };
     let rejected_inputs = [
         endpoint_input_for_rejection,
@@ -999,16 +1011,15 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             ..endpoint_input_for_rejection
         },
     ];
-    let rejected = test_ok!(assess_inventory_report(&rejected_inputs));
+    let rejected = assess_inventory_report(&rejected_inputs)?;
     assert_eq!(rejected.items().len(), 1);
 
     let Some(endpoint_input) = inputs.get(1).copied() else {
-        assert!(false, "endpoint input exists");
-        return;
+        return Err("endpoint input exists".into());
     };
-    let duplicate_endpoint = test_ok!(assess_inventory_report(&[endpoint_input, endpoint_input]));
+    let duplicate_endpoint = assess_inventory_report(&[endpoint_input, endpoint_input])?;
     let mut other_account_endpoint = endpoint.clone();
-    other_account_endpoint.key.account = test_ok!(AccountId::parse("210987654321"));
+    other_account_endpoint.key.account = AccountId::parse("210987654321")?;
     let mut other_account_options = endpoint_input.options;
     if let Some(scope) = other_account_options.endpoint_scope.as_mut() {
         scope.account = "210987654321";
@@ -1018,13 +1029,9 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         options: other_account_options,
         ..endpoint_input
     };
-    let distinct_accounts = test_ok!(assess_inventory_report(&[
-        endpoint_input,
-        other_account_input
-    ]));
+    let distinct_accounts = assess_inventory_report(&[endpoint_input, other_account_input])?;
     let Some(ipam_input_for_retention) = inputs.first().copied() else {
-        assert!(false, "IPAM input exists");
-        return;
+        return Err("IPAM input exists".into());
     };
     let retained_ipam_input = NetworkInventoryInput {
         options: NetworkAssessmentOptions {
@@ -1033,7 +1040,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         },
         ..ipam_input_for_retention
     };
-    let retained_ipam = test_ok!(assess_inventory_report(&[retained_ipam_input]));
+    let retained_ipam = assess_inventory_report(&[retained_ipam_input])?;
     assert_eq!(retained_ipam.items().len(), 1);
     assert_eq!(retained_ipam.priced_total_micro_usd(), 0);
     assert!(matches!(
@@ -1049,10 +1056,9 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     ));
 
     let Some(ipam_input) = inputs.first().copied() else {
-        assert!(false, "IPAM input is present");
-        return;
+        return Err("IPAM input is present".into());
     };
-    let duplicate_ipam = test_ok!(assess_inventory_report(&[ipam_input, ipam_input]));
+    let duplicate_ipam = assess_inventory_report(&[ipam_input, ipam_input])?;
     assert_eq!(duplicate_ipam.items().len(), 1);
     assert_eq!(duplicate_ipam.priced_total_micro_usd(), 0);
     assert!(matches!(
@@ -1101,14 +1107,14 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         BTreeMap::new(),
         0,
         TEST_END_MS.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
-    );
+    )?;
     let Some(endpoint_input_for_incomplete) = inputs.get(1).copied() else {
         assert!(inputs.get(1).is_some(), "endpoint input is present");
-        return;
+        return Ok(());
     };
     let Some(ipam_input_for_incomplete) = inputs.first().copied() else {
         assert!(!inputs.is_empty(), "IPAM input is present");
-        return;
+        return Ok(());
     };
     let incomplete = [
         endpoint_input_for_incomplete,
@@ -1117,7 +1123,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             ..ipam_input_for_incomplete
         },
     ];
-    let incomplete_report = test_ok!(assess_inventory_report(&incomplete));
+    let incomplete_report = assess_inventory_report(&incomplete)?;
     assert_eq!(incomplete_report.items().len(), 2);
     assert_eq!(incomplete_report.priced_total_micro_usd(), 2_000_000);
     assert_eq!(incomplete_report.priced_items().count(), 1);
@@ -1145,13 +1151,14 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             reason: UnknownReason::ConflictingEvidence,
         })
     ));
+    Ok(())
 }
 
 #[test]
-fn allocation_cidrs_are_canonical_and_bounded() {
-    assert_eq!(test_ok!(allocation_addresses("10.0.0.0/24")), 256);
-    assert_eq!(test_ok!(allocation_addresses("10.0.0.1/32")), 1);
-    assert_eq!(test_ok!(allocation_addresses("2001:db8::/128")), 1);
+fn allocation_cidrs_are_canonical_and_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(allocation_addresses("10.0.0.0/24")?, 256);
+    assert_eq!(allocation_addresses("10.0.0.1/32")?, 1);
+    assert_eq!(allocation_addresses("2001:db8::/128")?, 1);
     assert!(matches!(
         allocation_addresses("10.0.0.1/24"),
         Err(EvidenceError::InvalidCidr)
@@ -1164,4 +1171,5 @@ fn allocation_cidrs_are_canonical_and_bounded() {
         allocation_addresses("::/0"),
         Err(EvidenceError::AddressQuantityOverflow)
     ));
+    Ok(())
 }
