@@ -75,6 +75,10 @@ mod tests {
         for (line_item_type, usage, expected) in [
             ("Usage", "ReadCapacityUnit-Hrs", ChargeCategory::Usage),
             ("Fee", "RIFee", ChargeCategory::Fee),
+            ("FlatRateSubscription", "Plan", ChargeCategory::Fee),
+            // AWS's CUR 2.0 table dictionary spells this type with "Flate".
+            ("FlateRateSubscription", "Plan", ChargeCategory::Fee),
+            ("FlateRateSubscriptions", "Plan", ChargeCategory::Unclassified),
             ("RIFeeX", "RIFee", ChargeCategory::Unclassified),
         ] {
             let row = Cur2ExportRow {

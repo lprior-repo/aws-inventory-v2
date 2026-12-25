@@ -56,6 +56,20 @@ fn every_per_model_counter_matches_the_contract() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn duplicate_traits_on_bound_operations_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    let model = r#"{"smithy":"2.0","shapes":{
+ "n#Svc":{"type":"service","traits":{"aws.protocols#restJson1":{}}},
+ "n#Op":{"type":"operation","input":{"target":"n#Input"},"output":{"target":"n#Input"},"traits":{"smithy.api#readonly":{},"smithy.api#readonly":{}}},
+ "n#Input":{"type":"structure","members":{"Id":{"target":"smithy.api#String"}}}
+}}"#;
+    let error = serde_json::from_str::<ModelFile>(model)
+        .err()
+        .ok_or("duplicate trait keys were accepted")?;
+    assert!(error.to_string().contains("smithy.api#readonly"));
+    Ok(())
+}
+
+#[test]
 fn malformed_operation_inputs_fail_before_stats() -> Result<(), Box<dyn std::error::Error>> {
     let model: ModelFile = serde_json::from_str(
         r#"{"shapes":{

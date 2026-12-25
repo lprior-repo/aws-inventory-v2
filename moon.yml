@@ -91,6 +91,8 @@ tasks:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, -p, inventory-sweep, -p, inventory-read, --lib, --, --ignored, --test-threads=2, 'page::settlement::', postgres_roundtrips_only_allowlisted_scope_failure_reasons_and_legacy_details, postgres_filters_excluded_and_dns_failures_by_latest_canonical_details, postgres_limits_operator_hints_to_recognized_latest_observations]
   test-fleet-e2e:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, fleet, --test, integration, 'fleet_e2e::', --, --ignored, --test-threads=1]
+  test-native-graph-inventory:
+    command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, 'native-emulator-tests,native-graph-integration', --test, integration, 'native_graph_inventory::given_shared17_and_tags_when_native_pipeline_runs_then_exact_sql_graph_and_view_sets_survive_removal_and_replay', --, --ignored, --test-threads=1]
   formal-harness-keep-receipts:
     command: [python3, specs/tla/harness_e2e_keep/check.py]
   formal-fleet-settlement-receipts:
@@ -146,6 +148,11 @@ tasks:
     command: [python3, specs/verus/fleet_lease_live_bridge/run_moon.py]
   formal-control-recovery:
     command: [python3, specs/verus/control_recovery_bridge/check.py]
+  formal-shared-verus-visibility:
+    command: [bash, specs/verus/shared_visibility/check.sh]
+    inputs: [specs/verus/shared_visibility/check.sh, specs/verus/shared_visibility/library.rs, specs/verus/shared_visibility/consumer.rs, crates/assessment/src/evidence/fact/decision.rs, crates/assessment/src/evidence/fact/identity.rs, crates/assessment/src/evidence/fact/decision/lookup.rs]
+    options:
+      cache: false
   formal-sweep-release:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, check-sweep-release, --, result]
   formal-sweep-release-fold:
@@ -228,5 +235,42 @@ tasks:
       cache: false
   formal-managed-db-proration-flux:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, managed_db_proration_flux]
+    options:
+      cache: false
+  formal-aio25-deadline-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-verus]
+    options:
+      cache: false
+  formal-aio25-deadline-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-flux]
+    options:
+      cache: false
+  formal-aio25-deadline-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aio25-deadline-tla]
+    options:
+      cache: false
+
+  formal-aiwec206-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-flux]
+    options:
+      cache: false
+
+  formal-aiwec206-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-verus]
+    options:
+      cache: false
+
+  formal-aiv08-verus:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiv08-verus]
+    options:
+      cache: false
+
+  formal-aiwec206-tla:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-tla]
+    options:
+      cache: false
+
+  formal-assessment-aib24:
+    command: [bash, specs/verus/assessment_aib24/bridge.sh]
     options:
       cache: false

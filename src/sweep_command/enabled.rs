@@ -56,11 +56,13 @@ fn report(
     state: &inventory_engine::inventory::ProjectionState,
     writer_synchronous_commit: Option<&str>,
 ) -> Result<std::process::ExitCode> {
+    let rebuild_pending = options.rebuild && state.rebuild_required;
     let code = exit_code(
         &summary.outcomes,
         summary.work_remaining,
         options.drain,
         attempted,
+        rebuild_pending,
         state,
     );
     summary::print_summary(summary, writer_synchronous_commit)?;
@@ -72,6 +74,7 @@ fn exit_code(
     work_remaining: u64,
     drain: bool,
     projection_attempted: bool,
+    rebuild_pending: bool,
     state: &inventory_engine::inventory::ProjectionState,
 ) -> std::process::ExitCode {
     if work_remaining > 0 {
@@ -83,7 +86,7 @@ fn exit_code(
     if !outcomes.is_collection_complete(work_remaining) {
         return std::process::ExitCode::from(2);
     }
-    if projection_attempted && (state.pending > 0 || state.rebuild_required) {
+    if rebuild_pending || (projection_attempted && (state.pending > 0 || state.rebuild_required)) {
         return std::process::ExitCode::from(5);
     }
     std::process::ExitCode::SUCCESS
@@ -107,7 +110,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, true, false, &state),
+            exit_code(&outcomes, 0, true, false, false, &state),
             ExitCode::from(2)
         );
     }
@@ -123,7 +126,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, false, &state),
             ExitCode::SUCCESS
         );
         let partial = ScopeOutcomes {
@@ -131,7 +134,7 @@ mod tests {
             ..outcomes
         };
         assert_eq!(
-            exit_code(&partial, 0, false, false, &state),
+            exit_code(&partial, 0, false, false, false, &state),
             ExitCode::from(2)
         );
     }
@@ -147,11 +150,11 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, true, true, &state),
+            exit_code(&outcomes, 0, true, true, false, &state),
             ExitCode::from(3)
         );
         assert_eq!(
-            exit_code(&outcomes, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, false, &state),
             ExitCode::SUCCESS
         );
     }
@@ -167,7 +170,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, false, &state),
             ExitCode::from(5)
         );
     }
@@ -183,12 +186,29 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, true, true, &state),
+            exit_code(&outcomes, 0, true, true, true, &state),
             ExitCode::from(3)
         );
+
         assert_eq!(
-            exit_code(&outcomes, 0, false, false, &state),
-            ExitCode::SUCCESS
+            exit_code(&outcomes, 0, false, false, true, &state),
+            ExitCode::from(5)
+        );
+    }
+
+    #[test]
+    fn given_rebuild_requested_when_rebuild_pending_without_graph_then_exit_is_pending() {
+        let outcomes = ScopeOutcomes {
+            complete: 7,
+            ..ScopeOutcomes::default()
+        };
+        let state = ProjectionState {
+            pending: 0,
+            rebuild_required: true,
+        };
+        assert_eq!(
+            exit_code(&outcomes, 0, false, false, true, &state),
+            ExitCode::from(5)
         );
     }
 
@@ -203,7 +223,7 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, true, &state),
             ExitCode::from(5)
         );
     }
@@ -219,7 +239,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, true, false, &state),
+            exit_code(&outcomes, 0, true, false, false, &state),
             ExitCode::SUCCESS
         );
     }
@@ -237,11 +257,11 @@ mod tests {
             rebuild_required: true,
         };
         assert_eq!(
-            exit_code(&failed, 5, true, true, &pending),
+            exit_code(&failed, 5, true, true, true, &pending),
             ExitCode::from(4)
         );
         assert_eq!(
-            exit_code(&failed, 0, true, true, &pending),
+            exit_code(&failed, 0, true, true, true, &pending),
             ExitCode::from(3)
         );
     }
@@ -258,7 +278,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, false, &state),
             ExitCode::from(2)
         );
     }
@@ -275,7 +295,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, false, &state),
+            exit_code(&outcomes, 0, false, false, false, &state),
             ExitCode::from(2)
         );
     }
@@ -291,7 +311,7 @@ mod tests {
             rebuild_required: false,
         };
         assert_eq!(
-            exit_code(&outcomes, 0, false, true, &state),
+            exit_code(&outcomes, 0, false, true, false, &state),
             ExitCode::SUCCESS
         );
     }

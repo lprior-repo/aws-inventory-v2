@@ -314,8 +314,11 @@ dependencies = [
  "inventory-sdk-runtime",
  "inventory-sweep",
  "inventory-writer",
+ "libc",
  "mimalloc",
  "minicbor",
+ "parquet",
+ "proptest",
  "rcgen",
  "rustls-pki-types",
  "self_cell",
@@ -2308,6 +2311,8 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
+ "aws-credential-types",
+ "aws-types",
  "base16ct",
  "blake3",
  "ciborium",
@@ -2318,6 +2323,8 @@ dependencies = [
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
+ "inventory-sdk-runtime",
+ "inventory-wire",
  "libc",
  "loom",
  "minicbor",
@@ -2536,6 +2543,7 @@ dependencies = [
  "inventory-core",
  "inventory-engine",
  "inventory-harness",
+ "proptest",
  "serde",
  "serde_json",
  "sha2 0.11.1",

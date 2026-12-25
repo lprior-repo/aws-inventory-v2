@@ -125,14 +125,14 @@ impl DynamoDbRates {
                 return Err(ItemPricingError::UnsupportedRate);
             }
             let scaled = rate.amount().scaled_units();
-            if scaled < 0 || scaled % 10_000 != 0 {
+            if scaled < 0 {
                 return Err(ItemPricingError::Calculation(
                     crate::prices::p01::PriceError::InexactAmount,
                 ));
             }
             let effective_date = rate.effective_interval().starts_on();
             Ok((
-                scaled / 10_000,
+                scaled,
                 RateComponentAuthority {
                     unit: quote_unit,
                     sku_digest: *blake3::hash(selector.sku.as_bytes()).as_bytes(),

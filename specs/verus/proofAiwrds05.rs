@@ -338,14 +338,37 @@ exec fn witness_missing_scope_and_short_interval_are_unknown() {
     assert(short_interval == Classification::NotAssessed(NotAssessedReason::InsufficientLookback));
 }
 
-exec fn witness_below_contract_provisioning_is_not_savings() {
+exec fn witness_other_provisioned_sizes_are_priced() {
+    proof {
+        reveal(threshold_classification);
+        reveal(excess_throughput_delta);
+        reveal(quantities_valid);
+        reveal(opt_nonneg);
+    }
     let result = classify(
         CheckId::ExcessThroughput,
-        throughput_db(Some(8), Some(0), Some(720), true),
+        throughput_db(Some(4000), Some(1000), Some(720), true),
         rates_all_exec(),
         0,
     );
-    assert(result == Classification::NotEligible);
+    assert(result == Classification::Priced { monthly_savings: 6_000_000_000 });
+}
+
+exec fn witness_other_allocated_sizes_are_priced() {
+    proof {
+        reveal(threshold_classification);
+        reveal(underused_storage_delta);
+        reveal(underused_target_gib);
+        reveal(quantities_valid);
+        reveal(opt_nonneg);
+    }
+    let db = storage_db(400, Some(80), Some(720), true);
+    assert(underused_target_gib(db) == 100);
+    assert(db.allocated_gib - underused_target_gib(db) == 300);
+    assert((i128::MAX as int) / 300 >= 1_000_000);
+    assert(underused_storage_delta(db, 1_000_000) == 300_000_000);
+    let result = classify(CheckId::UnderusedStorage, db, rates_all_exec(), 0);
+    assert(result == Classification::Priced { monthly_savings: 300_000_000 });
 }
 
 exec fn witness_observed_use_counterexample_is_ineligible() {
@@ -358,7 +381,7 @@ exec fn witness_observed_use_counterexample_is_ineligible() {
     assert(result == Classification::NotEligible);
 }
 
-exec fn witness_below_contract_provisioning_not_eligible() {
+exec fn witness_use_at_or_above_provisioned_is_not_eligible() {
     let at_ceiling = classify(
         CheckId::ExcessThroughput,
         throughput_db(Some(8), Some(8), Some(720), true),
@@ -389,9 +412,9 @@ exec fn witness_active_counterexample_and_threshold_boundary() {
         rates,
         0,
     );
-    let below_floor = classify(
+    let just_above_ratio = classify(
         CheckId::ExcessThroughput,
-        throughput_db(Some(999), Some(0), Some(720), true),
+        throughput_db(Some(999), Some(250), Some(720), true),
         rates,
         0,
     );
@@ -414,7 +437,7 @@ exec fn witness_active_counterexample_and_threshold_boundary() {
         1_500_000_001,
     );
     assert(active == Classification::NotEligible);
-    assert(below_floor == Classification::NotEligible);
+    assert(just_above_ratio == Classification::NotEligible);
     assert(storage_floor == Classification::NotEligible);
     assert(exact_threshold == Classification::Priced { monthly_savings: 1_500_000_000 });
     assert(over_threshold == Classification::BelowThreshold { delta: 1_500_000_000 });

@@ -5,6 +5,9 @@ RdsWaste.active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
 RdsWaste.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 RdsWaste.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 RdsWaste.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
+AssessmentSavingsEbsWaste.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentSavingsEbsWaste.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentSavingsEbsWaste.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 RdsWaste.edge-below.expect-violation.cfg	12	Invariant NotReachedBoundaryBelow is violated.
 RdsWaste.recovery-storage.expect-violation.cfg	12	Invariant NotReachedRecoveryStorage is violated.
 RdsWaste.recovery-throughput.expect-violation.cfg	12	Invariant NotReachedRecoveryThroughput is violated.

@@ -151,9 +151,11 @@ verus! {
 pub(crate) fn currency_parse(value: &str) -> Result<Currency, PriceError> {
     let bytes = value.as_bytes();
     match bytes {
-        &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
-            Ok(Currency([first, second, third]))
-        }
+        &[
+            first @ b'A'..=b'Z',
+            second @ b'A'..=b'Z',
+            third @ b'A'..=b'Z',
+        ] => Ok(Currency([first, second, third])),
         _ => Err(PriceError::InvalidCurrency),
     }
 }
@@ -220,7 +222,6 @@ impl Money {
     pub fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
     }
-
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.denomination(),))]

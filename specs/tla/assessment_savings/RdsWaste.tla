@@ -6,9 +6,9 @@ Ids == {"wrds05.excess_throughput", "wrds05.underused_storage"}
 Inputs == {"throughput-valid", "storage-valid", "missing-observation", "short-lookback", "missing-scope", "active-counterexample", "threshold-below", "threshold-equal", "throughput-floor", "duplicate", "recovery-throughput", "recovery-storage"}
 AdverseInputs == {"missing-observation", "short-lookback", "missing-scope", "active-counterexample", "duplicate"}
 ContractProvisioned == 1000
-MaxP95 == 250
+ThroughputUseDivisor == 4
 ContractAllocated == 1000
-MaxUsed == 200
+StorageUseDivisor == 5
 
 EvidenceRecord(kind, provisioned, p95, allocated, maxUsed, scope, lookback, priceOk, integrity, threshold) ==
     [kind |-> kind, provisioned |-> provisioned, p95 |-> p95, allocated |-> allocated,
@@ -26,22 +26,22 @@ Evidence(i) ==
          [] i = "threshold-equal" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1500)
          [] i = "threshold-below" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1501)
          [] i = "active-counterexample" -> ThroughputEvidence(251)
-         [] i = "throughput-floor" -> EvidenceRecord("throughput", 999, 0, 0, 0, TRUE, 720, TRUE, "ok", 0)
+         [] i = "throughput-floor" -> EvidenceRecord("throughput", 999, 250, 0, 0, TRUE, 720, TRUE, "ok", 0)
          [] i = "missing-observation" -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
          [] i = "short-lookback" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 719, TRUE, "ok", 0)
          [] i = "missing-scope" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, FALSE, 720, TRUE, "ok", 0)
          [] i = "duplicate" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "duplicate", 0)
          [] OTHER -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
 
-ThroughputSavings(ev) == (ContractProvisioned - ev.p95) * 2
-StorageSavings(ev) == (ContractAllocated - Max2(ev.maxUsed + 20, 100)) * 1
+ThroughputSavings(ev) == (ev.provisioned - ev.p95) * 2
+StorageSavings(ev) == (ev.allocated - Max2(ev.maxUsed + 20, 100)) * 1
 
 DerivedFinding(ev) ==
     IF ev.integrity # "ok" \/ ev.lookback < 720 \/ ~ev.scope \/ ~ev.priceOk THEN "none"
     ELSE IF ev.kind = "throughput" THEN
-        IF ev.p95 = -1 \/ ev.provisioned # ContractProvisioned \/ ev.p95 > MaxP95 \/ ThroughputSavings(ev) < ev.threshold THEN "none"
+        IF ev.p95 = -1 \/ ev.p95 * ThroughputUseDivisor > ev.provisioned \/ ThroughputSavings(ev) < ev.threshold THEN "none"
         ELSE "wrds05.excess_throughput"
-    ELSE IF ev.maxUsed = -1 \/ ev.allocated # ContractAllocated \/ ev.maxUsed > MaxUsed \/ StorageSavings(ev) < ev.threshold THEN "none"
+    ELSE IF ev.maxUsed = -1 \/ ev.maxUsed * StorageUseDivisor > ev.allocated \/ StorageSavings(ev) < ev.threshold THEN "none"
     ELSE "wrds05.underused_storage"
 
 DerivedSavings(ev) ==

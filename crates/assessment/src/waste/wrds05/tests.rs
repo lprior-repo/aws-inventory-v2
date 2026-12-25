@@ -11,11 +11,13 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
     };
     proptest!(config, |(
         storage in any::<bool>(),
-        quantity_seed in 0u16..=1000,
+        size in 100u32..=65_536,
+        quantity_seed in 0u32..=65_536,
         unit_rate in 0u16..=100,
         threshold_edge in 0u8..=2,
         adverse_case in 0u8..=4,
     )| {
+        let size = i128::from(size);
         let quantity_seed = i128::from(quantity_seed);
         let unit_rate = i128::from(unit_rate);
         let check = if storage {
@@ -23,30 +25,22 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
         } else {
             CheckId::ExcessThroughput
         };
-        let (evidence, unthresholded_savings, public_id, within_contract) = if storage {
-            let max_used = quantity_seed % (MAX_USED_GIB + 2);
-            let target_gib = (max_used + DOWNSIZE_HEADROOM_GIB)
-                .max(MINIMUM_DOWNSIZE_GIB);
-            let savings = (CONTRACT_ALLOCATED_GIB - target_gib) * unit_rate;
+        let (evidence, unthresholded_savings, public_id, low_use) = if storage {
+            let max_used = quantity_seed % (size / 5 + 2);
+            let target_gib = (max_used + 20).max(100);
             (
-                general_db(CONTRACT_ALLOCATED_GIB, Some(max_used)),
-                savings,
+                general_db(size, Some(max_used)),
+                (size - target_gib) * unit_rate,
                 "wrds05.underused_storage",
-                max_used <= MAX_USED_GIB,
+                max_used * 100 <= size * 20,
             )
         } else {
-            let observed = quantity_seed % (MAX_P95_THROUGHPUT + 2);
-            let savings =
-                (CONTRACT_PROVISIONED_THROUGHPUT - observed) * unit_rate;
+            let observed = quantity_seed % (size / 4 + 2);
             (
-                throughput_db(
-                    CONTRACT_ALLOCATED_GIB,
-                    Some(CONTRACT_PROVISIONED_THROUGHPUT),
-                    Some(observed),
-                ),
-                savings,
+                throughput_db(1000, Some(size), Some(observed)),
+                (size - observed) * unit_rate,
                 "wrds05.excess_throughput",
-                observed <= MAX_P95_THROUGHPUT,
+                observed * 100 <= size * 25,
             )
         };
         let threshold = match threshold_edge {
@@ -73,11 +67,11 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
                 ..evidence
             },
             (CheckId::ExcessThroughput, 4) => DbEvidence {
-                observed_peak_throughput_mbps: Some(MAX_P95_THROUGHPUT + 1),
+                observed_peak_throughput_mbps: Some(size / 4 + 1),
                 ..evidence
             },
             (CheckId::UnderusedStorage, 4) => DbEvidence {
-                observed_max_used_gib: Some(MAX_USED_GIB + 1),
+                observed_max_used_gib: Some(size / 5 + 1),
                 ..evidence
             },
             _ => evidence,
@@ -99,7 +93,7 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
             2 => Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
             3 => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
             4 => Classification::NotEligible,
-            _ if !within_contract => Classification::NotEligible,
+            _ if !low_use => Classification::NotEligible,
             _ if unthresholded_savings > 0 && unthresholded_savings >= threshold => {
                 Classification::Priced { monthly_savings: unthresholded_savings }
             }
@@ -326,12 +320,62 @@ fn throughput_usage_over_provisioned_capacity_is_not_eligible() {
 }
 
 #[test]
-fn throughput_below_contract_provisioning_is_not_eligible() {
-    for provisioned in [999, 500, 5] {
-        let evidence = throughput_db(1000, Some(provisioned), Some(0));
+fn throughput_use_limit_scales_with_provisioned_units() {
+    for (provisioned, limit) in [(500, 125), (999, 249), (1001, 250), (4000, 1000)] {
         assert_eq!(
-            classify(CheckId::ExcessThroughput, evidence, rates(), 0),
-            Classification::NotEligible
+            classify(
+                CheckId::ExcessThroughput,
+                throughput_db(1000, Some(provisioned), Some(limit)),
+                rates(),
+                THRESHOLD,
+            ),
+            Classification::Priced {
+                monthly_savings: (provisioned - limit) * 2,
+            },
+            "{provisioned} units at {limit}"
+        );
+        assert_eq!(
+            classify(
+                CheckId::ExcessThroughput,
+                throughput_db(1000, Some(provisioned), Some(limit + 1)),
+                rates(),
+                THRESHOLD,
+            ),
+            Classification::NotEligible,
+            "{provisioned} units above {limit}"
+        );
+    }
+}
+
+#[test]
+fn storage_use_limit_scales_with_allocated_gib() {
+    for (allocated, limit, savings) in [
+        (400, 80, 300),
+        (999, 199, 780),
+        (1001, 200, 781),
+        (65_536, 13_107, 52_409),
+    ] {
+        assert_eq!(
+            classify(
+                CheckId::UnderusedStorage,
+                general_db(allocated, Some(limit)),
+                rates(),
+                THRESHOLD,
+            ),
+            Classification::Priced {
+                monthly_savings: savings,
+            },
+            "{allocated} GiB at {limit}"
+        );
+        assert_eq!(
+            classify(
+                CheckId::UnderusedStorage,
+                general_db(allocated, Some(limit + 1)),
+                rates(),
+                THRESHOLD,
+            ),
+            Classification::NotEligible,
+            "{allocated} GiB above {limit}"
         );
     }
 }
@@ -375,19 +419,6 @@ fn active_counterexample_does_not_match_either_id() {
             Classification::NotEligible
         );
     }
-}
-
-#[test]
-fn storage_signal_requires_contract_allocation() {
-    assert_eq!(
-        classify(
-            CheckId::UnderusedStorage,
-            general_db(400, Some(200)),
-            rates(),
-            1,
-        ),
-        Classification::NotEligible
-    );
 }
 
 #[test]
@@ -746,7 +777,7 @@ fn zero_delta_below_positive_threshold() {
             rates(),
             0,
         ),
-        Classification::NotEligible
+        Classification::BelowThreshold { delta: 0 }
     );
 }
 
@@ -949,7 +980,7 @@ fn policy_table_describes_source_units_thresholds_and_remediation() {
         "Provisioned throughput units + observed p95 throughput units"
     );
     assert_eq!(throughput.quantity_unit, "throughput units");
-    assert_eq!(throughput.threshold, 250);
+    assert_eq!(throughput.threshold, 25);
     assert_eq!(throughput.minimum_lookback_hours, 720);
     assert!(!throughput.exclusions.contains("rate"));
 
@@ -960,7 +991,7 @@ fn policy_table_describes_source_units_thresholds_and_remediation() {
         "AllocatedStorage GiB + measured max-used GiB"
     );
     assert_eq!(storage.quantity_unit, "GiB");
-    assert_eq!(storage.threshold, 200);
+    assert_eq!(storage.threshold, 20);
     assert_eq!(storage.minimum_lookback_hours, 720);
 
     for policy in POLICIES {

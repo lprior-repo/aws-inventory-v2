@@ -11,6 +11,11 @@ pub mod costs;
 
 const EMBEDDED: &[u8] = include_bytes!("../catalog/aws-api.catalog");
 
+/// The catalog compiled into this binary.
+pub fn embedded() -> &'static [u8] {
+    EMBEDDED
+}
+
 pub fn read_catalog(path: &Path) -> Result<Vec<u8>> {
     read_bounded(path, inventory_core::catalog::MAX_CATALOG_BYTES)
         .with_context(|| format!("reading catalog {}", path.display()))

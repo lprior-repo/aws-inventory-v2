@@ -35,10 +35,8 @@ pub struct DbEvidence {
     pub lookback_hours: Option<i128>,
 }
 
-pub const CONTRACT_PROVISIONED_THROUGHPUT: i128 = 1000;
-pub const MAX_P95_THROUGHPUT: i128 = 250;
-pub const CONTRACT_ALLOCATED_GIB: i128 = 1000;
-pub const MAX_USED_GIB: i128 = 200;
+pub const THROUGHPUT_USE_DIVISOR: i128 = 4;
+pub const STORAGE_USE_DIVISOR: i128 = 5;
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
 pub const MINIMUM_DOWNSIZE_GIB: i128 = 100;
 pub const DOWNSIZE_HEADROOM_GIB: i128 = 20;
@@ -105,7 +103,7 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(max_used: i128[@m]) -> Option<i128[if m + DOWNSIZE_HEADROOM_GIB >= MINIMUM_DOWNSIZE_GIB { m + DOWNSIZE_HEADROOM_GIB } else { MINIMUM_DOWNSIZE_GIB }]>[true] requires 0 <= m && m <= MAX_USED_GIB))]
+#[cfg_attr(flux, flux::sig(fn(max_used: i128[@m]) -> Option<i128[if m + DOWNSIZE_HEADROOM_GIB >= MINIMUM_DOWNSIZE_GIB { m + DOWNSIZE_HEADROOM_GIB } else { MINIMUM_DOWNSIZE_GIB }]>[m + DOWNSIZE_HEADROOM_GIB <= i128::MAX] requires 0 <= m))]
 fn checked_underused_target_gib(max_used: i128) -> Option<i128> {
     match max_used.checked_add(DOWNSIZE_HEADROOM_GIB) {
         Some(candidate) if candidate >= MINIMUM_DOWNSIZE_GIB => Some(candidate),
@@ -204,12 +202,12 @@ fn price_quantity(quantity: i128, rate: i128, threshold: i128) -> Classification
     else if lh < REQUIRED_LOOKBACK_HOURS { v.code == 19 && v.delta == 0 }
     else if !hp { v.code == 14 && v.delta == 0 }
     else if !ho { v.code == 18 && v.delta == 0 }
-    else if pv != CONTRACT_PROVISIONED_THROUGHPUT || ov > MAX_P95_THROUGHPUT { v.code == 3 && v.delta == 0 }
+    else if ov > pv / THROUGHPUT_USE_DIVISOR { v.code == 3 && v.delta == 0 }
     else if !rp { v.code == 13 && v.delta == 0 }
     else if ru < 0 { v.code == 11 && v.delta == 0 }
     else {
         (v.code == 1 || v.code == 2 || v.code == 21)
-            && (ov == MAX_P95_THROUGHPUT && ru == 2000000 && th == 100 => v.code == 1 && v.delta == 1500000000)
+            && (pv == 1000 && ov == 250 && ru == 2000000 && th == 100 => v.code == 1 && v.delta == 1500000000)
     }
 }))]
 fn classify_throughput(input: ClassifyFieldsInput) -> Classification {
@@ -222,10 +220,7 @@ fn classify_throughput(input: ClassifyFieldsInput) -> Classification {
     if !input.has_observed {
         return Classification::NotAssessed(NotAssessedReason::MissingThroughputObservation);
     }
-    if input.provisioned != CONTRACT_PROVISIONED_THROUGHPUT {
-        return Classification::NotEligible;
-    }
-    if input.observed > MAX_P95_THROUGHPUT {
+    if input.observed > input.provisioned / THROUGHPUT_USE_DIVISOR {
         return Classification::NotEligible;
     }
     if !input.rate_present {
@@ -246,12 +241,12 @@ fn classify_throughput(input: ClassifyFieldsInput) -> Classification {
     else if !hq { v.code == 16 && v.delta == 0 }
     else if lh < REQUIRED_LOOKBACK_HOURS { v.code == 19 && v.delta == 0 }
     else if !hm { v.code == 15 && v.delta == 0 }
-    else if ag != CONTRACT_ALLOCATED_GIB || mu > MAX_USED_GIB { v.code == 3 && v.delta == 0 }
+    else if mu > ag / STORAGE_USE_DIVISOR { v.code == 3 && v.delta == 0 }
     else if !rp { v.code == 12 && v.delta == 0 }
     else if ru < 0 { v.code == 11 && v.delta == 0 }
     else {
         (v.code == 1 || v.code == 2 || v.code == 21)
-            && (mu == MAX_USED_GIB && ru == 1000000 && th == 100 => v.code == 1 && v.delta == 780000000)
+            && (ag == 1000 && mu == 200 && ru == 1000000 && th == 100 => v.code == 1 && v.delta == 780000000)
     }
 }))]
 fn classify_storage(input: ClassifyFieldsInput) -> Classification {
@@ -261,10 +256,7 @@ fn classify_storage(input: ClassifyFieldsInput) -> Classification {
     if !input.has_max_used {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     }
-    if input.allocated_gib != CONTRACT_ALLOCATED_GIB {
-        return Classification::NotEligible;
-    }
-    if input.max_used > MAX_USED_GIB {
+    if input.max_used > input.allocated_gib / STORAGE_USE_DIVISOR {
         return Classification::NotEligible;
     }
     if !input.rate_present {
@@ -303,58 +295,30 @@ fn classify_storage(input: ClassifyFieldsInput) -> Classification {
     } else if cv == 0 && kd == 0 && hp && !ho {
         v.code == 18 && v.delta == 0
     } else if cv == 0 && kd == 0 && hp && ho
-        && (pv != CONTRACT_PROVISIONED_THROUGHPUT || ov > MAX_P95_THROUGHPUT) {
+        && ov > pv / THROUGHPUT_USE_DIVISOR {
         v.code == 3 && v.delta == 0
-    } else if cv == 0 && kd == 0 && hp && ho
-        && pv == CONTRACT_PROVISIONED_THROUGHPUT && ov <= MAX_P95_THROUGHPUT
-        && rp && ru < 0 {
+    } else if cv == 0 && kd == 0 && hp && ho && rp && ru < 0 {
         v.code == 11 && v.delta == 0
-    } else if cv == 0 && kd == 0 && hp && ho
-        && pv == CONTRACT_PROVISIONED_THROUGHPUT && ov <= MAX_P95_THROUGHPUT
-        && !rp {
+    } else if cv == 0 && kd == 0 && hp && ho && !rp {
         v.code == 13 && v.delta == 0
     } else if cv == 1 && kd == 1 && !hm {
         v.code == 15 && v.delta == 0
     } else if cv == 1 && kd == 1 && hm
-        && (ag != CONTRACT_ALLOCATED_GIB || mu > MAX_USED_GIB) {
+        && mu > ag / STORAGE_USE_DIVISOR {
         v.code == 3 && v.delta == 0
-    } else if cv == 1 && kd == 1 && hm
-        && ag == CONTRACT_ALLOCATED_GIB && mu <= MAX_USED_GIB
-        && rp && ru < 0 {
+    } else if cv == 1 && kd == 1 && hm && rp && ru < 0 {
         v.code == 11 && v.delta == 0
-    } else if cv == 1 && kd == 1 && hm
-        && ag == CONTRACT_ALLOCATED_GIB && mu <= MAX_USED_GIB
-        && !rp {
+    } else if cv == 1 && kd == 1 && hm && !rp {
         v.code == 12 && v.delta == 0
-    } else if cv == 0 && kd == 0 && ag == CONTRACT_ALLOCATED_GIB
-        && hp && pv == CONTRACT_PROVISIONED_THROUGHPUT
-        && ho && ov == MAX_P95_THROUGHPUT && !hm
-        && dp && hq
-        && lh == REQUIRED_LOOKBACK_HOURS
-        && rp && ru == 2000000 && th == 100 {
+    } else if cv == 0 && kd == 0 && pv == 1000 && ov == 250
+        && ru == 2000000 && th == 100 {
         v.code == 1 && v.delta == 1500000000
-    } else if cv == 1 && kd == 1 && ag == CONTRACT_ALLOCATED_GIB
-        && !hp && !ho
-        && hm && mu == MAX_USED_GIB
-        && dp && hq
-        && lh == REQUIRED_LOOKBACK_HOURS
-        && rp && ru == 1000000 && th == 100 {
+    } else if cv == 1 && kd == 1 && ag == 1000 && mu == 200
+        && ru == 1000000 && th == 100 {
         v.code == 1 && v.delta == 780000000
-    } else if cv == 0 && kd == 0
-        && hp && pv == CONTRACT_PROVISIONED_THROUGHPUT
-        && ho && ov <= MAX_P95_THROUGHPUT
-        && dp && hq
-        && lh >= REQUIRED_LOOKBACK_HOURS
-        && rp && ru >= 0 {
-        v.code == 1 || v.code == 2 || v.code == 3 || v.code == 21
-    } else if cv == 1 && kd == 1
-        && hm && mu >= 0 && mu <= MAX_USED_GIB
-        && ag == CONTRACT_ALLOCATED_GIB
-        && dp && hq
-        && lh >= REQUIRED_LOOKBACK_HOURS
-        && rp && ru >= 0 {
-        v.code == 1 || v.code == 2 || v.code == 3 || v.code == 21
-    } else { true }
+    } else {
+        v.code == 1 || v.code == 2 || v.code == 21
+    }
 }))]
 pub fn classify_fields(input: ClassifyFieldsInput) -> Classification {
     match (input.check, input.db_kind) {

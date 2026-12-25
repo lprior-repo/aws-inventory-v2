@@ -11,9 +11,9 @@ PositiveInputs == {"throughput-valid", "storage-valid", "threshold-equal", "reco
 UnknownInputs == {"missing-observation", "short-lookback", "missing-scope", "duplicate", "missing-price", "unresolved-date", "future-price", "future-quote-date", "wrong-currency", "wrong-unit", "wrong-region", "wrong-sku", "foreign-finding-region", "missing-price-after-valid", "short-lookback-after-valid", "missing-scope-after-valid", "duplicate-after-valid"}
 RecoveryPreviousInputs == PositiveInputs
 ContractProvisioned == 1000
-MaxP95 == 250
+ThroughputUseDivisor == 4
 ContractAllocated == 1000
-MaxUsed == 200
+StorageUseDivisor == 5
 ThroughputRate == 2000000
 StorageRate == 1000000
 
@@ -33,7 +33,7 @@ Evidence(i) ==
          [] i = "threshold-equal" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1500000000)
          [] i = "threshold-below" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1500000001)
          [] i = "active-counterexample" \/ i = "active-after-valid" -> ThroughputEvidence(251)
-         [] i = "throughput-floor" -> EvidenceRecord("throughput", 999, 0, 0, 0, TRUE, 720, TRUE, "ok", 0)
+         [] i = "throughput-floor" -> EvidenceRecord("throughput", 999, 250, 0, 0, TRUE, 720, TRUE, "ok", 0)
          [] i = "missing-observation" -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
          [] i = "short-lookback" \/ i = "short-lookback-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 719, TRUE, "ok", 0)
          [] i = "missing-scope" \/ i = "missing-scope-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, FALSE, 720, TRUE, "ok", 0)
@@ -60,8 +60,8 @@ NotEligibleResult == [status |-> "not-eligible", finding |-> "none", component |
 BelowThresholdResult == [status |-> "below-threshold", finding |-> "none", component |-> 0, reason |-> "below-threshold"]
 PricedResult(id, delta) == [status |-> "priced", finding |-> id, component |-> delta, reason |-> "none"]
 
-ThroughputDelta(ev) == (ContractProvisioned - ev.p95) * ThroughputRate
-StorageDelta(ev) == (ContractAllocated - Max2(ev.maxUsed + 20, 100)) * StorageRate
+ThroughputDelta(ev) == (ev.provisioned - ev.p95) * ThroughputRate
+StorageDelta(ev) == (ev.allocated - Max2(ev.maxUsed + 20, 100)) * StorageRate
 
 OutcomeFrom(ev) ==
     IF ev.integrity # "ok" THEN UnknownResult(IntegrityReason(ev))
@@ -69,14 +69,14 @@ OutcomeFrom(ev) ==
         IF ev.p95 = -1 THEN UnknownResult("missing-observation")
         ELSE IF ev.lookback < 720 THEN UnknownResult("insufficient-lookback")
         ELSE IF ~ev.scope THEN UnknownResult("missing-dependency-scope")
-        ELSE IF ev.provisioned # ContractProvisioned \/ ev.p95 > MaxP95 THEN NotEligibleResult
+        ELSE IF ev.p95 * ThroughputUseDivisor > ev.provisioned THEN NotEligibleResult
         ELSE IF ~ev.priceOk THEN UnknownResult("missing-price-authority")
         ELSE IF ThroughputDelta(ev) < ev.threshold THEN BelowThresholdResult
         ELSE PricedResult(ThroughputId, ThroughputDelta(ev))
     ELSE IF ev.maxUsed = -1 THEN UnknownResult("missing-observation")
     ELSE IF ev.lookback < 720 THEN UnknownResult("insufficient-lookback")
     ELSE IF ~ev.scope THEN UnknownResult("missing-dependency-scope")
-    ELSE IF ev.allocated # ContractAllocated \/ ev.maxUsed > MaxUsed THEN NotEligibleResult
+    ELSE IF ev.maxUsed * StorageUseDivisor > ev.allocated THEN NotEligibleResult
     ELSE IF ~ev.priceOk THEN UnknownResult("missing-price-authority")
     ELSE IF StorageDelta(ev) < ev.threshold THEN BelowThresholdResult
     ELSE PricedResult(StorageId, StorageDelta(ev))
