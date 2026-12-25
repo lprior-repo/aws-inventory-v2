@@ -24,6 +24,23 @@ fn an_amount_without_its_basis_needs_cost_consent() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+fn an_empty_identifier_matches_nothing() -> Result<(), Box<dyn Error>> {
+    let accounts = [AccountId::parse("123456789012")?];
+    for (accounts, text, shared) in [
+        (&[][..], "account 123456789012", "account 123456789012"),
+        (&accounts[..], "account 123456789012", "account [redacted]"),
+        (&accounts[..], "", ""),
+    ] {
+        let policy = RedactionPolicy::new(accounts, &[], &[""]);
+        let mut tracker = RedactionTracker::new(&policy)?;
+        let mut value = text.to_owned();
+        redact_text(&mut value, &mut tracker)?;
+        assert_eq!(value, shared);
+    }
+    Ok(())
+}
+
+#[test]
 fn overlapping_identifiers_become_one_redaction() -> Result<(), Box<dyn Error>> {
     let accounts = [AccountId::parse("123456789012")?];
     let resources = [
