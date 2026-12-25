@@ -3,364 +3,135 @@
 mod ws305;
 
 use vstd::prelude::*;
-use ws305::amount::{
-    PricedAmountError, exact_classification, priced_amount_micros_from_classification,
-};
-use ws305::monthly_usage_numerator;
 use ws305::*;
 
 verus! {
 
-fn witness_runtime_fixture_component_prices_reach_current_classification() {
-    let transition = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let transition_outcome = exact_classification(
-        CheckId::SmallObjectTransitionOverhead,
-        transition,
-        995,
-    );
-    assert(transition_outcome == Classification::Priced { monthly_cents: 995 });
-    let transition_amount = priced_amount_micros_from_classification(transition_outcome);
-    assert(transition_amount == Ok(Some(9_950_000)));
-
-    let replication = BucketEvidence {
-        transition_rule: TransitionRule::NotObserved,
-        small_object_gib: ObservedGib::Missing,
-        oldest_small_object_age_days: None,
-        replication: ReplicationConfig::Configured,
-        replication_scope: Some(ReplicationScope::ReplicationOnly),
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Present(50),
-        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let replication_outcome = exact_classification(
-        CheckId::UnusedReplicationDestination,
-        replication,
-        123,
-    );
-    assert(replication_outcome == Classification::Priced { monthly_cents: 123 });
-    let replication_amount = priced_amount_micros_from_classification(replication_outcome);
-    assert(replication_amount == Ok(Some(1_230_000)));
+proof fn savings_need_an_unused_replica(check: CheckId, ev: BucketEvidence, monthly_cents: i128)
+    requires
+        classify_spec(check, ev, monthly_cents) is Priced,
+    ensures
+        check is UnusedReplicationDestination,
+        ev.replication is Configured,
+        ev.replication_scope is Some,
+        ev.replication_scope->Some_0 is ReplicationOnly,
+        ev.object_billing.access_log_coverage is Complete,
+        ev.object_billing.consumer_count == Some(0i128),
+        ev.object_billing.reads_90d == Some(0i128),
+        ev.days_unused is Some && ev.days_unused->Some_0 >= 90,
+        ev.destination_gib is Some && ev.destination_gib->Some_0 >= 0,
+        !ev.cleanup_protected && !ev.retention_active,
+        monthly_cents > 0,
+{
 }
 
-fn witness_transition_interval_normalization_matches_monthly_result() {
-    let observation_days: i128 = 365;
-    let observed_usage_numerator: i128 = 12167;
-    let storage_savings_cents: i128 = 5;
-    let normalized_numerator = monthly_usage_numerator(observed_usage_numerator);
-    let monthly_usage_cents = match normalized_numerator {
-        Some(numerator) => numerator / observation_days,
-        None => 0,
-    };
-    assert(normalized_numerator == Some(365010));
-    let overflowing_numerator = monthly_usage_numerator(i128::MAX);
-    assert(overflowing_numerator == None);
-    assert(monthly_usage_cents == 1000);
-    let monthly_cents = monthly_usage_cents - storage_savings_cents;
-    assert(monthly_cents == 995);
-
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(
-        CheckId::SmallObjectTransitionOverhead,
-        evidence,
-        monthly_cents,
-    );
-    assert(outcome == Classification::Priced { monthly_cents: 995 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(Some(9_950_000)));
+proof fn transition_waste_needs_a_size_penalty(ev: BucketEvidence, monthly_cents: i128)
+    requires
+        classify_spec(CheckId::SmallObjectTransitionOverhead, ev, monthly_cents) is WasteWithoutSavings,
+    ensures
+        ev.transition_rule is Observed,
+        ev.object_billing.small_object_count is Some,
+        ev.object_billing.small_object_bytes is Some,
+        ev.object_billing.minimum_billable_size_bytes is Some,
+        ev.object_billing.small_object_count->Some_0
+            * ev.object_billing.minimum_billable_size_bytes->Some_0
+            > ev.object_billing.small_object_bytes->Some_0,
+        ev.oldest_small_object_age_days is Some && ev.oldest_small_object_age_days->Some_0 >= 30,
+        !ev.cleanup_protected && !ev.retention_active,
+        monthly_cents >= 0,
+{
 }
 
-fn witness_transition_priced() {
-    let evidence = BucketEvidence {
+proof fn the_transition_check_never_claims_savings(ev: BucketEvidence, monthly_cents: i128)
+    ensures
+        !(classify_spec(CheckId::SmallObjectTransitionOverhead, ev, monthly_cents) is Priced),
+{
+}
+
+proof fn incomplete_logs_never_produce_a_replica_finding(ev: BucketEvidence, monthly_cents: i128)
+    requires
+        !(ev.object_billing.access_log_coverage is Complete)
+            || ev.object_billing.consumer_count is None
+            || ev.object_billing.reads_90d is None,
+    ensures
+        ({
+            let outcome = classify_spec(CheckId::UnusedReplicationDestination, ev, monthly_cents);
+            outcome is NotAssessed || outcome is NotEligible
+        }),
+{
+}
+
+proof fn the_replica_price_changes_only_the_amount(ev: BucketEvidence, first: i128, second: i128)
+    requires
+        classify_spec(CheckId::UnusedReplicationDestination, ev, first) is NoFinding,
+    ensures
+        classify_spec(CheckId::UnusedReplicationDestination, ev, first)
+            == classify_spec(CheckId::UnusedReplicationDestination, ev, second),
+{
+}
+
+fn small_objects(stored_bytes: Option<i128>) -> (ev: BucketEvidence)
+    ensures
+        ev.transition_rule is Observed,
+        ev.oldest_small_object_age_days == Some(30i128),
+        ev.destination_gib is None && ev.days_unused is None,
+        !ev.cleanup_protected && !ev.retention_active,
+        ev.object_billing.minimum_billable_size_bytes == Some(131_072i128),
+        ev.object_billing.small_object_count == Some(1_000i128),
+        ev.object_billing.small_object_bytes == stored_bytes,
+        ev.object_billing.consumer_count is None && ev.object_billing.reads_90d is None,
+{
+    BucketEvidence {
         transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(45),
+        oldest_small_object_age_days: Some(30),
         replication: ReplicationConfig::NotConfigured,
         replication_scope: None,
         cleanup_protected: false,
         retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
-    assert(outcome == Classification::Priced { monthly_cents: 300 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(Some(3_000_000)));
-    let guidance = cleanup_guidance(
-        Classification::Priced { monthly_cents: 300 },
-        CheckId::SmallObjectTransitionOverhead,
-    );
+        destination_gib: None,
+        days_unused: None,
+        object_billing: ObjectBillingEvidence {
+            minimum_billable_size_bytes: Some(131_072),
+            access_log_coverage: AccessLogCoverage::Missing,
+            small_object_count: Some(1_000),
+            small_object_bytes: stored_bytes,
+            consumer_count: None,
+            reads_90d: None,
+        },
+    }
+}
+
+fn contract_controls_for_small_objects() {
+    let check = CheckId::SmallObjectTransitionOverhead;
+    let waste = classify(check, small_objects(Some(32_768_000)), 1);
+    assert(waste == Classification::WasteWithoutSavings { delta_cents: 1 });
+    let guidance = cleanup_guidance(waste, check);
     assert(guidance == Some(Remediation::RemoveSmallObjectTransitionRule));
+
+    let near_miss = classify(check, small_objects(Some(131_072_000)), 1);
+    assert(near_miss == Classification::NoFinding(NoFindingReason::NoSmallObjectPenaltyAtThreshold));
+
+    let unknown = classify(check, small_objects(None), 1);
+    assert(unknown == Classification::NotAssessed(NotAssessedReason::MissingObjectSizeEvidence));
 }
 
-fn witness_replication_priced() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::NotObserved,
-        small_object_gib: ObservedGib::Missing,
-        oldest_small_object_age_days: None,
-        replication: ReplicationConfig::Configured,
-        replication_scope: Some(ReplicationScope::ReplicationOnly),
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Present(50),
-        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
-    assert(outcome == Classification::Priced { monthly_cents: 250 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(Some(2_500_000)));
-    let guidance = cleanup_guidance(
-        Classification::Priced { monthly_cents: 250 },
-        CheckId::UnusedReplicationDestination,
-    );
-    assert(guidance == Some(Remediation::RemoveUnusedReplicationDestination));
+fn savings_amounts_are_exact_micros() {
+    let one_cent = savings_micros(1);
+    assert(one_cent == Some(10_000u64));
+    let nothing = savings_micros(0);
+    assert(nothing is None);
+    let too_large = savings_micros(1_844_674_407_370_956);
+    assert(too_large is None);
 }
 
-fn witness_zero_quantity_componentized_charge_is_priced() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(0),
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
-    assert(outcome == Classification::Priced { monthly_cents: 300 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(Some(3_000_000)));
-}
-
-fn witness_zero_quantity_inside_lookback_is_unpriced() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(0),
-        oldest_small_object_age_days: Some(10),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
-    assert(outcome == Classification::BelowThreshold { delta_cents: 0 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(None));
-}
-
-fn witness_missing_quantity_is_unknown() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Missing,
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
-    assert(outcome == Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib));
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(None));
-    let guidance = cleanup_guidance(
-        Classification::NotAssessed(NotAssessedReason::MissingSmallObjectGib),
-        CheckId::SmallObjectTransitionOverhead,
-    );
-    assert(guidance == None);
-}
-
-fn witness_wrong_check_is_not_eligible() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
-    assert(outcome == Classification::NotEligible);
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(None));
-}
-
-fn witness_missing_dependency_scope_is_unknown() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::NotObserved,
-        small_object_gib: ObservedGib::Missing,
-        oldest_small_object_age_days: None,
-        replication: ReplicationConfig::Configured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Present(50),
-        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::UnusedReplicationDestination, evidence, 250);
-    assert(outcome == Classification::NotAssessed(NotAssessedReason::MissingReplicationScope));
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(None));
-}
-
-fn witness_protected_or_retained_has_no_remediation() {
-    let mut evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(45),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: true,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let rates = RateTable {
-        transition_overhead_per_gib_month: Some(3),
-        destination_per_gib_month: None,
-    };
-    let protected = classify(CheckId::SmallObjectTransitionOverhead, evidence, rates);
-    assert(protected == Classification::NotEligible);
-    let protected_guidance = cleanup_guidance(protected, CheckId::SmallObjectTransitionOverhead);
-    assert(protected_guidance == None);
-    evidence.cleanup_protected = false;
-    evidence.retention_active = true;
-    let retained = classify(CheckId::SmallObjectTransitionOverhead, evidence, rates);
-    assert(retained == Classification::NotEligible);
-    let retained_guidance = cleanup_guidance(retained, CheckId::SmallObjectTransitionOverhead);
-    assert(retained_guidance == None);
-}
-
-fn witness_threshold_either_side() {
-    let at = threshold_classification(100i128, 100i128);
-    assert(at == Classification::Priced { monthly_cents: 100 });
-    let below = threshold_classification(99i128, 100i128);
-    assert(below == Classification::BelowThreshold { delta_cents: 99 });
-    let above = threshold_classification(101i128, 100i128);
-    assert(above == Classification::Priced { monthly_cents: 101 });
-    assert(forall|amount: i128, threshold: i128| either_side(amount, threshold));
-}
-
-exec fn witness_production_component_arithmetic() {
-    let protected = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(4),
-        oldest_small_object_age_days: Some(30),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let protected_result = transition_overhead_cents(protected, 25);
-    assert(protected_result == Ok(100));
-    let transition = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(4),
-        oldest_small_object_age_days: Some(30),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let transition_charge_result = transition_overhead_cents(transition, 25);
-    assert(transition_charge_result == Ok(100));
-
-    let replication = BucketEvidence {
-        transition_rule: TransitionRule::NotObserved,
-        small_object_gib: ObservedGib::Missing,
-        oldest_small_object_age_days: None,
-        replication: ReplicationConfig::Configured,
-        replication_scope: Some(ReplicationScope::ReplicationOnly),
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Present(4),
-        days_unused: Some(120), object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let replication_charge_result = destination_waste_cents(replication, 25);
-    assert(replication_charge_result == Ok(100));
-
-    let mut missing_transition = transition;
-    missing_transition.small_object_gib = ObservedGib::Missing;
-    let missing_transition_charge_result = transition_overhead_cents(missing_transition, 25);
-    assert(missing_transition_charge_result == Err(NotAssessedReason::MissingSmallObjectGib));
-
-    let mut overflowing_replication = replication;
-    overflowing_replication.destination_gib = ObservedGib::Present(i128::MAX);
-    let overflowing_replication_charge_result = destination_waste_cents(overflowing_replication, 2);
-    assert(overflowing_replication_charge_result == Err(NotAssessedReason::ArithmeticOverflow));
-}
-
-fn witness_invalid_priced_amount_is_rejected() {
-    let outcome = Classification::Priced { monthly_cents: i128::MAX };
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Err(PricedAmountError::InvalidPricedAmount));
-}
-
-fn witness_lookback_has_no_savings() {
-    let evidence = BucketEvidence {
-        transition_rule: TransitionRule::Observed,
-        small_object_gib: ObservedGib::Present(100),
-        oldest_small_object_age_days: Some(10),
-        replication: ReplicationConfig::NotConfigured,
-        replication_scope: None,
-        cleanup_protected: false,
-        retention_active: false,
-        destination_gib: ObservedGib::Missing,
-        days_unused: None, object_billing: ObjectBillingEvidence { minimum_billable_size_bytes: Some(131_072), access_log_coverage: AccessLogCoverage::Complete, small_object_count: Some(1_000), small_object_bytes: Some(1_000 * 32_768), consumer_count: Some(0), reads_90d: Some(0) },
-    };
-    let outcome = exact_classification(CheckId::SmallObjectTransitionOverhead, evidence, 300);
-    assert(outcome == Classification::BelowThreshold { delta_cents: 0 });
-    let amount = priced_amount_micros_from_classification(outcome);
-    assert(amount == Ok(None));
+fn a_year_of_usage_is_normalized_to_thirty_days() {
+    let numerator = monthly_usage_numerator(12_167);
+    assert(numerator == Some(365_010i128));
+    let overflow = monthly_usage_numerator(i128::MAX);
+    assert(overflow is None);
 }
 
 fn main() {
-    witness_runtime_fixture_component_prices_reach_current_classification();
-    witness_transition_interval_normalization_matches_monthly_result();
-    witness_transition_priced();
-    witness_replication_priced();
-    witness_zero_quantity_componentized_charge_is_priced();
-    witness_zero_quantity_inside_lookback_is_unpriced();
-    witness_missing_quantity_is_unknown();
-    witness_wrong_check_is_not_eligible();
-    witness_missing_dependency_scope_is_unknown();
-    witness_protected_or_retained_has_no_remediation();
-    witness_threshold_either_side();
-    witness_production_component_arithmetic();
-    witness_invalid_priced_amount_is_rejected();
-    witness_lookback_has_no_savings();
 }
 
-}
+} // verus!

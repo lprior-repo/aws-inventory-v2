@@ -1,213 +1,152 @@
 ---- MODULE AssessmentWs305 ----
-EXTENDS Integers, Sequences, FiniteSets
+\* Publication of the two ws305 checks. One observation is assessed at a time:
+\* waste is recorded in the finding log first and shown in the check's section
+\* second, and the section can still reject it after the log accepted it.
+EXTENDS Integers, FiniteSets
 
-CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "replication-recovery", "incomplete-adverse", "incomplete-recovery"}
-ASSUME Scenario \in Scenarios
+CONSTANT MaxCalls
 
-Ids == {"transition", "replication"}
-Outcomes == {"priced", "below", "unknown", "ineligible"}
-Amounts == {0, 99, 100, 123, 250, 300, 995}
+Checks == {"transition", "replication"}
+Periods == 1..2
+Cents == {-1, 0, 1}
 
-Input(id, outcome, amount, expectedScopes, observedScopes, evidence, remediation, usageCharge, observationDays, storageSavings) ==
-    [id |-> id, outcome |-> outcome, amount |-> amount,
-     expectedScopes |-> expectedScopes, observedScopes |-> observedScopes,
-     evidence |-> evidence, remediation |-> remediation,
-     usageCharge |-> usageCharge, observationDays |-> observationDays,
-     storageSavings |-> storageSavings]
-TransitionGood == Input("transition", "priced", 995, 2, 2, "transitioned-small-object-GiB", "remove-small-object-transition", 12167, 365, 5)
-ReplicationGood == Input("replication", "priced", 123, 2, 2, "replication-only-destination-GiB", "remove-unused-destination", 0, 0, 0)
-TransitionIncompleteScope == Input("transition", "unknown", 0, 2, 1, "transitioned-small-object-GiB", "none", 12167, 365, 5)
-TransitionInsideLookback == Input("transition", "below", 995, 2, 2, "transitioned-small-object-GiB", "none", 99, 29, 5)
-ReplicationInsideLookback == Input("replication", "below", 123, 2, 2, "replication-only-destination-GiB", "none", 0, 0, 0)
-TransitionBoundary == Input("transition", "priced", 100, 2, 2, "transitioned-small-object-GiB", "remove-small-object-transition", 100, 30, 0)
-TransitionBelow == Input("transition", "below", 99, 2, 2, "transitioned-small-object-GiB", "none", 99, 30, 0)
-Inputs == {TransitionGood, ReplicationGood, TransitionInsideLookback,
-           ReplicationInsideLookback, TransitionBoundary, TransitionBelow,
-           TransitionIncompleteScope}
-Calls == CASE Scenario = "happy" -> <<TransitionGood, ReplicationGood>>
-          [] Scenario = "failure" -> <<TransitionGood, ReplicationInsideLookback>>
-          [] Scenario = "edge" -> <<TransitionBoundary, TransitionBelow>>
-          [] Scenario = "recovery" -> <<TransitionGood, TransitionInsideLookback, TransitionGood>>
-          [] Scenario = "replication-recovery" -> <<ReplicationGood, ReplicationInsideLookback, ReplicationGood>>
-          [] Scenario = "incomplete-adverse" -> <<TransitionGood, TransitionIncompleteScope>>
-          [] Scenario = "incomplete-recovery" -> <<TransitionGood, TransitionIncompleteScope, TransitionGood>>
-CallLimit == Len(Calls)
-NoCurrent == [id |-> "", outcome |-> "unknown", amount |-> 0,
-              expectedScopes |-> 0, observedScopes |-> 0,
-              evidence |-> "none", remediation |-> "none", usageCharge |-> 0,
-              observationDays |-> 0, storageSavings |-> 0]
-TransitionMonthly(input) ==
-    ((input.usageCharge * 30) \div input.observationDays) - input.storageSavings
-CoverageComplete(input) == input.expectedScopes > 0 /\ input.observedScopes = input.expectedScopes
-Published(input) ==
-    IF CoverageComplete(input) /\ input.outcome = "priced"
-    THEN IF input.id = "transition" THEN TransitionMonthly(input) ELSE input.amount
-    ELSE 0
-AcceptedEvidence(input) == input.expectedScopes > 0 /\ input.observedScopes > 0 /\ input.observedScopes <= input.expectedScopes
-Publishes(input) == CoverageComplete(input) /\ input.outcome = "priced" /\ Published(input) > 0
+\* excluded: protected, retained, shared or recovery bucket.
+\* contradicted: inside the lookback, no size penalty, or the replica is read.
+Observations == [check: Checks, period: Periods, complete: BOOLEAN,
+                 excluded: BOOLEAN, contradicted: BOOLEAN, cents: Cents]
+None == [check |-> "none"]
 
-VARIABLES phase, call, current, consumer, history, publication, publicationHistory, duplicates
-vars == <<phase, call, current, consumer, history, publication, publicationHistory, duplicates>>
+Classify(o) ==
+    CASE ~o.complete -> "notAssessed"
+      [] o.complete /\ o.excluded -> "notEligible"
+      [] o.complete /\ ~o.excluded /\ o.contradicted -> "noFinding"
+      [] OTHER ->
+            IF o.check = "transition"
+            THEN IF o.cents < 0 THEN "noFinding" ELSE "wasteWithoutSavings"
+            ELSE IF o.cents > 0 THEN "priced" ELSE "wasteWithoutSavings"
+
+IsWaste(o) == Classify(o) \in {"priced", "wasteWithoutSavings"}
+Finding(o) == [check |-> o.check, period |-> o.period, measured |-> o.cents,
+               claim |-> IF Classify(o) = "priced" THEN o.cents ELSE 0]
+Findings == [check: Checks, period: Periods, measured: Cents, claim: 0..1]
+SameKey(a, b) == a.check = b.check /\ a.period = b.period
+
+Absent == [status |-> "absent", findings |-> {}]
+Unavailable == [status |-> "unavailable", findings |-> {}]
+Complete(findings) == [status |-> "complete", findings |-> findings]
+
+VARIABLES calls, stage, pending, log, section, last, retired
+vars == <<calls, stage, pending, log, section, last, retired>>
 
 Init ==
-    /\ phase = "ready"
-    /\ call = 1
-    /\ current = NoCurrent
-    /\ consumer = NoCurrent
-    /\ history = <<>>
-    /\ publication = 0
-    /\ publicationHistory = <<>>
-    /\ duplicates = 0
+    /\ calls = 0
+    /\ stage = "idle"
+    /\ pending = None
+    /\ log = {}
+    /\ section = [c \in Checks |-> Absent]
+    /\ last = [c \in Checks |-> None]
+    /\ retired = [c \in Checks |-> FALSE]
 
-\* History retains priced observations only. An unpriced observation tombstones
-\* the current section/publication without erasing that retained history.
-Evaluate ==
-    /\ phase = "ready"
-    /\ call \in 1..CallLimit
-    /\ LET nextInput == Calls[call]
-       IN /\ current' = nextInput
-          /\ IF Publishes(nextInput)
-             THEN /\ consumer' = nextInput
-                  /\ publication' = Published(nextInput)
-                  /\ history' = Append(history, nextInput)
-                  /\ publicationHistory' = Append(publicationHistory, Published(nextInput))
-             ELSE /\ consumer' = NoCurrent
-                  /\ publication' = 0
-                  /\ UNCHANGED <<history, publicationHistory>>
-          /\ duplicates' = 0
-    /\ IF call < CallLimit
-       THEN /\ call' = call + 1
-            /\ phase' = "ready"
-       ELSE /\ call' = call
-            /\ phase' = "done"
+Receive ==
+    /\ stage = "idle"
+    /\ calls < MaxCalls
+    /\ \E o \in Observations: pending' = o
+    /\ calls' = calls + 1
+    /\ stage' = "assess"
+    /\ UNCHANGED <<log, section, last, retired>>
 
-ReplayCurrent ==
-    /\ phase = "ready"
-    /\ Publishes(current)
-    /\ consumer = current
-    /\ publication = Published(current)
-    /\ duplicates = 0
-    /\ consumer' = current
-    /\ publication' = publication
-    /\ duplicates' = 1
-    /\ UNCHANGED <<phase, call, current, history, publicationHistory>>
+Finish(result) ==
+    /\ section' = [section EXCEPT ![pending.check] = result]
+    /\ last' = [last EXCEPT ![pending.check] = pending]
+    /\ retired' = [retired EXCEPT ![pending.check] = @ \/ result = Unavailable]
+    /\ pending' = None
+    /\ stage' = "idle"
+    /\ UNCHANGED calls
 
-Terminal == /\ phase = "done" /\ UNCHANGED vars
-Next == Evaluate \/ ReplayCurrent \/ Terminal
+Reject ==
+    /\ stage = "assess"
+    /\ Classify(pending) \in {"notAssessed", "notEligible"}
+    /\ Finish(Unavailable)
+    /\ UNCHANGED log
+
+\* A repeat is a duplicate. Different evidence for a recorded period replaces
+\* the entry when it was observed later and conflicts when it was not.
+Record ==
+    /\ stage = "assess"
+    /\ IsWaste(pending)
+    /\ log' = {f \in log: ~SameKey(f, Finding(pending))} \cup {Finding(pending)}
+    /\ stage' = "store"
+    /\ UNCHANGED <<calls, pending, section, last, retired>>
+
+Conflict ==
+    /\ stage = "assess"
+    /\ IsWaste(pending)
+    /\ \E f \in log: SameKey(f, Finding(pending)) /\ f # Finding(pending)
+    /\ Finish(Unavailable)
+    /\ UNCHANGED log
+
+Clear ==
+    /\ stage = "assess"
+    /\ Classify(pending) = "noFinding"
+    /\ Finish(Complete({}))
+    /\ UNCHANGED log
+
+Store ==
+    /\ stage = "store"
+    /\ \/ Finish(Complete({Finding(pending)}))
+       \/ Finish(Unavailable)
+    /\ UNCHANGED log
+
+Done == stage = "idle" /\ calls = MaxCalls /\ UNCHANGED vars
+
+Next == Receive \/ Reject \/ Record \/ Conflict \/ Clear \/ Store \/ Done
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-    /\ Scenario \in Scenarios
-    /\ phase \in {"ready", "done"}
-    /\ call \in 1..CallLimit
-    /\ current \in {NoCurrent} \cup Inputs
-    /\ consumer \in {NoCurrent} \cup Inputs
-    /\ \A input \in Inputs: AcceptedEvidence(input)
-    /\ history \in Seq(Inputs)
-    /\ Len(history) <= CallLimit
-    /\ publicationHistory \in Seq(Amounts)
-    /\ Len(publicationHistory) = Len(history)
-    /\ publication \in Amounts
-    /\ duplicates \in 0..1
+    /\ calls \in 0..MaxCalls
+    /\ stage \in {"idle", "assess", "store"}
+    /\ pending \in Observations \cup {None}
+    /\ log \subseteq Findings
+    /\ \A c \in Checks:
+        /\ section[c].status \in {"absent", "complete", "unavailable"}
+        /\ section[c].findings \subseteq Findings
+        /\ last[c] \in Observations \cup {None}
 
-CheckIsolation ==
-    /\ TransitionGood.id # ReplicationGood.id
-    /\ TransitionGood.evidence # ReplicationGood.evidence
-    /\ TransitionGood.remediation # ReplicationGood.remediation
-    /\ Published(TransitionGood) = 995
-    /\ Published(ReplicationGood) = 123
-    /\ TransitionGood.outcome = "priced" /\ ReplicationGood.outcome = "priced"
-    /\ ((TransitionGood.usageCharge * 30) \div TransitionGood.observationDays)
-        - TransitionGood.storageSavings = TransitionGood.amount
+\* What a reader sees always comes from the newest observation of that check.
+NoStaleFinding ==
+    stage = "idle" =>
+        \A c \in Checks: \A f \in section[c].findings:
+            f.check = c /\ f.period = last[c].period /\ f.measured = last[c].cents
 
-NoAnnualUndercharge ==
-    /\ TransitionGood.observationDays = 365
-    /\ TransitionGood.usageCharge = 12167
-    /\ TransitionGood.storageSavings = 5
-    /\ TransitionMonthly(TransitionGood) = 995
-    /\ Published(TransitionGood) = 995
-    /\ (TransitionGood.amount = TransitionMonthly(TransitionGood))
+NoFindingWithoutCompleteEvidence ==
+    stage = "idle" =>
+        \A c \in Checks: section[c].status = "complete" =>
+            last[c].complete /\ ~last[c].excluded
 
-IncompleteProvenanceRejection ==
-    /\ TransitionIncompleteScope.evidence = TransitionGood.evidence
-    /\ TransitionIncompleteScope.expectedScopes = 2
-    /\ TransitionIncompleteScope.observedScopes = 1
-    /\ AcceptedEvidence(TransitionIncompleteScope)
-    /\ ~CoverageComplete(TransitionIncompleteScope)
-    /\ TransitionIncompleteScope.remediation = "none"
-    /\ ~Publishes(TransitionIncompleteScope)
+ContradictedBucketShowsNoFinding ==
+    stage = "idle" =>
+        \A c \in Checks: section[c].findings # {} => ~last[c].contradicted
 
-ThresholdAndUnknown ==
-    /\ Published(TransitionBoundary) = 100
-    /\ Published(TransitionBelow) = 0
-    /\ Published(TransitionInsideLookback) = 0
-    /\ Published(ReplicationInsideLookback) = 0
-    /\ ~Publishes(TransitionBelow)
-    /\ ~Publishes(TransitionInsideLookback)
-    /\ ~Publishes(ReplicationInsideLookback)
-    /\ TransitionBelow.remediation = "none"
-    /\ TransitionInsideLookback.remediation = "none"
-    /\ ReplicationInsideLookback.remediation = "none"
+OnlyTheReplicaClaimsSavings ==
+    \A f \in log: f.claim > 0 => f.check = "replication" /\ f.measured > 0
 
-NoUnverifiedPublication ==
-    /\ (Publishes(current) => /\ consumer = current /\ publication = Published(current))
-    /\ (~Publishes(current) => /\ consumer = NoCurrent /\ publication = 0)
-    /\ (current.outcome = "unknown" => current.remediation = "none")
+OneLogEntryPerPeriod ==
+    \A f, g \in log: SameKey(f, g) => f = g
 
-CurrentMatchesHistory ==
-    /\ (phase = "ready" => Len(history) <= call - 1)
-    /\ (phase = "done" => Len(history) <= call)
-    /\ (Len(history) = 0 => consumer = NoCurrent)
-    /\ (consumer # NoCurrent => current = consumer)
-    /\ (consumer # NoCurrent => Len(history) > 0 /\ consumer = history[Len(history)])
-    /\ \A i \in 1..Len(history): history[i].outcome = "priced" /\ CoverageComplete(history[i])
+ShownFindingIsRecorded ==
+    stage = "idle" => \A c \in Checks: section[c].findings \subseteq log
 
-NoStaleAfterAdverse ==
-    /\ Len(publicationHistory) = Len(history)
-    /\ \A i \in 1..Len(history): publicationHistory[i] = Published(history[i])
-    /\ (~Publishes(current) => publication = 0 /\ consumer = NoCurrent)
+\* A rejected or contradicting observation never erases recorded history.
+HistoryKept ==
+    [][\A f \in log: \E g \in log': SameKey(f, g)]_vars
 
-DuplicateIdempotent ==
-    /\ duplicates \in 0..1
-    /\ (duplicates = 1 => Publishes(current) /\ consumer = current)
-    /\ (duplicates = 1 => publication = Published(current))
-
-\* Reachability witnesses for the expect-violation configs: each names the
-\* terminal state its scenario must reach; the safety configs hold the
-\* negation as a genuine reachability obligation.
-NotReachedHappy ==
-    ~(/\ Scenario = "happy" /\ phase = "done" /\ Len(history) = 2
-      /\ history[1] = TransitionGood /\ history[2] = ReplicationGood
-      /\ current = ReplicationGood /\ consumer = ReplicationGood
-      /\ publication = 123)
-NotReachedFailure ==
-    ~(/\ Scenario = "failure" /\ phase = "done" /\ call = 2 /\ Len(history) = 1
-      /\ history[1] = TransitionGood
-      /\ current = ReplicationInsideLookback /\ consumer = NoCurrent
-      /\ publication = 0 /\ publicationHistory[1] = 995)
-NotReachedEdge ==
-    ~(/\ Scenario = "edge" /\ phase = "done" /\ call = 2 /\ Len(history) = 1
-      /\ history[1] = TransitionBoundary
-      /\ current = TransitionBelow /\ consumer = NoCurrent /\ publication = 0
-      /\ publicationHistory[1] = 100)
-NotReachedRecovery ==
-    ~(/\ Scenario = "recovery" /\ phase = "done" /\ call = 3 /\ Len(history) = 2
-      /\ history[1] = TransitionGood /\ history[2] = TransitionGood
-      /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 995
-      /\ publicationHistory[1] = 995 /\ publicationHistory[2] = 995)
-NotReachedReplicationRecovery ==
-    ~(/\ Scenario = "replication-recovery" /\ phase = "done" /\ call = 3 /\ Len(history) = 2
-      /\ history[1] = ReplicationGood /\ history[2] = ReplicationGood
-      /\ current = ReplicationGood /\ consumer = ReplicationGood /\ publication = 123
-      /\ publicationHistory[1] = 123 /\ publicationHistory[2] = 123)
-NotReachedIncompleteAdverse ==
-    ~(/\ Scenario = "incomplete-adverse" /\ phase = "done" /\ call = 2 /\ Len(history) = 1
-      /\ history[1] = TransitionGood /\ current = TransitionIncompleteScope
-      /\ consumer = NoCurrent /\ publication = 0 /\ publicationHistory[1] = 995)
-NotReachedIncompleteRecovery ==
-    ~(/\ Scenario = "incomplete-recovery" /\ phase = "done" /\ call = 3 /\ Len(history) = 2
-      /\ history[1] = TransitionGood /\ history[2] = TransitionGood
-      /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 995
-      /\ publicationHistory[1] = 995 /\ publicationHistory[2] = 995)
+NotReachedBothFindings ==
+    ~(/\ \E f \in section["transition"].findings: f.claim = 0 /\ f.measured = 1
+      /\ \E f \in section["replication"].findings: f.claim = 1)
+NotReachedRetired ==
+    ~(\E c \in Checks: section[c] = Unavailable /\ \E f \in log: f.check = c)
+NotReachedCleared ==
+    ~(\E c \in Checks: section[c] = Complete({}) /\ \E f \in log: f.check = c)
+NotReachedRecovered ==
+    ~(\E c \in Checks: retired[c] /\ section[c].findings # {})
 ====

@@ -1,7 +1,4 @@
-AssessmentWs305.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWs305.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-AssessmentWs305.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWs305.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
-AssessmentWs305.replication-recovery.expect-violation.cfg	12	Invariant NotReachedReplicationRecovery is violated.
-AssessmentWs305.incomplete-recovery.expect-violation.cfg	12	Invariant NotReachedIncompleteRecovery is violated.
-AssessmentWs305.incomplete-adverse.expect-violation.cfg	12	Invariant NotReachedIncompleteAdverse is violated.
+AssessmentWs305.both-findings.expect-violation.cfg	12	Invariant NotReachedBothFindings is violated.
+AssessmentWs305.retired.expect-violation.cfg	12	Invariant NotReachedRetired is violated.
+AssessmentWs305.cleared.expect-violation.cfg	12	Invariant NotReachedCleared is violated.
+AssessmentWs305.recovered.expect-violation.cfg	12	Invariant NotReachedRecovered is violated.

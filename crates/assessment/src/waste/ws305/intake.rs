@@ -1,25 +1,26 @@
 //! ws305 intake — S3 lifecycle waste adapter from observations to savings.
 //!
-//! Mirrors the shared backup intake's contract with ws305's own rule
-//! identities, two checks, and one subject-key encoding. Observations enter
+//! Each of the two checks has its own rule identity. Observations enter
 //! through the canonical ledger [`FindingLog::record_observation`] keyed on a
 //! canonical [`ResourceKey`] subject and evidence source; one section per
 //! check is built with [`ViewBuilder`] (add on first publish, replace
 //! afterwards). Savings input is constructed only from the CURRENT published
 //! section finding; the generic CSV matcher also searches history, so it is
 //! never relied on for currentness. Only typed, complete evidence provenance
-//! and source-bound pricing provenance can enter as Fresh and Eligible. Any
-//! rejected replacement tombstones the previous section Unavailable, preventing
-//! a stale price from remaining current. Each finding log is scoped to one
-//! account and region, so ledger subjects use the canonical resource ID.
+//! and source-bound pricing provenance can enter as Fresh and Eligible. Waste
+//! without a savings claim is published with an uncertain zero amount, and
+//! evidence that contradicts a check publishes a complete section without a
+//! finding. Any rejected replacement tombstones the previous section
+//! Unavailable, preventing a stale price from remaining current. Each finding
+//! log is scoped to one account and region, so ledger subjects use the
+//! canonical resource ID.
 
 use inventory_core::inventory::{AccountId, InventoryError, Kind, Region, ResourceId, ResourceKey};
 use sha2::{Digest, Sha256};
 
 use super::{
-    BucketEvidence, CheckId, Classification,
-    amount::{PricedAmountError, exact_classification, priced_amount_micros_from_classification},
-    monthly_usage_numerator,
+    BucketEvidence, CheckId, Classification, classify, monthly_usage_numerator, quantities_valid,
+    savings_micros,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
@@ -57,20 +58,6 @@ pub const RULE_VERSION: &[u8] = b"1";
 pub const TRANSITION_EVIDENCE_SOURCE: &[u8] = b"s3:GetLifecycleConfiguration+s3:GetBucketInventory";
 pub const REPLICATION_EVIDENCE_SOURCE: &[u8] =
     b"s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory";
-pub const PRICE_EVIDENCE_SOURCE: &[u8] = b"aws:pricing:GetProducts";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PriceEvidenceSource {
-    AwsPriceList,
-}
-
-impl PriceEvidenceSource {
-    const fn as_bytes(self) -> &'static [u8] {
-        match self {
-            Self::AwsPriceList => PRICE_EVIDENCE_SOURCE,
-        }
-    }
-}
 
 /// Source identity for an S3 evidence record, restricted to the actual AWS
 /// APIs declared by the selected policy.
@@ -105,13 +92,6 @@ impl BucketEvidenceSource {
         match check {
             CheckId::SmallObjectTransitionOverhead => Self::LifecycleAndInventory,
             CheckId::UnusedReplicationDestination => Self::ReplicationMetricsAndDependencies,
-        }
-    }
-
-    fn matches(self, source: &[u8]) -> bool {
-        match self {
-            Self::LifecycleAndInventory => source == TRANSITION_EVIDENCE_SOURCE,
-            Self::ReplicationMetricsAndDependencies => source == REPLICATION_EVIDENCE_SOURCE,
         }
     }
 }
@@ -194,16 +174,11 @@ impl<'a> BucketEvidenceRecord<'a> {
     ) -> Result<BucketEvidenceProvenance<'a>, BucketIntakeError> {
         if rate.resource != self.resource
             || rate.check != self.source.check()
-            || rate.source != PriceEvidenceSource::AwsPriceList
             || rate.period != self.period
             || rate.observed_at_ms != self.observed_at_ms
             || rate.evidence != self.evidence
             || rate.record_sha256 != self.source_record_sha256
             || rate.measurement != self.measurement
-            || rate.query_region.as_str() != self.resource.region.as_str()
-            || !price_instant_matches_epoch(self.observed_at_ms, rate.query_at)
-            || self.expected_scopes == 0
-            || self.observed_scopes > self.expected_scopes
         {
             return Err(BucketIntakeError::ProvenanceBindingMismatch);
         }
@@ -235,14 +210,6 @@ impl<'a> BucketEvidenceRecord<'a> {
             } else {
                 BucketEvidenceCoverage::Incomplete
             },
-            evidence_digest: evidence_digest(
-                self.source.check(),
-                self.evidence,
-                self.resource,
-                self.period,
-                self.observed_at_ms,
-            ),
-            source_reference: self.source_reference,
             reference,
         })
     }
@@ -259,8 +226,6 @@ pub struct BucketEvidenceProvenance<'a> {
     evidence: BucketEvidence,
     price_quote_digest: [u8; 32],
     coverage: BucketEvidenceCoverage,
-    evidence_digest: [u8; 32],
-    source_reference: EvidenceReference,
     reference: EvidenceReference,
 }
 
@@ -303,24 +268,19 @@ pub struct TransitionPriceQuote<'a> {
 
 /// AWS Price List quote binding all resolved components to the originating
 /// captured record, including its bucket, period, observation, evidence and
-/// measured usage. The exact monthly amount, rather than a caller-supplied
-/// RateTable, is authoritative for publication.
+/// measured usage. The monthly amount resolved here is the only one that
+/// publication accepts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RateProvenance<'a> {
-    source: PriceEvidenceSource,
     check: CheckId,
     resource: &'a ResourceKey,
     period: u64,
     observed_at_ms: u64,
-    query_region: Region,
-    query_at: PriceInstant,
     quote_digest: [u8; 32],
     evidence: BucketEvidence,
     record_sha256: [u8; 32],
     measurement: TransitionMeasurement,
-    evidence_digest: [u8; 32],
     monthly_cents: i128,
-    source_reference: EvidenceReference,
     source_sha256: [u8; 32],
 }
 
@@ -349,13 +309,11 @@ impl<'a> RateProvenance<'a> {
             || index.partition() != inventory_fleet_core::Partition::Aws
             || index.source_sha256().iter().all(|byte| *byte == 0)
             || !evidence_matches_check(check, evidence)
-            || !evidence_quantities_valid(evidence)
+            || !quantities_valid(evidence)
             || !measurement_matches_source(record.source, measurement)
         {
             return Err(BucketIntakeError::InvalidPriceQuote);
         }
-        let query_at = price_instant_from_unix_millis(observed_at_ms)
-            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
         let mut hasher = Sha256::new();
         hasher.update(b"ws305.component-price-quote.v1\0");
         hasher.update(check.as_str().as_bytes());
@@ -383,9 +341,8 @@ impl<'a> RateProvenance<'a> {
                 )?;
                 let gib = evidence
                     .destination_gib
-                    .as_option()
                     .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-                storage_charge(rate.scaled_units, gib)?.round()?
+                gib_charge(rate.scaled_units, gib)?.floor_cents()?
             }
             (CheckId::SmallObjectTransitionOverhead, BucketPriceQuote::Transition(quote)) => {
                 transition_monthly_cents(
@@ -407,20 +364,15 @@ impl<'a> RateProvenance<'a> {
         };
         hasher.update(monthly_cents.to_le_bytes());
         Ok(Self {
-            source: PriceEvidenceSource::AwsPriceList,
             check,
             resource,
             period,
             observed_at_ms,
-            query_region: resource.region.clone(),
-            query_at,
             quote_digest: hasher.finalize().into(),
             evidence,
             record_sha256: record.source_record_sha256,
             measurement,
-            evidence_digest: evidence_digest(check, evidence, resource, period, observed_at_ms),
             monthly_cents,
-            source_reference: EvidenceReference::from_bytes(*index.source_sha256()),
             source_sha256: *index.source_sha256(),
         })
     }
@@ -676,10 +628,19 @@ fn transition_monthly_cents(
         .retrieval_gib
         .filter(|gib| *gib >= 0)
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
-    let small_object_gib = evidence
-        .small_object_gib
-        .as_option()
+    let billing = evidence.object_billing;
+    let stored_bytes = billing
+        .small_object_bytes
         .ok_or(BucketIntakeError::IncompletePriceComponents)?;
+    let billed_bytes = billing
+        .small_object_count
+        .zip(billing.minimum_billable_size_bytes)
+        .ok_or(BucketIntakeError::IncompletePriceComponents)
+        .and_then(|(count, minimum)| {
+            count
+                .checked_mul(minimum)
+                .ok_or(BucketIntakeError::InvalidPriceQuote)
+        })?;
     let source_class = dimension_value(&source_query, "storageClass")
         .and_then(storage_class_rank)
         .ok_or(BucketIntakeError::PriceComponentMismatch)?;
@@ -721,9 +682,6 @@ fn transition_monthly_cents(
         b"transition-destination-storage\0",
         hasher,
     )?;
-    if destination_rate.scaled_units >= source_rate.scaled_units {
-        return Err(BucketIntakeError::PriceComponentMismatch);
-    }
     let request_rate = resolve_component(
         index,
         request_query,
@@ -744,13 +702,10 @@ fn transition_monthly_cents(
     )?;
     hasher.update(request_count.to_le_bytes());
     hasher.update(retrieval_gib.to_le_bytes());
-    let storage_difference = source_rate
-        .scaled_units
-        .checked_sub(destination_rate.scaled_units)
-        .ok_or(BucketIntakeError::InvalidPriceQuote)?;
-    let storage_savings = storage_charge(storage_difference, small_object_gib)?;
+    let stored_charge = byte_charge(source_rate.scaled_units, stored_bytes)?;
+    let billed_charge = byte_charge(destination_rate.scaled_units, billed_bytes)?;
     let request_charge = request_charge(request_rate.scaled_units, request_count)?;
-    let retrieval_charge = storage_charge(retrieval_rate.scaled_units, retrieval_gib)?;
+    let retrieval_charge = gib_charge(retrieval_rate.scaled_units, retrieval_gib)?;
     let observation_days = i128::from(
         measurement
             .observation_days
@@ -763,7 +718,10 @@ fn transition_monthly_cents(
     let monthly_usage_charge =
         ChargeFraction::new(monthly_numerator, observed_usage_charge.denominator)?
             .checked_div(observation_days)?;
-    monthly_usage_charge.checked_sub(storage_savings)?.round()
+    monthly_usage_charge
+        .checked_add(billed_charge)?
+        .checked_sub(stored_charge)?
+        .floor_cents()
 }
 
 #[derive(Clone, Copy)]
@@ -841,35 +799,11 @@ impl ChargeFraction {
         self.checked_add(Self::new(numerator, other.denominator)?)
     }
 
-    /// Round once, after all components are combined, half away from zero.
-    fn round(self) -> Result<i128, BucketIntakeError> {
-        let denominator =
-            u128::try_from(self.denominator).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
-        let magnitude = self.numerator.unsigned_abs();
-        let quotient = magnitude
-            .checked_div(denominator)
-            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
-        let remainder = magnitude
-            .checked_rem(denominator)
-            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
-        let complement = denominator
-            .checked_sub(remainder)
-            .ok_or(BucketIntakeError::InvalidPriceQuote)?;
-        let rounded = if remainder >= complement {
-            quotient
-                .checked_add(1)
-                .ok_or(BucketIntakeError::InvalidPriceQuote)?
-        } else {
-            quotient
-        };
-        let rounded = i128::try_from(rounded).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
-        if self.numerator < 0 {
-            rounded
-                .checked_neg()
-                .ok_or(BucketIntakeError::InvalidPriceQuote)
-        } else {
-            Ok(rounded)
-        }
+    /// Round down once, after all components are combined.
+    fn floor_cents(self) -> Result<i128, BucketIntakeError> {
+        self.numerator
+            .checked_div_euclid(self.denominator)
+            .ok_or(BucketIntakeError::InvalidPriceQuote)
     }
 }
 
@@ -884,13 +818,14 @@ fn gcd(mut left: u128, mut right: u128) -> u128 {
     left
 }
 
-/// USD scaled by 10^10, decimal GB, and binary GiB are converted exactly;
-/// the denominator includes USD-to-cents (100) and GB-to-GiB (10^9).
-fn storage_charge(rate_scaled: i128, gib: i128) -> Result<ChargeFraction, BucketIntakeError> {
-    ChargeFraction::new(rate_scaled, 100_000_000)?
-        .checked_mul(gib)?
-        .checked_mul(1_073_741_824)?
-        .checked_div(1_000_000_000)
+/// Cents for GiB at a USD rate scaled by 10^10. AWS bills a storage "GB" as
+/// one GiB.
+fn gib_charge(rate_scaled: i128, gib: i128) -> Result<ChargeFraction, BucketIntakeError> {
+    ChargeFraction::new(rate_scaled, 100_000_000)?.checked_mul(gib)
+}
+
+fn byte_charge(rate_scaled: i128, bytes: i128) -> Result<ChargeFraction, BucketIntakeError> {
+    gib_charge(rate_scaled, bytes)?.checked_div(1_073_741_824)
 }
 
 fn request_charge(
@@ -900,42 +835,21 @@ fn request_charge(
     ChargeFraction::new(rate_scaled, 100_000_000)?.checked_mul(i128::from(request_count))
 }
 
-/// Bounded observation for one S3 bucket at one period. A monthly USD micros
-/// amount is present only after evidence is fully priced; `None` stays absent
-/// and can never become a zero savings claim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BucketObservation<'a> {
-    pub rule_id: &'a [u8],
-    pub rule_version: &'a [u8],
-    pub resource: &'a ResourceKey,
-    pub evidence_source: &'a [u8],
-    pub evidence_reference: EvidenceReference,
-    pub period: u64,
-    pub observed_at_ms: u64,
-    pub monthly_savings_micros: Option<u64>,
-}
-
-/// Errors surfaced by the intake adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClassifiedBucketOutcome {
     pub classification: Classification,
     pub publication: BucketIntakeOutcome,
 }
 
+/// Errors surfaced by the intake adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum BucketIntakeError {
     #[error("observation rejected by finding log: {0}")]
     Fact(#[from] FactError),
-    #[error("observation rule ID is not a ws305 check")]
-    UnknownRule,
-    #[error("priced ws305 observations require an explicit positive amount")]
+    #[error("priced ws305 amount does not fit whole USD micros")]
     InvalidPricedAmount,
-    #[error("evidence source does not match the selected check's policy source")]
-    EvidenceSourceMismatch,
     #[error("observation period and time must both be non-zero")]
     InvalidObservationWindow,
-    #[error("evidence reference must contain a non-zero stable identity")]
-    EmptyEvidenceReference,
     #[error("evidence or pricing provenance is missing or invalid")]
     InvalidProvenance,
     #[error("no resolved USD/GiB-month Price List quote matches this bucket and period")]
@@ -948,7 +862,7 @@ pub enum BucketIntakeError {
     ProvenanceBindingMismatch,
     #[error("evidence source is incomplete or does not match the selected check")]
     IncompleteEvidenceScope,
-    #[error("only complete, eligible priced classifications can be published")]
+    #[error("the bucket is not eligible or not fully observed, so nothing is published")]
     UnpricedObservation,
     #[error("section rejected by view builder: {0}")]
     View(#[from] ViewError),
@@ -964,6 +878,9 @@ pub enum BucketIntakeOutcome {
     /// Newer observation superseded the prior one; section replaced and the
     /// previous one retired to history as unavailable.
     Replaced,
+    /// Complete evidence contradicts the check; the current section is
+    /// complete and carries no finding.
+    NoFinding,
 }
 
 /// Owned ws305 section records. No view is stored: `view` rebuilds one from the
@@ -987,6 +904,8 @@ struct BucketSection {
 enum BucketSectionState {
     /// Current finding for this subject, rule and period.
     Published { rule_id: &'static [u8], period: u64 },
+    /// Complete observation that contradicts the check, so it has no finding.
+    NoFinding,
     /// Retired section: unavailable with no finding, so no old claim stays current.
     Unavailable,
 }
@@ -1061,18 +980,21 @@ fn add_bucket_section<'s>(
     let evidence_source = section.evidence_source;
     let links = [(resource, evidence_source)];
     match section.state {
-        BucketSectionState::Published { rule_id, period } => {
+        BucketSectionState::Published { .. } | BucketSectionState::NoFinding => {
             let subject_key = resource.id.as_str().as_bytes();
-            let findings: Vec<&Finding> = log
-                .entries()
-                .iter()
-                .filter(|finding| {
-                    finding.subject_key() == subject_key
-                        && finding.rule_id() == rule_id
-                        && finding.rule_version() == RULE_VERSION
-                        && finding.period() == period
-                })
-                .collect();
+            let findings: Vec<&Finding> = match section.state {
+                BucketSectionState::Published { rule_id, period } => log
+                    .entries()
+                    .iter()
+                    .filter(|finding| {
+                        finding.subject_key() == subject_key
+                            && finding.rule_id() == rule_id
+                            && finding.rule_version() == RULE_VERSION
+                            && finding.period() == period
+                    })
+                    .collect(),
+                BucketSectionState::NoFinding | BucketSectionState::Unavailable => Vec::new(),
+            };
             let resource_coverage = [ResourceCoverageEvidence::new(
                 resource,
                 Eligibility::Eligible,
@@ -1255,54 +1177,6 @@ fn price_instant_matches_epoch(value: u64, instant: PriceInstant) -> bool {
     price_instant_from_unix_millis(value) == Some(instant)
 }
 
-fn evidence_digest(
-    check: CheckId,
-    evidence: BucketEvidence,
-    resource: &ResourceKey,
-    period: u64,
-    observed_at_ms: u64,
-) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(b"ws305.validated-evidence.v1\0");
-    hasher.update(check.as_str().as_bytes());
-    hasher.update(bucket_subject_key(resource));
-    hasher.update(period.to_le_bytes());
-    hasher.update(observed_at_ms.to_le_bytes());
-    hash_evidence(&mut hasher, evidence);
-    hasher.finalize().into()
-}
-
-fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
-    !evidence
-        .small_object_gib
-        .as_option()
-        .is_some_and(|gib| gib < 0)
-        && !evidence
-            .oldest_small_object_age_days
-            .is_some_and(|age| age < 0)
-        && !evidence
-            .destination_gib
-            .as_option()
-            .is_some_and(|gib| gib < 0)
-        && !evidence.days_unused.is_some_and(|days| days < 0)
-        && !evidence
-            .object_billing
-            .small_object_count
-            .is_some_and(|count| count < 0)
-        && !evidence
-            .object_billing
-            .small_object_bytes
-            .is_some_and(|bytes| bytes < 0)
-        && !evidence
-            .object_billing
-            .consumer_count
-            .is_some_and(|count| count < 0)
-        && !evidence
-            .object_billing
-            .reads_90d
-            .is_some_and(|reads| reads < 0)
-}
-
 fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
     match check {
         CheckId::SmallObjectTransitionOverhead => {
@@ -1311,17 +1185,12 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
                     .object_billing
                     .minimum_billable_size_bytes
                     .is_some()
-                && !evidence
-                    .object_billing
-                    .minimum_billable_size_bytes
-                    .is_some_and(|size| size < 0)
                 && evidence.object_billing.small_object_count.is_some()
                 && evidence.object_billing.small_object_bytes.is_some()
-                && evidence.small_object_gib.as_option().is_some()
                 && evidence.oldest_small_object_age_days.is_some()
                 && evidence.replication == super::ReplicationConfig::NotConfigured
                 && evidence.replication_scope.is_none()
-                && evidence.destination_gib.as_option().is_none()
+                && evidence.destination_gib.is_none()
                 && evidence.days_unused.is_none()
         }
         CheckId::UnusedReplicationDestination => {
@@ -1329,11 +1198,10 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
                 && evidence.object_billing.access_log_coverage == super::AccessLogCoverage::Complete
                 && evidence.object_billing.consumer_count.is_some()
                 && evidence.object_billing.reads_90d.is_some()
-                && evidence.small_object_gib.as_option().is_none()
                 && evidence.oldest_small_object_age_days.is_none()
                 && evidence.replication == super::ReplicationConfig::Configured
-                && evidence.replication_scope == Some(super::ReplicationScope::ReplicationOnly)
-                && evidence.destination_gib.as_option().is_some()
+                && evidence.replication_scope.is_some()
+                && evidence.destination_gib.is_some()
                 && evidence.days_unused.is_some()
         }
     }
@@ -1372,7 +1240,6 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         super::TransitionRule::NotObserved => 0,
         super::TransitionRule::Observed => 1,
     }]);
-    hash_optional_amount(hasher, evidence.small_object_gib.as_option());
     hash_optional_amount(hasher, evidence.oldest_small_object_age_days);
     hasher.update([match evidence.replication {
         super::ReplicationConfig::NotConfigured => 0,
@@ -1382,12 +1249,13 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         None => 0,
         Some(super::ReplicationScope::ReplicationOnly) => 1,
         Some(super::ReplicationScope::OtherDependencies) => 2,
+        Some(super::ReplicationScope::RequiredForRecovery) => 3,
     }]);
     hasher.update([
         u8::from(evidence.cleanup_protected),
         u8::from(evidence.retention_active),
     ]);
-    hash_optional_amount(hasher, evidence.destination_gib.as_option());
+    hash_optional_amount(hasher, evidence.destination_gib);
     hash_optional_amount(hasher, evidence.days_unused);
     hash_optional_amount(hasher, evidence.object_billing.minimum_billable_size_bytes);
     hash_optional_amount(hasher, evidence.object_billing.small_object_count);
@@ -1400,6 +1268,7 @@ fn hash_evidence(hasher: &mut Sha256, evidence: BucketEvidence) {
         super::AccessLogCoverage::Missing => 2,
     }]);
 }
+
 #[allow(clippy::too_many_arguments)]
 fn bucket_evidence_reference(
     check: CheckId,
@@ -1409,7 +1278,6 @@ fn bucket_evidence_reference(
     period: u64,
     observed_at_ms: u64,
     evidence_reference: EvidenceReference,
-    rate_reference: EvidenceReference,
     rate_source_sha256: &[u8; 32],
 ) -> EvidenceReference {
     let mut hasher = Sha256::new();
@@ -1419,98 +1287,24 @@ fn bucket_evidence_reference(
     hasher.update(period.to_le_bytes());
     hasher.update(observed_at_ms.to_le_bytes());
     hasher.update(evidence_reference.as_bytes());
-    hasher.update(rate_reference.as_bytes());
     hasher.update(rate_source_sha256);
     hash_evidence(&mut hasher, evidence);
     hasher.update(price_quote_digest);
     EvidenceReference::from_bytes(hasher.finalize().into())
 }
 
-fn record_bucket_observation(
-    log: &mut FindingLog,
-    builder: &mut BucketSections,
-    observation: BucketObservation<'_>,
-    section_id: &str,
-) -> Result<BucketIntakeOutcome, BucketIntakeError> {
-    let expected_rule = match observation.rule_id {
-        TRANSITION_RULE_ID => TRANSITION_RULE_ID,
-        REPLICATION_RULE_ID => REPLICATION_RULE_ID,
-        _ => return Err(BucketIntakeError::UnknownRule),
-    };
-    if observation.rule_version != RULE_VERSION || observation.rule_id != expected_rule {
-        return Err(BucketIntakeError::UnknownRule);
+fn rule_for(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::SmallObjectTransitionOverhead => TRANSITION_RULE_ID,
+        CheckId::UnusedReplicationDestination => REPLICATION_RULE_ID,
     }
-    if observation.period == 0
-        || observation.observed_at_ms == 0
-        || i64::try_from(observation.observed_at_ms).is_err()
-    {
-        return Err(BucketIntakeError::InvalidObservationWindow);
-    }
-    let expected_source = match observation.rule_id {
-        TRANSITION_RULE_ID => TRANSITION_EVIDENCE_SOURCE,
-        REPLICATION_RULE_ID => REPLICATION_EVIDENCE_SOURCE,
-        _ => return Err(BucketIntakeError::UnknownRule),
-    };
-    if observation.evidence_source != expected_source {
-        return Err(BucketIntakeError::EvidenceSourceMismatch);
-    }
-    if observation
-        .evidence_reference
-        .as_bytes()
-        .iter()
-        .all(|byte| *byte == 0)
-    {
-        return Err(BucketIntakeError::EmptyEvidenceReference);
-    }
-    let Some(monthly_savings_micros) = observation.monthly_savings_micros else {
-        return Err(BucketIntakeError::UnpricedObservation);
-    };
-    if monthly_savings_micros == 0 {
-        return Err(BucketIntakeError::InvalidPricedAmount);
-    }
-    let subject_key = observation.resource.id.as_str().as_bytes();
-    let mut account_scope = [0_u8; 16];
-    account_scope[..4].copy_from_slice(b"aws/");
-    account_scope[4..].copy_from_slice(observation.resource.account.as_str().as_bytes());
-    let amount_basis = AmountBasis::Gross {
-        usd_micros: monthly_savings_micros,
-    };
-    let context = EvidenceContext::known(Eligibility::Eligible, &account_scope)?;
-    let input = ObservationInput {
-        rule_id: observation.rule_id,
-        rule_version: observation.rule_version,
-        subject_key,
-        evidence_source: observation.evidence_source,
-        evidence_reference: observation.evidence_reference,
-        period: observation.period,
-        context,
-        coverage_class: CoverageClass::Fresh,
-        reason_code: ReasonCode::None,
-        observed_at_ms: observation.observed_at_ms,
-        confidence_permille: 1000,
-        amount_basis,
-    };
-    let dedup = log.record_observation(input)?;
-    let outcome = match dedup {
-        DedupOutcome::Added => BucketIntakeOutcome::Published,
-        DedupOutcome::Duplicate { .. } => BucketIntakeOutcome::Duplicate,
-        DedupOutcome::Replaced { .. } => BucketIntakeOutcome::Replaced,
-    };
-    publish_section(
-        log,
-        builder,
-        observation,
-        expected_rule,
-        expected_source,
-        section_id,
-    )?;
-    Ok(outcome)
 }
 
-/// Classify offline-ingested S3 measurements, then record only the core's
-/// priced component. Unpriced or invalid evidence is rejected before mutation;
-/// any existing section is tombstoned unavailable so an old recommendation
-/// cannot remain current. Rule ID and source are bound to the selected check.
+/// Classify one offline-ingested S3 observation and publish its section. Waste
+/// is recorded in the finding log, with a savings amount only when it is
+/// priced; evidence that contradicts the check publishes a complete section
+/// without a finding. Any other observation is rejected and tombstones the
+/// existing section unavailable, so an old recommendation cannot stay current.
 #[allow(clippy::too_many_arguments)]
 pub fn classify_and_record_bucket(
     log: &mut FindingLog,
@@ -1524,209 +1318,170 @@ pub fn classify_and_record_bucket(
     observed_at_ms: u64,
     section_id: &str,
 ) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
-    let rule_id = match check {
-        CheckId::SmallObjectTransitionOverhead => TRANSITION_RULE_ID,
-        CheckId::UnusedReplicationDestination => REPLICATION_RULE_ID,
-    };
-    let expected_source = match check {
-        CheckId::SmallObjectTransitionOverhead => TRANSITION_EVIDENCE_SOURCE,
-        CheckId::UnusedReplicationDestination => REPLICATION_EVIDENCE_SOURCE,
-    };
-    if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
+    let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
+    let published = classify_bound_evidence(
+        check,
+        evidence,
+        evidence_provenance,
+        rate_provenance,
+        resource,
+        period,
+        observed_at_ms,
+    )
+    .and_then(|assessed| {
+        publish_assessment(
+            log,
+            builder,
+            check,
+            assessed,
+            resource,
+            period,
+            observed_at_ms,
+            section_id,
+        )
+    });
+    if published.is_err() {
         invalidate_bucket_section(
             log,
             builder,
             resource,
-            expected_source,
+            evidence_source,
             observed_at_ms,
             section_id,
         )?;
+    }
+    published
+}
+
+struct AssessedBucket {
+    classification: Classification,
+    evidence_reference: EvidenceReference,
+}
+
+/// Classify only after both receipts are proven to describe this bucket, check
+/// and observation.
+fn classify_bound_evidence(
+    check: CheckId,
+    evidence: BucketEvidence,
+    evidence_provenance: Option<BucketEvidenceProvenance<'_>>,
+    rate_provenance: Option<RateProvenance<'_>>,
+    resource: &ResourceKey,
+    period: u64,
+    observed_at_ms: u64,
+) -> Result<AssessedBucket, BucketIntakeError> {
+    if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
         return Err(BucketIntakeError::InvalidObservationWindow);
     }
     let (Some(evidence_provenance), Some(rate_provenance)) = (evidence_provenance, rate_provenance)
     else {
-        invalidate_bucket_section(
-            log,
-            builder,
-            resource,
-            expected_source,
-            observed_at_ms,
-            section_id,
-        )?;
         return Err(BucketIntakeError::InvalidProvenance);
     };
-    if !evidence_provenance.source.matches(expected_source)
-        || rate_provenance.source.as_bytes() != PRICE_EVIDENCE_SOURCE
-    {
-        invalidate_bucket_section(
-            log,
-            builder,
-            resource,
-            expected_source,
-            observed_at_ms,
-            section_id,
-        )?;
-        return Err(BucketIntakeError::EvidenceSourceMismatch);
-    }
-    if evidence_provenance.resource != resource
+    if evidence_provenance.source.check() != check
+        || rate_provenance.check != check
+        || evidence_provenance.resource != resource
         || rate_provenance.resource != resource
         || evidence_provenance.period != period
         || rate_provenance.period != period
         || evidence_provenance.observed_at_ms != observed_at_ms
         || rate_provenance.observed_at_ms != observed_at_ms
-        || rate_provenance.check != check
-        || rate_provenance.query_region.as_str() != resource.region.as_str()
-        || !price_instant_matches_epoch(observed_at_ms, rate_provenance.query_at)
         || evidence_provenance.evidence != evidence
-        || evidence_provenance.price_quote_digest != rate_provenance.quote_digest
-        || evidence_provenance.evidence_digest
-            != evidence_digest(check, evidence, resource, period, observed_at_ms)
         || rate_provenance.evidence != evidence
-        || rate_provenance.evidence_digest != evidence_provenance.evidence_digest
-        || rate_provenance.source != PriceEvidenceSource::AwsPriceList
-        || rate_provenance.query_region.as_str() != resource.region.as_str()
-        || evidence_provenance.source != BucketEvidenceSource::for_check(check)
+        || evidence_provenance.price_quote_digest != rate_provenance.quote_digest
     {
-        invalidate_bucket_section(
-            log,
-            builder,
-            resource,
-            expected_source,
-            observed_at_ms,
-            section_id,
-        )?;
         return Err(BucketIntakeError::ProvenanceBindingMismatch);
     }
     if evidence_provenance.coverage != BucketEvidenceCoverage::Complete {
-        invalidate_bucket_section(
-            log,
-            builder,
-            resource,
-            expected_source,
-            observed_at_ms,
-            section_id,
-        )?;
         return Err(BucketIntakeError::IncompleteEvidenceScope);
     }
-    if evidence_provenance
-        .reference
-        .as_bytes()
-        .iter()
-        .all(|byte| *byte == 0)
-        || rate_provenance
-            .source_reference
-            .as_bytes()
-            .iter()
-            .all(|byte| *byte == 0)
-        || rate_provenance.source_sha256.iter().all(|byte| *byte == 0)
-        || evidence_provenance
-            .source_reference
-            .as_bytes()
-            .iter()
-            .all(|byte| *byte == 0)
-    {
-        invalidate_bucket_section(
-            log,
-            builder,
+    Ok(AssessedBucket {
+        classification: classify(check, evidence, rate_provenance.monthly_cents),
+        evidence_reference: bucket_evidence_reference(
+            check,
+            evidence,
+            rate_provenance.quote_digest,
             resource,
-            expected_source,
+            period,
             observed_at_ms,
-            section_id,
-        )?;
-        return Err(BucketIntakeError::EmptyEvidenceReference);
-    }
-    let evidence_reference = bucket_evidence_reference(
-        check,
-        evidence,
-        rate_provenance.quote_digest,
-        resource,
-        period,
-        observed_at_ms,
-        evidence_provenance.reference,
-        rate_provenance.source_reference,
-        &rate_provenance.source_sha256,
-    );
-    let evidence_source = expected_source;
-    let classification = exact_classification(check, evidence, rate_provenance.monthly_cents);
-    let monthly_savings_micros = match priced_amount_micros_from_classification(classification) {
-        Ok(Some(amount)) => amount,
-        Ok(None) => {
-            invalidate_bucket_section(
-                log,
-                builder,
-                resource,
-                expected_source,
-                observed_at_ms,
-                section_id,
-            )?;
-            return Err(BucketIntakeError::UnpricedObservation);
-        }
-        Err(PricedAmountError::InvalidPricedAmount) => {
-            invalidate_bucket_section(
-                log,
-                builder,
-                resource,
-                expected_source,
-                observed_at_ms,
-                section_id,
-            )?;
-            return Err(BucketIntakeError::InvalidPricedAmount);
-        }
-    };
-    let observation = BucketObservation {
-        rule_id,
-        rule_version: RULE_VERSION,
-        resource,
-        evidence_source,
-        evidence_reference,
-        period,
-        observed_at_ms,
-        monthly_savings_micros: Some(monthly_savings_micros),
-    };
-    let publication = match record_bucket_observation(log, builder, observation, section_id) {
-        Ok(publication) => publication,
-        Err(error) => {
-            invalidate_bucket_section(
-                log,
-                builder,
-                resource,
-                expected_source,
-                observed_at_ms,
-                section_id,
-            )?;
-            return Err(error);
-        }
-    };
-    Ok(ClassifiedBucketOutcome {
-        classification,
-        publication,
+            evidence_provenance.reference,
+            &rate_provenance.source_sha256,
+        ),
     })
 }
 
-/// Publish or replace the current section for this observation. The candidate is
-/// validated as a full view before it is stored, so a failure leaves the
-/// previously published section current.
-fn publish_section(
-    log: &FindingLog,
+#[allow(clippy::too_many_arguments)]
+fn publish_assessment(
+    log: &mut FindingLog,
     sections: &mut BucketSections,
-    observation: BucketObservation<'_>,
-    rule_id: &'static [u8],
-    evidence_source: &'static [u8],
+    check: CheckId,
+    assessed: AssessedBucket,
+    resource: &ResourceKey,
+    period: u64,
+    observed_at_ms: u64,
     section_id: &str,
-) -> Result<(), BucketIntakeError> {
+) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
+    let rule_id = rule_for(check);
+    let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
+    let amount_basis = match assessed.classification {
+        Classification::Priced { monthly_cents } => Some(AmountBasis::Gross {
+            usd_micros: savings_micros(monthly_cents)
+                .ok_or(BucketIntakeError::InvalidPricedAmount)?,
+        }),
+        Classification::WasteWithoutSavings { .. } => {
+            Some(AmountBasis::Uncertain { usd_micros: 0 })
+        }
+        Classification::NoFinding(_) => None,
+        Classification::NotAssessed(_) | Classification::NotEligible => {
+            return Err(BucketIntakeError::UnpricedObservation);
+        }
+    };
+    let (publication, state) = match amount_basis {
+        Some(amount_basis) => {
+            let mut account_scope = [0_u8; 16];
+            account_scope[..4].copy_from_slice(b"aws/");
+            account_scope[4..].copy_from_slice(resource.account.as_str().as_bytes());
+            let dedup = log.record_observation(ObservationInput {
+                rule_id,
+                rule_version: RULE_VERSION,
+                subject_key: resource.id.as_str().as_bytes(),
+                evidence_source,
+                evidence_reference: assessed.evidence_reference,
+                period,
+                context: EvidenceContext::known(Eligibility::Eligible, &account_scope)?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms,
+                confidence_permille: 1000,
+                amount_basis,
+            })?;
+            let publication = match dedup {
+                DedupOutcome::Added => BucketIntakeOutcome::Published,
+                DedupOutcome::Duplicate { .. } => BucketIntakeOutcome::Duplicate,
+                DedupOutcome::Replaced { .. } => BucketIntakeOutcome::Replaced,
+            };
+            (
+                publication,
+                BucketSectionState::Published { rule_id, period },
+            )
+        }
+        None => (
+            BucketIntakeOutcome::NoFinding,
+            BucketSectionState::NoFinding,
+        ),
+    };
     sections.store(
         log,
         BucketSection {
             id: section_id.to_owned(),
-            resource: observation.resource.clone(),
+            resource: resource.clone(),
             evidence_source,
-            observed_at_ms: observation.observed_at_ms,
-            state: BucketSectionState::Published {
-                rule_id,
-                period: observation.period,
-            },
+            observed_at_ms,
+            state,
         },
-    )
+    )?;
+    Ok(ClassifiedBucketOutcome {
+        classification: assessed.classification,
+        publication,
+    })
 }
 
 /// Projection error for savings input construction.
