@@ -1,5 +1,8 @@
 use std::collections::{HashMap, HashSet};
+mod clock;
 mod send;
+pub use clock::ClockOffset;
+use clock::ServerClock;
 pub use send::WireResponse;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -124,6 +127,7 @@ struct Shared {
     timeout: Duration,
     cancellation: CancellationToken,
     scoped_configs: Mutex<ScopedConfigCache>,
+    clock: ServerClock,
 }
 
 #[derive(Clone)]
@@ -196,6 +200,7 @@ impl Context {
             timeout: options.timeout,
             cancellation: options.cancellation,
             scoped_configs: Mutex::default(),
+            clock: ServerClock::default(),
         });
         Ok(Self {
             credentials_provider: options.credentials_provider,
@@ -235,6 +240,10 @@ impl Context {
 
     pub fn cancellation(&self) -> &CancellationToken {
         &self.shared.cancellation
+    }
+
+    pub fn signing_clock(&self) -> ClockOffset {
+        self.shared.clock.offset()
     }
 
     pub fn with_exclusions(&self, exclusions: MemberExclusions) -> Self {

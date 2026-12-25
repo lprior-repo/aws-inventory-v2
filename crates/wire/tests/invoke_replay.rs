@@ -4,6 +4,9 @@ mod xml_parity;
 #[path = "invoke_replay/rest_exclusions.rs"]
 mod rest_exclusions;
 
+#[path = "invoke_replay/clock_skew.rs"]
+mod clock_skew;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::net::SocketAddr;

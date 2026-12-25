@@ -70,30 +70,43 @@ async fn dispatch(
     input: Value,
     signing_name: &str,
 ) -> Result<Page, SdkServiceError> {
-    let request = prepare(&call, context, &input)?;
-    drop(input);
-    let region = context.signing_region().as_ref();
+    let clock = context.signing_clock();
+    let mut response = attempt(&call, context, &input, signing_name).await?;
+    if matches!(response.status(), 400 | 401 | 403) && context.signing_clock() != clock {
+        response = attempt(&call, context, &input, signing_name).await?;
+    }
+    finish(&call, context, response)
+}
+
+async fn attempt(
+    call: &Call<'_>,
+    context: &Context,
+    input: &Value,
+    signing_name: &str,
+) -> Result<WireResponse, SdkServiceError> {
+    let mut request = prepare(call, context, input)?;
     let provider = context.credentials_provider();
     let signed = async {
         let credentials = provider
             .provide_credentials()
             .await
             .map_err(|error| SdkServiceError::dispatch_failure(Box::new(error)))?;
-        let mut request = request;
         sign::sign(
-            call.signing_mode,
-            call.payload_header_policy,
-            call.path_mode,
-            signing_name,
-            region,
+            sign::SigningConfig {
+                signing_mode: call.signing_mode,
+                payload_header_policy: call.payload_header_policy,
+                path_mode: call.path_mode,
+                signing_name,
+                region: context.signing_region().as_ref(),
+            },
             credentials,
+            context.signing_clock().now(),
             &mut request,
         )
         .map_err(SdkServiceError::dispatch_failure)?;
         Ok(request)
     };
-    let response = context.send_signed(signed).await?;
-    finish(&call, context, response)
+    context.send_signed(signed).await
 }
 
 fn unsupported(failure: WireError) -> SdkServiceError {
