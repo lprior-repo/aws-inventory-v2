@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::evidence::fact::{AmountBasis, EvidenceReference, StableId};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::{SafeFindingRow, ShareSafeReport};
@@ -322,11 +324,38 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
     }
 }
 
-fn matching_view_finding<'data>(
+enum Match<'data> {
+    None,
+    One(usize, FindingView<'data>, bool),
+    Many,
+}
+
+fn matching_view_findings<'data>(
     view: &AssessmentView<'data>,
-    recommendation: &SavingsRecommendationInput<'data>,
-) -> Option<(usize, FindingView<'data>, bool)> {
-    let mut matched = None;
+    recommendations: &[SavingsRecommendationInput<'data>],
+) -> Result<Vec<Match<'data>>, SavingsProjectionError> {
+    let mut matches = Vec::new();
+    if recommendations.is_empty() {
+        return Ok(matches);
+    }
+    matches
+        .try_reserve_exact(recommendations.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut by_key: HashMap<StableId, Vec<usize>> = HashMap::new();
+    by_key
+        .try_reserve(recommendations.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    for (index, recommendation) in recommendations.iter().enumerate() {
+        matches.push(Match::None);
+        let indices = match by_key.entry(recommendation.finding_id()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(Vec::new()),
+        };
+        indices
+            .try_reserve(1)
+            .map_err(|_| SavingsProjectionError::Allocation)?;
+        indices.push(index);
+    }
     for (ordinal, (finding, is_current)) in view
         .sections()
         .iter()
@@ -347,36 +376,77 @@ fn matching_view_finding<'data>(
         .take(MAX_FINDING_SCAN)
         .enumerate()
     {
-        if decision::recommendation_matches_finding(
-            finding.stable_id() == recommendation.finding_id(),
-            finding.finding().selected_provenance().evidence_reference()
-                == recommendation.evidence_reference(),
-            finding.finding().period() == recommendation.evidence_period(),
-            finding.finding() == recommendation.finding.finding(),
-            finding.resource() == recommendation.finding.resource(),
-            finding.rank() == recommendation.finding.rank(),
-        ) {
-            if matched.is_some() {
-                return None;
+        let Some(indices) = by_key.get(&finding.stable_id()) else {
+            continue;
+        };
+        for &index in indices {
+            let Some(recommendation) = recommendations.get(index) else {
+                continue;
+            };
+            if decision::recommendation_matches_finding(
+                finding.stable_id() == recommendation.finding_id(),
+                finding.finding().selected_provenance().evidence_reference()
+                    == recommendation.evidence_reference(),
+                finding.finding().period() == recommendation.evidence_period(),
+                finding.finding() == recommendation.finding.finding(),
+                finding.resource() == recommendation.finding.resource(),
+                finding.rank() == recommendation.finding.rank(),
+            ) && let Some(slot) = matches.get_mut(index)
+            {
+                match slot {
+                    Match::None => *slot = Match::One(ordinal, finding, is_current),
+                    Match::One(..) => *slot = Match::Many,
+                    Match::Many => {}
+                }
             }
-            matched = Some((ordinal, finding, is_current));
         }
     }
-    matched
+    Ok(matches)
 }
 
-fn safe_finding_at_ordinal<'report, 'data>(
-    safe_report: &'report ShareSafeReport<'data>,
+fn safe_finding_identity_matches(
+    finding: SafeFindingRow<'_>,
     ordinal: usize,
     redacted_identity: bool,
-) -> Option<SafeFindingRow<'report>> {
-    let finding = safe_report.findings().take(MAX_FINDING_SCAN).nth(ordinal)?;
+) -> bool {
     if redacted_identity {
-        let expected_id = u32::try_from(ordinal).ok()?;
-        (finding.report_local_id() == Some(expected_id)).then_some(finding)
+        u32::try_from(ordinal)
+            .ok()
+            .is_some_and(|expected_id| finding.report_local_id() == Some(expected_id))
     } else {
-        finding.report_local_id().is_none().then_some(finding)
+        finding.report_local_id().is_none()
     }
+}
+
+/// Maps each wanted ordinal to whether its safe row is bound to it and whether
+/// that row shows the account.
+fn safe_findings_at(
+    safe_report: &ShareSafeReport<'_>,
+    wanted: &[usize],
+) -> Result<HashMap<usize, (bool, bool)>, SavingsProjectionError> {
+    let mut matched = HashMap::new();
+    if wanted.is_empty() {
+        return Ok(matched);
+    }
+    matched
+        .try_reserve(wanted.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    for ordinal in wanted.iter().copied() {
+        // Two recommendations for one finding would count its savings twice.
+        if matched.insert(ordinal, (false, false)).is_some() {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        }
+    }
+    let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
+    for (ordinal, finding) in safe_report.findings().take(MAX_FINDING_SCAN).enumerate() {
+        let Some(flags) = matched.get_mut(&ordinal) else {
+            continue;
+        };
+        if safe_finding_identity_matches(finding, ordinal, redacted_identity) {
+            *flags = (true, finding.account().is_some());
+        }
+    }
+    Ok(matched)
 }
 
 pub fn rows<'view, 'data, 'recommendations>(
@@ -401,22 +471,37 @@ where
     projected
         .try_reserve_exact(recommendations.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
-    let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
-    for (index, recommendation) in recommendations.iter().enumerate() {
-        if recommendations
-            .iter()
-            .take(index)
-            .any(|earlier| earlier.finding == recommendation.finding)
-        {
-            return Err(SavingsProjectionError::UnboundEvidence);
+    if recommendations.is_empty() {
+        return Ok(projected.into_iter());
+    }
+    let matches = matching_view_findings(view, recommendations)?;
+    let mut wanted = Vec::new();
+    wanted
+        .try_reserve_exact(recommendations.len())
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    for matched in &matches {
+        match matched {
+            Match::One(ordinal, _, _) => wanted.push(*ordinal),
+            Match::None | Match::Many => return Err(SavingsProjectionError::UnboundEvidence),
         }
-        let (finding_index, finding, current_finding) = matching_view_finding(view, recommendation)
-            .ok_or(SavingsProjectionError::UnboundEvidence)?;
+    }
+    let safe_rows = safe_findings_at(safe_report, &wanted)?;
+    for (index, recommendation) in recommendations.iter().enumerate() {
+        let Some(Match::One(finding_index, finding, current_finding)) = matches.get(index) else {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        };
+        let finding_index = *finding_index;
+        let finding = *finding;
+        let current_finding = *current_finding;
         let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
-        let safe_finding = safe_finding_at_ordinal(safe_report, finding_index, redacted_identity)
-            .ok_or(SavingsProjectionError::UnboundEvidence)?;
+        let Some(&(safe_bound, account_visible)) = safe_rows.get(&finding_index) else {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        };
+        if !safe_bound {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        }
         let binding_matches = safe_report.finding_matches(
             view_ordinal,
             finding.finding(),
@@ -426,7 +511,6 @@ where
         if !binding_matches {
             return Err(SavingsProjectionError::UnboundEvidence);
         }
-        let account_visible = safe_finding.account().is_some();
         let safe_account = account_visible.then(|| finding.resource().account.as_str());
         projected.push(SavingsRow::new(
             finding,
