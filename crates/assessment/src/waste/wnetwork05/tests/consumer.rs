@@ -200,15 +200,7 @@ fn endpoint_public_boundary_suppresses_stale_success_after_rejection() {
 #[test]
 fn report_exclusions_never_offer_cleanup_guidance() {
     for mutation in [Mutation::Protected, Mutation::Retention] {
-        let mut input = fixture(PolicyId::OrphanedInterfaceEndpoint, mutation);
-        input.subject = Some(if matches!(mutation, Mutation::Protected) {
-            "endpoint-protected"
-        } else {
-            "endpoint-retained"
-        });
-        if let (Some(quantity), Some(subject)) = (input.quantity.as_mut(), input.subject) {
-            quantity.subject = subject;
-        }
+        let input = fixture(PolicyId::OrphanedInterfaceEndpoint, mutation);
         let Ok(report) = assess_report(&[input]) else {
             assert!(false, "fixture produces a report");
             return;

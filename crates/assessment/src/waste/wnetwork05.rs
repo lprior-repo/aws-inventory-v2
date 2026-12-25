@@ -2175,6 +2175,7 @@ fn validate_endpoint_scope(
     Ok(())
 }
 
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == zero_digest_spec(digest)))]
 fn is_zero_digest(digest: [u8; 32]) -> bool {

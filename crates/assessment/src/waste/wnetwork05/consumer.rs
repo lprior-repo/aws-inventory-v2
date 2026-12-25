@@ -176,7 +176,9 @@ fn same_key(left: &NetworkObservation<'_>, right: &NetworkObservation<'_>) -> bo
         }
 }
 
-fn identity_key<'a>(observation: &NetworkObservation<'a>) -> Option<(&'a str, &'a str, &'a str)> {
+type IdentityKey<'a> = Option<(&'a str, &'a str, &'a str)>;
+
+fn identity_key<'a>(observation: &NetworkObservation<'a>) -> IdentityKey<'a> {
     observation
         .resource_identity
         .or_else(|| observation.subject.map(|subject| ("", "", subject)))
@@ -241,7 +243,7 @@ fn publication_facts(
 /// Publish one conflict-resolved, deduplicated batch in policy, identity, variant
 /// and reason order. The sort is stable, so equal keys keep their batch order.
 pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a>> {
-    let mut published: Vec<(Assessment<'a>, Option<(&'a str, &'a str, &'a str)>)> = observations
+    let mut published: Vec<(Assessment<'a>, IdentityKey<'a>)> = observations
         .iter()
         .enumerate()
         .filter_map(|(index, current)| {
@@ -288,9 +290,9 @@ fn compare_reasons(left: &Assessment<'_>, right: &Assessment<'_>) -> Ordering {
 
 fn compare_assessments<'a>(
     left: &Assessment<'a>,
-    left_subject: Option<(&'a str, &'a str, &'a str)>,
+    left_subject: IdentityKey<'a>,
     right: &Assessment<'a>,
-    right_subject: Option<(&'a str, &'a str, &'a str)>,
+    right_subject: IdentityKey<'a>,
 ) -> Ordering {
     left.id()
         .cmp(&right.id())

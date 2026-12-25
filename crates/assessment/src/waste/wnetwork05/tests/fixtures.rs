@@ -772,6 +772,12 @@ pub fn fixture(id: PolicyId, mutation: Mutation) -> NetworkObservation<'static> 
             if let Some(quantity) = value.quantity.as_mut() {
                 quantity.subject = "another-subject";
             }
+            if let Some((account, region, _)) = value.resource_identity {
+                value.resource_identity = Some((account, region, "another-subject"));
+            }
+            if let Some(scope) = value.endpoint_scope.as_mut() {
+                scope.subject = "another-subject";
+            }
         }
     }
     value
