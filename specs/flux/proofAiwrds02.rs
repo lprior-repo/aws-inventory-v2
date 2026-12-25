@@ -67,12 +67,24 @@ mod contracts {
         has_billed: bool,
         billed_hours_scalar: i128,
     ) -> Result<i128, NotAssessedReason> {
-        decision::billed_hours_for_pricing(e, request_resource_digest, digest_matches, has_billed, billed_hours_scalar)
+        decision::billed_hours_for_pricing(
+            e,
+            request_resource_digest,
+            digest_matches,
+            has_billed,
+            billed_hours_scalar,
+        )
     }
 
     #[cfg_attr(flux, flux::sig(fn() -> Result<i128[FULL_HOURS], NotAssessedReason[0]>))]
     fn full_billed_quantity_reaches_pricing_unchanged() -> Result<i128, NotAssessedReason> {
-        billed_hours_contract(reader_evidence(Some(FULL_HOURS), DIGEST), DIGEST, true, true, FULL_HOURS)
+        billed_hours_contract(
+            reader_evidence(Some(FULL_HOURS), DIGEST),
+            DIGEST,
+            true,
+            true,
+            FULL_HOURS,
+        )
     }
 
     #[cfg_attr(flux, flux::sig(fn() -> Result<i128[0], NotAssessedReason[4]>))]
@@ -82,7 +94,13 @@ mod contracts {
 
     #[cfg_attr(flux, flux::sig(fn() -> Result<i128[0], NotAssessedReason[2]>))]
     fn mismatched_billed_identity_is_rejected_before_pricing() -> Result<i128, NotAssessedReason> {
-        billed_hours_contract(reader_evidence(Some(FULL_HOURS), DIGEST), [1u8; 32], false, true, FULL_HOURS)
+        billed_hours_contract(
+            reader_evidence(Some(FULL_HOURS), DIGEST),
+            [1u8; 32],
+            false,
+            true,
+            FULL_HOURS,
+        )
     }
 
     #[cfg_attr(flux, flux::sig(fn() -> Result<i128[0], NotAssessedReason[2]>))]
