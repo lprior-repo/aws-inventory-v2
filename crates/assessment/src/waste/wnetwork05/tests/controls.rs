@@ -159,13 +159,21 @@ pub const CONTROLS: [(Control, Control); 89] = [
         u(U::ObservationOutsideLookback),
         u(U::ObservationOutsideLookback)
     ),
-    both!(IntervalLookbackExact, UP, p(1_000_000)),
+    both!(
+        IntervalLookbackExact,
+        n(N::BelowDurationThreshold),
+        p(1_000_000)
+    ),
     both!(
         IntervalLookbackOutside,
         u(U::ObservationOutsideLookback),
         u(U::ObservationOutsideLookback)
     ),
-    both!(IntervalDurationLookbackExact, UP, p(720_000_000)),
+    both!(
+        IntervalDurationLookbackExact,
+        n(N::BelowDurationThreshold),
+        p(720_000_000)
+    ),
     both!(
         IntervalDurationLookbackOutside,
         u(U::InvalidInterval),
@@ -239,9 +247,21 @@ pub const CONTROLS: [(Control, Control); 89] = [
     both!(QuantityTwoEndpoint, UP, n(N::BelowQuantityThreshold)),
     both!(PriceOne, UP, n(N::BelowSavingsThreshold)),
     both!(PriceMax, UP, p(u64::MAX)),
-    both!(IntervalTwoHours, UP, p(2_000_000)),
-    both!(IntervalAgeOneMs, UP, p(1_000_000)),
-    both!(IntervalAgeLookback, UP, p(1_000_000)),
+    both!(
+        IntervalTwoHours,
+        n(N::BelowDurationThreshold),
+        p(2_000_000)
+    ),
+    both!(
+        IntervalAgeOneMs,
+        n(N::BelowDurationThreshold),
+        p(1_000_000)
+    ),
+    both!(
+        IntervalAgeLookback,
+        n(N::BelowDurationThreshold),
+        p(1_000_000)
+    ),
     both!(
         IntervalAgeLookbackPlusOne,
         u(U::ObservationOutsideLookback),
@@ -398,4 +418,31 @@ fn preserves_all_independent_controls() {
         assert_control(fixture(ipam.id, ipam.mutation), ipam.expected);
         assert_endpoint_control(fixture(endpoint.id, endpoint.mutation), endpoint.expected);
     }
+}
+
+#[test]
+fn ipam_allocation_below_lookback_duration_is_no_match() {
+    for end_ms in [1_700_003_600_000, LOOKBACK_END_MS] {
+        let mut observation = base(PolicyId::UnassociatedIpamAllocationCost);
+        observation.interval = Some(super::super::Interval {
+            start_ms: START_MS,
+            end_ms,
+            as_of_ms: end_ms,
+        });
+        assert!(matches!(
+            assess(observation),
+            Assessment::NoMatch {
+                reason: N::BelowDurationThreshold,
+                ..
+            }
+        ));
+    }
+    let observation = base(PolicyId::UnassociatedIpamAllocationCost);
+    assert!(matches!(
+        assess(observation),
+        Assessment::Match {
+            decision: CostDecision::Unpriced { .. },
+            ..
+        }
+    ));
 }

@@ -751,7 +751,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         "ipam-allocation-1",
         fields,
         0,
-        end.saturating_sub(TWO_HOUR_MS_I64),
+        end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     );
     let observation = test_ok!(NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
@@ -784,7 +784,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples() {
         "ipam-allocation-1",
         orphan_fields,
         0,
-        end.saturating_sub(TWO_HOUR_MS_I64),
+        end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     );
     let observation = test_ok!(NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
@@ -826,7 +826,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
             (Key::Field(cidr), Value::Text("10.0.0.0/24".to_owned())),
         ]),
         0,
-        TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
+        TEST_END_MS.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     );
     let endpoint = endpoint_resource(
         "available",
@@ -1100,7 +1100,7 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         "ipam-malformed",
         BTreeMap::new(),
         0,
-        TEST_END_MS.saturating_sub(TWO_HOUR_MS_I64),
+        TEST_END_MS.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     );
     let Some(endpoint_input_for_incomplete) = inputs.get(1).copied() else {
         assert!(inputs.get(1).is_some(), "endpoint input is present");

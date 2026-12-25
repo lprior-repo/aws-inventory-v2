@@ -126,7 +126,11 @@ pub fn base(id: PolicyId) -> NetworkObservation<'static> {
             resource_identity: None,
             kind: Some(NetworkKind::IpamPoolAllocation),
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
-            interval: Some(interval()),
+            interval: Some(Interval {
+                start_ms: START_MS,
+                end_ms: LOOKBACK_END_MS + HOUR_MS,
+                as_of_ms: LOOKBACK_END_MS + HOUR_MS,
+            }),
             inventory_scope: Some(InventoryScope::Complete),
             endpoint_scope: None,
             signal: Some(Signal::IpamAllocation {

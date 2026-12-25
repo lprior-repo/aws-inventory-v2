@@ -26,6 +26,7 @@ use inventory_read::StoredResource;
 
 const END: i64 = 1_748_822_400_000;
 const HOUR: i64 = 3_600_000;
+const LOOKBACK: i64 = 2_592_000_000;
 
 fn fields(entries: &[(u32, Value)]) -> BTreeMap<Key, Value> {
     entries
@@ -298,7 +299,7 @@ fn input<'resource, 'snapshot>(
 #[test]
 fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     let snapshot = manifest(END);
-    let valid = ipam(END - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    let valid = ipam(END - LOOKBACK - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
     let accepted = input(
         PolicyId::UnassociatedIpamAllocationCost,
         &valid,
@@ -311,12 +312,12 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         evidence,
         decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
         remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
-    }] if evidence.quantity.value() == 256 && evidence.hours == 1 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
+    }] if evidence.quantity.value() == 256 && evidence.hours == 721 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
     assert_eq!(first.priced_total_micro_usd(), 0);
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
 
     let associated = ipam(
-        END - HOUR,
+        END - LOOKBACK - HOUR,
         Some(Value::Text("vpc-1".into())),
         Some("10.0.0.0/24"),
     );
@@ -356,7 +357,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
     let recovered = assess_inventory_report(&[accepted]).unwrap();
     assert_eq!(recovered, first);
 
-    let missing_signal = ipam(END - HOUR, None, Some("10.0.0.0/24"));
+    let missing_signal = ipam(END - LOOKBACK - HOUR, None, Some("10.0.0.0/24"));
     let unknown = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &missing_signal,
@@ -372,7 +373,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         }]
     ));
     assert_eq!(unknown.priced_total_micro_usd(), 0);
-    let missing_cidr = ipam(END - HOUR, Some(Value::Null), None);
+    let missing_cidr = ipam(END - LOOKBACK - HOUR, Some(Value::Null), None);
     let unknown_quantity = assess_inventory_report(&[input(
         PolicyId::UnassociatedIpamAllocationCost,
         &missing_cidr,
@@ -444,7 +445,7 @@ fn public_ipam_consumer_repeats_rejects_and_recovers_without_pricing() {
         decision: CostDecision::Excluded { reason: inventory_assessment::waste::wnetwork05::ExclusionReason::Protected },
         remediation: None,
         evidence,
-    }] if evidence.quantity.value() == 256 && evidence.hours == 1 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
+    }] if evidence.quantity.value() == 256 && evidence.hours == 721 && evidence.resource_identity == Some(("123456789012", "us-east-1", "ipam-allocation-1"))));
     assert_eq!(protected_report.priced_total_micro_usd(), 0);
     assert_eq!(assess_inventory_report(&[accepted]).unwrap(), first);
 }
@@ -730,4 +731,39 @@ fn public_consumer_rejects_resource_regions_outside_snapshot_partition() {
             )
         )
     ));
+}
+
+#[test]
+fn ipam_allocation_requires_more_than_lookback_duration() {
+    let snapshot = manifest(END);
+    for last_changed in [END - HOUR, END - LOOKBACK] {
+        let young = ipam(last_changed, Some(Value::Null), Some("10.0.0.0/24"));
+        assert!(matches!(
+            assess_inventory_report(&[input(
+                PolicyId::UnassociatedIpamAllocationCost,
+                &young,
+                &snapshot,
+                None,
+            )]),
+            Err(
+                inventory_assessment::waste::wnetwork05::NetworkInventoryReportError::Evidence(
+                    inventory_assessment::waste::wnetwork05::EvidenceError::OrphanDurationNotProven
+                )
+            )
+        ));
+    }
+    let proven = ipam(END - LOOKBACK - HOUR, Some(Value::Null), Some("10.0.0.0/24"));
+    let report = assess_inventory_report(&[input(
+        PolicyId::UnassociatedIpamAllocationCost,
+        &proven,
+        &snapshot,
+        None,
+    )])
+    .unwrap();
+    assert!(matches!(report.items(), [Assessment::Match {
+        id: PolicyId::UnassociatedIpamAllocationCost,
+        evidence,
+        decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
+        remediation: Some(Remediation::ReviewAndReleaseIpamAllocation),
+    }] if evidence.hours == 721));
 }

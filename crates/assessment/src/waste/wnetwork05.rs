@@ -726,7 +726,7 @@ impl<'a> NetworkObservation<'a> {
         {
             return Err(EvidenceError::InventoryScopeMismatch);
         }
-        let interval = native_interval(resource, snapshot)?;
+        let interval = native_interval(id, resource, snapshot)?;
         if id == PolicyId::UnassociatedIpamAllocationCost
             && (options.prices.eni_hourly.is_some() || options.prices.data_processing.is_some())
         {
@@ -805,6 +805,7 @@ impl<'a> NetworkObservation<'a> {
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn native_interval(
+    id: PolicyId,
     resource: &StoredResource,
     snapshot: &SnapshotManifest<'_, '_>,
 ) -> Result<Interval, EvidenceError> {
@@ -823,8 +824,17 @@ fn native_interval(
     let proven_ms = end_ms
         .checked_sub(changed_ms)
         .ok_or(EvidenceError::InvalidTimeBounds)?;
-    if proven_ms > LOOKBACK_MS {
-        return Err(EvidenceError::ObservationOutsideLookback);
+    match id {
+        PolicyId::UnassociatedIpamAllocationCost => {
+            if proven_ms <= LOOKBACK_MS {
+                return Err(EvidenceError::OrphanDurationNotProven);
+            }
+        }
+        PolicyId::OrphanedInterfaceEndpoint => {
+            if proven_ms > LOOKBACK_MS {
+                return Err(EvidenceError::ObservationOutsideLookback);
+            }
+        }
     }
     let hours = proven_ms
         .checked_div(HOUR_MS)
@@ -998,6 +1008,7 @@ pub enum NoMatchReason {
     EndpointConsumerPresent,
     BelowQuantityThreshold,
     BelowSavingsThreshold,
+    BelowDurationThreshold,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1309,6 +1320,38 @@ verus! {
         }
     }
 
+    pub open spec fn ipam_interval_hours_spec(interval: Interval) -> Option<u64> {
+        let duration = interval.end_ms as int - interval.start_ms as int;
+        let age = interval.as_of_ms as int - interval.end_ms as int;
+        if duration <= 0 || duration % (HOUR_MS as int) != 0
+            || age < 0 || age > (LOOKBACK_MS as int) {
+            None
+        } else {
+            Some((duration / (HOUR_MS as int)) as u64)
+        }
+    }
+
+    pub open spec fn ipam_interval_failure_spec(interval: Interval) -> UnknownReason {
+        let duration = interval.end_ms as int - interval.start_ms as int;
+        let age = interval.as_of_ms as int - interval.end_ms as int;
+        if duration <= 0 || duration % (HOUR_MS as int) != 0 || age < 0 {
+            UnknownReason::InvalidInterval
+        } else if age > (LOOKBACK_MS as int) {
+            UnknownReason::ObservationOutsideLookback
+        } else {
+            UnknownReason::InvalidInterval
+        }
+    }
+
+    pub open spec fn ipam_interval_hours_detailed_spec(
+        interval: Interval,
+    ) -> Result<u64, UnknownReason> {
+        match ipam_interval_hours_spec(interval) {
+            Some(hours) => Ok(hours),
+            None => Err(ipam_interval_failure_spec(interval)),
+        }
+    }
+
     pub closed spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         let id = observation.id;
         match observation.subject {
@@ -1345,8 +1388,8 @@ verus! {
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
             interval: Some(Interval {
                 start_ms: 1_700_000_000_000,
-                end_ms: 1_700_003_600_000,
-                as_of_ms: 1_700_003_600_000,
+                end_ms: 1_702_595_600_000,
+                as_of_ms: 1_702_595_600_000,
             }),
             inventory_scope: Some(InventoryScope::Complete),
             endpoint_scope: None,
@@ -1379,10 +1422,10 @@ verus! {
                 source: AwsSource::Ec2DescribeIpamPoolAllocations,
                 interval: Interval {
                     start_ms: 1_700_000_000_000,
-                    end_ms: 1_700_003_600_000,
-                    as_of_ms: 1_700_003_600_000,
+                    end_ms: 1_702_595_600_000,
+                    as_of_ms: 1_702_595_600_000,
                 },
-                hours: 1,
+                hours: 721,
                 quantity: ProvenQuantity {
                     subject,
                     value: 256,
@@ -1420,6 +1463,8 @@ verus! {
         reveal(assess_pricing_spec);
         reveal(interval_hours_detailed_spec);
         reveal(interval_hours_spec);
+        reveal(ipam_interval_hours_detailed_spec);
+        reveal(ipam_interval_hours_spec);
         reveal(policy_spec_spec);
         reveal(threshold_met_spec);
         assert(assess_spec(observation) == ipam_assessment_expected(subject, account, region));
@@ -1811,7 +1856,11 @@ verus! {
         interval: Interval,
     ) -> Assessment<'a> {
         let id = observation.id;
-        match interval_hours_detailed_spec(interval) {
+        let interval_result = match id {
+            PolicyId::UnassociatedIpamAllocationCost => ipam_interval_hours_detailed_spec(interval),
+            PolicyId::OrphanedInterfaceEndpoint => interval_hours_detailed_spec(interval),
+        };
+        match interval_result {
             Err(reason) => Assessment::Unknown { id, reason },
             Ok(hours) => match observation.inventory_scope {
                 None => Assessment::Unknown {
@@ -1903,9 +1952,13 @@ verus! {
                         id,
                         reason: NoMatchReason::ActiveCounterexample,
                     },
-                    Some(None) => assess_quantity_spec(
-                        observation, subject, kind, source, interval, hours, signal, quantity,
-                    ),
+                    Some(None) => if hours <= (LOOKBACK_HOURS as u64) {
+                        Assessment::NoMatch { id, reason: NoMatchReason::BelowDurationThreshold }
+                    } else {
+                        assess_quantity_spec(
+                            observation, subject, kind, source, interval, hours, signal, quantity,
+                        )
+                    },
                 }
             }
             (PolicyId::OrphanedInterfaceEndpoint, Signal::InterfaceEndpoint {
@@ -2108,6 +2161,28 @@ pub fn interval_hours_detailed(interval: Interval) -> Result<u64, UnknownReason>
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == ipam_interval_hours_detailed_spec(interval),))]
+pub fn ipam_interval_hours_detailed(interval: Interval) -> Result<u64, UnknownReason> {
+    let Some(duration) = interval.end_ms.checked_sub(interval.start_ms) else {
+        return Err(UnknownReason::InvalidInterval);
+    };
+    if duration == 0 || duration % HOUR_MS != 0 {
+        return Err(UnknownReason::InvalidInterval);
+    }
+    let hours = duration / HOUR_MS;
+    if hours == 0 || interval.end_ms > interval.as_of_ms {
+        return Err(UnknownReason::InvalidInterval);
+    }
+    let Some(age) = interval.as_of_ms.checked_sub(interval.end_ms) else {
+        return Err(UnknownReason::InvalidInterval);
+    };
+    if age > LOOKBACK_MS {
+        return Err(UnknownReason::ObservationOutsideLookback);
+    }
+    Ok(hours)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     observation.endpoint_scope == Some(scope),
     observation.subject is Some,
@@ -2254,7 +2329,10 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             reason: UnknownReason::MissingInterval,
         };
     };
-    let hours = match interval_hours_detailed(interval) {
+    let hours = match match id {
+        PolicyId::UnassociatedIpamAllocationCost => ipam_interval_hours_detailed(interval),
+        PolicyId::OrphanedInterfaceEndpoint => interval_hours_detailed(interval),
+    } {
         Ok(hours) => hours,
         Err(reason) => return Assessment::Unknown { id, reason },
     };
@@ -2279,6 +2357,8 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         reveal(assess_interval_spec);
         reveal(interval_hours_detailed_spec);
         reveal(interval_hours_spec);
+        reveal(ipam_interval_hours_detailed_spec);
+        reveal(ipam_interval_hours_spec);
         reveal(endpoint_scope_reason_spec);
         reveal(zero_digest_spec);
         reveal(policy_spec_spec);
@@ -2368,7 +2448,14 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                         reason: NoMatchReason::ActiveCounterexample,
                     };
                 }
-                Some(None) => {}
+                Some(None) => {
+                    if hours <= LOOKBACK_HOURS {
+                        return Assessment::NoMatch {
+                            id,
+                            reason: NoMatchReason::BelowDurationThreshold,
+                        };
+                    }
+                }
             }
         }
         (

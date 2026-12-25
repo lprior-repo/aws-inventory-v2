@@ -24,9 +24,13 @@ ValidInterval(input) ==
              age == input.interval.asOf - input.interval.end
          IN /\ duration > 0
             /\ duration % Hour = 0
-            /\ duration <= Lookback
+            /\ (input.id = IpamID \/ duration <= Lookback)
             /\ age >= 0
             /\ age <= Lookback
+
+IpamDurationProven(input) ==
+    /\ input.interval # MissingInterval
+    /\ input.interval.end - input.interval.start > Lookback
 
 ValidPriceScope(input) ==
     /\ input.pricePartition = input.partition
@@ -57,6 +61,7 @@ Amount(input) ==
     ELSE 0
 
 Interval == [start |-> 0, end |-> Hour, asOf |-> Hour]
+IpamInterval == [start |-> 0, end |-> Lookback + Hour, asOf |-> Lookback + Hour]
 IpamValid ==
     [id |-> IpamID,
      account |-> "111111111111",
@@ -65,7 +70,7 @@ IpamValid ==
      partition |-> "aws",
      region |-> "us-east-1",
      source |-> "ec2:DescribeIpamPoolAllocations",
-     interval |-> Interval,
+     interval |-> IpamInterval,
      scope |-> "complete",
      signal |-> "unassociated",
      quantity |-> 1000,
@@ -124,6 +129,8 @@ EndpointMissingQuantity == [EndpointValid EXCEPT !.quantity = MissingNumber]
 EndpointMissingPrice == [EndpointValid EXCEPT !.price = MissingNumber]
 EndpointMissingENIList == [EndpointValid EXCEPT !.eniListPresent = FALSE]
 IpamInvalidInterval == [IpamValid EXCEPT !.interval = [start |-> 0, end |-> 0, asOf |-> 0]]
+IpamOneHour == [IpamValid EXCEPT !.interval = Interval]
+IpamDurationLookbackExact == [IpamValid EXCEPT !.interval = [start |-> 0, end |-> Lookback, asOf |-> Lookback]]
 EndpointStaleInterval == [EndpointValid EXCEPT !.interval = [start |-> 0, end |-> Hour, asOf |-> Hour + Lookback + 1]]
 EndpointLookbackExact == [EndpointValid EXCEPT !.interval = [start |-> 0, end |-> Hour, asOf |-> Hour + Lookback]]
 EndpointDurationLookbackExact == [EndpointValid EXCEPT !.interval = [start |-> 0, end |-> Lookback, asOf |-> Lookback]]
@@ -157,7 +164,7 @@ AllInputs == {
     EndpointMissingSubject, EndpointMissingInterval, EndpointMissingScope,
     EndpointMissingQuantity, EndpointMissingPrice, EndpointMissingENIList,
     EndpointOtherAccount,
-    IpamInvalidInterval, EndpointStaleInterval, EndpointLookbackExact,
+    IpamInvalidInterval, IpamOneHour, IpamDurationLookbackExact, EndpointStaleInterval, EndpointLookbackExact,
     EndpointDurationLookbackExact, EndpointDurationLookbackOutside,
     IpamActive, EndpointActive, EndpointActiveSameKey,
     IpamExact, EndpointExact, EndpointBelow, EndpointAbove,
@@ -243,7 +250,9 @@ Classification(input) ==
                              THEN "no-match"
                              ELSE IF ~SignalMatches(input)
                                   THEN "no-match"
-                                  ELSE IF input.quantity < 1
+                                  ELSE IF input.id = IpamID /\ ~IpamDurationProven(input)
+                                       THEN "no-match"
+                                       ELSE IF input.quantity < 1
                                            \/ /\ input.id = EndpointID
                                               /\ input.quantity # 1
                                        THEN "no-match"
@@ -497,6 +506,14 @@ ThresholdEitherSide ==
     /\ Classification(IpamExact) = "unpriced"
     /\ Result(IpamExact).amount = MissingNumber
     /\ Result(IpamExact).savings = 0
+
+IpamDurationGate ==
+    /\ Classification(IpamValid) = "unpriced"
+    /\ Classification(IpamOneHour) = "no-match"
+    /\ Classification(IpamDurationLookbackExact) = "no-match"
+    /\ Result(IpamOneHour).savings = 0
+    /\ Result(IpamDurationLookbackExact).savings = 0
+    /\ Classification(EndpointDurationLookbackOutside) = "unknown"
 
 QuantityThresholdEitherSide ==
     /\ Classification(IpamQuantityZero) = "no-match"
