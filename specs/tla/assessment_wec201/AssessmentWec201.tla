@@ -24,7 +24,7 @@ CheckID(input) ==
 Checks == {"stopped-attached-charges", "low-peak-cpu-memory-headroom"}
 States == {"running", "stopped"}
 Protections == {"unprotected", "retained", "protected"}
-Classifications == {"not-assessed", "not-eligible", "not-matched"}
+Classifications == {"not-assessed", "finding-unpriced", "not-eligible", "not-matched"}
 RateDomain == {-1, 0, 5, 10, 1000, Missing}
 CostDomain == {-1, 0, 150, 400, 600, 601, 700, 1000, Missing}
 PercentDomain == {0, 5, 20, 40, 50, 100, 101, 200, 250, 251, 400, 600, 700, 800, 1000, Missing}
@@ -176,7 +176,7 @@ Classify(input) ==
     ELSE IF input.check = CpuCheck /\ input.target_instance_type = MissingTarget
     THEN "not-assessed"
     ELSE IF ArithmeticClassify(input) = "unbound-price-evidence"
-    THEN "not-assessed"
+    THEN "finding-unpriced"
     ELSE ArithmeticClassify(input)
 
 
@@ -190,7 +190,7 @@ ConsumerReason(input, classification) ==
     ELSE IF input.check = CpuCheck /\ input.target_instance_type = MissingTarget
     THEN "missing-target-instance-type"
     ELSE IF ArithmeticClassify(input) = "unbound-price-evidence"
-         THEN "unbound-price-evidence"
+         THEN ""
     ELSE IF classification # "not-assessed"
          THEN ""
     ELSE IF input.check = StoppedCheck
@@ -209,7 +209,7 @@ ConsumerReason(input, classification) ==
                              ELSE IF (input.gib # Missing /\ input.rate # Missing /\ input.rate < 0)
                                       \/ (input.eip # Missing /\ input.eip < 0)
                                   THEN "invalid-rate"
-                                  ELSE "unbound-price-evidence"
+                                  ELSE ""
     ELSE IF input.cpu = Missing
          THEN "missing-peak-cpu"
          ELSE IF input.mem = Missing
@@ -225,7 +225,7 @@ ConsumerReason(input, classification) ==
                                   THEN "invalid-quantity"
                                   ELSE IF input.cur < 0 \/ input.tgt < 0
                                        THEN "invalid-rate"
-                                       ELSE "unbound-price-evidence"
+                                       ELSE ""
 
 ConsumerClassify(input) == Classify(input)
 
@@ -237,7 +237,7 @@ Reason(input, classification) ==
     ELSE IF input.check = CpuCheck /\ input.target_instance_type = MissingTarget
     THEN "missing-target-instance-type"
     ELSE IF ArithmeticClassify(input) = "unbound-price-evidence"
-         THEN "unbound-price-evidence"
+         THEN ""
     ELSE IF classification # "not-assessed"
          THEN ""
     ELSE IF input.check = StoppedCheck
@@ -256,7 +256,7 @@ Reason(input, classification) ==
                              ELSE IF (input.gib # Missing /\ input.rate # Missing /\ input.rate < 0)
                                       \/ (input.eip # Missing /\ input.eip < 0)
                                   THEN "invalid-rate"
-                                  ELSE "unbound-price-evidence"
+                                  ELSE ""
     ELSE IF input.cpu = Missing
          THEN "missing-peak-cpu"
          ELSE IF input.mem = Missing
@@ -272,13 +272,13 @@ Reason(input, classification) ==
                                   THEN "invalid-quantity"
                                   ELSE IF input.cur < 0 \/ input.tgt < 0
                                        THEN "invalid-rate"
-                                       ELSE "unbound-price-evidence"
+                                       ELSE ""
 
 
 Delta(input) == IF input.check = StoppedCheck THEN StoppedDelta(input) ELSE CpuDelta(input)
 
 PricedSavings(input) ==
-    IF Classify(input) = "not-assessed"
+    IF Classify(input) \in {"not-assessed", "finding-unpriced"}
     THEN Missing
     ELSE NoSavings
 
@@ -320,7 +320,7 @@ ConsumerProjection(input) ==
 
 PublicScalarInputsAreUnpriced ==
     \A input \in AllInputs :
-        Classify(input) \in {"not-assessed", "not-eligible", "not-matched"}
+        Classify(input) \in {"not-assessed", "finding-unpriced", "not-eligible", "not-matched"}
             /\ PricedSavings(input) \in {Missing, NoSavings}
             /\ Guidance(input) = ""
 
@@ -388,12 +388,20 @@ Spec == Init /\ [][Next]_vars
 UnboundScalarPricesAreNeverClaimed ==
     \A input \in AllInputs :
         ArithmeticClassify(input) = "unbound-price-evidence"
-            => Classify(input) = "not-assessed" /\ PricedSavings(input) = Missing
-                /\ Guidance(input) = ""
+            => PricedSavings(input) = Missing /\ Guidance(input) = ""
+    /\ \A input2 \in AllInputs :
+        (ArithmeticClassify(input2) = "unbound-price-evidence"
+         /\ input2.state = RequiredState(input2.check)
+         /\ DependencyScope(input2)
+         /\ ~(input2.check = CpuCheck /\ input2.target_instance_type = MissingTarget))
+        => (Classify(input2) = "finding-unpriced"
+            /\ Reason(input2, Classify(input2)) = "")
 
 SavingsTypes ==
     /\ \A input \in AllInputs :
          (Classify(input) = "not-assessed" => PricedSavings(input) = Missing)
+    /\ \A input \in AllInputs :
+         (Classify(input) = "finding-unpriced" => PricedSavings(input) = Missing)
     /\ \A input \in AllInputs :
          (Classify(input) \in {"not-matched", "not-eligible"}
           => PricedSavings(input) = NoSavings)
@@ -432,7 +440,7 @@ EvidenceTypes ==
 
 ThresholdEitherSide ==
     /\ ArithmeticClassify(CpuBoundary) = "unbound-price-evidence"
-    /\ Classify(CpuBoundary) = "not-assessed"
+    /\ Classify(CpuBoundary) = "finding-unpriced"
     /\ Classify(CpuAboveBoundary) = "not-matched"
     /\ ArithmeticClassify(CpuNoMatchLowHeadroom) = "not-matched"
 
@@ -443,19 +451,19 @@ EligibilityIsolatesCheck ==
     /\ Classify(CpuWrongState) = "not-eligible"
     /\ ArithmeticClassify(StoppedPriced) = "unbound-price-evidence"
     /\ ArithmeticClassify(CpuPriced) = "unbound-price-evidence"
-    /\ Classify(StoppedPriced) = "not-assessed"
+    /\ Classify(StoppedPriced) = "finding-unpriced"
     /\ PricedSavings(StoppedPriced) = Missing
-    /\ Classify(CpuPriced) = "not-assessed"
+    /\ Classify(CpuPriced) = "finding-unpriced"
     /\ PricedSavings(CpuPriced) = Missing
-    /\ Classify(StoppedBoundary) = "not-assessed"
+    /\ Classify(StoppedBoundary) = "finding-unpriced"
     /\ PricedSavings(StoppedBoundary) = Missing
-    /\ Classify(CpuBoundary) = "not-assessed"
+    /\ Classify(CpuBoundary) = "finding-unpriced"
     /\ PricedSavings(CpuBoundary) = Missing
 
 StoppedHoursAreStrictlyAbove24 ==
     /\ Classify(StoppedDurationBoundary) = "not-eligible"
-    /\ Classify(StoppedAboveDurationBoundary) = "not-assessed"
-    /\ Reason(StoppedAboveDurationBoundary, Classify(StoppedAboveDurationBoundary)) = "unbound-price-evidence"
+    /\ Classify(StoppedAboveDurationBoundary) = "finding-unpriced"
+    /\ Reason(StoppedAboveDurationBoundary, Classify(StoppedAboveDurationBoundary)) = ""
 
 StoppedNoEvidenceHasNoSavings ==
     /\ (\A input \in AllInputs :
@@ -471,9 +479,9 @@ StoppedNoEvidenceHasNoSavings ==
     /\ Reason(StoppedInvalidDuration, Classify(StoppedInvalidDuration)) = "invalid-quantity"
     /\ PricedSavings(StoppedInvalidDuration) = Missing
     /\ Classify(StoppedDurationBoundary) = "not-eligible"
-    /\ Classify(StoppedBoundary) = "not-assessed"
-    /\ Classify(StoppedAboveDurationBoundary) = "not-assessed"
-    /\ Reason(StoppedAboveDurationBoundary, Classify(StoppedAboveDurationBoundary)) = "unbound-price-evidence"
+    /\ Classify(StoppedBoundary) = "finding-unpriced"
+    /\ Classify(StoppedAboveDurationBoundary) = "finding-unpriced"
+    /\ Reason(StoppedAboveDurationBoundary, Classify(StoppedAboveDurationBoundary)) = ""
 
 CpuGatesAreExact ==
     \A input \in AllInputs :
@@ -497,12 +505,12 @@ CpuGatesAreExact ==
     /\ Classify(CpuNoMatchLowHeadroom) = "not-matched"
     /\ Classify(CpuNotCheaper) = "not-matched"
     /\ ArithmeticClassify(CpuPriced) = "unbound-price-evidence"
-    /\ Classify(CpuPriced) = "not-assessed"
+    /\ Classify(CpuPriced) = "finding-unpriced"
     /\ PricedSavings(CpuPriced) = Missing
     /\ ConsumerProjection(CpuNotCheaper) = NoConsumerResult
     /\ Classify(CpuAboveBoundary) = "not-matched"
     /\ ArithmeticClassify(CpuBoundary) = "unbound-price-evidence"
-    /\ Classify(CpuBoundary) = "not-assessed"
+    /\ Classify(CpuBoundary) = "finding-unpriced"
     /\ PricedSavings(CpuBoundary) = Missing
     /\ Classify(CpuMissingWindow) = "not-assessed"
     /\ Classify(MissingCpu) = "not-assessed"
@@ -516,15 +524,21 @@ CpuGatesAreExact ==
 NoScalarPriceClaims ==
     \A input \in AllInputs :
         ArithmeticClassify(input) = "unbound-price-evidence" =>
-            Classify(input) = "not-assessed" /\ PricedSavings(input) = Missing
+            PricedSavings(input) = Missing
                 /\ Guidance(input) = "" /\ ConsumerProjection(input).savings = Missing
+    /\ \A input2 \in AllInputs :
+        (ArithmeticClassify(input2) = "unbound-price-evidence"
+         /\ input2.state = RequiredState(input2.check)
+         /\ DependencyScope(input2)
+         /\ ~(input2.check = CpuCheck /\ input2.target_instance_type = MissingTarget))
+        => Classify(input2) = "finding-unpriced"
     /\ ArithmeticClassify(StoppedPriced) = "unbound-price-evidence"
     /\ ArithmeticClassify(CpuPriced) = "unbound-price-evidence"
-    /\ Classify(StoppedPriced) = "not-assessed"
-    /\ Classify(CpuPriced) = "not-assessed"
-    /\ Classify(StoppedBoundary) = "not-assessed"
-    /\ Classify(CpuBoundary) = "not-assessed"
-    /\ Classify(StoppedLargeCost) = "not-assessed"
+    /\ Classify(StoppedPriced) = "finding-unpriced"
+    /\ Classify(CpuPriced) = "finding-unpriced"
+    /\ Classify(StoppedBoundary) = "finding-unpriced"
+    /\ Classify(CpuBoundary) = "finding-unpriced"
+    /\ Classify(StoppedLargeCost) = "finding-unpriced"
     /\ Classify(CpuAboveBoundary) = "not-matched"
 
 NotAssessedHasNoSavings ==
@@ -559,10 +573,10 @@ ProtectionBlocksGuidance ==
     /\ Classify(NegativeStoppedGib) = "not-assessed"
     /\ Classify(NegativeCpuCost) = "not-assessed"
     /\ Classify(InvalidWindow) = "not-assessed"
-    /\ Classify(StoppedLargeCost) = "not-assessed"
+    /\ Classify(StoppedLargeCost) = "finding-unpriced"
     /\ Classify(CpuMissingTargetType) = "not-assessed"
     /\ Classify(CpuMissingScope) = "not-assessed"
-    /\ Classify(ProtectedCpu) = "not-assessed"
+    /\ Classify(ProtectedCpu) = "finding-unpriced"
     /\ Guidance(ProtectedCpu) = ""
     /\ Reason(CpuMissingTargetType, Classify(CpuMissingTargetType)) = "missing-target-instance-type"
     /\ Reason(CpuMissingScope, Classify(CpuMissingScope)) = "missing-dependency-scope"
@@ -607,13 +621,17 @@ ConsumerBoundaryMatchesPublic ==
         (Classify(input) \notin {"not-matched", "not-eligible"} =>
             ConsumerProjection(input).check_id = CheckID(input)
                 /\ (ConsumerProjection(input).classification = "not-assessed"
-                    => ConsumerProjection(input).reason # ""))
+                    => ConsumerProjection(input).reason # "")
+                /\ (ConsumerProjection(input).classification = "finding-unpriced"
+                    => ConsumerProjection(input).reason = ""))
 
 NoUnverifiedPublication ==
     /\ (public_result.savings \in {Missing, NoSavings} => publication = <<>>)
     /\ (public_result.classification = "not-assessed" => public_result.savings = Missing)
+    /\ (public_result.classification = "finding-unpriced" => public_result.savings = Missing)
     /\ (public_result.classification = "not-matched" => public_result.savings = NoSavings)
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (public_result.classification = "finding-unpriced" => publication = <<>>)
     /\ (public_result.classification = "not-matched" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
@@ -634,31 +652,31 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(StoppedPriced)
     /\ history[1].check_id = "ec2.stopped_attached_charges"
-    /\ history[1].classification = "not-assessed"
+    /\ history[1].classification = "finding-unpriced"
     /\ history[1].account = "123456789012"
     /\ history[1].region = "us-east-1"
     /\ history[1].resource_kind = "AWS::EC2::Instance"
     /\ history[1].resource_id = "i-stopped"
     /\ history[1].evidence_id = "stop-evidence"
     /\ history[1].billing_period = "2026-12"
-    /\ history[1].reason = "unbound-price-evidence"
+    /\ history[1].reason = ""
     /\ history[1].savings = Missing
     /\ history[2] = Result(CpuPriced)
     /\ history[2].check_id = "ec2.low_peak_cpu_memory_headroom"
-    /\ history[2].classification = "not-assessed"
+    /\ history[2].classification = "finding-unpriced"
     /\ history[2].account = "123456789012"
     /\ history[2].region = "us-east-1"
     /\ history[2].resource_kind = "AWS::EC2::Instance"
     /\ history[2].resource_id = "i-running"
     /\ history[2].evidence_id = "run-evidence"
     /\ history[2].billing_period = "2026-12"
-    /\ history[2].reason = "unbound-price-evidence"
+    /\ history[2].reason = ""
     /\ history[2].savings = Missing
     /\ public_result = history[2]
     /\ consumer_result = ConsumerProjection(CpuPriced)
     /\ consumer_result.check_id = "ec2.low_peak_cpu_memory_headroom"
-    /\ consumer_result.classification = "not-assessed"
-    /\ consumer_result.reason = "unbound-price-evidence"
+    /\ consumer_result.classification = "finding-unpriced"
+    /\ consumer_result.reason = ""
     /\ consumer_result.account = "123456789012"
     /\ consumer_result.region = "us-east-1"
     /\ consumer_result.resource_kind = "AWS::EC2::Instance"
@@ -676,8 +694,8 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 16
     /\ history[1] = Result(StoppedPriced)
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].reason = "unbound-price-evidence"
+    /\ history[1].classification = "finding-unpriced"
+    /\ history[1].reason = ""
     /\ history[1].savings = Missing
     /\ history[2] = Result(StoppedNoEvidence)
     /\ history[2].classification = "not-assessed"
@@ -721,8 +739,8 @@ FailureWitness ==
     /\ history[15].input.evidence_id = ""
     /\ history[15].savings = Missing
     /\ history[16].check_id = "ec2.stopped_attached_charges"
-    /\ history[16].classification = "not-assessed"
-    /\ history[16].reason = "unbound-price-evidence"
+    /\ history[16].classification = "finding-unpriced"
+    /\ history[16].reason = ""
     /\ history[2].reason = "missing-attached-charge"
     /\ history[3].reason = "missing-attached-charge"
     /\ history[9].reason = "invalid-rate"
@@ -743,8 +761,8 @@ FailureWitness ==
     /\ consumer_result.resource_id = "i-stopped"
     /\ consumer_result.evidence_id = "stop-evidence"
     /\ consumer_result.billing_period = "2026-12"
-    /\ consumer_result.classification = "not-assessed"
-    /\ consumer_result.reason = "unbound-price-evidence"
+    /\ consumer_result.classification = "finding-unpriced"
+    /\ consumer_result.reason = ""
     /\ consumer_result.savings = Missing
     /\ publication = <<>>
 
@@ -756,13 +774,13 @@ EdgeWitness ==
     /\ call = CallLimit
     /\ Len(history) = 6
     /\ history[1] = Result(StoppedBoundary)
-    /\ history[1].classification = "not-assessed"
+    /\ history[1].classification = "finding-unpriced"
     /\ history[1].savings = Missing
     /\ Classify(StoppedDurationBoundary) = "not-eligible"
     /\ StoppedArithmeticClassify(StoppedDurationBoundary) = "not-eligible"
     /\ history[2] = Result(StoppedLargeCost)
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].reason = "unbound-price-evidence"
+    /\ history[2].classification = "finding-unpriced"
+    /\ history[2].reason = ""
     /\ history[2].input.gib = 1000
     /\ history[2].input.rate = 1000
     /\ history[2].input.eip = 1000
@@ -776,8 +794,8 @@ EdgeWitness ==
     /\ history[4] = NoResult
     /\ history[5] = NoResult
     /\ history[6] = Result(StoppedAboveDurationBoundary)
-    /\ history[6].classification = "not-assessed"
-    /\ history[6].reason = "unbound-price-evidence"
+    /\ history[6].classification = "finding-unpriced"
+    /\ history[6].reason = ""
     /\ history[6].check_id = "ec2.stopped_attached_charges"
     /\ history[6].input.stopped_hours = 26
     /\ history[6].savings = Missing
