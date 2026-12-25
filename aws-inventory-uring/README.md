@@ -62,7 +62,7 @@ Key parity tests in `crates/sdk-services-fastpath/tests/parity.rs`:
 
 `aws-codegen` exposes `aws_codegen::generate_workspace` (plus `generate_service_module` and `generate_dispatch`) over your Smithy JSON service models directory (pinned by `models.lock` in `aws-inventory-v2`) and `published.tsv`:
 
-1. Fetch or point to your local Smithy models checkout (e.g., via `bench/fastpath/scripts/fetch-models.sh` or your `aws-models` checkout matching `models.lock`).
+1. Point to an `aws-models` checkout matching `models.lock`.
 2. Invoke `aws_codegen::generate_workspace(&models_dir, &published_tsv, &out_dir)` from a small driver or `build.rs` targeting `crates/sdk-services-fastpath/src/generated/` (and `generated_dispatch.rs`).
 3. Enable the `generated-dispatch` feature on `sdk-services-fastpath` to compile all 352 generated services into the fast-path dispatch table:
 

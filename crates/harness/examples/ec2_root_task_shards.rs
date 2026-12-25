@@ -10,7 +10,7 @@ use std::{
 };
 use tokio::task::JoinSet;
 
-#[path = "../../../bench/fastpath/fastpath/src/ec2_partition.rs"]
+#[path = "ec2_root_task_shards/partition.rs"]
 mod shard;
 
 type Check<T> = Result<T, &'static str>;
