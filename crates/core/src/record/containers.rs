@@ -1,6 +1,6 @@
 mod indexed;
 
-use super::{FieldId, KeyRef, RecordError, ValueKind, ValueRef, iter, readers, skip};
+use super::{FieldId, KeyRef, RecordError, ValueKind, ValueRef, iter, readers, skip, structure};
 use minicbor::Decoder;
 use std::cmp::Ordering;
 
@@ -109,6 +109,8 @@ impl<'a> ListRef<'a> {
                 offset: encoded.len(),
             });
         }
+        let mut decoder = Decoder::new(bytes);
+        structure::validate(&mut decoder, None)?;
         Ok(list)
     }
 

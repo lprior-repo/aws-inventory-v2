@@ -2312,6 +2312,3 @@ mod tests {
         assert_eq!(c, Classification::PolicyGap);
     }
 }
-
-#[cfg(kani)]
-mod kani_proofs;

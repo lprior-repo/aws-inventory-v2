@@ -259,6 +259,54 @@ fn invalid_idle_timeout_reports_its_value_and_range() {
     }
 }
 
+async fn regional_bundle(sizes: &[usize]) -> Result<Vec<u8>, SweepError> {
+    let directory = tempfile::tempdir().map_err(|_| SweepError::InvalidConfig("tempdir failed"))?;
+    let regions = ["us-east-1", "us-east-2", "us-east-3", "us-east-4"];
+    let mut rows = String::new();
+    for (index, (region, size)) in regions.iter().zip(sizes).enumerate() {
+        std::fs::write(
+            directory.path().join(format!("ca-{index}.pem")),
+            vec![b'A'; *size],
+        ).map_err(|_| SweepError::InvalidConfig("ca write failed"))?;
+        std::fs::write(
+            directory.path().join(format!("credentials-{index}")),
+            format!(
+                "aws_access_key_id = KEY-{index}\naws_secret_access_key = secret-{index}\n"
+            ),
+        ).map_err(|_| SweepError::InvalidConfig("credentials write failed"))?;
+        rows.push_str(&format!(
+            "{region}\thttps://127.0.0.1:19001\tca-{index}.pem\tcredentials-{index}\n"
+        ));
+    }
+    let routes = crate::RegionalEmulators::parse(
+        &format!("home\tus-east-1\n{rows}"),
+        directory.path(),
+    ).map_err(SweepError::InvalidConfig)?;
+    Ok(regional_ca_bundle(&routes).await?)
+}
+
+#[tokio::test]
+async fn regional_ca_bundle_never_exceeds_its_one_mib_limit() -> TestResult {
+    const LIMIT: usize = 1_048_576;
+
+    let exact = regional_bundle(&[LIMIT - 1]).await?;
+    assert_eq!(exact.len(), LIMIT);
+
+    assert!(matches!(
+        regional_bundle(&[LIMIT]).await,
+        Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"))
+    ));
+
+    let pair = regional_bundle(&[LIMIT / 2 - 1, LIMIT / 2 - 1]).await?;
+    assert_eq!(pair.len(), LIMIT);
+
+    assert!(matches!(
+        regional_bundle(&[LIMIT / 2, LIMIT / 2]).await,
+        Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"))
+    ));
+    Ok(())
+}
+
 #[test]
 fn pool_idle_size_rejects_zero_without_an_inactive_connection_cap() -> TestResult {
     let requested = SweepConfig {

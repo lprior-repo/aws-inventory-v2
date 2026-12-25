@@ -1,0 +1,4 @@
+AssessmentWs305.both-findings.expect-violation.cfg	12	Invariant NotReachedBothFindings is violated.
+AssessmentWs305.retired.expect-violation.cfg	12	Invariant NotReachedRetired is violated.
+AssessmentWs305.cleared.expect-violation.cfg	12	Invariant NotReachedCleared is violated.
+AssessmentWs305.recovered.expect-violation.cfg	12	Invariant NotReachedRecovered is violated.

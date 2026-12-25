@@ -216,10 +216,10 @@ impl Input {
     }
 }
 
-fn sum(values: &[u64]) -> u64 {
+fn sum(values: &[u64]) -> Option<u64> {
     values
         .iter()
-        .fold(0, |total, value| total.saturating_add(*value))
+        .try_fold(0_u64, |total, value| total.checked_add(*value))
 }
 
 fn unrecorded_categories() -> Vec<Stage> {
@@ -272,16 +272,14 @@ fn class_counts(input: &Input) -> Result<ClassCounts, Error> {
         denied: key_value(input, &values, "denied")?,
         unclassified: key_value(input, &values, "unclassified")?,
     };
-    input.expect_equal(
-        "class partition",
-        sum(&[
-            counts.enumerate,
-            counts.expand,
-            counts.denied,
-            counts.unclassified,
-        ]),
-        counts.operations,
-    )?;
+    let partition = sum(&[
+        counts.enumerate,
+        counts.expand,
+        counts.denied,
+        counts.unclassified,
+    ])
+    .ok_or_else(|| input.invalid("class partition sum exceeds u64::MAX"))?;
+    input.expect_equal("class partition", partition, counts.operations)?;
     Ok(counts)
 }
 
@@ -320,7 +318,9 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
                 }
             }
             ["operation", _service, _name, status, detail] => {
-                rows = rows.saturating_add(1);
+                rows = rows.checked_add(1).ok_or_else(|| {
+                    input.invalid("overlay row count exceeds u64::MAX")
+                })?;
                 let class = detail.split(',').next().unwrap_or_default();
                 let key = match (*status, class) {
                     ("enumerate", "class=overlay") => "enumerate",
@@ -335,7 +335,9 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
                     }
                 };
                 let entry = counts.entry(key).or_insert(0);
-                *entry = entry.saturating_add(1);
+                *entry = entry.checked_add(1).ok_or_else(|| {
+                    input.invalid("overlay class row count exceeds u64::MAX")
+                })?;
             }
             _ => {}
         }
@@ -413,22 +415,31 @@ fn operation_funnel(
     )?;
 
     let overlay = overlay_counts(overlay, known)?;
-    let callable = overlay.enumerate.saturating_add(overlay.expand);
+    let callable = overlay
+        .enumerate
+        .checked_add(overlay.expand)
+        .ok_or_else(|| models.invalid("callable overlay sum exceeds u64::MAX"))?;
     let excluded = sum(&[
         overlay.denied_overlay,
         overlay.denied_deny_list,
         overlay.deferred,
-    ]);
+    ])
+    .ok_or_else(|| models.invalid("excluded category sum exceeds u64::MAX"))?;
     overlay_partition(callable, excluded, known)?;
+    let candidate = classes
+        .enumerate
+        .checked_add(classes.expand)
+        .ok_or_else(|| models.invalid("candidate operations sum exceeds u64::MAX"))?;
 
-    Ok(build_operation_funnel(known, classes, callable, &overlay))
+    Ok(build_operation_funnel(known, candidate, callable, &overlay, &classes))
 }
 
 fn build_operation_funnel(
     known: u64,
-    classes: ClassCounts,
+    candidate: u64,
     callable: u64,
     overlay: &OverlayCounts,
+    classes: &ClassCounts,
 ) -> Funnel {
     let mut excluded_stages = vec![
         Stage::recorded("denied_by_overlay", overlay.denied_overlay),
@@ -440,10 +451,7 @@ fn build_operation_funnel(
         name: "operations",
         stages: vec![
             Stage::recorded("known_operations", known),
-            Stage::recorded(
-                "candidate_operations",
-                classes.enumerate.saturating_add(classes.expand),
-            ),
+            Stage::recorded("candidate_operations", candidate),
             Stage::recorded("callable_overlay", callable),
             Stage::not_recorded("fixture_tested"),
             Stage::not_recorded("emulator_tested"),
@@ -459,13 +467,16 @@ fn build_operation_funnel(
 }
 
 fn overlay_partition(callable: u64, excluded: u64, known: u64) -> Result<(), Error> {
-    if callable.saturating_add(excluded) == known {
-        Ok(())
-    } else {
-        Err(Error::Invalid {
+    match callable.checked_add(excluded) {
+        Some(total) if total == known => Ok(()),
+        Some(total) => Err(Error::Invalid {
             file: OVERLAY,
-            message: format!("callable {callable} + excluded {excluded} != {known}"),
-        })
+            message: format!("callable {callable} + excluded {excluded} = {total} != {known}"),
+        }),
+        None => Err(Error::Invalid {
+            file: OVERLAY,
+            message: format!("callable {callable} + excluded {excluded} exceeds u64::MAX"),
+        }),
     }
 }
 
@@ -517,5 +528,85 @@ mod tests {
             sha256: "second".to_owned(),
         };
         assert_ne!(digest_inputs(&[&base]), digest_inputs(&[&changed]));
+    }
+
+    #[test]
+    fn class_partition_overflow_is_rejected_instead_of_saturating() {
+        let input = Input {
+            path: CLASSES,
+            text: format!(
+                "operations {}\nenumerate {}\nexpand 1\ndenied 0\nunclassified 0",
+                u64::MAX,
+                u64::MAX
+            ),
+            sha256: "overflow".to_owned(),
+        };
+        assert!(matches!(class_counts(&input), Err(Error::Invalid { .. })));
+    }
+
+    #[test]
+    fn consistent_class_partition_is_accepted() {
+        let input = Input {
+            path: CLASSES,
+            text: "operations 10\nenumerate 4\nexpand 3\ndenied 2\nunclassified 1".to_owned(),
+            sha256: "consistent".to_owned(),
+        };
+        assert!(class_counts(&input).is_ok());
+    }
+
+    #[test]
+    fn overlay_partition_rejects_saturated_equality() {
+        assert!(matches!(
+            overlay_partition(u64::MAX, 1, u64::MAX),
+            Err(Error::Invalid { .. })
+        ));
+        assert!(matches!(
+            overlay_partition(u64::MAX, u64::MAX, u64::MAX),
+            Err(Error::Invalid { .. })
+        ));
+        assert!(overlay_partition(10, 5, 15).is_ok());
+        assert!(matches!(
+            overlay_partition(3, 5, 7),
+            Err(Error::Invalid { .. })
+        ));
+    }
+
+    #[test]
+    fn operation_funnel_rejects_a_saturated_class_partition() {
+        let models = Input {
+            path: MODELS,
+            text: format!("operations {}\nresources 1", u64::MAX),
+            sha256: "models".to_owned(),
+        };
+        let classes = Input {
+            path: CLASSES,
+            text: format!(
+                "operations {}\nenumerate {}\nexpand 1\ndenied 0\nunclassified 0",
+                u64::MAX,
+                u64::MAX
+            ),
+            sha256: "classes".to_owned(),
+        };
+        let plans = Input {
+            path: PLANS,
+            text: format!(
+                "operations {}\nenumerate {}\nexpand 1\nresources 1\nresources_with_read 0\nresources_with_list_and_read 0\nresources_with_list 0\nresources_with_arn 0",
+                u64::MAX,
+                u64::MAX
+            ),
+            sha256: "plans".to_owned(),
+        };
+        let overlay = Input {
+            path: OVERLAY,
+            text: format!(
+                "totals callable_enumerate={}\ncallable_expand=1\ndenied_by_overlay=0\ndeferred=0",
+                u64::MAX
+            ),
+            sha256: "overlay".to_owned(),
+        };
+        assert!(matches!(
+            operation_funnel(&models, &classes, &plans, &overlay),
+            Err(Error::Invalid { .. })
+        ));
     }
 }

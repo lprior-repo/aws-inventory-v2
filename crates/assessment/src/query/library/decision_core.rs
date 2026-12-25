@@ -82,6 +82,7 @@ pub(crate) fn coverage_result_is_complete(
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == (subject_matches && account_matches && region_matches),
 ))]
+#[cfg_attr(flux, flux::sig(fn(subject_matches: bool, account_matches: bool, region_matches: bool) -> bool[subject_matches && account_matches && region_matches]))]
 pub(crate) fn coverage_scope_matches(
     subject_matches: bool,
     account_matches: bool,
@@ -95,6 +96,7 @@ pub(crate) fn coverage_scope_matches(
     result.0 == (has_matching_scope || scope_matches),
     result.1 == (all_matching_complete && (!scope_matches || scope_complete)),
 ))]
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (bool[has_matching_scope || scope_matches], bool[all_matching_complete && (!scope_matches || scope_complete)])))]
 pub(crate) fn coverage_scope_step(
     has_matching_scope: bool,
     all_matching_complete: bool,
@@ -125,6 +127,46 @@ verus! {
 #[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool) -> bool[has_matching_scope && all_matching_complete]))]
 pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_complete: bool) -> bool {
     coverage_result_is_complete(has_matching_scope, all_matching_complete)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(associated => ensures
+    associated == (association_present || instance_present || interface_present),
+))]
+pub(crate) fn eip_has_association_evidence(
+    association_present: bool,
+    instance_present: bool,
+    interface_present: bool,
+) -> bool {
+    association_present || instance_present || interface_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EipAssociationState {
+    Associated,
+    Unassociated,
+    Unknown,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(state => ensures
+    state == if associated {
+        EipAssociationState::Associated
+    } else if complete {
+        EipAssociationState::Unassociated
+    } else {
+        EipAssociationState::Unknown
+    },
+))]
+pub(crate) fn eip_association_state(associated: bool, complete: bool) -> EipAssociationState {
+    if associated {
+        EipAssociationState::Associated
+    } else if complete {
+        EipAssociationState::Unassociated
+    } else {
+        EipAssociationState::Unknown
+    }
 }
 
 #[cfg(inventory_verus)]

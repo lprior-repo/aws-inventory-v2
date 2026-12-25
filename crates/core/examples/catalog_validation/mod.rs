@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::Path;
 pub type Result<T> = std::result::Result<T, String>;
 pub const PHASES: [(&str, &[&str]); 2] = [
@@ -75,6 +76,7 @@ pub fn parse(text: &str) -> Result<Run> {
             ns: Vec::new(),
         },
     ];
+    let mut seen: [HashSet<u64>; 2] = [HashSet::new(), HashSet::new()];
     for (i, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -110,9 +112,14 @@ pub fn parse(text: &str) -> Result<Run> {
             } else {
                 metadata = Some((bytes, digest.to_owned()));
             }
+            seen = [HashSet::new(), HashSet::new()];
         }
         let phase = row.get("phase").and_then(Value::as_str);
-        for ((name, fields), samples) in PHASES.iter().zip(phases.iter_mut()) {
+        for (((name, fields), samples), seen) in PHASES
+            .iter()
+            .zip(phases.iter_mut())
+            .zip(seen.iter_mut())
+        {
             if phase != Some(name) {
                 continue;
             }
@@ -136,6 +143,7 @@ pub fn parse(text: &str) -> Result<Run> {
                 .and_then(Value::as_u64)
                 .filter(|&ns| ns > 0)
                 .ok_or_else(|| format!("{name}: nonpositive/noninteger duration"))?;
+            note_sample(name, row, seen)?;
             samples.ns.push(elapsed);
         }
     }
@@ -151,6 +159,21 @@ pub fn parse(text: &str) -> Result<Run> {
         catalog_sha256,
         phases,
     })
+}
+
+fn note_sample(
+    name: &str,
+    row: &serde_json::Map<String, Value>,
+    seen: &mut HashSet<u64>,
+) -> Result<()> {
+    let sample = row
+        .get("sample")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{name}: missing or invalid sample identifier"))?;
+    if !seen.insert(sample) {
+        return Err(format!("{name}: duplicate sample {sample} within one invocation"));
+    }
+    Ok(())
 }
 
 pub fn compare(old: &Run, new: &Run, thresholds: [f64; 2]) -> Result<Value> {

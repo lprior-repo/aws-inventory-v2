@@ -136,5 +136,57 @@ path = "tests/aiwebs04.rs"
 name = "aiwlambda03"
 path = "tests/aiwlambda03.rs"
 
+[[test]]
+name = "webs01_intake"
+path = "tests/webs01_intake.rs"
+
+[[test]]
+name = "wlambda05"
+path = "tests/wlambda05.rs"
+
+[[test]]
+name = "aiwbalancing01"
+path = "tests/aiwbalancing01.rs"
+
+[[test]]
+name = "aib23"
+path = "tests/aib23.rs"
+
+[[test]]
+name = "aiwrds04"
+path = "tests/aiwrds04.rs"
+
+[[test]]
+name = "aiwcloudwatch01"
+path = "tests/aiwcloudwatch01.rs"
+
+[[test]]
+name = "aiwbackup03"
+path = "tests/aiwbackup03.rs"
+
+[[test]]
+name = "aiwnetwork02"
+path = "tests/aiwnetwork02.rs"
+
+[[test]]
+name = "aiwrds01"
+path = "tests/aiwrds01.rs"
+
+[[test]]
+name = "aiwother04"
+path = "tests/aiwother04.rs"
+
+[[test]]
+name = "aiwec204"
+path = "tests/aiwec204.rs"
+
+[[test]]
+name = "aiwbalancing05"
+path = "tests/aiwbalancing05.rs"
+
+[[test]]
+name = "aiws305"
+path = "tests/aiws305.rs"
+
 [lints]
 workspace = true

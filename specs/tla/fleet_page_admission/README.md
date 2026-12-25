@@ -12,13 +12,14 @@ Runtime mapping:
 | Model | Rust path |
 |---|---|
 | `Capacity` and `SharedCapacityBound` | `crates/sweep/src/execution/shared.rs`: `SharedSweep::new` creates one `PageSlots`; its `Semaphore` is cloned into every account runtime and `reserve` acquires permits before store claims. |
-| `held` / `StartPage` / `FinishPage` | `crates/sweep/src/execution/draining.rs::claim` splits one reserved permit per admitted lease; `crates/sweep/src/execution/draining/admission.rs::settle` carries it through page work and releases it on settlement/drop. |
+| `held` / `StartPage` / `FinishPage` | `held` is a set of permit tokens `[account |-> a, slot |-> s]`; `crates/sweep/src/execution/shared.rs::reserve_batch` merges up to `CLAIM_BATCH` permits for one account and `draining.rs::claim` splits one reserved permit per admitted lease, so a single account can hold several tokens at once; `crates/sweep/src/execution/draining/admission.rs::settle` carries each through page work and releases it on settlement/drop. |
 | `cancelled[account]` / `CancelTarget` | `crates/sweep/src/execution/shared.rs::run_with_quota_mode` creates account runtime with that run's cancellation token and quota executor; fleet `crates/fleet/src/orchestration.rs::execute` creates a child token per target. |
 
-The positive config uses two accounts, one shared slot, and no fault switches.
-The model tracks the available permit separately from account holders, so
-`SharedCapacityBound` proves permit conservation across acquire, normal finish,
-and cancellation drain. After the target account is cancelled, `DrainAccount`
+The positive config uses two accounts, two shared slots, and no fault switches,
+so one account can hold multiple permits at the same time.
+The model tracks the available permit separately from the held permit tokens, so
+`SharedCapacityBound` (`available + Cardinality(held) = Capacity`) proves permit
+conservation across acquire, normal finish, and cancellation drain. After the target account is cancelled, `DrainAccount`
 returns any permit it held and marks it drained; this allows the other account
 to acquire, finish, and reacquire the shared slot while remaining uncancelled.
 `DrainedAccountHasNoPermit` checks cleanup, and `DrainRequiresCancellation`
