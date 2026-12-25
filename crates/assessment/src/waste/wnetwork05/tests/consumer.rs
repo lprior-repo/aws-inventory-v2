@@ -745,3 +745,85 @@ fn public_consumer_treats_empty_subject_as_unscoped_for_conflicts() {
         })
     ));
 }
+
+#[test]
+fn missing_subject_alone_is_assessed_as_its_own_outcome() {
+    let mut missing = base(PolicyId::OrphanedInterfaceEndpoint);
+    missing.subject = None;
+    assert_eq!(consume(&[missing]), vec![assess(missing)]);
+}
+
+#[test]
+fn repeated_missing_subject_is_published_once() {
+    let mut missing = base(PolicyId::OrphanedInterfaceEndpoint);
+    missing.subject = None;
+    assert_eq!(consume(&[missing, missing]), vec![assess(missing)]);
+}
+
+#[test]
+fn missing_subject_beside_scoped_evidence_is_conflicting_in_both_orders() {
+    let valid = base(PolicyId::OrphanedInterfaceEndpoint);
+    let mut missing = valid;
+    missing.subject = None;
+    let forward = consume(&[valid, missing]);
+    let reverse = consume(&[missing, valid]);
+    assert_eq!(forward, reverse);
+    assert_eq!(
+        forward,
+        vec![Assessment::Unknown {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: UnknownReason::ConflictingEvidence,
+        }]
+    );
+}
+
+#[test]
+fn differing_price_component_is_conflicting_evidence_in_both_orders() {
+    let first = base(PolicyId::OrphanedInterfaceEndpoint);
+    let mut second = first;
+    if let Some(price) = second.prices.eni_hourly.as_mut() {
+        price.micro_usd_per_unit_hour = 2_000_000;
+    }
+    let forward = consume(&[first, second]);
+    let reverse = consume(&[second, first]);
+    assert_eq!(forward, reverse);
+    assert_eq!(
+        forward,
+        vec![Assessment::Unknown {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: UnknownReason::ConflictingEvidence,
+        }]
+    );
+}
+
+#[test]
+fn consumed_batch_output_is_invariant_under_permutation() {
+    let ipam = base(PolicyId::UnassociatedIpamAllocationCost);
+    let endpoint = base(PolicyId::OrphanedInterfaceEndpoint);
+    let mut conflict = endpoint;
+    conflict.inventory_scope = Some(InventoryScope::Incomplete);
+    let mut missing = endpoint;
+    missing.subject = None;
+    let batch = [endpoint, conflict, missing, ipam];
+    let expected = consume(&batch);
+    let indices = [0_usize, 1, 2, 3];
+    for first in indices {
+        for second in indices {
+            for third in indices {
+                for fourth in indices {
+                    let order = [first, second, third, fourth];
+                    let mut sorted = order;
+                    sorted.sort_unstable();
+                    if sorted != indices {
+                        continue;
+                    }
+                    let permuted: Vec<_> = order
+                        .iter()
+                        .filter_map(|&index| batch.get(index).copied())
+                        .collect();
+                    assert_eq!(consume(&permuted), expected, "order {order:?}");
+                }
+            }
+        }
+    }
+}

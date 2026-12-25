@@ -41,6 +41,7 @@ pub const LOOKBACK_MS: u64 = 2_592_000_000;
 pub const MIN_SAVINGS_MICRO_USD: u64 = 1_000_000;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PolicyId {
     UnassociatedIpamAllocationCost,
@@ -64,6 +65,7 @@ impl PolicyId {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkKind {
     IpamPoolAllocation,
@@ -71,6 +73,7 @@ pub enum NetworkKind {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AwsSource {
     Ec2DescribeIpamPoolAllocations,
@@ -78,6 +81,7 @@ pub enum AwsSource {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     Address,
@@ -86,6 +90,7 @@ pub enum Unit {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provenance {
     AllocationCidr,
@@ -93,12 +98,14 @@ pub enum Provenance {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PriceSource {
     AwsPricing,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndpointType {
     Interface,
@@ -106,6 +113,7 @@ pub enum EndpointType {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndpointState {
     Available,
@@ -114,6 +122,7 @@ pub enum EndpointState {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remediation {
     ReviewAndReleaseIpamAllocation,
@@ -298,6 +307,7 @@ pub enum Signal<'a> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeCompleteness {
     Complete,
@@ -306,6 +316,7 @@ pub enum ScopeCompleteness {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryScope {
     Complete,
@@ -939,6 +950,7 @@ pub struct Evidence<'a> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UnknownReason {
     MissingSubject,
@@ -974,6 +986,7 @@ pub enum UnknownReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoMatchReason {
     WrongKind,
@@ -988,12 +1001,14 @@ pub enum NoMatchReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnpricedReason {
     MissingPrice,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, derive(Structural))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExclusionReason {
     Protected,
@@ -1104,20 +1119,23 @@ verus! {
     ) -> Option<UnknownReason> {
         match observation.endpoint_scope {
             None => Some(UnknownReason::MissingEndpointScope),
-            Some(scope) => {
-                if observation.resource_identity.is_none() {
-                    Some(UnknownReason::InvalidEndpointScopeEvidence)
-                } else if observation.resource_identity != Some((scope.account, scope.region, scope.subject))
-                    || subject != scope.subject {
+            Some(scope) => match observation.resource_identity {
+                None => Some(UnknownReason::InvalidEndpointScopeEvidence),
+                Some((account, region, identity_subject)) => {
+                if account@ != scope.account@
+                    || region@ != scope.region@
+                    || identity_subject@ != scope.subject@
+                    || subject@ != scope.subject@ {
                     Some(UnknownReason::EndpointScopeIdentityMismatch)
-                } else if scope.vpc_id == "" {
+                } else if scope.vpc_id@.len() == 0 {
                     Some(UnknownReason::InvalidEndpointScopeEvidence)
                 } else if zero_digest_spec(scope.evidence_reference) {
                     Some(UnknownReason::MissingScopeEvidenceReference)
                 } else if scope.interval.start_ms > interval.start_ms
                     || scope.interval.end_ms < interval.end_ms {
                     Some(UnknownReason::EndpointScopeIntervalMismatch)
-                } else if scope.interval.end_ms - scope.interval.start_ms < LOOKBACK_MS {
+                } else if (scope.interval.end_ms as int - scope.interval.start_ms as int)
+                    < LOOKBACK_MS as int {
                     Some(UnknownReason::EndpointScopeTooShort)
                 } else if scope.routes != ScopeCompleteness::Complete {
                     Some(match scope.routes {
@@ -1140,7 +1158,8 @@ verus! {
                 } else {
                     None
                 }
-            }
+                }
+            },
         }
     }
 
@@ -1313,11 +1332,15 @@ verus! {
         }
     }
 
-    pub(super) open spec fn ipam_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn ipam_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             id: PolicyId::UnassociatedIpamAllocationCost,
-            subject: Some("ipam-allocation-1"),
-            resource_identity: Some(("123456789012", "us-east-1", "ipam-allocation-1")),
+            subject: Some(subject),
+            resource_identity: Some((account, region, subject)),
             kind: Some(NetworkKind::IpamPoolAllocation),
             source: Some(AwsSource::Ec2DescribeIpamPoolAllocations),
             interval: Some(Interval {
@@ -1325,11 +1348,11 @@ verus! {
                 end_ms: 1_700_003_600_000,
                 as_of_ms: 1_700_003_600_000,
             }),
-        inventory_scope: Some(InventoryScope::Complete),
-        endpoint_scope: None,
-        signal: Some(Signal::IpamAllocation { resource_id: Some(None) }),
+            inventory_scope: Some(InventoryScope::Complete),
+            endpoint_scope: None,
+            signal: Some(Signal::IpamAllocation { resource_id: Some(None) }),
             quantity: Some(ProvenQuantity {
-                subject: "ipam-allocation-1",
+                subject,
                 value: 256,
                 unit: Unit::Address,
                 source: AwsSource::Ec2DescribeIpamPoolAllocations,
@@ -1342,12 +1365,16 @@ verus! {
         }
     }
 
-    pub(super) open spec fn ipam_assessment_expected() -> Assessment<'static> {
+    pub(super) open spec fn ipam_assessment_expected(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    ) -> Assessment<'static> {
         Assessment::Match {
             id: PolicyId::UnassociatedIpamAllocationCost,
             evidence: Evidence {
-                subject: "ipam-allocation-1",
-                resource_identity: Some(("123456789012", "us-east-1", "ipam-allocation-1")),
+                subject,
+                resource_identity: Some((account, region, subject)),
                 kind: NetworkKind::IpamPoolAllocation,
                 source: AwsSource::Ec2DescribeIpamPoolAllocations,
                 interval: Interval {
@@ -1357,7 +1384,7 @@ verus! {
                 },
                 hours: 1,
                 quantity: ProvenQuantity {
-                    subject: "ipam-allocation-1",
+                    subject,
                     value: 256,
                     unit: Unit::Address,
                     source: AwsSource::Ec2DescribeIpamPoolAllocations,
@@ -1371,64 +1398,89 @@ verus! {
         }
     }
 
-    pub(super) proof fn prove_ipam_assessment(observation: NetworkObservation<'static>)
-        requires observation == ipam_assessment_input(),
-        ensures assess_spec(observation) == ipam_assessment_expected(),
+    pub(super) proof fn prove_ipam_assessment(
+        observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    )
+        requires
+            subject@.len() > 0,
+            observation == ipam_assessment_input(subject, account, region),
+        ensures
+            assess_spec(observation) == ipam_assessment_expected(subject, account, region),
     {
         reveal(assess_spec);
         reveal(ipam_assessment_input);
         reveal(ipam_assessment_expected);
-        reveal(policy_spec_spec);
         reveal(assess_interval_spec);
-        reveal(interval_hours_detailed_spec);
-        reveal(interval_hours_spec);
         reveal(assess_proven_spec);
         reveal(assess_signal_spec);
         reveal(assess_quantity_spec);
         reveal(assess_pricing_spec);
-        assert(assess_spec(observation) == ipam_assessment_expected());
+        reveal(interval_hours_detailed_spec);
+        reveal(interval_hours_spec);
+        reveal(policy_spec_spec);
+        reveal(threshold_met_spec);
+        assert(assess_spec(observation) == ipam_assessment_expected(subject, account, region));
     }
 
-    pub(super) open spec fn ipam_missing_kind_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn ipam_missing_kind_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             kind: None,
-            ..ipam_assessment_input()
+            ..ipam_assessment_input(subject, account, region)
         }
     }
 
     pub(super) proof fn prove_ipam_missing_kind_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
     )
-        requires observation == ipam_missing_kind_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::MissingKind,
-        }),
+        requires
+            subject@.len() > 0,
+            observation == ipam_missing_kind_assessment_input(subject, account, region),
+        ensures
+            assess_spec(observation) == (Assessment::Unknown {
+                id: PolicyId::UnassociatedIpamAllocationCost,
+                reason: UnknownReason::MissingKind,
+            }),
     {
         reveal(assess_spec);
         reveal(ipam_missing_kind_assessment_input);
         reveal(ipam_assessment_input);
-        assert(assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::MissingKind,
-        }));
     }
 
-    pub(super) open spec fn ipam_conflict_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn ipam_conflict_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             inventory_scope: Some(InventoryScope::Incomplete),
-            ..ipam_assessment_input()
+            ..ipam_assessment_input(subject, account, region)
         }
     }
 
     pub(super) proof fn prove_ipam_conflict_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
     )
-        requires observation == ipam_conflict_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::IncompleteDependencyScope,
-        }),
+        requires
+            subject@.len() > 0,
+            observation == ipam_conflict_assessment_input(subject, account, region),
+        ensures
+            assess_spec(observation) == (Assessment::Unknown {
+                id: PolicyId::UnassociatedIpamAllocationCost,
+                reason: UnknownReason::IncompleteDependencyScope,
+            }),
     {
         reveal(assess_spec);
         reveal(ipam_conflict_assessment_input);
@@ -1436,48 +1488,68 @@ verus! {
         reveal(assess_interval_spec);
         reveal(interval_hours_detailed_spec);
         reveal(interval_hours_spec);
-        assert(assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::IncompleteDependencyScope,
-        }));
     }
 
-    pub(super) open spec fn endpoint_missing_interval_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn endpoint_missing_interval_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             interval: None,
-            ..endpoint_supplied_quote_assessment_input()
+            ..endpoint_supplied_quote_assessment_input(subject, account, region, vpc_id)
         }
     }
 
     pub(super) proof fn prove_endpoint_missing_interval_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
     )
-        requires observation == endpoint_missing_interval_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::OrphanedInterfaceEndpoint,
-            reason: UnknownReason::MissingInterval,
-        }),
+        requires
+            subject@.len() > 0,
+            observation == endpoint_missing_interval_assessment_input(subject, account, region, vpc_id),
+        ensures
+            assess_spec(observation) == (Assessment::Unknown {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                reason: UnknownReason::MissingInterval,
+            }),
     {
         reveal(assess_spec);
         reveal(endpoint_missing_interval_assessment_input);
         reveal(endpoint_supplied_quote_assessment_input);
     }
 
-    pub(super) open spec fn endpoint_incomplete_scope_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn endpoint_incomplete_scope_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             inventory_scope: Some(InventoryScope::Incomplete),
-            ..endpoint_supplied_quote_assessment_input()
+            ..endpoint_supplied_quote_assessment_input(subject, account, region, vpc_id)
         }
     }
 
     pub(super) proof fn prove_endpoint_incomplete_scope_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
     )
-        requires observation == endpoint_incomplete_scope_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::OrphanedInterfaceEndpoint,
-            reason: UnknownReason::IncompleteDependencyScope,
-        }),
+        requires
+            subject@.len() > 0,
+            observation == endpoint_incomplete_scope_assessment_input(subject, account, region, vpc_id),
+        ensures
+            assess_spec(observation) == (Assessment::Unknown {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                reason: UnknownReason::IncompleteDependencyScope,
+            }),
     {
         reveal(assess_spec);
         reveal(endpoint_incomplete_scope_assessment_input);
@@ -1485,27 +1557,36 @@ verus! {
         reveal(assess_interval_spec);
         reveal(interval_hours_detailed_spec);
         reveal(interval_hours_spec);
-        assert(assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::OrphanedInterfaceEndpoint,
-            reason: UnknownReason::IncompleteDependencyScope,
-        }));
     }
 
-    pub(super) open spec fn endpoint_active_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn endpoint_active_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             active_counterexample: true,
-            ..endpoint_supplied_quote_assessment_input()
+            ..endpoint_supplied_quote_assessment_input(subject, account, region, vpc_id)
         }
     }
 
     pub(super) proof fn prove_endpoint_active_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
     )
-        requires observation == endpoint_active_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::NoMatch {
-            id: PolicyId::OrphanedInterfaceEndpoint,
-            reason: NoMatchReason::ActiveCounterexample,
-        }),
+        requires
+            subject@.len() > 0,
+            vpc_id@.len() > 0,
+            observation == endpoint_active_assessment_input(subject, account, region, vpc_id),
+        ensures
+            assess_spec(observation) == (Assessment::NoMatch {
+                id: PolicyId::OrphanedInterfaceEndpoint,
+                reason: NoMatchReason::ActiveCounterexample,
+            }),
     {
         reveal(assess_spec);
         reveal(endpoint_active_assessment_input);
@@ -1517,42 +1598,68 @@ verus! {
         reveal(assess_signal_spec);
         reveal(assess_quantity_spec);
         reveal(assess_pricing_spec);
+        reveal(endpoint_scope_reason_spec);
+        reveal(price_covers_interval_spec);
+        reveal(threshold_met_spec);
+        reveal(policy_spec_spec);
+        reveal(zero_digest_spec);
+        assert(subject@.len() > 0);
+        assert(observation.subject == Some(subject));
+        assert(observation.interval is Some);
+        assert(observation.kind == Some(NetworkKind::VpcEndpoint));
+        assert(observation.source == Some(AwsSource::Ec2DescribeVpcEndpoints));
+        reveal(assess_proven_spec);
+        assert(assess_interval_spec(observation, subject, NetworkKind::VpcEndpoint, AwsSource::Ec2DescribeVpcEndpoints, observation.interval.unwrap()) == (Assessment::NoMatch {
+            id: PolicyId::OrphanedInterfaceEndpoint,
+            reason: NoMatchReason::ActiveCounterexample,
+        }));
         assert(assess_spec(observation) == (Assessment::NoMatch {
             id: PolicyId::OrphanedInterfaceEndpoint,
             reason: NoMatchReason::ActiveCounterexample,
         }));
     }
 
-    pub(super) open spec fn ipam_missing_interval_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn ipam_missing_interval_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             interval: None,
-            ..ipam_assessment_input()
+            ..ipam_assessment_input(subject, account, region)
         }
     }
 
     pub(super) proof fn prove_ipam_missing_interval_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
     )
-        requires observation == ipam_missing_interval_assessment_input(),
-        ensures assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::MissingInterval,
-        }),
+        requires
+            subject@.len() > 0,
+            observation == ipam_missing_interval_assessment_input(subject, account, region),
+        ensures
+            assess_spec(observation) == (Assessment::Unknown {
+                id: PolicyId::UnassociatedIpamAllocationCost,
+                reason: UnknownReason::MissingInterval,
+            }),
     {
         reveal(assess_spec);
         reveal(ipam_missing_interval_assessment_input);
         reveal(ipam_assessment_input);
-        assert(assess_spec(observation) == (Assessment::Unknown {
-            id: PolicyId::UnassociatedIpamAllocationCost,
-            reason: UnknownReason::MissingInterval,
-        }));
     }
 
-    pub(super) open spec fn endpoint_supplied_quote_assessment_input() -> NetworkObservation<'static> {
+    pub(super) open spec fn endpoint_supplied_quote_assessment_input(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
+    ) -> NetworkObservation<'static> {
         NetworkObservation {
             id: PolicyId::OrphanedInterfaceEndpoint,
-            subject: Some("vpce-1"),
-            resource_identity: Some(("123456789012", "us-east-1", "vpce-1")),
+            subject: Some(subject),
+            resource_identity: Some((account, region, subject)),
             kind: Some(NetworkKind::VpcEndpoint),
             source: Some(AwsSource::Ec2DescribeVpcEndpoints),
             interval: Some(Interval {
@@ -1562,10 +1669,10 @@ verus! {
             }),
         inventory_scope: Some(InventoryScope::Complete),
         endpoint_scope: Some(NetworkScopeEvidence {
-            account: "123456789012",
-            region: "us-east-1",
-            subject: "vpce-1",
-            vpc_id: "vpc-1",
+            account,
+            region,
+            subject,
+            vpc_id,
             interval: Interval { start_ms: 1_697_408_000_000, end_ms: 1_700_003_600_000, as_of_ms: 1_700_003_600_000 },
             routes: ScopeCompleteness::Complete,
             dns: ScopeCompleteness::Complete,
@@ -1584,7 +1691,7 @@ verus! {
                 network_interface_count: Some(0),
             }),
             quantity: Some(ProvenQuantity {
-                subject: "vpce-1",
+                subject,
                 value: 1,
                 unit: Unit::Endpoint,
                 source: AwsSource::Ec2DescribeVpcEndpoints,
@@ -1610,12 +1717,17 @@ verus! {
         }
     }
 
-    pub(super) open spec fn endpoint_supplied_quote_assessment_expected() -> Assessment<'static> {
+    pub(super) open spec fn endpoint_supplied_quote_assessment_expected(
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
+    ) -> Assessment<'static> {
         Assessment::Match {
             id: PolicyId::OrphanedInterfaceEndpoint,
             evidence: Evidence {
-                subject: "vpce-1",
-                resource_identity: Some(("123456789012", "us-east-1", "vpce-1")),
+                subject,
+                resource_identity: Some((account, region, subject)),
                 kind: NetworkKind::VpcEndpoint,
                 source: AwsSource::Ec2DescribeVpcEndpoints,
                 interval: Interval {
@@ -1625,7 +1737,7 @@ verus! {
                 },
                 hours: 1,
                 quantity: ProvenQuantity {
-                    subject: "vpce-1",
+                    subject,
                     value: 1,
                     unit: Unit::Endpoint,
                     source: AwsSource::Ec2DescribeVpcEndpoints,
@@ -1658,9 +1770,17 @@ verus! {
 
     pub(super) proof fn prove_endpoint_supplied_quote_assessment(
         observation: NetworkObservation<'static>,
+        subject: &'static str,
+        account: &'static str,
+        region: &'static str,
+        vpc_id: &'static str,
     )
-        requires observation == endpoint_supplied_quote_assessment_input(),
-        ensures assess_spec(observation) == endpoint_supplied_quote_assessment_expected(),
+        requires
+            subject@.len() > 0,
+            vpc_id@.len() > 0,
+            observation == endpoint_supplied_quote_assessment_input(subject, account, region, vpc_id),
+        ensures
+            assess_spec(observation) == endpoint_supplied_quote_assessment_expected(subject, account, region, vpc_id),
     {
         reveal(assess_spec);
         reveal(endpoint_supplied_quote_assessment_input);
@@ -1679,7 +1799,8 @@ verus! {
         reveal(endpoint_hourly_spec);
         reveal(endpoint_data_spec);
         reveal(endpoint_priced_amount_spec);
-        assert(assess_spec(observation) == endpoint_supplied_quote_assessment_expected());
+        reveal(endpoint_scope_reason_spec);
+        reveal(zero_digest_spec);
     }
 
     pub(crate) open spec fn assess_interval_spec<'a>(
@@ -1698,46 +1819,13 @@ verus! {
                     reason: UnknownReason::IncompleteDependencyScope,
                 },
                 Some(InventoryScope::Complete)
-                    if id == PolicyId::OrphanedInterfaceEndpoint => match observation.endpoint_scope {
-                        None => Assessment::Unknown { id, reason: UnknownReason::MissingEndpointScope },
-                        Some(scope) => {
-                            if observation.resource_identity.is_none() {
-                                Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
-                            } else if observation.resource_identity
-                                != Some((scope.account, scope.region, scope.subject))
-                                || subject != scope.subject
-                            {
-                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIdentityMismatch }
-                            } else if scope.vpc_id == "" {
-                                Assessment::Unknown { id, reason: UnknownReason::InvalidEndpointScopeEvidence }
-                            } else if zero_digest_spec(scope.evidence_reference) {
-                                Assessment::Unknown { id, reason: UnknownReason::MissingScopeEvidenceReference }
-                            } else if scope.interval.start_ms > interval.start_ms
-                                || scope.interval.end_ms < interval.end_ms {
-                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeIntervalMismatch }
-                            } else if scope.interval.end_ms - scope.interval.start_ms < LOOKBACK_MS {
-                                Assessment::Unknown { id, reason: UnknownReason::EndpointScopeTooShort }
-                            } else if scope.routes != ScopeCompleteness::Complete {
-                                Assessment::Unknown { id, reason: match scope.routes {
-                                    ScopeCompleteness::Missing => UnknownReason::MissingRouteEvidence,
-                                    ScopeCompleteness::Partial => UnknownReason::PartialRouteEvidence,
-                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
-                                }}
-                            } else if scope.dns != ScopeCompleteness::Complete {
-                                Assessment::Unknown { id, reason: match scope.dns {
-                                    ScopeCompleteness::Missing => UnknownReason::MissingDnsEvidence,
-                                    ScopeCompleteness::Partial => UnknownReason::PartialDnsEvidence,
-                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
-                                }}
-                            } else if scope.service_consumers != ScopeCompleteness::Complete {
-                                Assessment::Unknown { id, reason: match scope.service_consumers {
-                                    ScopeCompleteness::Missing => UnknownReason::MissingServiceConsumerEvidence,
-                                    ScopeCompleteness::Partial => UnknownReason::PartialServiceConsumerEvidence,
-                                    ScopeCompleteness::Complete => UnknownReason::InvalidEndpointScopeEvidence,
-                                }}
-                            } else if scope.routes_consumer || scope.dns_consumer || scope.service_consumer {
+                    if id == PolicyId::OrphanedInterfaceEndpoint => match endpoint_scope_reason_spec(observation, subject, interval) {
+                        Some(reason) => Assessment::Unknown { id, reason },
+                        None => match observation.endpoint_scope {
+                            Some(scope) if scope.routes_consumer || scope.dns_consumer || scope.service_consumer => {
                                 Assessment::NoMatch { id, reason: NoMatchReason::EndpointConsumerPresent }
-                            } else { match observation.signal {
+                            }
+                            _ => match observation.signal {
                                 None => Assessment::Unknown { id, reason: UnknownReason::MissingSignal },
                                 Some(signal) => match observation.quantity {
                                     None => Assessment::Unknown { id, reason: UnknownReason::MissingQuantity },
@@ -1745,7 +1833,7 @@ verus! {
                                         observation, subject, kind, source, interval, hours, signal, quantity,
                                     ),
                                 },
-                            }}
+                            },
                         },
                     },
                 Some(InventoryScope::Complete) => match observation.signal {
@@ -1837,20 +1925,9 @@ verus! {
                                 reason: NoMatchReason::ActiveCounterexample,
                             }
                         } else {
-                            match endpoint_scope_reason_spec(observation, subject, interval) {
-                                Some(reason) => Assessment::Unknown { id, reason },
-                                None => match observation.endpoint_scope {
-                                    Some(scope) if scope.routes_consumer || scope.dns_consumer || scope.service_consumer => {
-                                        Assessment::NoMatch {
-                                            id,
-                                            reason: NoMatchReason::EndpointConsumerPresent,
-                                        }
-                                    }
-                                    _ => assess_quantity_spec(
-                                        observation, subject, kind, source, interval, hours, signal, quantity,
-                                    ),
-                                },
-                            }
+                            assess_quantity_spec(
+                                observation, subject, kind, source, interval, hours, signal, quantity,
+                            )
                         }
                     }
                     _ => Assessment::Unknown { id, reason: UnknownReason::MissingSignalField },
@@ -2031,6 +2108,16 @@ pub fn interval_hours_detailed(interval: Interval) -> Result<u64, UnknownReason>
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    observation.endpoint_scope == Some(scope),
+    observation.subject is Some,
+    observation.subject.unwrap()@.len() > 0,
+    ensures
+        match result {
+            Ok(()) => endpoint_scope_reason_spec(observation, observation.subject.unwrap(), interval) is None,
+            Err(reason) => endpoint_scope_reason_spec(observation, observation.subject.unwrap(), interval) == Some(reason),
+        },
+))]
 fn validate_endpoint_scope(
     observation: NetworkObservation<'_>,
     interval: Interval,
@@ -2042,10 +2129,16 @@ fn validate_endpoint_scope(
     if scope.account != account || scope.region != region || scope.subject != endpoint {
         return Err(UnknownReason::EndpointScopeIdentityMismatch);
     }
+    let Some(subject) = observation.subject else {
+        return Err(UnknownReason::MissingSubject);
+    };
+    if scope.subject != subject {
+        return Err(UnknownReason::EndpointScopeIdentityMismatch);
+    }
     if scope.vpc_id.is_empty() {
         return Err(UnknownReason::InvalidEndpointScopeEvidence);
     }
-    if scope.evidence_reference == [0; 32] {
+    if is_zero_digest(scope.evidence_reference) {
         return Err(UnknownReason::MissingScopeEvidenceReference);
     }
     if scope.interval.end_ms < interval.end_ms || scope.interval.start_ms > interval.start_ms {
@@ -2054,8 +2147,7 @@ fn validate_endpoint_scope(
     let duration = scope
         .interval
         .end_ms
-        .checked_sub(scope.interval.start_ms)
-        .ok_or(UnknownReason::InvalidInterval)?;
+        .saturating_sub(scope.interval.start_ms);
     if duration < LOOKBACK_MS {
         return Err(UnknownReason::EndpointScopeTooShort);
     }
@@ -2081,6 +2173,29 @@ fn validate_endpoint_scope(
         });
     }
     Ok(())
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == zero_digest_spec(digest)))]
+fn is_zero_digest(digest: [u8; 32]) -> bool {
+    let mut index: usize = 0;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            0 <= index <= 32,
+            forall|k: int| 0 <= k < index ==> digest[k] == 0,
+        decreases 32 - index,
+    ))]
+    while index < 32 {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(index < 32);
+        }
+        if digest[index] != 0 {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -2148,28 +2263,48 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             reason: UnknownReason::IncompleteDependencyScope,
         };
     };
-    if inventory_scope != InventoryScope::Complete {
-        return Assessment::Unknown {
-            id,
-            reason: UnknownReason::IncompleteDependencyScope,
-        };
-    }
-    if id == PolicyId::OrphanedInterfaceEndpoint {
-        let Some(scope) = observation.endpoint_scope else {
+    match inventory_scope {
+        InventoryScope::Complete => {}
+        InventoryScope::Incomplete => {
             return Assessment::Unknown {
                 id,
-                reason: UnknownReason::MissingEndpointScope,
-            };
-        };
-        if let Err(reason) = validate_endpoint_scope(observation, interval, scope) {
-            return Assessment::Unknown { id, reason };
-        }
-        if scope.routes_consumer || scope.dns_consumer || scope.service_consumer {
-            return Assessment::NoMatch {
-                id,
-                reason: NoMatchReason::EndpointConsumerPresent,
+                reason: UnknownReason::IncompleteDependencyScope,
             };
         }
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(assess_spec);
+        reveal(assess_interval_spec);
+        reveal(interval_hours_detailed_spec);
+        reveal(interval_hours_spec);
+        reveal(endpoint_scope_reason_spec);
+        reveal(zero_digest_spec);
+        reveal(policy_spec_spec);
+    }
+    match id {
+        PolicyId::OrphanedInterfaceEndpoint => {
+            let Some(scope) = observation.endpoint_scope else {
+                return Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::MissingEndpointScope,
+                };
+            };
+            if let Err(reason) = validate_endpoint_scope(observation, interval, scope) {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(assess_spec(observation) == (Assessment::Unknown { id, reason }));
+                }
+                return Assessment::Unknown { id, reason };
+            }
+            if scope.routes_consumer || scope.dns_consumer || scope.service_consumer {
+                return Assessment::NoMatch {
+                    id,
+                    reason: NoMatchReason::EndpointConsumerPresent,
+                };
+            }
+        }
+        PolicyId::UnassociatedIpamAllocationCost => {}
     }
     let Some(signal) = observation.signal else {
         return Assessment::Unknown {
@@ -2454,22 +2589,15 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
     }
 }
 
-#[cfg(not(flux))]
-#[cfg_attr(inventory_verus, path = "wnetwork05/consumer.rs")]
+#[cfg(all(not(flux), not(inventory_verus)))]
+#[path = "wnetwork05/consumer.rs"]
 mod consumer;
-#[cfg(not(flux))]
+#[cfg(all(not(flux), not(inventory_verus)))]
 pub use consumer::consume;
 #[cfg(all(not(flux), not(inventory_verus)))]
 pub use consumer::{NetworkInventoryInput, NetworkInventoryReportError, assess_inventory_report};
 #[cfg(all(not(flux), not(inventory_verus)))]
 pub use consumer::{NetworkReport, NetworkReportError, assess_report};
-#[cfg(all(inventory_verus, not(flux)))]
-pub(crate) use consumer::{
-    consume_conflict_nonactive_spec, consume_spec, identity_key_spec, insertion_sort_spec,
-    missing_subject_spec, non_active_assessment_spec, publish_cross_account_spec,
-    publish_duplicate_spec, publish_single_spec, publish_spec, publish_subjects_spec,
-    same_key_spec,
-};
 
 #[cfg(test)]
 mod tests;

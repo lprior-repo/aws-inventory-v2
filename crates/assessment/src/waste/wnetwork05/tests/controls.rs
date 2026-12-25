@@ -375,6 +375,22 @@ fn network_scope_controls_reject_incomplete_evidence() {
 }
 
 #[test]
+fn endpoint_scope_subject_must_match_observation_subject() {
+    let mut observation = base(PolicyId::OrphanedInterfaceEndpoint);
+    observation.subject = Some("other-endpoint");
+    if let Some(quantity) = observation.quantity.as_mut() {
+        quantity.subject = "other-endpoint";
+    }
+    assert!(matches!(
+        assess(observation),
+        Assessment::Unknown {
+            reason: U::EndpointScopeIdentityMismatch,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn preserves_all_independent_controls() {
     assert_eq!(CONTROLS.len() * 2, 178);
     for (ipam, endpoint) in CONTROLS {
