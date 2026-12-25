@@ -200,6 +200,7 @@ impl IndexedRate {
             || !matches!(self.term_type.as_str(), "OnDemand" | "Reserved")
             || !self.applies_to.is_empty()
             || self.end_range != "Inf"
+            || self.begin_range.is_empty()
             || !self.begin_range.bytes().all(|byte| byte == b'0')
         {
             return None;
