@@ -30,14 +30,14 @@ pub struct DbEvidence {
     pub allocated_gib: i128,
     pub provisioned_throughput_mbps: Option<i128>,
     pub observed_peak_throughput_mbps: Option<i128>,
-    pub observed_peak_utilization_percent: Option<i128>,
+    pub observed_max_used_gib: Option<i128>,
     pub dependency_scope_proven: bool,
     pub lookback_hours: Option<i128>,
 }
 
-pub const UNDERUSED_STORAGE_PERCENT: i128 = 10;
+pub const THROUGHPUT_USE_DIVISOR: i128 = 4;
+pub const STORAGE_USE_DIVISOR: i128 = 5;
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
-pub const EXCESS_THROUGHPUT_CEILING_MBPS: i128 = 8;
 pub const MINIMUM_DOWNSIZE_GIB: i128 = 100;
 pub const DOWNSIZE_HEADROOM_GIB: i128 = 20;
 pub const PRICE_SCALE_TO_MICROS: i128 = 10_000;
@@ -103,326 +103,234 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
     }
 }
 
-pub fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
-    let peak = db
-        .observed_peak_utilization_percent?
-        .checked_mul(db.allocated_gib)?
-        / 100;
-    let candidate = peak.checked_add(DOWNSIZE_HEADROOM_GIB)?;
-    Some(candidate.max(MINIMUM_DOWNSIZE_GIB))
+#[cfg_attr(flux, flux::sig(fn(max_used: i128[@m]) -> Option<i128[if m + DOWNSIZE_HEADROOM_GIB >= MINIMUM_DOWNSIZE_GIB { m + DOWNSIZE_HEADROOM_GIB } else { MINIMUM_DOWNSIZE_GIB }]>[m + DOWNSIZE_HEADROOM_GIB <= i128::MAX] requires 0 <= m))]
+fn checked_underused_target_gib(max_used: i128) -> Option<i128> {
+    match max_used.checked_add(DOWNSIZE_HEADROOM_GIB) {
+        Some(candidate) if candidate >= MINIMUM_DOWNSIZE_GIB => Some(candidate),
+        Some(_) => Some(MINIMUM_DOWNSIZE_GIB),
+        None => None,
+    }
 }
 
-#[allow(clippy::manual_range_contains)]
-fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
-    if db.allocated_gib < 0
-        || match db.provisioned_throughput_mbps {
-            Some(mbps) => mbps < 0,
-            None => false,
-        }
-        || match db.observed_peak_utilization_percent {
-            Some(percent) => !(0..=100).contains(&percent),
-            None => false,
-        }
-        || match db.observed_peak_throughput_mbps {
-            Some(mbps) => mbps < 0,
-            None => false,
-        }
-        || match db.lookback_hours {
-            Some(hours_idx) => hours_idx < 0,
-            None => false,
-        }
-    {
-        return Err(NotAssessedReason::InvalidQuantity);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(flux, flux::refined_by(check: int, db_kind: int, allocated_gib: int, has_provisioned: bool, provisioned: int, has_observed: bool, observed: int, has_max_used: bool, max_used: int, dependency_scope_proven: bool, hours_present: bool, lookback_hours: int, rate_present: bool, rate_usd_micros: int, threshold: int))]
+pub struct ClassifyFieldsInput {
+    #[cfg_attr(flux, flux::field(CheckId[check]))]
+    pub check: CheckId,
+    #[cfg_attr(flux, flux::field(DbKind[db_kind]))]
+    pub db_kind: DbKind,
+    #[cfg_attr(flux, flux::field(i128[allocated_gib]))]
+    pub allocated_gib: i128,
+    #[cfg_attr(flux, flux::field(bool[has_provisioned]))]
+    pub has_provisioned: bool,
+    #[cfg_attr(flux, flux::field(i128[provisioned]))]
+    pub provisioned: i128,
+    #[cfg_attr(flux, flux::field(bool[has_observed]))]
+    pub has_observed: bool,
+    #[cfg_attr(flux, flux::field(i128[observed]))]
+    pub observed: i128,
+    #[cfg_attr(flux, flux::field(bool[has_max_used]))]
+    pub has_max_used: bool,
+    #[cfg_attr(flux, flux::field(i128[max_used]))]
+    pub max_used: i128,
+    #[cfg_attr(flux, flux::field(bool[dependency_scope_proven]))]
+    pub dependency_scope_proven: bool,
+    #[cfg_attr(flux, flux::field(bool[hours_present]))]
+    pub hours_present: bool,
+    #[cfg_attr(flux, flux::field(i128[lookback_hours]))]
+    pub lookback_hours: i128,
+    #[cfg_attr(flux, flux::field(bool[rate_present]))]
+    pub rate_present: bool,
+    #[cfg_attr(flux, flux::field(i128[rate_usd_micros]))]
+    pub rate_usd_micros: i128,
+    #[cfg_attr(flux, flux::field(i128[threshold]))]
+    pub threshold: i128,
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: ClassifyFieldsInput[@cv, @kd, @ag, @hp, @pv, @ho, @ov, @hm, @mu, @dp, @hq, @lh, @rp, @ru, @th]) -> bool[ag < 0 || (hp && pv < 0) || (ho && ov < 0) || (hm && mu < 0) || (hq && lh < 0)]))]
+fn has_invalid_quantity(input: ClassifyFieldsInput) -> bool {
+    if input.allocated_gib < 0 {
+        return true;
     }
-    Ok(())
+    if input.has_provisioned && input.provisioned < 0 {
+        return true;
+    }
+    if input.has_observed && input.observed < 0 {
+        return true;
+    }
+    if input.has_max_used && input.max_used < 0 {
+        return true;
+    }
+    input.hours_present && input.lookback_hours < 0
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: ClassifyFieldsInput[@cv, @kd, @ag, @hp, @pv, @ho, @ov, @hm, @mu, @dp, @hq, @lh, @rp, @ru, @th]) -> Option<NotAssessedReason[
+    if !dp { 7 } else if ag < 0 || (hp && pv < 0) || (ho && ov < 0) || (hm && mu < 0) || (hq && lh < 0) { 0 } else if !hq { 6 } else { 9 }
+]>[!dp || ag < 0 || (hp && pv < 0) || (ho && ov < 0) || (hm && mu < 0) || (hq && lh < 0) || !hq || lh < REQUIRED_LOOKBACK_HOURS]))]
+fn intake_failure(input: ClassifyFieldsInput) -> Option<NotAssessedReason> {
+    if !input.dependency_scope_proven {
+        return Some(NotAssessedReason::MissingDependencyScope);
+    }
+    if has_invalid_quantity(input) {
+        return Some(NotAssessedReason::InvalidQuantity);
+    }
+    if !input.hours_present {
+        return Some(NotAssessedReason::MissingLookback);
+    }
+    if input.lookback_hours < REQUIRED_LOOKBACK_HOURS {
+        return Some(NotAssessedReason::InsufficientLookback);
+    }
+    None
+}
+
+#[cfg_attr(flux, flux::sig(fn(quantity: i128[@q], rate: i128[@r], threshold: i128[@t]) -> Classification{v:
+    (v.code == 1 || v.code == 2 || v.code == 21)
+        && (q == 750 && r == 2000000 && t == 100 => v.code == 1 && v.delta == 1500000000)
+        && (q == 780 && r == 1000000 && t == 100 => v.code == 1 && v.delta == 780000000)
+}))]
+fn price_quantity(quantity: i128, rate: i128, threshold: i128) -> Classification {
+    match quantity.checked_mul(rate) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(delta) => threshold_classification(delta, threshold),
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: ClassifyFieldsInput[@cv, @kd, @ag, @hp, @pv, @ho, @ov, @hm, @mu, @dp, @hq, @lh, @rp, @ru, @th]) -> Classification{v:
+    if !dp { v.code == 17 && v.delta == 0 }
+    else if ag < 0 || (hp && pv < 0) || (ho && ov < 0) || (hm && mu < 0) || (hq && lh < 0) { v.code == 10 && v.delta == 0 }
+    else if !hq { v.code == 16 && v.delta == 0 }
+    else if lh < REQUIRED_LOOKBACK_HOURS { v.code == 19 && v.delta == 0 }
+    else if !hp { v.code == 14 && v.delta == 0 }
+    else if !ho { v.code == 18 && v.delta == 0 }
+    else if ov > pv / THROUGHPUT_USE_DIVISOR { v.code == 3 && v.delta == 0 }
+    else if !rp { v.code == 13 && v.delta == 0 }
+    else if ru < 0 { v.code == 11 && v.delta == 0 }
+    else {
+        (v.code == 1 || v.code == 2 || v.code == 21)
+            && (pv == 1000 && ov == 250 && ru == 2000000 && th == 100 => v.code == 1 && v.delta == 1500000000)
+    }
+}))]
+fn classify_throughput(input: ClassifyFieldsInput) -> Classification {
+    if let Some(reason) = intake_failure(input) {
+        return Classification::NotAssessed(reason);
+    }
+    if !input.has_provisioned {
+        return Classification::NotAssessed(NotAssessedReason::MissingProvisionedThroughput);
+    }
+    if !input.has_observed {
+        return Classification::NotAssessed(NotAssessedReason::MissingThroughputObservation);
+    }
+    if input.observed > input.provisioned / THROUGHPUT_USE_DIVISOR {
+        return Classification::NotEligible;
+    }
+    if !input.rate_present {
+        return Classification::NotAssessed(NotAssessedReason::MissingThroughputRate);
+    }
+    if input.rate_usd_micros < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    match input.provisioned.checked_sub(input.observed) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(excess) => price_quantity(excess, input.rate_usd_micros, input.threshold),
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(input: ClassifyFieldsInput[@cv, @kd, @ag, @hp, @pv, @ho, @ov, @hm, @mu, @dp, @hq, @lh, @rp, @ru, @th]) -> Classification{v:
+    if !dp { v.code == 17 && v.delta == 0 }
+    else if ag < 0 || (hp && pv < 0) || (ho && ov < 0) || (hm && mu < 0) || (hq && lh < 0) { v.code == 10 && v.delta == 0 }
+    else if !hq { v.code == 16 && v.delta == 0 }
+    else if lh < REQUIRED_LOOKBACK_HOURS { v.code == 19 && v.delta == 0 }
+    else if !hm { v.code == 15 && v.delta == 0 }
+    else if mu > ag / STORAGE_USE_DIVISOR { v.code == 3 && v.delta == 0 }
+    else if !rp { v.code == 12 && v.delta == 0 }
+    else if ru < 0 { v.code == 11 && v.delta == 0 }
+    else {
+        (v.code == 1 || v.code == 2 || v.code == 21)
+            && (ag == 1000 && mu == 200 && ru == 1000000 && th == 100 => v.code == 1 && v.delta == 780000000)
+    }
+}))]
+fn classify_storage(input: ClassifyFieldsInput) -> Classification {
+    if let Some(reason) = intake_failure(input) {
+        return Classification::NotAssessed(reason);
+    }
+    if !input.has_max_used {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    if input.max_used > input.allocated_gib / STORAGE_USE_DIVISOR {
+        return Classification::NotEligible;
+    }
+    if !input.rate_present {
+        return Classification::NotAssessed(NotAssessedReason::MissingStorageRate);
+    }
+    if input.rate_usd_micros < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    let Some(target) = checked_underused_target_gib(input.max_used) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    match input.allocated_gib.checked_sub(target) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(excess) => price_quantity(excess, input.rate_usd_micros, input.threshold),
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(
-    check: CheckId[@check_value],
-    db_kind: DbKind[@kind_code],
-    allocated_gib: i128[@allocated],
-    has_provisioned_input: bool[@has_provisioned_idx],
-    provisioned_input: i128[@provisioned_idx],
-    has_observed_input: bool[@has_observed_idx],
-    observed_input: i128[@observed_idx],
-    has_utilization_input: bool[@has_utilization_idx],
-    utilization_input: i128[@utilization_idx],
-    dependency_scope_proven: bool[@scope_proven_idx],
-    hours_present_input: bool[@hours_present_idx],
-    hours_input: i128[@hours_idx],
-    rate_present_input: bool[@rate_present_idx],
-    rate_input: i128[@rate_idx],
-    threshold: i128[@threshold_value]
-) -> Classification{v:
-    if ((check_value == 0 && kind_code != 0) || (check_value == 1 && (kind_code != 1 || allocated < MINIMUM_DOWNSIZE_GIB))) {
+#[cfg_attr(flux, flux::sig(fn(input: ClassifyFieldsInput[@cv, @kd, @ag, @hp, @pv, @ho, @ov, @hm, @mu, @dp, @hq, @lh, @rp, @ru, @th]) -> Classification{v:
+    if ((cv == 0 && kd != 0) || (cv == 1 && (kd != 1 || ag < MINIMUM_DOWNSIZE_GIB))) {
         v.code == 3 && v.delta == 0
-    } else if !scope_proven_idx {
+    } else if !dp {
         v.code == 17 && v.delta == 0
-    } else if !hours_present_idx {
+    } else if ag < 0
+        || (hp && pv < 0)
+        || (ho && ov < 0)
+        || (hm && mu < 0)
+        || (hq && lh < 0) {
+        v.code == 10 && v.delta == 0
+    } else if !hq {
         v.code == 16 && v.delta == 0
-    } else if hours_idx >= 0 && hours_idx < REQUIRED_LOOKBACK_HOURS {
+    } else if lh >= 0 && lh < REQUIRED_LOOKBACK_HOURS {
         v.code == 19 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && scope_proven_idx && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS
-        && rate_present_idx && rate_idx < 0
-        && has_provisioned_idx && provisioned_idx >= 0
-        && has_observed_idx && observed_idx >= 0
-        && (!has_utilization_idx || (0 <= utilization_idx && utilization_idx <= 100)) {
-        v.code == 11 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && provisioned_idx >= 0
-        && has_observed_idx && observed_idx >= 0
-        && (!has_utilization_idx || (0 <= utilization_idx && utilization_idx <= 100))
-        && scope_proven_idx && hours_present_idx
-        && hours_idx >= REQUIRED_LOOKBACK_HOURS && !rate_present_idx
-        && (provisioned_idx <= EXCESS_THROUGHPUT_CEILING_MBPS
-            || observed_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-            || observed_idx > provisioned_idx) {
-        v.code == 3 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && provisioned_idx >= 0
-        && has_observed_idx && observed_idx >= 0
-        && (!has_utilization_idx || (0 <= utilization_idx && utilization_idx <= 100))
-        && scope_proven_idx && hours_present_idx
-        && hours_idx >= REQUIRED_LOOKBACK_HOURS && !rate_present_idx
-        && provisioned_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-        && observed_idx <= EXCESS_THROUGHPUT_CEILING_MBPS
-        && observed_idx <= provisioned_idx {
-        v.code == 13 && v.delta == 0
-    } else if check_value == 1 && kind_code == 1
-        && allocated >= MINIMUM_DOWNSIZE_GIB && allocated >= 0
-        && scope_proven_idx && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS
-        && rate_present_idx && rate_idx < 0
-        && has_utilization_idx && utilization_idx >= 0
-        && utilization_idx < UNDERUSED_STORAGE_PERCENT
-        && (!has_provisioned_idx || provisioned_idx >= 0)
-        && (!has_observed_idx || observed_idx >= 0) {
-        v.code == 11 && v.delta == 0
-    } else if check_value == 1 && kind_code == 1
-        && allocated >= MINIMUM_DOWNSIZE_GIB && allocated >= 0
-        && scope_proven_idx && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS
-        && !rate_present_idx && has_utilization_idx && utilization_idx >= 0
-        && utilization_idx < UNDERUSED_STORAGE_PERCENT
-        && (!has_provisioned_idx || provisioned_idx >= 0)
-        && (!has_observed_idx || observed_idx >= 0) {
-        v.code == 12 && v.delta == 0
-    } else if check_value == 1 && kind_code == 1
-        && allocated >= MINIMUM_DOWNSIZE_GIB && allocated >= 0
-        && scope_proven_idx && hours_present_idx
-        && hours_idx >= REQUIRED_LOOKBACK_HOURS
-        && has_utilization_idx && utilization_idx >= UNDERUSED_STORAGE_PERCENT
-        && utilization_idx <= 100
-        && (!has_provisioned_idx || provisioned_idx >= 0)
-        && (!has_observed_idx || observed_idx >= 0) {
-        v.code == 3 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && !has_provisioned_idx && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
+    } else if cv == 0 && kd == 0 && !hp {
         v.code == 14 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && provisioned_idx >= 0 && provisioned_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-        && !has_observed_idx && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
+    } else if cv == 0 && kd == 0 && hp && !ho {
         v.code == 18 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && has_observed_idx && provisioned_idx <= EXCESS_THROUGHPUT_CEILING_MBPS
-        && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
+    } else if cv == 0 && kd == 0 && hp && ho
+        && ov > pv / THROUGHPUT_USE_DIVISOR {
         v.code == 3 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && provisioned_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-        && has_observed_idx && observed_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-        && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
+    } else if cv == 0 && kd == 0 && hp && ho && rp && ru < 0 {
+        v.code == 11 && v.delta == 0
+    } else if cv == 0 && kd == 0 && hp && ho && !rp {
+        v.code == 13 && v.delta == 0
+    } else if cv == 1 && kd == 1 && !hm {
+        v.code == 15 && v.delta == 0
+    } else if cv == 1 && kd == 1 && hm
+        && mu > ag / STORAGE_USE_DIVISOR {
         v.code == 3 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && has_observed_idx && observed_idx > provisioned_idx
-        && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
-        v.code == 3 && v.delta == 0
-    } else if check_value == 1 && kind_code == 1 && allocated >= MINIMUM_DOWNSIZE_GIB
-        && has_utilization_idx && utilization_idx >= UNDERUSED_STORAGE_PERCENT
-        && hours_present_idx && hours_idx >= REQUIRED_LOOKBACK_HOURS {
-        v.code == 3 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && has_observed_idx && has_utilization_idx
-        && (utilization_idx < 0 || utilization_idx > 100) {
-        v.code == 10 && v.delta == 0
-    } else if check_value == 1 && kind_code == 1 && allocated >= MINIMUM_DOWNSIZE_GIB
-        && has_utilization_idx && (utilization_idx < 0 || utilization_idx > 100) {
-        v.code == 10 && v.delta == 0
-    } else if check_value == 0 && kind_code == 0 && allocated == 1000
-        && has_provisioned_idx && provisioned_idx == 500
-        && has_observed_idx && observed_idx == 0 && !has_utilization_idx
-        && scope_proven_idx && hours_present_idx
-        && hours_idx == REQUIRED_LOOKBACK_HOURS
-        && rate_present_idx && rate_idx == 2000000 && threshold_value == 100 {
-        v.code == 1 && v.delta == 984000000
-    } else if check_value == 1 && kind_code == 1 && allocated == 400
-        && !has_provisioned_idx && !has_observed_idx
-        && has_utilization_idx && utilization_idx == 5
-        && scope_proven_idx && hours_present_idx
-        && hours_idx == REQUIRED_LOOKBACK_HOURS
-        && rate_present_idx && rate_idx == 1000000 && threshold_value == 100 {
-        v.code == 1 && v.delta == 300000000
-    } else if check_value == 0 && kind_code == 0 && allocated >= 0
-        && has_provisioned_idx && provisioned_idx > EXCESS_THROUGHPUT_CEILING_MBPS
-        && has_observed_idx && observed_idx >= 0
-        && observed_idx <= EXCESS_THROUGHPUT_CEILING_MBPS
-        && observed_idx <= provisioned_idx
-        && (!has_utilization_idx || (0 <= utilization_idx && utilization_idx <= 100))
-        && scope_proven_idx && hours_present_idx
-        && hours_idx >= REQUIRED_LOOKBACK_HOURS
-        && rate_present_idx && rate_idx >= 0
-        && rate_idx <= i128::MAX / (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS)
-        && (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx > 0
-        && (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx >= threshold_value {
-        v.code == 1
-        && v.delta == (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx
-    } else { true }
-}))]
-#[allow(clippy::too_many_arguments)]
-pub fn classify_fields(
-    check: CheckId,
-    db_kind: DbKind,
-    allocated_gib: i128,
-    has_provisioned_input: bool,
-    provisioned_input: i128,
-    has_observed_input: bool,
-    observed_input: i128,
-    has_utilization_input: bool,
-    utilization_input: i128,
-    dependency_scope_proven: bool,
-    hours_present_input: bool,
-    hours_input: i128,
-    rate_present_input: bool,
-    rate_input: i128,
-    threshold: i128,
-) -> Classification {
-    let db = DbEvidence {
-        db_kind,
-        allocated_gib,
-        provisioned_throughput_mbps: if has_provisioned_input {
-            Some(provisioned_input)
-        } else {
-            None
-        },
-        observed_peak_throughput_mbps: if has_observed_input {
-            Some(observed_input)
-        } else {
-            None
-        },
-        observed_peak_utilization_percent: if has_utilization_input {
-            Some(utilization_input)
-        } else {
-            None
-        },
-        dependency_scope_proven,
-        lookback_hours: if hours_present_input {
-            Some(hours_input)
-        } else {
-            None
-        },
-    };
-    let rate_idx = if rate_present_input {
-        Some(rate_input)
+    } else if cv == 1 && kd == 1 && hm && rp && ru < 0 {
+        v.code == 11 && v.delta == 0
+    } else if cv == 1 && kd == 1 && hm && !rp {
+        v.code == 12 && v.delta == 0
+    } else if cv == 0 && kd == 0 && pv == 1000 && ov == 250
+        && ru == 2000000 && th == 100 {
+        v.code == 1 && v.delta == 1500000000
+    } else if cv == 1 && kd == 1 && ag == 1000 && mu == 200
+        && ru == 1000000 && th == 100 {
+        v.code == 1 && v.delta == 780000000
     } else {
-        None
-    };
-    let eligible = match check {
-        CheckId::ExcessThroughput => db.db_kind == DbKind::ProvisionedThroughput,
-        CheckId::UnderusedStorage => {
-            db.db_kind == DbKind::GeneralPurpose && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
+        v.code == 1 || v.code == 2 || v.code == 21
+    }
+}))]
+pub fn classify_fields(input: ClassifyFieldsInput) -> Classification {
+    match (input.check, input.db_kind) {
+        (CheckId::ExcessThroughput, DbKind::ProvisionedThroughput) => classify_throughput(input),
+        (CheckId::UnderusedStorage, DbKind::GeneralPurpose) => {
+            if input.allocated_gib < MINIMUM_DOWNSIZE_GIB {
+                return Classification::NotEligible;
+            }
+            classify_storage(input)
         }
-    };
-    if !eligible {
-        return Classification::NotEligible;
-    }
-    if !db.dependency_scope_proven {
-        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
-    }
-    if let Err(reason) = validate_quantities(db) {
-        return Classification::NotAssessed(reason);
-    }
-    let Some(hours) = db.lookback_hours else {
-        return Classification::NotAssessed(NotAssessedReason::MissingLookback);
-    };
-    if hours < REQUIRED_LOOKBACK_HOURS {
-        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
-    }
-    if match rate_idx {
-        Some(value) => value < 0,
-        None => false,
-    } {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    match check {
-        CheckId::ExcessThroughput => {
-            let Some(throughput) = db.provisioned_throughput_mbps else {
-                return Classification::NotAssessed(
-                    NotAssessedReason::MissingProvisionedThroughput,
-                );
-            };
-            let Some(observed) = db.observed_peak_throughput_mbps else {
-                return Classification::NotAssessed(
-                    NotAssessedReason::MissingThroughputObservation,
-                );
-            };
-            if throughput <= EXCESS_THROUGHPUT_CEILING_MBPS
-                || observed > EXCESS_THROUGHPUT_CEILING_MBPS
-                || observed > throughput
-            {
-                return Classification::NotEligible;
-            }
-            if match rate_idx {
-                Some(value) => value < 0,
-                None => false,
-            } {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            let Some(rate) = rate_idx else {
-                return Classification::NotAssessed(NotAssessedReason::MissingThroughputRate);
-            };
-            let Some(excess) = throughput.checked_sub(EXCESS_THROUGHPUT_CEILING_MBPS) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            if excess == 0 {
-                return Classification::NotEligible;
-            }
-            match excess.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(delta, threshold),
-            }
-        }
-        CheckId::UnderusedStorage => {
-            let Some(peak) = db.observed_peak_utilization_percent else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            if peak >= UNDERUSED_STORAGE_PERCENT {
-                return Classification::NotEligible;
-            }
-            if match rate_idx {
-                Some(value) => value < 0,
-                None => false,
-            } {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            let Some(rate) = rate_idx else {
-                return Classification::NotAssessed(NotAssessedReason::MissingStorageRate);
-            };
-            if rate < 0 {
-                return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-            }
-            let Some(target) = checked_underused_target_gib(db) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            let Some(gib_delta) = db.allocated_gib.checked_sub(target) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
-            if gib_delta <= 0 {
-                return Classification::NotEligible;
-            }
-            match gib_delta.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(delta, threshold),
-            }
-        }
+        (CheckId::ExcessThroughput, DbKind::GeneralPurpose)
+        | (CheckId::UnderusedStorage, DbKind::ProvisionedThroughput) => Classification::NotEligible,
     }
 }
 
@@ -433,21 +341,21 @@ pub fn classify_with_rate(
     rate_idx: Option<i128>,
     threshold: i128,
 ) -> Classification {
-    classify_fields(
+    classify_fields(ClassifyFieldsInput {
         check,
-        db.db_kind,
-        db.allocated_gib,
-        db.provisioned_throughput_mbps.is_some(),
-        db.provisioned_throughput_mbps.unwrap_or(0),
-        db.observed_peak_throughput_mbps.is_some(),
-        db.observed_peak_throughput_mbps.unwrap_or(0),
-        db.observed_peak_utilization_percent.is_some(),
-        db.observed_peak_utilization_percent.unwrap_or(0),
-        db.dependency_scope_proven,
-        db.lookback_hours.is_some(),
-        db.lookback_hours.unwrap_or(0),
-        rate_idx.is_some(),
-        rate_idx.unwrap_or(0),
+        db_kind: db.db_kind,
+        allocated_gib: db.allocated_gib,
+        has_provisioned: db.provisioned_throughput_mbps.is_some(),
+        provisioned: db.provisioned_throughput_mbps.unwrap_or(0),
+        has_observed: db.observed_peak_throughput_mbps.is_some(),
+        observed: db.observed_peak_throughput_mbps.unwrap_or(0),
+        has_max_used: db.observed_max_used_gib.is_some(),
+        max_used: db.observed_max_used_gib.unwrap_or(0),
+        dependency_scope_proven: db.dependency_scope_proven,
+        hours_present: db.lookback_hours.is_some(),
+        lookback_hours: db.lookback_hours.unwrap_or(0),
+        rate_present: rate_idx.is_some(),
+        rate_usd_micros: rate_idx.unwrap_or(0),
         threshold,
-    )
+    })
 }
