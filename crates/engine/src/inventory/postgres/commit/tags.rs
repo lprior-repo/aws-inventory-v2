@@ -331,12 +331,7 @@ async fn dedicated_producer_scope_for_tag(
     if tag.source() != TagSource::Dedicated {
         return Ok(None);
     }
-    let sweep = match tag.observed_sweep() {
-        Some(sweep) => {
-            SweepId::new(sweep.as_str().to_owned()).unwrap_or_else(|_| page.lease.sweep().clone())
-        }
-        None => page.lease.sweep().clone(),
-    };
+    let sweep = producing_sweep(tag, page.lease.sweep())?;
     if sweep == *page.lease.sweep() {
         if page.lease.scope().parent() != Some(tag.resource()) {
             return Ok(None);
@@ -344,6 +339,13 @@ async fn dedicated_producer_scope_for_tag(
         return dedicated_producer_scope(tx, &sweep, &page.lease, tag.resource()).await;
     }
     persisted_dedicated_scope(tx, tag.resource(), &sweep).await
+}
+
+fn producing_sweep(tag: &TagObservation, current: &SweepId) -> Result<SweepId, StoreError> {
+    match tag.observed_sweep() {
+        Some(sweep) => SweepId::new(sweep.as_str().to_owned()),
+        None => Ok(current.clone()),
+    }
 }
 
 async fn persisted_dedicated_scope(
@@ -596,4 +598,38 @@ fn compare_tag(
             .ok_or(StoreError::Invalid("tag count overflow"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, TagCoverage};
+
+    #[test]
+    fn a_foreign_sweep_is_kept_and_an_unusable_one_is_refused()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let current = SweepId::new("current".to_owned())?;
+        let tag = || -> Result<TagObservation, Box<dyn std::error::Error>> {
+            let resource = ResourceKey {
+                account: AccountId::parse("123456789012")?,
+                region: Region::parse("us-east-1")?,
+                kind: Kind::parse("AWS::EC2::VPC")?,
+                id: ResourceId::parse("vpc-1")?,
+            };
+            Ok(TagObservation::dedicated(
+                resource,
+                TagCoverage::Complete,
+                Vec::new(),
+            )?)
+        };
+        assert_eq!(producing_sweep(&tag()?, &current)?, current);
+        let earlier = tag()?.with_observed_sweep(ResourceId::parse("earlier")?);
+        assert_eq!(producing_sweep(&earlier, &current)?.as_str(), "earlier");
+        let oversized = tag()?.with_observed_sweep(ResourceId::parse(&"s".repeat(129))?);
+        assert!(matches!(
+            producing_sweep(&oversized, &current),
+            Err(StoreError::Invalid("sweep identifier exceeds bounds"))
+        ));
+        Ok(())
+    }
 }
