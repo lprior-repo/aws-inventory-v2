@@ -48,18 +48,12 @@ async fn write(directory: &Path, name: &str, bytes: &[u8]) -> Result<FileReceipt
         "invalid report name"
     );
     let destination = directory.join(name);
-    let partial = directory.join(format!(".{name}.{}.partial", uuid::Uuid::new_v4()));
-    let mut options = tokio::fs::File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(&partial).await?;
+    let (file, partial) = tempfile::NamedTempFile::new_in(directory)?.into_parts();
+    let mut file = tokio::fs::File::from_std(file);
     file.write_all(bytes).await?;
     file.sync_all().await?;
     drop(file);
-    tokio::fs::hard_link(&partial, &destination).await?;
-    sync(directory).await?;
-    tokio::fs::remove_file(partial).await?;
+    partial.persist_noclobber(destination)?;
     sync(directory).await?;
     Ok(FileReceipt {
         file: name.to_owned(),
@@ -119,6 +113,24 @@ impl Write for LimitedBuffer {
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_refused_report_leaves_no_partial_file_behind() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "fleet.cbor", b"first").await?;
+        assert!(write(dir.path(), "fleet.cbor", b"second").await.is_err());
+        let names = std::fs::read_dir(dir.path())?
+            .map(|entry| Ok(entry?.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(names, ["fleet.cbor"]);
+        assert_eq!(std::fs::read(dir.path().join("fleet.cbor"))?, b"first");
         Ok(())
     }
 }

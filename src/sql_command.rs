@@ -13,7 +13,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<String> {
     validate(&options.sql)?;
     bounds.validate()?;
     let database = match options.database {
-        Some(url) => url,
+        Some(url) => url.as_str().to_owned(),
         None => {
             let variable = options
                 .database_env

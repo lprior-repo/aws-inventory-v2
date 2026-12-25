@@ -1,7 +1,10 @@
 //! Pure reading of an AWS Data Exports CUR 2.0 manifest (`ReadManifest`).
 
 use super::refusal::{Reason, Refusal, refuse};
-use inventory_assessment::finance::bill::{MAX_BILL_FILES, MAX_BILL_LINES};
+use inventory_assessment::finance::{
+    bill::{MAX_BILL_FILES, MAX_BILL_LINES},
+    cur_line::BillingPeriod,
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -20,29 +23,30 @@ pub struct ManifestPlan {
 }
 
 /// `metadata/BILLING_PERIOD=P`: where the manifest of period `period` lives.
-pub fn metadata_dir(period: &str) -> String {
-    format!("metadata/BILLING_PERIOD={period}")
+pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
+    if BillingPeriod::parse(period).is_err() {
+        return Err(refuse(
+            Reason::InvalidLine,
+            format!("{period} is not a YYYY-MM billing period"),
+        ));
+    }
+    Ok(format!("metadata/BILLING_PERIOD={period}"))
 }
 
 /// Picks the one manifest among the regular files directly in the metadata
 /// directory.
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {
+    let directory = metadata_dir(period)?;
     let mut manifests = names.iter().filter(|name| name.ends_with(MANIFEST_SUFFIX));
     match (manifests.next(), manifests.next()) {
         (Some(name), None) => Ok(name),
         (None, _) => Err(refuse(
             Reason::NoManifest,
-            format!(
-                "no *{MANIFEST_SUFFIX} directly under {}",
-                metadata_dir(period)
-            ),
+            format!("no *{MANIFEST_SUFFIX} directly under {directory}"),
         )),
         (Some(first), Some(second)) => Err(refuse(
             Reason::AmbiguousManifest,
-            format!(
-                "{} holds more than one manifest ({first}, {second}, ...)",
-                metadata_dir(period)
-            ),
+            format!("{directory} holds more than one manifest ({first}, {second}, ...)"),
         )),
     }
 }

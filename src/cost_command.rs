@@ -146,7 +146,7 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let mut count = 0usize;
     for file_id in plan.parts {
         let path = cur_dir.join(&file_id);
-        let file = std::fs::File::open(&path).map_err(|error| match error.kind() {
+        let file = open_no_follow(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => refuse(
                 Reason::PartMissing,
                 format!("{file_id} is listed in the manifest but missing"),
@@ -162,8 +162,26 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     })
 }
 
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
-    let directory = cur_dir.join(manifest::metadata_dir(period));
+    let directory = cur_dir.join(manifest::metadata_dir(period)?);
     let no_manifest = |why: String| {
         refuse(
             Reason::NoManifest,
@@ -174,11 +192,11 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-
-        let is_file = std::fs::metadata(entry.path())
+        let candidate = entry
+            .metadata()
             .ok()
-            .is_none_or(|metadata| metadata.is_file());
-        if let (true, Ok(name)) = (is_file, entry.file_name().into_string()) {
+            .is_none_or(|metadata| metadata.is_file() || metadata.is_symlink());
+        if let (true, Ok(name)) = (candidate, entry.file_name().into_string()) {
             names.push(name);
         }
     }
@@ -186,7 +204,7 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let name = manifest::select_manifest(&names, period)?;
     let path = directory.join(name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
-    let file = std::fs::File::open(&path).map_err(|error| bad(error.to_string()))?;
+    let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(manifest::MAX_MANIFEST_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)

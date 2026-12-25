@@ -213,7 +213,26 @@ fn exactly_one_manifest_must_sit_directly_in_the_metadata_directory() {
         select_manifest(&two, PERIOD).map_err(|refusal| refusal.reason),
         Err(Reason::AmbiguousManifest)
     );
-    assert_eq!(metadata_dir(PERIOD), "metadata/BILLING_PERIOD=2026-01");
+    assert_eq!(
+        metadata_dir(PERIOD),
+        Ok("metadata/BILLING_PERIOD=2026-01".to_owned())
+    );
+}
+
+#[test]
+fn metadata_dir_rejects_periods_that_escape_the_export_root() {
+    for period in ["../2026-01", "2026-01/../2026-02", "2026-13", "2026/01", ""] {
+        assert_eq!(
+            metadata_dir(period).map_err(|refusal| refusal.reason),
+            Err(Reason::InvalidLine),
+            "period {period:?} must not join onto the export root"
+        );
+    }
+    assert_eq!(
+        select_manifest(&["Manifest.json".to_owned()], "../2026-01")
+            .map_err(|refusal| refusal.reason),
+        Err(Reason::InvalidLine)
+    );
 }
 
 proptest! {
