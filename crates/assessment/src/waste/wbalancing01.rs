@@ -15,8 +15,8 @@ mod threshold;
 #[cfg(not(inventory_verus))]
 pub use consumer::{
     BatchSavingsError, DeployedAssessmentError, DeployedPolicyInput, DeployedSavingsError,
-    assess_deployed_batch, encode_batch_scoped_savings, encode_deployed_scoped_savings,
-    ObservedSavingsRequest, encode_observation_scoped_savings,
+    ObservedSavingsRequest, assess_deployed_batch, encode_batch_scoped_savings,
+    encode_deployed_scoped_savings, encode_observation_scoped_savings,
 };
 pub use core::{
     Assessment, AwsSource, CheckId, Classification, Decision, EvidenceScope, Exclusion, Interval,

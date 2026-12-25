@@ -437,6 +437,7 @@ pub struct Assessment<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[allow(clippy::large_enum_variant)]
 pub enum Classification<S> {
     Match(Assessment<S>),
     NoMatch,

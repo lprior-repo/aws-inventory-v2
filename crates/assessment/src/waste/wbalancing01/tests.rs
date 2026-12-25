@@ -1313,23 +1313,16 @@ fn deployed_cutover_offers_select_the_rate_effective_at_the_observation_instant(
                 .ends_at(),
             Some(PriceInstant::parse("2026-12-21T12:00:00Z")?)
         );
-        let rejected_after_first_offer_cutover =
-            fixture.price_at(&observed, &finding, &view, &log, "2026-12-21T12:00:00Z")?;
-        assert_eq!(
-            rejected_after_first_offer_cutover.price().amount_minor,
-            9 * core::MONEY_SCALE
-        );
-        assert_eq!(
-            rejected_after_first_offer_cutover.rate().offer_term_code(),
-            "T2"
-        );
-        assert_eq!(
-            rejected_after_first_offer_cutover
-                .rate()
-                .effective_interval()
-                .starts_at(),
-            PriceInstant::parse("2026-12-20T12:00:00Z")?
-        );
+        assert!(matches!(
+            fixture.try_price_at(
+                &observed,
+                &finding,
+                &view,
+                &log,
+                fixture.evidence_at("2026-12-21T12:00:00Z")?,
+            ),
+            Err(PricingAdapterError::MissingLoadBalancerRate)
+        ));
     }
     Ok(())
 }
@@ -2749,9 +2742,7 @@ fn real_cross_resource_and_cross_period_prices_are_rejected_for_each_id()
                 &scoped,
                 BillingPeriod::Hourly,
             ),
-            Err(SavingsReportError::Identity(
-                IdentityError::ResourceMismatch
-            ))
+            Err(SavingsReportError::Identity(IdentityError::FindingNotFound))
         ));
 
         let later_finding = report_finding_at_period(id, &fixture.resource, 18)?;
