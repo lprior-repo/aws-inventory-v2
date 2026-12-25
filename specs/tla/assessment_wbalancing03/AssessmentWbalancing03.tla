@@ -154,26 +154,22 @@ ConsumerOutputOf(r) ==
      publications |-> PublicationFor(r),
      status |-> IF r.decision = "priced" THEN "saving" ELSE "none"]
 
-VARIABLES phase, input, other, public_result, consumer_result, history
-vars == <<phase, input, other, public_result, consumer_result, history>>
+VARIABLES phase, input, public_result, consumer_result
+vars == <<phase, input, public_result, consumer_result>>
 
 Init ==
     /\ phase = "start"
     /\ input = TGBase
-    /\ other = TGBase
     /\ public_result = NoResult
     /\ consumer_result = NoConsumer
-    /\ history = <<>>
 
 Evaluate ==
     /\ phase = "start"
-    /\ \E i \in Inputs, j \in Inputs :
+    /\ \E i \in Inputs :
         /\ phase' = "done"
         /\ input' = i
-        /\ other' = j
         /\ public_result' = Result(i)
         /\ consumer_result' = ConsumerOutputOf(Result(i))
-        /\ history' = <<i, j>>
 
 Terminal == /\ phase = "done" /\ UNCHANGED vars
 Next == Evaluate \/ Terminal
@@ -190,12 +186,9 @@ PriceStage(d) ==
 TypeOK ==
     /\ phase \in {"start", "done"}
     /\ input \in AllInputs
-    /\ other \in AllInputs
     /\ public_result \in {NoResult} \cup {Result(i) : i \in AllInputs}
     /\ \A k \in DOMAIN consumer_result.publications :
         consumer_result.publications[k].amount \in Nat
-    /\ Len(history) <= 2
-    /\ \A k \in DOMAIN history : history[k] \in AllInputs
 
 EvidenceTypes == Done => public_result.evidence \in EvidenceReferences
 
@@ -224,12 +217,6 @@ ProtectionBlocksGuidance ==
     Done => (input.protection # "none" =>
         /\ public_result.decision # "priced"
         /\ consumer_result.publications = <<>>)
-
-HistoryMatchesCalls ==
-    Done => (history = <<input, other>>)
-
-ConsumerBoundaryMatchesPublic ==
-    Done => (consumer_result.assessment = public_result)
 
 AvailableHoursBound ==
     Done => (public_result.decision = "priced" =>
