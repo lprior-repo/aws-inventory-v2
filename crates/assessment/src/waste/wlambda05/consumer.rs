@@ -1,5 +1,6 @@
 use super::{
-    CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
+    Architecture, CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates,
+    NotAssessedReason,
 };
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
@@ -13,6 +14,7 @@ pub struct LambdaBinding {
     pub stable_id: StableId,
     pub evidence_reference: EvidenceReference,
     pub period: u64,
+    pub observed_architecture: Option<Architecture>,
     pub observed_architecture_compatible: Option<bool>,
     pub observed_duration_gb_seconds: Option<i128>,
     pub observed_requests: Option<i128>,
@@ -114,8 +116,9 @@ fn classify_batch_with_rates(
         };
         let observation_valid = match input.check {
             CheckId::ArchPriceDelta => {
-                input.evidence.architecture_compatible
-                    == input.binding.observed_architecture_compatible
+                input.binding.observed_architecture == Some(input.evidence.architecture)
+                    && input.evidence.architecture_compatible
+                        == input.binding.observed_architecture_compatible
                     && input.evidence.duration_gb_seconds
                         == input.binding.observed_duration_gb_seconds
                     && input.evidence.requests == input.binding.observed_requests
@@ -146,19 +149,132 @@ fn classify_batch_with_rates(
                 && existing.binding.source == input.binding.source
                 && existing.binding.stable_id == input.binding.stable_id
         }) {
-            if binding_valid
-                && matches!(
-                    existing.classification,
-                    Classification::NotAssessed(NotAssessedReason::InvalidBinding)
-                )
-            {
-                *existing = result;
-            }
+            merge_duplicate(existing, result);
             continue;
         }
         results.push(result);
     }
     results
+}
+
+const INVALID_BINDING: Classification =
+    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+
+/// Folds another row for the same (check, resource, source, stable ID) into the
+/// retained one. The outcome does not depend on row order:
+///
+/// - identical rows are idempotent;
+/// - a row that does not bind to the current finding is not evidence about it,
+///   so it never displaces, or conflicts with, a row that does;
+/// - any other disagreement fails closed. An exclusion wins, as in `wlambda02`,
+///   otherwise the evidence conflicts. Disputed observations become unknown.
+fn merge_duplicate(existing: &mut LambdaResult, new: LambdaResult) {
+    if *existing == new {
+        return;
+    }
+    let classification = match (
+        existing.classification == INVALID_BINDING,
+        new.classification == INVALID_BINDING,
+    ) {
+        (true, false) => {
+            *existing = new;
+            return;
+        }
+        (false, true) => return,
+        (true, true) => INVALID_BINDING,
+        (false, false) => merge_conflicting(existing.classification, new.classification),
+    };
+    existing.classification = classification;
+    existing.evidence = merge_evidence(existing.evidence, new.evidence);
+    merge_binding(&mut existing.binding, new.binding);
+}
+
+fn merge_conflicting(current: Classification, new: Classification) -> Classification {
+    if current == Classification::NotEligible || new == Classification::NotEligible {
+        Classification::NotEligible
+    } else {
+        Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+    }
+}
+
+/// The agreed observation, or unknown when the rows disagree.
+fn agreed<T: PartialEq>(left: Option<T>, right: Option<T>) -> Option<T> {
+    if left == right { left } else { None }
+}
+
+fn merge_evidence(left: FunctionEvidence, right: FunctionEvidence) -> FunctionEvidence {
+    FunctionEvidence {
+        // Architecture has no unknown value. Arm64 is the ineligible one.
+        architecture: if left.architecture == right.architecture {
+            left.architecture
+        } else {
+            Architecture::Arm64
+        },
+        architecture_compatible: agreed(
+            left.architecture_compatible,
+            right.architecture_compatible,
+        ),
+        duration_gb_seconds: agreed(left.duration_gb_seconds, right.duration_gb_seconds),
+        requests: agreed(left.requests, right.requests),
+        arch_share_scaled: agreed(left.arch_share_scaled, right.arch_share_scaled),
+        alias_name: agreed(left.alias_name, right.alias_name),
+        alias_invocations_90d: agreed(left.alias_invocations_90d, right.alias_invocations_90d),
+        alias_references_complete: agreed(
+            left.alias_references_complete,
+            right.alias_references_complete,
+        ),
+        alias_has_production_reference: agreed(
+            left.alias_has_production_reference,
+            right.alias_has_production_reference,
+        ),
+        alias_has_event_source_mapping: agreed(
+            left.alias_has_event_source_mapping,
+            right.alias_has_event_source_mapping,
+        ),
+    }
+}
+
+/// Resource, source and stable ID already agree. The provenance pair has no
+/// unknown value, so the smallest one is kept to stay independent of row order.
+fn merge_binding(existing: &mut LambdaBinding, new: LambdaBinding) {
+    if (new.period, new.evidence_reference.as_bytes())
+        < (existing.period, existing.evidence_reference.as_bytes())
+    {
+        existing.period = new.period;
+        existing.evidence_reference = new.evidence_reference;
+    }
+    existing.observed_architecture =
+        agreed(existing.observed_architecture, new.observed_architecture);
+    existing.observed_architecture_compatible = agreed(
+        existing.observed_architecture_compatible,
+        new.observed_architecture_compatible,
+    );
+    existing.observed_duration_gb_seconds = agreed(
+        existing.observed_duration_gb_seconds,
+        new.observed_duration_gb_seconds,
+    );
+    existing.observed_requests = agreed(existing.observed_requests, new.observed_requests);
+    existing.observed_arch_share_scaled = agreed(
+        existing.observed_arch_share_scaled,
+        new.observed_arch_share_scaled,
+    );
+    existing.observed_alias_name = agreed(existing.observed_alias_name, new.observed_alias_name);
+    existing.observed_alias_invocations_90d = agreed(
+        existing.observed_alias_invocations_90d,
+        new.observed_alias_invocations_90d,
+    );
+    existing.observed_alias_references_complete = agreed(
+        existing.observed_alias_references_complete,
+        new.observed_alias_references_complete,
+    );
+    existing.observed_alias_has_production_reference = agreed(
+        existing.observed_alias_has_production_reference,
+        new.observed_alias_has_production_reference,
+    );
+    existing.observed_alias_has_event_source_mapping = agreed(
+        existing.observed_alias_has_event_source_mapping,
+        new.observed_alias_has_event_source_mapping,
+    );
 }
 
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
@@ -310,6 +426,7 @@ pub fn recommendations<'view>(
                     Classification::NotAssessed(
                         NotAssessedReason::MissingAliasEvidence
                             | NotAssessedReason::InvalidQuantity
+                            | NotAssessedReason::ConflictingEvidence
                     )
                 )
         })

@@ -78,6 +78,67 @@ impl LambdaPolicy {
     }
 }
 
+/// Standard duration SKUs in the AWS Price List. Lambda offers carry no
+/// architecture attribute: `group` and `usagetype` name it. Provisioned
+/// Concurrency and Lambda@Edge use other groups with the same unit, and the
+/// free-tier SKU has an empty `regionCode`.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct DurationOffer {
+    group: &'static str,
+    usage_type: &'static str,
+}
+
+#[cfg(not(inventory_verus))]
+const X86_DURATION: DurationOffer = DurationOffer {
+    group: "AWS-Lambda-Duration",
+    usage_type: "Lambda-GB-Second",
+};
+
+#[cfg(not(inventory_verus))]
+const ARM_DURATION: DurationOffer = DurationOffer {
+    group: "AWS-Lambda-Duration-ARM",
+    usage_type: "Lambda-GB-Second-ARM",
+};
+
+/// Duration is priced in tiers of the account's monthly GB-seconds per region
+/// and architecture (x86 steps at 6 and 15 billion, arm64 at 7.5 and 18.75
+/// billion). The evidence covers one function, not the account total, so the
+/// first tier is quoted.
+#[cfg(not(inventory_verus))]
+const FIRST_DURATION_TIER: u64 = 0;
+
+#[cfg(not(inventory_verus))]
+impl DurationOffer {
+    fn matches(self, dimensions: &[(String, String)], region: &str) -> bool {
+        let has = |name: &str, expected: &str| {
+            dimensions
+                .iter()
+                .any(|(key, value)| key == name && value == expected)
+        };
+        has("servicecode", "AWSLambda")
+            && has("regionCode", region)
+            && has("group", self.group)
+            && dimensions.iter().any(|(key, value)| {
+                key == "usagetype" && regional_usage_type_matches(value, self.usage_type)
+            })
+    }
+}
+
+/// AWS prefixes usage types with a billing region code (`USW2-`) everywhere
+/// except us-east-1.
+#[cfg(not(inventory_verus))]
+fn regional_usage_type_matches(offered: &str, usage_type: &str) -> bool {
+    offered
+        .strip_suffix(usage_type)
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('-'))
+}
+
+#[cfg(not(inventory_verus))]
+fn is_first_tier(begin_range: &str) -> bool {
+    !begin_range.is_empty() && begin_range.bytes().all(|byte| byte == b'0')
+}
+
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
     pub fn from_price_index(
@@ -87,34 +148,23 @@ impl LambdaRates {
         use crate::prices::p02::PriceInstant;
         use crate::prices::rate::{RateQuery, RateResolveError, resolve_rate};
 
-        fn architecture_rate(
+        fn duration_rate(
             index: &crate::prices::p02::PriceIndex,
-            architecture: &str,
-        ) -> Result<i128, LambdaPriceError> {
+            offer: DurationOffer,
+        ) -> Result<Option<i128>, LambdaPriceError> {
             let mut resolved = None;
-            for product in index.products() {
-                let dimensions = product.dimensions();
-                let is_lambda = dimensions
-                    .iter()
-                    .any(|(key, value)| key == "servicecode" && value == "AWSLambda");
-                let has_architecture = dimensions.iter().any(|(key, value)| {
-                    (key == "processorArchitecture" || key == "architecture")
-                        && value.eq_ignore_ascii_case(architecture)
-                });
-                let is_regional = dimensions
-                    .iter()
-                    .any(|(key, value)| key == "regionCode" && value == index.region().as_str());
-                if !(is_lambda && has_architecture && is_regional) {
-                    continue;
-                }
-                let query_dimensions: Vec<_> = dimensions
+            for product in index
+                .products()
+                .iter()
+                .filter(|product| offer.matches(product.dimensions(), index.region().as_str()))
+            {
+                let query_dimensions: Vec<_> = product
+                    .dimensions()
                     .iter()
                     .map(|(key, value)| (key.as_str(), value.as_str()))
                     .collect();
                 for rate in product.rates().iter().filter(|rate| {
-                    rate.unit() == "Lambda-GB-Second"
-                        && rate.begin_range().bytes().all(|byte| byte == b'0')
-                        && rate.end_range() == "Inf"
+                    rate.unit() == "Lambda-GB-Second" && is_first_tier(rate.begin_range())
                 }) {
                     let query = RateQuery {
                         region: index.region(),
@@ -124,7 +174,7 @@ impl LambdaRates {
                         dimension_code: rate.dimension_code(),
                         currency: Currency::USD,
                         at: PriceInstant::midnight(index.source_date()),
-                        tier: 0,
+                        tier: FIRST_DURATION_TIER,
                     };
                     let resolved_rate = match resolve_rate(index, query) {
                         Ok(rate) if rate.metadata().applies_to().is_empty() => rate,
@@ -139,21 +189,11 @@ impl LambdaRates {
                     }
                 }
             }
-            resolved.ok_or(LambdaPriceError::MissingRate)
+            Ok(resolved)
         }
-        let x86_rate_per_gb_second = match architecture_rate(index, "x86_64") {
-            Ok(rate) => Some(rate),
-            Err(LambdaPriceError::MissingRate) => None,
-            Err(error) => return Err(error),
-        };
-        let arm_rate_per_gb_second = match architecture_rate(index, "arm64") {
-            Ok(rate) => Some(rate),
-            Err(LambdaPriceError::MissingRate) => None,
-            Err(error) => return Err(error),
-        };
         Ok(Self {
-            x86_rate_per_gb_second,
-            arm_rate_per_gb_second,
+            x86_rate_per_gb_second: duration_rate(index, X86_DURATION)?,
+            arm_rate_per_gb_second: duration_rate(index, ARM_DURATION)?,
         })
     }
 
@@ -607,6 +647,32 @@ mod tests {
             alias_references_complete: references_complete,
             alias_has_production_reference: production_reference,
             alias_has_event_source_mapping: event_mapping,
+        }
+    }
+
+    #[test]
+    fn only_a_present_zero_begin_range_is_the_first_tier() {
+        assert!(is_first_tier("0"));
+        assert!(is_first_tier("00"));
+        assert!(!is_first_tier(""));
+        assert!(!is_first_tier("6000000000"));
+    }
+
+    #[test]
+    fn usage_type_matches_with_or_without_a_billing_region_prefix() {
+        for (offered, expected) in [
+            ("Lambda-GB-Second", true),
+            ("USW2-Lambda-GB-Second", true),
+            ("Lambda-GB-Second-ARM", false),
+            ("Lambda-Edge-GB-Second", false),
+            ("Lambda-Provisioned-GB-Second", false),
+            ("XLambda-GB-Second", false),
+        ] {
+            assert_eq!(
+                regional_usage_type_matches(offered, "Lambda-GB-Second"),
+                expected,
+                "{offered}"
+            );
         }
     }
 
