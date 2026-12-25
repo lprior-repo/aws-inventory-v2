@@ -388,7 +388,6 @@ fn partial_graph_unique_matches_do_not_certify_complete_financial_attribution()
     })
 }
 
-#[test]
 fn publish_coverage_status(
     document: &mut serde_json::Value,
     status: &str,
@@ -406,6 +405,7 @@ fn publish_coverage_status(
     Ok(())
 }
 
+#[test]
 fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
 -> Result<(), Box<dyn Error>> {
     with_graph_coverage(SnapshotCoverage::Partial, |graph, index, _nodes, _| {
@@ -444,6 +444,7 @@ fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
     })
 }
 
+#[test]
 fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box<dyn Error>> {
     with_complete_graph(|graph, index, nodes, edges| {
         let catalog = catalog()?;
