@@ -180,5 +180,9 @@ path = "tests/aiwec204.rs"
 name = "aiwbalancing05"
 path = "tests/aiwbalancing05.rs"
 
+[[test]]
+name = "aiws305"
+path = "tests/aiws305.rs"
+
 [lints]
 workspace = true
