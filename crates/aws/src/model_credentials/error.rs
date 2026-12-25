@@ -20,6 +20,9 @@ pub enum CredentialError {
 
 impl CredentialError {
     pub fn is_retryable(&self) -> bool {
+        if self.sts_refused() {
+            return false;
+        }
         match self {
             Self::Provider(
                 CredentialsError::InvalidConfiguration(_)
@@ -49,15 +52,23 @@ impl CredentialError {
     }
 
     fn sts_throttled(&self) -> bool {
+        self.any_cause(|cause| {
+            sts_operation_code(cause, STS_THROTTLE_CODES)
+                || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
+        })
+    }
+
+    fn sts_refused(&self) -> bool {
+        self.any_cause(|cause| sts_operation_code(cause, STS_REFUSAL_CODES))
+    }
+
+    fn any_cause(&self, matches: impl Fn(&(dyn Error + 'static)) -> bool) -> bool {
         let Self::Provider(inner) = self else {
             return false;
         };
-        let mut current: Option<&(dyn std::error::Error + 'static)> = Some(inner);
+        let mut current: Option<&(dyn Error + 'static)> = Some(inner);
         while let Some(cause) = current {
-            // A replayed cached throttle carries the redacted marker instead
-            // of the original STS error.
-            if sts_operation_throttled(cause) || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
-            {
+            if matches(cause) {
                 return true;
             }
             current = cause.source();
@@ -183,20 +194,27 @@ const STS_THROTTLE_CODES: &[&str] = &[
     "EC2ThrottledException",
 ];
 
-fn sts_operation_throttled(error: &(dyn Error + 'static)) -> bool {
+const STS_REFUSAL_CODES: &[&str] = &[
+    "AccessDenied",
+    "AccessDeniedException",
+    "InvalidClientTokenId",
+    "SignatureDoesNotMatch",
+    "UnrecognizedClientException",
+    "MissingAuthenticationToken",
+    "OptInRequired",
+    "ValidationError",
+];
+
+fn sts_operation_code(error: &(dyn Error + 'static), codes: &[&str]) -> bool {
     let text = error.to_string();
-    let Some(code) = text
-        .strip_prefix("unhandled error (")
+    text.strip_prefix("unhandled error (")
         .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
-    };
-    STS_THROTTLE_CODES.contains(&code)
+        .is_some_and(|code| codes.contains(&code))
 }
 
 #[cfg(test)]
 mod throttle_tests {
-    use super::{CREDENTIAL_PROVIDER_THROTTLED, CredentialError};
+    use super::{CREDENTIAL_PROVIDER_THROTTLED, CredentialError, Failure};
     use aws_credential_types::provider::error::CredentialsError;
     use std::error::Error;
     use std::fmt;
@@ -276,9 +294,29 @@ mod throttle_tests {
         let rendered = format!("{denied} {denied:?}");
         assert!(!rendered.contains("private-provider-material"));
         assert!(!rendered.contains(CREDENTIAL_PROVIDER_THROTTLED));
-        assert_eq!(
-            denied.to_string(),
-            "an error occurred while loading credentials"
-        );
+        assert!(matches!(denied, CredentialsError::InvalidConfiguration(_)));
+    }
+
+    #[test]
+    fn refused_assume_role_calls_are_terminal_and_transient_ones_retry() {
+        for code in [
+            "AccessDenied",
+            "InvalidClientTokenId",
+            "SignatureDoesNotMatch",
+            "ValidationError",
+        ] {
+            assert!(!provider(code).is_retryable(), "{code} was retryable");
+            assert!(
+                !Failure::capture(&provider(code)).error().is_retryable(),
+                "{code} was cached as retryable"
+            );
+        }
+        for code in [
+            "InternalFailure",
+            "ServiceUnavailable",
+            "ThrottlingException",
+        ] {
+            assert!(provider(code).is_retryable(), "{code} was terminal");
+        }
     }
 }

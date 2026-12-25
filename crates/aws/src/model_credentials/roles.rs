@@ -4,6 +4,8 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_types::{SdkConfig, region::Region};
 use std::{fmt, time::Duration};
 
+const MIN_ROLE_LIFETIME: Duration = Duration::from_secs(60);
+
 #[derive(Clone)]
 pub struct RoleCredentialsOptions {
     pub role_arn: String,
@@ -29,7 +31,10 @@ impl fmt::Debug for RoleCredentialsOptions {
 impl RoleCredentialsOptions {
     pub fn validate(&self) -> Result<(), CredentialError> {
         options::validate_region(&self.sts_region)?;
-        validate_arn(&self.role_arn)?;
+        let partition = validate_arn(&self.role_arn)?;
+        if !partition_accepts_region(partition, &self.sts_region) {
+            return Err(CredentialError::InvalidRoleOptions);
+        }
         if !(2..=64).contains(&self.session_name.len())
             || !self.session_name.bytes().all(role_character)
             || !(900..=3_600).contains(&self.duration_seconds)
@@ -55,6 +60,13 @@ impl ProfileCredentials {
     ) -> Result<Self, CredentialError> {
         options.validate()?;
         role.validate()?;
+        if options
+            .refresh_before_expiry
+            .saturating_add(MIN_ROLE_LIFETIME)
+            > Duration::from_secs(u64::from(role.duration_seconds))
+        {
+            return Err(CredentialError::InvalidCacheOptions);
+        }
         if base.credentials_provider().is_none() {
             return Err(CredentialError::MissingProvider);
         }
@@ -88,14 +100,19 @@ impl ProfileCredentials {
     }
 }
 
-fn validate_arn(arn: &str) -> Result<(), CredentialError> {
+fn validate_arn(arn: &str) -> Result<&str, CredentialError> {
     if arn.len() > 2_048 {
         return Err(CredentialError::InvalidRoleOptions);
     }
     let mut fields = arn.splitn(6, ':');
-    if fields.next() != Some("arn")
-        || !fields.next().is_some_and(valid_partition)
-        || fields.next() != Some("iam")
+    if fields.next() != Some("arn") {
+        return Err(CredentialError::InvalidRoleOptions);
+    }
+    let partition = fields
+        .next()
+        .filter(|partition| valid_partition(partition))
+        .ok_or(CredentialError::InvalidRoleOptions)?;
+    if fields.next() != Some("iam")
         || fields.next() != Some("")
         || !fields.next().is_some_and(|account| {
             account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
@@ -107,7 +124,8 @@ fn validate_arn(arn: &str) -> Result<(), CredentialError> {
         .next()
         .and_then(|value| value.strip_prefix("role/"))
         .ok_or(CredentialError::InvalidRoleOptions)?;
-    validate_path(path)
+    validate_path(path)?;
+    Ok(partition)
 }
 
 fn valid_partition(value: &str) -> bool {
@@ -124,20 +142,36 @@ fn valid_partition(value: &str) -> bool {
     )
 }
 
+fn partition_accepts_region(partition: &str, region: &str) -> bool {
+    let starts = |prefix: &str| region.starts_with(prefix);
+    match partition {
+        "aws" => !["cn-", "us-gov-", "us-iso", "eu-iso", "eusc-"]
+            .into_iter()
+            .any(starts),
+        "aws-cn" => starts("cn-"),
+        "aws-us-gov" => starts("us-gov-"),
+        "aws-iso" => starts("us-iso-"),
+        "aws-iso-b" => starts("us-isob-"),
+        "aws-iso-e" => starts("eu-isoe-"),
+        "aws-iso-f" => starts("us-isof-"),
+        "aws-eusc" => starts("eusc-"),
+        _ => false,
+    }
+}
+
 fn validate_path(path: &str) -> Result<(), CredentialError> {
-    if path.is_empty()
-        || path.len() > 575
-        || !path
-            .bytes()
-            .all(|byte| role_character(byte) || byte == b'/')
-        || path
-            .split('/')
-            .any(|part| part.is_empty() || matches!(part, "." | ".."))
-        || path.rsplit('/').next().is_none_or(|name| name.len() > 64)
-        || path
-            .rsplit_once('/')
-            .is_some_and(|(prefix, _)| prefix.len().saturating_add(2) > 512)
-    {
+    let (prefix, name) = match path.rsplit_once('/') {
+        Some((prefix, name)) => (Some(prefix), name),
+        None => (None, path),
+    };
+    let segment = |part: &str| !part.is_empty() && !matches!(part, "." | "..");
+    let valid_name = segment(name) && name.len() <= 64 && name.bytes().all(role_character);
+    let valid_prefix = prefix.is_none_or(|prefix| {
+        prefix.len().saturating_add(2) <= 512
+            && prefix.split('/').all(segment)
+            && prefix.bytes().all(|byte| byte.is_ascii_graphic())
+    });
+    if path.len() > 575 || !valid_name || !valid_prefix {
         return Err(CredentialError::InvalidRoleOptions);
     }
     Ok(())
