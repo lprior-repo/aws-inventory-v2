@@ -175,7 +175,7 @@ pub open spec fn classify(check: CheckId, ev: Ec2Evidence, t: Thresholds) -> Cla
                         Classification::NotAssessed(NotAssessedReason::MissingTargetCost)
                     }
                     (Some(cpu), Some(mem), Some(window), Some(cur), Some(tgt)) => {
-                        if cpu < 0 || cpu > 100 || mem < 0 || mem > 100 || window <= 0 {
+                        if cpu < 0 || cpu > 100 || mem < 0 || mem > 100 || window < 720 {
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                         } else if cur < 0 || tgt < 0 {
                             Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -431,7 +431,7 @@ fn classify_low_peak_cpu(ev: &Ec2Evidence, t: &Thresholds) -> Classification {
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingTargetCost),
     };
-    if !(0..=100).contains(&peak_cpu) || !(0..=100).contains(&peak_mem) || window <= 0 {
+    if !(0..=100).contains(&peak_cpu) || !(0..=100).contains(&peak_mem) || window < 720 {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     if current < 0 || target < 0 {

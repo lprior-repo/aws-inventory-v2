@@ -188,6 +188,40 @@ fn low_peak_cpu_without_memory_headroom_is_not_matched() {
 }
 
 #[test]
+fn low_peak_cpu_window_boundary_is_exactly_720_hours() {
+    let short = Ec2Evidence {
+        observation_window_hours: Some(719),
+        ..low_peak(5, 40, 200, 100)
+    };
+    assert_eq!(
+        classify(CheckId::LowPeakCpuMemoryHeadroom, &short, &THRESHOLDS),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let short_items = run_slice(
+        &[SubjectEvidence {
+            subject_key: 11,
+            evidence: short,
+        }],
+        &THRESHOLDS,
+    );
+    assert!(short_items
+        .iter()
+        .filter(|i| i.check == CheckId::LowPeakCpuMemoryHeadroom)
+        .all(|i| i.guidance.is_none()));
+    let exact = low_peak(5, 40, 200, 100);
+    assert_eq!(
+        classify(CheckId::LowPeakCpuMemoryHeadroom, &exact, &THRESHOLDS),
+        Classification::Priced {
+            monthly_savings: 100
+        }
+    );
+    assert_eq!(
+        cleanup_guidance(CheckId::LowPeakCpuMemoryHeadroom, &exact),
+        Some(LOW_PEAK_GUIDANCE)
+    );
+}
+
+#[test]
 fn low_peak_cpu_missing_window_is_not_assessed() {
     let ev = Ec2Evidence {
         observation_window_hours: None,
@@ -269,6 +303,43 @@ fn slice_emits_one_item_per_subject_and_check_and_keeps_adverse_cases_separate()
                 == Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
             && i.guidance.is_none()
     }));
+}
+
+#[test]
+fn conflicting_duplicate_evidence_is_order_independent_in_public_slice() {
+    let complete_empty = Ec2Evidence {
+        stopped_duration_hours: Some(48),
+        attachment_inventory_complete: true,
+        ..empty(InstanceState::Stopped)
+    };
+    let attached = stopped_with_charges(100, 10, None);
+    for pair in [[complete_empty, attached], [attached, complete_empty]] {
+        let items = run_slice(
+            &[
+                SubjectEvidence {
+                    subject_key: 3,
+                    evidence: pair[0],
+                },
+                SubjectEvidence {
+                    subject_key: 3,
+                    evidence: pair[1],
+                },
+            ],
+            &THRESHOLDS,
+        );
+        let stopped: Vec<_> = items
+            .iter()
+            .filter(|i| {
+                i.subject_key == 3 && i.check == CheckId::StoppedWithAttachedCharges
+            })
+            .collect();
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(
+            stopped[0].classification,
+            Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+        );
+        assert!(stopped[0].guidance.is_none());
+    }
 }
 
 #[test]

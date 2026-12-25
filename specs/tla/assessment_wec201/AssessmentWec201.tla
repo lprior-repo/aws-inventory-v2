@@ -26,24 +26,38 @@ WindowHours == 720
 StoppedCheck == "stopped-attached-charges"
 CpuCheck == "low-peak-cpu-memory-headroom"
 
-Input(check, state, gib, rate, eip, cpu, mem, window, cur, tgt, prot) ==
+Input(check, state, gib, rate, eip, cpu, mem, window, cur, tgt, prot, hours, inv) ==
     [check |-> check, state |-> state, gib |-> gib, rate |-> rate, eip |-> eip,
      cpu |-> cpu, mem |-> mem, window |-> window, cur |-> cur, tgt |-> tgt,
-     prot |-> prot]
+     prot |-> prot, hours |-> hours, inv |-> inv]
 
-StoppedPriced == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected")
-StoppedBoundary == Input(StoppedCheck, "stopped", 10, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected")
-StoppedNoEvidence == Input(StoppedCheck, "stopped", Missing, Missing, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected")
-StoppedWrongState == Input(StoppedCheck, "running", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected")
-StoppedProtected == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "protected")
-CpuPriced == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, WindowHours, 1000, 600, "unprotected")
-CpuNoMatchHighCpu == Input(CpuCheck, "running", Missing, Missing, Missing, 80, 40, WindowHours, 1000, 600, "unprotected")
-CpuNoMatchLowHeadroom == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 70, WindowHours, 1000, 600, "unprotected")
-CpuMissingWindow == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, Missing, 1000, 600, "unprotected")
-CpuWrongState == Input(CpuCheck, "stopped", Missing, Missing, Missing, 5, 40, WindowHours, 1000, 600, "unprotected")
-AllInputs == {StoppedPriced, StoppedBoundary, StoppedNoEvidence, StoppedWrongState,
-              StoppedProtected, CpuPriced, CpuNoMatchHighCpu, CpuNoMatchLowHeadroom,
-              CpuMissingWindow, CpuWrongState}
+StoppedPriced == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 48, "complete")
+StoppedBoundary == Input(StoppedCheck, "stopped", 10, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 48, "complete")
+StoppedNoEvidence == Input(StoppedCheck, "stopped", Missing, Missing, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 48, "missing")
+StoppedCompleteEmpty == Input(StoppedCheck, "stopped", Missing, Missing, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 48, "complete")
+StoppedWrongState == Input(StoppedCheck, "running", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 48, "complete")
+StoppedProtected == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "protected", 48, "complete")
+StoppedMissingDuration == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", Missing, "complete")
+StoppedInvalidDuration == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", -2, "complete")
+StoppedShortDuration == Input(StoppedCheck, "stopped", 100, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 24, "complete")
+StoppedAboveDurationBoundary == Input(StoppedCheck, "stopped", 10, 10, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", 25, "complete")
+CpuPriced == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuBoundary == Input(CpuCheck, "running", Missing, Missing, Missing, CpuCeiling, MemCeiling, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuAboveCpuBoundary == Input(CpuCheck, "running", Missing, Missing, Missing, 11, MemCeiling, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuAboveMemBoundary == Input(CpuCheck, "running", Missing, Missing, Missing, CpuCeiling, 61, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuNotCheaper == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, WindowHours, 600, 700, "unprotected", Missing, "missing")
+CpuNoMatchHighCpu == Input(CpuCheck, "running", Missing, Missing, Missing, 80, 40, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuNoMatchLowHeadroom == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 70, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+CpuMissingWindow == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, Missing, 1000, 600, "unprotected", Missing, "missing")
+CpuShortWindow == Input(CpuCheck, "running", Missing, Missing, Missing, 5, 40, WindowHours - 1, 1000, 600, "unprotected", Missing, "missing")
+CpuWrongState == Input(CpuCheck, "stopped", Missing, Missing, Missing, 5, 40, WindowHours, 1000, 600, "unprotected", Missing, "missing")
+AllInputs == {StoppedPriced, StoppedBoundary, StoppedNoEvidence, StoppedCompleteEmpty,
+              StoppedWrongState, StoppedProtected, StoppedMissingDuration,
+              StoppedInvalidDuration, StoppedShortDuration,
+              StoppedAboveDurationBoundary, CpuPriced, CpuBoundary,
+              CpuAboveCpuBoundary, CpuAboveMemBoundary, CpuNotCheaper,
+              CpuNoMatchHighCpu, CpuNoMatchLowHeadroom, CpuMissingWindow,
+              CpuShortWindow, CpuWrongState}
 
 RequiredState(check) == IF check = StoppedCheck THEN "stopped" ELSE "running"
 
@@ -61,18 +75,23 @@ Classify(input) ==
     IF input.state # RequiredState(input.check)
     THEN "not-eligible"
     ELSE IF input.check = StoppedCheck
-         THEN IF ~AttachedEvidence(input)
-              THEN "not-assessed"
-              ELSE IF input.gib # Missing /\ input.gib < 0
+         THEN IF input.hours = Missing THEN "not-assessed"
+              ELSE IF input.hours < 0 THEN "not-assessed"
+              ELSE IF input.hours <= 24 THEN "not-eligible"
+              ELSE IF input.inv # "complete"
                    THEN "not-assessed"
-                   ELSE IF input.gib # Missing /\ input.rate = Missing
-                        THEN "not-assessed"
-                        ELSE IF (input.gib # Missing /\ input.rate < 0)
-                                 \/ (input.eip # Missing /\ input.eip < 0)
+                   ELSE IF ~AttachedEvidence(input)
+                        THEN "not-matched"
+                        ELSE IF input.gib # Missing /\ input.gib < 0
                              THEN "not-assessed"
-                             ELSE IF StoppedDelta(input) >= SavingsThreshold
-                                  THEN "priced"
-                                  ELSE "below-threshold"
+                             ELSE IF input.gib # Missing /\ input.rate = Missing
+                                  THEN "not-assessed"
+                                  ELSE IF (input.gib # Missing /\ input.rate < 0)
+                                           \/ (input.eip # Missing /\ input.eip < 0)
+                                       THEN "not-assessed"
+                                       ELSE IF StoppedDelta(input) >= SavingsThreshold
+                                            THEN "priced"
+                                            ELSE "below-threshold"
          ELSE IF input.cpu = Missing THEN "not-assessed"
               ELSE IF input.mem = Missing THEN "not-assessed"
                    ELSE IF input.window = Missing THEN "not-assessed"
@@ -80,7 +99,7 @@ Classify(input) ==
                              ELSE IF input.tgt = Missing THEN "not-assessed"
                                   ELSE IF input.cpu < 0 \/ input.cpu > 100
                                              \/ input.mem < 0 \/ input.mem > 100
-                                             \/ input.window <= 0
+                                             \/ input.window < WindowHours
                                        THEN "not-assessed"
                                        ELSE IF input.cur < 0 \/ input.tgt < 0
                                             THEN "not-assessed"
@@ -110,7 +129,7 @@ NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
      guidance |-> "",
-     input |-> Input("", "", Missing, Missing, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected")]
+     input |-> Input("", "", Missing, Missing, Missing, Missing, Missing, Missing, Missing, Missing, "unprotected", Missing, "missing")]
 
 Calls ==
     CASE Scenario = "happy" -> <<StoppedPriced, CpuPriced>>
@@ -179,34 +198,59 @@ EvidenceTypes ==
          /\ input.window \in 0..10000 \/ input.window = Missing
          /\ input.cur \in CostDomain
          /\ input.tgt \in CostDomain
+         /\ input.hours \in {-2, Missing, 24, 25, 48, 10000}
+         /\ input.inv \in {"complete", "missing"}
     /\ \A input \in AllInputs : input.check = StoppedCheck
          => input.window = Missing
+    /\ \A input \in AllInputs : input.check = CpuCheck
+         => input.hours = Missing
 
 EligibilityIsolatesCheck ==
-    \A input \in AllInputs :
-        (input.state = RequiredState(input.check) <=> Classify(input) # "not-eligible")
+    /\ (\A input \in AllInputs :
+        (input.state # RequiredState(input.check) => Classify(input) = "not-eligible"))
+    /\ (\A input \in AllInputs :
+        (input.check = StoppedCheck /\ input.hours # Missing /\ input.hours >= 0
+         /\ input.hours <= 24 => Classify(input) = "not-eligible"))
+    /\ (\A input \in AllInputs :
+        (input.state = RequiredState(input.check)
+         /\ (input.check # StoppedCheck \/ input.hours = Missing \/ input.hours < 0
+             \/ input.hours > 24)
+         => Classify(input) # "not-eligible"))
     /\ Classify(StoppedWrongState) = "not-eligible"
     /\ Classify(CpuWrongState) = "not-eligible"
+    /\ Classify(StoppedShortDuration) = "not-eligible"
     /\ Classify(StoppedPriced) = "priced"
     /\ Classify(CpuPriced) = "priced"
 
 StoppedNoEvidenceHasNoSavings ==
     \A input \in AllInputs :
-        (input.check = StoppedCheck /\ ~AttachedEvidence(input) => Classify(input) = "not-assessed")
+        (input.check = StoppedCheck /\ input.inv # "complete" /\ ~AttachedEvidence(input)
+         => Classify(input) = "not-assessed")
     /\ Classify(StoppedNoEvidence) = "not-assessed"
     /\ PricedSavings(StoppedNoEvidence) = 0
+    /\ Classify(StoppedCompleteEmpty) = "not-matched"
+    /\ PricedSavings(StoppedCompleteEmpty) = 0
+    /\ Classify(StoppedMissingDuration) = "not-assessed"
+    /\ Classify(StoppedInvalidDuration) = "not-assessed"
+    /\ Classify(StoppedShortDuration) = "not-eligible"
+    /\ Classify(StoppedAboveDurationBoundary) = "priced"
 
 CpuGatesAreExact ==
     \A input \in AllInputs :
         (input.check = CpuCheck /\ input.state = "running"
          /\ input.cpu # Missing /\ input.mem # Missing
          /\ input.window # Missing /\ input.cur # Missing /\ input.tgt # Missing
-         /\ input.cpu \in 0..100 /\ input.mem \in 0..100 /\ input.window > 0
+         /\ input.cpu \in 0..100 /\ input.mem \in 0..100 /\ input.window >= WindowHours
          /\ input.cur >= 0 /\ input.tgt >= 0
          => (Classify(input) = "not-matched" <=> input.cpu > CpuCeiling \/ input.mem > MemCeiling))
     /\ Classify(CpuNoMatchHighCpu) = "not-matched"
     /\ Classify(CpuNoMatchLowHeadroom) = "not-matched"
+    /\ Classify(CpuBoundary) = "priced"
+    /\ Classify(CpuAboveCpuBoundary) = "not-matched"
+    /\ Classify(CpuAboveMemBoundary) = "not-matched"
+    /\ Classify(CpuNotCheaper) = "below-threshold"
     /\ Classify(CpuMissingWindow) = "not-assessed"
+    /\ Classify(CpuShortWindow) = "not-assessed"
 
 ThresholdEitherSide ==
     \A input \in AllInputs :

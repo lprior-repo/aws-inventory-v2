@@ -359,6 +359,32 @@ fn low_peak_out_of_range_percent_is_invalid_quantity() {
 }
 
 #[test]
+fn low_peak_window_below_720_hours_is_invalid_quantity() {
+    for window in [-1, 0, 719] {
+        let c = classify(
+            CheckId::LowPeakCpuMemoryHeadroom,
+            &running(Some(5), Some(40), Some(window), Some(1000), Some(600)),
+            &T,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::Priced {
+            monthly_savings: 400
+        }
+    );
+}
+
+#[test]
 fn low_peak_negative_cost_is_invalid_rate() {
     let c = classify(
         CheckId::LowPeakCpuMemoryHeadroom,
@@ -505,9 +531,15 @@ fn conflicting_duplicate_evidence_does_not_depend_on_order() {
             .find(|i| i.check == CheckId::StoppedWithAttachedCharges)
             .map(|i| i.classification)
     };
+    let expected = Some(Classification::NotAssessed(
+        NotAssessedReason::DuplicateEvidence,
+    ));
     let forward = run_slice(&[missing, priced], &T);
     let reverse = run_slice(&[priced, missing], &T);
-    assert_eq!(stopped_item(&forward), stopped_item(&reverse));
+    assert_eq!(stopped_item(&forward), expected);
+    assert_eq!(stopped_item(&reverse), expected);
+    assert_eq!(forward.len(), 2);
+    assert_eq!(reverse.len(), 2);
 }
 
 #[test]

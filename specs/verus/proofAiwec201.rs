@@ -117,6 +117,65 @@ verus! {
         assert(classify(CheckId::LowPeakCpuMemoryHeadroom, low_headroom, t) == Classification::NotMatched);
     }
 
+    proof fn witness_low_peak_boundary_units() {
+        let t = fixture();
+        let at_cpu = running_ev(Some(10), Some(60), Some(720), Some(1000), Some(600));
+        let at_mem = running_ev(Some(10), Some(60), Some(720), Some(1000), Some(600));
+        let over_cpu = running_ev(Some(11), Some(60), Some(720), Some(1000), Some(600));
+        let over_mem = running_ev(Some(10), Some(61), Some(720), Some(1000), Some(600));
+        let not_cheaper = running_ev(Some(10), Some(60), Some(720), Some(600), Some(700));
+        let short_window = running_ev(Some(5), Some(40), Some(719), Some(1000), Some(600));
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, at_cpu, t)
+            == Classification::Priced { monthly_savings: 400 });
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, at_mem, t)
+            == Classification::Priced { monthly_savings: 400 });
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, over_cpu, t)
+            == Classification::NotMatched);
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, over_mem, t)
+            == Classification::NotMatched);
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, not_cheaper, t)
+            == Classification::BelowThreshold { delta: -100 });
+        assert(classify(CheckId::LowPeakCpuMemoryHeadroom, short_window, t)
+            == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+    }
+
+    proof fn witness_stopped_completeness_and_duration() {
+        let t = fixture();
+        let complete_empty = stopped_ev(None, None, None);
+        let incomplete = Ec2Evidence {
+            attachment_inventory_complete: false,
+            ..stopped_ev(Some(100), Some(10), None)
+        };
+        let missing_duration = Ec2Evidence {
+            stopped_duration_hours: None,
+            ..stopped_ev(Some(100), Some(10), None)
+        };
+        let invalid_duration = Ec2Evidence {
+            stopped_duration_hours: Some(-1 as i128),
+            ..stopped_ev(Some(100), Some(10), None)
+        };
+        let day_duration = Ec2Evidence {
+            stopped_duration_hours: Some(24),
+            ..stopped_ev(Some(100), Some(10), None)
+        };
+        let above_day = Ec2Evidence {
+            stopped_duration_hours: Some(25),
+            ..stopped_ev(Some(10), Some(10), None)
+        };
+        assert(classify(CheckId::StoppedWithAttachedCharges, complete_empty, t)
+            == Classification::NotMatched);
+        assert(classify(CheckId::StoppedWithAttachedCharges, incomplete, t)
+            == Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge));
+        assert(classify(CheckId::StoppedWithAttachedCharges, missing_duration, t)
+            == Classification::NotAssessed(NotAssessedReason::MissingStoppedDuration));
+        assert(classify(CheckId::StoppedWithAttachedCharges, invalid_duration, t)
+            == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+        assert(classify(CheckId::StoppedWithAttachedCharges, day_duration, t)
+            == Classification::NotEligible);
+        assert(classify(CheckId::StoppedWithAttachedCharges, above_day, t)
+            == Classification::Priced { monthly_savings: 100 });
+    }
+
     proof fn witness_missing_field_not_assessed() {
         let t = fixture();
         assert(classify(CheckId::StoppedWithAttachedCharges, stopped_ev(None, None, None), t)

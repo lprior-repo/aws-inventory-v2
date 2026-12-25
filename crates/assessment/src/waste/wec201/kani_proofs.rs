@@ -102,7 +102,7 @@ fn low_peak_gate_is_exact_either_side() {
         attachment_inventory_complete: false,
         peak_cpu_percent: Some(cpu),
         peak_memory_percent: Some(mem),
-        observation_window_hours: Some(24),
+        observation_window_hours: Some(720),
         current_instance_monthly: Some(500),
         target_instance_monthly: Some(100),
     };
