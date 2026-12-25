@@ -246,12 +246,34 @@ fn hash_series_provenance(
             hasher.update(evidence_id.as_bytes());
         }
     }
-    hasher.update(&[match &provenance.eligibility {
-        ResourceEligibility::Eligible => 0,
-        ResourceEligibility::Default => 1,
-        ResourceEligibility::Ineligible { .. } => 2,
-        ResourceEligibility::Unknown { .. } => 3,
-    }]);
+    match &provenance.eligibility {
+        ResourceEligibility::Eligible => {
+            hasher.update(&[0]);
+        }
+        ResourceEligibility::Default => {
+            hasher.update(&[1]);
+        }
+        ResourceEligibility::Ineligible {
+            explanation,
+            evidence_id,
+        } => {
+            hasher.update(&[2]);
+            hash_length(hasher, explanation.len())?;
+            hasher.update(explanation.as_bytes());
+            hash_length(hasher, evidence_id.len())?;
+            hasher.update(evidence_id.as_bytes());
+        }
+        ResourceEligibility::Unknown {
+            explanation,
+            evidence_id,
+        } => {
+            hasher.update(&[3]);
+            hash_length(hasher, explanation.len())?;
+            hasher.update(explanation.as_bytes());
+            hash_length(hasher, evidence_id.len())?;
+            hasher.update(evidence_id.as_bytes());
+        }
+    }
     match &provenance.completeness {
         SourceCompleteness::Complete => {
             hasher.update(&[0]);

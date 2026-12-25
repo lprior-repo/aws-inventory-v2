@@ -920,3 +920,76 @@ fn recursive_chain_depth_gates_through_public_consumer_recovery() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn evidence_reference_binds_eligibility_explanation_and_evidence_id() -> Result<(), Box<dyn Error>>
+{
+    use inventory_assessment::evidence::meter::ResourceEligibility;
+
+    let check = CheckId::HighRetrySpend;
+    let key = deployed_resource("eligibility-fn")?;
+    let mut observation = observation_for(check, &key, "records/eligibility", true)?;
+    let mut reference = |eligibility| {
+        observation.provenance.eligibility = eligibility;
+        observation.evidence_reference(check)
+    };
+    let ineligible = |explanation: &str, evidence_id: &str| ResourceEligibility::Ineligible {
+        explanation: explanation.to_owned(),
+        evidence_id: evidence_id.to_owned(),
+    };
+    let unknown = |explanation: &str, evidence_id: &str| ResourceEligibility::Unknown {
+        explanation: explanation.to_owned(),
+        evidence_id: evidence_id.to_owned(),
+    };
+    let references = [
+        reference(ResourceEligibility::Eligible)?,
+        reference(ResourceEligibility::Default)?,
+        reference(ineligible("ab", "c"))?,
+        // The same bytes split at another field boundary.
+        reference(ineligible("a", "bc"))?,
+        reference(ineligible("ab", "d"))?,
+        reference(ineligible("other", "c"))?,
+        reference(unknown("ab", "c"))?,
+        reference(unknown("a", "bc"))?,
+        reference(unknown("ab", "d"))?,
+        reference(unknown("other", "c"))?,
+    ];
+    for (index, left) in references.iter().enumerate() {
+        for right in references.iter().skip(index.saturating_add(1)) {
+            assert_ne!(left, right);
+        }
+    }
+    assert_eq!(
+        reference(ineligible("ab", "c"))?,
+        reference(ineligible("ab", "c"))?
+    );
+    Ok(())
+}
+
+/// Stored findings keep the `telemetry/v1` reference of eligible telemetry. Only
+/// eligible telemetry becomes evidence, so these digests must not move without a
+/// new domain tag.
+#[test]
+fn eligible_telemetry_keeps_its_v1_evidence_reference() -> Result<(), Box<dyn Error>> {
+    let key = deployed_resource("golden-fn")?;
+    let mut actual = Vec::new();
+    for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
+        let observation = observation_for(check, &key, "records/golden", true)?;
+        let reference = observation.evidence_reference(check)?;
+        actual.push(
+            reference
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        );
+    }
+    assert_eq!(
+        actual,
+        [
+            "86bd61b527512200fd2c5253d43e0cc9bbac8528bda67bf4a332c8362c609a6d",
+            "d2b1341fecb2932a5ff1ed69cfe81dcd8d3a3760f4704d7bda50a9af6afbc22a",
+        ]
+    );
+    Ok(())
+}
