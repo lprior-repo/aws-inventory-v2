@@ -1,18 +1,5 @@
 use super::*;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-
-fn ml_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
-}
+use crate::waste::test_fixtures::resource_key;
 
 fn ml_binding(
     check: CheckId,
@@ -23,7 +10,7 @@ fn ml_binding(
     period: u64,
 ) -> MlBinding {
     MlBinding {
-        resource: ml_resource(kind, subject).expect("valid ML resource"),
+        resource: resource_key(kind, subject).expect("valid ML resource"),
         source: source.to_string(),
         stable_id: consumer::ml_finding_version(
             check.as_str().as_bytes(),
@@ -195,10 +182,7 @@ mod classification {
 #[cfg(test)]
 mod consumer {
     use super::*;
-    use crate::evidence::fact::{
-        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-        FactError, Finding, ReasonCode,
-    };
+    use crate::evidence::fact::{AmountBasis, Eligibility, EvidenceReference, FactError, Finding};
     use crate::evidence::view::{
         AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
         ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
@@ -207,8 +191,7 @@ mod consumer {
         BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
         encode_savings_csv,
     };
-    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceKey};
 
     fn ml_finding(
         rule_id: &[u8],
@@ -262,31 +245,14 @@ mod consumer {
         evidence_reference: EvidenceReference,
         period: u64,
     ) -> Result<Finding, FactError> {
-        let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope)?,
-            if basis == AmountBasis::Absent {
-                CoverageClass::NoCoverage
-            } else {
-                CoverageClass::Fresh
-            },
-            if basis == AmountBasis::Absent {
-                ReasonCode::FieldAbsent
-            } else {
-                ReasonCode::None
-            },
-            1_735_689_600_000,
-            1000,
-            basis,
-        )?;
-        Finding::new(
+        crate::waste::test_fixtures::finding_with_reference(
             rule_id,
             rule_version,
-            subject.as_bytes(),
+            subject,
             source,
+            basis,
             evidence_reference,
             period,
-            envelope,
         )
     }
 
@@ -346,80 +312,16 @@ mod consumer {
         Ok(builder.finish())
     }
 
-    fn safe_report_with_consent<'view, 'data>(
-        view: &'view AssessmentView<'data>,
-        cost_consent: bool,
-    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        if cost_consent {
-            policy = policy.with_cost_consent();
-        }
-        Ok(share_view(view, &policy)?)
-    }
-
-    /// Drive the full public path: pure assessment -> view findings ->
-    /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
-    /// Returns the CSV, or the error string on the expected failure branch.
-    fn project_savings(
+    crate::waste::test_fixtures::project_savings! {
         check: CheckId,
-        kind: &str,
-        subject: &str,
-        quantity: i128,
-        rate: Option<i128>,
-        cost_consent: bool,
-    ) -> Result<String, String> {
-        let resource_key = ml_resource(kind, subject).map_err(|error| error.to_string())?;
-        let resource_finding = ml_finding(
-            check.as_str().as_bytes(),
-            subject,
-            b"cur://ml",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
-            23,
-            17,
-        )
-        .map_err(|error| error.to_string())?;
-        let keys = [resource_key];
-        let findings = [&resource_finding];
-        let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
-        let mut input = match check {
-            CheckId::UnattachedNotebookStorage => notebook_input(subject, quantity),
-            CheckId::ExpiredTrainingArtifact => artifact_input(subject, quantity),
-        };
-        input.binding = ml_binding(check, kind, subject, "cur://ml", 23, 17);
-        let assessment = assess_ml(
-            &view,
-            &request(
-                vec![input],
-                MlRates {
-                    rate_per_unit: rate,
-                },
-            ),
-        );
-        let mut recommendations = recommendations(&view, &assessment);
-        let current = current_recommendations(&view, &assessment);
-        assert_eq!(recommendations.len(), current.len());
-        let Some(recommendation) = recommendations.pop() else {
-            return Err("no recommendation produced".to_string());
-        };
-        let amount_text = priced_amount_text(&recommendation);
-        let input = savings_input(
-            &view,
-            &assessment,
-            &recommendation,
-            amount_text.as_deref(),
-            "USD",
-            BillingPeriod::Monthly,
-        )
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe =
-            safe_report_with_consent(&view, cost_consent).map_err(|error| error.to_string())?;
-        encode_savings_csv(&view, &safe, &[input]).map_err(|error| error.to_string())
+        source: "cur://ml",
+        finding: ml_finding,
+        binding: ml_binding,
+        assess: assess_ml,
+        rates: MlRates,
+        input_arms:
+            CheckId::UnattachedNotebookStorage => notebook_input,
+            CheckId::ExpiredTrainingArtifact => artifact_input,
     }
 
     #[test]
@@ -504,7 +406,7 @@ mod consumer {
 
     #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
-        let volume_key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+        let volume_key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
             .expect("volume resource key");
         let volume_finding = ml_finding(
             CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -570,7 +472,7 @@ mod consumer {
             .is_none()
         );
 
-        let cluster_key = ml_resource(
+        let cluster_key = resource_key(
             "AWS::SageMaker::TrainingJobArtifact",
             "ml-artifact-0abc1234",
         )

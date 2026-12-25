@@ -893,8 +893,6 @@ fn aws_resource_without_id_is_retained_as_unresolved() -> Result<(), Box<dyn Err
     })
 }
 
-use proptest::prelude::*;
-
 proptest::proptest! {
     #[test]
     fn exact_physical_id_matching_rejects_variable_adjacent_suffix(suffix in 0u8..=8) {

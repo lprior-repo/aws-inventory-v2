@@ -159,8 +159,6 @@ pub struct ChildPublication<'a> {
 }
 
 impl ChildPublication<'_> {
-    pub const PRIOR_ENGINE_ROWS_UNOBSERVABLE: &'static str = "pre-existing engine rows after restart cannot be attributed without engine schema/API support";
-
     pub fn source(&self) -> &SourceObservationKey {
         self.source
     }

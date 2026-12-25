@@ -1,5 +1,3 @@
-
-
 use super::WorkerEvent;
 use super::WorkerSource;
 use super::WorkerState;

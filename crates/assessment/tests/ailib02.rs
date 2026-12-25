@@ -1,13 +1,11 @@
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib02,
+        self, InventoryLibrary, LibraryRunError, Question, ailib02,
         projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
     },
-    q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-    },
+    q03::{EvalRow, Scalar, ScalarType as Q03ScalarType, SnapshotSchema},
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -16,11 +14,13 @@ use inventory_core::{
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
-use tokio_util::sync::CancellationToken;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::{assert_rows, expected_name, expected_schema, run_pack};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -210,49 +210,6 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     }
 }
 
-fn assert_rows(
-    outcome: QueryOutcome,
-    question: Question,
-    expected_rows: Vec<EvalRow>,
-) -> TestResult {
-    let (expected_columns, _) = expected(question);
-    match outcome {
-        QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| column.name.as_str())
-                    .collect::<Vec<_>>(),
-                expected_columns
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, library::LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
 #[tokio::test]
 async fn all_five_volume_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
@@ -322,46 +279,6 @@ async fn all_five_volume_questions_match_independent_native_fixture_answers() ->
         )?;
     }
     Ok(())
-}
-
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
-}
-
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    match question {
-        Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-        ],
-        Question::CountByAccount => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::CountByRegion => vec![
-            ("region", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-            ("detail_missing_reason", Q03ScalarType::Text, true),
-        ],
-    }
 }
 
 #[tokio::test]

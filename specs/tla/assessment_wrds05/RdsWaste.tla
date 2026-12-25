@@ -1,17 +1,88 @@
 ---- MODULE RdsWaste ----
-EXTENDS Naturals, FiniteSets
+EXTENDS Integers, FiniteSets
+
+Max2(a, b) == IF a >= b THEN a ELSE b
 
 ThroughputId == "wrds05.excess_throughput"
 StorageId == "wrds05.underused_storage"
 Ids == {ThroughputId, StorageId}
 Inputs == {"throughput-valid", "storage-valid", "missing-observation", "short-lookback", "missing-scope", "active-counterexample", "threshold-below", "threshold-equal", "throughput-floor", "duplicate", "missing-price", "unresolved-date", "future-price", "future-quote-date", "wrong-currency", "wrong-unit", "wrong-region", "wrong-sku", "foreign-finding-region", "recovery-throughput", "recovery-storage", "missing-price-after-valid", "short-lookback-after-valid", "missing-scope-after-valid", "duplicate-after-valid", "active-after-valid"}
-ThroughputInputs == {"throughput-valid", "threshold-equal", "recovery-throughput"}
-StorageInputs == {"storage-valid", "recovery-storage"}
-PricedInputs == ThroughputInputs \cup StorageInputs
+PositiveInputs == {"throughput-valid", "storage-valid", "threshold-equal", "recovery-throughput", "recovery-storage"}
 UnknownInputs == {"missing-observation", "short-lookback", "missing-scope", "duplicate", "missing-price", "unresolved-date", "future-price", "future-quote-date", "wrong-currency", "wrong-unit", "wrong-region", "wrong-sku", "foreign-finding-region", "missing-price-after-valid", "short-lookback-after-valid", "missing-scope-after-valid", "duplicate-after-valid"}
-RecoveryPreviousInputs == PricedInputs
-VARIABLES phase, input, previousInput, finding, status, count, priceAuthority, coreStatus, coreFinding, component, reason
-vars == <<phase, input, previousInput, finding, status, count, priceAuthority, coreStatus, coreFinding, component, reason>>
+RecoveryPreviousInputs == PositiveInputs
+ContractProvisioned == 1000
+ThroughputUseDivisor == 4
+ContractAllocated == 1000
+StorageUseDivisor == 5
+ThroughputRate == 2000000
+StorageRate == 1000000
+
+EvidenceRecord(kind, provisioned, p95, allocated, maxUsed, scope, lookback, priceOk, integrity, threshold) ==
+    [kind |-> kind, provisioned |-> provisioned, p95 |-> p95, allocated |-> allocated,
+     maxUsed |-> maxUsed, scope |-> scope, lookback |-> lookback, priceOk |-> priceOk,
+     integrity |-> integrity, threshold |-> threshold]
+
+ThroughputEvidence(p95) == EvidenceRecord("throughput", ContractProvisioned, p95, 0, 0, TRUE, 720, TRUE, "ok", 0)
+StorageEvidence(maxUsed) == EvidenceRecord("storage", 0, 0, ContractAllocated, maxUsed, TRUE, 720, TRUE, "ok", 0)
+
+Evidence(i) ==
+    CASE i = "throughput-valid" -> ThroughputEvidence(250)
+         [] i = "recovery-throughput" -> ThroughputEvidence(250)
+         [] i = "storage-valid" -> StorageEvidence(200)
+         [] i = "recovery-storage" -> StorageEvidence(200)
+         [] i = "threshold-equal" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1500000000)
+         [] i = "threshold-below" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "ok", 1500000001)
+         [] i = "active-counterexample" \/ i = "active-after-valid" -> ThroughputEvidence(251)
+         [] i = "throughput-floor" -> EvidenceRecord("throughput", 999, 250, 0, 0, TRUE, 720, TRUE, "ok", 0)
+         [] i = "missing-observation" -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
+         [] i = "short-lookback" \/ i = "short-lookback-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 719, TRUE, "ok", 0)
+         [] i = "missing-scope" \/ i = "missing-scope-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, FALSE, 720, TRUE, "ok", 0)
+         [] i = "missing-price" \/ i = "missing-price-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, FALSE, "ok", 0)
+         [] i = "duplicate" \/ i = "duplicate-after-valid" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "duplicate", 0)
+         [] i = "unresolved-date" \/ i = "future-price" \/ i = "future-quote-date" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "invalid-date", 0)
+         [] i = "wrong-currency" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "wrong-currency", 0)
+         [] i = "wrong-unit" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "wrong-unit", 0)
+         [] i = "wrong-region" \/ i = "foreign-finding-region" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "wrong-region", 0)
+         [] i = "wrong-sku" -> EvidenceRecord("throughput", ContractProvisioned, 250, 0, 0, TRUE, 720, TRUE, "wrong-sku", 0)
+         [] OTHER -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
+
+IntegrityReason(ev) ==
+    CASE ev.integrity = "duplicate" -> "duplicate-evidence"
+         [] ev.integrity = "invalid-date" -> "invalid-price-date"
+         [] ev.integrity = "wrong-currency" -> "wrong-currency"
+         [] ev.integrity = "wrong-unit" -> "wrong-unit"
+         [] ev.integrity = "wrong-region" -> "wrong-region"
+         [] ev.integrity = "wrong-sku" -> "wrong-sku"
+         [] OTHER -> "none"
+
+UnknownResult(reason) == [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> reason]
+NotEligibleResult == [status |-> "not-eligible", finding |-> "none", component |-> 0, reason |-> "active-use-or-no-excess"]
+BelowThresholdResult == [status |-> "below-threshold", finding |-> "none", component |-> 0, reason |-> "below-threshold"]
+PricedResult(id, delta) == [status |-> "priced", finding |-> id, component |-> delta, reason |-> "none"]
+
+ThroughputDelta(ev) == (ev.provisioned - ev.p95) * ThroughputRate
+StorageDelta(ev) == (ev.allocated - Max2(ev.maxUsed + 20, 100)) * StorageRate
+
+OutcomeFrom(ev) ==
+    IF ev.integrity # "ok" THEN UnknownResult(IntegrityReason(ev))
+    ELSE IF ev.kind = "throughput" THEN
+        IF ev.p95 = -1 THEN UnknownResult("missing-observation")
+        ELSE IF ev.lookback < 720 THEN UnknownResult("insufficient-lookback")
+        ELSE IF ~ev.scope THEN UnknownResult("missing-dependency-scope")
+        ELSE IF ev.p95 * ThroughputUseDivisor > ev.provisioned THEN NotEligibleResult
+        ELSE IF ~ev.priceOk THEN UnknownResult("missing-price-authority")
+        ELSE IF ThroughputDelta(ev) < ev.threshold THEN BelowThresholdResult
+        ELSE PricedResult(ThroughputId, ThroughputDelta(ev))
+    ELSE IF ev.maxUsed = -1 THEN UnknownResult("missing-observation")
+    ELSE IF ev.lookback < 720 THEN UnknownResult("insufficient-lookback")
+    ELSE IF ~ev.scope THEN UnknownResult("missing-dependency-scope")
+    ELSE IF ev.maxUsed * StorageUseDivisor > ev.allocated THEN NotEligibleResult
+    ELSE IF ~ev.priceOk THEN UnknownResult("missing-price-authority")
+    ELSE IF StorageDelta(ev) < ev.threshold THEN BelowThresholdResult
+    ELSE PricedResult(StorageId, StorageDelta(ev))
+
+VARIABLES phase, input, previousInput, finding, status, count, priceAuthority, coreStatus, coreFinding, component, reason, evidence
+vars == <<phase, input, previousInput, finding, status, count, priceAuthority, coreStatus, coreFinding, component, reason, evidence>>
 
 Init == /\ phase = "ready"
         /\ input = "none"
@@ -24,48 +95,7 @@ Init == /\ phase = "ready"
         /\ coreFinding = "none"
         /\ component = 0
         /\ reason = "none"
-
-Outcome(i) ==
-    IF i = "throughput-valid" \/ i = "recovery-throughput" THEN
-        [status |-> "priced", finding |-> ThroughputId, component |-> 984000000, reason |-> "none"]
-    ELSE IF i = "storage-valid" \/ i = "recovery-storage" THEN
-        [status |-> "priced", finding |-> StorageId, component |-> 300000000, reason |-> "none"]
-    ELSE IF i = "threshold-equal" THEN
-        [status |-> "priced", finding |-> ThroughputId, component |-> 984000000, reason |-> "none"]
-    ELSE IF i = "threshold-below" THEN
-        [status |-> "below-threshold", finding |-> "none", component |-> 0, reason |-> "below-threshold"]
-    ELSE IF i = "active-counterexample" \/ i = "throughput-floor" THEN
-        [status |-> "not-eligible", finding |-> "none", component |-> 0, reason |-> "active-use-or-no-excess"]
-    ELSE IF i = "missing-observation" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "missing-observation"]
-    ELSE IF i = "short-lookback" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "insufficient-lookback"]
-    ELSE IF i = "missing-scope" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "missing-dependency-scope"]
-    ELSE IF i = "duplicate" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "duplicate-evidence"]
-    ELSE IF i = "missing-price" \/ i = "missing-price-after-valid" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "missing-price-authority"]
-    ELSE IF i = "short-lookback-after-valid" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "insufficient-lookback"]
-    ELSE IF i = "missing-scope-after-valid" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "missing-dependency-scope"]
-    ELSE IF i = "duplicate-after-valid" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "duplicate-evidence"]
-    ELSE IF i = "active-after-valid" THEN
-        [status |-> "not-eligible", finding |-> "none", component |-> 0, reason |-> "active-use-or-no-excess"]
-    ELSE IF i = "unresolved-date" \/ i = "future-price" \/ i = "future-quote-date" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "invalid-price-date"]
-    ELSE IF i = "wrong-currency" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "wrong-currency"]
-    ELSE IF i = "wrong-unit" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "wrong-unit"]
-    ELSE IF i = "wrong-region" \/ i = "foreign-finding-region" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "wrong-region"]
-    ELSE IF i = "wrong-sku" THEN
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "wrong-sku"]
-    ELSE
-        [status |-> "unknown", finding |-> "none", component |-> 0, reason |-> "unknown-input"]
+        /\ evidence = EvidenceRecord("throughput", 0, -1, 0, -1, FALSE, 0, FALSE, "ok", 0)
 
 Assess(i) ==
     /\ phase = "ready"
@@ -73,6 +103,7 @@ Assess(i) ==
     /\ (i = "recovery-throughput" => previousInput \in RecoveryPreviousInputs)
     /\ (i = "recovery-storage" => previousInput \in RecoveryPreviousInputs)
     /\ input' = i
+    /\ evidence' = Evidence(i)
     /\ phase' = "assessed"
     /\ finding' = "none"
     /\ status' = "unknown"
@@ -86,18 +117,19 @@ Assess(i) ==
 
 Classify ==
     /\ phase = "assessed"
-    /\ LET result == Outcome(input)
+    /\ LET result == OutcomeFrom(evidence)
        IN /\ coreStatus' = result.status
           /\ coreFinding' = result.finding
           /\ component' = result.component
           /\ reason' = result.reason
-          /\ status' = IF result.status = "priced" /\ input \in PricedInputs THEN "priced" ELSE "unknown"
-          /\ finding' = IF result.status = "priced" /\ input \in PricedInputs THEN result.finding ELSE "none"
-          /\ count' = IF result.status = "priced" /\ input \in PricedInputs THEN 1 ELSE 0
+          /\ status' = IF result.status = "priced" THEN "priced" ELSE "unknown"
+          /\ finding' = IF result.status = "priced" THEN result.finding ELSE "none"
+          /\ count' = IF result.status = "priced" THEN 1 ELSE 0
+          /\ priceAuthority' = (result.status = "priced")
     /\ phase' = phase
     /\ input' = input
     /\ previousInput' = previousInput
-    /\ priceAuthority' = (input \in PricedInputs)
+    /\ evidence' = evidence
 
 Reset ==
     /\ phase = "assessed"
@@ -112,6 +144,7 @@ Reset ==
     /\ coreFinding' = "none"
     /\ component' = 0
     /\ reason' = "none"
+    /\ evidence' = EvidenceRecord("throughput", 0, -1, 0, -1, FALSE, 0, FALSE, "ok", 0)
 
 Next == (\E i \in Inputs : Assess(i)) \/ Classify \/ Reset
 Spec == Init /\ [][Next]_vars
@@ -126,7 +159,7 @@ TypeOK ==
     /\ priceAuthority \in BOOLEAN
     /\ coreStatus \in {"unknown", "not-eligible", "priced", "below-threshold"}
     /\ coreFinding \in Ids \cup {"none"}
-    /\ component \in {0, 100, 300000000, 984000000}
+    /\ component \in {0, 780000000, 1500000000}
     /\ reason \in {"none", "below-threshold", "active-use-or-no-excess", "missing-observation", "insufficient-lookback", "missing-dependency-scope", "duplicate-evidence", "missing-price-authority", "invalid-price-date", "wrong-currency", "wrong-unit", "wrong-region", "wrong-sku", "unknown-input"}
 NoOutputWithoutSkuAuthority ==
     (status = "priced" \/ finding \in Ids \/ count = 1) => priceAuthority
@@ -141,17 +174,17 @@ ResetClearsResult ==
 CoreResultShape ==
     (coreStatus = "priced" => (coreFinding \in Ids /\ component > 0 /\ reason = "none"))
     /\ (coreStatus # "priced" => (coreFinding = "none" /\ component = 0))
-CoreIdMatchesInput ==
-    (input \in ThroughputInputs /\ coreFinding = ThroughputId)
-    \/ (input \in StorageInputs /\ coreFinding = StorageId)
+CoreIdMatchesEvidence ==
+    (evidence.kind = "throughput" /\ coreFinding = ThroughputId)
+    \/ (evidence.kind = "storage" /\ coreFinding = StorageId)
     \/ coreFinding = "none"
 PublishedThroughput ==
     phase = "assessed" /\ input = "throughput-valid" /\ coreStatus = "priced"
-    /\ coreFinding = ThroughputId /\ component = 984000000
+    /\ coreFinding = ThroughputId /\ component = 1500000000
     /\ priceAuthority /\ status = "priced" /\ finding = ThroughputId /\ count = 1
 PublishedStorage ==
     phase = "assessed" /\ input = "storage-valid" /\ coreStatus = "priced"
-    /\ coreFinding = StorageId /\ component = 300000000
+    /\ coreFinding = StorageId /\ component = 780000000
     /\ priceAuthority /\ status = "priced" /\ finding = StorageId /\ count = 1
 UnpricedAdverse ==
     phase = "assessed" /\ input \in UnknownInputs /\ coreStatus = "unknown"
@@ -163,12 +196,12 @@ UnpricedActiveCounterexample ==
     /\ finding = "none" /\ count = 0 /\ ~priceAuthority
 UnpricedAdverseAfterValidInput ==
     phase = "assessed" /\ input \in UnknownInputs
-    /\ previousInput \in PricedInputs /\ coreStatus = "unknown"
+    /\ previousInput \in PositiveInputs /\ coreStatus = "unknown"
     /\ coreFinding = "none" /\ component = 0 /\ reason # "none"
     /\ status = "unknown" /\ finding = "none" /\ count = 0 /\ ~priceAuthority
 ThresholdEqualPublished ==
     phase = "assessed" /\ input = "threshold-equal" /\ coreStatus = "priced"
-    /\ coreFinding = ThroughputId /\ component = 984000000 /\ status = "priced"
+    /\ coreFinding = ThroughputId /\ component = 1500000000 /\ status = "priced"
     /\ finding = ThroughputId /\ count = 1 /\ priceAuthority
 UnpricedThresholdBelow ==
     phase = "assessed" /\ input = "threshold-below" /\ coreStatus = "below-threshold"
@@ -177,12 +210,12 @@ UnpricedThresholdBelow ==
 PublishedThroughputRecovery ==
     phase = "assessed" /\ input = "recovery-throughput"
     /\ previousInput \in RecoveryPreviousInputs /\ coreStatus = "priced"
-    /\ coreFinding = ThroughputId /\ component = 984000000
+    /\ coreFinding = ThroughputId /\ component = 1500000000
     /\ priceAuthority /\ status = "priced" /\ finding = ThroughputId /\ count = 1
 PublishedStorageRecovery ==
     phase = "assessed" /\ input = "recovery-storage"
     /\ previousInput \in RecoveryPreviousInputs /\ coreStatus = "priced"
-    /\ coreFinding = StorageId /\ component = 300000000
+    /\ coreFinding = StorageId /\ component = 780000000
     /\ priceAuthority /\ status = "priced" /\ finding = StorageId /\ count = 1
 NotReachedHappy == ~PublishedThroughput
 NotReachedStorage == ~PublishedStorage
@@ -190,7 +223,7 @@ NotReachedAdverse == ~UnpricedAdverse
 NotReachedAdverseAfterValidInput == ~UnpricedAdverseAfterValidInput
 UnpricedActiveAfterValidInput ==
     phase = "assessed" /\ input = "active-after-valid"
-    /\ previousInput \in PricedInputs /\ coreStatus = "not-eligible"
+    /\ previousInput \in PositiveInputs /\ coreStatus = "not-eligible"
     /\ component = 0 /\ ~priceAuthority /\ status = "unknown"
     /\ finding = "none" /\ count = 0
 NotReachedActiveAfterValidInput == ~UnpricedActiveAfterValidInput

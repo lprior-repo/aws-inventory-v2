@@ -82,6 +82,7 @@ pub(super) fn validate_region(region: &str) -> Result<(), CredentialError> {
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         || region.split('-').any(str::is_empty)
+        || region.split('-').count() < 3
         || !region.as_bytes().last().is_some_and(u8::is_ascii_digit)
     {
         return Err(CredentialError::InvalidRegion);

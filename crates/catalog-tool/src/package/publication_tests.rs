@@ -101,9 +101,8 @@ fn given_non_utf8_file_name_when_packaged_then_path_error_names_the_component() 
     let root = fixture.path().join("source");
     fs::create_dir(&root)?;
     fs::write(root.join("a.txt"), b"precious\n")?;
-    let bad_name = std::ffi::OsString::from_vec(vec![
-        b'b', b'a', b'd', 0xff, b'.', b't', b'x', b't',
-    ]);
+    let bad_name =
+        std::ffi::OsString::from_vec(vec![b'b', b'a', b'd', 0xff, b'.', b't', b'x', b't']);
     fs::write(root.join(&bad_name), b"payload\n")?;
     let destination = fixture.path().join("out.zip");
 

@@ -286,13 +286,18 @@ fn given_full_results_when_ui_drains_then_critical_output_is_preserved() -> Test
         assert!(events.send(graph(0, "critical graph failure")).is_ok());
     });
     ready.recv_timeout(Duration::from_secs(1))?;
+    let mut drained = worker.drain();
+    assert!(producer.join().is_ok());
+    drained.extend(worker.drain());
     assert!(matches!(
-        worker.drain().last(),
+        drained.first(),
         Some(WorkerEvent::Snapshot { total: 1, .. })
     ));
-    assert!(producer.join().is_ok());
+    let after_pages = drained
+        .iter()
+        .find(|event| !matches!(event, WorkerEvent::Snapshot { total: 1, .. }));
     assert!(
-        matches!(worker.drain().first(), Some(WorkerEvent::Graph { error: Some(error), .. }) if error == "critical graph failure")
+        matches!(after_pages, Some(WorkerEvent::Graph { error: Some(error), .. }) if error == "critical graph failure")
     );
     Ok(())
 }

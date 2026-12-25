@@ -1,22 +1,9 @@
 use super::*;
 use crate::evidence::view::AssessmentView;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use crate::waste::test_fixtures::resource_key;
 
 type TestError = Box<dyn std::error::Error>;
 type TestResult<T> = Result<T, TestError>;
-
-fn wml_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
-}
 
 fn default_captured_evidence(check: CheckId) -> WmlEvidence {
     match check {
@@ -34,7 +21,7 @@ fn wml_binding(
 ) -> TestResult<WmlBinding> {
     let evidence = default_captured_evidence(check);
     let binding = WmlBinding {
-        resource: wml_resource(kind, subject)?,
+        resource: resource_key(kind, subject)?,
         source: source.to_string(),
         stable_id: consumer::wml_finding_version(
             check.as_str().as_bytes(),
@@ -1183,10 +1170,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() -> Tes
 #[cfg(test)]
 mod consumer {
     use super::*;
-    use crate::evidence::fact::{
-        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-        FactError, Finding, ReasonCode,
-    };
+    use crate::evidence::fact::{AmountBasis, Eligibility, EvidenceReference, FactError, Finding};
     use crate::evidence::view::{
         AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
         ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
@@ -1196,9 +1180,9 @@ mod consumer {
         BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
         encode_savings_csv,
     };
-    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+    use crate::waste::test_fixtures::safe_report_with_consent;
     use inventory_core::inventory::{
-        AccountId, OperationId, ResourceId, ScopeKey, ScopeOutcome, ServiceId,
+        AccountId, Kind, OperationId, Region, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
     };
     use proptest::prelude::*;
     use proptest::test_runner::RngSeed;
@@ -1257,31 +1241,14 @@ mod consumer {
         evidence_reference: EvidenceReference,
         period: u64,
     ) -> Result<Finding, FactError> {
-        let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope)?,
-            if basis == AmountBasis::Absent {
-                CoverageClass::NoCoverage
-            } else {
-                CoverageClass::Fresh
-            },
-            if basis == AmountBasis::Absent {
-                ReasonCode::FieldAbsent
-            } else {
-                ReasonCode::None
-            },
-            1_735_689_600_000,
-            1000,
-            basis,
-        )?;
-        Finding::new(
+        crate::waste::test_fixtures::finding_with_reference(
             rule_id,
             rule_version,
-            subject.as_bytes(),
+            subject,
             source,
+            basis,
             evidence_reference,
             period,
-            envelope,
         )
     }
 
@@ -1397,20 +1364,6 @@ mod consumer {
         Ok(builder.finish())
     }
 
-    fn safe_report_with_consent<'view, 'data>(
-        view: &'view AssessmentView<'data>,
-        cost_consent: bool,
-    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        if cost_consent {
-            policy = policy.with_cost_consent();
-        }
-        Ok(share_view(view, &policy)?)
-    }
-
     fn project_savings(
         check: CheckId,
         kind: &str,
@@ -1419,7 +1372,7 @@ mod consumer {
         rate: Option<i128>,
         cost_consent: bool,
     ) -> TestResult<String> {
-        let resource_key = wml_resource(kind, subject)?;
+        let resource_key = resource_key(kind, subject)?;
         let (source, evidence_byte): (&str, u8) = match check {
             CheckId::UnusedInferenceComponent => ("cw://sagemaker", 31),
             CheckId::OverprovisionedVectorCapacity => ("cw://vectors", 32),
@@ -1573,7 +1526,7 @@ mod consumer {
             ),
         ];
         for (check, kind, subject, source, evidence_byte, evidence) in cases {
-            let key = wml_resource(kind, subject)?;
+            let key = resource_key(kind, subject)?;
             let scope = ScopeKey::new(
                 key.account.clone(),
                 key.region.clone(),
@@ -1813,7 +1766,7 @@ mod consumer {
 
     #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() -> TestResult<()> {
-        let component_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
+        let component_key = resource_key("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
         let component_input = captured_input(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
@@ -1868,7 +1821,7 @@ mod consumer {
             .is_none()
         );
 
-        let vector_key = wml_resource("AWS::OpenSearch::Index", "vi-0abc1234")?;
+        let vector_key = resource_key("AWS::OpenSearch::Index", "vi-0abc1234")?;
         let vector_input = captured_input(
             CheckId::OverprovisionedVectorCapacity,
             "AWS::OpenSearch::Index",

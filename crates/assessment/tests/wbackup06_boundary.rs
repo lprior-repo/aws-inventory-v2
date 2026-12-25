@@ -62,13 +62,6 @@ fn safe_report<'a>(view: &AssessmentView<'a>) -> Result<ShareSafeReport<'a>, Box
     Ok(share_view(view, &policy)?)
 }
 
-fn backup_report_finding(
-    check: CheckId,
-    evidence: BackupEvidence,
-) -> Result<(inventory_assessment::evidence::fact::Finding, ResourceKey), Box<dyn Error>> {
-    backup_report_finding_in_region(check, evidence, "us-east-1")
-}
-
 fn backup_resource_key(
     evidence: BackupEvidence,
     region: &str,
@@ -1215,8 +1208,9 @@ proptest! {
             let Some(first_row) = rows.first().copied() else {
                 return Err(TestCaseError::fail("non-empty generated IDs must yield a first row"));
             };
-            let (report_finding, key) = backup_report_finding(sibling_check, first_row)
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let (report_finding, key) =
+                backup_report_finding_in_region(sibling_check, first_row, "us-east-1")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let coverage = [ResourceCoverageEvidence::new(
                 &key,
                 inventory_assessment::evidence::fact::Eligibility::Eligible,

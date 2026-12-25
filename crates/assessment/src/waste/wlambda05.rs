@@ -103,10 +103,28 @@ const ARM_DURATION: DurationOffer = DurationOffer {
 
 /// Duration is priced in tiers of the account's monthly GB-seconds per region
 /// and architecture (x86 steps at 6 and 15 billion, arm64 at 7.5 and 18.75
-/// billion). The evidence covers one function, not the account total, so the
-/// first tier is quoted.
+/// billion). The evidence covers one function, not the account total.
 #[cfg(not(inventory_verus))]
 const FIRST_DURATION_TIER: u64 = 0;
+
+#[cfg(not(inventory_verus))]
+const DURATION_UNIT: &str = "Lambda-GB-Second";
+
+#[cfg(not(inventory_verus))]
+const DURATION_TIER_SCALE: i128 = 10_000_000_000;
+
+#[cfg(not(inventory_verus))]
+const DURATION_SHARE_SCALE: i128 = 10_000;
+
+/// The account's monthly GB-seconds in the price index's region, in whole
+/// GB-seconds, supplied by the caller. `None` means the account usage for that
+/// architecture is unknown.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccountDurationUsage {
+    pub x86_gb_seconds: Option<u64>,
+    pub arm_gb_seconds: Option<u64>,
+}
 
 #[cfg(not(inventory_verus))]
 impl DurationOffer {
@@ -140,60 +158,339 @@ fn is_first_tier(begin_range: &str) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct DurationTier {
+    begin: i128,
+    end: Option<i128>,
+    rate: i128,
+}
+
+#[cfg(not(inventory_verus))]
+fn resolve_duration_tier<'a>(
+    index: &'a crate::prices::p02::PriceIndex,
+    sku: &str,
+    query_dimensions: &[(&str, &str)],
+    dimension_code: &str,
+    tier: u64,
+) -> Result<Option<crate::prices::rate::ResolvedRate<'a>>, LambdaPriceError> {
+    use crate::prices::p01::Currency;
+    use crate::prices::p02::PriceInstant;
+    use crate::prices::rate::{RateQuery, RateResolveError, resolve_rate};
+
+    let query = RateQuery {
+        region: index.region(),
+        sku,
+        dimensions: query_dimensions,
+        term_type: "OnDemand",
+        dimension_code,
+        currency: Currency::USD,
+        at: PriceInstant::midnight(index.source_date()),
+        tier,
+    };
+    match resolve_rate(index, query) {
+        Ok(rate) if rate.metadata().applies_to().is_empty() => Ok(Some(rate)),
+        Ok(_) | Err(RateResolveError::Unpriced) => Ok(None),
+        Err(RateResolveError::RegionMismatch | RateResolveError::Ambiguous) => {
+            Err(LambdaPriceError::InvalidRate)
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn duration_products(
+    index: &crate::prices::p02::PriceIndex,
+    offer: DurationOffer,
+) -> impl Iterator<Item = &crate::prices::p02::SkuOffer> {
+    index
+        .products()
+        .iter()
+        .filter(move |product| offer.matches(product.dimensions(), index.region().as_str()))
+}
+
+#[cfg(not(inventory_verus))]
+fn is_duration_rate(rate: &crate::prices::p02::IndexedRate) -> bool {
+    rate.unit() == DURATION_UNIT
+}
+
+#[cfg(not(inventory_verus))]
+fn first_tier_duration_rate(
+    index: &crate::prices::p02::PriceIndex,
+    offer: DurationOffer,
+) -> Result<Option<i128>, LambdaPriceError> {
+    let mut resolved = None;
+    for product in duration_products(index, offer) {
+        let query_dimensions: Vec<_> = product
+            .dimensions()
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        for rate in product
+            .rates()
+            .iter()
+            .filter(|rate| is_duration_rate(rate) && is_first_tier(rate.begin_range()))
+        {
+            let Some(resolved_rate) = resolve_duration_tier(
+                index,
+                product.sku(),
+                &query_dimensions,
+                rate.dimension_code(),
+                FIRST_DURATION_TIER,
+            )?
+            else {
+                continue;
+            };
+            let rate_scaled = resolved_rate.rate().amount().scaled_units();
+            if resolved.replace(rate_scaled).is_some() {
+                return Err(LambdaPriceError::InvalidRate);
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+#[cfg(not(inventory_verus))]
+fn parse_tier_bounds(begin: &str, end: &str) -> Result<(i128, Option<i128>), LambdaPriceError> {
+    use crate::prices::p01::DecimalScaled;
+
+    let begin = DecimalScaled::parse(begin)
+        .map_err(|_| LambdaPriceError::InvalidRate)?
+        .scaled_units();
+    if begin < 0 {
+        return Err(LambdaPriceError::InvalidRate);
+    }
+    let end = if end == "Inf" {
+        None
+    } else {
+        let end = DecimalScaled::parse(end)
+            .map_err(|_| LambdaPriceError::InvalidRate)?
+            .scaled_units();
+        if end <= begin {
+            return Err(LambdaPriceError::InvalidRate);
+        }
+        Some(end)
+    };
+    Ok((begin, end))
+}
+
+#[cfg(not(inventory_verus))]
+fn tier_point(begin: i128, end: Option<i128>) -> Result<u64, LambdaPriceError> {
+    let ceil = begin
+        .checked_add(DURATION_TIER_SCALE - 1)
+        .ok_or(LambdaPriceError::InvalidRate)?
+        / DURATION_TIER_SCALE;
+    let point = u64::try_from(ceil).map_err(|_| LambdaPriceError::InvalidRate)?;
+    let point_scaled = i128::from(point)
+        .checked_mul(DURATION_TIER_SCALE)
+        .ok_or(LambdaPriceError::InvalidRate)?;
+    if point_scaled < begin || end.is_some_and(|end| point_scaled >= end) {
+        return Err(LambdaPriceError::InvalidRate);
+    }
+    Ok(point)
+}
+
+#[cfg(not(inventory_verus))]
+fn duration_tiers(
+    index: &crate::prices::p02::PriceIndex,
+    offer: DurationOffer,
+) -> Result<Vec<DurationTier>, LambdaPriceError> {
+    let mut tiers = Vec::new();
+    for product in duration_products(index, offer) {
+        let query_dimensions: Vec<_> = product
+            .dimensions()
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        for rate in product.rates().iter().filter(|rate| is_duration_rate(rate)) {
+            let (begin, end) = parse_tier_bounds(rate.begin_range(), rate.end_range())?;
+            let point = tier_point(begin, end)?;
+            let Some(resolved) = resolve_duration_tier(
+                index,
+                product.sku(),
+                &query_dimensions,
+                rate.dimension_code(),
+                point,
+            )?
+            else {
+                continue;
+            };
+            tiers.push(DurationTier {
+                begin,
+                end,
+                rate: resolved.rate().amount().scaled_units(),
+            });
+        }
+    }
+    Ok(tiers)
+}
+
+/// Quotes the span `[lo, hi)` (or the single point `lo == hi` when nothing
+/// moved) from the tiers that overlap it. Overlaps fail closed as
+/// `InvalidRate`, missing tiers or gaps as `MissingRate`.
+#[cfg(not(inventory_verus))]
+fn select_span_rate(
+    tiers: &[DurationTier],
+    lo: i128,
+    hi: i128,
+    prefer_low: bool,
+) -> Result<i128, LambdaPriceError> {
+    let mut touched: Vec<DurationTier> = tiers
+        .iter()
+        .copied()
+        .filter(|tier| {
+            if lo == hi {
+                tier.begin <= lo && tier.end.is_none_or(|end| lo < end)
+            } else {
+                tier.begin < hi && tier.end.is_none_or(|end| lo < end)
+            }
+        })
+        .collect();
+    if touched.is_empty() {
+        return Err(LambdaPriceError::MissingRate);
+    }
+    touched.sort_unstable_by_key(|tier| (tier.begin, tier.end.unwrap_or(i128::MAX)));
+    let mut previous: Option<&DurationTier> = None;
+    for tier in &touched {
+        if let Some(prev) = previous
+            && prev.end.as_ref().is_none_or(|end| tier.begin < *end)
+        {
+            return Err(LambdaPriceError::InvalidRate);
+        }
+        previous = Some(tier);
+    }
+    let mut cursor = lo;
+    for (position, tier) in touched.iter().enumerate() {
+        if position == 0 {
+            if tier.begin > lo {
+                return Err(LambdaPriceError::MissingRate);
+            }
+        } else if tier.begin > cursor {
+            return Err(LambdaPriceError::MissingRate);
+        } else if tier.begin < cursor {
+            return Err(LambdaPriceError::InvalidRate);
+        }
+        cursor = match tier.end {
+            Some(end) if end < hi => end,
+            Some(_) | None => hi,
+        };
+        if cursor >= hi {
+            break;
+        }
+    }
+    if cursor < hi {
+        return Err(LambdaPriceError::MissingRate);
+    }
+    let mut selected: Option<i128> = None;
+    for tier in &touched {
+        selected = Some(match selected {
+            None => tier.rate,
+            Some(current) if prefer_low => current.min(tier.rate),
+            Some(current) => current.max(tier.rate),
+        });
+    }
+    selected.ok_or(LambdaPriceError::MissingRate)
+}
+
+#[cfg(not(inventory_verus))]
+fn moved_gb_seconds(
+    duration_gb_seconds: Option<i128>,
+    arch_share_scaled: Option<i128>,
+) -> Result<Option<i128>, LambdaPriceError> {
+    let (Some(duration), Some(share)) = (duration_gb_seconds, arch_share_scaled) else {
+        return Ok(None);
+    };
+    if duration < 0 || !(0..=DURATION_SHARE_SCALE).contains(&share) {
+        return Ok(None);
+    }
+    let scaled = duration
+        .checked_mul(share)
+        .ok_or(LambdaPriceError::InvalidRate)?;
+    let moved = scaled
+        .checked_add(DURATION_SHARE_SCALE - 1)
+        .ok_or(LambdaPriceError::InvalidRate)?
+        / DURATION_SHARE_SCALE;
+    Ok(Some(moved))
+}
+
+#[cfg(not(inventory_verus))]
+fn first_tier_rates(
+    index: &crate::prices::p02::PriceIndex,
+) -> Result<LambdaRates, LambdaPriceError> {
+    Ok(LambdaRates {
+        x86_rate_per_gb_second: first_tier_duration_rate(index, X86_DURATION)?,
+        arm_rate_per_gb_second: first_tier_duration_rate(index, ARM_DURATION)?,
+    })
+}
+
+#[cfg(not(inventory_verus))]
 impl LambdaRates {
+    /// Quotes each architecture's first duration tier. The account's monthly
+    /// usage is unknown here, so existing callers keep the first-tier result;
+    /// use [`Self::from_price_index_for_usage`] to select the tiers the
+    /// account's usage reaches.
     pub fn from_price_index(
         index: &crate::prices::p02::PriceIndex,
     ) -> Result<Self, LambdaPriceError> {
-        use crate::prices::p01::Currency;
-        use crate::prices::p02::PriceInstant;
-        use crate::prices::rate::{RateQuery, RateResolveError, resolve_rate};
+        first_tier_rates(index)
+    }
 
-        fn duration_rate(
-            index: &crate::prices::p02::PriceIndex,
-            offer: DurationOffer,
-        ) -> Result<Option<i128>, LambdaPriceError> {
-            let mut resolved = None;
-            for product in index
-                .products()
-                .iter()
-                .filter(|product| offer.matches(product.dimensions(), index.region().as_str()))
-            {
-                let query_dimensions: Vec<_> = product
-                    .dimensions()
-                    .iter()
-                    .map(|(key, value)| (key.as_str(), value.as_str()))
-                    .collect();
-                for rate in product.rates().iter().filter(|rate| {
-                    rate.unit() == "Lambda-GB-Second" && is_first_tier(rate.begin_range())
-                }) {
-                    let query = RateQuery {
-                        region: index.region(),
-                        sku: product.sku(),
-                        dimensions: &query_dimensions,
-                        term_type: "OnDemand",
-                        dimension_code: rate.dimension_code(),
-                        currency: Currency::USD,
-                        at: PriceInstant::midnight(index.source_date()),
-                        tier: FIRST_DURATION_TIER,
-                    };
-                    let resolved_rate = match resolve_rate(index, query) {
-                        Ok(rate) if rate.metadata().applies_to().is_empty() => rate,
-                        Ok(_) | Err(RateResolveError::Unpriced) => continue,
-                        Err(RateResolveError::RegionMismatch | RateResolveError::Ambiguous) => {
-                            return Err(LambdaPriceError::InvalidRate);
-                        }
-                    };
-                    let rate_scaled = resolved_rate.rate().amount().scaled_units();
-                    if resolved.replace(rate_scaled).is_some() {
-                        return Err(LambdaPriceError::InvalidRate);
-                    }
+    /// Quotes the duration tiers reached by moving a function's GB-seconds from
+    /// x86 to arm64, given the account's monthly GB-seconds per architecture.
+    /// The moved GB-seconds are `ceil(duration * share / 10_000)`; moving
+    /// removes them from the top of the x86 usage and adds them to the top of
+    /// the arm usage. A span touching several tiers quotes the lowest x86 rate
+    /// and the highest arm rate it touches, so savings are never overstated.
+    /// Tiers must cover the span without gaps or overlaps. An architecture
+    /// with unknown usage keeps its first-tier rate, and missing or invalid
+    /// function quantities also keep the first-tier rates because `classify`
+    /// rejects those rows.
+    pub fn from_price_index_for_usage(
+        index: &crate::prices::p02::PriceIndex,
+        usage: AccountDurationUsage,
+        duration_gb_seconds: Option<i128>,
+        arch_share_scaled: Option<i128>,
+    ) -> Result<Self, LambdaPriceError> {
+        let Some(moved) = moved_gb_seconds(duration_gb_seconds, arch_share_scaled)? else {
+            return first_tier_rates(index);
+        };
+        let moved_scaled = moved
+            .checked_mul(DURATION_TIER_SCALE)
+            .ok_or(LambdaPriceError::InvalidRate)?;
+        let x86 = match usage.x86_gb_seconds {
+            Some(measured) => {
+                let measured_scaled = i128::from(measured)
+                    .checked_mul(DURATION_TIER_SCALE)
+                    .ok_or(LambdaPriceError::InvalidRate)?;
+                if measured_scaled < moved_scaled {
+                    return Err(LambdaPriceError::InvalidRate);
                 }
+                let tiers = duration_tiers(index, X86_DURATION)?;
+                Some(select_span_rate(
+                    &tiers,
+                    measured_scaled
+                        .checked_sub(moved_scaled)
+                        .ok_or(LambdaPriceError::InvalidRate)?,
+                    measured_scaled,
+                    true,
+                )?)
             }
-            Ok(resolved)
-        }
+            None => first_tier_duration_rate(index, X86_DURATION)?,
+        };
+        let arm = match usage.arm_gb_seconds {
+            Some(measured) => {
+                let measured_scaled = i128::from(measured)
+                    .checked_mul(DURATION_TIER_SCALE)
+                    .ok_or(LambdaPriceError::InvalidRate)?;
+                let end = measured_scaled
+                    .checked_add(moved_scaled)
+                    .ok_or(LambdaPriceError::InvalidRate)?;
+                let tiers = duration_tiers(index, ARM_DURATION)?;
+                Some(select_span_rate(&tiers, measured_scaled, end, false)?)
+            }
+            None => first_tier_duration_rate(index, ARM_DURATION)?,
+        };
         Ok(Self {
-            x86_rate_per_gb_second: duration_rate(index, X86_DURATION)?,
-            arm_rate_per_gb_second: duration_rate(index, ARM_DURATION)?,
+            x86_rate_per_gb_second: x86,
+            arm_rate_per_gb_second: arm,
         })
     }
 

@@ -16,9 +16,6 @@ pub enum CborError {
         found: Type,
         offset: usize,
     },
-    IntRange {
-        offset: usize,
-    },
     DepthExceeded {
         offset: usize,
     },
@@ -37,7 +34,6 @@ impl std::fmt::Display for CborError {
                 f,
                 "unexpected cbor type at offset {offset}: expected {expected}, found {found}"
             ),
-            Self::IntRange { offset } => write!(f, "cbor integer out of range at offset {offset}"),
             Self::DepthExceeded { offset } => {
                 write!(f, "cbor nesting depth exceeded at offset {offset}")
             }
@@ -116,11 +112,6 @@ impl<'a> CborDecoder<'a> {
     #[inline]
     pub fn track_key(&mut self, key: &str, members: &[&[u8]]) -> bool {
         self.presence.record_name(key.as_bytes(), members)
-    }
-
-    #[inline]
-    pub fn peek_type(&self) -> Result<Type, CborError> {
-        Ok(self.dec.datatype()?)
     }
 
     #[inline]
@@ -218,25 +209,6 @@ impl<'a> CborDecoder<'a> {
         }
     }
 
-    #[inline]
-    pub fn decode_bool(&mut self) -> Result<bool, CborError> {
-        Ok(self.dec.bool()?)
-    }
-
-    #[inline]
-    pub fn decode_i64(&mut self) -> Result<i64, CborError> {
-        let offset = self.dec.position();
-        let v = self.dec.int()?;
-        i64::try_from(v).map_err(|_| CborError::IntRange { offset })
-    }
-
-    #[inline]
-    pub fn decode_u64(&mut self) -> Result<u64, CborError> {
-        let offset = self.dec.position();
-        let v = self.dec.int()?;
-        u64::try_from(v).map_err(|_| CborError::IntRange { offset })
-    }
-
     fn decode_f16_as_f64(&mut self) -> Result<f64, CborError> {
         let pos = self.dec.position();
         let bytes = self
@@ -288,26 +260,6 @@ impl<'a> CborDecoder<'a> {
                 offset,
             }),
         }
-    }
-
-    pub fn decode_timestamp(&mut self) -> Result<f64, CborError> {
-        if self.dec.datatype()? == Type::Tag {
-            let offset = self.dec.position();
-            let tag = self.dec.tag()?;
-            if tag.as_u64() != 1 {
-                return Err(CborError::UnexpectedType {
-                    expected: "tag(1) epoch timestamp",
-                    found: Type::Tag,
-                    offset,
-                });
-            }
-        }
-        self.decode_f64()
-    }
-
-    #[inline]
-    pub fn decode_null(&mut self) -> Result<(), CborError> {
-        Ok(self.dec.null()?)
     }
 
     #[inline]
@@ -362,10 +314,6 @@ impl<'a> CborDecoder<'a> {
                 offset,
             }),
         }
-    }
-
-    pub fn value_to_jsonb(&mut self, out: &mut Vec<u8>) -> Result<(), CborError> {
-        self.value_to_jsonb_depth(out, 0)
     }
 
     fn value_to_jsonb_depth(&mut self, out: &mut Vec<u8>, depth: usize) -> Result<(), CborError> {

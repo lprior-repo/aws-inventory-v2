@@ -4,20 +4,19 @@ use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv05/replay.rs"]
 mod replay;
 
 fn check(condition: bool, message: &'static str) -> Result<(), Box<dyn std::error::Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
+    aiv_common::expect(condition, message)
 }
 
 fn check_eq<L, R>(left: L, right: R) -> Result<(), Box<dyn std::error::Error>>
@@ -33,16 +32,16 @@ where
 }
 
 fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    Ok(aiv_common::key_with("123456789012", "us-east-1", kind, id)?)
 }
 
 fn endpoint<'a>(kind: &'a str, id: &'a str) -> Result<Endpoint<'a>, Box<dyn std::error::Error>> {
-    Ok(Endpoint::new("123456789012", "us-east-1", kind, id)?)
+    Ok(aiv_common::endpoint_with(
+        "123456789012",
+        "us-east-1",
+        kind,
+        id,
+    )?)
 }
 
 fn unverified_claim<'a>(

@@ -57,7 +57,6 @@ pub enum ClaimProgress {
 }
 
 impl ControlStore {
-
     pub async fn open(
         url: &str,
         name: ServiceName,
@@ -130,7 +129,6 @@ impl ControlStore {
     }
 
     async fn initialize_schema(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>> {
-
         let mut lock_connection = self.pool.acquire().await?;
 
         lock_connection.close_on_drop();
@@ -187,7 +185,6 @@ impl ControlStore {
         &self,
         mut connection: sqlx::pool::PoolConnection<sqlx::Postgres>,
     ) -> Result<()> {
-
         acquire_advisory_lock(&mut connection, 2).await?;
         self.ensure_event_job_index(&mut connection).await?;
         if !release_advisory_lock(&mut connection, 2).await? {
@@ -239,7 +236,6 @@ async fn acquire_advisory_lock(
     connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
     key: i32,
 ) -> Result<()> {
-
     loop {
         let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(21413,$1)")
             .bind(key)

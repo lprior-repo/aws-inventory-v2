@@ -23,21 +23,11 @@ pub enum IdentityError {
     CheckMismatch,
 }
 
-pub(super) struct CurrentFinding<'a> {
-    finding: FindingView<'a>,
-}
-
-impl<'a> CurrentFinding<'a> {
-    pub(super) fn into_finding(self) -> FindingView<'a> {
-        self.finding
-    }
-}
-
 pub(super) fn current_finding<'a>(
     view: &AssessmentView<'a>,
     log: &FindingLog,
     key: ObservationKey,
-) -> Result<CurrentFinding<'a>, IdentityError> {
+) -> Result<FindingView<'a>, IdentityError> {
     let identity = key.stable_id();
     let mut view_matches = view
         .findings()
@@ -74,20 +64,20 @@ pub(super) fn current_finding<'a>(
     if finding.finding() != logged {
         return Err(IdentityError::LogMismatch);
     }
-    Ok(CurrentFinding { finding })
+    Ok(finding)
 }
 
 pub(super) fn require_original(
-    current: &CurrentFinding<'_>,
+    current: &FindingView<'_>,
     original: &Finding,
     resource: &ResourceKey,
     id: CheckId,
 ) -> Result<(), IdentityError> {
-    let finding = current.finding.finding();
+    let finding = current.finding();
     if finding.rule_id() != id.as_str().as_bytes() {
         return Err(IdentityError::CheckMismatch);
     }
-    if current.finding.resource() != resource {
+    if current.resource() != resource {
         return Err(IdentityError::ResourceMismatch);
     }
     if finding.observation_key().stable_id() != original.observation_key().stable_id() {

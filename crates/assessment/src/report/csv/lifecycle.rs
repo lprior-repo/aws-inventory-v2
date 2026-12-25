@@ -147,10 +147,6 @@ impl<'resource, 'source, 'state> LifecycleObservation<'resource, 'source, 'state
     pub fn observed_at(&self) -> Option<EpochMillis> {
         self.observed_at
     }
-
-    pub fn coverage_assertion(&self) -> LifecycleCoverageAssertion {
-        self.coverage
-    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]

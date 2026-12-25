@@ -6,9 +6,7 @@ use inventory_assessment::query::{
             DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
-    q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-    },
+    q03::{EvalRow, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema},
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -17,11 +15,13 @@ use inventory_core::{
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
-use tokio_util::sync::CancellationToken;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::{assert_rows, expected_name, expected_schema, run_consumer, run_pack};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -237,74 +237,6 @@ fn expected(question: Question) -> Vec<EvalRow> {
     }
 }
 
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    match question {
-        Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-        ],
-        Question::CountByAccount => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::CountByRegion => vec![
-            ("region", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-            ("detail_missing_reason", Q03ScalarType::Text, true),
-        ],
-    }
-}
-
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
-}
-
-fn assert_rows(
-    outcome: QueryOutcome,
-    question: Question,
-    expected_rows: Vec<EvalRow>,
-) -> TestResult {
-    let expected_columns = expected_schema(question);
-    match outcome {
-        QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| (column.name.as_str(), column.scalar_type, column.nullable))
-                    .collect::<Vec<_>>(),
-                expected_columns
-                    .iter()
-                    .map(|(name, scalar, nullable)| (*name, *scalar, *nullable))
-                    .collect::<Vec<_>>()
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
 fn require_coverage_incomplete(outcome: Result<QueryOutcome, LibraryRunError>) -> TestResult {
     match outcome {
         Err(LibraryRunError::CoverageIncomplete) => Ok(()),
@@ -313,44 +245,6 @@ fn require_coverage_incomplete(outcome: Result<QueryOutcome, LibraryRunError>) -
         ))
         .into()),
     }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
-async fn run_consumer(
-    consumer: &InventoryLibrary<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    consumer
-        .run(
-            Subject::Topics,
-            question,
-            projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
-        )
-        .await
 }
 
 fn assert_registration(pack: &InventoryPack<'_>, schema: &SnapshotSchema) -> TestResult {
@@ -477,7 +371,15 @@ async fn all_five_topic_questions_match_independent_native_fixture_answers() -> 
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&registry, question, &projection, None, None).await?,
+            run_consumer(
+                &registry,
+                Subject::Topics,
+                question,
+                &projection,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows,
         )?;
@@ -606,7 +508,15 @@ async fn invalid_topic_fifo_label_is_not_observed_or_grouped() -> TestResult {
     let schema = snapshot_schema()?;
     let registry = InventoryLibrary::new(&schema)?;
     assert_rows(
-        run_consumer(&registry, Question::ByState, &projection, None, None).await?,
+        run_consumer(
+            &registry,
+            Subject::Topics,
+            Question::ByState,
+            &projection,
+            None,
+            None,
+        )
+        .await?,
         Question::ByState,
         vec![
             row(vec![text(ACCOUNT_A), text(EAST), text("fifo"), integer(1)]),
@@ -643,6 +553,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     assert_rows(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::CountByAccount,
             &baseline,
             Some(ACCOUNT_A),
@@ -657,7 +568,15 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
         .project(Subject::Topics)?
         .into_parts();
     require_coverage_incomplete(
-        run_consumer(&registry, Question::CountByAccount, &adverse, None, None).await,
+        run_consumer(
+            &registry,
+            Subject::Topics,
+            Question::CountByAccount,
+            &adverse,
+            None,
+            None,
+        )
+        .await,
     )?;
     let region_adverse = fixture
         .without_coverage_at(ACCOUNT_B, WEST)?
@@ -666,6 +585,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     require_coverage_incomplete(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::Identifiers,
             &region_adverse,
             None,
@@ -675,7 +595,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     )?;
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&registry, question, &adverse, None, None).await,
+            run_consumer(&registry, Subject::Topics, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
@@ -686,6 +606,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     require_coverage_incomplete(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_A),
@@ -696,6 +617,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     require_coverage_incomplete(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_A),
@@ -706,6 +628,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     require_coverage_incomplete(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::Identifiers,
             &baseline,
             Some(ACCOUNT_A),
@@ -716,6 +639,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     assert_rows(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_B),
@@ -728,6 +652,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     assert_rows(
         run_consumer(
             &registry,
+            Subject::Topics,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -746,7 +671,7 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
     for question in Question::ALL {
         let rows = expected(question);
         assert_rows(
-            run_consumer(&registry, question, &recovered, None, None).await?,
+            run_consumer(&registry, Subject::Topics, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
@@ -780,7 +705,7 @@ proptest! {
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let after = run_pack(&direct, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&registry, question, &permuted, None, None).await
+                let consumed = run_consumer(&registry, Subject::Topics, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

@@ -198,7 +198,10 @@ mod tests {
         )?;
         let (catalog, oracle, matrix) = paths(directory.path());
         assert!(parse_run(directory.path(), &catalog, &oracle, &matrix).is_err());
-        assert_eq!(fs::read(directory.path().join("catalog.json"))?, b"catalog-bytes");
+        assert_eq!(
+            fs::read(directory.path().join("catalog.json"))?,
+            b"catalog-bytes"
+        );
         Ok(())
     }
 
@@ -213,8 +216,14 @@ mod tests {
         )?;
         let (catalog, oracle, matrix) = paths(directory.path());
         assert!(parse_run(directory.path(), &catalog, &oracle, &matrix).is_err());
-        assert_eq!(fs::read(directory.path().join("catalog.json"))?, b"catalog-bytes");
-        assert_eq!(fs::read(directory.path().join("oracle.tsv"))?, b"catalog-bytes");
+        assert_eq!(
+            fs::read(directory.path().join("catalog.json"))?,
+            b"catalog-bytes"
+        );
+        assert_eq!(
+            fs::read(directory.path().join("oracle.tsv"))?,
+            b"catalog-bytes"
+        );
         Ok(())
     }
 
@@ -233,7 +242,10 @@ mod tests {
         )?;
         let (catalog, oracle, matrix) = paths(directory.path());
         assert!(parse_run(directory.path(), &catalog, &oracle, &matrix).is_err());
-        assert_eq!(fs::read(directory.path().join("report.tsv"))?, b"report-bytes");
+        assert_eq!(
+            fs::read(directory.path().join("report.tsv"))?,
+            b"report-bytes"
+        );
         Ok(())
     }
 
@@ -248,18 +260,28 @@ mod tests {
         )?;
         let (catalog, oracle, matrix) = paths(directory.path());
         assert!(parse_run(directory.path(), &catalog, &oracle, &matrix).is_err());
-        assert_eq!(fs::read(directory.path().join("matrix.tsv"))?, b"matrix-bytes");
+        assert_eq!(
+            fs::read(directory.path().join("matrix.tsv"))?,
+            b"matrix-bytes"
+        );
         Ok(())
     }
 
     #[test]
-    fn given_oracle_and_matrix_alias_one_nonexistent_file_when_parse_then_rejected()
-    -> TestResult {
+    fn given_oracle_and_matrix_alias_one_nonexistent_file_when_parse_then_rejected() -> TestResult {
         let directory = tempfile::tempdir()?;
         fs::create_dir(directory.path().join("out"))?;
         fs::write(directory.path().join("catalog.json"), b"catalog-bytes")?;
-        let oracle = directory.path().join("out/report.tsv").display().to_string();
-        let matrix = directory.path().join("out/./report.tsv").display().to_string();
+        let oracle = directory
+            .path()
+            .join("out/report.tsv")
+            .display()
+            .to_string();
+        let matrix = directory
+            .path()
+            .join("out/./report.tsv")
+            .display()
+            .to_string();
         let catalog = directory.path().join("catalog.json").display().to_string();
         assert!(parse_run(directory.path(), &catalog, &oracle, &matrix).is_err());
         Ok(())

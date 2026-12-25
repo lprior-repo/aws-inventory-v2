@@ -7,6 +7,8 @@ pub mod xml;
 use std::collections::BTreeMap;
 
 use aws_smithy_types::DateTime;
+use aws_smithy_types::date_time::Format;
+use inventory_core::catalog::TimestampFormat;
 use inventory_core::record::{Key, Value};
 use inventory_sdk_runtime::{SdkServiceError, exact_f32, exact_f64, narrow_f32};
 
@@ -50,6 +52,14 @@ impl EncodeError {
             Self::Serde(error) => SdkServiceError::construction_failure(Box::new(error)),
             Self::Wire(error) => SdkServiceError::from(error),
         }
+    }
+}
+
+pub(crate) fn smithy_format(format: TimestampFormat) -> Format {
+    match format {
+        TimestampFormat::DateTime => Format::DateTime,
+        TimestampFormat::HttpDate => Format::HttpDate,
+        TimestampFormat::EpochSeconds => Format::EpochSeconds,
     }
 }
 

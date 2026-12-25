@@ -54,6 +54,97 @@ fn given_role_options_when_validated_then_invalid_arns_and_sessions_are_rejected
     Ok(())
 }
 
+#[test]
+fn given_a_role_partition_when_the_sts_region_belongs_elsewhere_then_it_is_rejected() {
+    let accepted = |partition: &str, region: &str| {
+        RoleCredentialsOptions {
+            role_arn: format!("arn:{partition}:iam::123456789012:role/Reader"),
+            sts_region: region.to_owned(),
+            ..role()
+        }
+        .validate()
+        .is_ok()
+    };
+    let homes = [
+        ("aws", "us-east-2"),
+        ("aws-cn", "cn-north-1"),
+        ("aws-us-gov", "us-gov-west-1"),
+        ("aws-iso", "us-iso-east-1"),
+        ("aws-iso-b", "us-isob-east-1"),
+        ("aws-iso-e", "eu-isoe-west-1"),
+        ("aws-iso-f", "us-isof-south-1"),
+        ("aws-eusc", "eusc-de-east-1"),
+    ];
+    for (partition, home) in homes {
+        for (_, region) in homes {
+            assert_eq!(
+                accepted(partition, region),
+                region == home,
+                "{partition} {region}"
+            );
+        }
+    }
+}
+
+#[test]
+fn given_an_iam_path_when_validated_then_printable_prefixes_pass_and_role_names_stay_strict() {
+    let accepted = |path: &str| {
+        RoleCredentialsOptions {
+            role_arn: format!("arn:aws:iam::123456789012:role/{path}"),
+            ..role()
+        }
+        .validate()
+        .is_ok()
+    };
+    for path in ["Reader", "team!a/ops:$1/Reader", "a~b/Reader"] {
+        assert!(accepted(path), "{path}");
+    }
+    for path in [
+        "",
+        "team/",
+        "team//Reader",
+        "team/../Reader",
+        "te am/Reader",
+        "team/Rea!der",
+        "te\u{e9}m/Reader",
+    ] {
+        assert!(!accepted(path), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn given_a_refresh_margin_that_consumes_the_role_session_when_loading_then_it_is_rejected() {
+    let base = SdkConfig::builder().build();
+    let load = |refresh_seconds| {
+        let role = RoleCredentialsOptions {
+            duration_seconds: 900,
+            ..role()
+        };
+        let base = base.clone();
+        async move {
+            ProfileCredentials::load_role(
+                &base,
+                &role,
+                CredentialCacheOptions {
+                    refresh_before_expiry: Duration::from_secs(refresh_seconds),
+                    ..Default::default()
+                },
+            )
+            .await
+        }
+    };
+    for refresh_seconds in [841, 900] {
+        assert!(matches!(
+            load(refresh_seconds).await,
+            Err(CredentialError::InvalidCacheOptions)
+        ));
+    }
+    assert!(matches!(
+        load(840).await,
+        Err(CredentialError::MissingProvider)
+    ));
+}
+
 #[tokio::test]
 async fn given_missing_sdk_time_source_when_building_role_then_dependency_panic_is_prevented()
 -> TestResult {

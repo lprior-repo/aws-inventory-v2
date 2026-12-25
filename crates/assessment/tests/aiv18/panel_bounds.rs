@@ -96,14 +96,6 @@ fn route_edges<'a>(
     Ok(edges)
 }
 
-fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
-}
-
 fn panel_for_reduction(reduction: usize) -> Result<(String, String), Box<dyn Error>> {
     let ids = resource_ids();
     let nodes = resource_keys(&ids)?;

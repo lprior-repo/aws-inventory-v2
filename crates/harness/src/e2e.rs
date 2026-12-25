@@ -110,12 +110,8 @@ impl Run {
             &seed::selected_recipes(&self.args)
                 .map_err(|error| HarnessError::invalid(format!("seed recipes: {error}")))?,
         )?;
-        let enabled_regions: BTreeSet<String> = self
-            .stack
-            .enabled_regions()
-            .await?
-            .into_iter()
-            .collect();
+        let enabled_regions: BTreeSet<String> =
+            self.stack.enabled_regions().await?.into_iter().collect();
         verify::counts_with_report(
             self.database.url(),
             &self.args.work,

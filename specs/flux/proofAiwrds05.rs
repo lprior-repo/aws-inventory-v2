@@ -3,14 +3,14 @@
 #[path = "../../crates/assessment/src/waste/wrds05/flux_core.rs"]
 mod kernel;
 
-#[flux::sig(fn() -> kernel::Classification[1, 984])]
+#[flux::sig(fn() -> kernel::Classification[1, 1500000000])]
 pub fn deployed_throughput_classification_is_priced() -> kernel::Classification {
     let evidence = kernel::DbEvidence {
         db_kind: kernel::DbKind::ProvisionedThroughput,
         allocated_gib: 1000,
-        provisioned_throughput_mbps: Some(500),
-        observed_peak_throughput_mbps: Some(0),
-        observed_peak_utilization_percent: None,
+        provisioned_throughput_mbps: Some(1000),
+        observed_peak_throughput_mbps: Some(250),
+        observed_max_used_gib: None,
         dependency_scope_proven: true,
         lookback_hours: Some(720),
     };
@@ -23,109 +23,109 @@ pub fn deployed_throughput_classification_is_priced() -> kernel::Classification 
     assert!(
         adapter_result
             == kernel::Classification::Priced {
-                monthly_savings: 984_000_000
+                monthly_savings: 1_500_000_000
             }
     );
-    kernel::classify_fields(
-        kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        true,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        true,
-        2_000_000,
-        100,
-    )
+    kernel::classify_fields(kernel::ClassifyFieldsInput {
+        check: kernel::CheckId::ExcessThroughput,
+        db_kind: kernel::DbKind::ProvisionedThroughput,
+        allocated_gib: 1000,
+        has_provisioned: true,
+        provisioned: 1000,
+        has_observed: true,
+        observed: 250,
+        has_max_used: false,
+        max_used: 0,
+        dependency_scope_proven: true,
+        hours_present: true,
+        lookback_hours: 720,
+        rate_present: true,
+        rate_usd_micros: 2_000_000,
+        threshold: 100,
+    })
 }
 
-#[flux::sig(fn() -> kernel::Classification[1, 300])]
+#[flux::sig(fn() -> kernel::Classification[1, 780000000])]
 pub fn deployed_storage_classification_is_priced() -> kernel::Classification {
-    kernel::classify_fields(
-        kernel::CheckId::UnderusedStorage,
-        kernel::DbKind::GeneralPurpose,
-        400,
-        false,
-        0,
-        false,
-        0,
-        true,
-        5,
-        true,
-        true,
-        720,
-        true,
-        1_000_000,
-        100,
-    )
+    kernel::classify_fields(kernel::ClassifyFieldsInput {
+        check: kernel::CheckId::UnderusedStorage,
+        db_kind: kernel::DbKind::GeneralPurpose,
+        allocated_gib: 1000,
+        has_provisioned: false,
+        provisioned: 0,
+        has_observed: false,
+        observed: 0,
+        has_max_used: true,
+        max_used: 200,
+        dependency_scope_proven: true,
+        hours_present: true,
+        lookback_hours: 720,
+        rate_present: true,
+        rate_usd_micros: 1_000_000,
+        threshold: 100,
+    })
 }
 
 #[flux::sig(fn() -> kernel::Classification[13, 0])]
 pub fn missing_throughput_rate_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
-        kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        true,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        false,
-        0,
-        100,
-    )
+    kernel::classify_fields(kernel::ClassifyFieldsInput {
+        check: kernel::CheckId::ExcessThroughput,
+        db_kind: kernel::DbKind::ProvisionedThroughput,
+        allocated_gib: 1000,
+        has_provisioned: true,
+        provisioned: 1000,
+        has_observed: true,
+        observed: 250,
+        has_max_used: false,
+        max_used: 0,
+        dependency_scope_proven: true,
+        hours_present: true,
+        lookback_hours: 720,
+        rate_present: false,
+        rate_usd_micros: 0,
+        threshold: 100,
+    })
 }
 
 #[flux::sig(fn() -> kernel::Classification[12, 0])]
 pub fn missing_storage_rate_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
-        kernel::CheckId::UnderusedStorage,
-        kernel::DbKind::GeneralPurpose,
-        400,
-        false,
-        0,
-        false,
-        0,
-        true,
-        5,
-        true,
-        true,
-        720,
-        false,
-        0,
-        100,
-    )
+    kernel::classify_fields(kernel::ClassifyFieldsInput {
+        check: kernel::CheckId::UnderusedStorage,
+        db_kind: kernel::DbKind::GeneralPurpose,
+        allocated_gib: 1000,
+        has_provisioned: false,
+        provisioned: 0,
+        has_observed: false,
+        observed: 0,
+        has_max_used: true,
+        max_used: 200,
+        dependency_scope_proven: true,
+        hours_present: true,
+        lookback_hours: 720,
+        rate_present: false,
+        rate_usd_micros: 0,
+        threshold: 100,
+    })
 }
 #[flux::sig(fn() -> kernel::Classification[18, 0])]
 pub fn missing_throughput_observation_remains_unknown() -> kernel::Classification {
-    kernel::classify_fields(
-        kernel::CheckId::ExcessThroughput,
-        kernel::DbKind::ProvisionedThroughput,
-        1000,
-        true,
-        500,
-        false,
-        0,
-        false,
-        0,
-        true,
-        true,
-        720,
-        true,
-        2,
-        100,
-    )
+    kernel::classify_fields(kernel::ClassifyFieldsInput {
+        check: kernel::CheckId::ExcessThroughput,
+        db_kind: kernel::DbKind::ProvisionedThroughput,
+        allocated_gib: 1000,
+        has_provisioned: true,
+        provisioned: 1000,
+        has_observed: false,
+        observed: 0,
+        has_max_used: false,
+        max_used: 0,
+        dependency_scope_proven: true,
+        hours_present: true,
+        lookback_hours: 720,
+        rate_present: true,
+        rate_usd_micros: 2,
+        threshold: 100,
+    })
 }
 
 #[flux::sig(fn() -> kernel::Classification[1, 100])]

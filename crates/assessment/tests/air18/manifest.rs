@@ -1,7 +1,4 @@
-use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
-};
+use inventory_assessment::evidence::fact::{Eligibility, Finding};
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
@@ -20,28 +17,9 @@ const RESOURCE_TEXT: &str = "i-private-instance-91";
 const CONTACT_TEXT: &str = "privacy-contact-ada@example.invalid";
 const SOURCE: &[u8] = b"aws/account";
 
-fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
-    let envelope = Envelope::new(
-        context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 125_000_000,
-        },
-    )?;
-    Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        envelope,
-    )?)
-}
+#[path = "../../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::manifest_finding as finding;
 
 fn key(account: AccountId, resource: ResourceId) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {

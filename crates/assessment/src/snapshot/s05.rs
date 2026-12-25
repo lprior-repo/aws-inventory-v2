@@ -22,13 +22,11 @@ pub(super) use records::validate_records;
 pub use records::{ReferenceGrantKey, ReferenceGrants};
 use records::{ScanBudget, write_records};
 pub use resolution_status::ResolutionStatus;
-mod section;
-mod terms;
-#[cfg(test)]
-use super::s06;
 #[cfg(test)]
 #[path = "../../test_support/census.rs"]
 mod census;
+mod section;
+mod terms;
 #[cfg(test)]
 mod tests;
 mod wire;

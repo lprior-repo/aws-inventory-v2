@@ -74,17 +74,6 @@ pub enum IoError {
 
 impl IoError {
     #[must_use]
-    pub fn is_would_block(&self) -> bool {
-        matches!(self, Self::Os(e) if e.kind() == io::ErrorKind::WouldBlock)
-    }
-
-    #[must_use]
-    pub fn is_timed_out(&self) -> bool {
-        matches!(self, Self::TimedOut)
-            || matches!(self, Self::Os(e) if e.kind() == io::ErrorKind::TimedOut)
-    }
-
-    #[must_use]
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled)
     }
@@ -147,32 +136,14 @@ impl ReactorConfig {
     }
 
     #[must_use]
-    pub const fn with_core_id(mut self, core_id: usize) -> Self {
-        self.core_id = Some(core_id);
-        self
-    }
-
-    #[must_use]
     pub const fn with_buf_pool(mut self, buf_pool: BufPoolConfig) -> Self {
         self.buf_pool = buf_pool;
         self
     }
 
     #[must_use]
-    pub const fn with_register_buffers(mut self, register: bool) -> Self {
-        self.register_buffers = register;
-        self
-    }
-
-    #[must_use]
     pub const fn with_sq_batch_threshold(mut self, threshold: usize) -> Self {
         self.sq_batch_threshold = threshold;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_sqpoll_idle_ms(mut self, idle_ms: u32) -> Self {
-        self.sqpoll_idle_ms = Some(idle_ms);
         self
     }
 
@@ -521,20 +492,8 @@ impl UringReactor {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn set_callback(&mut self, op_id: OpId, cb: CompletionCallback) -> Result<(), IoError> {
-        let entry = self.ops.get_mut(&op_id).ok_or(IoError::UnknownOp(op_id))?;
-        entry.callback = Some(cb);
-        Ok(())
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub fn set_callback(&mut self, _op_id: OpId, _cb: CompletionCallback) -> Result<(), IoError> {
-        Err(IoError::UnsupportedPlatform)
-    }
-
-    #[cfg(target_os = "linux")]
     pub fn submit_connect(&mut self, addr: SocketAddr) -> Result<(ConnId, OpId), IoError> {
-        self.submit_connect_inner(addr, false, None)
+        self.submit_connect_inner(addr, None)
     }
 
     #[cfg(target_os = "linux")]
@@ -543,24 +502,17 @@ impl UringReactor {
         addr: SocketAddr,
         cb: CompletionCallback,
     ) -> Result<(ConnId, OpId), IoError> {
-        self.submit_connect_inner(addr, false, Some(cb))
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn submit_connect_udp(&mut self, addr: SocketAddr) -> Result<(ConnId, OpId), IoError> {
-        self.submit_connect_inner(addr, true, None)
+        self.submit_connect_inner(addr, Some(cb))
     }
 
     #[cfg(target_os = "linux")]
     fn submit_connect_inner(
         &mut self,
         addr: SocketAddr,
-        udp: bool,
         callback: Option<CompletionCallback>,
     ) -> Result<(ConnId, OpId), IoError> {
         let fd = create_nonblocking_socket(
             addr,
-            udp,
             self.config.tcp_nodelay,
             self.config.tcp_fastopen_connect,
         )?;
@@ -611,16 +563,6 @@ impl UringReactor {
         buf: OwnedBuf,
     ) -> Result<OpId, (OwnedBuf, IoError)> {
         self.submit_recv_inner(conn, buf, None)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn submit_recv_with_cb(
-        &mut self,
-        conn: ConnId,
-        buf: OwnedBuf,
-        cb: CompletionCallback,
-    ) -> Result<OpId, (OwnedBuf, IoError)> {
-        self.submit_recv_inner(conn, buf, Some(cb))
     }
 
     #[cfg(target_os = "linux")]
@@ -690,16 +632,6 @@ impl UringReactor {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn submit_send_with_cb(
-        &mut self,
-        conn: ConnId,
-        buf: OwnedBuf,
-        cb: CompletionCallback,
-    ) -> Result<OpId, (OwnedBuf, IoError)> {
-        self.submit_send_inner(conn, buf, Some(cb))
-    }
-
-    #[cfg(target_os = "linux")]
     fn submit_send_inner(
         &mut self,
         conn: ConnId,
@@ -751,15 +683,6 @@ impl UringReactor {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn submit_close_with_cb(
-        &mut self,
-        conn: ConnId,
-        cb: CompletionCallback,
-    ) -> Result<OpId, IoError> {
-        self.submit_close_inner(conn, Some(cb))
-    }
-
-    #[cfg(target_os = "linux")]
     fn submit_close_inner(
         &mut self,
         conn: ConnId,
@@ -801,15 +724,6 @@ impl UringReactor {
     #[cfg(target_os = "linux")]
     pub fn submit_timeout(&mut self, duration: Duration) -> Result<OpId, IoError> {
         self.submit_timeout_inner(duration, None)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn submit_timeout_with_cb(
-        &mut self,
-        duration: Duration,
-        cb: CompletionCallback,
-    ) -> Result<OpId, IoError> {
-        self.submit_timeout_inner(duration, Some(cb))
     }
 
     #[cfg(target_os = "linux")]
@@ -1248,12 +1162,6 @@ pub struct UringSocket {
 impl UringSocket {
     #[inline]
     #[must_use]
-    pub const fn from_conn_id(conn_id: ConnId, peer_addr: SocketAddr) -> Self {
-        Self { conn_id, peer_addr }
-    }
-
-    #[inline]
-    #[must_use]
     pub const fn conn_id(&self) -> ConnId {
         self.conn_id
     }
@@ -1288,22 +1196,6 @@ impl UringSocket {
     ) -> Result<Self, IoError> {
         let (conn_id, op_id) = reactor.submit_connect(addr)?;
         let completion = reactor.wait_for_op_timeout(op_id, timeout)?;
-        match completion.kind {
-            CompletionKind::Connect { result: Ok(()), .. } => Ok(Self {
-                conn_id,
-                peer_addr: addr,
-            }),
-            CompletionKind::Connect {
-                result: Err(err), ..
-            } => Err(err),
-            _ => Err(IoError::Closed),
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn connect_udp(reactor: &mut UringReactor, addr: SocketAddr) -> Result<Self, IoError> {
-        let (conn_id, op_id) = reactor.submit_connect_udp(addr)?;
-        let completion = reactor.wait_for_op(op_id)?;
         match completion.kind {
             CompletionKind::Connect { result: Ok(()), .. } => Ok(Self {
                 conn_id,
@@ -1426,24 +1318,6 @@ impl UringSocket {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn send_async(
-        &self,
-        reactor: &mut UringReactor,
-        buf: OwnedBuf,
-        cb: impl FnOnce(OwnedBuf, Result<usize, IoError>) + 'static,
-    ) -> Result<OpId, (OwnedBuf, IoError)> {
-        reactor.submit_send_with_cb(
-            self.conn_id,
-            buf,
-            Box::new(move |completion| {
-                if let CompletionKind::Send { buf, result, .. } = completion.kind {
-                    cb(buf, result);
-                }
-            }),
-        )
-    }
-
-    #[cfg(target_os = "linux")]
     pub fn recv_into(
         &self,
         reactor: &mut UringReactor,
@@ -1498,24 +1372,6 @@ impl UringSocket {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn recv_async(
-        &self,
-        reactor: &mut UringReactor,
-        buf: OwnedBuf,
-        cb: impl FnOnce(OwnedBuf, Result<usize, IoError>) + 'static,
-    ) -> Result<OpId, (OwnedBuf, IoError)> {
-        reactor.submit_recv_with_cb(
-            self.conn_id,
-            buf,
-            Box::new(move |completion| {
-                if let CompletionKind::Recv { buf, result, .. } = completion.kind {
-                    cb(buf, result);
-                }
-            }),
-        )
-    }
-
-    #[cfg(target_os = "linux")]
     pub fn close(self, reactor: &mut UringReactor) -> Result<(), IoError> {
         let op_id = reactor.submit_close(self.conn_id)?;
         let completion = reactor.wait_for_op(op_id)?;
@@ -1523,21 +1379,6 @@ impl UringSocket {
             CompletionKind::Close { result, .. } => result,
             _ => Ok(()),
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn close_async(
-        self,
-        reactor: &mut UringReactor,
-        cb: impl FnOnce(Result<(), IoError>) + 'static,
-    ) -> Result<OpId, IoError> {
-        reactor.submit_close_with_cb(
-            self.conn_id,
-            Box::new(move |completion| match completion.kind {
-                CompletionKind::Close { result, .. } => cb(result),
-                _ => cb(Ok(())),
-            }),
-        )
     }
 
     #[cfg(target_os = "linux")]
@@ -1671,7 +1512,6 @@ fn apply_tcp_fastopen_connect(fd: &OwnedFd) {
 #[cfg(target_os = "linux")]
 fn create_nonblocking_socket(
     addr: SocketAddr,
-    udp: bool,
     tcp_nodelay: bool,
     tcp_fastopen_connect: bool,
 ) -> Result<OwnedFd, IoError> {
@@ -1681,30 +1521,23 @@ fn create_nonblocking_socket(
         SocketAddr::V4(_) => AddressFamily::INET,
         SocketAddr::V6(_) => AddressFamily::INET6,
     };
-    let (sock_type, proto) = if udp {
-        (SocketType::DGRAM, Some(ipproto::UDP))
-    } else {
-        (SocketType::STREAM, Some(ipproto::TCP))
-    };
 
     let fd = socket_with(
         domain,
-        sock_type,
+        SocketType::STREAM,
         SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
-        proto,
+        Some(ipproto::TCP),
     )
     .map_err(|e| IoError::Os(io::Error::from_raw_os_error(e.raw_os_error())))?;
 
-    if !udp {
-        if let Err(e) = sockopt::set_tcp_nodelay(&fd, tcp_nodelay) {
-            trace!(?e, tcp_nodelay, "set_tcp_nodelay failed");
-        }
-        if tcp_fastopen_connect {
-            apply_tcp_fastopen_connect(&fd);
-        }
-        if let Err(e) = sockopt::set_socket_keepalive(&fd, true) {
-            trace!(?e, "set_socket_keepalive failed");
-        }
+    if let Err(e) = sockopt::set_tcp_nodelay(&fd, tcp_nodelay) {
+        trace!(?e, tcp_nodelay, "set_tcp_nodelay failed");
+    }
+    if tcp_fastopen_connect {
+        apply_tcp_fastopen_connect(&fd);
+    }
+    if let Err(e) = sockopt::set_socket_keepalive(&fd, true) {
+        trace!(?e, "set_socket_keepalive failed");
     }
 
     Ok(fd)
@@ -1812,15 +1645,13 @@ mod tests {
 
         let addr: SocketAddr = "127.0.0.1:443".parse().expect("valid SocketAddr");
 
-        let fd_enabled =
-            create_nonblocking_socket(addr, false, true, true).expect("create tcp socket");
+        let fd_enabled = create_nonblocking_socket(addr, true, true).expect("create tcp socket");
         assert!(
             sockopt::tcp_nodelay(&fd_enabled).expect("get tcp_nodelay"),
             "TCP_NODELAY should be enabled when configured true"
         );
 
-        let fd_disabled =
-            create_nonblocking_socket(addr, false, false, false).expect("create tcp socket");
+        let fd_disabled = create_nonblocking_socket(addr, false, false).expect("create tcp socket");
         assert!(
             !sockopt::tcp_nodelay(&fd_disabled).expect("get tcp_nodelay"),
             "TCP_NODELAY should be disabled when configured false"

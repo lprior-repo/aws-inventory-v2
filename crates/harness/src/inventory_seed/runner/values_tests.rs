@@ -1,8 +1,7 @@
 use super::*;
 use crate::inventory_seed::{
-    load,
-    model::{output_path, Selector},
-    FieldPath, StepId,
+    FieldPath, StepId, load,
+    model::{Selector, output_path},
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -52,8 +51,8 @@ fn input_record(
 }
 
 #[test]
-fn given_toml_lists_and_structures_when_prepared_then_sdk_input_preserves_modeled_fields_and_observed_binding(
-) -> TestResult {
+fn given_toml_lists_and_structures_when_prepared_then_sdk_input_preserves_modeled_fields_and_observed_binding()
+-> TestResult {
     let bytes = bytes()?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     let scenario = load(EC2)?;
