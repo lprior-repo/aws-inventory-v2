@@ -335,13 +335,8 @@ fn resolve_monthly_rate(
     let digest_matches = evidence.billed_resource_digest == Some(request.resource_digest);
     let has_billed = evidence.billed_reader_hours_scaled.is_some();
     let billed_hours_scalar = evidence.billed_reader_hours_scaled.unwrap_or(0);
-    let billed_hours = super::decision::billed_hours_for_pricing(
-        evidence,
-        request.resource_digest,
-        digest_matches,
-        has_billed,
-        billed_hours_scalar,
-    )?;
+    let billed_hours =
+        super::decision::billed_hours_for_pricing(digest_matches, has_billed, billed_hours_scalar)?;
     let candidates = [RateCandidate {
         sku: request.sku,
         dimension_code: request.dimension_code,

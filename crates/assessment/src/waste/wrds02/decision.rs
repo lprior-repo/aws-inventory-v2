@@ -457,8 +457,6 @@ pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
     result.is_ok() ==> result->Ok_0 >= 0,
 ))]
 #[cfg_attr(flux, flux::sig(fn(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
     digest_matches: bool,
     has_billed: bool,
     billed_hours_scalar: i128,
@@ -479,15 +477,11 @@ pub(crate) fn eligible_kind(check: CheckId, kind: ResourceKind) -> bool {
     }]
 >))]
 pub(crate) fn billed_hours_for_pricing(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
     digest_matches: bool,
     has_billed: bool,
     billed_hours_scalar: i128,
 ) -> Result<i128, NotAssessedReason> {
-    let result = if !digest_matches {
-        Err(NotAssessedReason::MissingBilledQuantity)
-    } else if !has_billed {
+    let result = if !digest_matches || !has_billed {
         Err(NotAssessedReason::MissingBilledQuantity)
     } else if billed_hours_scalar < 0 {
         Err(NotAssessedReason::InvalidQuantity)
@@ -497,7 +491,7 @@ pub(crate) fn billed_hours_for_pricing(
     #[cfg(inventory_verus)]
     proof! {
         reveal(billed_hours_for_pricing_spec);
-        assert(result == billed_hours_for_pricing_spec(e, request_resource_digest, digest_matches, has_billed, billed_hours_scalar));
+        assert(result == billed_hours_for_pricing_spec(digest_matches, has_billed, billed_hours_scalar));
     }
     result
 }
@@ -774,24 +768,7 @@ pub open spec fn proxy_consumer_evidence_present_spec(e: RdsEvidence) -> bool {
         && e.has_dr_consumer.is_some()
         && e.owner_confirmed_no_consumer.is_some()
 }
-pub open spec fn billed_hours_for_pricing_full_spec(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
-) -> Result<i128, NotAssessedReason> {
-    if e.billed_resource_digest != Some(request_resource_digest) {
-        Err(NotAssessedReason::MissingBilledQuantity)
-    } else {
-        match e.billed_reader_hours_scaled {
-            None => Err(NotAssessedReason::MissingBilledQuantity),
-            Some(hours) if hours < 0 => Err(NotAssessedReason::InvalidQuantity),
-            Some(hours) => Ok(hours),
-        }
-    }
-}
-
 pub open spec fn billed_hours_for_pricing_spec(
-    e: RdsEvidence,
-    request_resource_digest: [u8; 32],
     digest_matches: bool,
     has_billed: bool,
     billed_hours_scalar: i128,
@@ -971,7 +948,7 @@ pub(crate) fn monthly_rate_from_scaled_amount(scaled_amount: i128) -> Option<i12
 #[cfg_attr(flux, flux::sig(fn(product: i128) -> Option<i128>))]
 pub(crate) fn priced_amount_from_hours(product: i128) -> Option<i128> {
     let result = if product >= 0 {
-        Some((product / 10_000_000_000i128) as i128)
+        Some(product / 10_000_000_000i128)
     } else {
         None
     };

@@ -401,14 +401,25 @@ proof fn witness_negative_billed_quantity_not_assessed()
     ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
+pub open spec fn billed_guard_spec(
+    evidence: RdsEvidence,
+    request: ResourceDigest,
+) -> Result<i128, NotAssessedReason> {
+    decision::billed_hours_for_pricing_spec(
+        evidence.billed_resource_digest == Some(request),
+        evidence.billed_reader_hours_scaled.is_some(),
+        evidence.billed_reader_hours_scaled.unwrap_or(0),
+    )
+}
+
 proof fn witness_billed_guard_uses_exact_quantity(evidence: RdsEvidence, digest: ResourceDigest)
     requires
         evidence.billed_resource_digest == Some(digest),
         evidence.billed_reader_hours_scaled == Some(3650i128),
     ensures
-        decision::billed_hours_for_pricing_spec(evidence, digest, true, true, 3650i128) == Ok(3650i128),
+        billed_guard_spec(evidence, digest) == Ok(3650i128),
 {
-    assert(decision::billed_hours_for_pricing_spec(evidence, digest, true, true, 3650i128) == Ok(3650i128));
+    assert(billed_guard_spec(evidence, digest) == Ok(3650i128));
 }
 
 proof fn witness_billed_guard_rejects_missing(evidence: RdsEvidence, digest: ResourceDigest)
@@ -416,9 +427,9 @@ proof fn witness_billed_guard_rejects_missing(evidence: RdsEvidence, digest: Res
         evidence.billed_resource_digest == Some(digest),
         evidence.billed_reader_hours_scaled == None,
     ensures
-        decision::billed_hours_for_pricing_spec(evidence, digest, true, false, 0i128) == Err(NotAssessedReason::MissingBilledQuantity),
+        billed_guard_spec(evidence, digest) == Err(NotAssessedReason::MissingBilledQuantity),
 {
-    assert(decision::billed_hours_for_pricing_spec(evidence, digest, true, false, 0i128) == Err(NotAssessedReason::MissingBilledQuantity));
+    assert(billed_guard_spec(evidence, digest) == Err(NotAssessedReason::MissingBilledQuantity));
 }
 
 proof fn witness_billed_guard_rejects_negative(evidence: RdsEvidence, digest: ResourceDigest)
@@ -426,18 +437,18 @@ proof fn witness_billed_guard_rejects_negative(evidence: RdsEvidence, digest: Re
         evidence.billed_resource_digest == Some(digest),
         evidence.billed_reader_hours_scaled == Some(-2i128),
     ensures
-        decision::billed_hours_for_pricing_spec(evidence, digest, true, true, -2i128) == Err(NotAssessedReason::InvalidQuantity),
+        billed_guard_spec(evidence, digest) == Err(NotAssessedReason::InvalidQuantity),
 {
-    assert(decision::billed_hours_for_pricing_spec(evidence, digest, true, true, -2i128) == Err(NotAssessedReason::InvalidQuantity));
+    assert(billed_guard_spec(evidence, digest) == Err(NotAssessedReason::InvalidQuantity));
 }
 
 proof fn witness_billed_guard_rejects_mismatched_digest(evidence: RdsEvidence, request: ResourceDigest)
     requires
         evidence.billed_resource_digest != Some(request),
     ensures
-        decision::billed_hours_for_pricing_spec(evidence, request, false, true, 0i128) == Err(NotAssessedReason::MissingBilledQuantity),
+        billed_guard_spec(evidence, request) == Err(NotAssessedReason::MissingBilledQuantity),
 {
-    assert(decision::billed_hours_for_pricing_spec(evidence, request, false, true, 0i128) == Err(NotAssessedReason::MissingBilledQuantity));
+    assert(billed_guard_spec(evidence, request) == Err(NotAssessedReason::MissingBilledQuantity));
 }
 proof fn witness_production_pricing_chain()
     ensures
@@ -555,12 +566,9 @@ proof fn witness_quantity_rejection_precedes_pricing(digest: ResourceDigest)
     requires
         digest == reader_digest_spec(),
     ensures
-        decision::billed_hours_for_pricing_spec(
+        billed_guard_spec(
             RdsEvidence { billed_resource_digest: None, ..spec_reader_evidence(0, digest) },
             digest,
-            false,
-            true,
-            0,
         ) == Err(NotAssessedReason::MissingBilledQuantity),
         decision::classify_spec(
             CheckId::IdleReader,
@@ -575,12 +583,9 @@ proof fn witness_quantity_rejection_precedes_pricing(digest: ResourceDigest)
             THRESHOLD,
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
 {
-    assert(decision::billed_hours_for_pricing_spec(
+    assert(billed_guard_spec(
         RdsEvidence { billed_resource_digest: None, ..spec_reader_evidence(0, digest) },
         digest,
-        false,
-        true,
-        0,
     ) == Err(NotAssessedReason::MissingBilledQuantity));
     reveal(decision::classify_spec);
     assert(decision::classify_spec(
@@ -603,13 +608,7 @@ exec fn half_billed_quantity_changes_production_price(
     digest: ResourceDigest,
 ) -> (amount: i128)
     requires
-        decision::billed_hours_for_pricing_spec(
-            evidence,
-            digest,
-            evidence.billed_resource_digest == Some(digest),
-            evidence.billed_reader_hours_scaled.is_some(),
-            evidence.billed_reader_hours_scaled.unwrap_or(0),
-        ) == Ok(3650i128),
+        billed_guard_spec(evidence, digest) == Ok(3650i128),
     ensures
         amount == 3650i128,
 {
@@ -621,11 +620,9 @@ exec fn half_billed_quantity_changes_production_price(
     assert(billed_hours_scalar == evidence.billed_reader_hours_scaled.unwrap_or(0));
     reveal(decision::billed_hours_for_pricing_spec);
     assert(decision::billed_hours_for_pricing_spec(
-        evidence, digest, digest_matches, has_billed, billed_hours_scalar,
+        digest_matches, has_billed, billed_hours_scalar,
     ) == Ok(3650i128));
-    match decision::billed_hours_for_pricing(
-        evidence, digest, digest_matches, has_billed, billed_hours_scalar,
-    ) {
+    match decision::billed_hours_for_pricing(digest_matches, has_billed, billed_hours_scalar) {
         Ok(hours) => match prices::decision::checked_price_amount(
             10_000_000_000i128, hours, true, (), (),
         ) {

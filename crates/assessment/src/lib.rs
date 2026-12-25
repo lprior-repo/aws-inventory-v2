@@ -90,10 +90,10 @@ pub mod waste {
     pub mod wlambda01;
     pub mod wlambda02;
     pub mod wlambda03;
-    pub mod wml02;
     pub mod wlambda04;
-    pub mod wml01;
     pub mod wlambda05;
+    pub mod wml01;
+    pub mod wml02;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
@@ -105,8 +105,8 @@ pub mod waste {
     pub mod wother02;
     pub mod wother06;
     pub mod wother07;
-    pub mod wrds02;
     pub mod wother08;
+    pub mod wrds02;
     pub mod wrds03;
     pub mod wrds04;
     pub mod wrds05;
