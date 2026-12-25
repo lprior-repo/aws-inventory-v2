@@ -376,6 +376,12 @@ exec fn witness_below_contract_provisioning_not_eligible() {
 }
 
 exec fn witness_active_counterexample_and_threshold_boundary() {
+    proof {
+        reveal(threshold_classification);
+        reveal(excess_throughput_delta);
+        reveal(quantities_valid);
+        reveal(opt_nonneg);
+    }
     let rates = rates_all_exec();
     let active = classify(
         CheckId::ExcessThroughput,

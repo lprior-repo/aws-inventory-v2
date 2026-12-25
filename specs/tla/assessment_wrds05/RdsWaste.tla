@@ -1,5 +1,7 @@
 ---- MODULE RdsWaste ----
-EXTENDS Naturals, FiniteSets
+EXTENDS Integers, FiniteSets
+
+Max2(a, b) == IF a >= b THEN a ELSE b
 
 ThroughputId == "wrds05.excess_throughput"
 StorageId == "wrds05.underused_storage"
@@ -59,7 +61,7 @@ BelowThresholdResult == [status |-> "below-threshold", finding |-> "none", compo
 PricedResult(id, delta) == [status |-> "priced", finding |-> id, component |-> delta, reason |-> "none"]
 
 ThroughputDelta(ev) == (ContractProvisioned - ev.p95) * ThroughputRate
-StorageDelta(ev) == (ContractAllocated - MAX(ev.maxUsed + 20, 100)) * StorageRate
+StorageDelta(ev) == (ContractAllocated - Max2(ev.maxUsed + 20, 100)) * StorageRate
 
 OutcomeFrom(ev) ==
     IF ev.integrity # "ok" THEN UnknownResult(IntegrityReason(ev))
@@ -123,11 +125,11 @@ Classify ==
           /\ status' = IF result.status = "priced" THEN "priced" ELSE "unknown"
           /\ finding' = IF result.status = "priced" THEN result.finding ELSE "none"
           /\ count' = IF result.status = "priced" THEN 1 ELSE 0
+          /\ priceAuthority' = (result.status = "priced")
     /\ phase' = phase
     /\ input' = input
     /\ previousInput' = previousInput
     /\ evidence' = evidence
-    /\ priceAuthority' = (result.status = "priced")
 
 Reset ==
     /\ phase = "assessed"
@@ -230,3 +232,4 @@ NotReachedEdge == ~ThresholdEqualPublished
 NotReachedEdgeBelow == ~UnpricedThresholdBelow
 NotReachedRecoveryThroughput == ~PublishedThroughputRecovery
 NotReachedRecoveryStorage == ~PublishedStorageRecovery
+====

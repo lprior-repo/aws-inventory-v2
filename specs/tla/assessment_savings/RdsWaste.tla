@@ -1,5 +1,7 @@
 ---- MODULE RdsWaste ----
-EXTENDS Naturals, FiniteSets
+EXTENDS Integers, FiniteSets
+
+Max2(a, b) == IF a >= b THEN a ELSE b
 Ids == {"wrds05.excess_throughput", "wrds05.underused_storage"}
 Inputs == {"throughput-valid", "storage-valid", "missing-observation", "short-lookback", "missing-scope", "active-counterexample", "threshold-below", "threshold-equal", "throughput-floor", "duplicate", "recovery-throughput", "recovery-storage"}
 AdverseInputs == {"missing-observation", "short-lookback", "missing-scope", "active-counterexample", "duplicate"}
@@ -32,7 +34,7 @@ Evidence(i) ==
          [] OTHER -> EvidenceRecord("throughput", ContractProvisioned, -1, 0, 0, TRUE, 720, TRUE, "ok", 0)
 
 ThroughputSavings(ev) == (ContractProvisioned - ev.p95) * 2
-StorageSavings(ev) == (ContractAllocated - MAX(ev.maxUsed + 20, 100)) * 1
+StorageSavings(ev) == (ContractAllocated - Max2(ev.maxUsed + 20, 100)) * 1
 
 DerivedFinding(ev) ==
     IF ev.integrity # "ok" \/ ev.lookback < 720 \/ ~ev.scope \/ ~ev.priceOk THEN "none"
@@ -115,3 +117,4 @@ NotReachedStorage == ~HappyStorage
 NotReachedThroughputFloor == ~ThroughputFloorUnknown
 NotReachedRecoveryThroughput == ~RecoveryThroughput
 NotReachedRecoveryStorage == ~RecoveryStorage
+====

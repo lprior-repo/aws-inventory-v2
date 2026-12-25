@@ -365,9 +365,7 @@ fn unlisted_same_unit_sku_cannot_authorize_public_savings() -> Result<(), Box<dy
                 CheckId::ExcessThroughput => {
                     ("RDS-UNLISTED-THROUGHPUT", "RDS-UNLISTED-THROUGHPUT.OD.mb")
                 }
-                CheckId::UnderusedStorage => {
-                    ("RDS-UNLISTED-STORAGE", "RDS-UNLISTED-STORAGE.OD.gb")
-                }
+                CheckId::UnderusedStorage => ("RDS-UNLISTED-STORAGE", "RDS-UNLISTED-STORAGE.OD.gb"),
             };
             let spec = RateSpecification {
                 region: &region,

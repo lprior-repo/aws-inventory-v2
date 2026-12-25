@@ -132,11 +132,7 @@ fn bounded_policy_property_matches_independent_oracle_and_fails_closed() {
 
 const THRESHOLD: i128 = 100;
 
-fn throughput_db(
-    allocated: i128,
-    provisioned: Option<i128>,
-    observed: Option<i128>,
-) -> DbEvidence {
+fn throughput_db(allocated: i128, provisioned: Option<i128>, observed: Option<i128>) -> DbEvidence {
     DbEvidence {
         db_kind: DbKind::ProvisionedThroughput,
         allocated_gib: allocated,
@@ -260,12 +256,7 @@ fn storage_max_used_one_above_contract_is_not_eligible() {
 #[test]
 fn general_purpose_db_is_not_eligible_for_throughput_check() {
     assert_eq!(
-        classify(
-            CheckId::ExcessThroughput,
-            storage_p(),
-            rates(),
-            THRESHOLD,
-        ),
+        classify(CheckId::ExcessThroughput, storage_p(), rates(), THRESHOLD,),
         Classification::NotEligible
     );
 }
@@ -479,12 +470,7 @@ fn negative_rate_is_unknown() {
         ..rates()
     };
     assert_eq!(
-        classify(
-            CheckId::UnderusedStorage,
-            storage_p(),
-            invalid,
-            THRESHOLD,
-        ),
+        classify(CheckId::UnderusedStorage, storage_p(), invalid, THRESHOLD,),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
 }
@@ -643,12 +629,7 @@ fn threshold_exact_equality_flags() {
         }
     );
     assert_eq!(
-        classify(
-            CheckId::UnderusedStorage,
-            storage_p(),
-            rates(),
-            780,
-        ),
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 780,),
         Classification::Priced {
             monthly_savings: 780,
         }
@@ -671,12 +652,7 @@ fn threshold_one_below_does_not_flag() {
         Classification::BelowThreshold { delta: 750 }
     );
     assert_eq!(
-        classify(
-            CheckId::UnderusedStorage,
-            storage_p(),
-            rates(),
-            781,
-        ),
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 781,),
         Classification::BelowThreshold { delta: 780 }
     );
 }
@@ -699,12 +675,7 @@ fn threshold_one_above_flags() {
         }
     );
     assert_eq!(
-        classify(
-            CheckId::UnderusedStorage,
-            storage_p(),
-            rates(),
-            779,
-        ),
+        classify(CheckId::UnderusedStorage, storage_p(), rates(), 779,),
         Classification::Priced {
             monthly_savings: 780,
         }

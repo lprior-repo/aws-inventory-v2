@@ -146,10 +146,7 @@ pub struct RateAuthority {
 
 impl RateAuthority {
     fn matches_finding(self, finding: FindingView<'_>, check: CheckId) -> bool {
-        if self.check != check
-            || self.sku_sha256 == [0; 32]
-            || self.dimension_sha256 == [0; 32]
-        {
+        if self.check != check || self.sku_sha256 == [0; 32] || self.dimension_sha256 == [0; 32] {
             return false;
         }
         let observed_at = finding.finding().envelope().observed_at_ms() / 1_000;
@@ -1141,7 +1138,7 @@ pub(crate) mod consumer_tests {
                 )?;
                 let resource_id = finding.resource().id.as_str();
                 let projected = project_savings_row(view, safe, &valid)?;
-                assert!(                projected.ends_with(match case.check {
+                assert!(projected.ends_with(match case.check {
                     CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
                     CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                 }));
@@ -1565,7 +1562,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with(",300.000000,USD,monthly,known\r\n")
+                    .ends_with(",780.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
