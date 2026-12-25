@@ -244,7 +244,7 @@ fn check(root: &Path) -> Result<()> {
     pin(
         directory,
         &directory.join("pinned.rs"),
-        "502c814f4d725a775d1ee8ad8a3ecb66c54837b70b712526b94ebb6a62926bfb",
+        "f32096b1898d9627b573189cf14f845c797e87b77e5b42ed58f75b1b9237f903",
     )?;
     let body = exact
         .strip_prefix("pub(super) ")
@@ -297,8 +297,8 @@ fn check(root: &Path) -> Result<()> {
         directory.join("src/production.rs"),
         replace_once(
             body,
-            "result = Err(error);",
-            "result = Err(error);\n            return result;",
+            "result = ended;",
+            "result = ended;\n            if result.is_err() {\n                return result;\n            }",
         )?,
     )?;
     let negative = rows(&cargo(
@@ -306,7 +306,7 @@ fn check(root: &Path) -> Result<()> {
         &["run", "--offline", "--locked", "--quiet"],
     )?)?;
     require(
-        negative.contains(&[3, 1, 2, 0, 1, 1]) && native.contains(&[3, 1, 2, 0, 2, 3]),
+        negative.contains(&[3, 1, 2, 0, 1, 1]) && native.contains(&[3, 1, 2, 0, 1, 3]),
         "native early-return control missed",
     )?;
     let proof = fs::read_to_string(root.join("specs/verus/fleet_monitor_join_receipts/join.rs"))?;

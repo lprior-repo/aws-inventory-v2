@@ -5,7 +5,7 @@ mod quota;
 mod tests;
 
 use std::{
-    sync::Mutex,
+    sync::{LockResult, Mutex},
     time::{Duration, Instant},
 };
 
@@ -19,7 +19,7 @@ use inventory_engine::inventory::{
 use inventory_fleet_core::{AccountReport, FleetPlan, Outcome, Shard, Target};
 use inventory_sweep::{
     AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepConfig, SweepControl,
-    SweepTarget,
+    SweepError, SweepTarget,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -219,18 +219,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                         code: "sweep_cancelled",
                     }
                 } else {
-                    match error {
-                        inventory_sweep::SweepError::WorkerPanicked => {
-                            RunFailure::failed("account_worker_panicked")
-                        }
-                        inventory_sweep::SweepError::WorkerStart(_) => {
-                            RunFailure::failed("account_worker_start_failed")
-                        }
-                        inventory_sweep::SweepError::ShutdownIncomplete { .. } => {
-                            RunFailure::failed("shutdown_deadline_leases_may_remain")
-                        }
-                        _ => RunFailure::failed("sweep_failed"),
-                    }
+                    RunFailure::failed(sweep_failure_code(&error))
                 }
             })?;
         record_aws_limits(
@@ -271,10 +260,7 @@ impl AccountRunner for PgRunner<'_, '_> {
         if !self.options.collect_aws_limits {
             return Vec::new();
         }
-        match self.aws_limits.lock() {
-            Ok(limits) => limits.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        recover_poisoned(self.aws_limits.lock()).clone()
     }
     async fn run(
         &self,
@@ -293,6 +279,30 @@ impl AccountRunner for PgRunner<'_, '_> {
     }
 }
 
+fn sweep_failure_code(error: &SweepError) -> &'static str {
+    match error {
+        SweepError::WorkerPanicked => "account_worker_panicked",
+        SweepError::WorkerStart(_) => "account_worker_start_failed",
+        SweepError::ShutdownIncomplete { .. } => "shutdown_deadline_leases_may_remain",
+        SweepError::InvalidConfig(_)
+        | SweepError::InvalidIdleTimeout { .. }
+        | SweepError::InvalidPoolIdlePerHost { .. } => "sweep_configuration",
+        SweepError::Store(StoreError::FleetLeaseLost) => "fleet_lease_lost",
+        SweepError::Store(_) => "sweep_store_failed",
+        SweepError::Api(_) => "sweep_api_failed",
+        SweepError::Catalog(_) | SweepError::Model(_) => "sweep_catalog_failed",
+        SweepError::Record(_) | SweepError::Build(_) => "sweep_record_failed",
+        _ => "sweep_failed",
+    }
+}
+
+fn recover_poisoned<T>(locked: LockResult<T>) -> T {
+    match locked {
+        Ok(value) => value,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
 fn record_aws_limits(
     collect: bool,
     retained: &Mutex<Vec<inventory_sweep::BucketLimit>>,
@@ -301,9 +311,7 @@ fn record_aws_limits(
     if !collect {
         return Ok(());
     }
-    let mut limits = retained
-        .lock()
-        .map_err(|_| RunFailure::failed("aws_limits_lock"))?;
+    let mut limits = recover_poisoned(retained.lock());
     limits
         .try_reserve(samples.len())
         .map_err(|_| RunFailure::failed("aws_limits_capacity"))?;

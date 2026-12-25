@@ -104,7 +104,7 @@ impl Sources {
                     CredentialCacheOptions::default(),
                 )
                 .await
-                .map_err(|_| RunFailure::failed("role_configuration"))?
+                .map_err(|error| role_failure(&error))?
             }
         };
         Ok(profile)
@@ -126,7 +126,7 @@ impl Sources {
                 let _refresh = credential_refresh.track(cancel)?;
                 ProfileCredentials::load(key.profile.as_deref(), Some(&key.region))
                     .await
-                    .map_err(|_| RunFailure::failed("source_credentials_configuration"))
+                    .map_err(|error| source_failure(&error))
             })
             .await?;
         Ok(source.clone())
@@ -214,6 +214,29 @@ impl ProvideCredentials for TargetCredentials {
             }
         }
     }
+}
+
+fn source_failure(error: &CredentialError) -> RunFailure {
+    tracing::warn!(%error, "source credentials could not be configured");
+    RunFailure::failed(match error {
+        CredentialError::InvalidProfile => "source_credentials_profile",
+        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion => {
+            "source_credentials_region"
+        }
+        CredentialError::MissingProvider => "source_credentials_provider",
+        CredentialError::Timeout => "source_credentials_timeout",
+        _ => "source_credentials_configuration",
+    })
+}
+
+fn role_failure(error: &CredentialError) -> RunFailure {
+    tracing::warn!(%error, "role credentials could not be configured");
+    RunFailure::failed(match error {
+        CredentialError::InvalidRoleOptions => "role_options",
+        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion => "role_region",
+        CredentialError::MissingProvider => "role_source_provider",
+        _ => "role_configuration",
+    })
 }
 
 fn provider_error(error: CredentialError) -> CredentialsError {
@@ -306,6 +329,45 @@ targets = [{{ account = "123456789012", home_region = "us-east-1", {credentials}
             .first()
             .cloned()
             .ok_or_else(|| "missing target".into())
+    }
+
+    #[test]
+    fn credential_setup_failures_keep_distinct_codes() {
+        let causes = [
+            CredentialError::InvalidRegion,
+            CredentialError::MissingProvider,
+            CredentialError::InvalidProfile,
+            CredentialError::InvalidRoleOptions,
+            CredentialError::Timeout,
+        ];
+        let source = causes
+            .iter()
+            .map(|cause| super::source_failure(cause).code)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            source,
+            [
+                "source_credentials_region",
+                "source_credentials_provider",
+                "source_credentials_profile",
+                "source_credentials_configuration",
+                "source_credentials_timeout",
+            ]
+        );
+        let role = causes
+            .iter()
+            .map(|cause| super::role_failure(cause).code)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            role,
+            [
+                "role_region",
+                "role_source_provider",
+                "role_configuration",
+                "role_options",
+                "role_configuration",
+            ]
+        );
     }
 
     #[tokio::test]

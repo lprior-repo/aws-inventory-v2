@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::{
     fmt,
     io::{Read, Write},
@@ -24,16 +25,11 @@ impl fmt::Debug for AuthToken {
 
 impl AuthToken {
     pub fn generate() -> Self {
-        let mut token = [0_u8; 32];
-        for (out, value) in token.iter_mut().zip(
-            uuid::Uuid::new_v4()
-                .into_bytes()
-                .into_iter()
-                .chain(uuid::Uuid::new_v4().into_bytes()),
-        ) {
-            *out = value;
+        let mut digest = Sha256::new();
+        for _ in 0..3 {
+            digest.update(uuid::Uuid::new_v4().as_bytes());
         }
-        Self(Arc::new(token))
+        Self(Arc::new(digest.finalize().into()))
     }
 
     pub fn parse(value: &str) -> Result<Self> {
@@ -193,6 +189,20 @@ mod tests {
         AuthToken::create_file(&path)?;
         AuthToken::load(&path)?;
         Ok(())
+    }
+
+    #[test]
+    fn generated_tokens_have_no_fixed_bits() {
+        let (mut ones, mut zeros) = ([0_u8; 32], [0_u8; 32]);
+        for _ in 0..256 {
+            let token = AuthToken::generate();
+            for ((one, zero), byte) in ones.iter_mut().zip(&mut zeros).zip(token.0.iter()) {
+                *one |= byte;
+                *zero |= !byte;
+            }
+        }
+        assert_eq!(ones, [u8::MAX; 32]);
+        assert_eq!(zeros, [u8::MAX; 32]);
     }
 
     #[tokio::test]
