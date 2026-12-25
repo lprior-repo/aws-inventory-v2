@@ -72,6 +72,10 @@ name = "aib24"
 path = "tests/aib24.rs"
 
 [[test]]
+name = "aiwnetwork05"
+path = "tests/aiwnetwork05.rs"
+
+[[test]]
 name = "wbackup05_boundary"
 path = "tests/wbackup05_boundary.rs"
 
