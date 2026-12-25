@@ -53,6 +53,7 @@ pub mod waste {
     #[cfg(not(inventory_verus))]
     pub mod registry;
     pub mod wbackup01;
+    pub mod wbackup02;
     pub mod wbackup04;
     pub mod wbackup06;
     pub mod wbalancing02;
