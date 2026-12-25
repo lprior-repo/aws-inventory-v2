@@ -27,8 +27,17 @@ const SAGEMAKER_RATE_CODE: &str = "SKU.TERM.HOURLY";
 const SAGEMAKER_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"SKU":{"sku":"SKU","productFamily":"ML Instance","attributes":{"servicecode":"AmazonSageMaker","instanceType":"ml.m5.large","regionCode":"us-east-1","location":"US East (N. Virginia)"}}},"terms":{"OnDemand":{"SKU":{"SKU.TERM":{"sku":"SKU","offerTermCode":"TERM","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"SKU.TERM.HOURLY":{"rateCode":"SKU.TERM.HOURLY","description":"ml.m5.large hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.5"}}}}}}}}"#;
 
 fn finding(check: CheckId, reference: u8, period: u64) -> Result<Finding, Box<dyn Error>> {
+    finding_in(b"aws/123456789012", check, reference, period)
+}
+
+fn finding_in(
+    scope: &[u8],
+    check: CheckId,
+    reference: u8,
+    period: u64,
+) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        EvidenceContext::known(Eligibility::Eligible, scope)?,
         CoverageClass::Fresh,
         ReasonCode::None,
         1_735_689_600_000,
@@ -636,6 +645,100 @@ fn projection_rejects_quote_priced_for_another_instance_type() -> Result<(), Box
             idle_quote,
         ),
         Err(ProjectionError::QuoteBindingMismatch)
+    );
+    Ok(())
+}
+
+#[test]
+fn batch_encodes_distinct_endpoints_once_in_row_order() -> Result<(), Box<dyn Error>> {
+    let index = sagemaker_index()?;
+    let idle = finding(CheckId::IdleEndpoint, 17, 30)?;
+    let over = finding_in(
+        b"aws/210987654321",
+        CheckId::OversizedInferenceMinimum,
+        18,
+        30,
+    )?;
+    let key = |account: &str| -> Result<ResourceKey, Box<dyn Error>> {
+        Ok(ResourceKey {
+            account: AccountId::parse(account)?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse(ELIGIBLE_KIND)?,
+            id: ResourceId::parse("ep-0abc1234")?,
+        })
+    };
+    let idle_key = key("123456789012")?;
+    let over_key = key("210987654321")?;
+    let mut builder = ViewBuilder::new();
+    for (id, finding, key) in [("idle", &idle, &idle_key), ("over", &over, &over_key)] {
+        builder.add_section(SectionInput {
+            id,
+            status: SectionStatus::Complete,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &[ResourceCoverageEvidence::new(
+                key,
+                Eligibility::Eligible,
+                true,
+                b"sagemaker://endpoint-metrics",
+            )],
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(key, b"sagemaker://endpoint-metrics".as_slice())],
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+    }
+    let view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+    let row = |check: CheckId, sample, alternative| -> Result<_, Box<dyn Error>> {
+        let bound = view
+            .findings()
+            .find(|candidate| candidate.finding().rule_id() == check.finding_rule_id())
+            .ok_or("finding missing")?;
+        Ok((
+            check,
+            bound,
+            evidence(bound, check, 4, [Some(sample); OBSERVATION_DAYS]),
+            quote(&index, bound, 4, alternative)?,
+        ))
+    };
+    let idle_row = row(CheckId::IdleEndpoint, 0, 0)?;
+    let over_row = row(CheckId::OversizedInferenceMinimum, 2, 3)?;
+    let idle_csv = project_savings_batch(&view, &safe, &[idle_row])?;
+    let over_csv = project_savings_batch(&view, &safe, &[over_row])?;
+    let body = |csv: &str| csv.split_once("\r\n").map(|(_, body)| body.to_owned());
+    let over_body = body(&over_csv).ok_or("missing row")?;
+    let idle_body = body(&idle_csv).ok_or("missing row")?;
+    assert!(idle_body.starts_with("123456789012,1440.000000,"));
+    assert!(over_body.starts_with("210987654321,360.000000,"));
+    assert_eq!(
+        project_savings_batch(&view, &safe, &[idle_row, over_row])?,
+        format!("{idle_csv}{over_body}")
+    );
+    assert_eq!(
+        project_savings_batch(&view, &safe, &[over_row, idle_row])?,
+        format!("{over_csv}{idle_body}")
+    );
+
+    // The first rejected row decides the error, and nothing is returned for it.
+    let mut unbound = over_row;
+    unbound.2.evidence_reference = None;
+    assert_eq!(
+        project_savings_batch(&view, &safe, &[idle_row, unbound, idle_row]),
+        Err(ProjectionError::EvidenceBindingMismatch)
+    );
+    assert_eq!(
+        project_savings_batch(&view, &safe, &[idle_row, idle_row, unbound]),
+        Err(ProjectionError::DuplicateBinding)
     );
     Ok(())
 }
