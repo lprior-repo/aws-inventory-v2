@@ -1,3 +1,5 @@
 EndpointsQueryPack.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 EndpointsQueryPack.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 EndpointsQueryPack.stable.expect-violation.cfg	12	Invariant NotReachedStableInputs is violated.
+EndpointsQueryPack.mixed-kind.expect-violation.cfg	12	Invariant NotReachedMixedKindIsExcluded is violated.
+EndpointsQueryPack.non-endpoint-scope.expect-violation.cfg	12	Invariant NotReachedNonEndpointScopeUnknown is violated.

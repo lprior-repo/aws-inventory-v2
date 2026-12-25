@@ -61,6 +61,7 @@ pub mod waste {
     pub mod wbalancing02;
     pub mod wbalancing03;
     pub mod wbalancing04;
+    pub mod wbalancing05;
     pub mod wcloudwatch01;
     pub mod wcloudwatch02;
     pub mod wcloudwatch04;
@@ -108,12 +109,14 @@ pub mod waste {
     pub mod wnetwork08;
     pub mod wother01;
     pub mod wother02;
+    pub mod wother03;
     pub mod wother04;
     pub mod wother05;
     pub mod wother06;
     pub mod wother07;
     pub mod wother08;
     pub mod wrds01;
+    pub mod wrds02;
     pub mod wrds03;
     pub mod wrds04;
     pub mod wrds05;
@@ -124,6 +127,7 @@ pub mod waste {
     pub mod ws302;
     pub mod ws303;
     pub mod ws304;
+    pub mod ws305;
     pub mod ws306;
     pub mod ws307;
     pub mod ws308;
