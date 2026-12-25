@@ -372,7 +372,9 @@ fn zero_minimum_scale_to_zero_service_is_priced_on_full_desired_count() {
             policy,
             rates,
         ),
-        Classification::Priced { monthly_savings: 30 }
+        Classification::Priced {
+            monthly_savings: 30
+        }
     );
     assert_eq!(
         classify(

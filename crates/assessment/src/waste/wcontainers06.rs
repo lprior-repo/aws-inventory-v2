@@ -607,17 +607,15 @@ fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPol
         ev.observation_ended_at_ms,
         30,
     );
-    let observation_is_fresh =
-        match ev
-            .assessment_observed_at_ms
-            .checked_sub(ev.observation_ended_at_ms)
-        {
-            Some(elapsed) => {
-                ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
-                    && elapsed <= 86_400_000
-            }
-            None => false,
-        };
+    let observation_is_fresh = match ev
+        .assessment_observed_at_ms
+        .checked_sub(ev.observation_ended_at_ms)
+    {
+        Some(elapsed) => {
+            ev.assessment_observed_at_ms >= ev.observation_ended_at_ms && elapsed <= 86_400_000
+        }
+        None => false,
+    };
     interval_covers && observation_is_fresh
 }
 
