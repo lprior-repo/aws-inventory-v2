@@ -663,6 +663,43 @@ fn empty_identifier_policy_preserves_projection_and_cost_needs_consent()
 }
 
 #[test]
+fn text_that_already_holds_the_marker_is_still_redacted() -> Result<(), Box<dyn Error>> {
+    let key = resource("i-private-123")?;
+    let finding = finding(b"i-private-123")?;
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "[redacted] account 123456789012",
+        status: SectionStatus::Partial,
+        findings: &[&finding],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &[ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            finding.evidence_source(),
+        )],
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(&key, finding.evidence_source())],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let accounts = [AccountId::parse("123456789012")?];
+    let safe = share_view(&view, &redaction_policy(&accounts, &[], &[]))?;
+    let value: serde_json::Value = serde_json::from_str(safe.json())?;
+    assert_eq!(value["sections"][0]["id"], "[redacted] account [redacted]");
+    assert_no_sensitive_values(&value, &["123456789012"])
+}
+
+#[test]
 fn configured_identifier_colliding_with_coverage_code_preserves_observations()
 -> Result<(), Box<dyn Error>> {
     let key = resource("stale")?;

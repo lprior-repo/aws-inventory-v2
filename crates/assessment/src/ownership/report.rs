@@ -224,7 +224,7 @@ mod tests {
                 }],
             },
         };
-        let mut tracker = RedactionTracker::new(&policy);
+        let mut tracker = RedactionTracker::new(&policy)?;
         let rendered =
             report.render_with_labels(|label| redact_ownership_label(label, &mut tracker))?;
         assert!(!rendered.contains("private"));
@@ -236,12 +236,14 @@ mod tests {
     }
 
     #[test]
-    fn ownership_label_rejects_configured_escape_residue() {
+    fn ownership_label_rejects_configured_escape_residue() -> Result<(), Box<dyn std::error::Error>>
+    {
         let policy = RedactionPolicy::new(&[], &[], &["\\"]);
-        let mut tracker = RedactionTracker::new(&policy);
+        let mut tracker = RedactionTracker::new(&policy)?;
         assert!(matches!(
             redact_ownership_label("team-\"private\"", &mut tracker),
             Err(crate::report::redaction::RedactionError::ReportEncoding)
         ));
+        Ok(())
     }
 }

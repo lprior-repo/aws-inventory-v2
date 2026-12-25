@@ -814,7 +814,7 @@ fn compose_report_internal<'data>(
     };
     let sections = compose_sections(&composition)?;
     let safe_json = selected_safe_json(shared_json, &sections, filtered.had_rejected_sections())?;
-    let mut ownership_tracker = RedactionTracker::new(policy);
+    let mut ownership_tracker = RedactionTracker::new(policy)?;
     let ownership_coverage = ownership_bindings
         .map(|bindings| -> Result<String, ComposeError> {
             let report = ownership_coverage_report(view, &selected, &filtered, metadata, bindings)?;
