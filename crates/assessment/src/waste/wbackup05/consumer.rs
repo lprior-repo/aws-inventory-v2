@@ -506,8 +506,7 @@ pub fn assess_current_batch<'data>(
             finding_result.outcome =
                 Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
             finding_result.recovery_point_id = None;
-            finding_result.unpriced_reason =
-                super::unpriced_reason(*check, finding_result.outcome);
+            finding_result.unpriced_reason = super::unpriced_reason(*check, finding_result.outcome);
         }
         let outcome = finding_result.outcome;
 

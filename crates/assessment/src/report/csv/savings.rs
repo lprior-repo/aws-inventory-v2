@@ -406,7 +406,7 @@ where
         if recommendations
             .iter()
             .take(index)
-            .any(|earlier| earlier.finding_id() == recommendation.finding_id())
+            .any(|earlier| earlier.finding == recommendation.finding)
         {
             return Err(SavingsProjectionError::UnboundEvidence);
         }
