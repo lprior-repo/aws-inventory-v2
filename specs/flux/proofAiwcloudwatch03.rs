@@ -3,32 +3,37 @@ mod flux_core;
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[21]>[true]))]
 fn metric_product_is_exact() -> Option<i128> {
-    flux_core::checked_mul_i128(3, 7)
+    flux_core::monthly_micros(3, 70_000)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[i128::MAX]>[true]))]
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[i128::MAX / 10_000]>[true]))]
 fn metric_product_max_is_exact() -> Option<i128> {
-    flux_core::checked_mul_i128(i128::MAX, 1)
+    flux_core::monthly_micros(i128::MAX, 1)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[7]>[true]))]
+fn metric_sub_micro_rate_is_rounded_once() -> Option<i128> {
+    flux_core::monthly_micros(3, 25_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[55]>[true]))]
 fn alarm_product_is_exact() -> Option<i128> {
-    flux_core::checked_mul_i128(5, 11)
+    flux_core::monthly_micros(5, 110_000)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[i128::MIN]>[true]))]
-fn alarm_product_min_is_exact() -> Option<i128> {
-    flux_core::checked_mul_i128(i128::MIN, 1)
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128>[false]))]
+fn alarm_negative_product_is_not_priced() -> Option<i128> {
+    flux_core::monthly_micros(1, -10_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128>[false]))]
 fn metric_product_overflow_is_not_priced() -> Option<i128> {
-    flux_core::checked_mul_i128(i128::MAX, 2)
+    flux_core::monthly_micros(i128::MAX, 2)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128>[false]))]
 fn alarm_product_overflow_is_not_priced() -> Option<i128> {
-    flux_core::checked_mul_i128(i128::MIN, -1)
+    flux_core::monthly_micros(i128::MIN, -1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

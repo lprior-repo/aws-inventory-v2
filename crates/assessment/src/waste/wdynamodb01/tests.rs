@@ -10,22 +10,9 @@ use crate::evidence::view::{
 use crate::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
-use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use crate::waste::test_fixtures::{resource_key, safe_report_with_consent};
+use inventory_core::inventory::{AccountId, ResourceKey};
 use proptest::prelude::*;
-
-fn dynamodb_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
-}
 
 fn table_ev(
     observations_available: bool,
@@ -165,7 +152,7 @@ fn dynamodb_binding(
     evidence: &mut DynamoDbEvidence,
 ) -> DynamoDbBinding {
     let resource =
-        dynamodb_resource(kind, subject).unwrap_or_else(|_| panic!("valid dynamodb resource"));
+        resource_key(kind, subject).unwrap_or_else(|_| panic!("valid dynamodb resource"));
     evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
     let evidence_reference = evidence_reference(
         evidence,
@@ -200,6 +187,7 @@ fn dynamodb_binding(
 #[cfg(test)]
 mod consumer {
     use super::*;
+    use crate::waste::test_fixtures::safe_report_with_consent;
     use crate::waste::wdynamodb01::consumer::DynamoDbCapacityQuoteSelector;
 
     pub(super) fn dynamodb_finding_with_reference(
@@ -210,23 +198,14 @@ mod consumer {
         evidence_reference: EvidenceReference,
         period: u64,
     ) -> Result<Finding, FactError> {
-        let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope)?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            basis,
-        )?;
-        Finding::new(
+        crate::waste::test_fixtures::finding_with_reference(
             rule_id,
             b"1",
-            subject.as_bytes(),
+            subject,
             source,
+            basis,
             evidence_reference,
             period,
-            envelope,
         )
     }
 
@@ -308,20 +287,6 @@ mod consumer {
         let mut builder = ViewBuilder::new();
         put_section(&mut builder, "dynamodb-waste", findings, keys, false)?;
         Ok(builder.finish())
-    }
-
-    pub(super) fn safe_report_with_consent<'view, 'data>(
-        view: &'view AssessmentView<'data>,
-        cost_consent: bool,
-    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        if cost_consent {
-            policy = policy.with_cost_consent();
-        }
-        Ok(share_view(view, &policy)?)
     }
 
     pub(super) fn capacity_selector(
@@ -479,7 +444,7 @@ mod consumer {
         rate: Option<i128>,
         cost_consent: bool,
     ) -> Result<String, String> {
-        let resource_key = dynamodb_resource(kind, subject).map_err(|error| error.to_string())?;
+        let resource_key = resource_key(kind, subject).map_err(|error| error.to_string())?;
         let mut input = match check {
             CheckId::IdleProvisionedTable => table_input(subject, quantity),
             CheckId::UnusedSecondaryIndex => index_input(subject, quantity),
@@ -1405,7 +1370,7 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
             .unwrap_or_else(|| panic!("priced GSI report row"))
         })
         .collect::<Vec<_>>();
-    let safe = consumer::safe_report_with_consent(&view, true)
+    let safe = safe_report_with_consent(&view, true)
         .unwrap_or_else(|_| panic!("consented GSI report view"));
     let csv = encode_savings_csv(&view, &safe, &savings_inputs)
         .unwrap_or_else(|_| panic!("both GSI savings rows"));
@@ -2261,7 +2226,7 @@ fn invalid_binding_never_reaches_publication() {
     let policy = DynamoDbPolicy::default_policy();
     let rates = DynamoDbRates::resolved(10_000);
     let mut input = table_input("tb-0ghost000", 100);
-    input.binding.resource = dynamodb_resource("AWS::DynamoDB::Table", "tb-0ghost000")
+    input.binding.resource = resource_key("AWS::DynamoDB::Table", "tb-0ghost000")
         .unwrap_or_else(|_| panic!("resource key"));
     let request = DynamoDbRequest {
         inputs: vec![input],

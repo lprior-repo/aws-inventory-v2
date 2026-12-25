@@ -205,10 +205,6 @@ pub fn render_snapshot_png(input: &SnapshotEvidence<'_>) -> Result<Vec<u8>, PngE
     render_snapshot(input).map(|(_, bytes)| bytes)
 }
 
-pub fn render_png_for_snapshot(input: &SnapshotEvidence<'_>) -> Result<Vec<u8>, PngError> {
-    render_snapshot_png(input)
-}
-
 fn render_snapshot(input: &SnapshotEvidence<'_>) -> Result<(PngDimensions, Vec<u8>), PngError> {
     let graph = CanonicalGraph::from_snapshot(input)?;
     let dimensions = dimensions_for_nodes(graph.nodes().len())?;

@@ -1,14 +1,12 @@
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib08,
+        self, InventoryLibrary, LibraryRunError, Question, ailib08,
         projection::{
             CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
             DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
-    q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-    },
+    q03::{EvalRow, Scalar, ScalarType as Q03ScalarType, SnapshotSchema},
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -17,11 +15,13 @@ use inventory_core::{
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
-use tokio_util::sync::CancellationToken;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::{assert_rows, expected_name, expected_schema, run_consumer, run_pack};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -185,36 +185,6 @@ fn row(values: Vec<Scalar>) -> EvalRow {
     EvalRow(values)
 }
 
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    match question {
-        Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-        ],
-        Question::CountByAccount => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::CountByRegion => vec![
-            ("region", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-            ("detail_missing_reason", Q03ScalarType::Text, true),
-        ],
-    }
-}
-
 fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     match question {
         Question::Identifiers => (
@@ -292,71 +262,6 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
             ],
         ),
     }
-}
-
-fn assert_rows(
-    outcome: QueryOutcome,
-    question: Question,
-    expected_rows: Vec<EvalRow>,
-) -> TestResult {
-    match outcome {
-        QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| (column.name.as_str(), column.scalar_type))
-                    .collect::<Vec<_>>(),
-                expected_schema(question)
-                    .iter()
-                    .map(|(name, scalar, _)| (*name, *scalar))
-                    .collect::<Vec<_>>()
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
-async fn run_consumer(
-    consumer: &InventoryLibrary<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    consumer
-        .run(
-            Subject::LoadBalancers,
-            question,
-            projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
-        )
-        .await
 }
 
 #[tokio::test]
@@ -472,22 +377,20 @@ async fn all_five_load_balancer_questions_match_independent_native_fixture_answe
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &projection, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::LoadBalancers,
+                question,
+                &projection,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows,
         )?;
     }
     Ok(())
-}
-
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
 }
 
 #[tokio::test]
@@ -501,6 +404,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert_rows(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::CountByAccount,
             &baseline,
             Some(ACCOUNT_A),
@@ -517,7 +421,15 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&consumer, question, &adverse, None, None).await,
+            run_consumer(
+                &consumer,
+                Subject::LoadBalancers,
+                question,
+                &adverse,
+                None,
+                None
+            )
+            .await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
@@ -528,6 +440,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert!(matches!(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_A),
@@ -539,6 +452,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert!(matches!(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::Identifiers,
             &baseline,
             Some(ACCOUNT_A),
@@ -550,6 +464,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert_rows(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_B),
@@ -562,6 +477,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert_rows(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -574,6 +490,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     assert_rows(
         run_consumer(
             &consumer,
+            Subject::LoadBalancers,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -591,7 +508,15 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&consumer, question, &recovered, None, None).await?,
+            run_consumer(
+                &consumer,
+                Subject::LoadBalancers,
+                question,
+                &recovered,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows.clone(),
         )?;
@@ -656,7 +581,7 @@ proptest! {
                 let rows = expected(question).1;
                 let direct = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&consumer, question, &permuted, None, None).await
+                let consumed = run_consumer(&consumer, Subject::LoadBalancers, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(consumed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;

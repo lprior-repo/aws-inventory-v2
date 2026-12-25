@@ -109,7 +109,9 @@ fn decode_json_key(raw: &[u8]) -> Vec<u8> {
             continue;
         }
         index = index.saturating_add(1);
-        let Some(&escaped) = raw.get(index) else { break };
+        let Some(&escaped) = raw.get(index) else {
+            break;
+        };
         index = index.saturating_add(1);
         match escaped {
             b'"' => out.push(b'"'),
@@ -137,7 +139,9 @@ fn decode_unicode_escape(raw: &[u8], hex: usize, out: &mut Vec<u8>) -> usize {
     let mut index = hex.saturating_add(4);
     let code_point = if (0xD800..=0xDBFF).contains(&high) {
         let paired = raw.get(index).is_some_and(|byte| *byte == b'\\')
-            && raw.get(index.saturating_add(1)).is_some_and(|byte| *byte == b'u');
+            && raw
+                .get(index.saturating_add(1))
+                .is_some_and(|byte| *byte == b'u');
         match read_hex4(raw, index.saturating_add(2)) {
             Some(low) if paired && (0xDC00..=0xDFFF).contains(&low) => {
                 index = index.saturating_add(6);
@@ -198,7 +202,8 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
                 {
                     break;
                 }
-                result_candidate = query_wrapped && depth == 1 && local.as_str().ends_with("Result");
+                result_candidate =
+                    query_wrapped && depth == 1 && local.as_str().ends_with("Result");
                 depth = depth.saturating_add(1);
             }
             Token::ElementEnd { end, .. } => match end {

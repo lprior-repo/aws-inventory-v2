@@ -79,19 +79,49 @@ fn price_unit_is_gb_month(unit: PriceUnit) -> bool {
     }
 }
 
+#[cfg_attr(inventory_verus, verifier::loop_isolation(false))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == array_eq_spec(left, right),
 ))]
 fn array_equals<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
-    let result = left == right;
+    #[cfg(not(inventory_verus))]
+    {
+        left == right
+    }
     #[cfg(inventory_verus)]
-    proof! {
-        if result {
+    {
+        let mut index = 0usize;
+        verus_exec_expr! {
+            while index < N
+                invariant
+                    index <= N,
+                    forall|i: int| 0 <= i < index ==> left[i] == right[i],
+                decreases N - index,
+            {
+                let Some(left_byte) = left.get(index) else { return false; };
+                let Some(right_byte) = right.get(index) else { return false; };
+                proof! {
+                    assert(left[index as int] == *left_byte);
+                    assert(right[index as int] == *right_byte);
+                }
+                if left_byte != right_byte {
+                    proof! {
+                        assert(left[index as int] != right[index as int]);
+                        assert(!(left@ =~= right@));
+                    }
+                    return false;
+                }
+                index = index.saturating_add(1);
+            }
+        }
+        proof! {
+            assert forall|i: int| 0 <= i < N implies left[i] == right[i] by {
+            }
             assert(left@ =~= right@);
         }
+        true
     }
-    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -603,7 +633,7 @@ pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
             && price.scope_digest_spec() == scope_digest
             && price.rate_spec() == Some(usd_micros_per_unit)
             && price.identity_verified_spec()
-            && price.currency_spec() == *b"USD"
+            && price.currency_spec() == [85u8, 83u8, 68u8] // USD
             && price.unit_spec() == PriceUnit::GbMonth,
         None => true,
     },
@@ -654,7 +684,7 @@ pub(crate) fn price_evidence_if_admitted(
     result.effective_at_spec() == effective_at,
     result.effective_until_spec() == effective_until,
     result.identity_verified_spec(),
-    result.currency_spec() == *b"USD",
+    result.currency_spec() == [85u8, 83u8, 68u8], // USD
     result.storage_type_spec() == storage_type,
     result.database_engine_spec() == database_engine,
     result.deployment_spec() == deployment,
@@ -686,7 +716,7 @@ pub(crate) fn construct_admitted_price_evidence(
         effective_at,
         effective_until,
         identity_verified: true,
-        currency: *b"USD",
+        currency: [85u8, 83u8, 68u8], // USD
         storage_type,
         database_engine,
         deployment,
@@ -1099,10 +1129,16 @@ impl PriceEvidence {
         result == resource_bound_spec(self, evidence),
     ))]
     pub fn resource_bound_to(self, evidence: RdsEvidence) -> bool {
-        let result = evidence.resource_digest == Some(self.resource_digest);
+        let result = match evidence.resource_digest {
+            Some(digest) => array_equals(digest, self.resource_digest),
+            None => false,
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(resource_bound_spec);
+            if let Some(digest) = evidence.resource_digest {
+                assert(array_eq_spec(digest, self.resource_digest) ==> digest == self.resource_digest);
+            }
             assert(result == resource_bound_spec(self, evidence));
         }
         result
@@ -1112,10 +1148,16 @@ impl PriceEvidence {
         result == region_bound_spec(self, evidence),
     ))]
     pub fn region_bound_to(self, evidence: RdsEvidence) -> bool {
-        let result = evidence.region_digest == Some(self.region_digest);
+        let result = match evidence.region_digest {
+            Some(digest) => array_equals(digest, self.region_digest),
+            None => false,
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(region_bound_spec);
+            if let Some(digest) = evidence.region_digest {
+                assert(array_eq_spec(digest, self.region_digest) ==> digest == self.region_digest);
+            }
             assert(result == region_bound_spec(self, evidence));
         }
         result
@@ -1194,11 +1236,12 @@ impl PriceEvidence {
         let source_digest = self.source_digest_for_verus();
         let source_date = self.source_date_for_verus();
         let effective_date = self.effective_date_for_verus();
-        let currency_matches = array_equals(currency, *b"USD");
+        let currency_matches = array_equals(currency, [85u8, 83u8, 68u8]); // USD
         let unit_matches = price_unit_is_gb_month(unit);
         let source_digest_nonzero = !digest_is_zero(source_digest);
-        let source_date_present = source_date != (0, 0, 0);
-        let effective_date_present = effective_date != (0, 0, 0);
+        let source_date_present = source_date.0 != 0 || source_date.1 != 0 || source_date.2 != 0;
+        let effective_date_present =
+            effective_date.0 != 0 || effective_date.1 != 0 || effective_date.2 != 0;
         let date_order_valid = effective_date_not_after_source(effective_date, source_date);
         let result = identity_valid
             && currency_matches
@@ -1220,7 +1263,7 @@ impl PriceEvidence {
             reveal(effective_date_not_after_source_spec);
             assert(identity_valid == self.identity_verified_spec());
             assert(currency == self.currency_spec());
-            assert(currency_matches == array_eq_spec(currency, *b"USD"));
+            assert(currency_matches == array_eq_spec(currency, [85u8, 83u8, 68u8])); // USD
             assert(unit == self.unit_spec());
             reveal(price_unit_is_gb_month_spec);
             assert(unit_matches == price_unit_is_gb_month_spec(unit));
@@ -1235,7 +1278,7 @@ impl PriceEvidence {
             ));
             assert(result
                 == (identity_valid
-                    && array_eq_spec(currency, *b"USD")
+                    && array_eq_spec(currency, [85u8, 83u8, 68u8]) // USD
                     && price_unit_is_gb_month_spec(unit)
                     && !digest_is_zero_spec(source_digest)
                     && source_date != (0u16, 0u8, 0u8)
@@ -1353,7 +1396,7 @@ verus! {
     }
 
     pub closed spec fn quote_metadata_valid_spec(price: PriceEvidence) -> bool {
-        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), *b"USD")
+        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]) // USD
             && price_unit_is_gb_month_spec(price.unit_spec())
             && !digest_is_zero_spec(price.source_digest_spec())
             && price.source_date_spec() != (0u16, 0u8, 0u8)
@@ -1431,7 +1474,7 @@ verus! {
             scope.scope_digest == price.scope_digest_spec(),
             scope.resource_digest == price.resource_digest_spec(),
             price.identity_verified_spec(),
-            array_eq_spec(price.currency_spec(), *b"USD"),
+            array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]), // USD
             price.unit_spec() == PriceUnit::GbMonth,
             !digest_is_zero_spec(price.source_digest_spec()),
             price.source_date_spec() != (0u16, 0u8, 0u8),
@@ -2013,17 +2056,25 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     };
     if !scope.complete
-        || scope.resource_digest != resource.0
+        || !array_equals(scope.resource_digest, resource.0)
         || scope.observed_through < interval.ended_at
         || digest_is_zero(scope.scope_digest)
     {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
+            assert(!array_eq_spec(scope.resource_digest, resource.0)
+                ==> scope.resource_digest != resource.0);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::InvalidDependencyScope));
         }
         return Classification::NotAssessed(NotAssessedReason::InvalidDependencyScope);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(array_eq_spec(scope.resource_digest, resource.0)
+            ==> scope.resource_digest == resource.0);
+        assert(scope.resource_digest == resource.0);
     }
     if scope.dependent_count != 0 {
         #[cfg(inventory_verus)]

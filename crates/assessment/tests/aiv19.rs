@@ -14,12 +14,15 @@ use inventory_core::catalog::runtime::RelationTargetMode;
 #[path = "ais05/support.rs"]
 mod svg_test_support;
 
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use xmlparser::{ElementEnd, Token, Tokenizer};
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv19/stable_evidence.rs"]
 mod stable_evidence;
 #[path = "aiv19/xmlparse.rs"]
@@ -36,16 +39,11 @@ fn key_in_account(
     account: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("aws::ec2::instance")?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, "us-east-1", "aws::ec2::instance", id)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", id)
+    aiv_common::instance_endpoint(id)
 }
 
 fn route_for<'a>(

@@ -35,11 +35,24 @@ impl Peer {
     pub(super) fn start_commands(
         handler: impl FnMut(&[String]) -> PeerResult<String> + Send + 'static,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::listen(None, handler)
+    }
+
+    pub(super) fn superseded(owner: &'static str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::listen(Some(owner), |command| {
+            Err(format!("unexpected fenced query {command:?}"))
+        })
+    }
+
+    fn listen(
+        successor: Option<&'static str>,
+        handler: impl FnMut(&[String]) -> PeerResult<String> + Send + 'static,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let endpoint = format!("redis://{}", listener.local_addr()?);
         let server = std::thread::spawn(move || {
             let (socket, _) = listener.accept().map_err(|error| error.to_string())?;
-            serve(socket, handler)
+            serve(socket, successor, handler)
         });
         Ok(Self { endpoint, server })
     }
@@ -57,6 +70,7 @@ impl Peer {
 
 fn serve(
     socket: TcpStream,
+    successor: Option<&'static str>,
     mut handler: impl FnMut(&[String]) -> PeerResult<String>,
 ) -> PeerResult<Vec<String>> {
     socket
@@ -85,7 +99,14 @@ fn serve(
                 token = command.last().ok_or("missing claim token")?.clone();
                 ":1\r\n".into()
             }
-            Some("GET") => bulk(&token),
+            Some("GET") => match successor {
+                Some(owner) => bulk(owner),
+                None => bulk(&token),
+            },
+            Some("UNWATCH") => {
+                queries.push("UNWATCH".to_owned());
+                "+OK\r\n".into()
+            }
             Some("GRAPH.QUERY" | "GRAPH.RO_QUERY") => {
                 let query = command.get(2).ok_or("missing graph query")?;
                 queries.push(query.clone());

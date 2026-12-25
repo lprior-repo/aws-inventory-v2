@@ -32,7 +32,7 @@ fn assert_same_id_transfer_denied<'view>(
 
 #[test]
 fn historical_finding_never_prices_even_when_still_current() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let old = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -56,7 +56,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         18,
     )
     .expect("new finding");
-    let other_key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc0000")
+    let other_key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc0000")
         .expect("other resource key");
     let other = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -171,7 +171,7 @@ fn historical_finding_never_prices_even_when_still_current() {
 
 #[test]
 fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let finding = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -238,7 +238,7 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
 
 #[test]
 fn stale_amounts_are_rejected_after_authentic_repricing() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let finding = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -304,7 +304,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
 
 #[test]
 fn same_id_cross_account_and_source_cannot_transfer_finding() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let finding = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -354,7 +354,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
 
 #[test]
 fn same_id_cross_region_and_kind_cannot_transfer_finding() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let finding = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -392,7 +392,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() {
 
 #[test]
 fn same_id_different_stable_evidence_cannot_transfer_finding() {
-    let key = ml_resource("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
         .expect("resource key");
     let finding = ml_finding(
         CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
@@ -517,7 +517,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                 24,
             ),
         };
-        let key = ml_resource(kind, subject).expect("resource key");
+        let key = resource_key(kind, subject).expect("resource key");
         let finding = ml_finding(
             check.as_str().as_bytes(),
             subject,

@@ -169,9 +169,11 @@ fn page_rows_reject_missing_empty_and_duplicate_task_ids() {
         Err("missing task id".to_owned())
     );
     assert_eq!(
-        page_rows(vec![ReplaceRootVolumeTask::builder()
-            .replace_root_volume_task_id("")
-            .build()]),
+        page_rows(vec![
+            ReplaceRootVolumeTask::builder()
+                .replace_root_volume_task_id("")
+                .build()
+        ]),
         Err("missing task id".to_owned())
     );
     let row = task(

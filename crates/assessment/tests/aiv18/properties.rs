@@ -1,16 +1,11 @@
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::html_path::{PathEndpoint, select_path};
 use inventory_assessment::maps::path::PathLimits;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 use proptest::prelude::*;
 
 fn key(id: &str) -> Option<ResourceKey> {
-    Some(ResourceKey {
-        account: AccountId::parse("123456789012").ok()?,
-        region: Region::parse("us-east-1").ok()?,
-        kind: Kind::parse("aws::ec2::instance").ok()?,
-        id: ResourceId::parse(id).ok()?,
-    })
+    super::aiv_common::instance_key(id).ok()
 }
 
 proptest! {

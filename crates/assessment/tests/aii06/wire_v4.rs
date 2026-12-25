@@ -1,10 +1,10 @@
 use super::*;
+use crate::temp_state_dir::TempStateDir;
 use inventory_assessment::iac::terraform_coverage::read_state_source;
 use inventory_assessment::iac::terraform_state::TfResourceLookup;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 fn fixture(serial: u64, lineage: &str, provider: &str) -> Value {
     json!({
@@ -67,31 +67,6 @@ fn assert_invalid_identity(coverage: TerraformCoverage) {
     );
 }
 
-struct WireV4FileFixture(PathBuf);
-
-impl WireV4FileFixture {
-    fn new() -> io::Result<Self> {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "assessment-aii06-wire-v4-{}-{stamp}",
-            std::process::id()
-        ));
-        fs::create_dir(&root)?;
-        Ok(Self(root))
-    }
-}
-
-impl Drop for WireV4FileFixture {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("failed to remove Terraform wire fixture: {error}");
-        }
-    }
-}
-
 fn output_numeric_state(serial: u64, lineage: &str, id: &str) -> Value {
     let mut document = fixture(serial, lineage, "hashicorp/aws");
     document["terraform_version"] = json!("v1.10.0");
@@ -139,8 +114,8 @@ fn assert_malformed_replayed(document: &Value, path: &Path) -> io::Result<()> {
 
 #[test]
 fn cty_output_numeric_strings_accept_binary_and_signed_decimal_replay() -> io::Result<()> {
-    let fixture = WireV4FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("wire-v4")?;
+    let path = fixture.path().join("state.tfstate");
     let accepted_document = output_numeric_state(110, "cty-output-valid", "cty-output-id");
     let accepted = classify(&accepted_document);
     assert_exact_state(
@@ -184,8 +159,8 @@ fn cty_output_numeric_strings_accept_binary_and_signed_decimal_replay() -> io::R
 
 #[test]
 fn typed_cty_numeric_sensitivity_accepts_binary_and_signed_decimal_replay() -> io::Result<()> {
-    let fixture = WireV4FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("wire-v4")?;
+    let path = fixture.path().join("state.tfstate");
     let accepted_tokens = ["2p3", "+.1e+401"];
     for (index, token) in accepted_tokens.into_iter().enumerate() {
         let serial = 120 + index as u64;

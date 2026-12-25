@@ -1,7 +1,7 @@
 use inventory_assessment::query::{
     library::{
         self,
-        projection::{CapturedDetail, CapturedResource, Projection, Subject, SubjectFieldPath},
+        projection::{CapturedDetail, CapturedResource, Subject, SubjectFieldPath},
     },
     q03::{self, EvalRow, QueryOutcome, Scalar},
 };
@@ -17,9 +17,12 @@ use tokio_util::sync::CancellationToken;
 #[macro_use]
 #[path = "support/checks.rs"]
 mod checks;
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::expected_result_columns;
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 use library::{Question, ailib03, projection::DetailMissingReason};
 
@@ -75,96 +78,6 @@ fn expected_catalog_schema(question: Question) -> &'static str {
         Question::MissingDetails => {
             "account_id TEXT NOT NULL, region TEXT NOT NULL, resource_id TEXT NOT NULL, detail_missing_reason TEXT NULL"
         }
-    }
-}
-
-fn expected_schema(question: Question) -> &'static [library::ResultColumn] {
-    match question {
-        Question::Identifiers => &[
-            library::ResultColumn {
-                name: "account_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "region",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "resource_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-        ],
-        Question::CountByAccount => &[
-            library::ResultColumn {
-                name: "account_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "resource_count",
-                scalar_type: "integer",
-                nullable: false,
-            },
-        ],
-        Question::CountByRegion => &[
-            library::ResultColumn {
-                name: "region",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "resource_count",
-                scalar_type: "integer",
-                nullable: false,
-            },
-        ],
-        Question::ByState => &[
-            library::ResultColumn {
-                name: "account_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "region",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "state",
-                scalar_type: "text",
-                nullable: true,
-            },
-            library::ResultColumn {
-                name: "resource_count",
-                scalar_type: "integer",
-                nullable: false,
-            },
-        ],
-        Question::MissingDetails => &[
-            library::ResultColumn {
-                name: "account_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "region",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "resource_id",
-                scalar_type: "text",
-                nullable: false,
-            },
-            library::ResultColumn {
-                name: "detail_missing_reason",
-                scalar_type: "text",
-                nullable: true,
-            },
-        ],
     }
 }
 
@@ -450,7 +363,7 @@ async fn snapshots_register_five_distinct_documented_offline_questions() -> Test
                     .contains("unavailable values are excluded")
             );
         }
-        let result_columns = expected_schema(question);
+        let result_columns = expected_result_columns(question);
         check_eq!(documentation.result_schema, result_columns);
         check_eq!(
             definition

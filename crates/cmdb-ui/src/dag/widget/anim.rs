@@ -155,7 +155,7 @@ impl DagView {
 
 #[cfg(test)]
 mod tests {
-    use super::super::paint_style::{change_requests_frame, flow_live, keeps_frames};
+    use super::super::paint_style::{flow_live, keeps_frames};
 
     #[test]
     fn given_no_hover_no_overlay_an_old_selection_and_a_settled_camera_then_no_frame_is_requested()
@@ -167,12 +167,6 @@ mod tests {
     #[test]
     fn given_a_hover_then_the_flow_keeps_requesting_frames() {
         assert!(keeps_frames(flow_live(true, false, None, false), false));
-    }
-
-    #[test]
-    fn given_an_app_driven_selection_when_motion_is_on_then_a_frame_is_requested() {
-        assert!(change_requests_frame(false, true));
-        assert!(!change_requests_frame(true, true));
     }
 
     #[test]

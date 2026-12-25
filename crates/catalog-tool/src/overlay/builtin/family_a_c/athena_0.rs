@@ -21,11 +21,11 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListCapacityReservations",
-            list_named_items("Name", "CapacityReservations")?,
+            list_keyed_items("Name", "CapacityReservations", "NextToken")?,
         ),
         (
             "ListDataCatalogs",
-            list_named_items("CatalogName", "DataCatalogsSummary")?,
+            list_keyed_items("CatalogName", "DataCatalogsSummary", "NextToken")?,
         ),
         (
             "ListDatabases",
@@ -88,7 +88,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is Items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the system tables that the account-level configuration activates, along with whether each is currently enabled. Because system tables are enabled at the account level, every entry reflects the same account-wide state.",
             ),
         ),
-        ("ListWorkGroups", list_named_items("Name", "WorkGroups")?),
+        (
+            "ListWorkGroups",
+            list_keyed_items("Name", "WorkGroups", "NextToken")?,
+        ),
         reviewed_missing_binding(
             "StartQueryExecution",
             &["QueryString"],
@@ -109,18 +112,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![])
-}
-
-fn list_named_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            Identity::Key(vec![path(key)?]),
-            Scope::Region,
-            token("NextToken", "NextToken")?,
-        )?
-    })
 }
 
 fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {

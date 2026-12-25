@@ -1,5 +1,3 @@
-
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -415,8 +413,14 @@ pub(super) struct RatePolicy {
 pub(super) fn rate_policy(pinned: Option<u32>, upstream: bool) -> RatePolicy {
     match pinned {
         Some(rate) => RatePolicy { rate, pinned: true },
-        None if upstream => RatePolicy { rate: MAX_RATE, pinned: true },
-        None => RatePolicy { rate: INITIAL_RATE, pinned: false },
+        None if upstream => RatePolicy {
+            rate: MAX_RATE,
+            pinned: true,
+        },
+        None => RatePolicy {
+            rate: INITIAL_RATE,
+            pinned: false,
+        },
     }
 }
 
@@ -701,7 +705,6 @@ pub(super) struct DialGate {
 }
 
 impl DialGate {
-
     pub(super) fn new(policy: RatePolicy, upstream: Option<Arc<Pressure>>) -> Self {
         Self::with_pace(policy.rate, policy.pinned, upstream)
     }
@@ -743,7 +746,6 @@ impl DialGate {
         if origins.len() >= MAX_ORIGINS {
             origins.retain(|_, origin| Arc::strong_count(origin) > 1);
             if origins.len() >= MAX_ORIGINS {
-
                 return origin;
             }
         }

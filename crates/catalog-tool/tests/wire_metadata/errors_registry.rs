@@ -1,4 +1,4 @@
-use super::{TestResult, compile_model, fixture_service};
+use super::{TestResult, compile_model, fixture_service, named_shape, shape_index};
 use inventory_core::catalog::{ErrorKind, Target};
 use inventory_core::record::FieldId;
 
@@ -12,38 +12,6 @@ const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "example#Input":{"type":"structure","members":{"First":{"target":"smithy.api#String"},"Second":{"target":"smithy.api#String"}}},
 "example#Output":{"type":"structure","members":{"Value":{"target":"smithy.api#String"}}}
 }}"#;
-
-fn named_shape<'a>(
-    service: inventory_core::catalog::Service<'a>,
-    expected: &str,
-) -> Result<inventory_core::catalog::Shape<'a>, Box<dyn std::error::Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
-    service
-        .shapes()?
-        .find_map(|shape| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(shape)),
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
-}
-fn shape_index(
-    service: inventory_core::catalog::Service<'_>,
-    expected: &str,
-) -> Result<usize, Box<dyn std::error::Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
-    service
-        .shapes()?
-        .enumerate()
-        .find_map(|(index, shape)| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(index)),
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
-}
 
 #[test]
 fn operation_errors_merge_local_and_service_common_references() -> TestResult {

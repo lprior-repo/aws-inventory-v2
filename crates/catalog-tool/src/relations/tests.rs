@@ -345,14 +345,20 @@ fn given_live_held_and_unmapped_rules_when_reported_then_totals_partition_every_
 fn given_both_artifacts_when_published_then_rows_and_report_are_installed() -> TestResult {
     let root = tempfile::tempdir()?;
     let rows_path = root.path().join("catalog").join("relations.generated.tsv");
-    let report_path = root.path().join("catalog").join("aws-relations-remap.report");
+    let report_path = root
+        .path()
+        .join("catalog")
+        .join("aws-relations-remap.report");
     publish_artifacts(
         &rows_path,
         &report_path,
         "relation\tAWS::EC2::Subnet\tVpcId\n",
         "relations mapped_live=1\n",
     )?;
-    assert_eq!(std::fs::read(&rows_path)?, b"relation\tAWS::EC2::Subnet\tVpcId\n");
+    assert_eq!(
+        std::fs::read(&rows_path)?,
+        b"relation\tAWS::EC2::Subnet\tVpcId\n"
+    );
     assert_eq!(std::fs::read(&report_path)?, b"relations mapped_live=1\n");
     Ok(())
 }
@@ -361,18 +367,16 @@ fn given_both_artifacts_when_published_then_rows_and_report_are_installed() -> T
 fn given_report_commit_failure_when_published_then_rows_stay_unchanged() -> TestResult {
     let root = tempfile::tempdir()?;
     let rows_path = root.path().join("catalog").join("relations.generated.tsv");
-    let report_path = root.path().join("catalog").join("aws-relations-remap.report");
+    let report_path = root
+        .path()
+        .join("catalog")
+        .join("aws-relations-remap.report");
     std::fs::create_dir_all(rows_path.parent().unwrap())?;
     std::fs::write(&rows_path, b"old rows\n")?;
     std::fs::create_dir(&report_path)?;
-    let error = publish_artifacts(
-        &rows_path,
-        &report_path,
-        "rows\n",
-        "report\n",
-    )
-    .err()
-    .ok_or("report commit failure was accepted")?;
+    let error = publish_artifacts(&rows_path, &report_path, "rows\n", "report\n")
+        .err()
+        .ok_or("report commit failure was accepted")?;
     assert_eq!(std::fs::read(&rows_path)?, b"old rows\n");
     match error {
         report::ReportError::Io { file, source } => {

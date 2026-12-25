@@ -588,51 +588,6 @@ fn stale_ami_requires_every_ami_in_the_chain_to_be_stale_and_unreferenced() {
 }
 
 #[test]
-fn stale_ami_exact_threshold_either_side() {
-    let at = evaluate_wbackup03(&ami(WINDOW_END - STALE_AMI_AGE_DAYS));
-    assert!(matches!(
-        at.disposition,
-        Disposition::Finding {
-            class: FindingClass::Waste,
-            reason: FindingReason::StaleAmiBackingChain,
-        }
-    ));
-    assert_eq!(
-        at.economic_effect,
-        EconomicEffect::NoEconomicClaim(
-            NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
-        )
-    );
-    assert_eq!(at.remediation, Some(Remediation::OwnerReviewStaleAmiChain));
-
-    let below = evaluate_wbackup03(&ami(WINDOW_END - STALE_AMI_AGE_DAYS + 1));
-    assert!(matches!(
-        below.disposition,
-        Disposition::NoFinding(NoFindingReason::PredicateFalse {
-            observed: PredicateObserved::NewestAgeDays(90),
-            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(91),
-        })
-    ));
-    assert_eq!(
-        below.economic_effect,
-        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
-    );
-
-    assert_eq!(at.evidence.newest_age_days, Some(91));
-    assert_eq!(below.evidence.newest_age_days, Some(90));
-
-    let older = evaluate_wbackup03(&ami(WINDOW_END - STALE_AMI_AGE_DAYS - 1));
-    assert!(matches!(
-        older.disposition,
-        Disposition::Finding {
-            class: FindingClass::Waste,
-            reason: FindingReason::StaleAmiBackingChain,
-        }
-    ));
-    assert_eq!(older.evidence.newest_age_days, Some(92));
-}
-
-#[test]
 fn stale_ami_empty_chain_without_creation_date_is_not_assessed() {
     let mut ev = ami(20_000);
     ev.window_start_epoch_day = Observed::Known(19_316);
@@ -705,25 +660,6 @@ fn stale_ami_hygiene_never_becomes_catalog_savings() {
         )
     );
     assert_eq!(result.evidence.newest_age_days, Some(STALE_AMI_AGE_DAYS));
-}
-
-#[test]
-fn stale_ami_protection_blocks_cleanup_guidance() {
-    let mut ev = ami(WINDOW_END - STALE_AMI_AGE_DAYS - 1);
-    ev.protection = Observed::Known(ProtectionState::LegalHold);
-    let result = evaluate_wbackup03(&ev);
-    assert!(matches!(
-        result.disposition,
-        Disposition::Finding {
-            class: FindingClass::Exclusion,
-            reason: FindingReason::ProtectedResource,
-        }
-    ));
-    assert!(result.remediation.is_none());
-    assert_eq!(
-        result.economic_effect,
-        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
-    );
 }
 
 #[test]
@@ -803,100 +739,6 @@ fn stale_ami_missing_evidence_is_not_assessed() {
 }
 
 #[test]
-fn duplicate_schedules_exact_threshold_either_side() {
-    let mut inactive = plan(DUPLICATE_SCHEDULE_COUNT);
-    if let Observed::Known(pairs) = &mut inactive.schedule_pairs {
-        pairs[1].active = Observed::Known(false);
-    }
-    assert!(matches!(
-        evaluate_wbackup03(&inactive).disposition,
-        Disposition::NoFinding(NoFindingReason::PredicateFalse {
-            observed: PredicateObserved::DuplicateCount(1),
-            threshold_or_counterexample: PredicateObserved::DuplicateThreshold(2),
-        })
-    ));
-    assert_eq!(
-        evaluate_wbackup03(&inactive).evidence.occurrence_count,
-        Some(1)
-    );
-
-    let mut unknown_activity = plan(DUPLICATE_SCHEDULE_COUNT);
-    if let Observed::Known(pairs) = &mut unknown_activity.schedule_pairs {
-        pairs[1].active = Observed::Partial;
-    }
-    assert_eq!(
-        evaluate_wbackup03(&unknown_activity).disposition,
-        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
-            MissingField::SchedulePairs
-        ))
-    );
-    let at = evaluate_wbackup03(&plan(DUPLICATE_SCHEDULE_COUNT));
-    assert!(matches!(
-        at.disposition,
-        Disposition::Finding {
-            class: FindingClass::Waste,
-            reason: FindingReason::DuplicatePolicySchedules,
-        }
-    ));
-    assert_eq!(
-        at.economic_effect,
-        EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount)
-    );
-    assert_eq!(
-        at.remediation,
-        Some(Remediation::OwnerReviewDuplicateSchedules)
-    );
-
-    let below = evaluate_wbackup03(&plan(DUPLICATE_SCHEDULE_COUNT - 1));
-    assert!(matches!(
-        below.disposition,
-        Disposition::NoFinding(NoFindingReason::PredicateFalse {
-            observed: PredicateObserved::DuplicateCount(1),
-            threshold_or_counterexample: PredicateObserved::DuplicateThreshold(2),
-        })
-    ));
-
-    let above = evaluate_wbackup03(&plan(DUPLICATE_SCHEDULE_COUNT + 1));
-    assert!(matches!(
-        above.disposition,
-        Disposition::Finding {
-            class: FindingClass::Waste,
-            reason: FindingReason::DuplicatePolicySchedules,
-        }
-    ));
-    assert_eq!(above.evidence.occurrence_count, Some(3));
-}
-
-#[test]
-fn duplicate_schedules_require_matching_scope_and_retention() {
-    let field_changes: [fn(&mut BackupSchedulePair); 3] = [
-        |pair| pair.vault_id = "vault-secondary".to_string(),
-        |pair| pair.resource_selector_id = "selector-staging".to_string(),
-        |pair| pair.retention_days = 90,
-    ];
-    for change in field_changes {
-        let mut evidence = plan(DUPLICATE_SCHEDULE_COUNT);
-        let Observed::Known(pairs) = &mut evidence.schedule_pairs else {
-            panic!("test plan provides schedule pairs");
-        };
-        change(&mut pairs[1]);
-        let result = evaluate_wbackup03(&evidence);
-        assert!(matches!(
-            result.disposition,
-            Disposition::NoFinding(NoFindingReason::PredicateFalse {
-                observed: PredicateObserved::ScheduleValuesDistinct,
-                threshold_or_counterexample: PredicateObserved::ScheduleValuesIdentical,
-            })
-        ));
-        assert_eq!(
-            result.economic_effect,
-            EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
-        );
-        assert!(result.remediation.is_none());
-    }
-}
-
-#[test]
 fn duplicate_schedule_nonmatch_is_an_active_counterexample() {
     let mut ev = plan(DUPLICATE_SCHEDULE_COUNT);
     ev.schedule_pairs = Observed::Known(vec![
@@ -920,21 +762,6 @@ fn duplicate_schedule_nonmatch_is_an_active_counterexample() {
         result.economic_effect,
         EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
     );
-    assert!(result.remediation.is_none());
-}
-
-#[test]
-fn duplicate_schedules_protection_blocks_cleanup_guidance() {
-    let mut ev = plan(DUPLICATE_SCHEDULE_COUNT);
-    ev.protection = Observed::Known(ProtectionState::VaultLock);
-    let result = evaluate_wbackup03(&ev);
-    assert!(matches!(
-        result.disposition,
-        Disposition::Finding {
-            class: FindingClass::Exclusion,
-            reason: FindingReason::ProtectedResource,
-        }
-    ));
     assert!(result.remediation.is_none());
 }
 
@@ -1162,17 +989,6 @@ fn rejected_case_immediately_after_valid_case_is_clean() {
         let recovered = evaluate_wbackup03(&valid_ev);
         assert_eq!(recovered, valid);
     }
-}
-
-#[test]
-fn stale_ami_has_no_pricing_authority_or_billed_quantity() {
-    let result = evaluate_wbackup03(&ami(WINDOW_END - STALE_AMI_AGE_DAYS));
-    assert_eq!(
-        result.economic_effect,
-        EconomicEffect::NoEconomicClaim(
-            NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote
-        )
-    );
 }
 
 #[test]

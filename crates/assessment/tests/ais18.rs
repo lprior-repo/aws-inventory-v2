@@ -747,32 +747,6 @@ fn assert_generation_change_requires_reset(
     Ok(())
 }
 
-fn verified_consumer_rejects_a_reference_index_from_another_inventory() -> TestResult {
-    let target = endpoint("payments")?;
-    let observations = observations(&[target])?;
-    let evidence = entries(&observations);
-    let catalog_bytes = catalog_bytes()?;
-    let catalog = runtime_catalog(&catalog_bytes)?;
-    let first_file = committed_snapshot_with_state(&evidence, catalog.source_digest(), None, 7)?;
-    let second_file = committed_snapshot_with_state(&evidence, catalog.source_digest(), None, 8)?;
-    let first = inventory(&catalog, &first_file, &evidence)?;
-    let second = inventory(&catalog, &second_file, &evidence)?;
-    let mut index = ReferenceIndex::new(&[target])?;
-    index.replay(&first)?;
-    let (_, calendar) = exposure_calendar()?;
-    assert!(matches!(
-        assess_verified_lambda_exposure(
-            Ok((&second, &index)),
-            &calendar,
-            parse_date("2031-04-05")?,
-            1,
-            ScopeOutcome::Complete
-        ),
-        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
-    ));
-    Ok(())
-}
-
 #[test]
 fn verified_complete_replay_can_assert_lambda_absence() -> TestResult {
     let target = endpoint("payments")?;

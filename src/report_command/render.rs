@@ -7,7 +7,7 @@ use super::decision::Withheld;
 use super::decision::{self, Counts, Coverage, Reason, Refusal, refuse};
 use super::estate::{Selected, disposition_name, reason_name};
 use super::scopes::{SectionScope, explanation};
-use crate::query_command::library_run::LibraryAnswer;
+use crate::query_command::library_run::{LibraryAnswer, hex};
 use aws_inventory::cost_command::report as cost;
 use inventory_assessment::{
     evidence::{
@@ -89,10 +89,6 @@ pub(crate) struct Report<'a> {
     pub cost: Option<&'a cost::Report>,
     /// `None` without `--query`.
     pub queries: Option<&'a [QueryEntry]>,
-}
-
-fn hex(bytes: &[u8]) -> String {
-    base16ct::lower::encode_string(bytes)
 }
 
 /// The evidence source of every resource and scope: one byte naming the

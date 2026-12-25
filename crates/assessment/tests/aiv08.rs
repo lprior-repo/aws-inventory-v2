@@ -9,11 +9,14 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 use std::error::Error;
 
 #[path = "aiv08/acceptance.rs"]
 mod acceptance;
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv08/boundary.rs"]
 mod boundary;
 #[path = "aiv08/function_topology.rs"]
@@ -39,7 +42,7 @@ fn endpoint<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Endpoint<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(account, region, kind, id)
+    aiv_common::endpoint_with(account, region, kind, id)
 }
 
 fn key(
@@ -48,12 +51,7 @@ fn key(
     kind: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, region, kind, id)
 }
 
 fn lambda(
@@ -147,58 +145,7 @@ fn relationship<'a>(
     relation: &'a str,
     evidence: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
-    let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
-        RelationTargetMode::CanonicalId,
-        &[],
-        to.id(),
-        &[to.kind()],
-    )?;
-    let source_observation = source_observation_for_reference(from, &target)?;
-    let target_observation = reference_records::observation_for_endpoint(to, &target)?;
-    let mut observations = vec![source_observation, target_observation];
-    observations.sort_unstable_by(|left, right| left.key().cmp(right.key()));
-    let target_key = to.resource_key()?;
-    let target_index = observations
-        .iter()
-        .position(|observation| observation.key() == &target_key)
-        .ok_or("target observation is absent")?;
-    let contexts = [inventory_assessment::snapshot::s05::BoundContext::new(
-        observations
-            .get(target_index)
-            .ok_or("target observation is absent")?,
-    )?];
-    let entries = observations
-        .iter()
-        .map(|observation| {
-            let bound = if observation.key() == &target_key {
-                contexts.as_slice()
-            } else {
-                &[]
-            };
-            reference_records::endpoint_evidence(observation, bound)
-        })
-        .collect::<Vec<_>>();
-    let authority = reference_records::authority_for(&entries)?;
-    let (directory, file) = reference_records::committed_file(
-        &entries,
-        RecordOutcome::Complete,
-        None,
-        None,
-        Some(&authority),
-    )?;
-    let facts = EndpointEvidenceSet::new(&entries, &directory, &file)?;
-    Ok(ReferenceOutcome::resolved_with_evidence(
-        from,
-        relation,
-        EdgeSource::ReviewedRule,
-        target,
-        to,
-        &facts,
-        evidence,
-    )?)
+    verified_relationship(from, to, relation, evidence)
 }
 
 fn qualified_reference<'a>(
@@ -207,15 +154,7 @@ fn qualified_reference<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Reference<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Reference::new(
-        account,
-        region,
-        kind,
-        RelationTargetMode::CanonicalId,
-        &[],
-        id,
-        &[kind],
-    )
+    aiv_common::reference_with(account, region, kind, id)
 }
 
 fn unresolved_relationship<'a>(
@@ -277,10 +216,5 @@ fn input<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> SnapshotEvidence<'a> {
-    SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    }
+    aiv_common::snapshot_evidence(nodes, edges, coverage)
 }

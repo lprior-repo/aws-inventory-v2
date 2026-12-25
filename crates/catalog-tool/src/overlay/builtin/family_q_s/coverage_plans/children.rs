@@ -10,12 +10,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
                 "accessPointArn",
                 Some(("nextToken", "nextToken")),
             )?;
-            parent(
-                &mut plan,
-                "fileSystemId",
-                "ListFileSystems",
-                "fileSystemId",
-            )?;
+            parent(&mut plan, "fileSystemId", "ListFileSystems", "fileSystemId")?;
             plan.queryable.push(path("fileSystemId")?);
             put(service, "ListAccessPoints", plan)
         }

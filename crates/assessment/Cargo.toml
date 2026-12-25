@@ -46,7 +46,6 @@ pdf-extract = "0.7.10"
 proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
-ciborium = "=0.2.2"
 
 [[test]]
 name = "aiq06"
@@ -71,6 +70,10 @@ path = "tests/aiwrds05.rs"
 [[test]]
 name = "aib24"
 path = "tests/aib24.rs"
+
+[[test]]
+name = "wbackup05_boundary"
+path = "tests/wbackup05_boundary.rs"
 
 [[test]]
 name = "wec203"

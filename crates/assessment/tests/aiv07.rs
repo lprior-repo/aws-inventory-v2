@@ -9,7 +9,7 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, Kind, ResourceKey};
 use inventory_core::record::{Exclusions, ValueRef, scalar_record};
 
 #[path = "../test_support/reference_records.rs"]
@@ -17,6 +17,9 @@ mod reference_records;
 
 #[path = "aiv07/acceptance.rs"]
 mod acceptance;
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv07/boundary.rs"]
 mod boundary;
 #[path = "aiv07/replay.rs"]
@@ -30,12 +33,7 @@ fn key(
     kind: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, region, kind, id)
 }
 
 fn endpoint<'a>(
@@ -44,7 +42,7 @@ fn endpoint<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Endpoint<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(account, region, kind, id)
+    aiv_common::endpoint_with(account, region, kind, id)
 }
 
 fn target_reference<'a>(
@@ -53,15 +51,7 @@ fn target_reference<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Reference<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Reference::new(
-        account,
-        region,
-        kind,
-        RelationTargetMode::CanonicalId,
-        &[],
-        id,
-        &[kind],
-    )
+    aiv_common::reference_with(account, region, kind, id)
 }
 
 fn verified_outcome<'a>(

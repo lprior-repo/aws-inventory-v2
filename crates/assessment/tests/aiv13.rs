@@ -12,6 +12,9 @@ const CANDIDATE_KINDS: &[&str] = &["aws::ec2::instance"];
 #[path = "aiv13/acceptance.rs"]
 mod acceptance;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv13/determinism.rs"]
 mod determinism;
 #[path = "ais05/support.rs"]
@@ -20,16 +23,11 @@ mod edge_verification_fixtures;
 mod limits;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: inventory_core::inventory::AccountId::parse("123456789012")?,
-        region: inventory_core::inventory::Region::parse("us-east-1")?,
-        kind: inventory_core::inventory::Kind::parse("aws::ec2::instance")?,
-        id: inventory_core::inventory::ResourceId::parse(id)?,
-    })
+    aiv_common::instance_key(id)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", id)
+    aiv_common::instance_endpoint(id)
 }
 
 fn unresolved_edge<'a>(
@@ -61,25 +59,7 @@ fn edge<'a>(
     to_id: &'a str,
     relation: &'a str,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    let from = endpoint(from_id)?;
-    let to = endpoint(to_id)?;
-    let reference = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
-        RelationTargetMode::CanonicalId,
-        &[],
-        to_id,
-        CANDIDATE_KINDS,
-    )?;
-    ReferenceOutcome::resolved(
-        from,
-        relation,
-        EdgeSource::ReviewedRule,
-        reference,
-        to,
-        &["instance-id"],
-    )
+    aiv_common::instance_edge(from_id, to_id, relation)
 }
 
 fn snapshot_evidence<'a>(
@@ -87,12 +67,7 @@ fn snapshot_evidence<'a>(
     edges: &'a [ReferenceOutcome<'a>],
     coverage: SnapshotCoverage,
 ) -> SnapshotEvidence<'a> {
-    SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    }
+    aiv_common::snapshot_evidence(nodes, edges, coverage)
 }
 
 fn nodes(count: usize) -> Result<Vec<ResourceKey>, inventory_core::inventory::InventoryError> {

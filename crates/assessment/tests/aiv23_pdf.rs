@@ -13,6 +13,9 @@ use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 use sha2::Digest;
 use std::error::Error;
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 
 fn graph(nodes: &[ResourceKey]) -> Result<CanonicalGraph<'_>, Box<dyn Error>> {
     Ok(CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -55,11 +58,7 @@ fn finding(source: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
 }
 
 fn ensure(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
+    aiv_common::expect(condition, message)
 }
 
 fn evidence_line(index: usize, finding: &Finding) -> String {

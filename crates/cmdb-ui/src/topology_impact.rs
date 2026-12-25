@@ -142,8 +142,7 @@ pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<Impac
         witnesses,
         status,
         evidence,
-    } = impact_trace(root, &mut reader)
-    .await?;
+    } = impact_trace(root, &mut reader).await?;
     let mut graph = graph_from_edges(root, witnesses.into_iter().map(|(_, edge)| edge).collect())?;
     let keys = graph
         .nodes
@@ -185,9 +184,8 @@ trait Frontier {
         nodes: &[GraphNode],
         limit: usize,
         direction: EdgeDirection,
-    ) -> impl std::future::Future<
-        Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
-    > + Send;
+    ) -> impl std::future::Future<Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>>
+    + Send;
 }
 
 impl<'a> Frontier for FrontierReader<'a> {
@@ -196,14 +194,16 @@ impl<'a> Frontier for FrontierReader<'a> {
         nodes: &[GraphNode],
         limit: usize,
         direction: EdgeDirection,
-    ) -> impl std::future::Future<
-        Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
-    > + Send {
+    ) -> impl std::future::Future<Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>>
+    + Send {
         self.0.edge_frontier(nodes, limit, direction)
     }
 }
 
-async fn impact_trace<F: Frontier>(root: &GraphNode, reader: &mut F) -> Result<ImpactTrace, String> {
+async fn impact_trace<F: Frontier>(
+    root: &GraphNode,
+    reader: &mut F,
+) -> Result<ImpactTrace, String> {
     let root_key = root.resource_key().map_err(|error| error.to_string())?;
     let mut seen = HashSet::from([root_key]);
     let mut frontier = vec![root.clone()];
@@ -223,7 +223,10 @@ async fn impact_trace<F: Frontier>(root: &GraphNode, reader: &mut F) -> Result<I
             {
                 limited |= more;
                 for edge in edges {
-                    let from = edge.from.resource_key().map_err(|error| error.to_string())?;
+                    let from = edge
+                        .from
+                        .resource_key()
+                        .map_err(|error| error.to_string())?;
                     if seen.contains(&from) {
                         continue;
                     }
@@ -265,9 +268,8 @@ fn impact_evidence(
     status: &str,
     witnesses: &[(usize, GraphEdge)],
 ) -> Result<String, String> {
-    let describe = |node: &GraphNode| {
-        format!("{}/{}/{}/{}", node.account, node.region, node.kind, node.id)
-    };
+    let describe =
+        |node: &GraphNode| format!("{}/{}/{}/{}", node.account, node.region, node.kind, node.id);
     let mut evidence = format!(
         "Recorded incoming reachability for {}\n{status}\nMinimum observed distance | Source → Target | Relationship [provenance]\n",
         describe(root)
@@ -567,7 +569,11 @@ mod tests {
     }
 
     fn witness_distances(trace: &ImpactTrace) -> Vec<usize> {
-        trace.witnesses.iter().map(|(distance, _)| *distance).collect()
+        trace
+            .witnesses
+            .iter()
+            .map(|(distance, _)| *distance)
+            .collect()
     }
 
     #[test]
@@ -590,7 +596,8 @@ mod tests {
             },
         ];
 
-        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+        let trace = run_trace(&root, edges)
+            .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
         assert_eq!(witness_distances(&trace), vec![1, 2]);
         assert_eq!(
@@ -621,7 +628,8 @@ mod tests {
             },
         ];
 
-        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+        let trace = run_trace(&root, edges)
+            .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
         assert_eq!(witness_distances(&trace), vec![1]);
         assert_eq!(
@@ -649,9 +657,14 @@ mod tests {
             })
             .collect();
 
-        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+        let trace = run_trace(&root, edges)
+            .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
-        assert_eq!(trace.witnesses.len(), MAX_DEPENDENTS, "the cap bounds witnesses");
+        assert_eq!(
+            trace.witnesses.len(),
+            MAX_DEPENDENTS,
+            "the cap bounds witnesses"
+        );
         assert_eq!(
             trace.status,
             format!(

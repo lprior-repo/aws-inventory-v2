@@ -318,9 +318,9 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
                 }
             }
             ["operation", _service, _name, status, detail] => {
-                rows = rows.checked_add(1).ok_or_else(|| {
-                    input.invalid("overlay row count exceeds u64::MAX")
-                })?;
+                rows = rows
+                    .checked_add(1)
+                    .ok_or_else(|| input.invalid("overlay row count exceeds u64::MAX"))?;
                 let class = detail.split(',').next().unwrap_or_default();
                 let key = match (*status, class) {
                     ("enumerate", "class=overlay") => "enumerate",
@@ -335,9 +335,9 @@ fn parse_overlay_lines(input: &Input) -> Result<OverlayLines<'_>, Error> {
                     }
                 };
                 let entry = counts.entry(key).or_insert(0);
-                *entry = entry.checked_add(1).ok_or_else(|| {
-                    input.invalid("overlay class row count exceeds u64::MAX")
-                })?;
+                *entry = entry
+                    .checked_add(1)
+                    .ok_or_else(|| input.invalid("overlay class row count exceeds u64::MAX"))?;
             }
             _ => {}
         }
@@ -431,7 +431,9 @@ fn operation_funnel(
         .checked_add(classes.expand)
         .ok_or_else(|| models.invalid("candidate operations sum exceeds u64::MAX"))?;
 
-    Ok(build_operation_funnel(known, candidate, callable, &overlay, &classes))
+    Ok(build_operation_funnel(
+        known, candidate, callable, &overlay, &classes,
+    ))
 }
 
 fn build_operation_funnel(
