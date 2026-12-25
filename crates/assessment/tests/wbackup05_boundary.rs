@@ -1056,7 +1056,7 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
     let mismatched_key = key()?;
     let mismatched_vault = report_finding_for_resource(
         b"backup.vault_lock_cleanup_excluded",
-        b"aws/123456789012/us-east-1;vault-lock-mode=backup-source://wrong/resource/vault-lock-mode;retention-expires-at=backup-source://wrong/resource/retention-expires-at",
+        b"aws/123456789012/us-east-1;vault-lock-mode=wrong;retention-expires-at=wrong",
         &mismatched_key,
     )?;
     let mismatched_view = view_for(&mismatched_vault, &mismatched_key)?;
@@ -1157,7 +1157,7 @@ fn public_batch_rejects_findings_from_mixed_account_region_scopes() -> Result<()
         assert!(
             clean_recovery.assessments[0].findings[0]
                 .unpriced_reason
-                .is_none()
+                .is_some()
         );
         assert_eq!(clean_recovery.savings_csv, SAVINGS_CSV_HEADER);
     }

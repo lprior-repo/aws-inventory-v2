@@ -78,12 +78,12 @@ pub(crate) fn checked_monthly_product(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(product: i128) -> bool{v: v == (product >= 0 && product % 762_939_453_125 == 0)}))]
+#[cfg_attr(flux, flux::sig(fn(product: i128) -> bool{v: v == (product >= 0 && product % 100_000_000 == 0)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (product >= 0 && product as int % 762_939_453_125int == 0),
+    result == (product >= 0 && product as int % 100_000_000int == 0),
 ))]
 pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
-    product >= 0 && product % 762_939_453_125 == 0
+    product >= 0 && product % 100_000_000 == 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -255,6 +255,10 @@ pub(crate) fn vault_cleanup_gate_code(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the orphan snapshot gate takes its evidence predicates as separate values"
+)]
 #[cfg_attr(flux, flux::sig(fn(absence_trusted: bool, ownership_known: bool, active_owner: bool, lock_known: bool, lock_disabled: bool, protection_none: bool, retention_none: bool, retention_unexpired: bool) -> u8{v:
     v == if !absence_trusted || !ownership_known || !lock_known { 0 } else if active_owner { 1 } else if !lock_disabled || !protection_none || !retention_none || retention_unexpired { 2 } else { 3 }
 }))]

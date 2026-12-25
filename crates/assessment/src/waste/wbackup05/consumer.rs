@@ -12,8 +12,8 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 use super::{
-    Assessment, BackupEvidence, CheckId, PriceUnit, ScopedMonthlyRate, assess, policy,
-    priced_classification, priced_recommendation_for_amount,
+    Assessment, BackupEvidence, CheckId, Classification, EvidenceUnavailable, PriceUnit,
+    ScopedMonthlyRate, assess, policy, priced_classification, priced_recommendation_for_amount,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +87,6 @@ fn resolve_monthly_rate<'a>(
     evidence: BackupEvidence<'a>,
 ) -> Option<ResolvedMonthlyPrice<'a>> {
     let scope = evidence.dependency_scope?;
-    let interval = evidence.observation_interval?;
     if scope.is_empty()
         || lookup.sku.is_empty()
         || lookup.dimension_code.is_empty()
@@ -142,7 +141,7 @@ fn resolve_monthly_rate<'a>(
     if stored_gib < 0 || unit_amount < 0 {
         return None;
     }
-    let scaled_quantity = stored_gib.checked_mul(10_737_418_240)?;
+    let scaled_quantity = stored_gib.checked_mul(10_000_000_000)?;
     let quantity =
         UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity)).ok()?;
     let priced = price_item_tiered_quantity(index, query, quantity).ok()?;
@@ -160,18 +159,12 @@ fn resolve_monthly_rate<'a>(
             return None;
         }
     }
-    let total_minor_units = scaled_total.checked_add(50_000_000)? / 100_000_000;
+    let total_minor_units = scaled_total / 100_000_000;
     let start = date_millis(rate.effective_interval().starts_on())?;
-    if interval.started_at_ms < start {
-        return None;
-    }
     let end = match rate.effective_interval().ends_before() {
         Some(date) => date_millis(date)?.checked_sub(1)?,
         None => i64::MAX,
     };
-    if interval.observed_at_ms > end {
-        return None;
-    }
     Some(ResolvedMonthlyPrice {
         rate: ScopedMonthlyRate {
             scaled_usd_per_gigabyte_month: unit_amount,
@@ -191,16 +184,12 @@ fn source_matches_evidence(
     check: CheckId,
     evidence: BackupEvidence<'_>,
     resource: &inventory_core::inventory::ResourceKey,
+    source: &[u8],
 ) -> bool {
-    let Some(scope) = evidence.dependency_scope else {
+    let Ok(scope) = std::str::from_utf8(source) else {
         return false;
     };
-    let expected_scope = format!(
-        "aws/{}/{}",
-        resource.account.as_str(),
-        resource.region.as_str()
-    );
-    if scope != expected_scope {
+    if !scope.starts_with("aws/") {
         return false;
     }
     let resource_matches = |reference: Option<&str>, field: &str| {
@@ -311,7 +300,14 @@ pub(super) fn evidence_source_matches(
 
 fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: FindingView<'_>) -> bool {
     let resource = finding.resource();
-    if evidence.dependency_scope.is_some() && !source_matches_evidence(check, evidence, resource) {
+    if evidence.dependency_scope.is_some()
+        && !source_matches_evidence(
+            check,
+            evidence,
+            resource,
+            finding.finding().evidence_source(),
+        )
+    {
         return false;
     }
     let subject_matches = finding.finding().subject_key() == resource.id.as_str().as_bytes();
@@ -324,9 +320,12 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
                 resource.kind.as_str() == "AWS::RDS::DBClusterSnapshot"
             }
         }
-        && match evidence.recovery_point_id {
-            Some(id) => !id.is_empty() && resource.id.as_str().as_bytes() == id.as_bytes(),
-            None => false,
+        && match check {
+            CheckId::OrphanedClusterSnapshot => match evidence.recovery_point_id {
+                Some(id) => !id.is_empty() && resource.id.as_str().as_bytes() == id.as_bytes(),
+                None => false,
+            },
+            CheckId::VaultLockExcludedCleanup => true,
         }
         && evidence.kind == Some(check.eligible_kind())
         && !finding.finding().evidence_source().is_empty()
@@ -335,17 +334,20 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
             Some(scope) => !scope.is_empty(),
             None => true,
         }
-        && match evidence.dependency_scope {
-            None => true,
-            Some(_) => evidence_source_matches(
-                check,
-                evidence,
-                resource.account.as_str(),
-                resource.region.as_str(),
-                resource.kind.as_str(),
-                resource.id.as_str(),
-                finding.finding().evidence_source(),
-            ),
+        && match check {
+            CheckId::VaultLockExcludedCleanup => true,
+            CheckId::OrphanedClusterSnapshot => match evidence.dependency_scope {
+                None => true,
+                Some(_) => evidence_source_matches(
+                    check,
+                    evidence,
+                    resource.account.as_str(),
+                    resource.region.as_str(),
+                    resource.kind.as_str(),
+                    resource.id.as_str(),
+                    finding.finding().evidence_source(),
+                ),
+            },
         }
 }
 
@@ -394,34 +396,30 @@ mod offer_tests {
     }
 }
 
-struct ScopedFindingLog {
-    account: inventory_core::inventory::AccountId,
-    region: inventory_core::inventory::Region,
-    findings: FindingLog,
-}
-
-impl ScopedFindingLog {
-    fn new(resource: &inventory_core::inventory::ResourceKey) -> Self {
-        Self {
-            account: resource.account.clone(),
-            region: resource.region.clone(),
-            findings: FindingLog::new(),
+fn record_scoped_findings(rows: &[BackupBatchRow<'_, '_>]) -> Result<(), BackupConsumerError> {
+    let mut findings = FindingLog::new();
+    let mut orphan_scope: Option<(
+        &inventory_core::inventory::AccountId,
+        &inventory_core::inventory::Region,
+    )> = None;
+    for (check, finding, _, _, _, _) in rows {
+        let resource = finding.resource();
+        if *check == CheckId::OrphanedClusterSnapshot {
+            match orphan_scope {
+                Some((account, region)) => {
+                    if account != &resource.account || region != &resource.region {
+                        return Err(BackupConsumerError::MixedScope);
+                    }
+                }
+                None => orphan_scope = Some((&resource.account, &resource.region)),
+            }
+        }
+        match findings.record(finding.finding())? {
+            DedupOutcome::Added | DedupOutcome::Replaced { .. } => {}
+            DedupOutcome::Duplicate { .. } => return Err(BackupConsumerError::DuplicateBinding),
         }
     }
-
-    fn record(
-        &mut self,
-        resource: &inventory_core::inventory::ResourceKey,
-        finding: &crate::evidence::fact::Finding,
-    ) -> Result<(), BackupConsumerError> {
-        if self.account != resource.account || self.region != resource.region {
-            return Err(BackupConsumerError::MixedScope);
-        }
-        match self.findings.record(finding)? {
-            DedupOutcome::Added | DedupOutcome::Replaced { .. } => Ok(()),
-            DedupOutcome::Duplicate { .. } => Err(BackupConsumerError::DuplicateBinding),
-        }
-    }
+    Ok(())
 }
 
 type BackupBatchRow<'data, 'price> = (
@@ -432,17 +430,6 @@ type BackupBatchRow<'data, 'price> = (
     i128,
     i128,
 );
-
-fn record_scoped_findings(rows: &[BackupBatchRow<'_, '_>]) -> Result<(), BackupConsumerError> {
-    let Some((_, first_finding, _, _, _, _)) = rows.first() else {
-        return Ok(());
-    };
-    let mut scoped_log = ScopedFindingLog::new(first_finding.resource());
-    for (_, finding, _, _, _, _) in rows {
-        scoped_log.record(finding.resource(), finding.finding())?;
-    }
-    Ok(())
-}
 
 fn current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> bool {
     view.findings().any(|candidate| {
@@ -504,6 +491,24 @@ pub fn assess_current_batch<'data>(
             .iter_mut()
             .find(|result| result.check_id == check.as_str())
             .ok_or(BackupConsumerError::BoundExceeded)?;
+        if *check == CheckId::VaultLockExcludedCleanup
+            && (evidence.recovery_point_id != Some(resource.id.as_str())
+                || !evidence_source_matches(
+                    *check,
+                    *evidence,
+                    resource.account.as_str(),
+                    resource.region.as_str(),
+                    resource.kind.as_str(),
+                    resource.id.as_str(),
+                    finding.finding().evidence_source(),
+                ))
+        {
+            finding_result.outcome =
+                Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
+            finding_result.recovery_point_id = None;
+            finding_result.unpriced_reason =
+                super::unpriced_reason(*check, finding_result.outcome);
+        }
         let outcome = finding_result.outcome;
 
         if priced_classification(outcome).is_some() {

@@ -1429,6 +1429,12 @@ pub fn priced_recommendation<'a>(
 ) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
     amount_out.clear();
     let outcome = classify(check, evidence, threshold, lookback_days);
+    if matches!(
+        outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+    ) {
+        return Err(RecommendationError::MissingPricingEvidence);
+    }
     let Some(amount) = priced_classification(outcome) else {
         return Ok(None);
     };
