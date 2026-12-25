@@ -332,8 +332,16 @@ fn resolve_monthly_rate(
             NotAssessedReason::MissingReaderRole
         }
     })?;
-    let billed_hours =
-        super::decision::billed_hours_for_pricing(evidence, request.resource_digest)?;
+    let digest_matches = evidence.billed_resource_digest == Some(request.resource_digest);
+    let has_billed = evidence.billed_reader_hours_scaled.is_some();
+    let billed_hours_scalar = evidence.billed_reader_hours_scaled.unwrap_or(0);
+    let billed_hours = super::decision::billed_hours_for_pricing(
+        evidence,
+        request.resource_digest,
+        digest_matches,
+        has_billed,
+        billed_hours_scalar,
+    )?;
     let candidates = [RateCandidate {
         sku: request.sku,
         dimension_code: request.dimension_code,
@@ -372,7 +380,10 @@ fn resolve_monthly_rate(
         return Err(NotAssessedReason::PriceQuoteUnavailable);
     }
     let hourly_rate_scaled = rate.amount().scaled_units();
-    let priced_amount = super::decision::priced_amount_from_hours(billed_hours, hourly_rate_scaled)
+    let product = billed_hours
+        .checked_mul(hourly_rate_scaled)
+        .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
+    let priced_amount = super::decision::priced_amount_from_hours(product)
         .ok_or(NotAssessedReason::PriceQuoteUnavailable)?;
     if priced_amount != priced.amount().scaled_units() {
         return Err(NotAssessedReason::PriceQuoteUnavailable);

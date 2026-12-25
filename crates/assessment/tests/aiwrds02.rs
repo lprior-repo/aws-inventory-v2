@@ -378,6 +378,13 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
             },
             NotAssessedReason::MissingBilledQuantity,
         ),
+        (
+            RdsEvidence {
+                connection_metrics_complete: None,
+                ..evidence
+            },
+            NotAssessedReason::MissingConnectionMetrics,
+        ),
     ] {
         let guarded = row(CheckId::IdleReader, evidence, request, RATE);
         let guarded = project_row_public(&view, &guarded)?;
