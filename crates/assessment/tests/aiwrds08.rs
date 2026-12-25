@@ -7,6 +7,7 @@ use inventory_assessment::prices::p01::{Currency, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
+use inventory_assessment::report::redaction::{RedactionCategory, RedactionPolicy};
 use inventory_assessment::waste::wrds08::consumer::{
     Disposition, EconomicEffect, FindingClass, PublishError, UnpricedObservation, publish_unpriced,
 };
@@ -20,6 +21,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 
+const NO_REDACTION: RedactionPolicy<'static> = RedactionPolicy::new(&[], &[], &[]);
 const STARTED_AT: i64 = 1_800_000_000;
 const SKU: &str = "S";
 const RATE_CODE: &str = "S.ONDEMAND.STORAGE";
@@ -287,7 +289,7 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
         observed_at_ms: 1_800_000_000_000,
     };
     let published =
-        publish_unpriced(observation, item).expect("storage-only unpriced finding publishes");
+        publish_unpriced(observation, item, &NO_REDACTION).expect("storage-only unpriced finding publishes");
     assert_eq!(published.section_status, SectionStatus::Partial);
     assert_eq!(
         published.disposition,
@@ -333,9 +335,57 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
 
     let rejected = assess_resolved_observation(accepted_evidence, &region, None);
     assert!(matches!(
-        publish_unpriced(observation, &rejected.items()[0]),
+        publish_unpriced(observation, &rejected.items()[0], &NO_REDACTION),
         Err(PublishError::NotUnpriced)
     ));
+}
+
+#[test]
+fn publication_applies_the_callers_redaction_and_never_adds_cost_consent() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let resource = rds_clone_key(&region, "clone-7");
+    let result = assess(evidence(*resource.digest().as_bytes()), &region, rate);
+    let item = &result.publication()[0];
+    let observation = UnpricedObservation {
+        resource: &resource,
+        scope: b"aws/123456789012",
+        source: b"ticket owner@example.com",
+        evidence_reference: EvidenceReference::from_bytes([3; 32]),
+        period: 1,
+        observed_at_ms: 1_800_000_000_000,
+    };
+    let accounts = [resource.account.clone()];
+    let resources = [resource.id.clone()];
+    let contacts = ["owner@example.com"];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+
+    let withheld =
+        publish_unpriced(observation, item, &policy).expect("redacted finding still publishes");
+    for category in [
+        RedactionCategory::AccountIdentifier,
+        RedactionCategory::ResourceIdentifier,
+        RedactionCategory::ContactInformation,
+    ] {
+        assert!(
+            withheld.applied_redactions.includes(category),
+            "{category:?}"
+        );
+    }
+    assert!(!withheld.savings_csv.contains("123456789012"));
+    assert!(!withheld.cost_consent);
+
+    let consented = publish_unpriced(observation, item, &policy.with_cost_consent())
+        .expect("consented finding publishes");
+    assert!(consented.cost_consent);
+    assert_eq!(consented.applied_redactions, withheld.applied_redactions);
+    assert_eq!(consented.savings_csv, withheld.savings_csv);
+
+    let unredacted = publish_unpriced(observation, item, &NO_REDACTION)
+        .expect("unredacted finding publishes without consent");
+    assert_eq!(unredacted.applied_redactions.category_mask(), 0);
+    assert!(!unredacted.cost_consent);
 }
 
 #[test]
@@ -355,7 +405,7 @@ fn unpriced_item_for_another_resource_is_not_published() {
         observed_at_ms: 1_800_000_000_000,
     };
     assert!(matches!(
-        publish_unpriced(observation, &result.publication()[0]),
+        publish_unpriced(observation, &result.publication()[0], &NO_REDACTION),
         Err(PublishError::SubjectMismatch)
     ));
 }
@@ -393,7 +443,7 @@ fn blocked_unpriced_item_is_not_published_as_waste() {
             }
         );
         assert!(matches!(
-            publish_unpriced(observation, item),
+            publish_unpriced(observation, item, &NO_REDACTION),
             Err(PublishError::Blocked(found)) if found == guidance
         ));
     }
