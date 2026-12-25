@@ -609,6 +609,7 @@ fn contractual_positive_boundary_quantities_are_one_unit() {
     );
 }
 
+#[test]
 fn check_ids_are_stable() {
     assert_eq!(
         CheckId::OversizedServerlessMinimum.as_str(),
