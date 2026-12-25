@@ -509,7 +509,9 @@ impl LambdaTelemetryObservation {
 }
 
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::fact::Finding;
+#[cfg(not(inventory_verus))]
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::prices::{
     p01::Currency,
@@ -527,6 +529,9 @@ use inventory_core::inventory::Region;
 use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use inventory_fleet_core::Partition;
+use std::collections::HashMap;
+#[cfg(not(inventory_verus))]
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaInput {
@@ -621,65 +626,74 @@ impl<'view> SavingsRecommendation<'view> {
     }
 }
 
-fn priced_savings(classification: Classification) -> Option<i128> {
-    match classification {
-        Classification::Priced { window_savings } => Some(window_savings),
-        _ => None,
-    }
+/// One `(check, resource)` subject after its input rows are merged.
+struct MergedInput<'input> {
+    input: &'input LambdaInput,
+    conflicting: bool,
 }
 
-pub fn assess_lambda(
+/// Total order over the rows of one subject; equal keys mean equal rows.
+fn duplicate_order(input: &LambdaInput) -> impl Ord + '_ {
+    let evidence = &input.evidence;
+    let binding = &input.binding;
+    (
+        (
+            evidence.function_class == FunctionClass::Other,
+            evidence.retries_observed,
+            evidence.retry_count,
+            evidence.dlq_async_complete,
+            evidence.recursion_observed,
+            evidence.recursive_chain_depth,
+            evidence.recursion_guard_complete,
+            evidence.retry_gb_seconds,
+            evidence.recursive_gb_seconds,
+            evidence.lookback_days,
+            evidence.deployed_identity,
+        ),
+        (
+            &binding.source,
+            binding.stable_id,
+            binding.evidence_reference,
+            binding.period,
+        ),
+    )
+}
+
+/// Merges rows per `(check, resource)` in first-seen order. Exact repeats change
+/// nothing. Rows that differ in any field conflict, and no later row clears that.
+/// A conflict keeps the smallest row, bound rows first, so the merged result does
+/// not depend on input order.
+fn merge_duplicates(
     inputs: &[LambdaInput],
-    policy: LambdaPolicy,
-    rates: LambdaRates,
-) -> LambdaAssessment {
-    let mut items: Vec<LambdaResult> = Vec::new();
-    let mut conflicts: Vec<bool> = Vec::new();
+    is_bound: impl Fn(&LambdaInput) -> bool,
+) -> Vec<MergedInput<'_>> {
+    let mut merged: Vec<MergedInput<'_>> = Vec::new();
+    let mut positions = HashMap::new();
     for input in inputs {
-        let classification = classify(input.check, input.evidence, policy, rates);
-        let position = items.iter().position(|existing| {
-            existing.input.check == input.check && existing.input.resource == input.resource
-        });
-        if let Some(existing) =
-            position.and_then(|index| items.get_mut(index).zip(conflicts.get_mut(index)))
-        {
-            let (duplicate, conflict) = existing;
-            let existing_classification = duplicate.classification;
-            if *conflict {
-                continue;
-            }
-            if let (Some(existing_savings), Some(incoming_savings)) = (
-                priced_savings(existing_classification),
-                priced_savings(classification),
-            ) {
-                if existing_savings != incoming_savings {
-                    if incoming_savings < existing_savings {
-                        duplicate.input = input.clone();
-                    }
-                    duplicate.classification =
-                        Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
-                    *conflict = true;
-                    continue;
-                }
-                continue;
-            }
-            if matches!(existing_classification, Classification::Priced { .. })
-                && matches!(classification, Classification::BelowThreshold { .. })
-            {
-                continue;
-            }
-            *duplicate = LambdaResult {
-                input: input.clone(),
-                classification,
-            };
+        let position = *positions
+            .entry((input.check.as_str(), &input.resource))
+            .or_insert(merged.len());
+        let Some(existing) = merged.get_mut(position) else {
+            merged.push(MergedInput {
+                input,
+                conflicting: false,
+            });
+            continue;
+        };
+        if existing.input == input {
             continue;
         }
-        items.push(LambdaResult {
-            input: input.clone(),
-            classification,
-        });
-        conflicts.push(false);
+        existing.conflicting = true;
+        if (!is_bound(input), duplicate_order(input))
+            < (!is_bound(existing.input), duplicate_order(existing.input))
+        {
+            existing.input = input;
+        }
     }
+    merged
+}
+
+fn assessment_from_items(items: Vec<LambdaResult>) -> LambdaAssessment {
     let mut priced_total_window_savings: i128 = 0;
     let mut publication: Vec<LambdaResult> = Vec::new();
     for item in &items {
@@ -696,71 +710,148 @@ pub fn assess_lambda(
     }
 }
 
-#[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(section: &SectionView<'_>, finding: FindingView<'_>, source: &[u8]) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
-}
-
-#[cfg(not(inventory_verus))]
-fn lambda_candidate_for_result<'data>(
-    view: &AssessmentView<'data>,
-    result: &LambdaResult,
-) -> Option<FindingView<'data>> {
-    let mut matches = view.sections().iter().flat_map(|section| {
-        section.findings().iter().copied().filter(move |finding| {
-            finding.finding().rule_id() == result.input.check.as_str().as_bytes()
-                && finding.resource() == &result.input.resource
-                && finding.finding().subject_key() == result.input.resource.id.as_str().as_bytes()
-                && source_link_matches(section, *finding, finding.finding().evidence_source())
-                && !is_historical(view, finding)
+/// Assesses one item per `(check, resource)`. Rows for one subject that are not
+/// exact repeats fail closed as [`NotAssessedReason::ConflictingDuplicate`].
+pub fn assess_lambda(
+    inputs: &[LambdaInput],
+    policy: LambdaPolicy,
+    rates: LambdaRates,
+) -> LambdaAssessment {
+    let items = merge_duplicates(inputs, |_| true)
+        .into_iter()
+        .map(|merged| LambdaResult {
+            input: merged.input.clone(),
+            classification: if merged.conflicting {
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+            } else {
+                classify(merged.input.check, merged.input.evidence, policy, rates)
+            },
         })
-    });
-    let finding = matches.next()?;
-    matches.next().is_none().then_some(finding)
+        .collect();
+    assessment_from_items(items)
+}
+
+/// Current, source-linked Lambda findings of a view, by check and resource.
+/// A subject with more than one candidate is ambiguous and has none.
+#[cfg(not(inventory_verus))]
+struct LambdaCandidates<'data> {
+    by_subject: HashMap<(&'data [u8], &'data ResourceKey), Option<FindingView<'data>>>,
 }
 
 #[cfg(not(inventory_verus))]
-fn lambda_finding_for_result<'data>(
-    view: &AssessmentView<'data>,
-    result: &LambdaResult,
-) -> Option<FindingView<'data>> {
-    let finding = lambda_candidate_for_result(view, result)?;
-    lambda_binding_matches(result, finding).then_some(finding)
+impl<'data> LambdaCandidates<'data> {
+    fn new(view: &AssessmentView<'data>) -> Self {
+        let mut historical: HashMap<[u8; 32], Vec<&'data Finding>> = HashMap::new();
+        for finding in view
+            .historical_sections()
+            .iter()
+            .flat_map(|section| section.findings())
+            .filter(|finding| is_lambda_finding(finding))
+        {
+            historical
+                .entry(*finding.stable_id().as_bytes())
+                .or_default()
+                .push(finding.finding());
+        }
+        let mut by_subject = HashMap::new();
+        for section in view.sections() {
+            let mut findings = section
+                .findings()
+                .iter()
+                .copied()
+                .filter(is_lambda_finding)
+                .peekable();
+            if findings.peek().is_none() {
+                continue;
+            }
+            let links: HashSet<_> = section
+                .source_links()
+                .iter()
+                .map(|link| (link.resource(), link.evidence_source()))
+                .collect();
+            for finding in findings {
+                let record = finding.finding();
+                if !links.contains(&(finding.resource(), record.evidence_source()))
+                    || historical
+                        .get(finding.stable_id().as_bytes())
+                        .is_some_and(|retired| retired.contains(&record))
+                {
+                    continue;
+                }
+                by_subject
+                    .entry((record.rule_id(), finding.resource()))
+                    .and_modify(|candidate| *candidate = None)
+                    .or_insert(Some(finding));
+            }
+        }
+        Self { by_subject }
+    }
+
+    fn get(&self, input: &LambdaInput) -> Option<FindingView<'data>> {
+        self.by_subject
+            .get(&(input.check.as_str().as_bytes(), &input.resource))
+            .copied()
+            .flatten()
+    }
+
+    /// Why `input` is not bound to its current finding; `None` when it is.
+    fn binding_failure(&self, input: &LambdaInput) -> Option<NotAssessedReason> {
+        let Some(finding) = self.get(input) else {
+            return Some(NotAssessedReason::InvalidBinding);
+        };
+        if lambda_binding_matches(input, finding) {
+            return None;
+        }
+        let period = finding.finding().period();
+        if period != input.binding.period
+            || input
+                .evidence
+                .lookback_days
+                .is_some_and(|days| days != i128::from(period))
+        {
+            Some(NotAssessedReason::InvalidPeriod)
+        } else if input.evidence.deployed_identity != Some(*finding.resource().digest().as_bytes())
+            || finding.stable_id().as_bytes() != &input.binding.stable_id
+        {
+            Some(NotAssessedReason::InvalidIdentity)
+        } else {
+            Some(NotAssessedReason::InvalidBinding)
+        }
+    }
 }
 
 #[cfg(not(inventory_verus))]
-fn lambda_binding_matches(result: &LambdaResult, finding: FindingView<'_>) -> bool {
-    finding.finding().evidence_source() == result.input.binding.source.as_slice()
-        && finding.stable_id().as_bytes() == &result.input.binding.stable_id
+fn is_lambda_finding(finding: &FindingView<'_>) -> bool {
+    let record = finding.finding();
+    [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost]
+        .iter()
+        .any(|check| check.as_str().as_bytes() == record.rule_id())
+        && record.subject_key() == finding.resource().id.as_str().as_bytes()
+}
+
+#[cfg(not(inventory_verus))]
+fn lambda_binding_matches(input: &LambdaInput, finding: FindingView<'_>) -> bool {
+    finding.finding().evidence_source() == input.binding.source.as_slice()
+        && finding.stable_id().as_bytes() == &input.binding.stable_id
         && finding
             .finding()
             .selected_provenance()
             .evidence_reference()
             .as_bytes()
-            == &result.input.binding.evidence_reference
-        && finding.finding().period() == result.input.binding.period
+            == &input.binding.evidence_reference
+        && finding.finding().period() == input.binding.period
         && decision::deployed_identity_matches(
-            result.input.evidence,
+            input.evidence,
             *finding.resource().digest().as_bytes(),
         )
-        && result
-            .input
+        && input
             .evidence
             .lookback_days
             .is_none_or(|days| days == i128::from(finding.finding().period()))
 }
 
+/// [`assess_lambda`] for rows that must also be bound to a current finding in
+/// `view`. A row with a wrong binding still conflicts with other rows for its subject.
 #[cfg(not(inventory_verus))]
 pub fn assess_lambda_bound(
     view: &AssessmentView<'_>,
@@ -768,146 +859,31 @@ pub fn assess_lambda_bound(
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> LambdaAssessment {
-    let mut accepted: Vec<LambdaInput> = Vec::new();
-    let mut validity: Vec<bool> = Vec::new();
-    let mut validity_reasons = Vec::new();
-    let mut conflicts: Vec<bool> = Vec::new();
-    for input in inputs {
-        let provisional = LambdaResult {
-            input: input.clone(),
-            classification: classify(input.check, input.evidence, policy, rates),
-        };
-        let valid = lambda_finding_for_result(view, &provisional)
-            .is_some_and(|finding| lambda_binding_matches(&provisional, finding));
-        let position = accepted.iter().position(|existing| {
-            existing.check == input.check && existing.resource == input.resource
-        });
-        if let Some(index) = position {
-            let Some(existing_input) = accepted.get_mut(index) else {
-                continue;
+    let candidates = LambdaCandidates::new(view);
+    let is_bound = |input: &LambdaInput| candidates.binding_failure(input).is_none();
+    let items = merge_duplicates(inputs, is_bound)
+        .into_iter()
+        .map(|merged| {
+            let input = merged.input;
+            let binding_failure = || {
+                (input.evidence.function_class == FunctionClass::DeployedFunction)
+                    .then(|| candidates.binding_failure(input))
+                    .flatten()
             };
-            let Some(is_conflict) = conflicts.get_mut(index) else {
-                continue;
+            let classification = if merged.conflicting {
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+            } else if let Some(reason) = binding_failure() {
+                Classification::NotAssessed(reason)
+            } else {
+                classify(input.check, input.evidence, policy, rates)
             };
-            let Some(is_valid) = validity.get_mut(index) else {
-                continue;
-            };
-            let Some(validity_reason) = validity_reasons.get_mut(index) else {
-                continue;
-            };
-            if *is_conflict {
-                continue;
+            LambdaResult {
+                input: input.clone(),
+                classification,
             }
-            let existing_classification =
-                classify(existing_input.check, existing_input.evidence, policy, rates);
-            if valid
-                && *is_valid
-                && let (Some(existing_savings), Some(incoming_savings)) = (
-                    priced_savings(existing_classification),
-                    priced_savings(provisional.classification),
-                )
-                && existing_savings != incoming_savings
-            {
-                // Keep the identity selected for a conflicting result deterministic.
-                if incoming_savings < existing_savings {
-                    *existing_input = input.clone();
-                }
-                *is_valid = false;
-                *validity_reason = Some(NotAssessedReason::ConflictingDuplicate);
-                *is_conflict = true;
-                continue;
-            }
-            if *is_valid
-                && matches!(existing_classification, Classification::Priced { .. })
-                && matches!(
-                    provisional.classification,
-                    Classification::BelowThreshold { .. }
-                )
-            {
-                continue;
-            }
-            *existing_input = input.clone();
-            *is_valid = valid;
-            *validity_reason =
-                (!valid).then_some(match lambda_candidate_for_result(view, &provisional) {
-                    None => NotAssessedReason::InvalidBinding,
-                    Some(finding)
-                        if finding.finding().period() != input.binding.period
-                            || input.evidence.lookback_days.is_some_and(|days| {
-                                days != i128::from(finding.finding().period())
-                            }) =>
-                    {
-                        NotAssessedReason::InvalidPeriod
-                    }
-                    Some(finding)
-                        if input.evidence.deployed_identity
-                            != Some(*finding.resource().digest().as_bytes())
-                            || finding.stable_id().as_bytes() != &input.binding.stable_id =>
-                    {
-                        NotAssessedReason::InvalidIdentity
-                    }
-                    Some(_) => NotAssessedReason::InvalidBinding,
-                });
-            continue;
-        }
-        accepted.push(input.clone());
-        validity.push(valid);
-        conflicts.push(false);
-        validity_reasons.push(if valid {
-            None
-        } else {
-            match lambda_candidate_for_result(view, &provisional) {
-                None => Some(NotAssessedReason::InvalidBinding),
-                Some(finding)
-                    if finding.finding().period() != input.binding.period
-                        || input
-                            .evidence
-                            .lookback_days
-                            .is_some_and(|days| days != i128::from(finding.finding().period())) =>
-                {
-                    Some(NotAssessedReason::InvalidPeriod)
-                }
-                Some(finding)
-                    if input.evidence.deployed_identity
-                        != Some(*finding.resource().digest().as_bytes()) =>
-                {
-                    Some(NotAssessedReason::InvalidIdentity)
-                }
-                Some(finding) if finding.stable_id().as_bytes() != &input.binding.stable_id => {
-                    Some(NotAssessedReason::InvalidIdentity)
-                }
-                Some(_) => Some(NotAssessedReason::InvalidBinding),
-            }
-        });
-    }
-    let mut assessment = assess_lambda(&accepted, policy, rates);
-    for (((result, valid), reason), conflict) in assessment
-        .items
-        .iter_mut()
-        .zip(validity.iter().copied())
-        .zip(validity_reasons.iter().copied())
-        .zip(conflicts.iter().copied())
-    {
-        if conflict {
-            result.classification =
-                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
-        } else if !valid && result.input.evidence.function_class == FunctionClass::DeployedFunction
-        {
-            result.classification =
-                Classification::NotAssessed(reason.unwrap_or(NotAssessedReason::InvalidBinding));
-        }
-    }
-    assessment.publication.clear();
-    assessment.priced_total_window_savings = 0;
-    for result in &assessment.items {
-        if let Classification::Priced { window_savings } = result.classification {
-            assessment.priced_total_window_savings = assessment
-                .priced_total_window_savings
-                .saturating_add(window_savings);
-            assessment.publication.push(result.clone());
-        }
-    }
-    assessment
+        })
+        .collect();
+    assessment_from_items(items)
 }
 
 #[cfg(not(inventory_verus))]
@@ -927,6 +903,7 @@ pub fn lambda_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,
 ) -> Vec<SavingsRecommendation<'view>> {
+    let candidates = LambdaCandidates::new(view);
     assessment
         .items
         .iter()
@@ -934,8 +911,8 @@ pub fn lambda_recommendations<'view>(
             if matches!(result.classification, Classification::NotEligible) {
                 return None;
             }
-            let finding = lambda_candidate_for_result(view, result)?;
-            let outcome = if lambda_binding_matches(result, finding) {
+            let finding = candidates.get(&result.input)?;
+            let outcome = if lambda_binding_matches(&result.input, finding) {
                 lambda_outcome(result.classification)
             } else {
                 SavingsOutcome::NotPriced {
@@ -959,9 +936,7 @@ pub fn assess_lambda_savings_csv(
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> Result<String, SavingsProjectionError> {
-    use crate::report::csv::savings::{
-        MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    };
+    use crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
 
     if inputs.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRecommendations {
@@ -971,45 +946,31 @@ pub fn assess_lambda_savings_csv(
     }
     let assessment = assess_lambda_bound(view, inputs, policy, rates);
     let recommendations = lambda_recommendations(view, &assessment);
-    let priced_count = recommendations
-        .iter()
-        .filter(|recommendation| recommendation.priced_window_savings_micros().is_some())
-        .count();
-    if priced_count != assessment.publication().len() {
+    // A recommendation only carries an amount when its item is priced and still
+    // bound to the finding, so equal counts mean no published item was dropped.
+    let priced_count = assessment.publication().len();
+    let mut amounts = Vec::new();
+    amounts
+        .try_reserve_exact(priced_count)
+        .map_err(|_| SavingsProjectionError::Allocation)?;
+    amounts.extend(recommendations.iter().filter_map(|recommendation| {
+        recommendation
+            .window_amount_text()
+            .map(|amount| (recommendation.finding, amount))
+    }));
+    if amounts.len() != priced_count {
         return Err(SavingsProjectionError::UnboundEvidence);
     }
-
-    let mut csv = String::new();
-    csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(priced_count)
         .map_err(|_| SavingsProjectionError::Allocation)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
-    for recommendation in &recommendations {
-        let Some(amount) = recommendation.window_amount_text() else {
-            continue;
-        };
-        let input = lambda_savings_input(
-            view,
-            &assessment,
-            recommendation,
-            Some(&amount),
-            "USD",
-            BillingPeriod::Daily,
-        )
-        .map_err(|_| SavingsProjectionError::UnboundEvidence)?
-        .ok_or(SavingsProjectionError::UnboundEvidence)?;
-        let row = encode_savings_csv(view, safe_report, &[input])?;
-        let body = row
-            .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(SavingsProjectionError::UnboundEvidence)?;
-        csv.len()
-            .checked_add(body.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        csv.try_reserve(body.len())
-            .map_err(|_| SavingsProjectionError::Allocation)?;
-        csv.push_str(body);
+    for (finding, amount) in &amounts {
+        rows.push(
+            SavingsRecommendationInput::new(*finding, Some(amount), "USD", BillingPeriod::Daily)
+                .map_err(|_| SavingsProjectionError::UnboundEvidence)?,
+        );
     }
-    Ok(csv)
+    encode_savings_csv(view, safe_report, &rows)
 }
 
 pub fn lambda_savings_input<'view, 'data>(
@@ -1026,10 +987,11 @@ where
     if currency != "USD" {
         return Err(SavingsInputError::InvalidCurrency);
     }
+    let candidates = LambdaCandidates::new(view);
     let mut matched = assessment.items.iter().filter(|result| {
         result.input.check == recommendation.check
-            && lambda_binding_matches(result, recommendation.finding)
-            && lambda_finding_for_result(view, result) == Some(recommendation.finding)
+            && lambda_binding_matches(&result.input, recommendation.finding)
+            && candidates.get(&result.input) == Some(recommendation.finding)
     });
     let result = matched.next().ok_or(SavingsInputError::InvalidAmount)?;
     if matched.next().is_some() || lambda_outcome(result.classification) != recommendation.outcome {
@@ -1058,11 +1020,15 @@ mod tests;
 mod consumer_tests;
 
 #[cfg(test)]
+mod duplicate_tests;
+
+#[cfg(test)]
 mod boundary_tests {
     use super::LambdaInput;
     use super::assess_lambda;
     use super::decision::{
         CheckId, Classification, FunctionClass, LambdaEvidence, LambdaPolicy, LambdaRates,
+        NotAssessedReason,
     };
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -1199,39 +1165,7 @@ mod boundary_tests {
         assert_eq!(assessment.priced_total_window_savings(), 20_000_000);
     }
     #[test]
-    fn unbound_mixed_classification_duplicates_revoke_and_recover() {
-        let policy = LambdaPolicy::default_policy();
-        let rates = LambdaRates::resolved(1_000 * 10_000);
-        let mut not_assessed = evidence();
-        not_assessed.retries_observed = None;
-        let priced = LambdaInput {
-            check: CheckId::HighRetrySpend,
-            resource: key("retry-fn"),
-            evidence: evidence(),
-            binding: binding(),
-        };
-        let adverse = LambdaInput {
-            evidence: not_assessed,
-            ..priced.clone()
-        };
-        let revoked = assess_lambda(&[priced.clone(), adverse.clone()], policy, rates);
-        assert_eq!(revoked.items().len(), 1);
-        assert!(revoked.publication().is_empty());
-        assert_eq!(revoked.priced_total_window_savings(), 0);
-        let recovered_from_prior_adverse =
-            assess_lambda(&[adverse.clone(), priced.clone()], policy, rates);
-        assert_eq!(recovered_from_prior_adverse.publication().len(), 1);
-        assert_eq!(
-            recovered_from_prior_adverse.priced_total_window_savings(),
-            10_000_000
-        );
-        let recovered = assess_lambda(&[priced.clone(), adverse, priced], policy, rates);
-        assert_eq!(recovered.publication().len(), 1);
-        assert_eq!(recovered.priced_total_window_savings(), 10_000_000);
-    }
-
-    #[test]
-    fn unbound_not_eligible_duplicate_cannot_preserve_priced_result() {
+    fn unbound_mixed_classification_duplicates_conflict_in_both_orders() {
         let policy = LambdaPolicy::default_policy();
         let rates = LambdaRates::resolved(1_000 * 10_000);
         let priced = LambdaInput {
@@ -1240,21 +1174,23 @@ mod boundary_tests {
             evidence: evidence(),
             binding: binding(),
         };
-        let mut not_eligible_evidence = evidence();
-        not_eligible_evidence.retries_observed = Some(false);
-        let not_eligible = LambdaInput {
-            evidence: not_eligible_evidence,
-            ..priced.clone()
-        };
-        let assessment = assess_lambda(&[priced.clone(), not_eligible.clone()], policy, rates);
-        assert!(assessment.publication().is_empty());
-        assert_eq!(
-            assessment.items()[0].classification,
-            Classification::NotEligible
-        );
-        let recovered = assess_lambda(&[not_eligible, priced], policy, rates);
-        assert_eq!(recovered.publication().len(), 1);
-        assert_eq!(recovered.priced_total_window_savings(), 10_000_000);
+        // An unobserved signal is NotAssessed; an absent signal is NotEligible.
+        for retries_observed in [None, Some(false)] {
+            let mut other = priced.clone();
+            other.evidence.retries_observed = retries_observed;
+            let forward = assess_lambda(&[priced.clone(), other.clone()], policy, rates);
+            assert_eq!(forward.items().len(), 1);
+            assert_eq!(
+                forward.items()[0].classification,
+                Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
+            );
+            assert!(forward.publication().is_empty());
+            assert_eq!(forward.priced_total_window_savings(), 0);
+            let reversed = assess_lambda(&[other.clone(), priced.clone()], policy, rates);
+            assert_eq!(reversed, forward);
+            let repeated = assess_lambda(&[priced.clone(), other, priced.clone()], policy, rates);
+            assert_eq!(repeated, forward);
+        }
     }
 
     #[test]

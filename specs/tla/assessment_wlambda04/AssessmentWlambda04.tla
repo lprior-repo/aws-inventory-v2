@@ -223,30 +223,45 @@ SameAssessmentKey(first, second) ==
     /\ first.check = second.check
     /\ first.resource = second.resource
 
-SelectDuplicate(first, second) ==
-    IF SameAssessmentKey(first, second)
-       /\ ~ObservationBindingValid(first)
-       /\ ObservationBindingValid(second)
-    THEN second
-    ELSE first
+\* Rows that differ in any field conflict. The code keeps one representative row
+\* chosen independently of input order; the model keeps only the check.
+ConflictResult(check) == [check |-> check, classification |-> "not-assessed",
+                          reason |-> "conflicting-duplicate", savings |-> 0,
+                          evidence |-> "conflict", period |-> 0]
 
-BatchResults(first, second) ==
-    IF SameAssessmentKey(first, second)
-    THEN <<Result(SelectDuplicate(first, second))>>
-    ELSE <<Result(first), Result(second)>>
+RECURSIVE FirstRows(_)
+FirstRows(rows) ==
+    IF rows = <<>> THEN <<>>
+    ELSE LET last == rows[Len(rows)]
+             before == SubSeq(rows, 1, Len(rows) - 1)
+         IN IF \E i \in DOMAIN before : SameAssessmentKey(before[i], last)
+            THEN FirstRows(before)
+            ELSE Append(FirstRows(before), last)
+
+BatchResults(rows) ==
+    LET subjects == FirstRows(rows)
+    IN [i \in DOMAIN subjects |->
+          IF \E j \in DOMAIN rows :
+                SameAssessmentKey(rows[j], subjects[i]) /\ rows[j] # subjects[i]
+          THEN ConflictResult(subjects[i].check)
+          ELSE Result(subjects[i])]
+
+\* Every row for the RetryPriced subject, including invalid bindings.
+RetryRows == {input \in AllInputs : SameAssessmentKey(input, RetryPriced)}
 
 SameBatchDedupSemantics ==
     /\ RetryPriced.resource # RetryOtherAccount.resource
-    /\ BatchResults(RetryPriced, RetryOtherAccount)
+    /\ {RetryPriced, NoLookback, RetriesUnknown, RetriesAbsent, ZeroCost,
+        RetryTampered, RetryPeriodAdverse, RetryMismatchedIdentity} \subseteq RetryRows
+    /\ BatchResults(<<RetryPriced, RetryOtherAccount>>)
        = <<Result(RetryPriced), Result(RetryOtherAccount)>>
-    /\ BatchResults(RetryPriced, NoLookback) = <<Result(RetryPriced)>>
-    /\ BatchResults(NoLookback, RetryPriced) = <<Result(NoLookback)>>
-    /\ BatchResults(RetryPriced, RetriesUnknown) = <<Result(RetryPriced)>>
-    /\ BatchResults(RetriesUnknown, RetryPriced) = <<Result(RetriesUnknown)>>
-    /\ BatchResults(RetryTampered, RetryPriced) = <<Result(RetryPriced)>>
-    /\ BatchResults(RetryPriced, RetryTampered) = <<Result(RetryPriced)>>
-    /\ BatchResults(RetryPriced, RecursionPriced)
+    /\ BatchResults(<<RetryPriced, RecursionPriced>>)
        = <<Result(RetryPriced), Result(RecursionPriced)>>
+    /\ \A first, second, third \in RetryRows :
+        BatchResults(<<first, second, third>>)
+          = IF first = second /\ second = third
+            THEN <<Result(first)>>
+            ELSE <<ConflictResult(first.check)>>
 
 VARIABLES phase, call, public_result, modeled_consumer_result, history, publication
 vars == <<phase, call, public_result, modeled_consumer_result, history, publication>>
