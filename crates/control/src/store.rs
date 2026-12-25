@@ -1,3 +1,4 @@
+mod admission;
 mod jobs;
 mod lease;
 mod reads;
@@ -25,7 +26,6 @@ pub struct ControlStore {
     conversion: Arc<Semaphore>,
 }
 
-/// Unforgeable in safe callers; every state-changing method rechecks it in SQL.
 #[derive(Clone, Debug)]
 pub struct Lease {
     name: ServiceName,
@@ -57,8 +57,7 @@ pub enum ClaimProgress {
 }
 
 impl ControlStore {
-    /// Creates additive control tables in the inventory schema. Database URLs
-    /// are parsed without including their secrets in returned error messages.
+
     pub async fn open(
         url: &str,
         name: ServiceName,
@@ -131,17 +130,13 @@ impl ControlStore {
     }
 
     async fn initialize_schema(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>> {
-        // Keep the legacy schema lock key during transactional base DDL and service
-        // registration, so old and new binaries still serialize the same work.
+
         let mut lock_connection = self.pool.acquire().await?;
-        // If initialization is cancelled while the session lock is held, discard this
-        // connection rather than returning a lock-bearing session to the pool.
+
         lock_connection.close_on_drop();
         acquire_advisory_lock(&mut lock_connection, 1).await?;
         let schema_initialized = async {
-            // schema.sql commits atomically, so its event-service index proves initial installation.
-            // Do not replay the full DDL on an existing database: it can queue locks on live
-            // job/event tables and deadlock with transactions that read then update a job.
+
             let installed: bool = sqlx::query_scalar(
                 "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
             )
@@ -192,7 +187,7 @@ impl ControlStore {
         &self,
         mut connection: sqlx::pool::PoolConnection<sqlx::Postgres>,
     ) -> Result<()> {
-        // Concurrent DDL waits for transactions, so never hold the legacy schema lock here.
+
         acquire_advisory_lock(&mut connection, 2).await?;
         self.ensure_event_job_index(&mut connection).await?;
         if !release_advisory_lock(&mut connection, 2).await? {
@@ -218,8 +213,7 @@ impl ControlStore {
         )
         .fetch_one(&mut **connection)
         .await?;
-        // Only concurrent DDL gets the longer server deadlines. This session
-        // is already marked close-on-drop and cannot leak settings into the pool.
+
         let timeout = EVENT_INDEX_MIGRATION_BUDGET.as_millis().to_string();
         sqlx::query(
             "SELECT set_config('statement_timeout',$1,false), set_config('lock_timeout',$1,false)",
@@ -245,8 +239,7 @@ async fn acquire_advisory_lock(
     connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
     key: i32,
 ) -> Result<()> {
-    // Poll instead of blocking in PostgreSQL: a lock waiter holds a virtual
-    // transaction, which can otherwise interfere with concurrent index builds.
+
     loop {
         let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(21413,$1)")
             .bind(key)

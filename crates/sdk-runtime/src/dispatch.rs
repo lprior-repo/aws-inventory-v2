@@ -174,6 +174,10 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn immediate_admission(state: &State, now: Instant) -> bool {
+    state.queue.is_empty() && !state.driving && state.next_departure <= now
+}
+
 impl Default for Gate {
     fn default() -> Self {
         Self::new()
@@ -257,12 +261,12 @@ impl Gate {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return Ticket::inert();
         };
+        let now = Instant::now();
         let waiting = {
             let mut state = lock(&inner.state);
-            let now = Instant::now();
             let family = state.family_id(family);
             let region = state.region_id(region);
-            if state.queue.is_empty() && !state.driving && state.next_departure <= now {
+            if immediate_admission(&state, now) {
                 state.depart(now);
                 state.control.released();
                 state.note_direct_regional_probe(family, region, lane);

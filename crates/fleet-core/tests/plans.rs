@@ -84,6 +84,38 @@ fn changes_to_region_or_credentials_change_account_contract()
 }
 
 #[test]
+fn oversized_direct_specs_fail_at_the_byte_limit_not_after_full_serialization()
+-> Result<(), Box<dyn std::error::Error>> {
+    let targets = (0_u32..6_000)
+        .map(|index| TargetSpec {
+            account: format!("{index:012}"),
+            home_region: "us-east-1".to_owned(),
+            partition: Partition::Aws,
+            regions: Some(
+                (0_u32..128)
+                    .map(|region| format!("{index:04}-zone-sweep-page-slot-{region:04}"))
+                    .collect(),
+            ),
+            credentials: CredentialSpec::Default,
+        })
+        .collect::<Vec<_>>();
+
+    let error = FleetPlan::new(spec(targets.clone()), &HOST)
+        .err()
+        .ok_or("oversized plan must fail")?;
+    assert!(matches!(
+        error,
+        inventory_fleet_core::Error::PlanBytes {
+            maximum: inventory_fleet_core::MAX_PLAN_BYTES
+        }
+    ));
+
+    let small = targets.iter().take(3_000).cloned().collect::<Vec<_>>();
+    assert!(FleetPlan::new(spec(small), &HOST).is_ok());
+    Ok(())
+}
+
+#[test]
 fn empty_invalid_duplicate_and_unknown_inputs_fail_closed() {
     assert!(FleetPlan::new(spec(Vec::new()), &HOST).is_err());
     assert!(FleetPlan::new(spec(vec![target("123")]), &HOST).is_err());
@@ -239,7 +271,6 @@ proptest::proptest! {
     }
 }
 
-/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
 const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     memory: inventory_fleet_core::HostMemory {
         bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,
