@@ -91,7 +91,6 @@ async fn cancelling_buffered_expected_child_commit_preserves_durable_evidence() 
             .await?
             .pop()
             .ok_or("page absent")?;
-        let parent_scope = item.page.lease.scope().clone();
         let sweep = item.page.lease.sweep().clone();
         let mut blocker = fixture.pool.begin().await?;
         sqlx::query("LOCK TABLE inventory.projection_outbox IN SHARE MODE")

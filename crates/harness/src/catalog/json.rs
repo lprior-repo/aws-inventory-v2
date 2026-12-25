@@ -18,13 +18,19 @@ pub enum Json {
 }
 
 impl Json {
+
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
-        Self::Object(
-            entries
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
-                .collect(),
-        )
+        let mut normalized: Vec<(String, Json)> = Vec::with_capacity(entries.len());
+        for (key, value) in entries {
+            match normalized
+                .iter_mut()
+                .find(|(name, _)| name.as_str() == key)
+            {
+                Some((_, slot)) => *slot = value,
+                None => normalized.push((key.to_string(), value)),
+            }
+        }
+        Self::Object(normalized)
     }
 
     pub fn array(items: Vec<Json>) -> Self {
@@ -224,5 +230,46 @@ fn newline(out: &mut String, depth: usize) {
     out.push('\n');
     for _ in 0..depth {
         out.push_str("  ");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Json;
+
+    #[test]
+    fn given_duplicate_object_keys_when_constructed_then_lookup_conversion_and_pretty_agree() {
+        let object = Json::object(vec![
+            ("x", Json::count(1)),
+            ("x", Json::count(2)),
+            ("y", Json::string("kept")),
+        ]);
+        assert_eq!(object.get("x"), Some(&Json::count(2)));
+        assert_eq!(object.get("y"), Some(&Json::string("kept")));
+        let converted = object.to_serde().ok();
+        assert_eq!(
+            converted.as_ref().and_then(|value| value.get("x")),
+            Some(&serde_json::json!(2))
+        );
+        let pretty = object.pretty();
+        assert!(pretty.contains("\"x\": 2"));
+        assert!(!pretty.contains("1"));
+        let mut mutated = object.clone();
+        mutated.set("x", Json::count(3));
+        assert_eq!(mutated.get("x"), Some(&Json::count(3)));
+        assert_eq!(mutated.get("y"), Some(&Json::string("kept")));
+    }
+
+    #[test]
+    fn parsed_objects_follow_the_same_duplicate_key_policy() {
+        let parsed = Json::parse(r#"{"x":1,"x":2,"y":"kept"}"#).ok();
+        assert_eq!(
+            parsed.as_ref().and_then(|value| value.get("x")),
+            Some(&Json::count(2))
+        );
+        assert_eq!(
+            parsed.as_ref().and_then(|value| value.get("y")),
+            Some(&Json::string("kept"))
+        );
     }
 }

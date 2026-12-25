@@ -129,6 +129,46 @@ pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_compl
     coverage_result_is_complete(has_matching_scope, all_matching_complete)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(associated => ensures
+    associated == (association_present || instance_present || interface_present),
+))]
+pub(crate) fn eip_has_association_evidence(
+    association_present: bool,
+    instance_present: bool,
+    interface_present: bool,
+) -> bool {
+    association_present || instance_present || interface_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EipAssociationState {
+    Associated,
+    Unassociated,
+    Unknown,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(state => ensures
+    state == if associated {
+        EipAssociationState::Associated
+    } else if complete {
+        EipAssociationState::Unassociated
+    } else {
+        EipAssociationState::Unknown
+    },
+))]
+pub(crate) fn eip_association_state(associated: bool, complete: bool) -> EipAssociationState {
+    if associated {
+        EipAssociationState::Associated
+    } else if complete {
+        EipAssociationState::Unassociated
+    } else {
+        EipAssociationState::Unknown
+    }
+}
+
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn native_kind_equality_spec(native_kind: &[u8], expected_kind: &[u8]) -> bool {

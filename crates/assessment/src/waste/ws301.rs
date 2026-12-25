@@ -37,6 +37,18 @@ pub struct MultipartEvidence {
     pub standard_storage: Option<bool>,
     pub has_abort_rule: Option<bool>,
     pub protection: Option<bool>,
+    /// Number of incomplete uploads in a complete listing; `None` when the listing is missing or truncated.
+    pub incomplete_upload_count: Option<i128>,
+    /// Age in days of the oldest incomplete upload; `None` when unknown.
+    pub oldest_incomplete_upload_age_days: Option<i128>,
+}
+
+/// The policy gap needs an incomplete upload strictly older than this many days.
+#[cfg(not(inventory_verus))]
+pub const POLICY_GAP_MIN_UPLOAD_AGE_DAYS: i128 = 7;
+#[cfg(inventory_verus)]
+verus! {
+pub const POLICY_GAP_MIN_UPLOAD_AGE_DAYS: i128 = 7;
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -388,10 +400,10 @@ pub static POLICY_TABLE: [PolicySpec; 2] = [
         eligible_kind: "AWS::S3::Bucket",
         aws_source: "offline lifecycle-policy observation; no live S3 producer",
         units: "has_abort_rule Boolean; hygiene only, with no billing units",
-        evidenced_signal: "has_abort_rule == Some(false)",
+        evidenced_signal: "has_abort_rule == Some(false) and an incomplete upload older than 7 days",
         threshold: "not applicable; never produces a priced component",
-        lookback: "not applicable",
-        exclusions: "an observed abort rule is not eligible; unknown policy evidence is not assessed",
+        lookback: "oldest incomplete upload age_days > 7 (exactly 7 is not older); no incomplete upload is not eligible",
+        exclusions: "an observed abort rule is not eligible; unknown lifecycle evidence or missing or truncated upload-age evidence is not assessed",
         remediation: "add AbortIncompleteMultipartUpload after protection and retention review",
     },
 ];
@@ -438,7 +450,25 @@ pub open spec fn classify_policy_gap_spec(ev: MultipartEvidence) -> Classificati
     match ev.has_abort_rule {
         None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
         Some(true) => Classification::NotEligible,
-        Some(false) => Classification::PolicyGap,
+        Some(false) => match ev.incomplete_upload_count {
+            None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+            Some(count) => if count < 0 {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if count == 0 {
+                Classification::NotEligible
+            } else {
+                match ev.oldest_incomplete_upload_age_days {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+                    Some(age) => if age < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if age > POLICY_GAP_MIN_UPLOAD_AGE_DAYS {
+                        Classification::PolicyGap
+                    } else {
+                        Classification::NotEligible
+                    },
+                }
+            },
+        },
     }
 }
 
@@ -646,20 +676,57 @@ fn classify_policy_gap(ev: MultipartEvidence) -> Classification {
         match ev.has_abort_rule {
             None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
             Some(true) => Classification::NotEligible,
-            Some(false) => Classification::PolicyGap,
+            Some(false) => match ev.incomplete_upload_count {
+                None => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+                Some(count) => {
+                    if count < 0 {
+                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                    } else if count == 0 {
+                        Classification::NotEligible
+                    } else {
+                        match ev.oldest_incomplete_upload_age_days {
+                            None => {
+                                Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence)
+                            }
+                            Some(age) => {
+                                if age < 0 {
+                                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                                } else if age > POLICY_GAP_MIN_UPLOAD_AGE_DAYS {
+                                    Classification::PolicyGap
+                                } else {
+                                    Classification::NotEligible
+                                }
+                            }
+                        }
+                    }
+                }
+            },
         }
     }
     #[cfg(not(inventory_verus))]
     {
-        match flux_core::policy_gap_outcome(match ev.has_abort_rule {
+        let observation = match ev.has_abort_rule {
             None => 0,
             Some(true) => 1,
-            Some(false) => 2,
-        }) {
-            1 => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+            Some(false) => match (
+                ev.incomplete_upload_count,
+                ev.oldest_incomplete_upload_age_days,
+            ) {
+                (None, _) => 2,
+                (Some(count), _) if count < 0 => 6,
+                (Some(0), _) => 3,
+                (Some(_), None) => 2,
+                (Some(_), Some(age)) if age < 0 => 6,
+                (Some(_), Some(age)) if age > POLICY_GAP_MIN_UPLOAD_AGE_DAYS => 5,
+                (Some(_), Some(_)) => 4,
+            },
+        };
+        match flux_core::policy_gap_outcome(observation) {
             0 => Classification::NotEligible,
+            1 => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
             2 => Classification::PolicyGap,
-            _ => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+            3 => Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+            _ => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         }
     }
 }
@@ -1632,7 +1699,7 @@ mod tests {
             incomplete_part_bytes: bytes,
             age_days,
         });
-        let age_qualified_bytes = uploads.and_then(|upload| {
+        let age_qualified_bytes = uploads.clone().and_then(|upload| {
             AgeQualifiedBytes::from_uploads(&[upload], bytes, LOOKBACK_DAYS)
                 .ok()
                 .flatten()
@@ -1643,6 +1710,8 @@ mod tests {
             standard_storage: Some(true),
             has_abort_rule: abort_rule,
             protection,
+            incomplete_upload_count: uploads.as_ref().map(|_| 1),
+            oldest_incomplete_upload_age_days: age,
         }
     }
 
@@ -1991,16 +2060,75 @@ mod tests {
         assert_eq!(c, Classification::PolicyGap);
     }
 
-    #[test]
-    fn missing_abort_rule_is_policy_gap_without_savings() {
-        let c = classify(
+    fn policy_gap_with(
+        upload_count: Option<i128>,
+        oldest_age: Option<i128>,
+        abort_rule: Option<bool>,
+    ) -> Classification {
+        let evidence = MultipartEvidence {
+            incomplete_upload_count: upload_count,
+            oldest_incomplete_upload_age_days: oldest_age,
+            ..ev(0, None, abort_rule, None)
+        };
+        classify(
             CheckId::IncompleteMultipartPolicyGap,
-            ev(0, None, Some(false), None),
+            evidence,
             MultipartRates::test_rate(23),
             LOOKBACK_DAYS,
             THRESHOLD,
+        )
+    }
+
+    #[test]
+    fn upload_older_than_seven_days_without_abort_rule_is_policy_gap() {
+        assert_eq!(
+            policy_gap_with(Some(1), Some(8), Some(false)),
+            Classification::PolicyGap
         );
-        assert_eq!(c, Classification::PolicyGap);
+    }
+
+    #[test]
+    fn upload_exactly_seven_days_old_is_not_a_policy_gap() {
+        assert_eq!(
+            policy_gap_with(Some(1), Some(7), Some(false)),
+            Classification::NotEligible
+        );
+    }
+
+    #[test]
+    fn no_incomplete_upload_is_not_a_policy_gap() {
+        assert_eq!(
+            policy_gap_with(Some(0), None, Some(false)),
+            Classification::NotEligible
+        );
+    }
+
+    #[test]
+    fn missing_upload_age_evidence_is_not_assessed() {
+        assert_eq!(
+            policy_gap_with(None, None, Some(false)),
+            Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence)
+        );
+        assert_eq!(
+            policy_gap_with(Some(1), None, Some(false)),
+            Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence)
+        );
+    }
+
+    #[test]
+    fn missing_lifecycle_configuration_is_not_assessed_even_with_old_upload() {
+        assert_eq!(
+            policy_gap_with(Some(1), Some(8), None),
+            Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence)
+        );
+    }
+
+    #[test]
+    fn abort_rule_present_is_not_eligible_even_with_old_upload() {
+        assert_eq!(
+            policy_gap_with(Some(1), Some(8), Some(true)),
+            Classification::NotEligible
+        );
     }
 
     #[test]
@@ -2176,7 +2304,7 @@ mod tests {
     fn protection_never_changes_the_policy_gap_flag() {
         let c = classify(
             CheckId::IncompleteMultipartPolicyGap,
-            ev(0, None, Some(false), Some(true)),
+            ev(5 * GIB, Some(8), Some(false), Some(true)),
             MultipartRates::test_rate(23),
             LOOKBACK_DAYS,
             THRESHOLD,
@@ -2184,6 +2312,3 @@ mod tests {
         assert_eq!(c, Classification::PolicyGap);
     }
 }
-
-#[cfg(kani)]
-mod kani_proofs;

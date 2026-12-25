@@ -2,6 +2,7 @@ use crate::WriterOptions;
 
 mod admission_clock;
 mod backend;
+mod barrier_race;
 mod capacity;
 mod chain_lane;
 mod chain_progress;

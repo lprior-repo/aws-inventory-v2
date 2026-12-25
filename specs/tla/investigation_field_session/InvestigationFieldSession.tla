@@ -21,6 +21,23 @@ Request == /\ latest.gen < MaxGen
            /\ visible' = EmptyEvent
            /\ UNCHANGED <<active, phase, session, fields, labelSource, out, retried>>
 
+(* investigate.rs:161-184 (reload) bumps the generation and clears the panel;
+   investigate.rs:200 discards events that no longer apply_to the generation.
+   Clear resets the in-flight session to a clean slate at a fresh generation so
+   a stale completion queued before the clear cannot replace the cleared state:
+   VisibleIsCurrent holds via visible' = EmptyEvent, and Poll's generation match
+   drops any event whose request generation is older than the cleared latest. *)
+Clear == /\ latest.gen < MaxGen
+         /\ latest' = [gen |-> latest.gen + 1, url |-> None]
+         /\ visible' = EmptyEvent
+         /\ active' = latest'
+         /\ phase' = "Idle"
+         /\ session' = None
+         /\ fields' = "Absent"
+         /\ labelSource' = None
+         /\ out' = <<>>
+         /\ retried' = FALSE
+
 (* Latest watch value may supersede work at open/detail/field-await.
    Once all futures return, a completed event can still be queued. *)
 TakeLatest == /\ latest.gen > active.gen /\ phase # "Publish"
@@ -66,7 +83,7 @@ Poll == /\ Len(out) > 0 /\ out' = Tail(out)
                         THEN Head(out) ELSE visible
         /\ UNCHANGED <<latest, active, phase, session, fields, labelSource, retried>>
 
-Next == Request \/ TakeLatest \/ OpenSuccess \/ ReadDetail \/ ReadLabels \/ Publish \/ Poll
+Next == Request \/ Clear \/ TakeLatest \/ OpenSuccess \/ ReadDetail \/ ReadLabels \/ Publish \/ Poll
 Spec == Init /\ [][Next]_vars
 LabelsMatch == \A i \in 1..Len(out):
     out[i].labels = None \/ out[i].labels = out[i].request.url
