@@ -261,10 +261,10 @@ pub struct ClassRates {
 impl ClassRates {
     pub const fn fully_proven() -> Self {
         Self {
-            base_rate_per_hour: Some(240),
-            premium_rate_per_hour: Some(60),
-            previous_rate_per_hour: Some(300),
-            current_rate_per_hour: Some(120),
+            base_rate_per_hour: Some(2_400_000),
+            premium_rate_per_hour: Some(600_000),
+            previous_rate_per_hour: Some(3_000_000),
+            current_rate_per_hour: Some(1_200_000),
         }
     }
 }
@@ -462,10 +462,10 @@ mod tests {
 
     fn rates() -> ClassRates {
         ClassRates {
-            base_rate_per_hour: Some(240),
-            premium_rate_per_hour: Some(60),
-            previous_rate_per_hour: Some(300),
-            current_rate_per_hour: Some(120),
+            base_rate_per_hour: Some(2_400_000),
+            premium_rate_per_hour: Some(600_000),
+            previous_rate_per_hour: Some(3_000_000),
+            current_rate_per_hour: Some(1_200_000),
         }
     }
 
@@ -717,7 +717,7 @@ mod tests {
     #[test]
     fn negative_rates_are_invalid_rate_not_savings() {
         let r = ClassRates {
-            premium_rate_per_hour: Some(-60),
+            premium_rate_per_hour: Some(-600_000),
             ..rates()
         };
         assert_eq!(
@@ -730,7 +730,7 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
         let r = ClassRates {
-            current_rate_per_hour: Some(-120),
+            current_rate_per_hour: Some(-1_200_000),
             ..rates()
         };
         assert_eq!(
@@ -796,8 +796,8 @@ mod tests {
     #[test]
     fn non_positive_threshold_never_prices_zero_or_loss() {
         let r = ClassRates {
-            previous_rate_per_hour: Some(120),
-            current_rate_per_hour: Some(300),
+            previous_rate_per_hour: Some(1_200_000),
+            current_rate_per_hour: Some(3_000_000),
             ..rates()
         };
         assert_eq!(
@@ -816,6 +816,39 @@ mod tests {
         assert_eq!(
             threshold_classification(1, 0),
             Classification::Priced { monthly_savings: 1 }
+        );
+    }
+
+    #[test]
+    fn fractional_micro_rate_is_priced_and_truncated_once() {
+        let r = ClassRates {
+            premium_rate_per_hour: Some(10_123_456_789),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::ExtendedSupportPremium,
+                deployed(true, GenerationClass::Current),
+                r,
+                THRESHOLD,
+            ),
+            Classification::Priced {
+                monthly_savings: 728_888_888
+            }
+        );
+        let loss = ClassRates {
+            previous_rate_per_hour: Some(1_000_000_001),
+            current_rate_per_hour: Some(1_000_000_000),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::PreviousGenerationDelta,
+                deployed(false, GenerationClass::Previous),
+                loss,
+                THRESHOLD,
+            ),
+            Classification::BelowThreshold { delta: 0 }
         );
     }
 
