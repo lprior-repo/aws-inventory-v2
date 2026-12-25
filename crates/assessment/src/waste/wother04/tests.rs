@@ -685,6 +685,96 @@ fn running_workspace_requires_complete_zero_session_and_billing_evidence() {
         classify(IDLE, standby, rates()),
         Classification::NotEligible
     );
+    let missing_standby = SubjectEvidence {
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            owner_standby: None,
+            ..complete_idle.workspace_sessions.unwrap()
+        }),
+        ..complete_idle
+    };
+    assert_eq!(
+        classify(IDLE, missing_standby, rates()),
+        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceSessionEvidence),
+        "a zero-session record without the owner standby flag is missing connection metrics"
+    );
+    let missing_billing = SubjectEvidence {
+        billed_workspace_hours: None,
+        ..complete_idle
+    };
+    assert_eq!(
+        classify(IDLE, missing_billing, rates()),
+        Classification::NotAssessed(NotAssessedReason::MissingWorkspaceBillingEvidence),
+        "zero sessions without a billing mapping must not be priced as zero or bundle cost"
+    );
+}
+
+#[test]
+fn missing_workspace_billing_or_standby_mapping_is_not_assessed_and_not_published() {
+    let complete_idle = running_workspace();
+    let missing_billing = SubjectEvidence {
+        billed_workspace_hours: None,
+        ..complete_idle
+    };
+    let missing_standby = SubjectEvidence {
+        workspace_sessions: Some(WorkspaceSessionEvidence {
+            owner_standby: None,
+            ..complete_idle.workspace_sessions.unwrap()
+        }),
+        ..complete_idle
+    };
+    for (evidence, expected) in [
+        (
+            missing_billing,
+            NotAssessedReason::MissingWorkspaceBillingEvidence,
+        ),
+        (
+            missing_standby,
+            NotAssessedReason::MissingWorkspaceSessionEvidence,
+        ),
+    ] {
+        let rows = [scoped("ws-1", evidence)];
+        let assessments = assess_other(&rows, rates()).expect("bounded rows");
+        assert_eq!(assessments.len(), 1);
+        let Some(assessment) = assessments.first().copied() else {
+            assert!(
+                false,
+                "a running workspace with missing mapping still emits one assessment"
+            );
+            return;
+        };
+        assert_eq!(assessment.check, IDLE);
+        assert_eq!(
+            assessment.classification,
+            Classification::NotAssessed(expected)
+        );
+        let key = resource_key("ws-1");
+        let finding = finding_for(&assessment, 10_000_000);
+        let view = view_for(&finding, &key);
+        let safe = safe_for(&view);
+        assert_eq!(
+            project_assessment_csv(&assessment, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "missing workspace mapping cannot publish a saving"
+        );
+        let report = assess_other_csv(
+            &rows,
+            rates(),
+            &view,
+            &safe,
+            &[BatchReportAmount {
+                subject: "ws-1",
+                resource: resource_key("ws-1"),
+                kind: SubjectKind::Workspace,
+                amount: "10.00",
+                currency: "USD",
+                period: BillingPeriod::Monthly,
+            }],
+        )
+        .expect("missing workspace mapping stays an explicit unpriced assessment");
+        assert_eq!(report.assessments, assessments);
+        assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert!(!report.csv.contains("10.00"));
+    }
 }
 #[test]
 fn active_dependency_is_a_counterexample_for_the_directory_id() {

@@ -1224,15 +1224,10 @@ fn directory_public_boundary_deduplicates_and_rejects_stale_results() {
         priced_workspace
     );
 }
-fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
+#[test]
+fn directory_edition_provenance_gaps_stay_unpriced_at_consumer_boundary() {
     let directory_price_index = directory_index();
     let directory_resolved = indexed_rate(&directory_price_index, "DS-SKU", "DS-SKU.T1.SharedRate");
-    assert_eq!(
-        directory_resolved.offer().product_family(),
-        Some("AWS Directory Service")
-    );
-    assert_eq!(directory_resolved.rate().unit(), "Month");
-    assert_eq!(directory_resolved.rate().amount().scaled_units(), 100_000);
     let directory_month = PriceQuote::from_indexed_rate(
         &directory_price_index,
         directory_resolved,
@@ -1241,9 +1236,12 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
         PriceDate::new(ASSESSMENT_DAY).expect("assessment date"),
         resource_scope(DIRECTORY, "AWS::DirectoryService::MicrosoftAD"),
         PERIOD,
-    );
-    let directory_month = directory_month.expect("valid indexed directory-month quote");
+    )
+    .expect("indexed directory-month quote");
     assert_eq!(directory_month.amount_micros(), 1_000);
+    assert_eq!(directory_month.directory_edition(), None);
+    assert!(!directory_month.dimension_is_unambiguous());
+
     let mut rates = directory_rates();
     rates.pricing_evidence = Some(PricingEvidence {
         unused_hours: None,
@@ -1261,229 +1259,53 @@ fn directory_indexed_month_stays_unpriced_without_edition_provenance() {
         edition: DirectoryEdition::MicrosoftAd,
         fee_per_month: directory_month.amount_micros(),
     });
-    let valid = directory_evidence();
-    let rows = [scoped(DIRECTORY, valid)];
-    let assessment = assess_other(&rows, rates).expect("directory assessment");
-    assert_eq!(assessment.len(), 1);
-    assert_eq!(assessment[0].check, CheckId::UnusedDirectory);
-    assert_eq!(assessment[0].subject, DIRECTORY);
-    assert_eq!(
-        assessment[0].classification,
-        Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
-    );
-    let key = resource_key(DIRECTORY, "AWS::DirectoryService::MicrosoftAD");
-    let view = view_without_findings(&key);
-    let safe = safe_report(&view);
-    let amount_rows = amount(DIRECTORY, SubjectKind::Directory, "0.000001");
-    let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
-        .expect("unpriced directory report");
-    assert_eq!(report.assessments, assessment);
-    assert_eq!(report.csv.matches("\r\n").count(), 1);
-    assert!(!report.csv.contains("0.000001"));
-    assert_eq!(
-        assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
-            .expect("repeat explicit unpriced directory report"),
-        report,
-    );
-    assert_eq!(
-        project_assessment_csv(&assessment[0], &view, &safe, "0.000001"),
-        Err(ProjectionError::NotPriced),
-    );
 
-    let threshold_rows = [scoped(DIRECTORY, directory_evidence())];
-    let at_threshold = assess_other(&threshold_rows, rates).expect("threshold directory");
-    assert_eq!(
-        at_threshold[0].classification,
-        Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
-    );
-    let missing_scope = SubjectEvidence {
-        scope: DependencyScope::Unknown,
-        ..valid
+    let missing_edition = SubjectEvidence {
+        edition: None,
+        ..directory_evidence()
     };
-    let missing_scope_rows = [scoped(DIRECTORY, missing_scope)];
-    let rejected = assess_other(&missing_scope_rows, rates).expect("scope rejection");
-    assert_eq!(rejected.len(), 1);
-    assert_eq!(
-        rejected[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-    );
-    let rejected_report = assess_other_csv(&missing_scope_rows, rates, &view, &safe, &amount_rows)
-        .expect("missing directory scope publishes no partial saving");
-    assert_eq!(rejected_report.assessments, rejected);
-    assert_eq!(rejected_report.csv.matches("\r\n").count(), 1);
-    assert!(!rejected_report.csv.contains("0.000001"));
-    let active = SubjectEvidence {
-        active_dependencies: Some(1),
-        ..valid
-    };
-    let active_rows = [scoped(DIRECTORY, active)];
-    let active_result = assess_other(&active_rows, rates).expect("active dependency");
-    assert_eq!(active_result[0].classification, Classification::NotEligible);
-    let active_report = assess_other_csv(&active_rows, rates, &view, &safe, &amount_rows)
-        .expect("active directory publishes no saving");
-    assert_eq!(active_report.assessments, active_result);
-    assert_eq!(active_report.csv.matches("\r\n").count(), 1);
-    assert!(!active_report.csv.contains("0.000001"));
-    let recovered =
-        assess_other(&rows, rates).expect("recovery preserves explicit unpriced reason");
-    assert_eq!(recovered, assessment);
-    let recovered_report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
-        .expect("directory report recovers without a stale result");
-    assert_eq!(recovered_report.assessments, assessment);
-    assert_eq!(recovered_report.csv, report.csv);
-
-    for (subject, edition, kind) in [
+    let simple_directory = directory_evidence_for("dir-simple", DirectoryEdition::SimpleAd);
+    for (subject, evidence, kind, expected) in [
         (
             DIRECTORY,
-            DirectoryEdition::MicrosoftAd,
+            directory_evidence(),
             "AWS::DirectoryService::MicrosoftAD",
+            NotAssessedReason::PricingEvidenceMismatch,
+        ),
+        (
+            DIRECTORY,
+            missing_edition,
+            "AWS::DirectoryService::MicrosoftAD",
+            NotAssessedReason::MissingDirectoryEdition,
         ),
         (
             "dir-simple",
-            DirectoryEdition::SimpleAd,
+            simple_directory,
             "AWS::DirectoryService::SimpleAD",
-        ),
-        (
-            "dir-connector",
-            DirectoryEdition::AdConnector,
-            "AWS::DirectoryService::ADConnector",
+            NotAssessedReason::DirectoryEditionMismatch,
         ),
     ] {
-        let directory = directory_evidence_for(subject, edition);
-        let directory_rows = [scoped(subject, directory)];
-        let results = assess_other(&directory_rows, rates).expect("deployed directory ID");
+        let rows = [scoped(subject, evidence)];
+        let key = resource_key(subject, kind);
+        let view = view_without_findings(&key);
+        let safe = safe_report(&view);
+        let amount_rows = amount(subject, SubjectKind::Directory, "0.000001");
+        let results = assess_other(&rows, rates).expect("directory provenance assessment");
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].subject, subject);
         assert_eq!(results[0].check, CheckId::UnusedDirectory);
         assert_eq!(
             results[0].classification,
-            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+            Classification::NotAssessed(expected)
         );
-        assert_eq!(results[0].evidence_reference, Some(REFERENCE));
-        assert_eq!(results[0].period, Some(PERIOD));
-        let directory_key = resource_key(subject, kind);
-        let directory_view = view_without_findings(&directory_key);
-        let directory_safe = safe_report(&directory_view);
-        let duplicate_rows = [scoped(subject, directory), scoped(subject, directory)];
+        let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
+            .expect("unproven directory publishes no saving");
+        assert_eq!(report.assessments, results);
+        assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert!(!report.csv.contains("0.000001"));
         assert_eq!(
-            assess_other(&duplicate_rows, rates)
-                .expect("duplicate directory evidence yields one result"),
-            results,
-        );
-        let directory_report = assess_other_csv(
-            &directory_rows,
-            rates,
-            &directory_view,
-            &directory_safe,
-            &amount(subject, SubjectKind::Directory, "0.00001"),
-        )
-        .expect("single directory report");
-        assert_eq!(
-            assess_other_csv(
-                &duplicate_rows,
-                rates,
-                &directory_view,
-                &directory_safe,
-                &amount(subject, SubjectKind::Directory, "0.00001"),
-            )
-            .expect("duplicate directory report"),
-            directory_report,
-        );
-        let unpriced = directory_report;
-        assert_eq!(unpriced.assessments, results);
-        assert_eq!(unpriced.csv.matches("\r\n").count(), 1);
-        assert!(!unpriced.csv.contains("0.00001"));
-        assert_eq!(
-            project_assessment_csv(&results[0], &directory_view, &directory_safe, "0.00001"),
+            project_assessment_csv(&results[0], &view, &safe, "0.000001"),
             Err(ProjectionError::NotPriced),
-        );
-        let missing_dependencies = SubjectEvidence {
-            active_dependencies: None,
-            ..directory
-        };
-        let missing_dependency_rows = [scoped(subject, missing_dependencies)];
-        let missing_report = assess_other_csv(
-            &missing_dependency_rows,
-            rates,
-            &directory_view,
-            &directory_safe,
-            &amount(subject, SubjectKind::Directory, "0.00001"),
-        )
-        .expect("missing dependency count report");
-        assert_eq!(missing_report.assessments.len(), 1);
-        assert_eq!(missing_report.assessments[0].subject, subject);
-        assert_eq!(
-            missing_report.assessments[0].classification,
-            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-        );
-        assert_eq!(missing_report.csv.matches("\r\n").count(), 1);
-        assert!(!missing_report.csv.contains("0.00001"));
-        assert_eq!(
-            assess_other_csv(
-                &[scoped(subject, missing_dependencies)],
-                rates,
-                &directory_view,
-                &directory_safe,
-                &amount(subject, SubjectKind::Directory, "0.00001"),
-            )
-            .expect("missing dependency case after valid report"),
-            missing_report,
-        );
-        for (rejected_evidence, expected) in [
-            (
-                SubjectEvidence {
-                    scope: DependencyScope::Unknown,
-                    ..directory
-                },
-                Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-            ),
-            (
-                SubjectEvidence {
-                    active_dependencies: None,
-                    ..directory
-                },
-                Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-            ),
-            (
-                SubjectEvidence {
-                    active_dependencies: Some(1),
-                    ..directory
-                },
-                Classification::NotEligible,
-            ),
-        ] {
-            let rejected_rows = [scoped(subject, rejected_evidence)];
-            let rejected = assess_other(&rejected_rows, rates).expect("directory adverse input");
-            assert_eq!(rejected.len(), 1);
-            assert_eq!(rejected[0].subject, subject);
-            assert_eq!(rejected[0].classification, expected);
-            let rejected_report = assess_other_csv(
-                &rejected_rows,
-                rates,
-                &directory_view,
-                &directory_safe,
-                &amount(subject, SubjectKind::Directory, "0.00001"),
-            )
-            .expect("directory rejection has no partial publication");
-            assert_eq!(rejected_report.assessments, rejected);
-            assert_eq!(rejected_report.csv.matches("\r\n").count(), 1);
-            assert!(!rejected_report.csv.contains("0.00001"));
-        }
-        let recovery_rows = [scoped(subject, directory)];
-        let recovered = assess_other(&recovery_rows, rates).expect("directory recovery");
-        assert_eq!(recovered, results);
-        assert_eq!(unpriced.csv.matches("\r\n").count(), 1);
-        assert!(!unpriced.csv.contains("0.00001"));
-        assert_eq!(
-            assess_other_csv(
-                &[scoped(subject, directory)],
-                rates,
-                &directory_view,
-                &directory_safe,
-                &amount(subject, SubjectKind::Directory, "0.00001"),
-            )
-            .expect("directory recovery has no stale result"),
-            unpriced,
         );
     }
 }
