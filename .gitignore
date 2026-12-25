@@ -1,6 +1,5 @@
 /target/
 /crates/assessment/target/
-*.rlib
 *.db
 *.db-shm
 *.db-wal
