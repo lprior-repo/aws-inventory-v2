@@ -66,6 +66,7 @@ ActiveAliasInput == Input("expired-test-alias", AliasFn("active"), TRUE)
 BatchInputs == <<ArchInput, ArchDuplicateInput, AliasInput, AliasDuplicateInput>>
 BatchStaleFirst == <<StaleBindingInput, ArchInput>>
 BatchStaleLast == <<ArchInput, StaleBindingInput>>
+BatchExact == <<ArchInput, ArchInput, ArchInput>>
 BatchKey(input) == <<input.check, input.subject, input.source, input.stableId>>
 
 MissingDurationInput == Input("arch-price-delta", X86Fn(-1, 10000, 10000), TRUE)
@@ -314,15 +315,34 @@ ConsumerResult(consumerInput) ==
     IF consumerInput.check = "" THEN NoResult
     ELSE BoundResult(consumerInput)
 
+\* Merged rows retain no single input: a disputed observation is unknown.
+Merged(classification, reason) ==
+    [classification |-> classification, reason |-> reason, savings |-> 0,
+     input |-> NoResult.input]
+
+\* Folds one more row for a key into the retained result. Identical rows are
+\* idempotent, an unbound row never displaces or conflicts with a bound one, and
+\* any other disagreement fails closed with exclusions winning.
+MergeRow(current, new) ==
+    LET currentUnbound == current.reason = "invalid-binding"
+        newUnbound == new.reason = "invalid-binding"
+    IN IF current = new THEN current
+       ELSE IF currentUnbound /\ newUnbound THEN Merged("not-assessed", "invalid-binding")
+       ELSE IF currentUnbound THEN new
+       ELSE IF newUnbound THEN current
+       ELSE IF "not-eligible" \in {current.classification, new.classification}
+            THEN Merged("not-eligible", "none")
+       ELSE Merged("not-assessed", "conflicting-evidence")
+
+RECURSIVE MergeRows(_, _)
+MergeRows(current, rows) ==
+    IF rows = <<>> THEN current
+    ELSE MergeRows(MergeRow(current, ConsumerResult(Head(rows))), Tail(rows))
+
 BatchConsumerResult(inputs, key) ==
-    LET indexes == {index \in 1..Len(inputs) : BatchKey(inputs[index]) = key}
-    IN IF indexes = {}
-        THEN NoResult
-        ELSE LET validIndexes == {index \in indexes : inputs[index].bindingMatches}
-                 candidates == IF validIndexes # {} THEN validIndexes ELSE indexes
-                 selected == CHOOSE index \in candidates :
-                     \A later \in candidates : index <= later
-             IN ConsumerResult(inputs[selected])
+    LET rows == SelectSeq(inputs, LAMBDA row : BatchKey(row) = key)
+    IN IF rows = <<>> THEN NoResult
+       ELSE MergeRows(ConsumerResult(Head(rows)), Tail(rows))
 
 BatchConsumerResults(inputs) ==
     LET keys == {BatchKey(inputs[index]) : index \in 1..Len(inputs)} IN
@@ -343,6 +363,8 @@ ResultDomain == {NoResult}
     \cup {Result(i) : i \in AllInputs}
     \cup {BoundResult(i) : i \in AllInputs}
     \cup {UnboundResult(i) : i \in AllInputs}
+    \cup {Merged("not-assessed", "invalid-binding"), Merged("not-eligible", "none"),
+          Merged("not-assessed", "conflicting-evidence")}
 
 VARIABLES phase, call, public_result, consumer_result, history, consumerHistory, publication, batch_result
 vars == <<phase, call, public_result, consumer_result, history, consumerHistory, publication, batch_result>>
@@ -597,6 +619,24 @@ FailureWitness ==
     /\ publication = <<>>
 
 
+\* Rows for one arch key: priced, disputed, unknown, ineligible and unbound.
+BatchRows == {ArchInput, ArchDuplicateInput, ArchDistinctDuplicateInput,
+              MissingDurationInput, ArmInput, IncompatibleInput, StaleBindingInput}
+ArchBatch(rows) == BatchConsumerResult(rows, BatchKey(ArchInput))
+
+\* The two swaps generate every order of three rows.
+BatchOrderIndependent ==
+    \A a, b, c \in BatchRows :
+        /\ ArchBatch(<<a, b>>) = ArchBatch(<<b, a>>)
+        /\ ArchBatch(<<a, b, c>>) = ArchBatch(<<b, a, c>>)
+        /\ ArchBatch(<<a, b, c>>) = ArchBatch(<<a, c, b>>)
+
+\* A batch prices only when every bound row is the same row.
+BatchDisagreementNeverPrices ==
+    \A a, b, c \in BatchRows :
+        ArchBatch(<<a, b, c>>).classification = "priced" =>
+            Cardinality({row \in {a, b, c} : row.bindingMatches}) = 1
+
 DuplicateWitness ==
     /\ Scenario = "duplicate"
     /\ phase = "done"
@@ -613,11 +653,11 @@ DuplicateWitness ==
     /\ ArchDuplicateInput.check = ArchInput.check
     /\ AliasDuplicateInput = AliasInput
     /\ batch_result = BatchConsumer(BatchInputs)
-    /\ batch_result[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ batch_result[BatchKey(ArchInput)] = Merged("not-assessed", "conflicting-evidence")
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ Cardinality({key \in KeyDomain : batch_result[key] # NoResult}) = 2
-    /\ batch_result[BatchKey(ArchInput)].classification = "priced"
-    /\ batch_result[BatchKey(ArchInput)].savings = 2000
+    /\ BatchConsumer(BatchExact)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
+    /\ BatchConsumer(BatchExact)[BatchKey(ArchInput)].savings = 2000
     /\ batch_result[BatchKey(AliasInput)] = ConsumerResult(AliasInput)
     /\ batch_result[BatchKey(AliasInput)].classification = "below-threshold"
     /\ batch_result[BatchKey(AliasInput)].reason = "none"
@@ -634,9 +674,6 @@ DuplicateWitness ==
     /\ BatchConsumer(BatchStaleFirst)[BatchKey(ArchInput)].reason = "none"
     /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)].input = ArchInput
     /\ BatchConsumer(BatchStaleLast)[BatchKey(ArchInput)].reason = "none"
-    /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)] = ConsumerResult(ArchInput)
-    /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].input = ArchInput
-    /\ BatchConsumer(BatchInputs)[BatchKey(ArchInput)].reason = "none"
     /\ publication = <<1000>>
 
 AliasEdgeWitness ==
