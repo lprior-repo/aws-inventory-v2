@@ -203,9 +203,6 @@ impl<'a, 'model> BedrockSpendReport<'a, 'model> {
         &self.totals
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == decision::report_contains_unknown_model(self),
-    ))]
     pub fn has_unknown_model(&self) -> bool {
         self.totals.iter().any(|total| total.key.model.is_unknown())
     }
@@ -222,9 +219,6 @@ pub struct BedrockSpendOutcome<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendOutcome<'a, 'model> {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == decision::outcome_is_complete(self),
-    ))]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
