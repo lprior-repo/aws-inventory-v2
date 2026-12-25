@@ -140,5 +140,9 @@ path = "tests/webs01_intake.rs"
 name = "wlambda05"
 path = "tests/wlambda05.rs"
 
+[[test]]
+name = "aiwbalancing01"
+path = "tests/aiwbalancing01.rs"
+
 [lints]
 workspace = true
