@@ -12,7 +12,8 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wcontainers07::inventory::InventoryFields;
 use inventory_assessment::waste::wcontainers07::savings_projection::{
-    InventorySavingsAssessment, project_inventory_savings,
+    InventorySavingsAssessment, SavingsBatchProjectionError, project_inventory_savings,
+    project_unique_inventory_assessments,
 };
 use inventory_assessment::waste::wcontainers07::{
     AccountRegionFindingLogs, CheckId, Classification, FindingLogError,
@@ -333,6 +334,78 @@ fn missing_evidence_adverse_records_and_sequential_recovery_stay_unknown()
         )?,
         Classification::Finding
     );
+    Ok(())
+}
+
+#[test]
+fn inventory_provider_duplicates_publish_once_and_conflicts_reject_in_either_order()
+-> Result<(), Box<dyn Error>> {
+    let key = provider_key()?;
+    let current = provider_record(Some(0), Some(0))?;
+    let same = provider_record(Some(0), Some(0))?;
+    let conflicting_record = provider_record(Some(0), Some(1))?;
+    let finding = provider_finding()?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        b"aws.containers.scan",
+    )];
+    let source_links = [(&key, b"aws.containers.scan" as &'static [u8])];
+    let findings = [&finding];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "containers-waste",
+        status: SectionStatus::Partial,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let view_finding = view.sections()[0].findings()[0];
+    let fresh = InventorySavingsAssessment {
+        check: CheckId::EmptyEcsCapacityProvider,
+        resource: &key,
+        record: &current,
+        fields: fields()?,
+        finding: view_finding,
+    };
+    let duplicate = InventorySavingsAssessment {
+        record: &same,
+        ..fresh
+    };
+    let unique =
+        project_unique_inventory_assessments(&[fresh, duplicate], "USD", BillingPeriod::Monthly)
+            .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(unique.len(), 1);
+    let [only] = unique.as_slice() else {
+        return Err("expected one projected assessment".into());
+    };
+    assert_eq!(only.classification(), Classification::Finding);
+    assert_eq!(only.recommendation().amount(), None);
+
+    let conflicting = InventorySavingsAssessment {
+        record: &conflicting_record,
+        ..fresh
+    };
+    for pair in [[fresh, conflicting], [conflicting, fresh]] {
+        assert!(matches!(
+            project_unique_inventory_assessments(&pair, "USD", BillingPeriod::Monthly),
+            Err(SavingsBatchProjectionError::ConflictingEvidence)
+        ));
+    }
     Ok(())
 }
 
