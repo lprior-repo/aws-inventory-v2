@@ -3,7 +3,7 @@
 //! API on deterministic fixtures; no synthetic report evidence is injected.
 use std::error::Error;
 
-use super::consumer::{project_savings_batch, project_savings_row, SavingsProjectionError};
+use super::consumer::{SavingsProjectionError, project_savings_batch, project_savings_row};
 use super::{
     CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadEvidence, WorkloadKind,
 };
@@ -12,7 +12,7 @@ use crate::evidence::view::{
     AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, ViewBuilder,
 };
-use crate::report::redaction::{share_view, RedactionPolicy, ShareSafeReport};
+use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
 fn with_live_report<T>(
@@ -136,9 +136,9 @@ fn bound_rate_offer(
     offer: &[u8],
 ) -> Result<OnDemandRate, Box<dyn Error>> {
     use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
-    use crate::prices::p02::{ingest_offer_file, PriceInstant};
+    use crate::prices::p02::{PriceInstant, ingest_offer_file};
     use crate::prices::p04::{
-        price_ec2_hours, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, EC2_FAMILY,
+        EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy, price_ec2_hours,
     };
     use inventory_fleet_core::Partition;
 
@@ -276,8 +276,8 @@ fn live_report_projection_and_evidence_recovery() -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
-fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding(
-) -> Result<(), Box<dyn Error>> {
+fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
+-> Result<(), Box<dyn Error>> {
     with_live_report(
         true,
         false,

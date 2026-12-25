@@ -662,8 +662,7 @@ fn external_consumer_only_receives_nonfinancial_candidates()
 }
 
 #[test]
-fn monthly_evidence_floors_nonintegral_usd_micro_rate()
--> Result<(), Box<dyn std::error::Error>> {
+fn monthly_evidence_floors_nonintegral_usd_micro_rate() -> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::UnusedProvisionedBedrockThroughput;
     let key = resource_key(
         "AWS::Bedrock::ProvisionedThroughput",
@@ -693,20 +692,14 @@ fn monthly_evidence_floors_nonintegral_usd_micro_rate()
 }
 
 #[test]
-fn monthly_evidence_accepts_sub_unit_usd_micro_rate_floor()
--> Result<(), Box<dyn std::error::Error>> {
+fn monthly_evidence_accepts_sub_unit_usd_micro_rate_floor() -> Result<(), Box<dyn std::error::Error>>
+{
     let check = CheckId::UnusedProvisionedBedrockThroughput;
     let key = resource_key(
         "AWS::Bedrock::ProvisionedThroughput",
         "bedrock-rate-floor-0abc1234",
     )?;
-    let finding = ml_finding(
-        check,
-        "bedrock-rate-floor-0abc1234",
-        1_000_000,
-        62,
-        202601,
-    )?;
+    let finding = ml_finding(check, "bedrock-rate-floor-0abc1234", 1_000_000, 62, 202601)?;
     let findings = [&finding];
     let keys = [key];
     let view = ml_view(&findings, &keys)?;

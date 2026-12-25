@@ -1,6 +1,6 @@
 use super::{
-    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
-    WorkloadEvidence, WorkloadKind,
+    CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadEvidence, WorkloadKind,
+    classify, threshold_classification,
 };
 
 // Every test drives the one real production classifier; the Verus proof
@@ -12,7 +12,7 @@ const RATE: i128 = 10_000;
 
 #[test]
 fn policy_table_is_complete_and_keeps_ids_separate() {
-    use super::{PolicyDescriptor, POLICY_TABLE};
+    use super::{POLICY_TABLE, PolicyDescriptor};
 
     let expected: [(CheckId, WorkloadKind); 2] = [
         (CheckId::GpuInferenceHeadroom, WorkloadKind::GpuInference),

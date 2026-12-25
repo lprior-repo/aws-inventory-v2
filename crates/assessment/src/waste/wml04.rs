@@ -9,8 +9,8 @@ mod decision;
 #[cfg(not(inventory_verus))]
 use decision::RateBinding;
 pub use decision::{
-    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
-    PolicyDescriptor, WorkloadEvidence, WorkloadKind, POLICY_TABLE,
+    CheckId, Classification, NotAssessedReason, OnDemandRate, POLICY_TABLE, PolicyDescriptor,
+    WorkloadEvidence, WorkloadKind, classify, threshold_classification,
 };
 
 #[cfg(not(inventory_verus))]
