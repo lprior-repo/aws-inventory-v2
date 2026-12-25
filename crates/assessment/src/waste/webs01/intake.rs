@@ -317,11 +317,24 @@ fn publish_recorded_section<'a>(
             )
         })
     };
+    let mut updated_resources = Vec::new();
+    updated_resources
+        .try_reserve_exact(final_updates.len())
+        .map_err(|_| ViewError::Allocation)?;
+    updated_resources.extend(
+        final_updates
+            .iter()
+            .map(|update| update.observation.resource),
+    );
+    updated_resources.sort_unstable();
+    let unchanged = |resource: &ResourceKey| updated_resources.binary_search(&resource).is_err();
+    let mut retained_observed_at_ms = 0;
     let mut findings = Vec::new();
     let mut bindings = Vec::new();
     let mut resource_coverage = Vec::new();
     let mut source_links = Vec::new();
     if let Some(section) = builder.section(section_id) {
+        retained_observed_at_ms = section.observed_at_ms();
         let finding_capacity = section
             .findings()
             .len()
@@ -356,18 +369,21 @@ fn publish_recorded_section<'a>(
             }
             findings.push(finding);
             bindings.push(FindingResourceBinding::new(finding, view.resource()));
-            source_links.push((view.resource(), finding.evidence_source()));
         }
+        // Every retained finding and coverage-only resource already has its link here.
+        source_links.extend(
+            section
+                .source_links()
+                .iter()
+                .filter(|link| unchanged(link.resource()))
+                .map(|link| (link.resource(), link.evidence_source())),
+        );
         resource_coverage.extend(
             section
                 .resource_coverage()
                 .iter()
                 .copied()
-                .filter(|coverage| {
-                    !final_updates
-                        .iter()
-                        .any(|update| update.observation.resource == coverage.resource())
-                }),
+                .filter(|coverage| unchanged(coverage.resource())),
         );
     } else {
         let capacity = final_updates.len();
@@ -437,6 +453,8 @@ fn publish_recorded_section<'a>(
     if observed_at_ms == 0 {
         observed_at_ms = fallback_observed_at_ms;
     }
+    // A late update for one resource must not move the whole section back in time.
+    observed_at_ms = observed_at_ms.max(retained_observed_at_ms);
     let unknown_coverage = resource_coverage
         .iter()
         .any(|coverage| coverage.eligibility() == Eligibility::Unknown);
@@ -601,11 +619,19 @@ fn has_mixed_resource_scope(builder: &ViewBuilder<'_>, resource: &ResourceKey) -
     [UNATTACHED_SECTION_ID, STALE_IOPS_SECTION_ID]
         .into_iter()
         .filter_map(|section_id| builder.section(section_id))
-        .flat_map(|section| section.findings())
-        .any(|finding| {
-            finding.resource().account != resource.account
-                || finding.resource().region != resource.region
+        .flat_map(|section| {
+            section
+                .findings()
+                .iter()
+                .map(|finding| finding.resource())
+                .chain(
+                    section
+                        .resource_coverage()
+                        .iter()
+                        .map(|item| item.resource()),
+                )
         })
+        .any(|existing| existing.account != resource.account || existing.region != resource.region)
 }
 
 fn finding_matches_subject(
