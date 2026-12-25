@@ -231,9 +231,10 @@ NoFeeInput ==
     Input("unused-directory",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"), NoFeeRates)
 ZeroFeeInput ==
-    Input("unused-directory",
+    [Input("unused-directory",
           Evidence("stopped", "active", 60, 0, FALSE, "directory-scope"),
           Rates(40, 25, 0))
+        EXCEPT !.rates.pricing_evidence.directory_edition = "microsoft-ad"]
 NegativeRateInput ==
     Input("idle-workspace",
           Evidence("running", "active", 60, 0, FALSE, "directory-scope"),
