@@ -160,5 +160,9 @@ path = "tests/aiwcloudwatch01.rs"
 name = "aiwbackup03"
 path = "tests/aiwbackup03.rs"
 
+[[test]]
+name = "aiwnetwork02"
+path = "tests/aiwnetwork02.rs"
+
 [lints]
 workspace = true
