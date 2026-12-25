@@ -146,7 +146,10 @@ pub fn publish_unpriced(
         &bindings,
     )?;
     let view = builder.finish();
-    let section = view.sections().first().ok_or(PublishError::MissingSection)?;
+    let section = view
+        .sections()
+        .first()
+        .ok_or(PublishError::MissingSection)?;
     let section_status = section.status();
     let eligible_resources = section.eligible_resources();
     let default_resources = section.default_resources();
