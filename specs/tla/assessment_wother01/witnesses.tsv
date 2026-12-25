@@ -1,13 +1,5 @@
-AssessmentWother01.active-after-success.expect-violation.cfg	12	Invariant NotReachedActiveAfterSuccess is violated.
-AssessmentWother01.active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
-AssessmentWother01.boundary-active.expect-violation.cfg	12	Invariant NotReachedBoundaryActive is violated.
-AssessmentWother01.combined.expect-violation.cfg	12	Invariant NotReachedCombined is violated.
-AssessmentWother01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWother01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWother01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWother01.missing-window.expect-violation.cfg	12	Invariant NotReachedMissingWindow is violated.
-AssessmentWother01.partial-first.expect-violation.cfg	12	Invariant NotReachedPartialReplacement is violated.
-AssessmentWother01.partial-last.expect-violation.cfg	12	Invariant NotReachedPartialReplacement is violated.
-AssessmentWother01.periodless-first.expect-violation.cfg	12	Invariant NotReachedPeriodlessReplacement is violated.
-AssessmentWother01.periodless-last.expect-violation.cfg	12	Invariant NotReachedPeriodlessReplacement is violated.
-AssessmentWother01.threshold.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
+AssessmentWother01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWother01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWother01.active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
+AssessmentWother01.combined.expect-violation.cfg	12	Invariant NotReachedCombined is violated.

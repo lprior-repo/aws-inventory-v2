@@ -3,6 +3,18 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn truncated_micros_spec(raw: int) -> int {
+        if raw >= 0int {
+            raw / 10_000int
+        } else {
+            0int - ((0int - (raw + 1int)) / 10_000int)
+                - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
+        }
+    }
+}
+
 macro_rules! verified_core_items {
     ($($item:item)*) => {
         #[cfg(inventory_verus)]
@@ -81,6 +93,25 @@ verified_core_items! {
     ))]
     pub(crate) fn checked_monthly_delta(quantity: i128, rate: i128) -> Option<i128> {
         quantity.checked_mul(rate)
+    }
+
+    #[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
+    #[allow(clippy::arithmetic_side_effects)]
+    pub(crate) fn truncated_micros(raw: i128) -> i128 {
+        if raw < 0 {
+            let magnitude_minus_one = 0 - (raw + 1);
+            let quotient = magnitude_minus_one / 10_000;
+            let round_up = if magnitude_minus_one % 10_000 == 9_999 {
+                1
+            } else {
+                0
+            };
+            0 - quotient - round_up
+        } else {
+            raw / 10_000
+        }
     }
 
     #[cfg(any(test, flux, inventory_verus))]

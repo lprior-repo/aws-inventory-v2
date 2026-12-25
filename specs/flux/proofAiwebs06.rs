@@ -175,11 +175,20 @@ fn oversized_removable_capacity_is_exact() -> Option<i128> {
     webs06_core::oversized_removable(1000i128, 100i128)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Option<i128[7200]>))]
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[72000000]>))]
 fn oversized_monthly_savings_is_exact() -> Option<i128> {
     let _target = webs06_core::checked_oversized_target(100i128)?;
     let removable = webs06_core::oversized_removable(1000i128, 100i128)?;
-    webs06_core::checked_monthly_delta(removable, 8i128)
+    webs06_core::checked_monthly_delta(removable, 80_000i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn truncated_micros_boundaries() -> bool {
+    webs06_core::truncated_micros(81_000_000_000_000) == 8_100_000_000
+        && webs06_core::truncated_micros(9_999) == 0
+        && webs06_core::truncated_micros(10_000) == 1
+        && webs06_core::truncated_micros(-9_999) == 0
+        && webs06_core::truncated_micros(-10_000) == -1
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>))]

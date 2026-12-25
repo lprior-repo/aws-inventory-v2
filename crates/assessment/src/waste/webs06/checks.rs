@@ -122,11 +122,12 @@ verus! {
                         if gap > i128::MAX || gap < i128::MIN {
                             CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow)
                         } else {
-                            let delta = (provisioned as int) * gap;
-                            if delta > i128::MAX || delta < i128::MIN {
+                            let raw = (provisioned as int) * gap;
+                            if raw > i128::MAX || raw < i128::MIN {
                                 CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow)
                             } else {
-                                spec_core_threshold(delta as i128, threshold, unprotected)
+                                let delta = super::flux_core::truncated_micros_spec(raw) as i128;
+                                spec_core_threshold(delta, threshold, unprotected)
                             }
                         }
                     }
@@ -175,11 +176,12 @@ verus! {
                                             if removable == 0 {
                                                 CoreClassification::NoFinding
                                             } else {
-                                                let delta = removable * (rate as int);
-                                                if delta > i128::MAX || delta < i128::MIN {
+                                                let raw = removable * (rate as int);
+                                                if raw > i128::MAX || raw < i128::MIN {
                                                     CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow)
                                                 } else {
-                                                    spec_core_threshold(delta as i128, threshold, unprotected)
+                                                    let delta = super::flux_core::truncated_micros_spec(raw) as i128;
+                                                    spec_core_threshold(delta, threshold, unprotected)
                                                 }
                                             }
                                         },
@@ -365,7 +367,11 @@ verified_classification_items! {
             },
         };
         match super::flux_core::checked_monthly_delta(provisioned, gap) {
-            Some(delta) => core_threshold(delta, threshold, unprotected),
+            Some(raw) => core_threshold(
+                super::flux_core::truncated_micros(raw),
+                threshold,
+                unprotected,
+            ),
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_legacy(provisioned, magnetic, gp3, threshold, unprotected)
@@ -472,7 +478,11 @@ verified_classification_items! {
             return CoreClassification::NoFinding;
         }
         match super::flux_core::checked_monthly_delta(removable, target_rate) {
-            Some(delta) => core_threshold(delta, threshold, unprotected),
+            Some(raw) => core_threshold(
+                super::flux_core::truncated_micros(raw),
+                threshold,
+                unprotected,
+            ),
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
@@ -683,65 +693,65 @@ pub struct VolumeEvidence {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EbsRates {
-    magnetic_per_gib_month: Option<i128>,
-    gp3_per_gib_month: Option<i128>,
+    magnetic_per_gib_month_scaled: Option<i128>,
+    gp3_per_gib_month_scaled: Option<i128>,
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn spec_ebs_magnetic_rate(rates: EbsRates) -> Option<i128> {
-        rates.magnetic_per_gib_month
+    pub closed spec fn spec_ebs_magnetic_rate_scaled(rates: EbsRates) -> Option<i128> {
+        rates.magnetic_per_gib_month_scaled
     }
 
-    pub closed spec fn spec_ebs_gp3_rate(rates: EbsRates) -> Option<i128> {
-        rates.gp3_per_gib_month
+    pub closed spec fn spec_ebs_gp3_rate_scaled(rates: EbsRates) -> Option<i128> {
+        rates.gp3_per_gib_month_scaled
     }
 
     pub fn proof_rates_all() -> (rates: EbsRates)
         ensures
-            spec_ebs_magnetic_rate(rates) == Some(100_000i128),
-            spec_ebs_gp3_rate(rates) == Some(80_000i128),
+            spec_ebs_magnetic_rate_scaled(rates) == Some(100_000i128),
+            spec_ebs_gp3_rate_scaled(rates) == Some(80_000i128),
     {
         let rates = EbsRates {
-            magnetic_per_gib_month: Some(100_000i128),
-            gp3_per_gib_month: Some(80_000i128),
+            magnetic_per_gib_month_scaled: Some(100_000i128),
+            gp3_per_gib_month_scaled: Some(80_000i128),
         };
-        assert(rates.magnetic_per_gib_month == Some(100_000i128));
-        assert(rates.gp3_per_gib_month == Some(80_000i128));
-        reveal(spec_ebs_magnetic_rate);
-        reveal(spec_ebs_gp3_rate);
+        assert(rates.magnetic_per_gib_month_scaled == Some(100_000i128));
+        assert(rates.gp3_per_gib_month_scaled == Some(80_000i128));
+        reveal(spec_ebs_magnetic_rate_scaled);
+        reveal(spec_ebs_gp3_rate_scaled);
         rates
     }
 
     pub fn proof_rates_without_magnetic() -> (rates: EbsRates)
         ensures
-            spec_ebs_magnetic_rate(rates) == None,
-            spec_ebs_gp3_rate(rates) == Some(80_000i128),
+            spec_ebs_magnetic_rate_scaled(rates) == None,
+            spec_ebs_gp3_rate_scaled(rates) == Some(80_000i128),
     {
         let rates = EbsRates {
-            magnetic_per_gib_month: None,
-            gp3_per_gib_month: Some(80_000i128),
+            magnetic_per_gib_month_scaled: None,
+            gp3_per_gib_month_scaled: Some(80_000i128),
         };
-        assert(rates.magnetic_per_gib_month == None);
-        assert(rates.gp3_per_gib_month == Some(80_000i128));
-        reveal(spec_ebs_magnetic_rate);
-        reveal(spec_ebs_gp3_rate);
+        assert(rates.magnetic_per_gib_month_scaled == None);
+        assert(rates.gp3_per_gib_month_scaled == Some(80_000i128));
+        reveal(spec_ebs_magnetic_rate_scaled);
+        reveal(spec_ebs_gp3_rate_scaled);
         rates
     }
 
     pub fn proof_rates_with_values(magnetic: i128, gp3: i128) -> (rates: EbsRates)
         ensures
-            spec_ebs_magnetic_rate(rates) == Some(magnetic),
-            spec_ebs_gp3_rate(rates) == Some(gp3),
+            spec_ebs_magnetic_rate_scaled(rates) == Some(magnetic),
+            spec_ebs_gp3_rate_scaled(rates) == Some(gp3),
     {
         let rates = EbsRates {
-            magnetic_per_gib_month: Some(magnetic),
-            gp3_per_gib_month: Some(gp3),
+            magnetic_per_gib_month_scaled: Some(magnetic),
+            gp3_per_gib_month_scaled: Some(gp3),
         };
-        assert(rates.magnetic_per_gib_month == Some(magnetic));
-        assert(rates.gp3_per_gib_month == Some(gp3));
-        reveal(spec_ebs_magnetic_rate);
-        reveal(spec_ebs_gp3_rate);
+        assert(rates.magnetic_per_gib_month_scaled == Some(magnetic));
+        assert(rates.gp3_per_gib_month_scaled == Some(gp3));
+        reveal(spec_ebs_magnetic_rate_scaled);
+        reveal(spec_ebs_gp3_rate_scaled);
         rates
     }
 }
@@ -749,20 +759,21 @@ verus! {
 #[cfg(not(inventory_verus))]
 impl EbsRates {
     pub fn from_price_index(index: &PriceIndex, region: &Region, at: PriceInstant) -> Self {
-        let source = resolve_gib_month_rate(index, region, at, Currency::USD, "standard");
-        let target = resolve_gib_month_rate(index, region, at, Currency::USD, "gp3");
+        let source = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "standard");
+        let target = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "gp3");
         Self {
-            magnetic_per_gib_month: source,
-            gp3_per_gib_month: target,
+            magnetic_per_gib_month_scaled: source,
+            gp3_per_gib_month_scaled: target,
         }
     }
 
     pub fn supports(&self, check: CheckId) -> bool {
         match check {
             CheckId::LegacyMagneticRateGap => {
-                self.magnetic_per_gib_month.is_some() && self.gp3_per_gib_month.is_some()
+                self.magnetic_per_gib_month_scaled.is_some()
+                    && self.gp3_per_gib_month_scaled.is_some()
             }
-            CheckId::OversizedFilesystem => self.gp3_per_gib_month.is_some(),
+            CheckId::OversizedFilesystem => self.gp3_per_gib_month_scaled.is_some(),
         }
     }
 }
@@ -772,36 +783,36 @@ impl EbsRates {
     #[cfg(any(test, inventory_verus))]
     pub(crate) const fn without_magnetic_rate() -> Self {
         Self {
-            magnetic_per_gib_month: None,
-            gp3_per_gib_month: Some(8),
+            magnetic_per_gib_month_scaled: None,
+            gp3_per_gib_month_scaled: Some(80_000),
         }
     }
 
     #[cfg(test)]
     pub(crate) const fn without_gp3_rate() -> Self {
         Self {
-            magnetic_per_gib_month: Some(10),
-            gp3_per_gib_month: None,
+            magnetic_per_gib_month_scaled: Some(100_000),
+            gp3_per_gib_month_scaled: None,
         }
     }
     pub const fn fully_proven() -> Self {
         Self {
-            magnetic_per_gib_month: Some(10),
-            gp3_per_gib_month: Some(8),
+            magnetic_per_gib_month_scaled: Some(100_000),
+            gp3_per_gib_month_scaled: Some(80_000),
         }
     }
 
     #[cfg(any(test, inventory_verus))]
     pub(crate) const fn with_rates(magnetic: i128, gp3: i128) -> Self {
         Self {
-            magnetic_per_gib_month: Some(magnetic),
-            gp3_per_gib_month: Some(gp3),
+            magnetic_per_gib_month_scaled: Some(magnetic),
+            gp3_per_gib_month_scaled: Some(gp3),
         }
     }
 }
 
 #[cfg(not(inventory_verus))]
-fn resolve_gib_month_rate(
+fn resolve_gib_month_rate_scaled(
     index: &PriceIndex,
     region: &Region,
     at: PriceInstant,
@@ -885,7 +896,7 @@ fn resolve_gib_month_rate(
         .ok()?
         .amount()
         .scaled_units();
-    (amount >= 0 && amount % 10_000 == 0).then_some(amount / 10_000)
+    (amount >= 0).then_some(amount)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1084,8 +1095,8 @@ verified_classification_items! {
                 Some(observation) => observation.window_complete,
                 None => false,
             },
-            spec_ebs_magnetic_rate(rates),
-            spec_ebs_gp3_rate(rates),
+            spec_ebs_magnetic_rate_scaled(rates),
+            spec_ebs_gp3_rate_scaled(rates),
             threshold,
             match vol.protection {
                 Protection::Unprotected => true,
@@ -1124,8 +1135,8 @@ verified_classification_items! {
             used: guest,
             allocation,
             complete,
-            magnetic: rates.magnetic_per_gib_month,
-        gp3: rates.gp3_per_gib_month,
+            magnetic: rates.magnetic_per_gib_month_scaled,
+        gp3: rates.gp3_per_gib_month_scaled,
         threshold,
         unprotected,
         supported_target: vol.supported_target_gib,
@@ -1167,8 +1178,8 @@ verified_classification_items! {
             Some(observation) => observation.window_complete,
             None => false,
         });
-        assert(input.magnetic == rates.magnetic_per_gib_month);
-        assert(input.gp3 == rates.gp3_per_gib_month);
+        assert(input.magnetic == rates.magnetic_per_gib_month_scaled);
+        assert(input.gp3 == rates.gp3_per_gib_month_scaled);
         assert(input.threshold == threshold);
         assert(input.unprotected == match vol.protection {
             Protection::Unprotected => true,
@@ -1428,7 +1439,7 @@ mod tests {
 
     #[test]
     fn legacy_magnetic_equal_rates_yield_zero_delta_below_threshold() {
-        let r = EbsRates::with_rates(8, 8);
+        let r = EbsRates::with_rates(80_000, 80_000);
         let c = classify(
             CheckId::LegacyMagneticRateGap,
             standard_vol(100),
@@ -1456,8 +1467,8 @@ mod tests {
     #[test]
     fn legacy_magnetic_missing_target_rate_not_assessed() {
         let r = EbsRates {
-            magnetic_per_gib_month: Some(10),
-            gp3_per_gib_month: None,
+            magnetic_per_gib_month_scaled: Some(100_000),
+            gp3_per_gib_month_scaled: None,
         };
         let c = classify(
             CheckId::LegacyMagneticRateGap,
@@ -1572,7 +1583,7 @@ mod tests {
 
     #[test]
     fn legacy_magnetic_negative_rate_not_assessed() {
-        let r = EbsRates::with_rates(-10, 8);
+        let r = EbsRates::with_rates(-10, 80_000);
         assert_eq!(
             classify(
                 CheckId::LegacyMagneticRateGap,
@@ -1586,7 +1597,8 @@ mod tests {
 
     #[test]
     fn legacy_magnetic_overflow_not_assessed_not_panicked() {
-        let r = EbsRates::with_rates(i128::MAX, 0);
+        let mut r = EbsRates::with_rates(i128::MAX, 100_000);
+        r.gp3_per_gib_month_scaled = Some(80_000);
         assert_eq!(
             classify(
                 CheckId::LegacyMagneticRateGap,
@@ -1869,8 +1881,8 @@ mod tests {
         let mut vol = gp3_vol(1000, Some(0));
         vol.provisioned_gib = i128::MAX;
         let r = EbsRates {
-            magnetic_per_gib_month: Some(10),
-            gp3_per_gib_month: Some(i128::MAX),
+            magnetic_per_gib_month_scaled: Some(100_000),
+            gp3_per_gib_month_scaled: Some(i128::MAX),
         };
         assert_eq!(
             classify(CheckId::OversizedFilesystem, vol, r, THRESHOLD),
@@ -2111,6 +2123,44 @@ mod tests {
                 .first()
                 .map(|item| (item.check_id, item.priced_monthly)),
             Some((CheckId::LegacyMagneticRateGap, Some(200)))
+        );
+    }
+
+    #[test]
+    fn fractional_micro_dollar_rates_are_priced_and_truncated_once() {
+        let r = EbsRates::with_rates(10_123_456_789, 8_000_000_000);
+        assert_eq!(
+            classify(
+                CheckId::LegacyMagneticRateGap,
+                standard_vol(100),
+                r,
+                THRESHOLD
+            ),
+            Classification::Priced {
+                monthly_savings: 21_234_567,
+                guidance: Guidance::Actionable,
+            }
+        );
+        assert_eq!(
+            classify(
+                CheckId::OversizedFilesystem,
+                gp3_vol(1000, Some(100)),
+                EbsRates::with_rates(10_000_000_000, 10_123_456_789),
+                THRESHOLD
+            ),
+            Classification::Priced {
+                monthly_savings: 911_111_111,
+                guidance: Guidance::Actionable,
+            }
+        );
+        assert_eq!(
+            classify(
+                CheckId::LegacyMagneticRateGap,
+                standard_vol(100),
+                EbsRates::with_rates(-1, 8_000_000_000),
+                THRESHOLD
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
     }
 

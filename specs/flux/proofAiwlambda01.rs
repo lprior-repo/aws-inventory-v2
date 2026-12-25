@@ -55,15 +55,24 @@ fn zero_provisioned_is_idle_when_zero_invocations() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn exact_metered_gb_second_rate_is_preserved() -> bool {
-    match decision::checked_rate_delta(3_240_000, 2_500) {
-        Some(savings) => savings == 8_100_000_000,
+    match decision::checked_rate_delta(3_240_000, 25_000_000) {
+        Some(savings) => savings == 81_000_000_000_000,
         None => false,
     }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
+fn truncated_micros_boundaries() -> bool {
+    decision::truncated_micros(81_000_000_000_000) == 8_100_000_000
+        && decision::truncated_micros(9_999) == 0
+        && decision::truncated_micros(10_000) == 1
+        && decision::truncated_micros(-9_999) == 0
+        && decision::truncated_micros(-10_000) == -1
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn zero_metered_savings_is_not_positive() -> bool {
-    match decision::checked_rate_delta(0, 2_500) {
+    match decision::checked_rate_delta(0, 25_000_000) {
         Some(savings) => savings == 0,
         None => false,
     }
@@ -71,7 +80,7 @@ fn zero_metered_savings_is_not_positive() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn negative_metered_quantity_is_not_positive() -> bool {
-    match decision::checked_rate_delta(-1, 2_500) {
+    match decision::checked_rate_delta(-1, 25_000_000) {
         Some(savings) => savings < 0,
         None => true,
     }
@@ -79,23 +88,23 @@ fn negative_metered_quantity_is_not_positive() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn exact_gb_second_quote_is_preserved() -> bool {
-    match decision::rate_micros_per_gb_second(25_000_000) {
-        Some(rate) => rate == 2_500,
+    match decision::rate_scaled_per_gb_second(25_000_000) {
+        Some(rate) => rate == 25_000_000,
         None => false,
     }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
-fn fractional_micro_gb_second_quote_is_unpriced() -> bool {
-    match decision::rate_micros_per_gb_second(1) {
-        Some(_) => false,
-        None => true,
+fn fractional_micro_gb_second_quote_is_priced() -> bool {
+    match decision::rate_scaled_per_gb_second(1) {
+        Some(rate) => rate == 1,
+        None => false,
     }
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn negative_gb_second_quote_is_unpriced() -> bool {
-    match decision::rate_micros_per_gb_second(-1) {
+    match decision::rate_scaled_per_gb_second(-1) {
         Some(_) => false,
         None => true,
     }
