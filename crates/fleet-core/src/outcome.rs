@@ -247,7 +247,10 @@ impl FleetTotals {
         match report.incomplete_scopes {
             Some(scopes) => {
                 add(&mut self.incomplete_scopes.partial, scopes.partial)?;
-                add(&mut self.incomplete_scopes.inaccessible, scopes.inaccessible)?;
+                add(
+                    &mut self.incomplete_scopes.inaccessible,
+                    scopes.inaccessible,
+                )?;
                 add(&mut self.incomplete_scopes.unsupported, scopes.unsupported)?;
                 add(&mut self.incomplete_scopes.failed, scopes.failed)?;
                 add(&mut self.incomplete_scopes.unobserved, scopes.unobserved)?;
@@ -334,12 +337,10 @@ targets = [
     fn breakdowns_sum_per_field_across_reports() -> Result<()> {
         let plan = plan()?;
         let mut totals = FleetTotals::default();
-        for (index, (scopes_incomplete, scopes)) in [
-            (3, breakdown(1, 2, 0, 0, 0)),
-            (9, breakdown(0, 0, 4, 0, 5)),
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, (scopes_incomplete, scopes)) in
+            [(3, breakdown(1, 2, 0, 0, 0)), (9, breakdown(0, 0, 4, 0, 5))]
+                .into_iter()
+                .enumerate()
         {
             let target = plan
                 .targets()
@@ -352,10 +353,7 @@ targets = [
             )?;
             totals.record(&outcome)?;
         }
-        assert_eq!(
-            totals.incomplete_scopes,
-            breakdown(1, 2, 4, 0, 5),
-        );
+        assert_eq!(totals.incomplete_scopes, breakdown(1, 2, 4, 0, 5),);
         assert_eq!(totals.scopes_incomplete, 12);
         assert_eq!(totals.scopes_incomplete_unclassified, 0);
         Ok(())
@@ -369,8 +367,7 @@ targets = [
             .first()
             .ok_or_else(|| Error::Setting("missing test target"))?;
         let mut totals = FleetTotals::default();
-        let outcome =
-            AccountOutcome::new(&plan, target.id(), report(target.account(), 3, None))?;
+        let outcome = AccountOutcome::new(&plan, target.id(), report(target.account(), 3, None))?;
         totals.record(&outcome)?;
         assert_eq!(totals.scopes_incomplete, 3);
         assert_eq!(totals.scopes_incomplete_unclassified, 3);

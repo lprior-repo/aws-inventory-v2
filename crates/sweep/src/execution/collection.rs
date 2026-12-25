@@ -27,13 +27,8 @@ pub(in crate::execution) fn plan_for_work(
     } else {
         (SweepSelectionMode::Full, Vec::new())
     };
-    let selection = SweepSelection::from_dimensions(
-        mode,
-        account.clone(),
-        partition,
-        regions,
-        &[],
-    )?;
+    let selection =
+        SweepSelection::from_dimensions(mode, account.clone(), partition, regions, &[])?;
     let plan = SweepPlan::new(
         selection,
         *store.registry().digest(),
@@ -433,11 +428,10 @@ async fn seed_and_drain(
             Region::Regional(region) => Some(region.as_str().to_owned()),
         })
         .collect::<std::collections::BTreeSet<_>>();
-    let roots =
-        seed_enumerations(context, sweep, &regions, admit, |hosts| {
-            drop(inventory_sdk_runtime::prefetch_dns(hosts));
-        })
-        .await?;
+    let roots = seed_enumerations(context, sweep, &regions, admit, |hosts| {
+        drop(inventory_sdk_runtime::prefetch_dns(hosts));
+    })
+    .await?;
     let root_scopes = roots.scheduled;
     metrics.unavailable_root_scopes = roots.unavailable;
     metrics.retired_service_roots = roots.retired;

@@ -63,8 +63,8 @@ mod tests {
     use super::*;
     use crate::bounds::PLAN_VERSION;
     use crate::budget::BudgetSpec;
-    use crate::plan::FleetPlan;
     use crate::host::{FALLBACK_PAGE_MEMORY, Host, HostMemory, MemorySource, Parallelism};
+    use crate::plan::FleetPlan;
     use crate::plan::{PlanSpec, TargetSpec};
 
     fn fallback_host() -> Host {
@@ -156,10 +156,7 @@ mod tests {
                 .map(|index| Shard::new(index, count))
                 .collect::<Result<_>>()?;
             for target in plan.targets() {
-                let owners = shards
-                    .iter()
-                    .filter(|shard| shard.contains(target))
-                    .count();
+                let owners = shards.iter().filter(|shard| shard.contains(target)).count();
                 assert_eq!(owners, 1, "count {count} target {}", target.account());
             }
         }

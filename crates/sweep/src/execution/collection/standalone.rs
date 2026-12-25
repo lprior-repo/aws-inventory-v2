@@ -193,8 +193,13 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             };
             let bootstrap =
                 resources.bootstrap(self.catalog, &self.config, self.credentials, &self.services);
-            let mut context =
-                context(bootstrap, store, self.account.clone(), resources, &self.progress)?;
+            let mut context = context(
+                bootstrap,
+                store,
+                self.account.clone(),
+                resources,
+                &self.progress,
+            )?;
             context.page_slots = self.page_slots.as_ref();
             context.bulk_lambda = self.bulk_lambda;
             if let Some(selectors) = self.listed_identities
@@ -223,8 +228,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             }
             let home = resources.home.clone();
             let account = self.account.clone();
-            let filtered = self.config.requested_region()?.is_some()
-                || self.listed_identities.is_some();
+            let filtered =
+                self.config.requested_region()?.is_some() || self.listed_identities.is_some();
             let selected_regions = self
                 .config
                 .requested_region()?
