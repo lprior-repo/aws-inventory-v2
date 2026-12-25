@@ -1,6 +1,6 @@
 use super::{
-    CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadClass, WorkloadEvidence,
-    classify, threshold_classification,
+    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
+    WorkloadClass, WorkloadEvidence,
 };
 
 // Every test drives the one real production classifier; the Verus proof
@@ -377,7 +377,7 @@ fn unmatched_happy_path() {
         true,
     );
     assert_eq!(
-        classify(CheckId::UnmatchedReservedInstance, e, resolved(), RATE),
+        classify(CheckId::UnmatchedReservedInstance, e, resolved(), 1),
         Classification::Priced { monthly_savings: 1 }
     );
 }
