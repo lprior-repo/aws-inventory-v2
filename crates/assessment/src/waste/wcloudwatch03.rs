@@ -1,26 +1,5 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
-//! wcloudwatch03 — CloudWatch waste checks: unused custom metrics and orphaned
-//! paid alarms.
-//!
-//! Pure, deterministic, table-driven; no I/O. Each check joins a resolved
-//! regional catalog quote in USD micros per unit-month to a proven billable
-//! quantity; the priced component is `quantity × quote` and nothing else.
-//! Missing required evidence yields [`Classification::NotAssessed`], never a
-//! zero, a negative, or a savings claim; a hygiene flag alone never produces a
-//! billing claim.
-//!
-//! Each check ID is isolated: a custom metric only matches the unused-metric
-//! check and an alarm only matches the orphaned-alarm check, so only that ID's
-//! evidence and priced component are emitted. Protection, retention at or above
-//! the policy floor, live dependencies, observed datapoints, a present backing
-//! metric and the free composite-alarm tier all block cleanup guidance instead
-//! of becoming savings. `pub mod pack` is the consuming boundary; `pub mod
-//! intake` is the evidence-to-savings adapter binding these checks to the
-//! canonical finding ledger and the savings CSV projection.
 
-/// Consumer intake adapter. Cargo-only: the standalone Verus proof crate
-/// compiles this module tree without the `inventory_core`/`crate::` paths the
-/// adapter needs, so it is excluded there like the other sibling submodules.
 #[cfg(not(inventory_verus))]
 pub mod intake;
 #[cfg(not(inventory_verus))]
@@ -37,25 +16,15 @@ pub use flux_core::{
     threshold_classification,
 };
 
-// =====================================================================
-// Shared definitions and the verified pure core.
-// =====================================================================
-
-/// Stable check IDs — one per CloudWatch hygiene signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Custom-namespace metric with no proven datapoints in the window and no
-    /// referencing dashboards, alarms or subscribers.
     UnusedCustomMetrics,
-    /// Billable alarm with no backing metric activity and no referencing
-    /// dependency in scope.
     OrphanedPaidAlarms,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedCustomMetrics => "wcloudwatch03.unused_custom_metrics",
@@ -63,7 +32,6 @@ impl CheckId {
         }
     }
 
-    /// The policy lookback window this check's signal is judged over.
     pub const fn lookback_days(&self, policy: &CloudWatchPolicy) -> i128 {
         match self {
             CheckId::UnusedCustomMetrics => policy.metrics_lookback_days,
@@ -71,7 +39,6 @@ impl CheckId {
         }
     }
 
-    /// The cost gate this check's priced result must meet.
     pub const fn flag_threshold(&self, policy: &CloudWatchPolicy) -> i128 {
         match self {
             CheckId::UnusedCustomMetrics => policy.metrics_flag_threshold,
@@ -79,7 +46,6 @@ impl CheckId {
         }
     }
 
-    /// Remediation guidance this check emits for a priced result.
     pub const fn remediation(&self) -> &'static str {
         match self {
             CheckId::UnusedCustomMetrics => {
@@ -92,7 +58,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum ResourceKind {
@@ -100,8 +65,6 @@ pub enum ResourceKind {
     Alarm,
 }
 
-/// Whether the metric's namespace is customer-defined or AWS-defined; AWS
-/// namespaces are service-managed and never subject to the unused-custom check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum NamespaceClass {
@@ -109,7 +72,6 @@ pub enum NamespaceClass {
     AwsNamespace,
 }
 
-/// Alarm tier; the composite tier is free and never a paid orphan.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlarmKind {
@@ -142,7 +104,6 @@ pub struct CloudWatchRateQuote {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchRateQuote {
-    /// Resolve a USD CloudWatch catalog quote for this check at its requested instant.
     pub fn resolve(
         check: CheckId,
         index: &crate::prices::p02::PriceIndex,
@@ -151,8 +112,6 @@ impl CloudWatchRateQuote {
         Self::resolve_at(check, index, query, query.at.date())
     }
 
-    /// Resolve a catalog quote at an explicit reporting date; historical quotes
-    /// remain bound to the report date and source publication date.
     pub fn resolve_at(
         check: CheckId,
         index: &crate::prices::p02::PriceIndex,
@@ -469,7 +428,6 @@ impl CloudWatchRateQuote {
     pub const fn resolved_on(self) -> (u16, u8, u8) {
         self.resolved_on
     }
-    /// SHA-256 identity of the price source from which this quote was resolved.
     pub const fn source_sha256(self) -> [u8; 32] {
         self.source_sha256
     }
@@ -600,54 +558,29 @@ pub(crate) fn observed_at_price_date(observed_at_ms: u64) -> Option<(u16, u8, u8
     ))
 }
 
-/// Proven per-resource evidence. Absent means unknown, never zero. Protection
-/// is `Some(_)` exactly when its status was actually observed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudWatchEvidence {
     pub resource_kind: ResourceKind,
     pub namespace_class: NamespaceClass,
-    /// Custom metrics proven unobserved over the window.
     pub unused_metric_count: i128,
-    /// Proven datapoints in the window; `None` when the interval was not
-    /// observed.
     pub datapoints: Option<i128>,
-    /// CloudWatch API reads, alarm references and dashboard queries observed over
-    /// the configured lookback. Both must be complete before treating no datapoints
-    /// as proof of disuse.
     pub metric_reads: Option<i128>,
     pub dashboard_references: Option<i128>,
-    /// Proven CloudWatch metric reads or queries in the lookback window.
-    /// `None` means query history is incomplete.
     pub metric_queries: Option<i128>,
-    /// Proven references from dashboards, alarms or subscribers in scope;
-    /// `None` when the dependency scope was not walked.
     pub dependency_references: Option<i128>,
     pub alarm_kind: Option<AlarmKind>,
-    /// Whether the alarm's backing metric had proven activity.
     pub alarm_metric_present: Option<bool>,
-    /// Whether the alarm target resource exists in the complete inventory scope.
     pub alarm_target_exists: Option<bool>,
-    /// Whether required notification behavior depends on this alarm.
     pub required_notification: Option<bool>,
-    /// Alarms proven orphaned and billable.
     pub orphaned_alarm_count: Option<i128>,
-    /// Length of the observation window the datapoint signal covers.
     pub lookback_days: Option<i128>,
-    /// Resolved USD-micros monthly unit quote; raw caller-supplied rates are
-    /// not pricing authority.
     pub rate_quote: Option<CloudWatchRateQuote>,
-    /// Concrete reason the catalog lookup failed, when one was attempted.
     pub rate_failure: Option<CloudWatchPriceFailure>,
-    /// Protection status; `None` when not observed.
     pub protection: Option<bool>,
-    /// Retention or recovery-window days; `None` when not observed (alarms
-    /// have none).
     pub retention_days: Option<i128>,
 }
 
-/// Policy knobs: per-check lookbacks and cost gates, the retention floor that
-/// still requires the data, and the quantity cap that keeps pricing bounded.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudWatchPolicy {
@@ -661,8 +594,6 @@ pub struct CloudWatchPolicy {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchPolicy {
-    /// Conservative starting policy: 90-day metric and 14-day alarm lookbacks,
-    /// a 15-day retention floor, a 100 000-unit cap, and 1-cent gates in USD micros.
     pub const fn default_policy() -> Self {
         Self {
             metrics_lookback_days: 90,
@@ -698,7 +629,6 @@ pub open spec fn observed_at_price_date_spec(
         && resolved.2 as int == day
 }
 
-/// Mirrors cargo `CloudWatchPolicy::default_policy`.
 pub open spec fn policy_default() -> CloudWatchPolicy {
     CloudWatchPolicy {
         metrics_lookback_days: 90,
@@ -736,7 +666,6 @@ pub open spec fn lookback_valid_spec(observed: Option<i128>, required: i128) -> 
     }
 }
 
-/// Mathematical checked multiplication, including the production overflow path.
 pub open spec fn checked_mul_spec(left: i128, right: i128) -> Option<i128> {
     if i128::MIN as int <= left as int * right as int <= i128::MAX as int {
         Some((left as int * right as int) as i128)
@@ -1024,10 +953,8 @@ pub open spec fn priced_requires_proof(
     }
 }
 
-} // verus!
+}
 
-/// Classify one resource against one check. Kind/namespace gates first, then
-/// the exclusion gate, then the per-check signal path.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy)))]
 pub fn classify(
@@ -1065,8 +992,6 @@ fn classify_metric(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classifi
     }
 }
 
-/// Metric-only gates after the exclusion gate: quantity, signal, observation,
-/// dependency scope, then cost.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == metric_signal_spec(ev, policy)))]
 fn metric_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
@@ -1116,8 +1041,6 @@ fn metric_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classifica
     }
 }
 
-/// Metric lookback and rate gates; the priced component is
-/// unused metrics × rate only.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == metric_cost_spec(ev, policy)))]
 fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
@@ -1157,8 +1080,6 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
     }
 }
 
-/// Alarm-only gates after the exclusion gate: tier, backing-metric activity,
-/// dependency scope, orphaned count, then cost.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_alarm_spec(ev, policy)))]
 fn classify_alarm(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {
@@ -1211,8 +1132,6 @@ fn alarm_signal(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificat
     }
 }
 
-/// Alarm lookback and rate gates; the priced component is
-/// orphaned billable alarms × rate only.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alarm_cost_spec(ev, policy)))]
 fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classification {

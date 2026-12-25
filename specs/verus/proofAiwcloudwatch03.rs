@@ -412,9 +412,6 @@ fn witness_threshold_either_side_symbolic() {
     assert(forall|cost: i128, threshold: i128| either_side(cost, threshold));
 }
 
-/// Once classification needs an external catalog quote, this proof target
-/// deliberately avoids manufacturing a priced outcome and covers only the
-/// no-quote fail-closed boundary; CSV threshold arithmetic remains proved above.
 fn witness_quote_must_be_resolved_outside_verus() -> (result: (Classification, Classification))
     ensures
         result.0 == Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -482,7 +479,6 @@ fn witness_invalid_quantity_precedes_absent_rate() -> (result: (Classification, 
     )
 }
 
-/// Missing authoritative quotes fail closed before any cost can be published.
 fn witness_large_quantities_without_quotes_fail_closed() -> (result: (
     Classification,
     Classification,
@@ -517,8 +513,6 @@ fn witness_large_quantities_without_quotes_fail_closed() -> (result: (
     )
 }
 
-/// A conditional core invariant only: catalog provenance is established by
-/// the runtime resolver, not by this standalone pure-classifier proof.
 fn witness_priced_requires_resolver_shaped_quote(
     check: CheckId,
     ev: CloudWatchEvidence,
@@ -545,4 +539,4 @@ fn witness_priced_requires_resolver_shaped_quote(
 fn main() {
 }
 
-} // verus!
+}

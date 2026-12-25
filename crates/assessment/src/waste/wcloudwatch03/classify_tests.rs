@@ -1,12 +1,3 @@
-//! wcloudwatch03 classify test suite, extracted verbatim from the core module
-//! to keep that file within the 1000-line policy bound. Same coverage:
-//! happy paths, threshold exactness both sides, eligibility isolation,
-//! protection/retention exclusion, fail-closed missing/invalid evidence,
-//! hygiene-flags-never-bill, overflow, and stable identity strings.
-//!
-//! `use super::*` is replaced by explicit imports from the core module so the
-//! extraction stays self-contained.
-
 use super::{
     AlarmKind, CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy,
     CloudWatchPriceFailure, CloudWatchRateQuote, ExclusionReason, NamespaceClass,
@@ -72,11 +63,8 @@ fn alarm(
     }
 }
 
-// ---- happy paths: one priced ID per satisfied signal ----
-
 #[test]
 fn unused_metric_priced_when_inactive_and_unreferenced() {
-    // 40 unused metrics @2 = 80 >= 1 gate.
     let c = classify(
         CheckId::UnusedCustomMetrics,
         metric(40, Some(0), Some(0)),
@@ -92,7 +80,6 @@ fn unused_metric_priced_when_inactive_and_unreferenced() {
 
 #[test]
 fn orphaned_alarm_priced_when_no_metric_and_no_references() {
-    // 3 standard alarms @10 = 30 >= 1 gate.
     let c = classify(
         CheckId::OrphanedPaidAlarms,
         alarm(
@@ -111,13 +98,10 @@ fn orphaned_alarm_priced_when_no_metric_and_no_references() {
     );
 }
 
-// ---- threshold exactness, both sides ----
-
 #[test]
 fn metric_threshold_exact_equality_flags() {
     let mut p = policy();
     p.metrics_flag_threshold = 100_000_000;
-    // 50 metrics @2 USD = $100 == threshold.
     let c = classify(
         CheckId::UnusedCustomMetrics,
         metric(50, Some(0), Some(0)),
@@ -191,8 +175,6 @@ fn alarm_threshold_exactly_equal_flags() {
         }
     );
 }
-
-// ---- eligibility isolation ----
 
 #[test]
 fn aws_namespace_metric_is_not_eligible() {
@@ -309,8 +291,6 @@ fn zero_orphaned_alarms_is_not_eligible() {
     );
 }
 
-// ---- protection and retention block cleanup guidance ----
-
 #[test]
 fn protected_metric_is_excluded_not_priced() {
     let mut ev = metric(40, Some(0), Some(0));
@@ -360,7 +340,6 @@ fn metric_one_below_retention_floor_is_priced() {
 
 #[test]
 fn alarm_ignores_retention_field() {
-    // Alarms carry no retention; any value present must not block them.
     let mut ev = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
@@ -375,8 +354,6 @@ fn alarm_ignores_retention_field() {
         }
     );
 }
-
-// ---- missing or invalid evidence fails closed (adverse cases) ----
 
 #[test]
 fn missing_protection_is_missing_exclusion_not_priced() {
@@ -679,8 +656,6 @@ fn overflow_is_not_assessed_not_panicked() {
     );
 }
 
-// ---- hygiene flag alone never claims billing ----
-
 #[test]
 fn quote_resolution_failure_is_not_collapsed_to_missing_rate() {
     let mut m = metric(40, Some(0), Some(0));
@@ -851,8 +826,6 @@ fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
 
 #[test]
 fn hygiene_flag_alone_makes_no_billing_claim() {
-    // Signal satisfied (no datapoints, no references) but no rate resolved:
-    // not assessed, never a zero-priced savings.
     let mut m = metric(40, Some(0), Some(0));
     m.rate_quote = None;
     assert_eq!(
@@ -885,12 +858,8 @@ fn non_positive_threshold_never_prices_zero_or_loss() {
     );
 }
 
-// ---- contract P/N/I cases: query history and alarm target resolution ----
-
 #[test]
 fn metric_query_history_incomplete_is_not_assessed() {
-    // Contract I case: the 90-day query history is incomplete, so the zero-
-    // usage claim cannot be assessed even though the metric looks unused.
     let mut evidence = metric(40, Some(0), Some(0));
     evidence.metric_queries = None;
     assert_eq!(
@@ -901,8 +870,6 @@ fn metric_query_history_incomplete_is_not_assessed() {
 
 #[test]
 fn metric_with_a_query_in_the_window_is_not_eligible() {
-    // Contract N case: one query within the 90-day window proves the metric
-    // is read, so it is not waste.
     let mut evidence = metric(40, Some(0), Some(0));
     evidence.metric_queries = Some(1);
     assert_eq!(
@@ -913,8 +880,6 @@ fn metric_with_a_query_in_the_window_is_not_eligible() {
 
 #[test]
 fn alarm_with_existing_target_is_not_eligible() {
-    // Contract N case: the alarm's target resource still exists, so it is
-    // not orphaned.
     let mut evidence = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
@@ -930,8 +895,6 @@ fn alarm_with_existing_target_is_not_eligible() {
 
 #[test]
 fn unresolved_alarm_target_or_action_is_not_assessed() {
-    // Contract I cases: an unresolved target, action metric, or notification
-    // scope cannot support an orphaned-alarm claim.
     let mut unresolved_target = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
@@ -969,8 +932,6 @@ fn unresolved_alarm_target_or_action_is_not_assessed() {
 
 #[test]
 fn alarm_with_required_notification_or_indirect_dependency_is_not_eligible() {
-    // Contract line 146: alarms with a required notification or an indirect
-    // dependency are excluded from the orphaned-paid-alarm claim.
     let mut required = alarm(
         Some(AlarmKind::StandardResolution),
         Some(false),
@@ -994,7 +955,6 @@ fn alarm_with_required_notification_or_indirect_dependency_is_not_eligible() {
         Classification::NotEligible
     );
 }
-// ---- stable identity ----
 
 #[test]
 fn check_id_strings_are_stable() {

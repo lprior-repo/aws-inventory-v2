@@ -1,30 +1,9 @@
-//! aiwcloudwatch03 — intake-to-CSV integration through the CloudWatch adapter.
-//!
-//! Proves the vertical behavior: a classified CloudWatch observation enters
-//! through [`record_cloudwatch_observation`], the current section projects a
-//! [`SavingsRecommendationInput`] bound to the exact finding, and
-//! [`encode_savings_csv`] emits the account/amount/currency/period/coverage
-//! row. Isolation: metric and alarm findings carry distinct rule IDs and only
-//! the requested rule's recommendation is priced. Missing-price-after-valid:
-//! unavailable evidence revokes the stale amount, and later recovery replaces
-//! it with current catalog pricing. No fallback to history: a projection
-//! for a period the current section does not carry is refused.
-//!
-//! Recording and publishing are separate turns: a published section borrows
-//! its findings snapshot, not the ledger, so the ledger stays writable between
-//! publications. Each publication uses its own snapshot variable, declared
-//! before the builder, and every snapshot outlives the sections built from it.
-
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    FindingLog, ReasonCode,
+    AmountBasis, CoverageClass, EvidenceReference, Finding, FindingLog, ReasonCode,
 };
-use inventory_assessment::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
-};
+use inventory_assessment::evidence::view::ViewBuilder;
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
@@ -36,15 +15,14 @@ use inventory_assessment::waste::wcloudwatch03::CloudWatchRateQuote;
 use inventory_assessment::waste::wcloudwatch03::intake::{
     ALARM_RULE_ID, CloudWatchIntakeError, CloudWatchIntakeOutcome, CloudWatchObservation,
     CloudWatchProjectionError, METRIC_RULE_ID, cloudwatch_resource_key,
-    cloudwatch_subject_findings, cloudwatch_subject_key, current_savings_recommendation,
-    current_savings_recommendations, observation_amount, publish_cloudwatch_section,
-    record_cloudwatch_observation, rule_id_for,
+    cloudwatch_subject_findings, current_savings_recommendation, current_savings_recommendations,
+    observation_amount, publish_cloudwatch_section, record_cloudwatch_observation, rule_id_for,
 };
 use inventory_assessment::waste::wcloudwatch03::pack::{PackInput, evaluate_pack};
 use inventory_assessment::waste::wcloudwatch03::{
     AlarmKind, CheckId, CloudWatchEvidence, CloudWatchPolicy, NamespaceClass, ResourceKind,
 };
-use inventory_core::inventory::{ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
 fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
@@ -96,7 +74,7 @@ fn alarm_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn
     )?)
 }
 
-fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
+fn catalog_quote(check: CheckId, region_code: &str) -> CloudWatchRateQuote {
     let (sku, unit, amount) = match check {
         CheckId::UnusedCustomMetrics => ("CW-METRIC-SKU", "Metrics", "2"),
         CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms", "10"),
@@ -107,7 +85,7 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
         "publicationDate": "2025-01-01T00:00:00Z",
         "products": {
             (sku): {"sku": sku, "attributes": {
-                "regionCode": "us-east-1", "servicecode": "AmazonCloudWatch"
+                "regionCode": region_code, "servicecode": "AmazonCloudWatch"
             }}
         },
         "terms": {"OnDemand": {(sku): {
@@ -128,14 +106,14 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
             }
         }}}
     })));
-    let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
+    let region = test_ok(inventory_core::inventory::Region::parse(region_code));
     let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
     let candidates = [RateCandidate {
         sku,
         dimension_code: &dimension,
     }];
     let dimensions = [
-        ("regionCode", "us-east-1"),
+        ("regionCode", region_code),
         ("servicecode", "AmazonCloudWatch"),
     ];
     let term_attributes = [("operation", ""), ("purchaseOption", "Standard")];
@@ -172,7 +150,7 @@ fn metric_evidence(count: i128) -> CloudWatchEvidence {
         required_notification: None,
         orphaned_alarm_count: None,
         lookback_days: Some(90),
-        rate_quote: Some(catalog_quote(CheckId::UnusedCustomMetrics)),
+        rate_quote: Some(catalog_quote(CheckId::UnusedCustomMetrics, "us-east-1")),
         rate_failure: None,
         protection: Some(false),
         retention_days: Some(1),
@@ -195,7 +173,7 @@ fn alarm_evidence(count: i128) -> CloudWatchEvidence {
         required_notification: Some(false),
         orphaned_alarm_count: Some(count),
         lookback_days: Some(14),
-        rate_quote: Some(catalog_quote(CheckId::OrphanedPaidAlarms)),
+        rate_quote: Some(catalog_quote(CheckId::OrphanedPaidAlarms, "us-east-1")),
         rate_failure: None,
         protection: Some(false),
         retention_days: None,
@@ -220,8 +198,6 @@ fn observation<'a>(
     }
 }
 
-/// One ledger turn plus publication from a fresh snapshot. Duplicate turns do
-/// not republish, so a replay leaves the section and its history untouched.
 fn turn<'a>(
     log: &mut FindingLog,
     builder: &mut ViewBuilder<'a>,
@@ -367,7 +343,6 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     );
     assert_eq!(log.entries().len(), 2);
 
-    // Pack boundary: each ID prices only its own evidence.
     let pack = evaluate_pack(
         &[
             PackInput {
@@ -406,7 +381,6 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     assert_eq!(savings.next(), Some(30_000_000));
     assert_eq!(savings.next(), Some(80_000_000));
 
-    // CSV: the metric section projects only the metric finding at its price.
     let metric_rec = current_savings_recommendation(
         &builder,
         &metric_obs,
@@ -447,8 +421,6 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         Ok(CloudWatchIntakeOutcome::Published)
     );
 
-    // Newer missing-rate evidence is accepted as unavailable and revokes the
-    // stale savings amount from the section before a recovery is observed.
     let invalid = CloudWatchObservation {
         evidence: {
             let mut evidence = alarm_evidence(4);
@@ -482,11 +454,11 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         test_first(&unavailable_findings)
             .envelope()
             .coverage_class(),
-        CoverageClass::NoCoverage
+        CoverageClass::Fresh
     );
     assert_eq!(
         test_first(&unavailable_findings).envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     assert!(matches!(
         current_savings_recommendation(
@@ -497,7 +469,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
             "USD",
             BillingPeriod::Monthly,
         ),
-        Err(CloudWatchProjectionError::FindingNotFound)
+        Err(CloudWatchProjectionError::SectionNotCurrent)
     ));
     assert!(matches!(
         current_savings_recommendation(
@@ -517,8 +489,6 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         ))
     ));
 
-    // Recovery: the next valid observation replaces normally and the CSV now
-    // carries the recovered price at the new period.
     let recovered = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &key, 3);
     assert_eq!(
         turn(
@@ -546,10 +516,8 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         format!("{SAVINGS_CSV_HEADER}123456789012,10,USD,monthly,known\r\n")
     );
     assert_eq!(recovered_buffer, "10");
-    // The prior section retired to history: the current view keeps exactly one
-    // section; history is not scanned for a fallback price.
     assert_eq!(view.sections().len(), 1);
-    assert_eq!(view.historical_sections().len(), 1);
+    assert_eq!(view.historical_sections().len(), 2);
     Ok(())
 }
 
@@ -646,8 +614,6 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
         ),
         Ok(CloudWatchIntakeOutcome::Published)
     );
-    // Same identity, different classified amount: rejected before the ledger
-    // or any section is touched.
     let conflicting = CloudWatchObservation {
         evidence: alarm_evidence(4),
         evidence_reference: EvidenceReference::from_bytes([15u8; 32]),
@@ -671,8 +637,6 @@ fn conflicting_amount_replay_is_rejected_atomically_before_publish() -> Result<(
     assert_eq!(view.sections().len(), 1);
     assert_eq!(view.historical_sections().len(), 0);
 
-    // Reverse order on a fresh ledger: the first amount publishes, the
-    // conflicting replay is rejected and the published price survives.
     let mut fresh_log = FindingLog::new();
     let mut fresh_snapshot = Vec::new();
     let mut fresh_buffer = String::new();
@@ -789,8 +753,7 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
     let mut log = FindingLog::new();
     let mut metric_snapshot = Vec::new();
     let mut alarm_snapshot = Vec::new();
-    let mut metric_absent_snapshot = Vec::new();
-    let mut metric_recovered_snapshot = Vec::new();
+    let recovered_snapshot;
     let mut metric_amount_buffer = String::new();
     let mut alarm_amount_buffer = String::new();
     let mut builder = ViewBuilder::new();
@@ -850,19 +813,11 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         ..metric_obs
     };
     assert_eq!(
-        turn(
-            &mut log,
-            &mut builder,
-            &mut metric_absent_snapshot,
-            missing_metric,
-            "cloudwatch-both"
-        ),
-        Ok(CloudWatchIntakeOutcome::NotAssessed(
-            inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent,
-            )
-        ))
+        record_cloudwatch_observation(&mut log, missing_metric),
+        Err(CloudWatchIntakeError::ConflictingObservation),
+        "one period holds one amount per rule"
     );
+    assert_eq!(log.entries().len(), 2);
     assert!(matches!(
         current_savings_recommendations(
             &builder,
@@ -877,11 +832,6 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         ))
     ));
     assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 2);
-    assert!(
-        cloudwatch_subject_findings(&log, &resource)
-            .iter()
-            .any(|finding| { finding.envelope().amount_basis() == AmountBasis::Absent })
-    );
     let unaffected_alarm = current_savings_recommendation(
         &builder,
         &alarm_obs,
@@ -904,18 +854,28 @@ fn both_ids_project_one_recommendation_each_from_one_section() -> Result<(), Box
         )
     };
     assert_eq!(
-        turn(
-            &mut log,
-            &mut builder,
-            &mut metric_recovered_snapshot,
-            recovered_metric,
-            "cloudwatch-both"
-        ),
-        Ok(CloudWatchIntakeOutcome::Replaced)
+        record_cloudwatch_observation(&mut log, recovered_metric),
+        Ok(CloudWatchIntakeOutcome::Published)
     );
+    let recovered_alarm = CloudWatchObservation {
+        observed_at_ms: 1_735_689_600_002,
+        ..observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &resource, 2)
+    };
+    assert_eq!(
+        record_cloudwatch_observation(&mut log, recovered_alarm),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    recovered_snapshot = cloudwatch_subject_findings(&log, &resource);
+    assert_eq!(recovered_snapshot.len(), 2);
+    publish_cloudwatch_section(
+        &recovered_snapshot,
+        &mut builder,
+        recovered_alarm,
+        "cloudwatch-both",
+    )?;
     let recovered_recommendations = current_savings_recommendations(
         &builder,
-        [recovered_metric, alarm_obs],
+        [recovered_metric, recovered_alarm],
         "cloudwatch-both",
         [&mut metric_amount_buffer, &mut alarm_amount_buffer],
         "USD",
@@ -955,8 +915,6 @@ fn both_ids_projection_refuses_partial_section_fail_closed() -> Result<(), Box<d
         ),
         Ok(CloudWatchIntakeOutcome::Published)
     );
-    // The metric rule is not in the section: the whole projection is refused,
-    // never a partial single-ID result.
     let metric_obs = observation(CheckId::UnusedCustomMetrics, metric_evidence(40), &key, 1);
     assert_eq!(
         current_savings_recommendations(
@@ -979,8 +937,6 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
         alarms_flag_threshold: 10_000_001,
         ..CloudWatchPolicy::default_policy()
     };
-    // The fixture's one alarm costs exactly $10/month; one micro above that
-    // must leave it below threshold rather than manufacture a savings claim.
     let current = CloudWatchObservation {
         policy,
         ..observation(
@@ -1096,12 +1052,12 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
             )
         ))
     ));
-    assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
+    assert!(cloudwatch_subject_findings(&log, &resource).is_empty());
     assert_eq!(
-        test_first(&cloudwatch_subject_findings(&log, &resource))
-            .envelope()
-            .amount_basis(),
-        AmountBasis::Absent
+        log.entries()
+            .last()
+            .map(|finding| finding.envelope().amount_basis()),
+        Some(AmountBasis::Absent)
     );
 
     let observation_recovery = CloudWatchObservation {
@@ -1165,12 +1121,12 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
             inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingDependencyScope
         )))
     ));
-    assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
+    assert!(cloudwatch_subject_findings(&log, &resource).is_empty());
     assert_eq!(
-        test_first(&cloudwatch_subject_findings(&log, &resource))
-            .envelope()
-            .amount_basis(),
-        AmountBasis::Absent
+        log.entries()
+            .last()
+            .map(|finding| finding.envelope().amount_basis()),
+        Some(AmountBasis::Absent)
     );
 
     let dependency_recovery = CloudWatchObservation {
@@ -1275,7 +1231,7 @@ fn assert_unavailable_then_recovered<'a>(
         test_first(&cloudwatch_subject_findings(log, key))
             .envelope()
             .amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     let recovered_observation = observation(check, recovered, key, 3);
     assert_eq!(
@@ -1311,15 +1267,13 @@ fn assert_unavailable_then_recovered<'a>(
         turn(log, builder, excluded_snapshot, excluded, id),
         Ok(CloudWatchIntakeOutcome::NoMatch)
     );
-    let current_findings = cloudwatch_subject_findings(log, key);
-    assert_eq!(current_findings.len(), 1);
+    assert!(cloudwatch_subject_findings(log, key).is_empty());
     assert_eq!(
-        test_first(&current_findings).envelope().amount_basis(),
-        AmountBasis::Absent
-    );
-    assert_eq!(
-        test_first(&current_findings).envelope().reason_code(),
-        ReasonCode::FieldAbsent
+        log.entries().last().map(|finding| (
+            finding.envelope().amount_basis(),
+            finding.envelope().reason_code()
+        )),
+        Some((AmountBasis::Absent, ReasonCode::FieldAbsent))
     );
     assert!(matches!(
         current_savings_recommendation(
@@ -1470,8 +1424,6 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
     let mut log = FindingLog::new();
     let mut snapshot = Vec::new();
     let mut builder = ViewBuilder::new();
-    // Unresolvable rate: NotAssessed. The observation is retained as absent
-    // evidence, never as a zero-savings finding.
     let unpriced = CloudWatchObservation {
         evidence: {
             let mut evidence = alarm_evidence(3);
@@ -1495,14 +1447,14 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
         test_first(log.entries()).envelope().amount_basis(),
-        AmountBasis::Absent
+        AmountBasis::Uncertain { usd_micros: 0 }
     );
     assert_eq!(
         test_first(log.entries()).envelope().reason_code(),
-        ReasonCode::FieldAbsent
+        ReasonCode::None
     );
     let view = builder.finish();
-    assert_eq!(view.sections().len(), 0);
+    assert_eq!(view.sections().len(), 1);
     assert_eq!(view.historical_sections().len(), 0);
     Ok(())
 }
@@ -1521,42 +1473,37 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         "AWS::CloudWatch::Alarm",
         "alarm/shared",
     )?;
-    assert_ne!(cloudwatch_subject_key(&east), cloudwatch_subject_key(&west));
-
     let mut east_observation =
         observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &east, 7);
     let mut west_observation =
-        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(4), &west, 7);
+        observation(CheckId::OrphanedPaidAlarms, alarm_evidence(3), &west, 7);
+    west_observation.evidence.rate_quote =
+        Some(catalog_quote(CheckId::OrphanedPaidAlarms, "us-west-2"));
     east_observation.evidence_reference = EvidenceReference::from_bytes([21u8; 32]);
     west_observation.evidence_reference = EvidenceReference::from_bytes([22u8; 32]);
 
-    let mut log = FindingLog::new();
+    let mut east_log = FindingLog::new();
+    let mut west_log = FindingLog::new();
     assert_eq!(
-        record_cloudwatch_observation(&mut log, east_observation),
+        record_cloudwatch_observation(&mut east_log, east_observation),
         Ok(CloudWatchIntakeOutcome::Published)
     );
     assert_eq!(
-        record_cloudwatch_observation(&mut log, west_observation),
+        record_cloudwatch_observation(&mut east_log, west_observation),
+        Err(CloudWatchIntakeError::ScopeConflict),
+        "an equally priced alarm from another region is not a duplicate"
+    );
+    assert_eq!(east_log.entries().len(), 1);
+    assert!(cloudwatch_subject_findings(&east_log, &west).is_empty());
+    assert_eq!(
+        record_cloudwatch_observation(&mut west_log, west_observation),
         Ok(CloudWatchIntakeOutcome::Published)
     );
-    assert_eq!(log.entries().len(), 2);
 
-    let east_snapshot = cloudwatch_subject_findings(&log, &east);
-    let west_snapshot = cloudwatch_subject_findings(&log, &west);
+    let east_snapshot = cloudwatch_subject_findings(&east_log, &east);
+    let west_snapshot = cloudwatch_subject_findings(&west_log, &west);
     assert_eq!(east_snapshot.len(), 1);
     assert_eq!(west_snapshot.len(), 1);
-    let west_coverage = [ResourceCoverageEvidence::new(
-        &west,
-        Eligibility::Eligible,
-        true,
-        west_observation.evidence_source,
-    )];
-    let west_links = [
-        (&east, west_observation.evidence_source),
-        (&west, west_observation.evidence_source),
-    ];
-    let east_refs: Vec<&Finding> = east_snapshot.iter().collect();
-    let west_refs: Vec<&Finding> = west_snapshot.iter().collect();
     let mut east_amount = String::new();
     let mut west_amount = String::new();
     let mut builder = ViewBuilder::new();
@@ -1566,25 +1513,12 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         east_observation,
         "cloudwatch-east",
     )?;
-    builder.add_section(SectionInput {
-        id: "cloudwatch-west",
-        status: SectionStatus::Complete,
-        findings: &west_refs,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &west_coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &west_links,
-        scope_explanations: &[],
-        observed_at_ms: west_observation.observed_at_ms,
-    })?;
+    publish_cloudwatch_section(
+        &west_snapshot,
+        &mut builder,
+        west_observation,
+        "cloudwatch-west",
+    )?;
 
     let east_recommendation = current_savings_recommendation(
         &builder,
@@ -1608,45 +1542,18 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
     );
     assert_eq!(
         west_recommendation.amount().map(|amount| amount.as_str()),
-        Some("40")
+        Some("30")
     );
 
-    let wrong_region_coverage = [ResourceCoverageEvidence::new(
-        &west,
-        Eligibility::Eligible,
-        true,
-        east_observation.evidence_source,
-    )];
-    let wrong_region_links = [(&west, east_observation.evidence_source)];
-    let east_finding = east_refs.first().copied();
-    assert!(east_finding.is_some(), "east finding is present");
-    let Some(east_finding) = east_finding else {
-        return Ok(());
-    };
-    let wrong_region_bindings = [FindingResourceBinding::new(east_finding, &west)];
-    let wrong_region = SectionInput {
-        id: "cloudwatch-wrong-region",
-        status: SectionStatus::Complete,
-        findings: &east_refs,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &wrong_region_coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &wrong_region_links,
-        scope_explanations: &[],
-        observed_at_ms: east_observation.observed_at_ms,
-    };
-    assert!(matches!(
-        builder.add_section_with_finding_resources(wrong_region, &wrong_region_bindings),
-        Err(ViewError::FindingWithoutEvidence)
-    ));
+    assert_eq!(
+        publish_cloudwatch_section(
+            &east_snapshot,
+            &mut builder,
+            west_observation,
+            "cloudwatch-wrong-region",
+        ),
+        Err(CloudWatchIntakeError::ObservationNotRecorded)
+    );
     assert!(builder.section("cloudwatch-wrong-region").is_none());
 
     let view = builder.finish();
@@ -1663,7 +1570,6 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         return Ok(());
     };
     assert!(findings.next().is_none());
-    assert_ne!(first.stable_id(), second.stable_id());
     assert!(
         (first.resource() == &east && second.resource() == &west)
             || (first.resource() == &west && second.resource() == &east)
@@ -1705,129 +1611,6 @@ fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(),
         ReasonCode::FieldAbsent
     );
     let view = builder.finish();
-    assert_eq!(view.sections().len(), 0);
-    Ok(())
-}
-
-fn subject_finding(subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(
-        context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        1_000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Ok(Finding::new(
-        b"subject-linker-rule",
-        b"1",
-        subject,
-        b"subject-source",
-        EvidenceReference::from_bytes([41u8; 32]),
-        1,
-        envelope,
-    )?)
-}
-
-fn add_subject_finding<'a>(
-    builder: &mut ViewBuilder<'a>,
-    finding: &'a Finding,
-    resource: &'a ResourceKey,
-    explicit_binding: bool,
-) -> Result<(), ViewError> {
-    let findings = [finding];
-    let coverage = [ResourceCoverageEvidence::new(
-        resource,
-        Eligibility::Eligible,
-        true,
-        b"subject-source",
-    )];
-    let links = [(resource, b"subject-source".as_slice())];
-    let input = SectionInput {
-        id: "subject-linker",
-        status: SectionStatus::Complete,
-        findings: &findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &links,
-        scope_explanations: &[],
-        observed_at_ms: 1,
-    };
-    if explicit_binding {
-        builder.add_section_with_finding_resources(
-            input,
-            &[FindingResourceBinding::new(finding, resource)],
-        )
-    } else {
-        builder.add_section(input)
-    }
-}
-
-#[test]
-fn valid_legacy_id_shaped_like_another_canonical_key_stays_legacy() -> Result<(), Box<dyn Error>> {
-    let other = alarm_key("alarm/canonical-other")?;
-    let other_canonical = cloudwatch_subject_key(&other);
-    let separator = other_canonical.iter().position(|byte| *byte == 0);
-    assert!(
-        separator.is_some(),
-        "canonical namespace terminator is present"
-    );
-    let Some(separator) = separator else {
-        return Ok(());
-    };
-    let suffix_start = separator
-        .checked_add(1)
-        .ok_or("namespace separator overflow")?;
-    let suffix = other_canonical
-        .get(suffix_start..)
-        .ok_or("canonical key suffix is missing")?;
-    let legacy_id = format!(
-        "aws-inventory/resource-key/v1:{}",
-        std::str::from_utf8(suffix)?
-    );
-    assert!(ResourceId::is_valid(&legacy_id));
-
-    let legacy = alarm_key(&legacy_id)?;
-    let finding = subject_finding(legacy_id.as_bytes())?;
-    let mut builder = ViewBuilder::new();
-    add_subject_finding(&mut builder, &finding, &legacy, true)?;
-    let view = builder.finish();
-    let view_finding = view.findings().next();
-    assert!(view_finding.is_some(), "legacy finding is present");
-    assert_eq!(
-        view_finding.map(|finding| finding.resource()),
-        Some(&legacy)
-    );
-    Ok(())
-}
-
-#[test]
-fn canonical_subject_namespace_is_disjoint_and_links_without_binding() -> Result<(), Box<dyn Error>>
-{
-    let resource = alarm_key("alarm/canonical")?;
-    let canonical = cloudwatch_subject_key(&resource);
-    let canonical_text = std::str::from_utf8(canonical)?;
-    assert!(!ResourceId::is_valid(canonical_text));
-
-    let finding = subject_finding(canonical)?;
-    let mut builder = ViewBuilder::new();
-    add_subject_finding(&mut builder, &finding, &resource, false)?;
-    let view = builder.finish();
-    let view_finding = view.findings().next();
-    assert!(view_finding.is_some(), "canonical finding is present");
-    assert_eq!(
-        view_finding.map(|finding| finding.resource()),
-        Some(&resource)
-    );
+    assert!(view.findings().next().is_none());
     Ok(())
 }

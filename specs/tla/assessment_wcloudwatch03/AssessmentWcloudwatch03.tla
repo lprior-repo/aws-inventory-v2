@@ -54,16 +54,12 @@ Input(check, ev) == [check |-> check, ev |-> ev, billing_period |-> "monthly",
                      subject |-> IF check = "unused-custom-metrics"
                                  THEN "metric-a" ELSE "alarm-a"]
 
-\* Both deployed happy examples with catalog-bound USD-micros rates.
 MetricPricedInput == Input("unused-custom-metrics",
     Metric(40, 0, 0, 90, 2000000, 0, 1))
 AlarmPricedInput == Input("orphaned-paid-alarms",
     Alarm("standard", 0, 3, 0, 14, 10000000, 0))
 
-\* The classifier still knows monthly cost, but the savings CSV boundary
-\* rejects a request to label that amount as annual without conversion.
 AlarmAnnualProjectionInput == [AlarmPricedInput EXCEPT !.billing_period = "annual"]
-\* Adverse: the resolved rate removed (MissingValue) => not assessed.
 MetricNoRateInput == [Input("unused-custom-metrics",
     Metric(40, 0, 0, 90, MissingValue, 0, 1)) EXCEPT !.ev.rate_failure = MissingRateReason]
 MetricExcludedInput == Input("unused-custom-metrics",
@@ -110,7 +106,6 @@ MetricImpossibleDateInput == Input("unused-custom-metrics",
     [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.resolved_on = 20250229])
 MetricWrongTermInput == Input("unused-custom-metrics",
     [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.term = "Reserved"])
-\* Edge: cost exactly at the gate, plus zero-count adverse inputs.
 MetricBoundaryInput == Input("unused-custom-metrics",
     Metric(1, 0, 0, 90, 10000, 0, 1))
 MetricBelowBoundaryInput == Input("unused-custom-metrics",
@@ -132,7 +127,6 @@ AllInputs == {MetricPricedInput, MetricSiblingPricedInput, AlarmPricedInput, Met
                MetricWrongSourceInput, MetricImpossibleDateInput,
                MetricWrongTermInput, AlarmAnnualProjectionInput}
 
-\* The signal gates, mirroring cargo `classify` in wcloudwatch03.rs.
 ExclusionOf(input) ==
     IF input.ev.protection = 1
     THEN "protection"
@@ -196,7 +190,6 @@ CountInRange(input) ==
     THEN input.ev.count >= 0 /\ input.ev.count <= MaxBillableUnits
     ELSE input.ev.orphaned >= 0 /\ input.ev.orphaned <= MaxBillableUnits
 
-\* A zero proven quantity is not an eligible billable resource.
 NonZeroQuantity(input) ==
     IF input.check = "unused-custom-metrics"
     THEN input.ev.count > 0
@@ -251,6 +244,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {Result(i) : i \in AllInputs}
 
+SavingsValues == {PricedSavings(input) : input \in AllInputs}
+
 ResourceKeys == {<<"unused-custom-metrics", "metric-a">>,
                  <<"unused-custom-metrics", "metric-b">>,
                  <<"orphaned-paid-alarms", "alarm-a">>}
@@ -261,19 +256,22 @@ VARIABLES phase, call, public_result, consumer_result, history, publication,
 vars == <<phase, call, public_result, consumer_result, history, publication,
           active_savings, current_results, savings_history>>
 
+NoResult ==
+    [classification |-> "none", savings |-> 0,
+     check |-> "", input |-> MetricPricedInput,
+     subject |-> "metric-a", reason |-> "none",
+     billing_period |-> "monthly"]
+
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
-    /\ public_result = [classification |-> "none", savings |-> 0,
-                        check |-> "", input |-> MetricPricedInput,
-                        subject |-> "metric-a", reason |-> "none",
-                        billing_period |-> "monthly"]
-    /\ consumer_result = public_result
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
     /\ active_savings = [key \in ResourceKeys |-> 0]
-    /\ current_results = [key \in ResourceKeys |-> "none"]
+    /\ current_results = [key \in ResourceKeys |-> NoResult]
     /\ savings_history = <<>>
 
 Evaluate ==
@@ -311,14 +309,14 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain \/ public_result.check = ""
-    /\ consumer_result \in ResultDomain \/ consumer_result.check = ""
+    /\ public_result \in {NoResult} \cup ResultDomain
+    /\ consumer_result \in {NoResult} \cup ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..1000000000} \cup {<<>>}
-    /\ active_savings \in [ResourceKeys -> 0..1000000000]
-    /\ current_results \in [ResourceKeys -> ({"none"} \cup ResultDomain)]
-    /\ savings_history \in Seq([ResourceKeys -> 0..1000000000])
+    /\ publication \in {<<n>> : n \in SavingsValues} \cup {<<>>}
+    /\ active_savings \in [ResourceKeys -> SavingsValues]
+    /\ current_results \in [ResourceKeys -> ({NoResult} \cup ResultDomain)]
+    /\ savings_history \in Seq([ResourceKeys -> SavingsValues])
     /\ Len(savings_history) = Len(history)
 
 EvidenceTypes ==
@@ -401,7 +399,7 @@ ConsumerBoundaryMatchesPublic ==
 
 NoStaleSavings ==
     \A key \in ResourceKeys :
-        IF current_results[key] = "none"
+        IF current_results[key].classification = "none"
         THEN active_savings[key] = 0
         ELSE IF current_results[key].classification # "priced"
              THEN active_savings[key] = 0

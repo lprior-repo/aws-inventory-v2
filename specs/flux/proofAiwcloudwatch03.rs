@@ -1,5 +1,3 @@
-//! Flux checks call the same pure CloudWatch decision core used in production.
-
 #[path = "../../crates/assessment/src/waste/wcloudwatch03/flux_core.rs"]
 mod flux_core;
 

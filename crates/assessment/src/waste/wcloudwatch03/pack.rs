@@ -1,24 +1,10 @@
-//! wcloudwatch03 consumer boundary: pack-level evaluation over the two
-//! CloudWatch check IDs.
-//!
-//! The one public API is [`evaluate_pack`]: it runs the pure `classify` core
-//! for each (check, subject) pair, keeps only that ID's own evidence and priced
-//! component, drops duplicates by stable (check ID, subject) key so no subject
-//! is ever double counted, and applies all-or-nothing failure: one malformed or
-//! missing-evidence item fails the whole pack closed rather than publishing
-//! partial results. Output is deterministically sorted by ID then subject.
-//! Duplicate evidence and protection/retention exclusions never produce a
-//! savings claim.
-
 use super::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, ExclusionReason,
     NotAssessedReason, classify,
 };
 
-/// Hard cap on pack inputs so a runaway caller is rejected, not absorbed.
 pub const MAX_PACK_ITEMS: usize = 256;
 
-/// A stable subject identity: one AWS resource in one account/region.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SubjectKey {
     pub account: String,
@@ -27,8 +13,6 @@ pub struct SubjectKey {
 }
 
 impl SubjectKey {
-    /// Fail-closed constructor: no empty component is accepted, and every
-    /// component is length-bounded.
     pub fn new(
         account: impl Into<String>,
         region: impl Into<String>,
@@ -52,45 +36,30 @@ impl SubjectKey {
     }
 }
 
-/// One inbound pack entry: which check to run, against which subject, with the
-/// evidence observed for that subject.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackInput {
     pub check: CheckId,
     pub subject: SubjectKey,
-    /// Timestamp of this input's observation; the price quote must have been
-    /// resolved for the same UTC calendar date.
     pub observed_at_ms: u64,
     pub evidence: CloudWatchEvidence,
 }
 
-/// Why a pack was refused outright.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackRejection {
-    /// More than [`MAX_PACK_ITEMS`] entries.
     TooManyItems,
-    /// An entry failed closed: unknown or partial evidence is never a negative
-    /// or a zero, and never a silent drop.
     NotAssessed(NotAssessedReason),
     ConflictingDuplicate,
 }
 
-/// One published pack finding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
-    /// The stable check ID string, e.g. `"wcloudwatch03.unused_custom_metrics"`.
     pub check_id: &'static str,
     pub subject: SubjectKey,
-    /// Monthly savings in USD micros; present only for priced
-    /// results.
     pub monthly_savings: i128,
-    /// Remediation guidance; blocked whenever an exclusion applies.
     pub remediation: &'static str,
 }
 
 impl Finding {
-    /// Cleanup guidance is suppressed whenever protection or retention blocks
-    /// it.
     pub fn cleanup_blocked(&self, classification: Classification) -> bool {
         matches!(
             classification,
@@ -100,7 +69,6 @@ impl Finding {
     }
 }
 
-/// Outcome for one pack: either published findings or a single refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PackOutcome {
     Published(Vec<Finding>),
@@ -135,8 +103,6 @@ fn has_conflicting_duplicate(inputs: &[PackInput], policy: CloudWatchPolicy) -> 
     })
 }
 
-/// The consumer boundary: classify every entry through the one shared core,
-/// then publish or refuse the whole pack. Never publishes a partial result.
 pub fn evaluate_pack(inputs: &[PackInput], policy: CloudWatchPolicy) -> PackOutcome {
     if inputs.len() > MAX_PACK_ITEMS {
         return PackOutcome::Rejected(PackRejection::TooManyItems);

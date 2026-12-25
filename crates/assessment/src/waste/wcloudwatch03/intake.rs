@@ -1,34 +1,3 @@
-//! wcloudwatch03 intake — evidence-to-savings adapter for the two CloudWatch
-//! checks.
-//!
-//! CloudWatch-specific intake path shaped after the shared backup intake
-//! reference (kept there; not copied into a dependency): observations enter
-//! through the canonical ledger [`FindingLog::record_observation`] keyed on a
-//! canonical [`ResourceKey`] subject and this check's rule ID, then one
-//! section per subject carries that subject's findings and is published with
-//! [`ViewBuilder`] (add on first publish, replace afterwards). Savings input
-//! is built ONLY from the CURRENT published section's finding, matched by
-//! exact rule identity and observation period — never `.first()` — so a
-//! section with several subjects projects exactly the requested finding. A
-//! replaced section is retired to history as `Unavailable` by the builder, so
-//! a stale historical price never stays current.
-//!
-//! Recording and publishing are separate turns. A published view borrows its
-//! findings, so the ledger cannot stay mutably borrowed while the view is
-//! projected: [`record_cloudwatch_observation`] performs the ledger turn
-//! alone, [`cloudwatch_subject_findings`] snapshots the subject's current
-//! findings (`Finding` is `Copy`), and [`publish_cloudwatch_section`] builds
-//! or replaces the section from that snapshot. A caller that republishes after
-//! further ledger turns keeps each snapshot alive for as long as the sections
-//! built from it, so retired history never dangles and the ledger stays
-//! writable between publications.
-//!
-//! Missing assessments and exclusions are recorded as an absent, no-coverage
-//! observation and published like any newer result, retiring any earlier
-//! priced assessment. Projection still returns the classifier's specific
-//! reason and never falls back to the older section. A later valid observation
-//! replaces that unavailable state normally.
-
 use inventory_core::inventory::{InventoryError, ResourceKey};
 
 const MICROS_PER_UNIT: u64 = 1_000_000;
@@ -47,34 +16,25 @@ use crate::waste::wcloudwatch03::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, NotAssessedReason, classify,
 };
 
-/// The ledger subject identity is the AWS resource ID, matching the shared
-/// finding-resource binding contract. Account and region isolation is provided
-/// by one `FindingLog` per (account, region).
 pub fn cloudwatch_subject_key(resource: &ResourceKey) -> &[u8] {
     resource.id.as_str().as_bytes()
 }
 
-fn cloudwatch_scope(resource: &ResourceKey) -> [u8; 16] {
-    let mut scope = *b"aws/000000000000";
-    for (destination, source) in scope
-        .iter_mut()
-        .skip(4)
-        .zip(resource.account.as_str().bytes())
-    {
-        *destination = source;
-    }
-    scope
+fn cloudwatch_scope(resource: &ResourceKey) -> [u8; 32] {
+    *resource.digest().as_bytes()
 }
 
-/// Stable rule IDs — one per check, matching [`CheckId::as_str`].
+fn finding_has_scope(finding: &Finding, scope: &[u8; 32]) -> bool {
+    match finding.envelope().context().scope() {
+        ResourceScope::Known(id) => id.as_bytes() == scope,
+        ResourceScope::Unknown => false,
+    }
+}
+
 pub const METRIC_RULE_ID: &[u8] = b"wcloudwatch03.unused_custom_metrics";
 pub const ALARM_RULE_ID: &[u8] = b"wcloudwatch03.orphaned_paid_alarms";
 const RULE_VERSION: &[u8] = b"1";
 
-/// Proved, bounded observation for one subject at one period. It carries no
-/// amount and no rule ID: both come only from [`classify`] and
-/// [`rule_id_for`], so a caller cannot override the price or bind the
-/// observation to a different rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudWatchObservation<'a> {
     pub check: CheckId,
@@ -87,7 +47,6 @@ pub struct CloudWatchObservation<'a> {
     pub observed_at_ms: u64,
 }
 
-/// Errors surfaced by this intake adapter.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CloudWatchIntakeError {
     #[error("observation rejected by finding log: {0}")]
@@ -96,6 +55,8 @@ pub enum CloudWatchIntakeError {
     View(#[from] ViewError),
     #[error("same CloudWatch observation identity carries conflicting classified amounts")]
     ConflictingObservation,
+    #[error("the finding log already holds this resource ID for another account or region")]
+    ScopeConflict,
     #[error(
         "evidence is insufficient to assess this observation ({0:?}); no savings claim is made"
     )]
@@ -111,14 +72,20 @@ pub enum CloudWatchIntakeError {
 }
 
 fn finding_matches_observation(finding: &Finding, observation: &CloudWatchObservation<'_>) -> bool {
+    finding_has_observation_identity(finding, observation)
+        && finding_has_scope(finding, &cloudwatch_scope(observation.resource))
+}
+
+fn finding_has_observation_identity(
+    finding: &Finding,
+    observation: &CloudWatchObservation<'_>,
+) -> bool {
     finding.rule_id() == rule_id_for(observation.check)
         && finding.rule_version() == RULE_VERSION
         && finding.subject_key() == cloudwatch_subject_key(observation.resource)
         && finding.period() == observation.period
 }
 
-/// The sole observation-to-ledger amount conversion. Both recording and
-/// projection call this helper, so neither can supply an independent price.
 fn classification_amount_basis(
     classification: Classification,
 ) -> Result<AmountBasis, CloudWatchIntakeError> {
@@ -240,23 +207,15 @@ fn classified_observation_input<'a>(
     ))
 }
 
-/// Outcome of one intake turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloudWatchIntakeOutcome {
-    /// First priced or assessed-zero observation for this subject/period.
     Published,
-    /// Identical re-observation; the current section stays as published.
     Duplicate,
-    /// Newer observation superseded the prior one; section replaced and the
-    /// previous one retired to history as unavailable.
     Replaced,
-    /// A newer input was accepted but cannot support a savings assessment.
     NotAssessed(NotAssessedReason),
-    /// A newer input proves the resource is excluded or no longer matches.
     NoMatch,
 }
 
-/// Why a current savings projection is refused.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CloudWatchProjectionError {
     #[error("observation rejected by CloudWatch intake: {0}")]
@@ -279,9 +238,6 @@ pub enum CloudWatchProjectionError {
     UnsupportedBillingPeriod,
 }
 
-/// Return a duplicate decision only for a fully valid matching observation.
-/// Invalid replays return `Ok(None)` so the canonical recorder retains its
-/// rejected-replay audit behavior instead of being bypassed.
 fn validated_duplicate_outcome(
     log: &FindingLog,
     observation: &CloudWatchObservation<'_>,
@@ -290,10 +246,13 @@ fn validated_duplicate_outcome(
     let Some(existing) = log
         .entries()
         .iter()
-        .find(|existing| finding_matches_observation(existing, observation))
+        .find(|existing| finding_has_observation_identity(existing, observation))
     else {
         return Ok(None);
     };
+    if !finding_has_scope(existing, &cloudwatch_scope(observation.resource)) {
+        return Err(CloudWatchIntakeError::ScopeConflict);
+    }
     let validated = Envelope::new(
         input.context,
         input.coverage_class,
@@ -325,16 +284,6 @@ fn validated_duplicate_outcome(
     Ok(Some(CloudWatchIntakeOutcome::Duplicate))
 }
 
-/// Record one observation in the ledger. Invalid envelopes are rejected before
-/// a section is touched. Classified NotAssessed, exclusion, and no-match
-/// results are recorded as absent evidence and revoke any earlier price. The
-/// classified amount comes only from [`classify`]; callers cannot supply or
-/// override a price.
-///
-/// Units: the resolved catalog quote and classified `monthly_savings` are USD
-/// micros per unit-month and USD micros, respectively. The checked amount is
-/// stored directly in the ledger's USD-micros representation; CSV projection
-/// renders those micros as a USD amount string.
 pub fn record_cloudwatch_observation(
     log: &mut FindingLog,
     observation: CloudWatchObservation<'_>,
@@ -345,8 +294,6 @@ pub fn record_cloudwatch_observation(
         &cloudwatch_scope(observation.resource),
     )?;
     let (input, outcome) = classified_observation_input(&observation, subject_key, context)?;
-    // Reject conflicts and accept identical valid replays before any ledger
-    // mutation. Invalid replays fall through to the canonical recorder.
     if let Some(CloudWatchIntakeOutcome::Duplicate) =
         validated_duplicate_outcome(log, &observation, &input)?
     {
@@ -363,17 +310,17 @@ pub fn record_cloudwatch_observation(
     })
 }
 
-/// Snapshot one subject's current findings. The copies let a published view
-/// borrow stable findings without holding a borrow of the ledger, so further
-/// observations can still be recorded between publications.
 pub fn cloudwatch_subject_findings(log: &FindingLog, resource: &ResourceKey) -> Vec<Finding> {
     let subject_key = cloudwatch_subject_key(resource);
+    let scope = cloudwatch_scope(resource);
     log.entries()
         .iter()
         .filter(|finding| finding.subject_key() == subject_key)
+        .filter(|finding| finding_has_scope(finding, &scope))
         .filter(|finding| {
             !log.entries().iter().any(|newer| {
                 newer.subject_key() == subject_key
+                    && finding_has_scope(newer, &scope)
                     && newer.rule_id() == finding.rule_id()
                     && newer.rule_version() == finding.rule_version()
                     && newer.period() > finding.period()
@@ -384,11 +331,6 @@ pub fn cloudwatch_subject_findings(log: &FindingLog, resource: &ResourceKey) -> 
         .collect()
 }
 
-/// Build and publish or replace the current section from a findings snapshot.
-/// The section carries every finding for this observation's subject, so a
-/// subject holding both a priced metric and a priced alarm finding stays fully
-/// represented. The snapshot must outlive every section built from it,
-/// including sections retired to history.
 pub fn publish_cloudwatch_section<'view>(
     snapshot: &'view [Finding],
     builder: &mut ViewBuilder<'view>,
@@ -471,9 +413,6 @@ pub fn publish_cloudwatch_section<'view>(
         scope_explanations: &[],
         observed_at_ms: observation.observed_at_ms,
     };
-    // First publish adds; every later turn replaces so the current section
-    // always mirrors the ledger. A retired section id stays rejected and is
-    // re-added through the same replace path, so no section state is guessed.
     match builder.section(section_id) {
         Some(_) => {
             builder.replace_section_with_finding_resources(input, &bindings)?;
@@ -485,18 +424,6 @@ pub fn publish_cloudwatch_section<'view>(
     }
 }
 
-/// Savings recommendation built ONLY from the current published section,
-/// matched by exact rule identity and period — never by section position.
-///
-/// Returns [`CloudWatchProjectionError::SectionNotCurrent`] when the section
-/// has never been published or is no longer current, and
-/// [`CloudWatchProjectionError::FindingNotFound`] when the current section
-/// does not carry the requested finding. No historical fallback: the generic
-/// CSV matcher also searches history, so callers must treat these errors as
-/// "no current claim".
-///
-/// The caller supplies the amount buffer, so the returned recommendation
-/// borrows it directly and the CSV projection needs no extra copy.
 pub fn current_savings_recommendation<'view, 'a>(
     builder: &'view ViewBuilder<'a>,
     observation: &CloudWatchObservation<'_>,
@@ -530,24 +457,15 @@ where
     let amount =
         priced_amount_micros(finding.finding()).ok_or(CloudWatchProjectionError::NoPricedAmount)?;
     write_amount(amount_buffer, amount)?;
-    // `&mut *amount_buffer` reborrows the same buffer: the recommendation
-    // carries the caller's buffer contents without any intermediate owned
-    // copy, and the buffer outlives the recommendation.
     SavingsRecommendationInput::new(finding, Some(&*amount_buffer), currency, billing_period)
         .map_err(CloudWatchProjectionError::Input)
 }
 
-/// Bounded write of a non-negative USD micros figure into the caller's amount
-/// buffer as a USD amount string, with no temporary formatting allocation.
 fn write_amount(amount_buffer: &mut String, amount: u64) -> Result<(), CloudWatchProjectionError> {
     amount_buffer.clear();
     append_usd(amount_buffer, amount)
 }
 
-/// Project one savings recommendation per priced finding for the SAME subject
-/// section across BOTH check IDs. The section carries every finding for the
-/// subject; each check's rule identity and observation period are matched
-/// exactly, and only that ID's own priced amount is projected.
 pub fn current_savings_recommendations<'view, 'a>(
     builder: &'view ViewBuilder<'a>,
     observations: [CloudWatchObservation<'_>; 2],
@@ -597,11 +515,6 @@ where
     Ok(recommendations)
 }
 
-/// Price one observation through the same validated path as recording and
-/// projection: only a `Priced` result whose rate quote matches the observation
-/// carries a savings amount, returned as USD micros. Below-threshold,
-/// not-assessed, ineligible and excluded outcomes all yield `None` — never a
-/// guessed number and never a zero dressed up as a price.
 pub fn observation_amount(observation: &CloudWatchObservation<'_>) -> Option<u64> {
     match classified_amount_basis(observation) {
         Ok(AmountBasis::Gross { usd_micros }) => Some(usd_micros),
@@ -609,8 +522,6 @@ pub fn observation_amount(observation: &CloudWatchObservation<'_>) -> Option<u64
     }
 }
 
-/// Extract a priced monthly amount only from a fully assessed finding: fresh
-/// coverage, no review reason, eligible, known scope, gross basis.
 fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     let envelope = finding.envelope();
     let eligible = envelope.context().eligibility() == Eligibility::Eligible;
@@ -628,12 +539,6 @@ fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-/// Bounded USD rendering of a non-negative USD micros figure: whole dollars
-/// for an exact dollar amount, otherwise dollars plus a fractional part of up
-/// to six digits with trailing zeros trimmed. ASCII digits and at most one
-/// decimal point only — no sign, no exponent, no grouping — and within the
-/// savings input's 64-byte amount limit (20 whole digits + '.' + 6 fraction
-/// digits).
 #[cfg(test)]
 fn usd_string(usd_micros: u64) -> Result<String, CloudWatchProjectionError> {
     let mut text = String::new();
@@ -641,7 +546,6 @@ fn usd_string(usd_micros: u64) -> Result<String, CloudWatchProjectionError> {
     Ok(text)
 }
 
-/// Shared bounded rendering for caller-provided buffers and test conveniences.
 fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjectionError> {
     const MAX_WHOLE_DIGITS: usize = 20;
     const FRACTION_DIGITS: usize = 6;
@@ -685,7 +589,6 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
     Ok(())
 }
 
-/// Append the ASCII decimal digits of a non-negative `u64` (at most 20).
 fn push_digits(text: &mut String, value: u64) {
     if value == 0 {
         text.push('0');
@@ -721,7 +624,6 @@ fn push_digits(text: &mut String, value: u64) {
     }
 }
 
-/// Convenience for constructing a canonical [`ResourceKey`] from string parts.
 pub fn cloudwatch_resource_key(
     account: &str,
     region: &str,
@@ -737,7 +639,6 @@ pub fn cloudwatch_resource_key(
     })
 }
 
-/// Map a check to the rule ID this adapter binds for it.
 pub fn rule_id_for(check: CheckId) -> &'static [u8] {
     match check {
         CheckId::UnusedCustomMetrics => METRIC_RULE_ID,
@@ -821,11 +722,6 @@ mod tests {
         }
     }
 
-    /// One ledger turn plus publication from a fresh snapshot. Every
-    /// publication needs its own snapshot variable, declared before the
-    /// builder, because a published section borrows its snapshot; ledger-only
-    /// turns (duplicates, rejected conflicts) call
-    /// [`record_cloudwatch_observation`] directly.
     fn turn<'a>(
         log: &mut FindingLog,
         builder: &mut ViewBuilder<'a>,
@@ -943,8 +839,6 @@ mod tests {
         ));
         assert_eq!(first.evidence_period(), 1);
 
-        // Missing rate supersedes the priced state so no later projection can
-        // mistake yesterday's savings amount for current evidence.
         let invalid = CloudWatchObservation {
             evidence: {
                 let mut evidence = alarm_evidence(4);
@@ -1014,7 +908,6 @@ mod tests {
         ));
         assert_eq!(current.evidence_period(), 2);
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
-        // The superseded publication is retired, never left current.
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
         assert_eq!(view.historical_sections().len(), 1);
@@ -1117,8 +1010,6 @@ mod tests {
             turn(&mut log, &mut builder, &mut priced_snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        // Protected resources are excluded; the current finding carries no
-        // savings, so the earlier paid-alarm amount cannot remain claimable.
         let excluded = CloudWatchObservation {
             evidence: CloudWatchEvidence {
                 protection: Some(true),
@@ -1427,7 +1318,7 @@ mod tests {
                 .map(|entry| entry.envelope().amount_basis()),
             Some(AmountBasis::Absent)
         );
-        assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
+        assert!(cloudwatch_subject_findings(&log, &key).is_empty());
         let recovery = observation(&key, 3, 1);
         assert_eq!(
             turn(&mut log, &mut builder, &mut recovery_snapshot, recovery),
@@ -1459,8 +1350,6 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, first),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        // Asking for a period the current section does not carry fails instead
-        // of matching the historical finding the generic matcher would find.
         let stale = observation(&key, 9, 3);
         assert_eq!(
             current_savings_recommendation(
@@ -1505,8 +1394,6 @@ mod tests {
             turn(&mut log, &mut builder, &mut priced_snapshot, priced),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        // Same identity, different classified amount: rejected before the
-        // builder is touched, so the published section and its price survive.
         let conflicting = CloudWatchObservation {
             evidence: alarm_evidence(4),
             evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
@@ -1672,8 +1559,6 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, alarm_obs),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        // The metric rule is not in the section: refusing the whole
-        // projection is fail closed, never a partial single-ID result.
         let metric_obs = CloudWatchObservation {
             check: CheckId::UnusedCustomMetrics,
             evidence: CloudWatchEvidence {
