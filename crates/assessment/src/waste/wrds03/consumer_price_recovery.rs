@@ -117,11 +117,12 @@ fn fractional_micro_month_price_is_priced_and_truncates_after_excess_product() {
             .with_proxy_item_price(quote, finding)
             .expect("sub-micro monthly cost is priced");
         assert_eq!(bound.cost.usd_micros_per_month, Some(10_080));
+        assert_eq!(bound.cost.scaled_units_per_month, Some(100_800_720));
         let assessment = assess_rds(view, &[bound]);
         assert_eq!(assessment.publication().len(), 1);
         assert_eq!(
             assessment.items()[0].priced_monthly_savings_micros(),
-            Some(151_200)
+            Some(151_201)
         );
     });
 }

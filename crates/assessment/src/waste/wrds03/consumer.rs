@@ -16,6 +16,7 @@ pub(super) struct PricingBinding {
     source_sha256: [u8; 32],
     sku_digest: [u8; 32],
     usd_micros_per_month: i128,
+    scaled_units_per_month: i128,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,11 +190,13 @@ fn cost_from_proxy_item_price(
     {
         return Err(RdsPricingError::StalePrice);
     }
+    let scaled_units = price.priced().amount().scaled_units();
     let monthly_micros =
-        super::flux_core::scaled_usd_to_micros(price.priced().amount().scaled_units())
+        super::flux_core::scaled_usd_to_micros(scaled_units)
             .ok_or(RdsPricingError::InexactMonthlyCost)?;
     Ok(ComponentCost {
         usd_micros_per_month: Some(monthly_micros),
+        scaled_units_per_month: Some(scaled_units),
         pricing_binding: Some(PricingBinding {
             resource_digest: *binding.resource.digest().as_bytes(),
             stable_id: *binding.stable_id.as_bytes(),
@@ -205,6 +208,7 @@ fn cost_from_proxy_item_price(
             source_sha256: *source.source_sha256(),
             sku_digest: *blake3::hash(offer.sku().as_bytes()).as_bytes(),
             usd_micros_per_month: monthly_micros,
+            scaled_units_per_month: scaled_units,
         }),
     })
 }
@@ -261,6 +265,7 @@ fn pricing_binding_matches(cost: ComponentCost, result: &RdsResult) -> bool {
         && binding.source_sha256 != [0; 32]
         && binding.sku_digest != [0; 32]
         && binding.usd_micros_per_month == cost.usd_micros_per_month.unwrap_or(-1)
+        && binding.scaled_units_per_month == cost.scaled_units_per_month.unwrap_or(-1)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

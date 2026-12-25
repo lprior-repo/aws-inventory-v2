@@ -70,6 +70,9 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
     inputs
         .iter()
         .map(|input| {
+            if input.cost.pricing_binding.is_some() {
+                return input.clone();
+            }
             let Some(monthly_cost) = input.cost.usd_micros_per_month else {
                 return input.clone();
             };

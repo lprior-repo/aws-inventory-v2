@@ -44,6 +44,10 @@ pub struct ComponentCost {
     pub usd_micros_per_month: Option<i128>,
     #[cfg(not(inventory_verus))]
     usd_micros_per_month: Option<i128>,
+    #[cfg(inventory_verus)]
+    pub scaled_units_per_month: Option<i128>,
+    #[cfg(not(inventory_verus))]
+    scaled_units_per_month: Option<i128>,
     #[cfg(not(inventory_verus))]
     pricing_binding: Option<consumer::PricingBinding>,
 }
@@ -53,6 +57,7 @@ impl ComponentCost {
     pub const fn unpriced() -> Self {
         Self {
             usd_micros_per_month: None,
+            scaled_units_per_month: None,
             #[cfg(not(inventory_verus))]
             pricing_binding: None,
         }
@@ -60,10 +65,16 @@ impl ComponentCost {
 
     #[cfg(any(test, kani, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_month == usd_micros_per_month,
+        result.usd_micros_per_month == usd_micros_per_month
+            && result.scaled_units_per_month
+                == usd_micros_per_month.map(|v| v.saturating_mul(10_000)),
     ))]
     pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
         Self {
+            scaled_units_per_month: match usd_micros_per_month {
+                Some(v) => Some(v.saturating_mul(10_000)),
+                None => None,
+            },
             usd_micros_per_month,
             #[cfg(not(inventory_verus))]
             pricing_binding: None,
@@ -108,7 +119,10 @@ verus! {
 
 impl ComponentCost {
     pub open spec fn unbound_spec(usd_micros_per_month: Option<i128>) -> Self {
-        Self { usd_micros_per_month }
+        Self {
+            usd_micros_per_month,
+            scaled_units_per_month: usd_micros_per_month.map(|v| v.saturating_mul(10_000)),
+        }
     }
 }
 
@@ -155,8 +169,8 @@ pub open spec fn classify_bound_spec(
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     }
 }
-pub open spec fn resolved_cost_spec(cost: ComponentCost) -> Option<i128> {
-    match cost.usd_micros_per_month {
+pub open spec fn resolved_scaled_cost_spec(cost: ComponentCost) -> Option<i128> {
+    match cost.scaled_units_per_month {
         Some(c) if c >= 0 => Some(c),
         _ => None,
     }
@@ -224,7 +238,7 @@ pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128) -> Classificati
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::ArithmeticOverflow,
                                 ),
-                                Some(delta) => threshold_classification_spec(delta),
+                                Some(product) => threshold_classification_spec(product / 10_000),
                             },
                         }
                     }
@@ -285,11 +299,11 @@ pub open spec fn classify_spec(
     } else if excluded_by_protection_spec(e) {
         Classification::NotAssessed(NotAssessedReason::ExcludedProtected)
     } else {
-        match resolved_cost_spec(cost) {
+        match resolved_scaled_cost_spec(cost) {
             None => Classification::NotAssessed(NotAssessedReason::MissingComponentCost),
-            Some(monthly) => match check {
-                CheckId::OverprovisionedProxyCapacity => classify_proxy_spec(e, monthly),
-                CheckId::IdleAuroraCluster => classify_idle_spec(e, monthly),
+            Some(scaled) => match check {
+                CheckId::OverprovisionedProxyCapacity => classify_proxy_spec(e, scaled),
+                CheckId::IdleAuroraCluster => classify_idle_spec(e, scaled),
             },
         }
     }
@@ -454,11 +468,11 @@ pub fn excluded_by_protection(e: RdsEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_cost_spec(cost),
+    result == resolved_scaled_cost_spec(cost),
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost: ComponentCost) -> Option<i128{v: v >= 0}>))]
-pub fn resolved_cost(cost: ComponentCost) -> Option<i128> {
-    match cost.usd_micros_per_month {
+pub fn resolved_scaled_cost(cost: ComponentCost) -> Option<i128> {
+    match cost.scaled_units_per_month {
         Some(c) if flux_core::admissible_monthly_cost(true, c) => Some(c),
         _ => None,
     }
@@ -505,8 +519,8 @@ pub fn threshold_classification(delta: i128) -> Classification {
         || e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX
         || i128::MIN > (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost
         || (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost > i128::MAX { v == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) }
-    else if flux_core::has_positive_savings((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost) { v == Classification::Priced { monthly_savings: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
-    else { v == Classification::BelowThreshold { delta: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
+    else if flux_core::has_positive_savings(((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost) / 10_000) { v == Classification::Priced { monthly_savings: ((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost) / 10_000 } }
+    else { v == Classification::BelowThreshold { delta: ((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost) / 10_000 } }
 }))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -631,7 +645,8 @@ fn classify_proxy(e: RdsEvidence, cost: i128) -> Classification {
                     }
                     Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                 }
-                Some(delta) => {
+                Some(product) => {
+                    let delta = product / 10_000;
                     let classification = threshold_classification(delta);
                     #[cfg(inventory_verus)]
                     proof! {
@@ -781,11 +796,11 @@ pub fn classify(check: CheckId, e: RdsEvidence, cost: ComponentCost) -> Classifi
     if excluded_by_protection(e) {
         return Classification::NotAssessed(NotAssessedReason::ExcludedProtected);
     }
-    match resolved_cost(cost) {
+    match resolved_scaled_cost(cost) {
         None => Classification::NotAssessed(NotAssessedReason::MissingComponentCost),
-        Some(monthly) => match check {
-            CheckId::OverprovisionedProxyCapacity => classify_proxy(e, monthly),
-            CheckId::IdleAuroraCluster => classify_idle(e, monthly),
+        Some(scaled) => match check {
+            CheckId::OverprovisionedProxyCapacity => classify_proxy(e, scaled),
+            CheckId::IdleAuroraCluster => classify_idle(e, scaled),
         },
     }
 }
