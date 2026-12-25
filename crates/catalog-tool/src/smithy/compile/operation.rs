@@ -52,7 +52,7 @@ fn append_metadata(
     endpoint(shape, fields)?;
     paginator(shape, input, model, fields)?;
     operation_errors(shape, model, indexes, fields)?;
-    checksum(shape, fields);
+    checksum(shape, fields)?;
     if find(&shape.traits, "aws.customizations#s3UnwrappedXmlOutput").is_some() {
         fields.push((CatalogKey::S3UnwrappedXmlOutput, Value::Bool(true)));
     }
@@ -138,10 +138,18 @@ fn operation_errors(
     }
     Ok(())
 }
-fn checksum(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) {
-    if find(&shape.traits, "smithy.api#httpChecksumRequired").is_some() {
-        out.push((CatalogKey::HttpChecksum, Value::Bool(true)));
-    }
+fn checksum(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) -> Result<(), CompileError> {
+    const ID: &str = "smithy.api#httpChecksumRequired";
+    let Some(value) = find(&shape.traits, ID) else {
+        return Ok(());
+    };
+    let required = match value.as_bool() {
+        Some(required) => required,
+        None if value.as_object().is_some_and(serde_json::Map::is_empty) => true,
+        None => return Err(CompileError::Trait(ID.to_owned())),
+    };
+    out.push((CatalogKey::HttpChecksum, Value::Bool(required)));
+    Ok(())
 }
 
 fn media_type(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) -> Result<(), CompileError> {

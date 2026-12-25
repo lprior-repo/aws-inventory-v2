@@ -1,6 +1,7 @@
 mod query_tags;
 
 use aws_smithy_runtime_api::box_error::BoxError;
+use xmlparser::{ElementEnd, Token, Tokenizer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WireProtocol {
@@ -48,7 +49,7 @@ fn json_members(body: &[u8], names: &[String]) -> Vec<bool> {
                 if depth == 1
                     && is_object_key(body, end.saturating_add(1))
                     && let Some(key) = body.get(start.saturating_add(1)..end)
-                    && mark_member(key, names, &mut found)
+                    && json_key_matches(key, names, &mut found)
                 {
                     break;
                 }
@@ -81,7 +82,6 @@ fn is_object_key(body: &[u8], mut index: usize) -> bool {
     body.get(index) == Some(&b':')
 }
 
-/// Record every match, including duplicate names. Once all are present the body scan is complete.
 fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
     let mut complete = true;
     for (name, present) in names.iter().zip(found) {
@@ -91,71 +91,140 @@ fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
     complete
 }
 
-fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> {
-    let mut found = vec![false; names.len()];
-    let mut depth = 0usize;
-    let mut result_depth = None;
+fn json_key_matches(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
+    if key.contains(&b'\\') {
+        let decoded = decode_json_key(key);
+        return mark_member(&decoded, names, found);
+    }
+    mark_member(key, names, found)
+}
+
+fn decode_json_key(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
     let mut index = 0usize;
-    while index < body.len() {
-        if body.get(index) != Some(&b'<') {
+    while let Some(&byte) = raw.get(index) {
+        if byte != b'\\' {
+            out.push(byte);
             index = index.saturating_add(1);
             continue;
         }
-        let Some(end) = body
-            .get(index..)
-            .and_then(|tail| tail.iter().position(|byte| *byte == b'>'))
-        else {
-            break;
-        };
-        let tag_end = index.saturating_add(end);
-        let tag = body
-            .get(index.saturating_add(1)..tag_end)
-            .map_or(&[][..], |bytes| bytes);
-        if tag.starts_with(b"!") || tag.starts_with(b"?") {
-            index = tag_end.saturating_add(1);
-            continue;
+        index = index.saturating_add(1);
+        let Some(&escaped) = raw.get(index) else { break };
+        index = index.saturating_add(1);
+        match escaped {
+            b'"' => out.push(b'"'),
+            b'\\' => out.push(b'\\'),
+            b'/' => out.push(b'/'),
+            b'b' => out.push(0x08),
+            b'f' => out.push(0x0C),
+            b'n' => out.push(b'\n'),
+            b'r' => out.push(b'\r'),
+            b't' => out.push(b'\t'),
+            b'u' => {
+                index = decode_unicode_escape(raw, index, &mut out);
+                continue;
+            }
+            _ => out.push(escaped),
         }
-        let closing = tag.starts_with(b"/");
-        let self_closing = tag.last() == Some(&b'/');
-        let name_start = usize::from(closing);
-        let name_end = tag
-            .get(name_start..)
-            .and_then(|name| {
-                name.iter()
-                    .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
-                    .map(|end| name_start.saturating_add(end))
-            })
-            .map_or(tag.len(), crate::transport::preserve);
-        let name = tag
-            .get(name_start..name_end)
-            .map_or(&[][..], |bytes| bytes)
-            .rsplit(|byte| *byte == b':')
-            .next()
-            .map_or(&[][..], |bytes| bytes);
-        if closing {
-            if query_wrapped && result_depth == Some(depth) && local_name_ends_result(name) {
-                result_depth = None;
-            }
-            depth = depth.saturating_sub(1);
-        } else {
-            let member_depth = if query_wrapped { result_depth } else { Some(1) };
-            if member_depth == Some(depth) && mark_member(name, names, &mut found) {
-                break;
-            }
-            if query_wrapped && depth == 1 && !self_closing && local_name_ends_result(name) {
-                result_depth = Some(depth.saturating_add(1));
-            }
-            if !self_closing {
-                depth = depth.saturating_add(1);
-            }
-        }
-        index = tag_end.saturating_add(1);
     }
-    found
+    out
 }
 
-fn local_name_ends_result(name: &[u8]) -> bool {
-    name.ends_with(b"Result")
+fn decode_unicode_escape(raw: &[u8], hex: usize, out: &mut Vec<u8>) -> usize {
+    let Some(high) = read_hex4(raw, hex) else {
+        return hex.saturating_add(4);
+    };
+    let mut index = hex.saturating_add(4);
+    let code_point = if (0xD800..=0xDBFF).contains(&high) {
+        let paired = raw.get(index).is_some_and(|byte| *byte == b'\\')
+            && raw.get(index.saturating_add(1)).is_some_and(|byte| *byte == b'u');
+        match read_hex4(raw, index.saturating_add(2)) {
+            Some(low) if paired && (0xDC00..=0xDFFF).contains(&low) => {
+                index = index.saturating_add(6);
+                0x10000_u32
+                    .saturating_add(u32::from(high.saturating_sub(0xD800)).saturating_mul(0x400))
+                    .saturating_add(u32::from(low.saturating_sub(0xDC00)))
+            }
+            _ => u32::from(high),
+        }
+    } else {
+        u32::from(high)
+    };
+    push_utf8(code_point, out);
+    index
+}
+
+fn read_hex4(raw: &[u8], start: usize) -> Option<u16> {
+    let mut value = 0u16;
+    for offset in 0..4usize {
+        let digit = raw.get(start.saturating_add(offset))?;
+        value = value.saturating_mul(16).saturating_add(hex_value(*digit)?);
+    }
+    Some(value)
+}
+
+fn hex_value(byte: u8) -> Option<u16> {
+    match byte {
+        b'0'..=b'9' => Some(u16::from(byte.saturating_sub(b'0'))),
+        b'a'..=b'f' => Some(u16::from(byte.saturating_sub(b'a')).saturating_add(10)),
+        b'A'..=b'F' => Some(u16::from(byte.saturating_sub(b'A')).saturating_add(10)),
+        _ => None,
+    }
+}
+
+fn push_utf8(code_point: u32, out: &mut Vec<u8>) {
+    if let Some(character) = char::from_u32(code_point) {
+        let mut buffer = [0u8; 4];
+        let encoded = character.encode_utf8(&mut buffer);
+        out.extend_from_slice(encoded.as_bytes());
+    }
+}
+
+fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> {
+    let mut found = vec![false; names.len()];
+    let Ok(xml) = std::str::from_utf8(body) else {
+        return found;
+    };
+    let mut depth = 0usize;
+    let mut result_depth: Option<usize> = None;
+    let mut result_candidate = false;
+    for token in Tokenizer::from(xml) {
+        let Ok(token) = token else { break };
+        match token {
+            Token::ElementStart { local, .. } => {
+                let member_depth = if query_wrapped { result_depth } else { Some(1) };
+                if member_depth == Some(depth)
+                    && mark_member(local.as_str().as_bytes(), names, &mut found)
+                {
+                    break;
+                }
+                result_candidate = query_wrapped && depth == 1 && local.as_str().ends_with("Result");
+                depth = depth.saturating_add(1);
+            }
+            Token::ElementEnd { end, .. } => match end {
+                ElementEnd::Open => {
+                    if std::mem::take(&mut result_candidate) {
+                        result_depth = Some(depth);
+                    }
+                }
+                ElementEnd::Empty => {
+                    result_candidate = false;
+                    depth = depth.saturating_sub(1);
+                }
+                ElementEnd::Close(_, local) => {
+                    if query_wrapped
+                        && result_depth == Some(depth)
+                        && local.as_str().ends_with("Result")
+                    {
+                        result_depth = None;
+                    }
+                    depth = depth.saturating_sub(1);
+                }
+            },
+            _ => {}
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -172,6 +241,17 @@ mod tests {
     }
 
     #[test]
+    fn json_decodes_escaped_member_names() {
+        let names = vec!["Tags".to_owned()];
+        assert_eq!(json_members(br#"{"\u0054ags":[]}"#, &names), vec![true]);
+        let two = vec!["Tags".to_owned(), "IsTruncated".to_owned()];
+        assert_eq!(
+            json_members(br#"{"Tags":[],"text":"\u0049sTruncated"}"#, &two),
+            vec![true, false]
+        );
+    }
+
+    #[test]
     fn json_escaped_and_truncated_strings_do_not_introduce_members() {
         let names = ["Tags", "Missing"].map(str::to_owned);
         for body in [
@@ -180,6 +260,29 @@ mod tests {
         ] {
             assert_eq!(json_members(body, &names), [true, false]);
         }
+    }
+
+    #[test]
+    fn xml_comments_and_cdata_never_introduce_members() {
+        let names = vec!["tagSet".to_owned()];
+        assert_eq!(
+            xml_members(
+                b"<DescribeTagsResponse><!-- > <tagSet/> --></DescribeTagsResponse>",
+                &names,
+                false
+            ),
+            vec![false],
+            "a comment body must not be scanned as markup",
+        );
+        assert_eq!(
+            xml_members(
+                b"<DescribeTagsResponse><![CDATA[<tagSet/>]]></DescribeTagsResponse>",
+                &names,
+                false
+            ),
+            vec![false],
+            "CDATA content must not be scanned as markup",
+        );
     }
 
     #[test]

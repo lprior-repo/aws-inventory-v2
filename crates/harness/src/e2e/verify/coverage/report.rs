@@ -20,20 +20,16 @@ impl Coverage {
         expected: &Keys,
         selection: Selection<'_>,
         home_region: &str,
+        enabled_regions: &BTreeSet<String>,
     ) -> Result<(), HarnessError> {
         let sweep = super::super::latest_sweep_id(database).await?;
         let contexts = scope_contexts(database, &sweep).await?;
-        let enabled_regions: BTreeSet<_> = contexts
-            .iter()
-            .map(|(_, region)| region.clone())
-            .filter(|region| region != "global")
-            .collect();
         let obligations = self.scope_obligations(
             expected,
             selection,
             home_region,
             &contexts,
-            &enabled_regions,
+            enabled_regions,
         )?;
         let mut evidence = self
             .report_with_obligations(database, expected, obligations, selection, &sweep)
@@ -117,10 +113,6 @@ pub(super) async fn scope_contexts(
     Ok(contexts)
 }
 
-/// Verifies durable child scope evidence without the retired
-/// child_scope_expectation(_runs) tables: the durable census, terminality and
-/// no-pending obligations remain. The census detects reported-versus-persisted
-/// child-set changes subject to the collision bounds of its digest accumulators.
 async fn child_scope_evidence_with_connection(
     connection: &mut PgConnection,
     sweep: &str,

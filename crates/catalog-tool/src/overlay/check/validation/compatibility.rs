@@ -73,7 +73,7 @@ fn compare_children<'m>(
     match kind {
         "map" => schedule_map(model, left, right, depth, active, pending),
         "list" => schedule_list(model, left, right, depth, active, pending),
-        "structure" => schedule_structure(model, left, right, depth, active, pending),
+        "structure" | "union" => schedule_structure(model, left, right, depth, active, pending),
         _ => true,
     }
 }
@@ -204,10 +204,11 @@ fn member_pair<'m>(model: &Model<'m>, left: &Value, right: &Value) -> Option<Sha
 }
 
 fn shape_target<'m>(model: &Model<'m>, shape: &Value, member: &str) -> Option<ShapeRef<'m>> {
-    shape
+    let target_id = shape
         .get(member)
         .and_then(model::target)
-        .and_then(|id| model.shape(id))
+        .or_else(|| shape.get(member).and_then(Value::as_str))?;
+    model.shape(target_id)
 }
 
 fn schedule_pair<'m>(
@@ -228,4 +229,83 @@ fn schedule_pair<'m>(
         .into_iter()
         .for_each(|(left, right)| pending.push(Comparison::Compare(left, right, child_depth)));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plans::Error;
+    use serde_json::json;
+
+    fn union_compatible(left_members: Value, right_members: Value) -> Result<bool, Error> {
+        let value = json!({
+            "smithy": "2.0",
+            "shapes": {
+                "n#Sample": {"type": "service", "version": "2024-01-01"},
+                "n#DescribeSample": {"type": "operation", "input": {"target": "n#DescribeSampleInput"}},
+                "n#DescribeSampleInput": {"type": "structure", "members": {"Payload": {"target": "n#LeftUnion"}}},
+                "n#LeftUnion": {"type": "union", "members": left_members},
+                "n#RightUnion": {"type": "union", "members": right_members},
+                "n#StringShape": {"type": "string"},
+                "n#IntegerShape": {"type": "integer"},
+                "n#LeftStruct": {"type": "structure", "members": {"Alpha": {"target": "n#StringShape"}}},
+                "n#RightStruct": {"type": "structure", "members": {"Alpha": {"target": "n#IntegerShape"}}},
+            }
+        });
+        let model = Model::parse(&value, "sample")?;
+        let left = model.shape("n#LeftUnion").ok_or(Error::InvalidModel {
+            service: "sample".to_owned(),
+            operation: "union-compatibility".to_owned(),
+            detail: "left union shape missing",
+        })?;
+        let right = model.shape("n#RightUnion").ok_or(Error::InvalidModel {
+            service: "sample".to_owned(),
+            operation: "union-compatibility".to_owned(),
+            detail: "right union shape missing",
+        })?;
+        Ok(compatible(&model, &left, &right))
+    }
+
+    #[test]
+    fn unions_with_matching_variants_are_compatible() -> Result<(), Error> {
+        assert!(union_compatible(
+            json!({"Foo": {"target": "n#StringShape"}}),
+            json!({"Foo": {"target": "n#StringShape"}}),
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn unions_missing_a_variant_are_incompatible() -> Result<(), Error> {
+        assert!(!union_compatible(
+            json!({
+                "Foo": {"target": "n#StringShape"},
+                "Bar": {"target": "n#StringShape"},
+            }),
+            json!({"Foo": {"target": "n#StringShape"}}),
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn unions_with_differing_variant_targets_are_incompatible() -> Result<(), Error> {
+        assert!(!union_compatible(
+            json!({"Foo": {"target": "n#StringShape"}}),
+            json!({"Foo": {"target": "n#IntegerShape"}}),
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn union_member_structures_are_compared_recursively() -> Result<(), Error> {
+        assert!(!union_compatible(
+            json!({"Payload": {"target": "n#LeftStruct"}}),
+            json!({"Payload": {"target": "n#RightStruct"}}),
+        )?);
+        assert!(union_compatible(
+            json!({"Payload": {"target": "n#LeftStruct"}}),
+            json!({"Payload": {"target": "n#LeftStruct"}}),
+        )?);
+        Ok(())
+    }
 }

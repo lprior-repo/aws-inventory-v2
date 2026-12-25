@@ -88,7 +88,6 @@ impl FleetPlan {
         Self::new(toml::from_str(text)?, host)
     }
 
-    /// Validates `spec`; host-derived budget defaults resolve against `host`.
     pub fn new(mut spec: PlanSpec, host: &Host) -> Result<Self> {
         if spec.version != bounds::PLAN_VERSION {
             return Err(Error::Version(spec.version));
@@ -220,15 +219,200 @@ fn validate_target(spec: &mut TargetSpec, index: usize) -> Result<()> {
         .validate(&spec.account, spec.partition, index)
 }
 
+struct BoundedWriter {
+    bytes: Vec<u8>,
+    maximum: usize,
+    crossed: bool,
+}
+
+impl std::io::Write for BoundedWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.len() > self.maximum.saturating_sub(self.bytes.len()) {
+            self.crossed = true;
+            return Err(std::io::Error::other(
+                "fleet plan exceeds the byte limit",
+            ));
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn fingerprint(spec: &PlanSpec) -> Result<[u8; 32]> {
-    let bytes = serde_json::to_vec(spec)?;
-    if bytes.len() > bounds::MAX_PLAN_BYTES {
-        return Err(Error::PlanBytes {
-            maximum: bounds::MAX_PLAN_BYTES,
-        });
+    let mut writer = BoundedWriter {
+        bytes: Vec::new(),
+        maximum: bounds::MAX_PLAN_BYTES,
+        crossed: false,
+    };
+    let mut serializer = serde_json::Serializer::new(&mut writer);
+    if let Err(error) = spec.serialize(&mut serializer) {
+        if writer.crossed {
+            return Err(Error::PlanBytes {
+                maximum: bounds::MAX_PLAN_BYTES,
+            });
+        }
+        return Err(Error::Json(error));
     }
     let mut hash = blake3::Hasher::new();
     hash.update(b"inventory-fleet-plan-v1\0");
-    hash.update(&bytes);
+    hash.update(&writer.bytes);
     Ok(*hash.finalize().as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FALLBACK_PAGE_MEMORY, HostMemory, MemorySource, Parallelism};
+
+    type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    /// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
+    const HOST: Host = Host {
+        memory: HostMemory {
+            bytes: FALLBACK_PAGE_MEMORY,
+            source: MemorySource::Fallback,
+        },
+        parallelism: Parallelism::Unavailable,
+    };
+
+    fn target(account: &str) -> TargetSpec {
+        TargetSpec {
+            account: account.to_owned(),
+            home_region: "us-east-1".to_owned(),
+            partition: Partition::Aws,
+            regions: None,
+            credentials: CredentialSpec::Default,
+        }
+    }
+
+    fn spec(targets: Vec<TargetSpec>) -> PlanSpec {
+        PlanSpec {
+            version: bounds::PLAN_VERSION,
+            targets,
+            services: Vec::new(),
+            budget: BudgetSpec::default(),
+        }
+    }
+
+    /// Distinct region names that satisfy `bounds::region` and the AWS partition.
+    fn regions(count: usize) -> Vec<String> {
+        (0..count)
+            .map(|index| format!("region-{index}-x"))
+            .collect()
+    }
+
+    fn strings(values: &[String]) -> Vec<&str> {
+        values.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn repeated_services_are_sorted_and_stored_once() -> TestResult {
+        let mut spec = spec(vec![target("111111111111")]);
+        spec.services = vec![
+            "s3:ListBuckets".to_owned(),
+            "ec2".to_owned(),
+            "ec2".to_owned(),
+        ];
+        let plan = FleetPlan::new(spec, &HOST)?;
+        assert_eq!(strings(plan.services()), ["ec2", "s3:ListBuckets"]);
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_regions_are_sorted_and_stored_once() -> TestResult {
+        let mut target = target("111111111111");
+        target.regions = Some(vec![
+            "eu-west-1".to_owned(),
+            "us-east-1".to_owned(),
+            "eu-west-1".to_owned(),
+        ]);
+        let plan = FleetPlan::new(spec(vec![target]), &HOST)?;
+        let target = plan.targets().first().ok_or("missing target")?;
+        let regions = target.regions().ok_or("missing regions")?;
+        assert_eq!(strings(regions), ["eu-west-1", "us-east-1"]);
+        Ok(())
+    }
+
+    #[test]
+    fn fingerprint_ignores_service_region_and_target_order() -> TestResult {
+        let mut first = spec(vec![target("222222222222"), target("111111111111")]);
+        first.services = vec!["ec2".to_owned(), "s3:ListBuckets".to_owned()];
+        for target in first.targets.iter_mut() {
+            target.regions = Some(vec!["us-east-1".to_owned(), "eu-west-1".to_owned()]);
+        }
+        let mut second = first.clone();
+        second.services.reverse();
+        second.targets.reverse();
+        for target in second.targets.iter_mut() {
+            if let Some(regions) = &mut target.regions {
+                regions.reverse();
+            }
+        }
+        let left = FleetPlan::new(first, &HOST)?;
+        let right = FleetPlan::new(second, &HOST)?;
+        assert_eq!(left.fingerprint(), right.fingerprint());
+        let accounts: Vec<&str> = left.targets().iter().map(Target::account).collect();
+        assert_eq!(accounts, ["111111111111", "222222222222"]);
+        Ok(())
+    }
+
+    #[test]
+    fn region_count_limit_is_enforced() -> TestResult {
+        let mut accepted = target("111111111111");
+        accepted.regions = Some(regions(bounds::MAX_REGIONS));
+        assert!(FleetPlan::new(spec(vec![accepted]), &HOST).is_ok());
+        let mut refused = target("111111111111");
+        refused.regions = Some(regions(bounds::MAX_REGIONS + 1));
+        let error = FleetPlan::new(spec(vec![refused]), &HOST)
+            .err()
+            .ok_or("expected a region count error")?;
+        match error {
+            Error::Target { field, .. } => assert_eq!(field, "region count"),
+            other => return Err(format!("unexpected error: {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn empty_region_list_is_refused() -> TestResult {
+        let mut target = target("111111111111");
+        target.regions = Some(Vec::new());
+        let error = FleetPlan::new(spec(vec![target]), &HOST)
+            .err()
+            .ok_or("expected a region count error")?;
+        match error {
+            Error::Target { field, .. } => assert_eq!(field, "region count"),
+            other => return Err(format!("unexpected error: {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_plan_bytes_are_refused_before_parsing() -> TestResult {
+        let bytes = vec![b' '; bounds::MAX_PLAN_BYTES + 1];
+        let error = FleetPlan::from_toml(&bytes, &HOST)
+            .err()
+            .ok_or("expected a plan bytes error")?;
+        match error {
+            Error::PlanBytes { maximum } => assert_eq!(maximum, bounds::MAX_PLAN_BYTES),
+            other => return Err(format!("unexpected error: {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn non_utf8_plan_bytes_are_refused() -> TestResult {
+        let error = FleetPlan::from_toml(&[0xff, 0xfe, 0xfd], &HOST)
+            .err()
+            .ok_or("expected a UTF-8 error")?;
+        match error {
+            Error::Setting(message) => assert!(message.contains("UTF-8")),
+            other => return Err(format!("unexpected error: {other:?}").into()),
+        }
+        Ok(())
+    }
 }

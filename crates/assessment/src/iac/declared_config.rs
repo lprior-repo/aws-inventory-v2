@@ -14,6 +14,7 @@ pub mod preview;
 pub use decision::UnknownReason;
 pub use preview::{
     DeclaredConfigPreview, DeclaredConfigPreviewError, DeclaredConfigPreviewInput,
+    DeclaredIdentity, DeclaredIdentityAuthority, DeclaredPhysicalId,
     preview_declared_configurations,
 };
 
