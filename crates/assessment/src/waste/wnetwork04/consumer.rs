@@ -242,8 +242,6 @@ impl TrafficDimension {
     }
 }
 
-/// One CloudWatch series of the accelerator, as complete daily sums over the
-/// policy window. A `None` day means the series or that day is missing.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 pub struct TrafficSeries {
@@ -252,8 +250,6 @@ pub struct TrafficSeries {
     pub daily_sums: [Option<u64>; TRAFFIC_DAYS],
 }
 
-/// CloudWatch traffic for one accelerator over the policy window. It must name
-/// the subject accelerator and the observation interval exactly.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 pub struct AcceleratorTraffic<'a> {
@@ -310,8 +306,6 @@ const TRAFFIC_DIMENSIONS: [TrafficDimension; 3] = [
     TrafficDimension::EndpointGroup,
 ];
 
-/// Hashes the validated series in canonical metric and dimension order, so the
-/// provenance binds every daily sum and does not depend on caller slice order.
 #[cfg(not(inventory_verus))]
 fn hash_accelerator_traffic(
     hasher: &mut blake3::Hasher,
@@ -638,10 +632,6 @@ fn firewall_attachment_from_records(
     route_attachment(subject, records, route_table_fields, endpoint_id)
 }
 
-/// Route-table evidence for a firewall endpoint that has no firewall association.
-/// A route whose target is the endpoint attaches it. Inspection and failover
-/// routes (default destinations, or routes that are not active) are excluded
-/// from the finding and leave the attachment unknown.
 #[cfg(not(inventory_verus))]
 fn route_attachment(
     subject: Subject<'_>,
@@ -718,9 +708,6 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
         && parent.id.as_str() == expected_id
 }
 
-/// Source bit for the validated CloudWatch traffic of an accelerator. It is set
-/// only on a bound observation, after the series are bound to the subject and
-/// the window.
 pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
 
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
@@ -960,7 +947,6 @@ impl<'a> ObservationEvidence<'a> {
             let Some((service, operation)) = source.split_once(':') else {
                 return Self::Rejected(ObservationRejection::InvalidSource);
             };
-            // CloudWatch series arrive through `traffic` and are hashed above.
             if (service, operation) == ("cloudwatch", "GetMetricData") {
                 continue;
             }

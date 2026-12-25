@@ -351,7 +351,6 @@ fn observation_with_traffic(
         let (source_service, operation) = source
             .split_once(':')
             .ok_or_else(|| std::io::Error::other("policy source missing operation separator"))?;
-        // CloudWatch series are supplied through `traffic`, not as inventory scopes.
         if operation == "GetMetricData" {
             continue;
         }

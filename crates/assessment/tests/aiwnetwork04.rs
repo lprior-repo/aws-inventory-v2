@@ -260,7 +260,6 @@ fn observation_with_listener_records(
         let (source_service, operation) = source
             .split_once(':')
             .ok_or_else(|| std::io::Error::other("policy source has no operation"))?;
-        // CloudWatch series are supplied through `traffic_series`, not as inventory scopes.
         if operation == "GetMetricData" {
             continue;
         }
