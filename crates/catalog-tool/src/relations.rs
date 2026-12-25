@@ -6,7 +6,7 @@ mod tests;
 
 use crate::{ReportMode, kind_map, overlay, report, smithy};
 use serde::Deserialize;
-use std::{io::Write as _, path::Path};
+use std::{io, io::Write as _, path::Path};
 
 pub const ROWS_PATH: &str = "catalog/relations.generated.tsv";
 pub const REPORT_PATH: &str = "catalog/aws-relations-remap.report";
@@ -81,22 +81,63 @@ fn publish(root: &Path, output: &remap::Output, mode: ReportMode) -> Result<(), 
         report::publish(&report_path, &output.report, mode)?;
         return Ok(());
     }
-    let mut failed_path = &rows_path;
-    crate::package::atomic_write(&rows_path, |rows| -> std::io::Result<()> {
-        rows.write_all(output.rows.as_bytes())?;
-        rows.sync_all()?;
-        failed_path = &report_path;
-        crate::package::atomic_write(&report_path, |report| -> std::io::Result<()> {
-            report.write_all(output.report.as_bytes())?;
-            report.sync_all()
-        })?;
-        failed_path = &rows_path;
-        Ok(())
-    })
-    .map_err(|source| report::ReportError::Io {
-        file: failed_path.to_path_buf(),
-        source,
+    publish_artifacts(
+        &rows_path,
+        &report_path,
+        &output.rows,
+        &output.report,
+    )?;
+    Ok(())
+}
+
+fn publish_artifacts(
+    rows_path: &Path,
+    report_path: &Path,
+    rows: &str,
+    report: &str,
+) -> Result<(), report::ReportError> {
+    let mut rows_publication = crate::package::begin_publish(rows_path).map_err(|source| {
+        report::ReportError::Io {
+            file: rows_path.to_path_buf(),
+            source,
+        }
     })?;
+    let mut report_publication = crate::package::begin_publish(report_path).map_err(|source| {
+        report::ReportError::Io {
+            file: report_path.to_path_buf(),
+            source,
+        }
+    })?;
+    rows_publication
+        .stage(|file| -> io::Result<()> {
+            file.write_all(rows.as_bytes())?;
+            file.sync_all()
+        })
+        .map_err(|source| report::ReportError::Io {
+            file: rows_path.to_path_buf(),
+            source,
+        })?;
+    report_publication
+        .stage(|file| -> io::Result<()> {
+            file.write_all(report.as_bytes())?;
+            file.sync_all()
+        })
+        .map_err(|source| report::ReportError::Io {
+            file: report_path.to_path_buf(),
+            source,
+        })?;
+    rows_publication
+        .commit(rows_path)
+        .map_err(|source| report::ReportError::Io {
+            file: rows_path.to_path_buf(),
+            source,
+        })?;
+    report_publication
+        .commit(report_path)
+        .map_err(|source| report::ReportError::Io {
+            file: report_path.to_path_buf(),
+            source,
+        })?;
     Ok(())
 }
 

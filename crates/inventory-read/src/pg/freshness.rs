@@ -4,14 +4,6 @@ use crate::model::{
 };
 use inventory_core::inventory::ScopeOutcome;
 
-/// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
-/// search needle and `$4` exclusive observation cutoff in milliseconds.
-/// `$5` optionally narrows unobserved checks to one reviewed issue code.
-/// Null filters match all. Counts cover every scope. Filters run before
-/// the page is cut, so a narrow filter
-/// lists matches from the whole store rather than from the oldest page.
-/// An omitted root ranks by the omitting sweep start but retains its last
-/// complete observation timestamp for displayed age.
 const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
     VALUES ('OptInRequired','disabled'),
            ('OptInRequiredException','disabled'),
@@ -36,11 +28,49 @@ const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
            ('The system resolver returned no address for the AWS service endpoint','dns'),
            ('scope-failure:v1:dns','dns'),
            ('Skipped after an earlier lookup returned no address for this AWS service endpoint','dns')
-), latest AS MATERIALIZED (
-    SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
+), observations AS (
+    SELECT o.scope_key,o.sweep_id,o.outcome,o.observed_at AS raw_observed_at,
+           CASE WHEN o.outcome='unobserved'
+                THEN GREATEST(o.observed_at,COALESCE(s.started_at,o.observed_at))
+                ELSE o.observed_at END AS observed_at,
+           r.sequence AS retained_sequence,r.account AS retained_account,
+           r.partition AS retained_partition,COALESCE(l.history_trusted,FALSE) AS lineage_trusted
     FROM inventory.scope_outcomes o
     LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id
-    ORDER BY o.scope_key,greatest(o.observed_at,s.started_at) DESC,o.sweep_id COLLATE "C" DESC
+    LEFT JOIN inventory.retained_sweeps r ON r.sweep_id=o.sweep_id
+    LEFT JOIN inventory.retained_sweep_lineages l
+      ON l.account=r.account AND l.partition=r.partition
+), lineage_groups AS (
+    SELECT scope_key,observed_at,
+           count(*) FILTER (WHERE retained_sequence IS NULL OR NOT lineage_trusted
+               OR retained_account IS NULL OR retained_partition IS NULL) AS unknown_count,
+           count(DISTINCT retained_sequence) AS distinct_sequence_count,
+           count(*) AS observation_count,
+           min(retained_account) AS min_account,max(retained_account) AS max_account,
+           min(retained_partition) AS min_partition,max(retained_partition) AS max_partition
+    FROM observations GROUP BY scope_key,observed_at
+), ordered AS (
+    SELECT observations.*,
+           lineage_groups.unknown_count=0
+           AND lineage_groups.distinct_sequence_count=lineage_groups.observation_count
+           AND lineage_groups.min_account=lineage_groups.max_account
+           AND lineage_groups.min_partition=lineage_groups.max_partition
+               AS retained_order_complete,
+           lineage_groups.observation_count AS tied_count
+    FROM observations JOIN lineage_groups USING (scope_key,observed_at)
+), ranked AS (
+    SELECT ordered.*,
+           CASE WHEN NOT retained_order_complete AND tied_count>1
+                     AND outcome='complete'
+                THEN 'unobserved' ELSE outcome END AS selected_outcome,
+           row_number() OVER (PARTITION BY scope_key ORDER BY observed_at DESC,
+               CASE WHEN retained_order_complete THEN retained_sequence END DESC NULLS LAST,
+               CASE WHEN NOT retained_order_complete AND outcome<>'complete' THEN 1 ELSE 0 END DESC,
+               sweep_id COLLATE "C" DESC) AS rn
+    FROM ordered
+), latest AS MATERIALIZED (
+    SELECT scope_key,sweep_id,selected_outcome AS outcome,raw_observed_at AS observed_at
+    FROM ranked WHERE rn=1
 ), counts AS (
     SELECT count(*) AS total_scopes,
            count(*) FILTER (WHERE outcome='complete') AS complete,
@@ -176,10 +206,7 @@ const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
 impl Snapshot {
-    /// Global queued/leased work alongside matching observation history.
-    ///
-    /// The query filters only history, not the pending-work counts. This opt-in
-    /// report additionally requires read access to `inventory.work_queue.state`.
+
     pub async fn scope_coverage(
         &mut self,
         now_ms: i64,
@@ -198,7 +225,6 @@ impl Snapshot {
         })
     }
 
-    /// Every observed scope, oldest observation first.
     pub async fn scope_freshness(
         &mut self,
         now_ms: i64,
@@ -208,8 +234,6 @@ impl Snapshot {
             .await
     }
 
-    /// Up to `limit` scopes matching `query`, oldest observation first, with
-    /// outcome counts over every stored scope.
     pub async fn scope_freshness_matching(
         &mut self,
         now_ms: i64,
@@ -220,8 +244,6 @@ impl Snapshot {
             .await
     }
 
-    /// Restrict the latest observation of each scope before pagination.
-    /// A newer observation must never expose an older historical match.
     pub async fn scope_freshness_matching_before(
         &mut self,
         now_ms: i64,

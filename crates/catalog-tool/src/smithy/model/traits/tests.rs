@@ -26,3 +26,35 @@ fn client_optional_rejects_malformed_values() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn duplicate_trait_keys_are_rejected_with_the_key_name() -> Result<(), String> {
+    let error = serde_json::from_str::<Shape>(
+        r#"{"type":"string","traits":{"smithy.api#sensitive":{},"smithy.api#sensitive":{}}}"#,
+    )
+    .err()
+    .ok_or("duplicate trait keys were accepted")?;
+    assert!(error.to_string().contains("smithy.api#sensitive"));
+    Ok(())
+}
+
+#[test]
+fn conflicting_duplicate_trait_payloads_are_rejected() -> Result<(), String> {
+    let error = serde_json::from_str::<Shape>(
+        r#"{"type":"string","traits":{"smithy.api#mediaType":"text/plain","smithy.api#mediaType":"application/json"}}"#,
+    )
+    .err()
+    .ok_or("conflicting duplicate trait keys were accepted")?;
+    assert!(error.to_string().contains("smithy.api#mediaType"));
+    Ok(())
+}
+
+#[test]
+fn unique_trait_entries_are_all_retained() -> Result<(), String> {
+    let shape: Shape = serde_json::from_str(
+        r#"{"type":"string","traits":{"smithy.api#sensitive":{},"smithy.api#mediaType":"text/plain"}}"#,
+    )
+    .map_err(|error| error.to_string())?;
+    assert_eq!(shape.traits.len(), 2);
+    validate_shape(&shape)
+}

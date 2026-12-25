@@ -30,7 +30,10 @@ def receipts(s):
 
 def main():
     pinned(ROOT/"crates/fleet/src/orchestration.rs","da912b9bafd676689ce61eee1dffc8a8f3effa77257738c17af723aebf113318")
-    pinned(ROOT/"crates/fleet-core/src/outcome.rs","83fe22d15d8b48c93d2a2cf78f977619edcd1e63a91cde104275cf9b7ac65d51")
+    # Pin the exact Outcome enum block native_oracle slices from outcome.rs;
+    # a whole-file pin would also freeze unrelated FleetTotals edits.
+    outcome_src=(ROOT/"crates/fleet-core/src/outcome.rs").read_text()
+    require(outcome_src.count("pub enum Outcome {\n    Complete,\n    Partial,\n    Failed,\n    Cancelled,\n    TimedOut,\n    Busy,\n    ContractMismatch,\n}")==1,"outcome enum drift")
     jar=pinned(Path(os.environ["TLA2TOOLS_JAR"]).resolve(),"28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b")
     v=pinned(Path(os.environ["VERUS_BIN"]).resolve(),"e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8")
     pinned(v.with_name("rust_verify"),"b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900")

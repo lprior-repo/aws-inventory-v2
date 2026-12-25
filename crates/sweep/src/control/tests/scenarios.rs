@@ -1,5 +1,5 @@
 use super::*;
-use crate::{SweepConfig, credentials::TestCredentials};
+use crate::{PreparedSweep, SweepConfig, credentials::TestCredentials};
 use aws_credential_types::{
     Credentials,
     provider::{ProvideCredentials, SharedCredentialsProvider, future},
@@ -11,6 +11,55 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweeps_do_not()
+-> TestResult {
+    let vanished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let environment = Environment::new(peer::Mode::Vanishing(vanished.clone())).await?;
+    let (store, database) = environment.store().await?;
+    environment.run_unfiltered(&store).await?;
+    let before = crate::test_store::projection_resources(&store, None, 32).await?;
+    assert!(
+        before
+            .iter()
+            .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
+    );
+    vanished.store(true, std::sync::atomic::Ordering::Release);
+    let summary = environment.run_unfiltered(&store).await?;
+    assert_eq!(summary.work_remaining, 0);
+    let after = crate::test_store::projection_resources(&store, None, 32).await?;
+    assert!(
+        !after
+            .iter()
+            .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
+    );
+    store.close().await;
+    database.finish().await?;
+    environment.peer.stop().await?;
+
+    let vanished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let environment = Environment::new(peer::Mode::Vanishing(vanished.clone())).await?;
+    let (store, database) = environment.store().await?;
+    environment
+        .run(&store, false, SweepControl::default())
+        .await?;
+    vanished.store(true, std::sync::atomic::Ordering::Release);
+    let filtered = environment
+        .run(&store, false, SweepControl::default())
+        .await?;
+    assert_eq!(filtered.work_remaining, 0);
+    let after = crate::test_store::projection_resources(&store, None, 32).await?;
+    assert!(
+        after
+            .iter()
+            .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
+    );
+    store.close().await;
+    database.finish().await?;
+    environment.peer.stop().await
+}
 
 struct Environment {
     root: tempfile::TempDir,
@@ -71,6 +120,16 @@ impl Environment {
             control,
         )
         .await?)
+    }
+
+    async fn run_unfiltered(&self, store: &PgStore) -> TestResult<SweepSummary> {
+        let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
+        let mut config = self.config(false);
+        config.region = None;
+        let credentials = TestCredentials::new("us-east-1");
+        let prepared =
+            PreparedSweep::prepare(&catalog, config, &credentials, SweepControl::default()).await?;
+        Ok(prepared.run(store).await?)
     }
 
     fn config(&self, resume: bool) -> SweepConfig {

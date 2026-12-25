@@ -6,16 +6,19 @@ use inventory_read::model::{
 };
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::runtime::Builder;
+use tokio::sync::Notify;
 
 const SCOPE_LIMIT: usize = 250;
-/// Age threshold for the operator's saved-inventory triage filter.
+
 const STALE_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
-/// Shown in place of a figure that no report has loaded yet.
+
 const NO_FIGURE: &str = "—";
 const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Complete, ids!(outcome_complete)),
@@ -25,7 +28,7 @@ const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Failed, ids!(outcome_failed)),
     (OutcomeFilter::Unobserved, ids!(outcome_unobserved)),
 ];
-/// The count label laid over each card in `OUTCOME_CARDS`, in the same order.
+
 const OUTCOME_COUNTS: [&[LiveId]; 6] = [
     ids!(outcome_complete_count),
     ids!(outcome_partial_count),
@@ -60,7 +63,6 @@ pub enum OutcomeFilter {
     DnsFailure,
 }
 
-/// PostgreSQL applies the outcome, search and age filters before pagination.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueueView {
     pub filter: OutcomeFilter,
@@ -89,7 +91,7 @@ pub struct OperationsReport {
     pub freshness: FreshnessPanel,
     pub counts: DatabaseCounts,
     pub lod: LodSummary,
-    /// The queue view these rows were loaded for.
+
     pub view: QueueView,
 }
 
@@ -120,12 +122,24 @@ struct OperationsWorker {
     commands: SyncSender<Command>,
     results: Option<Receiver<ResultEvent>>,
     thread: Option<JoinHandle<()>>,
+
+    cancel: Arc<Notify>,
+
+    cancelled: Arc<AtomicBool>,
 }
 
-/// Serve operations refreshes until asked to stop or the panel goes away.
-fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: SignalToUI) {
+fn serve(
+    receiver: Receiver<Command>,
+    events: SyncSender<ResultEvent>,
+    signal: SignalToUI,
+    cancel: Arc<Notify>,
+    cancelled: Arc<AtomicBool>,
+) {
     let runtime = Builder::new_current_thread().enable_all().build();
     while let Ok(command) = receiver.recv() {
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
         let Command::Refresh {
             target,
             request,
@@ -135,12 +149,17 @@ fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: S
             break;
         };
         let result = match &runtime {
-            Ok(runtime) => runtime
-                .block_on(async {
-                    tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)).await
-                })
-                .map_err(|_| "Operations report timed out after 20 seconds".to_owned())
-                .and_then(|result| result),
+            Ok(runtime) => runtime.block_on(async {
+                tokio::select! {
+                    timed = tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)) => {
+                        match timed {
+                            Ok(report) => report,
+                            Err(_) => Err("Operations report timed out after 20 seconds".to_owned()),
+                        }
+                    }
+                    _ = cancel.notified() => Err("Operations refresh cancelled".to_owned()),
+                }
+            }),
             Err(error) => {
                 tracing::error!(error = %error, "operations worker runtime unavailable");
                 Err("Operations worker runtime unavailable".to_owned())
@@ -161,8 +180,6 @@ impl OperationsWorker {
         )
     }
 
-    /// Starts the worker with an explicit stack size, so tests can exercise
-    /// both a real refusal and a real start from the operating system.
     #[cfg(test)]
     fn start_with_stack(signal: SignalToUI, stack: usize) -> Result<Self, String> {
         let builder = thread::Builder::new()
@@ -171,18 +188,22 @@ impl OperationsWorker {
         Self::spawn(builder, signal)
     }
 
-    /// A thread the operating system refuses to start must not panic the UI
-    /// thread, so the refusal is returned with its reason.
     fn spawn(builder: thread::Builder, signal: SignalToUI) -> Result<Self, String> {
         let (commands, receiver) = mpsc::sync_channel(1);
         let (events, results) = mpsc::sync_channel(1);
+        let cancel = Arc::new(Notify::new());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_for_thread = cancel.clone();
+        let cancelled_for_thread = cancelled.clone();
         let thread = builder
-            .spawn(move || serve(receiver, events, signal))
+            .spawn(move || serve(receiver, events, signal, cancel_for_thread, cancelled_for_thread))
             .map_err(|error| format!("Operations worker could not start · {error}"))?;
         Ok(Self {
             commands,
             results: Some(results),
             thread: Some(thread),
+            cancel,
+            cancelled,
         })
     }
 
@@ -214,6 +235,9 @@ impl OperationsWorker {
 
 impl Drop for OperationsWorker {
     fn drop(&mut self) {
+
+        self.cancelled.store(true, Ordering::Relaxed);
+        self.cancel.notify_one();
         drop(self.results.take());
         drop(self.commands.try_send(Command::Stop));
         if let Some(worker) = self.thread.take()
@@ -234,7 +258,7 @@ pub struct OperationsPanel {
     worker: Option<OperationsWorker>,
     #[rust]
     report: Option<OperationsReport>,
-    /// The outcome each queue row slot last painted, so a kept row skips its colour evaluations.
+
     #[rust]
     painted_outcome: Vec<Option<&'static str>>,
     #[rust]
@@ -257,10 +281,10 @@ pub struct OperationsPanel {
     queue_view: QueueView,
     #[rust]
     click_epoch: u64,
-    /// The outcome counts on show, in tile order; `None` while the dash is.
+
     #[rust]
     displayed: Option<[u64; 6]>,
-    /// The sweep and count-up running towards the counts on the latest report.
+
     #[rust]
     reveal: Option<Reveal>,
     #[rust]
@@ -270,9 +294,7 @@ pub struct OperationsPanel {
 }
 
 impl OperationsPanel {
-    /// Starts this panel's worker with `stack`. The panel must hold no worker:
-    /// assigning one would drop it, which joins its thread. Returns the
-    /// refusal when the operating system will not start the thread.
+
     #[cfg(test)]
     fn start_worker_for_test(&mut self, stack: usize) -> Result<(), String> {
         self.worker = Some(OperationsWorker::start_with_stack(
@@ -282,11 +304,6 @@ impl OperationsPanel {
         Ok(())
     }
 
-    /// Ends the held worker's thread the way a stopped worker ends: its command
-    /// channel closes, `serve` returns and the result channel disconnects.
-    /// The sender put in its place has no receiver, so a later refresh through
-    /// the held worker is refused. The panel keeps holding the worker.
-    /// Returns whether there was one to stop.
     #[cfg(test)]
     fn stop_worker_thread_for_test(&mut self) -> bool {
         let Some(worker) = self.worker.as_mut() else {
@@ -303,10 +320,6 @@ impl OperationsPanel {
         worker.is_finished()
     }
 
-    /// Ends the held worker's thread as `stop_worker_thread_for_test` does and
-    /// discards any result it left unread, so the panel sees a worker that
-    /// stopped without answering the load it was given. Returns whether there
-    /// was one to stop.
     #[cfg(test)]
     fn lose_worker_thread_for_test(&mut self) -> bool {
         if !self.stop_worker_thread_for_test() {
@@ -349,9 +362,6 @@ impl OperationsPanel {
         }
     }
 
-    /// Reload counts and the queue for the current view. While a load runs the
-    /// request is coalesced: the running result is discarded and one fresh load
-    /// starts when it lands, so a superseded view never paints over a newer one.
     pub fn refresh(&mut self, cx: &mut Cx) {
         self.refresh_deferred = false;
         let Some(target) = self.database_target.clone() else {
@@ -384,8 +394,7 @@ impl OperationsPanel {
             None => match OperationsWorker::start(SignalToUI::default()) {
                 Ok(worker) => self.worker.insert(worker),
                 Err(reason) => {
-                    // The operating system refused the thread. Nothing was
-                    // queued, so there is nothing to retry; report the reason.
+
                     self.state = OperationsState::Error(reason);
                     self.loaded = true;
                     self.sync(cx);
@@ -401,8 +410,7 @@ impl OperationsPanel {
                 self.state = OperationsState::Loading;
             }
             Err(TrySendError::Full(_)) => {
-                // The queued command belongs to a superseded target. Any
-                // completion frees a slot; retry with the latest target/view.
+
                 self.refresh_deferred = true;
                 self.state = OperationsState::Loading;
             }
@@ -414,12 +422,10 @@ impl OperationsPanel {
         self.sync(cx);
     }
 
-    /// Whether Reduce motion is on for this panel.
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
-    /// Reduce motion snaps every reveal to its final counts and stops its frames.
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
@@ -431,23 +437,18 @@ impl OperationsPanel {
         }
     }
 
-    /// The isolated-record count of the loaded report, `None` before one arrives.
     pub fn isolated_resources(&self) -> Option<u64> {
         self.report
             .as_ref()
             .map(|report| report.lod.isolated_resources)
     }
 
-    /// Reads the stored-records report when the Overview opens and none is
-    /// loaded, through the same refresh that Collection status uses.
     pub fn ensure_report_for_overview(&mut self, cx: &mut Cx) {
         if overview_requests_report(self.report.is_some(), self.loading) {
             self.refresh(cx);
         }
     }
 
-    /// Drain a completed background report. Call from the app's timer poll as
-    /// well as the widget signal handler so hidden workspace panels can finish.
     pub fn poll(&mut self, cx: &mut Cx) {
         self.drain_worker(cx);
     }
@@ -505,7 +506,7 @@ impl OperationsPanel {
                     .downcast_ref::<Option<ScopeClick>>()?
                     .as_ref()?;
                 let current = button.action_data()?;
-                // Reject a held press if its row was replaced or the queue context changed.
+
                 if self.click_epoch == u64::MAX
                     || captured.epoch != self.click_epoch
                     || current.downcast_ref::<Option<ScopeClick>>()?.as_ref() != Some(captured)
@@ -541,8 +542,7 @@ impl OperationsPanel {
                     self.loaded = true;
                     self.state = OperationsState::Error("Operations worker stopped".to_owned());
                     self.sync(cx);
-                    // A refresh coalesced behind the load that died was never
-                    // served. Start it on a fresh worker instead of dropping it.
+
                     if std::mem::take(&mut self.refresh_after_current) {
                         self.refresh(cx);
                     }
@@ -571,8 +571,7 @@ impl OperationsPanel {
         }
         match event.result {
             Ok(report) => {
-                // The ring sweeps in only when this report replaces the dash
-                // (first load or a new database); later reports just count.
+
                 let sweeps = self.report.is_none();
                 let target =
                     OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));
@@ -628,9 +627,6 @@ impl OperationsPanel {
         self.view.redraw(cx);
     }
 
-    /// Starts the reveal from the counts on show (zero when the dash was) to
-    /// `target`. Under Reduce motion, or when a refresh leaves the counts as
-    /// they were, `target` shows at once and no frames are requested.
     fn start_reveal(&mut self, cx: &mut Cx, target: [u64; 6], sweeps: bool) {
         let from = self.displayed.unwrap_or([0; 6]);
         if self.reduced_motion || (!sweeps && from == target) {
@@ -644,8 +640,6 @@ impl OperationsPanel {
         self.next_frame = cx.new_next_frame();
     }
 
-    /// Advances the running reveal to the frame at `time` and paints it. A frame
-    /// is requested only while the sweep or the count-up is short of its end.
     fn tick(&mut self, cx: &mut Cx, time: f64) {
         let Some(mut reveal) = self.reveal else {
             return;
@@ -662,7 +656,6 @@ impl OperationsPanel {
         self.paint_counts(cx);
     }
 
-    /// Paints the tile counts, the ring and its total from the counts on show.
     fn paint_counts(&mut self, cx: &mut Cx) {
         let shown = self.displayed;
         for (index, count_id) in OUTCOME_COUNTS.into_iter().enumerate() {
@@ -694,8 +687,6 @@ impl OperationsPanel {
         self.view.redraw(cx);
     }
 
-    /// The stored-record figures for `report`, or dashes while no report is
-    /// loaded for the current database.
     fn sync_footprint(&self, cx: &mut Cx, report: Option<&OperationsReport>) {
         let resources = report.map_or_else(
             || NO_FIGURE.to_owned(),
@@ -736,8 +727,7 @@ impl OperationsPanel {
             .map_or(&[][..], |report| report.freshness.rows.as_slice());
         if rows.is_empty() {
             list.set_item_range(cx, 0, 1);
-            // The list keeps asking for items until its viewport is full; only
-            // item 0 carries the message, so it is drawn exactly once.
+
             while let Some(item_id) = list.next_visible_item(cx) {
                 if item_id != 0 {
                     continue;
@@ -786,7 +776,7 @@ impl OperationsPanel {
             issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));
-            // The colour depends only on the outcome, so a kept row that already shows it is left alone.
+
             let painted = self.painted_outcome.get(item_id).copied().flatten();
             if !existed || painted != Some(row.outcome) {
                 let pill = item.view(cx, ids!(outcome_pill));
@@ -807,8 +797,7 @@ impl Widget for OperationsPanel {
                 self.draw_queue(cx, &mut list);
             }
         }
-        // Drawing only happens while the panel is on screen, so a reveal that
-        // started while hidden resumes here instead of waiting on a lost frame.
+
         if frame_needed(self.reveal.is_some()) {
             self.next_frame = cx.new_next_frame();
         }
@@ -842,7 +831,6 @@ impl OutcomeFilter {
         }
     }
 
-    /// The outcome qualifier as it reads before “checks”.
     fn qualifier(self) -> &'static str {
         match self {
             Self::All => "",
@@ -859,15 +847,10 @@ impl OutcomeFilter {
     }
 }
 
-/// "unobserved" → "Unobserved".
-/// Whether opening the Overview starts a stored-records read: only when no
-/// report is loaded and none is already on its way.
 pub(crate) fn overview_requests_report(has_report: bool, loading: bool) -> bool {
     !has_report && !loading
 }
 
-/// Paints an outcome's label and its pill in the app token for that outcome: success for
-/// complete, danger for failed, warning for partial or inaccessible, muted otherwise.
 fn style_outcome(cx: &mut Cx, mut label: LabelRef, mut pill: ViewRef, outcome: &str) {
     match outcome {
         "complete" => {
@@ -919,7 +902,6 @@ fn view_phrase(view: &QueueView, count: u64) -> String {
     }
 }
 
-/// Counts this filter's matches, not all outcomes in the database.
 fn queue_status(report: &OperationsReport) -> String {
     let panel = &report.freshness;
     if panel.total_scopes == 0 {
@@ -935,7 +917,6 @@ fn queue_status(report: &OperationsReport) -> String {
     }
 }
 
-/// The single message drawn in place of rows when a loaded view is empty.
 fn empty_queue(report: &OperationsReport) -> String {
     if report.freshness.total_scopes == 0 {
         return queue_status(report);

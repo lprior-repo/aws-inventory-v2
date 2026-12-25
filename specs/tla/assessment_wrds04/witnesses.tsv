@@ -1,0 +1,5 @@
+AssessmentWrds04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWrds04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWrds04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWrds04.binding.expect-violation.cfg	12	Invariant NotReachedBinding is violated.
+AssessmentWrds04.current_finding.expect-violation.cfg	12	Invariant NotReachedCurrentFinding is violated.

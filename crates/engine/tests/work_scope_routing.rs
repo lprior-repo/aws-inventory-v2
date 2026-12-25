@@ -187,10 +187,28 @@ async fn complete_branch(
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
-    let scope = scope()?.with_branch(branch.to_owned())?;
-    store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
-        .await?;
+    let selected_scope = scope()?.with_branch(branch.to_owned())?;
+    let root = WorkSpec::new(sweep.clone(), selected_scope, None, Vec::new())?;
+    let roots = if sweep.as_str().starts_with("initial-") {
+        let other_branch = if branch == "ACCOUNT" {
+            "RESOURCE"
+        } else {
+            "ACCOUNT"
+        };
+        vec![
+            root.clone(),
+            WorkSpec::new(
+                sweep.clone(),
+                scope()?.with_branch(other_branch.to_owned())?,
+                None,
+                Vec::new(),
+            )?,
+        ]
+    } else {
+        vec![root.clone()]
+    };
+    pages::create_planned_manifest(store, &roots).await?;
+    store.seed_works(&[root]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?
@@ -295,9 +313,9 @@ async fn complete_context(
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
-    store
-        .seed_works(&[scoped_work(&sweep, "RESOURCE", ancestry)?])
-        .await?;
+    let root = scoped_work(&sweep, "RESOURCE", ancestry)?;
+    pages::create_planned_manifest(store, std::slice::from_ref(&root)).await?;
+    store.seed_works(&[root]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?
