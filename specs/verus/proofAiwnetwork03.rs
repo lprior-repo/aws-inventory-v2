@@ -403,7 +403,6 @@ proof fn reveal_common() {
     reveal(production::series_values_valid_spec);
     reveal(production::series_all_up_spec);
     reveal(production::series_total_spec);
-    reveal(production::within_threshold_spec);
     reveal(production::vpn_signal_is_idle_spec);
 }
 
@@ -625,8 +624,7 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
         assert(production::series_total_spec(idle_series_spec()) as i128
             == production::VPN_IDLE_BYTE_THRESHOLD);
         assert(idle_signal);
-        reveal(production::within_threshold_spec);
-        reveal(production::vpn_signal_is_idle_spec);
+            reveal(production::vpn_signal_is_idle_spec);
         assert(production::vpn_signal_is_idle_spec(
             production::series_all_up_spec(idle_series_spec()),
             production::series_total_spec(idle_series_spec()) as i128,
@@ -761,6 +759,27 @@ fn incomplete_vpn_series_fails_closed_through_real_assess() {
         assert(result.decision == Decision::Unknown(UnknownReason::IncompleteSeries));
         assert(result.savings == Savings::NotAssessed);
         assert(!(result.savings matches Savings::Priced(_)));
+    }
+}
+
+fn negative_transit_gateway_bytes_is_rejected() {
+    let mut observation = transit();
+    observation.bytes = Some(-1);
+    let decision = production::classify(observation, production::rule_for(observation.policy));
+    proof {
+        reveal_common();
+        reveal(production::rule_for_spec);
+        assert(decision == Decision::Unknown(UnknownReason::InvalidSignal));
+    }
+}
+
+fn zero_transit_gateway_signals_match() {
+    let observation = transit();
+    let decision = production::classify(observation, production::rule_for(observation.policy));
+    proof {
+        reveal_common();
+        reveal(production::rule_for_spec);
+        assert(decision == Decision::Match);
     }
 }
 

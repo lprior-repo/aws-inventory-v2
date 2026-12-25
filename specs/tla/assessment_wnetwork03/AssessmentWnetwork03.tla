@@ -73,7 +73,8 @@ TgwInput ==
      source |-> "EC2-attachments", unit |-> "attachments",
      start_ms |-> 1, end_ms |-> 2592001,
      subject_scope |-> Scope, dependency_scope |-> Scope,
-     provenance |-> "AWS-EC2-API", attachments |-> 0, series |-> NoSeries,
+     provenance |-> "AWS-EC2-API", attachments |-> 0, routes |-> 0, bytes |-> 0,
+     series |-> NoSeries,
      protection |-> "unprotected", quantity |-> 10, quantity_scope |-> Scope,
      quantity_policy |-> TgwID, quantity_subject |-> 101,
      quantity_start_ms |-> 1, quantity_end_ms |-> 2592001,
@@ -87,8 +88,8 @@ VpnInput ==
      source |-> "CloudWatch-VPN", unit |-> "bytes",
      start_ms |-> 1, end_ms |-> 2592001,
      subject_scope |-> Scope, dependency_scope |-> Scope,
-     provenance |-> "AWS-CloudWatch", attachments |-> Missing,
-     series |-> VpnSeries(VpnThreshold), protection |-> "unprotected",
+     provenance |-> "AWS-CloudWatch", attachments |-> Missing, routes |-> Missing,
+     bytes |-> Missing, series |-> VpnSeries(VpnThreshold), protection |-> "unprotected",
      quantity |-> 5, quantity_scope |-> Scope,
      quantity_policy |-> VpnID, quantity_subject |-> 202,
      quantity_start_ms |-> 1, quantity_end_ms |-> 2592001,
@@ -100,6 +101,11 @@ VpnInput ==
 TgwNoInterval == [TgwInput EXCEPT !.end_ms = Missing]
 TgwNoScope == [TgwInput EXCEPT !.dependency_scope = NoScope]
 TgwActive == [TgwInput EXCEPT !.attachments = 1]
+TgwActiveRoute == [TgwInput EXCEPT !.routes = 1]
+TgwActiveBytes == [TgwInput EXCEPT !.bytes = 1]
+TgwMissingRoutes == [TgwInput EXCEPT !.routes = Missing]
+TgwMissingBytes == [TgwInput EXCEPT !.bytes = Missing]
+TgwNegativeBytes == [TgwInput EXCEPT !.bytes = -1]
 TgwNoRate == [TgwInput EXCEPT !.rate = Missing]
 TgwProtected == [TgwInput EXCEPT !.protection = "protected"]
 TgwRetention == [TgwInput EXCEPT !.protection = "retention-locked"]
@@ -126,7 +132,8 @@ VpnWrongRateDate == [VpnInput EXCEPT !.rate_year = 2025]
 TgwInexactRate == [TgwInput EXCEPT !.rate = 1, !.quantity = 1]
 
 AllInputs == {
-    TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwNoRate, TgwProtected,
+    TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwActiveRoute, TgwActiveBytes,
+    TgwMissingRoutes, TgwMissingBytes, TgwNegativeBytes, TgwNoRate, TgwProtected,
     TgwRetention, TgwZero, TgwWrongScope, TgwWrongQuantitySubject, TgwWrongQuantityPeriod, TgwWrongQuantityPolicy,
     VpnInput, VpnNoInterval, VpnLongInterval,
     VpnAbove, VpnBelow, VpnActive, VpnIncomplete, VpnReordered, VpnNegative, VpnNegativeTunnelCount,
@@ -146,7 +153,7 @@ Complete(input) ==
     /\ input.provenance # NoValue
     /\ input.protection # NoValue
     /\ IF input.id = TgwID
-       THEN input.attachments # Missing
+       THEN input.attachments # Missing /\ input.routes # Missing /\ input.bytes # Missing
        ELSE input.series # NoSeries
 
 Decision(input) ==
@@ -165,7 +172,10 @@ Decision(input) ==
     ELSE IF input.id = VpnID /\ ~CompleteSeries(input.series)
          THEN "unknown"
     ELSE IF input.id = TgwID
-         THEN IF input.attachments > 0 THEN "no-match" ELSE "match"
+         THEN IF input.bytes < 0 THEN "unknown"
+              ELSE IF input.attachments > 0 \/ input.routes > 0 \/ input.bytes > 0
+                   THEN "no-match"
+                   ELSE "match"
     ELSE IF ~SeriesValuesValid(input.series) \/ ~SeriesTunnelCountsValid(input.series) THEN "unknown"
     ELSE IF ~SeriesAnyUp(input.series) THEN "no-match"
     ELSE IF SeriesTotal(input.series) # Threshold(input.id)
@@ -175,7 +185,8 @@ Decision(input) ==
 NoEvidence ==
     [source |-> NoValue, unit |-> NoValue, start_ms |-> Missing,
      end_ms |-> Missing, scope |-> NoValue, provenance |-> NoValue,
-     protection |-> NoValue, attachments |-> Missing, series |-> NoSeries]
+     protection |-> NoValue, attachments |-> Missing, routes |-> Missing,
+     bytes |-> Missing, series |-> NoSeries]
 
 Evidence(input) ==
     IF Decision(input) # "match" THEN NoEvidence
@@ -183,7 +194,7 @@ Evidence(input) ==
           start_ms |-> input.start_ms, end_ms |-> input.end_ms,
           scope |-> input.dependency_scope, provenance |-> input.provenance,
           protection |-> input.protection, attachments |-> input.attachments,
-          series |-> input.series]
+          routes |-> input.routes, bytes |-> input.bytes, series |-> input.series]
 
 PriceScale == 10
 DerivedAmount(input) == (input.rate * input.quantity) \div PriceScale
@@ -251,7 +262,8 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<TgwInput, TgwInput, VpnInput>>
-      [] Scenario = "failure" -> <<TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwInput, VpnInput, VpnNoInterval, VpnActive, VpnInput>>
+      [] Scenario = "failure" -> <<TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwInput, VpnInput, VpnNoInterval, VpnActive, VpnInput,
+                                    TgwActiveRoute, TgwActiveBytes, TgwMissingRoutes, TgwMissingBytes, TgwNegativeBytes>>
        [] Scenario = "edge" -> <<VpnAbove, VpnInput, TgwNoRate, TgwProtected, TgwZero,
                                   TgwWrongCurrency, TgwInexactRate, TgwWrongRateUnit,
                                   VpnWrongRateDate, TgwInput>>
@@ -342,6 +354,8 @@ EvidenceTypes ==
          /\ input.rate_month = RateMonth
          /\ input.rate_day = RateDay
          /\ input.attachments \in {Missing, 0, 1}
+         /\ input.routes \in {Missing, 0, 1}
+         /\ input.bytes \in {Missing, -1, 0, 1}
          /\ input.series \in SeriesDomain
 
 HistoryMatchesCalls ==
@@ -397,6 +411,15 @@ IsolationAndAdverseControls ==
     /\ Result(TgwNoScope).savings.status = "not-assessed"
     /\ Result(TgwWrongScope).decision = "unknown"
     /\ Result(TgwActive).decision = "no-match"
+    /\ Result(TgwActiveRoute).decision = "no-match"
+    /\ Result(TgwActiveBytes).decision = "no-match"
+    /\ Result(TgwMissingRoutes).decision = "unknown"
+    /\ Result(TgwMissingRoutes).savings.status = "not-assessed"
+    /\ Result(TgwMissingBytes).decision = "unknown"
+    /\ Result(TgwMissingBytes).savings.status = "not-assessed"
+    /\ Result(TgwNegativeBytes).decision = "unknown"
+    /\ Result(TgwNegativeBytes).savings.status = "not-assessed"
+    /\ Result(TgwNegativeBytes).evidence = NoEvidence
     /\ Result(TgwWrongQuantityPolicy).savings.status = "unpriced"
     /\ Result(TgwWrongQuantityPolicy).pricing_reason = "quantity-not-proven"
     /\ Result(TgwWrongQuantitySubject).savings.status = "unpriced"
@@ -484,7 +507,7 @@ HappyWitness ==
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ Len(history) = 9
+    /\ Len(history) = 14
     /\ history[1].savings.status = "priced"
     /\ history[2].decision = "unknown"
     /\ history[2].savings.status = "not-assessed"
@@ -502,8 +525,18 @@ FailureWitness ==
     /\ history[8].savings.status = "no-match"
     /\ history[9].decision = "match"
     /\ history[9].savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
-    /\ consumer_result = <<history[1], history[9]>>
-    /\ publication = <<25>>
+    /\ history[10].decision = "no-match"
+    /\ history[11].decision = "no-match"
+    /\ history[12].decision = "unknown"
+    /\ history[12].savings.status = "not-assessed"
+    /\ history[13].decision = "unknown"
+    /\ history[13].savings.status = "not-assessed"
+    /\ history[14].decision = "unknown"
+    /\ history[14].input.bytes = -1
+    /\ history[14].evidence = NoEvidence
+    /\ history[14].savings.status = "not-assessed"
+    /\ consumer_result = <<history[14], history[9]>>
+    /\ publication = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge"

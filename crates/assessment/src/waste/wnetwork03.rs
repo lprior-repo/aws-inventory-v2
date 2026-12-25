@@ -344,9 +344,6 @@ verus! {
     pub open spec fn interval_admits_spec(duration_ms: int, lookback_ms: int) -> bool {
         duration_ms > 0 && duration_ms >= lookback_ms
     }
-    pub open spec fn within_threshold_spec(value: i128, threshold: i128) -> bool {
-        value >= 0 && value <= threshold
-    }
     pub open spec fn vpn_signal_is_idle_spec(both_tunnels_up: bool, traffic_bytes: i128, threshold: i128) -> bool {
         both_tunnels_up && traffic_bytes == threshold && threshold == 0
     }
@@ -471,6 +468,8 @@ verus! {
             } else if rule.signal == RuleSignal::EmptyAttachments {
                 if observation.attachments.is_none() || observation.routes.is_none() || observation.bytes.is_none() {
                     Decision::Unknown(UnknownReason::MissingSignal)
+                } else if observation.bytes.get_Some_0() < 0 {
+                    Decision::Unknown(UnknownReason::InvalidSignal)
                 } else if observation.attachments.get_Some_0() > 0
                     || observation.routes.get_Some_0() > 0
                     || observation.bytes.get_Some_0() > 0
@@ -506,13 +505,6 @@ verus! {
 #[cfg_attr(flux, flux::sig(fn(duration_ms: i128, lookback_ms: i128) -> bool[duration_ms > 0 && duration_ms >= lookback_ms]))]
 pub const fn interval_admits(duration_ms: i128, lookback_ms: i128) -> bool {
     duration_ms > 0 && duration_ms >= lookback_ms
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == within_threshold_spec(value, threshold)))]
-#[cfg_attr(flux, flux::sig(fn(value: i128, threshold: i128) -> bool[value >= 0 && value <= threshold]))]
-pub const fn within_threshold(value: i128, threshold: i128) -> bool {
-    value >= 0 && value <= threshold
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -863,7 +855,9 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
                 observation.bytes,
             ) {
                 (Some(attachments), Some(routes), Some(bytes)) => {
-                    if attachments > 0 || routes > 0 || bytes > 0 {
+                    if bytes < 0 {
+                        Decision::Unknown(UnknownReason::InvalidSignal)
+                    } else if attachments > 0 || routes > 0 || bytes > 0 {
                         Decision::NoMatch
                     } else {
                         Decision::Match
@@ -937,7 +931,6 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
             reveal(series_total_spec);
             reveal(series_partial_total_spec);
             reveal(interval_admits_spec);
-            reveal(within_threshold_spec);
             reveal(vpn_signal_is_idle_spec);
         }
     }

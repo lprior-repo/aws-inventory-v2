@@ -348,6 +348,32 @@ fn consumer_keeps_two_policy_findings_with_the_same_subject() {
 }
 
 #[test]
+fn transit_gateway_negative_bytes_are_not_credible_idle_evidence() {
+    let mut negative = observation(PolicyId::EmptyTransitGateway);
+    negative.bytes = Some(-1);
+    let result = assess(Request::new(negative, Some(rate())));
+    assert_eq!(
+        result.decision,
+        Decision::Unknown(UnknownReason::InvalidSignal)
+    );
+    assert_eq!(result.savings, Savings::NotAssessed);
+    assert_eq!(result.evidence, None);
+
+    let mut routes = observation(PolicyId::EmptyTransitGateway);
+    routes.routes = Some(1);
+    assert_eq!(
+        assess(Request::new(routes, None)).decision,
+        Decision::NoMatch
+    );
+    let mut active_bytes = observation(PolicyId::EmptyTransitGateway);
+    active_bytes.bytes = Some(1);
+    assert_eq!(
+        assess(Request::new(active_bytes, None)).decision,
+        Decision::NoMatch
+    );
+}
+
+#[test]
 fn vpn_requires_exact_complete_thirty_day_series() {
     let mut exact = observation(PolicyId::VpnSustainedIdle);
     exact.series = Some(series(0));

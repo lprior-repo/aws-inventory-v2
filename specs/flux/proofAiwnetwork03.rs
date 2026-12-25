@@ -5,22 +5,12 @@ mod production;
 
 #[flux::sig(fn() -> bool[true])]
 pub fn vpn_below_threshold_is_idle() -> bool {
-    production::within_threshold(0, 0)
+    production::vpn_signal_is_idle(true, 0, 0)
 }
 
 #[flux::sig(fn() -> bool[true])]
-pub fn vpn_exact_threshold_is_idle() -> bool {
-    production::within_threshold(0, 0)
-}
-
-#[flux::sig(fn() -> bool[false])]
-pub fn vpn_above_threshold_is_not_idle() -> bool {
-    production::within_threshold(1, 0)
-}
-
-#[flux::sig(fn() -> bool[false])]
 pub fn negative_traffic_is_not_credible_idle_evidence() -> bool {
-    production::within_threshold(-1, 0)
+    !production::vpn_signal_is_idle(true, -1, 0)
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -45,7 +35,7 @@ pub fn complete_idle_vpn_matches_production_policy() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn active_tunnel_is_rejected_by_production_policy() -> bool {
-    !production::vpn_signal_is_idle(true, 0, 1_000_000)
+    !production::vpn_signal_is_idle(true, 1_000_000, 0)
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -231,5 +221,67 @@ pub fn late_active_vpn_sample_is_no_match() -> bool {
     };
     let decision = production::classify(observation, production::rule_for(observation.policy));
     assert!(decision == production::Decision::NoMatch);
+    true
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn negative_transit_gateway_bytes_is_unknown() -> bool {
+    let scope = production::DependencyScope {
+        account: 42,
+        region: 7,
+    };
+    let observation = production::Observation {
+        policy: production::PolicyId::EmptyTransitGateway,
+        subject: Some(101),
+        kind: Some(production::NetworkKind::TransitGateway),
+        source: Some(production::EvidenceSource::Ec2TransitGatewayAttachments),
+        unit: Some(production::Unit::Attachments),
+        interval: Some(production::Interval {
+            start_ms: 1,
+            end_ms: 2_592_001,
+        }),
+        subject_scope: Some(scope),
+        dependency_scope: Some(scope),
+        provenance: Some(production::Provenance::AwsEc2Api),
+        attachments: Some(0),
+        routes: Some(0),
+        bytes: Some(-1),
+        series: None,
+        protection: Some(production::Protection::Unprotected),
+        quantity: None,
+    };
+    let decision = production::classify(observation, production::rule_for(observation.policy));
+    assert!(decision == production::Decision::Unknown(production::UnknownReason::InvalidSignal));
+    true
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn quiet_transit_gateway_matches() -> bool {
+    let scope = production::DependencyScope {
+        account: 42,
+        region: 7,
+    };
+    let observation = production::Observation {
+        policy: production::PolicyId::EmptyTransitGateway,
+        subject: Some(101),
+        kind: Some(production::NetworkKind::TransitGateway),
+        source: Some(production::EvidenceSource::Ec2TransitGatewayAttachments),
+        unit: Some(production::Unit::Attachments),
+        interval: Some(production::Interval {
+            start_ms: 1,
+            end_ms: 2_592_001,
+        }),
+        subject_scope: Some(scope),
+        dependency_scope: Some(scope),
+        provenance: Some(production::Provenance::AwsEc2Api),
+        attachments: Some(0),
+        routes: Some(0),
+        bytes: Some(0),
+        series: None,
+        protection: Some(production::Protection::Unprotected),
+        quantity: None,
+    };
+    let decision = production::classify(observation, production::rule_for(observation.policy));
+    assert!(decision == production::Decision::Match);
     true
 }
