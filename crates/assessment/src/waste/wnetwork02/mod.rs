@@ -639,7 +639,9 @@ impl<'a> EndpointZoneEvidence<'a> {
                 return Err(EndpointZoneEvidenceError::TooManySubnets);
             };
             *slot = subnet_id;
-            subnet_count += 1;
+            subnet_count = subnet_count
+                .checked_add(1)
+                .ok_or(EndpointZoneEvidenceError::TooManySubnets)?;
         }
         if subnet_count == 0 || subnet_count != subnets.len() {
             return Err(EndpointZoneEvidenceError::MissingSubnetIds);
@@ -668,17 +670,22 @@ impl<'a> EndpointZoneEvidence<'a> {
             if same_resource_id(zone_id, "") {
                 return Err(EndpointZoneEvidenceError::InvalidSubnetIds);
             }
-            subnet_zones[index] = SubnetZone {
+            let Some(slot) = subnet_zones.get_mut(index) else {
+                return Err(EndpointZoneEvidenceError::TooManySubnets);
+            };
+            *slot = SubnetZone {
                 subject,
                 subnet_id: subnet.key.id.as_str(),
                 availability_zone_id: zone_id,
             };
         }
-        endpoint_zone_evidence_from_subject(
-            subject,
-            &declared_subnet_ids[..subnet_count],
-            &subnet_zones[..subnet_count],
-        )
+        let declared = declared_subnet_ids
+            .get(..subnet_count)
+            .ok_or(EndpointZoneEvidenceError::MissingSubnetIds)?;
+        let zones = subnet_zones
+            .get(..subnet_count)
+            .ok_or(EndpointZoneEvidenceError::MissingSubnetIds)?;
+        endpoint_zone_evidence_from_subject(subject, declared, zones)
     }
 }
 
