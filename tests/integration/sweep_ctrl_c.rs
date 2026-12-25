@@ -133,6 +133,16 @@ impl Fixture {
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn ctrl_c_cancels_parallel_collection_and_releases_leases() -> Result<()> {
+    signal_cancels_collection("-INT").await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
+async fn sigterm_cancels_parallel_collection_and_releases_leases() -> Result<()> {
+    signal_cancels_collection("-TERM").await
+}
+
+async fn signal_cancels_collection(signal: &str) -> Result<()> {
     let fixture = Fixture::create().await?;
     let (stalled, mut arrivals) = mpsc::channel(2);
     let peer = Peer::start(fixture.root.path(), stalled, PeerBehavior::Stall).await?;
@@ -141,9 +151,9 @@ async fn ctrl_c_cancels_parallel_collection_and_releases_leases() -> Result<()> 
     assert_stalled_regions(&mut arrivals).await?;
     ensure!(
         fixture.active_leases().await? == 2,
-        "both regional workers must hold leases before Ctrl-C"
+        "both regional workers must hold leases before {signal}"
     );
-    interrupt_and_assert(child, pid).await?;
+    interrupt_and_assert(child, pid, signal).await?;
     assert_cancelled_queue(&fixture).await?;
     peer.stop().await?;
     assert_resume_completes(&fixture).await?;
@@ -166,19 +176,19 @@ async fn assert_stalled_regions(arrivals: &mut mpsc::Receiver<String>) -> Result
     Ok(())
 }
 
-async fn interrupt_and_assert(child: Child, pid: u32) -> Result<()> {
-    let signal = std::process::Command::new("kill")
-        .args(["-INT", "--", &pid.to_string()])
+async fn interrupt_and_assert(child: Child, pid: u32, signal: &str) -> Result<()> {
+    let sent = std::process::Command::new("kill")
+        .args([signal, "--", &pid.to_string()])
         .status()
-        .context("sending Ctrl-C to owned sweep CLI")?;
-    ensure!(signal.success(), "could not interrupt owned sweep CLI");
+        .with_context(|| format!("sending {signal} to owned sweep CLI"))?;
+    ensure!(sent.success(), "could not interrupt owned sweep CLI");
     let output = tokio::time::timeout(DEADLINE, child.wait_with_output())
         .await
-        .context("Ctrl-C did not stop the sweep CLI before the deadline")??;
+        .with_context(|| format!("{signal} did not stop the sweep CLI before the deadline"))??;
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     ensure!(
         output.status.code() == Some(1) && diagnostic.contains("API execution cancelled"),
-        "Ctrl-C did not cancel collection: {:?}: {diagnostic}",
+        "{signal} did not cancel collection: {:?}: {diagnostic}",
         output.status
     );
     Ok(())

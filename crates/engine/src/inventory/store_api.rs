@@ -140,10 +140,8 @@ pub trait InventoryStore: Send + Sync {
         &self,
         sweep: &SweepId,
         account: &AccountId,
-        _plan: &SweepPlan,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send {
-        self.create_sweep_manifest(sweep, account)
-    }
+        plan: &SweepPlan,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn resume_sweep(
         &self,
         sweep: &SweepId,
