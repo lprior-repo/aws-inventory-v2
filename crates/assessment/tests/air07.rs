@@ -631,6 +631,57 @@ fn repeated_exact_source_occurrences_cannot_alias_local_ordinals() -> Result<(),
 }
 
 #[test]
+fn findings_that_differ_only_in_coverage_keep_their_own_local_ids() -> Result<(), Box<dyn Error>> {
+    let key = resource("i-private-123")?;
+    let fresh = finding(b"i-private-123")?;
+    let stale = stale_finding(b"i-private-123")?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        fresh.evidence_source(),
+    )];
+    let source_links = [(&key, fresh.evidence_source())];
+    let mut builder = ViewBuilder::new();
+    for (id, findings) in [("inventory", &[&fresh]), ("retired", &[&stale])] {
+        builder.add_section(SectionInput {
+            id,
+            status: SectionStatus::Partial,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+    }
+    let view = builder.finish();
+    let accounts = [AccountId::parse("123456789012")?];
+    let safe = share_view(&view, &redaction_policy(&accounts, &[], &[]))?;
+    let sources: Vec<_> = view.findings().collect();
+    assert_eq!(
+        sources
+            .iter()
+            .map(|source| source.rank())
+            .collect::<Vec<_>>(),
+        [1, 1]
+    );
+    for (local_id, source) in (0_u32..).zip(&sources) {
+        assert!(safe.finding_matches(local_id, source.finding(), source.resource(), source.rank()));
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_identifier_policy_preserves_projection_and_cost_needs_consent()
 -> Result<(), Box<dyn Error>> {
     let key = resource("i-private-123")?;
@@ -660,6 +711,43 @@ fn empty_identifier_policy_preserves_projection_and_cost_needs_consent()
     assert!(!without_consent.json().contains("\"amount_basis\""));
     assert!(!without_consent.json().contains("\"usd_micros\""));
     Ok(())
+}
+
+#[test]
+fn text_that_already_holds_the_marker_is_still_redacted() -> Result<(), Box<dyn Error>> {
+    let key = resource("i-private-123")?;
+    let finding = finding(b"i-private-123")?;
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "[redacted] account 123456789012",
+        status: SectionStatus::Partial,
+        findings: &[&finding],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &[ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            finding.evidence_source(),
+        )],
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(&key, finding.evidence_source())],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let accounts = [AccountId::parse("123456789012")?];
+    let safe = share_view(&view, &redaction_policy(&accounts, &[], &[]))?;
+    let value: serde_json::Value = serde_json::from_str(safe.json())?;
+    assert_eq!(value["sections"][0]["id"], "[redacted] account [redacted]");
+    assert_no_sensitive_values(&value, &["123456789012"])
 }
 
 #[test]

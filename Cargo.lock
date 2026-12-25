@@ -2309,6 +2309,7 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
+ "aho-corasick",
  "aws-credential-types",
  "aws-types",
  "base16ct",

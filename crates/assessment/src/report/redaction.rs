@@ -1,6 +1,12 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::hash::{Hash, Hasher};
+
+use aho_corasick::AhoCorasick;
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 use serde_json::Value;
 
+use crate::evidence::fact::Finding;
 use crate::evidence::view::{AssessmentView, FindingView, MAX_RESOURCE_COVERAGE, MAX_SECTIONS};
 
 use super::json::{MAX_ASSESSMENT_JSON_BYTES, encode};
@@ -397,67 +403,55 @@ fn assign_report_local_ids(
     }
 }
 
+struct FindingIdentity<'a>(&'a Finding);
+
+impl PartialEq for FindingIdentity<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for FindingIdentity<'_> {}
+
+impl Hash for FindingIdentity<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.stable_id().hash(state);
+        self.0.period().hash(state);
+        self.0.envelope().observed_at_ms().hash(state);
+        for provenance in self.0.provenance() {
+            provenance.evidence_reference().hash(state);
+        }
+    }
+}
+
 fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, RedactionError> {
-    let mut identities = Vec::new();
-    identities
+    let mut first_seen = HashMap::new();
+    first_seen
         .try_reserve(bindings.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
-    for (ordinal, binding) in bindings.iter().enumerate() {
-        identities.push((
-            binding.finding().stable_id(),
-            binding.finding().period(),
-            binding.resource(),
-            binding.rank(),
-            ordinal,
-        ));
-    }
-    identities.sort_unstable();
     let mut unique = Vec::new();
     unique
         .try_reserve(bindings.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
     unique.resize(bindings.len(), true);
-    let mut start = 0;
-    while start < identities.len() {
-        let identity = identities
-            .get(start)
-            .ok_or(RedactionError::ReportEncoding)?;
-        let mut end = start
-            .checked_add(1)
-            .ok_or(RedactionError::FindingBindingLimit)?;
-        while identities.get(end).is_some_and(|candidate| {
-            candidate.0 == identity.0
-                && candidate.1 == identity.1
-                && candidate.2 == identity.2
-                && candidate.3 == identity.3
-        }) {
-            end = end
-                .checked_add(1)
-                .ok_or(RedactionError::FindingBindingLimit)?;
-        }
-        let duplicates = identities
-            .get(start..end)
-            .ok_or(RedactionError::ReportEncoding)?;
-        for (left_index, left) in duplicates.iter().enumerate() {
-            let right_start = left_index
-                .checked_add(1)
-                .ok_or(RedactionError::FindingBindingLimit)?;
-            for right in duplicates.iter().skip(right_start) {
-                let left_binding = bindings.get(left.4).ok_or(RedactionError::ReportEncoding)?;
-                let right_binding = bindings
-                    .get(right.4)
-                    .ok_or(RedactionError::ReportEncoding)?;
-                if left_binding.finding() == right_binding.finding() {
+    for (ordinal, binding) in bindings.iter().enumerate() {
+        let identity = (
+            binding.resource(),
+            binding.rank(),
+            FindingIdentity(binding.finding()),
+        );
+        match first_seen.entry(identity) {
+            Entry::Vacant(slot) => {
+                slot.insert(ordinal);
+            }
+            Entry::Occupied(slot) => {
+                for repeated in [*slot.get(), ordinal] {
                     *unique
-                        .get_mut(left.4)
-                        .ok_or(RedactionError::ReportEncoding)? = false;
-                    *unique
-                        .get_mut(right.4)
+                        .get_mut(repeated)
                         .ok_or(RedactionError::ReportEncoding)? = false;
                 }
             }
         }
-        start = end;
     }
     Ok(unique)
 }
@@ -486,8 +480,7 @@ fn collect_finding_bindings<'data>(
 fn collect_owner_bindings(
     view: &AssessmentView<'_>,
     bindings: &[(&ResourceKey, Option<&str>)],
-    policy: &RedactionPolicy<'_>,
-    tracker: &mut RedactionTracker<'_>,
+    tracker: &mut RedactionTracker,
 ) -> Result<Vec<Vec<OwnerBinding>>, RedactionError> {
     if bindings.len() > MAX_OWNER_BINDING_ROWS {
         return Err(RedactionError::OwnerBindingLimit);
@@ -625,8 +618,7 @@ fn collect_owner_bindings(
                     .try_reserve(owner.len())
                     .map_err(|_| RedactionError::ReportTooLarge)?;
                 sanitized.push_str(owner);
-                let had_sensitive_value = matching_categories(owner.as_bytes(), policy) != 0;
-                redact_text(&mut sanitized, policy, tracker)?;
+                let had_sensitive_value = redact_text(&mut sanitized, tracker)?;
                 safe_group.push(OwnerBinding {
                     resolved: true,
                     owner: (!had_sensitive_value
@@ -657,14 +649,14 @@ fn share_view_inner<'a>(
     let encoded = encode(view).map_err(|_| RedactionError::ReportEncoding)?;
     let mut value: Value =
         serde_json::from_str(&encoded).map_err(|_| RedactionError::ReportEncoding)?;
-    let mut tracker = RedactionTracker::new(policy);
+    let mut tracker = RedactionTracker::new(policy)?;
     let owner_bindings = match bindings {
-        Some(bindings) => collect_owner_bindings(view, bindings, policy, &mut tracker)?,
+        Some(bindings) => collect_owner_bindings(view, bindings, &mut tracker)?,
         None => Vec::new(),
     };
     let finding_bindings = collect_finding_bindings(view)?;
     let unique_finding_bindings = unique_finding_bindings(&finding_bindings)?;
-    redact_tree(&mut value, policy, &mut tracker)?;
+    redact_tree(&mut value, &mut tracker)?;
     if tracker.mask != 0 {
         assign_report_local_ids(&mut value, &finding_bindings)?;
     }
@@ -672,7 +664,7 @@ fn share_view_inner<'a>(
     if json.len() > MAX_ASSESSMENT_JSON_BYTES {
         return Err(RedactionError::ReportTooLarge);
     }
-    verify_no_configured_values(&value, policy)?;
+    verify_no_configured_values(&value, &tracker.matcher)?;
     Ok(ShareSafeReport::new(
         json,
         tracker.applied(),
@@ -686,9 +678,9 @@ fn share_view_inner<'a>(
 
 fn verify_no_configured_values(
     report: &Value,
-    policy: &RedactionPolicy<'_>,
+    matcher: &IdentifierMatcher,
 ) -> Result<(), RedactionError> {
-    if value_sensitive_categories(report, policy)? == 0 {
+    if value_sensitive_categories(report, matcher)? == 0 {
         Ok(())
     } else {
         Err(RedactionError::ReportEncoding)
@@ -1030,34 +1022,81 @@ fn safe_string(value: &Value) -> Option<&str> {
     value.as_str().filter(|text| *text != REDACTED)
 }
 
-fn matching_categories_in_span(
-    bytes: &[u8],
-    start: usize,
-    end: usize,
-    policy: &RedactionPolicy<'_>,
-) -> u8 {
-    decision::category_mask(
-        policy
-            .accounts
-            .iter()
-            .any(|value| starts_before_end(bytes, start, end, value.as_str().as_bytes())),
-        policy
-            .resources
-            .iter()
-            .any(|value| starts_before_end(bytes, start, end, value.as_str().as_bytes())),
-        policy
-            .contacts
-            .iter()
-            .any(|value| starts_before_end(bytes, start, end, value.as_bytes())),
-    )
+struct IdentifierMatcher {
+    automaton: AhoCorasick,
+    categories: Vec<u8>,
 }
 
-fn starts_before_end(bytes: &[u8], start: usize, end: usize, needle: &[u8]) -> bool {
-    bytes
-        .get(start..)
-        .and_then(|tail| find_subslice(tail, needle))
-        .and_then(|offset| start.checked_add(offset))
-        .is_some_and(|match_start| match_start < end)
+#[derive(Clone, Copy)]
+struct SensitiveSpan {
+    start: usize,
+    end: usize,
+    categories: u8,
+}
+
+impl IdentifierMatcher {
+    fn new(policy: &RedactionPolicy<'_>) -> Result<Self, RedactionError> {
+        let account = decision::category_mask(true, false, false);
+        let resource = decision::category_mask(false, true, false);
+        let contact = decision::category_mask(false, false, true);
+        let identifiers = || {
+            policy
+                .accounts
+                .iter()
+                .map(|value| (account, value.as_str()))
+                .chain(
+                    policy
+                        .resources
+                        .iter()
+                        .map(|value| (resource, value.as_str())),
+                )
+                .chain(policy.contacts.iter().map(|value| (contact, *value)))
+                .filter(|(_, value)| !value.is_empty())
+        };
+        let automaton = AhoCorasick::new(identifiers().map(|(_, value)| value))
+            .map_err(|_| RedactionError::ReportTooLarge)?;
+        Ok(Self {
+            automaton,
+            categories: identifiers().map(|(category, _)| category).collect(),
+        })
+    }
+
+    fn matches(&self, bytes: &[u8]) -> Result<impl Iterator<Item = SensitiveSpan>, RedactionError> {
+        let found = self
+            .automaton
+            .try_find_overlapping_iter(bytes)
+            .map_err(|_| RedactionError::ReportEncoding)?;
+        Ok(found.filter_map(|found| {
+            self.categories
+                .get(found.pattern().as_usize())
+                .map(|categories| SensitiveSpan {
+                    start: found.start(),
+                    end: found.end(),
+                    categories: *categories,
+                })
+        }))
+    }
+
+    fn matching_categories(&self, bytes: &[u8]) -> Result<u8, RedactionError> {
+        Ok(self
+            .matches(bytes)?
+            .fold(0, |categories, found| categories | found.categories))
+    }
+
+    fn merged_spans(&self, bytes: &[u8]) -> Result<Vec<SensitiveSpan>, RedactionError> {
+        let mut spans: Vec<SensitiveSpan> = Vec::new();
+        for mut found in self.matches(bytes)? {
+            while let Some(earlier) = spans.pop_if(|earlier| found.start < earlier.end) {
+                found.start = found.start.min(earlier.start);
+                found.categories |= earlier.categories;
+            }
+            spans
+                .try_reserve(1)
+                .map_err(|_| RedactionError::ReportTooLarge)?;
+            spans.push(found);
+        }
+        Ok(spans)
+    }
 }
 
 fn validate_policy(
@@ -1100,19 +1139,21 @@ fn validate_policy(
     Ok(())
 }
 
-pub(crate) struct RedactionTracker<'a> {
-    policy: &'a RedactionPolicy<'a>,
+pub(crate) struct RedactionTracker {
+    matcher: IdentifierMatcher,
+    cost_consent: bool,
     mask: u8,
     expansion: usize,
 }
 
-impl<'a> RedactionTracker<'a> {
-    pub(crate) fn new(policy: &'a RedactionPolicy<'a>) -> Self {
-        Self {
-            policy,
+impl RedactionTracker {
+    pub(crate) fn new(policy: &RedactionPolicy<'_>) -> Result<Self, RedactionError> {
+        Ok(Self {
+            matcher: IdentifierMatcher::new(policy)?,
+            cost_consent: policy.cost_consent,
             mask: 0,
             expansion: 0,
-        }
+        })
     }
 
     pub(crate) fn applied(&self) -> AppliedRedactions {
@@ -1133,7 +1174,7 @@ impl<'a> RedactionTracker<'a> {
 
 fn value_sensitive_categories(
     root: &Value,
-    policy: &RedactionPolicy<'_>,
+    matcher: &IdentifierMatcher,
 ) -> Result<u8, RedactionError> {
     let mut pending = Vec::new();
     pending
@@ -1147,7 +1188,7 @@ fn value_sensitive_categories(
                 if !field
                     .is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) =>
             {
-                categories |= matching_categories(text.as_bytes(), policy);
+                categories |= matcher.matching_categories(text.as_bytes())?;
             }
             Value::String(_) => {}
             Value::Array(items) if is_byte_array(items) => {
@@ -1156,7 +1197,7 @@ fn value_sensitive_categories(
                     .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
                     .collect::<Option<Vec<_>>>()
                     .ok_or(RedactionError::ReportEncoding)?;
-                categories |= matching_categories(&bytes, policy);
+                categories |= matcher.matching_categories(&bytes)?;
             }
             Value::Array(items) => {
                 pending
@@ -1178,23 +1219,6 @@ fn value_sensitive_categories(
         }
     }
     Ok(categories)
-}
-
-fn matching_categories(bytes: &[u8], policy: &RedactionPolicy<'_>) -> u8 {
-    decision::category_mask(
-        policy
-            .accounts
-            .iter()
-            .any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
-        policy
-            .resources
-            .iter()
-            .any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
-        policy
-            .contacts
-            .iter()
-            .any(|value| find_subslice(bytes, value.as_bytes()).is_some()),
-    )
 }
 
 fn known_string_field(field: &str) -> bool {
@@ -1221,11 +1245,7 @@ fn known_string_field(field: &str) -> bool {
     )
 }
 
-fn redact_tree(
-    root: &mut Value,
-    policy: &RedactionPolicy<'_>,
-    tracker: &mut RedactionTracker<'_>,
-) -> Result<(), RedactionError> {
+fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), RedactionError> {
     let mut pending = Vec::new();
     pending
         .try_reserve(1)
@@ -1233,13 +1253,15 @@ fn redact_tree(
     pending.push((root, None));
     while let Some((value, field)) = pending.pop() {
         match value {
-            Value::String(text) if text.contains(REDACTED) => {}
+            Value::String(text) if text == REDACTED => {}
             Value::String(text)
                 if field.is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) => {
             }
-            Value::String(text) => redact_text(text, policy, tracker)?,
+            Value::String(text) => {
+                redact_text(text, tracker)?;
+            }
             Value::Array(items) if is_byte_array(items) => {
-                redact_byte_array(items, policy, tracker)?;
+                redact_byte_array(items, tracker)?;
             }
             Value::Array(items) => {
                 pending
@@ -1252,7 +1274,7 @@ fn redact_tree(
                     ALLOWED_FIELDS.contains(&key.as_str())
                         && (!matches!(value, Value::String(_)) || known_string_field(key))
                 });
-                if !tracker.policy.cost_consent && fields.contains_key("amount_basis") {
+                if !tracker.cost_consent {
                     fields.remove("amount_basis");
                     fields.remove("usd_micros");
                 }
@@ -1262,7 +1284,7 @@ fn redact_tree(
                         .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
                         .collect::<Option<Vec<_>>>()
                         .ok_or(RedactionError::ReportEncoding)?;
-                    let categories = matching_categories(&bytes, policy);
+                    let categories = tracker.matcher.matching_categories(&bytes)?;
                     if categories != 0 {
                         tracker.record(categories, bytes.len())?;
                         fields.insert(
@@ -1290,20 +1312,17 @@ fn redact_tree(
     Ok(())
 }
 
-fn redact_text(
-    text: &mut String,
-    policy: &RedactionPolicy<'_>,
-    tracker: &mut RedactionTracker<'_>,
-) -> Result<(), RedactionError> {
-    let Some(mut found) = find_match(text.as_bytes(), 0, policy) else {
-        return Ok(());
-    };
+fn redact_text(text: &mut String, tracker: &mut RedactionTracker) -> Result<bool, RedactionError> {
+    let spans = tracker.matcher.merged_spans(text.as_bytes())?;
+    if spans.is_empty() {
+        return Ok(false);
+    }
     let mut redacted = String::new();
     redacted
         .try_reserve(text.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
     let mut cursor = 0;
-    loop {
+    for found in spans {
         let unchanged = text
             .get(cursor..found.start)
             .ok_or(RedactionError::ReportEncoding)?;
@@ -1319,37 +1338,30 @@ fn redact_text(
             .end
             .checked_sub(found.start)
             .ok_or(RedactionError::ReportEncoding)?;
-        let categories =
-            matching_categories_in_span(text.as_bytes(), found.start, found.end, policy);
-        tracker.record(categories, removed)?;
+        tracker.record(found.categories, removed)?;
         cursor = found.end;
-        match find_match(text.as_bytes(), cursor, policy) {
-            Some(next) => found = next,
-            None => break,
-        }
     }
     redacted.push_str(text.get(cursor..).ok_or(RedactionError::ReportEncoding)?);
     *text = redacted;
-    Ok(())
+    Ok(true)
 }
 
 pub(crate) fn redact_ownership_label(
     label: &str,
-    tracker: &mut RedactionTracker<'_>,
+    tracker: &mut RedactionTracker,
 ) -> Result<String, RedactionError> {
-    let policy = tracker.policy;
     let mut redacted = String::new();
     redacted
         .try_reserve_exact(label.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
     redacted.push_str(label);
-    redact_text(&mut redacted, policy, tracker)?;
-    verify_ownership_label(&redacted, policy)?;
+    redact_text(&mut redacted, tracker)?;
+    verify_ownership_label(&redacted, &tracker.matcher)?;
     Ok(redacted)
 }
 
-fn verify_ownership_label(label: &str, policy: &RedactionPolicy<'_>) -> Result<(), RedactionError> {
-    if matching_categories(label.as_bytes(), policy) != 0 {
+fn verify_ownership_label(label: &str, matcher: &IdentifierMatcher) -> Result<(), RedactionError> {
+    if matcher.matching_categories(label.as_bytes())? != 0 {
         return Err(RedactionError::ReportEncoding);
     }
     let escaped = format!("{label:?}");
@@ -1357,30 +1369,31 @@ fn verify_ownership_label(label: &str, policy: &RedactionPolicy<'_>) -> Result<(
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
         .ok_or(RedactionError::ReportEncoding)?;
-    if matching_categories(escaped.as_bytes(), policy) != 0 {
+    if matcher.matching_categories(escaped.as_bytes())? != 0 {
         return Err(RedactionError::ReportEncoding);
     }
     Ok(())
 }
+
 fn redact_byte_array(
     items: &mut Vec<Value>,
-    policy: &RedactionPolicy<'_>,
-    tracker: &mut RedactionTracker<'_>,
+    tracker: &mut RedactionTracker,
 ) -> Result<(), RedactionError> {
     let bytes = items
         .iter()
         .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
         .collect::<Option<Vec<_>>>()
         .ok_or(RedactionError::ReportEncoding)?;
-    let Some(mut found) = find_match(&bytes, 0, policy) else {
+    let spans = tracker.matcher.merged_spans(&bytes)?;
+    if spans.is_empty() {
         return Ok(());
-    };
+    }
     let mut redacted = Vec::new();
     redacted
         .try_reserve(items.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
     let mut cursor = 0;
-    loop {
+    for found in spans {
         let unchanged = found
             .start
             .checked_sub(cursor)
@@ -1397,141 +1410,12 @@ fn redact_byte_array(
             .end
             .checked_sub(found.start)
             .ok_or(RedactionError::ReportEncoding)?;
-        let categories = matching_categories_in_span(&bytes, found.start, found.end, policy);
-        tracker.record(categories, removed)?;
+        tracker.record(found.categories, removed)?;
         cursor = found.end;
-        match find_match(&bytes, cursor, policy) {
-            Some(next) => found = next,
-            None => break,
-        }
     }
     redacted.extend(items.iter().skip(cursor).cloned());
     *items = redacted;
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-struct FoundMatch {
-    start: usize,
-    end: usize,
-}
-
-fn find_match(bytes: &[u8], start: usize, policy: &RedactionPolicy<'_>) -> Option<FoundMatch> {
-    let mut selected = None;
-    for account in policy.accounts {
-        consider(bytes, start, account.as_str().as_bytes(), &mut selected);
-    }
-    for resource in policy.resources {
-        consider(bytes, start, resource.as_str().as_bytes(), &mut selected);
-    }
-    for contact in policy.contacts {
-        consider(bytes, start, contact.as_bytes(), &mut selected);
-    }
-    selected.map(|found| expand_overlapping_matches(bytes, found, policy))
-}
-
-fn expand_overlapping_matches(
-    bytes: &[u8],
-    mut found: FoundMatch,
-    policy: &RedactionPolicy<'_>,
-) -> FoundMatch {
-    loop {
-        let previous_end = found.end;
-        for account in policy.accounts {
-            extend_match_end(
-                bytes,
-                found.start,
-                &mut found.end,
-                account.as_str().as_bytes(),
-            );
-        }
-        for resource in policy.resources {
-            extend_match_end(
-                bytes,
-                found.start,
-                &mut found.end,
-                resource.as_str().as_bytes(),
-            );
-        }
-        for contact in policy.contacts {
-            extend_match_end(bytes, found.start, &mut found.end, contact.as_bytes());
-        }
-        if found.end == previous_end {
-            return found;
-        }
-    }
-}
-
-fn extend_match_end(bytes: &[u8], start: usize, end: &mut usize, needle: &[u8]) {
-    if needle.is_empty() || start >= *end {
-        return;
-    }
-    let mut cursor = start;
-    while cursor < *end {
-        let Some(relative) = bytes
-            .get(cursor..)
-            .and_then(|tail| find_subslice(tail, needle))
-        else {
-            return;
-        };
-        let Some(match_start) = cursor.checked_add(relative) else {
-            return;
-        };
-        if match_start >= *end {
-            return;
-        }
-        let Some(match_end) = match_start.checked_add(needle.len()) else {
-            return;
-        };
-        *end = (*end).max(match_end);
-        let Some(next) = match_start.checked_add(1) else {
-            return;
-        };
-        cursor = next;
-    }
-}
-
-fn consider(bytes: &[u8], start: usize, needle: &[u8], selected: &mut Option<FoundMatch>) {
-    if needle.is_empty() || start > bytes.len() {
-        return;
-    }
-    let Some(relative) = bytes
-        .get(start..)
-        .and_then(|tail| find_subslice(tail, needle))
-    else {
-        return;
-    };
-    let Some(match_start) = start.checked_add(relative) else {
-        return;
-    };
-    let Some(match_end) = match_start.checked_add(needle.len()) else {
-        return;
-    };
-    match selected {
-        Some(current) if current.start < match_start => {}
-        Some(current) if current.start == match_start && current.end >= match_end => {}
-        Some(current) if current.start == match_start => {
-            *selected = Some(FoundMatch {
-                start: match_start,
-                end: match_end,
-            });
-        }
-        _ => {
-            *selected = Some(FoundMatch {
-                start: match_start,
-                end: match_end,
-            });
-        }
-    }
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.len() > haystack.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 fn is_byte_array(items: &[Value]) -> bool {
@@ -1540,3 +1424,6 @@ fn is_byte_array(items: &[Value]) -> bool {
             .iter()
             .all(|item| item.as_u64().is_some_and(|byte| u8::try_from(byte).is_ok()))
 }
+
+#[cfg(test)]
+mod tests;
