@@ -65,15 +65,18 @@ pub enum Classification {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(left: i128, right: i128) -> Option<i128[left * right]>[
-        i128::MIN <= left * right && left * right <= i128::MAX
+    flux::sig(fn(count: i128, scaled_rate: i128) -> Option<i128[(count * scaled_rate) / 10_000]>[
+        0 <= count * scaled_rate && count * scaled_rate <= i128::MAX
     ])
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == super::checked_mul_spec(left, right),
+    result == super::monthly_micros_spec(count, scaled_rate),
 ))]
-pub fn checked_mul_i128(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
+pub fn monthly_micros(count: i128, scaled_rate: i128) -> Option<i128> {
+    match count.checked_mul(scaled_rate) {
+        Some(scaled) if scaled >= 0 => Some(scaled / 10_000),
+        _ => None,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
