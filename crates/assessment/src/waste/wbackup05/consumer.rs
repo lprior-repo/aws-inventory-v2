@@ -141,7 +141,7 @@ fn resolve_monthly_rate<'a>(
     if stored_gib < 0 || unit_amount < 0 {
         return None;
     }
-    let scaled_quantity = stored_gib.checked_mul(10_000_000_000)?;
+    let scaled_quantity = stored_gib.checked_mul(10_737_418_240)?;
     let quantity =
         UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity)).ok()?;
     let priced = price_item_tiered_quantity(index, query, quantity).ok()?;

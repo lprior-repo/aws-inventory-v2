@@ -78,12 +78,12 @@ pub(crate) fn checked_monthly_product(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(product: i128) -> bool{v: v == (product >= 0 && product % 100_000_000 == 0)}))]
+#[cfg_attr(flux, flux::sig(fn(product: i128) -> bool{v: v == (product >= 0 && product % 762_939_453_125 == 0)}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (product >= 0 && product as int % 100_000_000int == 0),
+    result == (product >= 0 && product as int % 762_939_453_125int == 0),
 ))]
 pub(crate) fn single_charge_product_is_exact(product: i128) -> bool {
-    product >= 0 && product % 100_000_000 == 0
+    product >= 0 && product % 762_939_453_125 == 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

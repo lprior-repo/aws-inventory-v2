@@ -2106,9 +2106,9 @@ fn exact_and_inexact_single_rate_totals_use_distinct_assessments() -> Result<(),
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
     let safe = safe_report(&view, true)?;
-    for (rate, rejected) in [("0.005", true), ("0.01", false)] {
+    for (rate, stored_gib, rejected) in [("0.005", 1, true), ("0.01", 1_953_125, false)] {
         let mut evidence = priced_orphan();
-        evidence.stored_gib = Some(5);
+        evidence.stored_gib = Some(stored_gib);
         evidence.rate = None;
         let index = backup_price_index(rate)?;
         let rows = [(
@@ -2382,5 +2382,49 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
         assert!(result.unwrap().is_none());
         assert!(amount_out.is_empty());
     }
+    Ok(())
+}
+
+#[test]
+fn fully_priced_batch_publishes_gib_converted_savings() -> Result<(), Box<dyn Error>> {
+    let key = key_with_id("22")?;
+    let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let mut evidence = priced_orphan();
+    evidence.observation_interval = Some(ObservationInterval {
+        started_at_ms: 1_767_225_600_000,
+        observed_at_ms: 1_772_323_200_000,
+    });
+    evidence.stored_gib = Some(78_125);
+    evidence.measured_monthly_charge_minor = Some(2_097_152);
+    evidence.rate = None;
+    let index = backup_price_index("0.25")?;
+    let rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        evidence,
+        Some((&index, monthly_price_lookup())),
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let result = assess_current_batch(&view, &safe, &rows)?;
+    let orphan = result
+        .assessments
+        .first()
+        .and_then(|assessment| assessment.findings.get(1))
+        .ok_or("public assessment has no orphan finding")?;
+    assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
+    assert_eq!(
+        orphan.outcome,
+        Classification::Priced {
+            monthly_savings: 2_097_152
+        }
+    );
+    assert_eq!(
+        result.savings_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,20971.52,USD,monthly,known\r\n"),
+    );
     Ok(())
 }
