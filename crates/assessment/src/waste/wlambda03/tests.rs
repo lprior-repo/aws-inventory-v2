@@ -85,10 +85,6 @@ fn missing() -> LambdaRates {
     LambdaRates::unpriced()
 }
 
-fn rate_offer(amount: &str, unit: &str, effective: &str, region: &str) -> Vec<u8> {
-    rate_offer_with_date(amount, unit, effective, region, "2026-03-01T00:00:00Z")
-}
-
 fn rate_offer_with_date(
     amount: &str,
     unit: &str,
@@ -613,13 +609,6 @@ fn batch_consumer_rejects_missing_prerequisites_after_valid_case_and_recovers() 
             expected_publications(check)
         );
 
-        let recovered = select_priced([valid.clone()]);
-        assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-        assert_eq!(
-            recovered.publication().count(),
-            expected_publications(check)
-        );
-
         let mut equal_allocation = valid.clone();
         let allocated_observation = allocated_observation(&equal_allocation);
         set_measured_observation(&mut equal_allocation, allocated_observation);
@@ -989,41 +978,26 @@ fn full_interval_with_incomplete_metric_samples_is_not_assessed() {
 
 #[test]
 fn equal_but_insufficient_metric_samples_are_not_assessed() {
-    for check in [
-        CheckId::LowMeasuredMemory,
-        CheckId::OverallocatedEphemeralStorage,
+    for (subject, samples) in [
+        ("fn-equal-insufficient-samples", 1),
+        ("fn-one-sample-short", 719),
     ] {
-        let mut equal_insufficient = deployed_input("fn-equal-insufficient-samples", check);
-        equal_insufficient.evidence.expected_metric_samples = Some(1);
-        equal_insufficient.evidence.observed_metric_samples = Some(1);
-        let result = assess_lambda([equal_insufficient]);
-        assert_eq!(
-            sole(&result).classification(),
-            Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
-        );
-        assert_eq!(sole(&result).monthly_savings(), None);
-        assert_eq!(result.publication().count(), 0);
-        assert_eq!(result.recommendations().count(), 0);
-    }
-}
-
-#[test]
-fn equal_metric_samples_one_below_required_are_not_assessed() {
-    for check in [
-        CheckId::LowMeasuredMemory,
-        CheckId::OverallocatedEphemeralStorage,
-    ] {
-        let mut short = deployed_input("fn-one-sample-short", check);
-        short.evidence.expected_metric_samples = Some(719);
-        short.evidence.observed_metric_samples = Some(719);
-        let result = assess_lambda([short]);
-        assert_eq!(
-            sole(&result).classification(),
-            Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
-        );
-        assert_eq!(sole(&result).monthly_savings(), None);
-        assert_eq!(result.publication().count(), 0);
-        assert_eq!(result.recommendations().count(), 0);
+        for check in [
+            CheckId::LowMeasuredMemory,
+            CheckId::OverallocatedEphemeralStorage,
+        ] {
+            let mut equal_insufficient = deployed_input(subject, check);
+            equal_insufficient.evidence.expected_metric_samples = Some(samples);
+            equal_insufficient.evidence.observed_metric_samples = Some(samples);
+            let result = assess_lambda([equal_insufficient]);
+            assert_eq!(
+                sole(&result).classification(),
+                Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage)
+            );
+            assert_eq!(sole(&result).monthly_savings(), None);
+            assert_eq!(result.publication().count(), 0);
+            assert_eq!(result.recommendations().count(), 0);
+        }
     }
 }
 

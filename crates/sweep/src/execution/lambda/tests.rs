@@ -1,8 +1,8 @@
 use super::*;
-use inventory_core::catalog::runtime::RuntimeCatalog;
 use crate::consumer_fixture as fixture;
+use inventory_core::catalog::runtime::RuntimeCatalog;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn lambda_catalog_bytes(operations: &[&str]) -> TestResult<Vec<u8>> {
     Ok(fixture::compile("lambda", "2015-03-31", operations)?.bytes)
@@ -23,7 +23,9 @@ fn listed_version_bulk_selection_preserves_explicit_and_legacy_paths() -> TestRe
         "ListFunctionUrlConfigs",
     ])?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    assert!(bulk_version_field(&catalog, &selectors(&["lambda:ListVersionsByFunction"]))?.is_none());
+    assert!(
+        bulk_version_field(&catalog, &selectors(&["lambda:ListVersionsByFunction"]))?.is_none()
+    );
     assert!(bulk_version_field(&catalog, &selectors(&["lambda:ListFunctions"]))?.is_some());
     assert!(bulk_version_field(&catalog, &[])?.is_some());
     let bytes = lambda_catalog_bytes(&["ListVersionsByFunction"])?;
@@ -50,7 +52,12 @@ fn provisioned_coverage_is_enabled_only_for_complete_fresh_default_endpoint_runs
         false,
     ));
     for (selected, resume, endpoint, page_limit) in [
-        (&["lambda:ListProvisionedConcurrencyConfigs"][..], false, false, false),
+        (
+            &["lambda:ListProvisionedConcurrencyConfigs"][..],
+            false,
+            false,
+            false,
+        ),
         (&["lambda:ListFunctions"][..], true, false, false),
         (&["lambda:ListFunctions"][..], false, true, false),
         (&["lambda:ListFunctions"][..], false, false, true),

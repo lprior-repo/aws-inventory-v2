@@ -12,7 +12,7 @@ use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::{Key, Value};
 
 use crate::MAX_DEPTH;
-use crate::encode::{self, EncodeError};
+use crate::encode::{self, EncodeError, smithy_format};
 use crate::ir::{ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind};
 
 const DEPTH: &str = "input nesting exceeds record depth limit";
@@ -339,14 +339,6 @@ fn write_timestamp_value(
         }
     }
     Ok(())
-}
-
-fn smithy_format(format: TimestampFormat) -> Format {
-    match format {
-        TimestampFormat::DateTime => Format::DateTime,
-        TimestampFormat::HttpDate => Format::HttpDate,
-        TimestampFormat::EpochSeconds => Format::EpochSeconds,
-    }
 }
 
 fn deeper(depth: usize) -> Result<usize, EncodeError> {

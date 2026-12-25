@@ -1,8 +1,8 @@
 use sha2::{Digest, Sha256};
 
 use super::{
-    CheckId, CheckResult, Disposition, EconomicEffect, MAX_WS304_OBJECTS, NoEconomicClaimReason,
-    NotAssessedReason, ObjectEvidence, QuoteSource, evaluate_check, row_for,
+    CheckId, CheckResult, Disposition, EconomicEffect, MAX_WS304_OBJECTS, NotAssessedReason,
+    ObjectEvidence, QuoteSource, evaluate_check, row_for,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FactError,
@@ -391,11 +391,4 @@ pub fn project_ws304_report<'items>(
         savings_csv: project_ws304_savings(view, safe_report, items, period)?,
         items,
     })
-}
-
-pub fn no_economic_claim_reason(item: &Ws304Item) -> Option<NoEconomicClaimReason> {
-    match item.result().economic_effect {
-        EconomicEffect::NoEconomicClaim(reason) => Some(reason),
-        EconomicEffect::AvoidableSavings { .. } => None,
-    }
 }

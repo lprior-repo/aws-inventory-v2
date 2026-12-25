@@ -712,11 +712,6 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         evidence: below_stopped,
     }]);
     ensure!(below_stopped_fixture.items.is_empty());
-    let below_stopped_report = assess(&[Input {
-        check: CheckId::StoppedRetainedCapacity,
-        evidence: below_stopped,
-    }]);
-    ensure!(below_stopped_report.items.is_empty());
     let above_stopped = Evidence {
         status_age_hours: Some(stopped_above_hour),
         ..stopped_evidence

@@ -46,7 +46,6 @@ pdf-extract = "0.7.10"
 proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
-ciborium = "=0.2.2"
 
 [[test]]
 name = "aiq06"

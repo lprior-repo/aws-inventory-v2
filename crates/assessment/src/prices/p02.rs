@@ -199,9 +199,7 @@ impl IndexedRate {
         if self.shared
             || !matches!(self.term_type.as_str(), "OnDemand" | "Reserved")
             || !self.applies_to.is_empty()
-            || self.end_range != "Inf"
-            || self.begin_range.is_empty()
-            || !self.begin_range.bytes().all(|byte| byte == b'0')
+            || !self.is_untiered()
         {
             return None;
         }
@@ -230,6 +228,12 @@ impl IndexedRate {
 
     pub fn end_range(&self) -> &str {
         &self.end_range
+    }
+
+    pub(crate) fn is_untiered(&self) -> bool {
+        self.end_range == "Inf"
+            && !self.begin_range.is_empty()
+            && self.begin_range.bytes().all(|byte| byte == b'0')
     }
 
     pub(crate) fn tier_identity(&self) -> &str {

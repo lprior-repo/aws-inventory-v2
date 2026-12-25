@@ -20,13 +20,9 @@ const LATE_CODE: &str = "6QCMYABX3D";
 const EARLY_DIMENSION: &str = "PMC9N5C923BP22G8.JRTCKXETXF.SharedRate";
 const LATE_DIMENSION: &str = "PMC9N5C923BP22G8.6QCMYABX3D.SharedRate";
 const SECOND_DIMENSION: &str = "ZQVCC2M69R4S79XS.JRTCKXETXF.SharedRate";
-const DIMENSIONS: [(&str, &str); 3] = [
-    ("location", "US East (N. Virginia)"),
-    ("regionCode", REGION),
-    ("servicecode", SERVICE),
-];
-const TERM_ATTRIBUTES: [(&str, &str); 2] = [("operation", ""), ("purchaseOption", "Standard")];
-const APPLICABLE_TO: [&str; 0] = [];
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::{APPLICABLE_TO, DIMENSIONS, TERM_ATTRIBUTES, query};
 
 type FixtureRate<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str);
 
@@ -113,26 +109,6 @@ fn index_for(rates: &[FixtureRate<'_>], include_second_sku: bool) -> (PriceIndex
     )
     .expect("the producer accepts the fixture offer");
     (index, source)
-}
-
-fn query<'a>(
-    region: &'a Region,
-    candidates: &'a [RateCandidate<'a>],
-    at: PriceInstant,
-) -> ItemRateQuery<'a> {
-    ItemRateQuery {
-        partition: Partition::Aws,
-        region,
-        service_code: SERVICE,
-        dimensions: &DIMENSIONS,
-        candidates,
-        term_attributes: &TERM_ATTRIBUTES,
-        applicable_to: &APPLICABLE_TO,
-        term_type: "OnDemand",
-        currency: Currency::USD,
-        at,
-        tier: 0,
-    }
 }
 
 fn instant(value: &str) -> PriceInstant {

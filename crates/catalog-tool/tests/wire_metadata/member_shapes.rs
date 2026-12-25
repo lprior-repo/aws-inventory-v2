@@ -1,4 +1,4 @@
-use super::{TestResult, compile_model, fixture_service};
+use super::{TestResult, compile_model, fixture_service, named_shape};
 use inventory_core::{
     catalog::{HttpBinding, TimestampFormat},
     record::FieldId,
@@ -6,22 +6,6 @@ use inventory_core::{
 
 const FIELDS: &str =
     "Body\nHeader\nLabel\nName\nPayload\nPrefix\nQuery\nStatus\nValue\nDate\nFlat\nSecret\n";
-
-fn named_shape<'a>(
-    service: inventory_core::catalog::Service<'a>,
-    expected: &str,
-) -> Result<inventory_core::catalog::Shape<'a>, Box<dyn std::error::Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
-    service
-        .shapes()?
-        .find_map(|shape| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(shape)),
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
-}
 
 #[test]
 fn member_wire_names_flags_and_shape_wire_traits_survive_compilation() -> TestResult {

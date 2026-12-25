@@ -1,5 +1,4 @@
 use super::TestResult;
-use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
 use std::sync::LazyLock;
 
 static CATALOG: LazyLock<Result<Vec<u8>, String>> =
@@ -13,10 +12,7 @@ pub(super) fn bytes() -> TestResult<&'static [u8]> {
 }
 
 fn compile() -> TestResult<Vec<u8>> {
-    let directory = tempfile::tempdir()?;
-    let embedded = overlay::embedded()?;
-    let mut policies = Vec::new();
-    for (service, date, operations) in [
+    crate::execution::test_catalog::compile_services(&[
         (
             "vpc-lattice",
             "2022-11-30",
@@ -134,50 +130,5 @@ fn compile() -> TestResult<Vec<u8>> {
                 "ListResourcesForWebACL",
             ][..],
         ),
-    ] {
-        crate::pinned_model::install(&directory.path().join("models"), service, date, operations)?;
-        let policy = embedded
-            .iter()
-            .find(|policy| policy.service() == service)
-            .ok_or("production service absent")?;
-        let operations = operations
-            .iter()
-            .map(|name| {
-                let key = overlay::OperationName::new(name)?;
-                Ok((
-                    *name,
-                    policy
-                        .operations()
-                        .get(&key)
-                        .ok_or("production operation absent")?
-                        .clone(),
-                ))
-            })
-            .collect::<TestResult<Vec<_>>>()?;
-        policies.push(overlay::ServiceOverlay::new(service, operations)?);
-    }
-    let checked = overlay::check_policies(
-        directory.path(),
-        &policies,
-        &catalog_tool::classes::DenyList::builtin(),
-    )?;
-    let fields = smithy::Registry::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/field-ids.txt"
-    )))?;
-    let base = smithy::build_catalog(
-        directory.path(),
-        &fields,
-        "a1da0bc9d6861a87acff780146319b8a05e48b59",
-    )?;
-    let kinds = kind_map::embedded(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/cloudcontrol-universal.json"
-    )))?;
-    Ok(runtime_catalog::augment(
-        &base,
-        &checked,
-        &kinds,
-        &endpoints::verified_endpoints(directory.path())?,
-    )?)
+    ])
 }

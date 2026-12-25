@@ -590,18 +590,6 @@ fn read_bounded_file(
     Ok(bytes)
 }
 
-pub fn read_cur2_manifest(
-    root: &Path,
-    manifest: &CurManifest,
-    period: &BillingPeriod<'_>,
-    bounds: &ReadBounds,
-) -> Result<Cur2ReadResult, ReadPlanError> {
-    read_cur2_manifest_with(root, manifest, period, bounds, |_, _| {
-        Ok::<(), std::convert::Infallible>(())
-    })
-    .map(|(result, _)| result)
-}
-
 pub fn read_cur2_manifest_with<T, E>(
     root: &Path,
     manifest: &CurManifest,

@@ -303,15 +303,6 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         }
     }
 
-    pub fn resource_statuses(
-        &self,
-    ) -> impl Iterator<Item = (&ResourceKey, ApplicationResourceStatus<'_>)> + '_ {
-        self.graph
-            .nodes()
-            .iter()
-            .filter_map(move |resource| self.status_for(resource).map(|status| (*resource, status)))
-    }
-
     pub fn nonmembers(
         &self,
     ) -> impl Iterator<Item = (&ResourceKey, ApplicationResourceStatus<'_>)> + '_ {

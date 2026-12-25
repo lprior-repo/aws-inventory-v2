@@ -964,56 +964,6 @@ fn lambda_finding(
     )
 }
 
-fn put_section<'a>(
-    builder: &mut ViewBuilder<'a>,
-    id: &'a str,
-    findings: &[&'a Finding],
-    keys: &'a [ResourceKey],
-) -> Result<(), Box<dyn std::error::Error>> {
-    let coverage: Vec<ResourceCoverageEvidence> = keys
-        .iter()
-        .map(|key| {
-            ResourceCoverageEvidence::new(
-                key,
-                Eligibility::Eligible,
-                true,
-                b"lambda://provisioned-concurrency",
-            )
-        })
-        .collect();
-    let source_links: Vec<_> = keys
-        .iter()
-        .map(|key| (key, b"lambda://provisioned-concurrency" as &[u8]))
-        .collect();
-    let finding_resources: Vec<_> = findings
-        .iter()
-        .copied()
-        .zip(keys.iter())
-        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
-        .collect();
-    let input = SectionInput {
-        id,
-        status: SectionStatus::Complete,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-            observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    };
-    builder.add_section_with_finding_resources(input, &finding_resources)?;
-    Ok(())
-}
-
 fn view_for<'a>(
     findings: &'a [&'a Finding],
     keys: &'a [ResourceKey],
@@ -1803,7 +1753,6 @@ fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
     let findings = [&resource_finding];
     let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
     let assessment = assess_lambda(&view, &request(vec![input], unresolved()));
-    let safe = safe_report_with_consent(&view, true).map_err(|error| error.to_string())?;
     let recommendations = current_recommendations(&view, &assessment);
     let recommendation = recommendations
         .iter()
