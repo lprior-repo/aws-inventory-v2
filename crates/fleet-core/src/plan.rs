@@ -270,7 +270,9 @@ mod tests {
 
     /// Distinct region names that satisfy `bounds::region` and the AWS partition.
     fn regions(count: usize) -> Vec<String> {
-        (0..count).map(|index| format!("region-{index}-x")).collect()
+        (0..count)
+            .map(|index| format!("region-{index}-x"))
+            .collect()
     }
 
     fn strings(values: &[String]) -> Vec<&str> {
