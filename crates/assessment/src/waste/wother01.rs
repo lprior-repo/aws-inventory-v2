@@ -762,3 +762,11 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
         remediation: definition.remediation,
     })
 }
+
+#[cfg(not(any(inventory_verus, flux)))]
+mod consumer;
+#[cfg(not(any(inventory_verus, flux)))]
+pub use consumer::{
+    IDLE_CONFIDENCE_PERMILLE, IDLE_RULE_VERSION, IntakeError, IntakeOutcome, Observation,
+    record_observation,
+};

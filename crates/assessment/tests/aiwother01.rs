@@ -728,3 +728,6 @@ fn missing_workload_history_is_not_assessed_for_both_checks() {
         }
     );
 }
+
+#[path = "aiwother01/consumer.rs"]
+mod consumer;
