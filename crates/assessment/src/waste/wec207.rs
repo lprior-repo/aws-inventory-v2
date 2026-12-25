@@ -12,30 +12,6 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
-fn date_is_current_for_finding(
-    finding: crate::evidence::view::FindingView<'_>,
-    price_date: crate::prices::p01::PriceDate,
-) -> bool {
-    let Ok(timestamp_seconds) =
-        i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
-    else {
-        return false;
-    };
-    let Ok(observed) = time::OffsetDateTime::from_unix_timestamp(timestamp_seconds) else {
-        return false;
-    };
-    let Ok(month) = time::Month::try_from(price_date.month()) else {
-        return false;
-    };
-    let Ok(effective) =
-        time::Date::from_calendar_date(i32::from(price_date.year()), month, price_date.day())
-    else {
-        return false;
-    };
-    effective <= observed.date()
-}
-
-#[cfg(not(inventory_verus))]
 impl OnDemandRate {
     /// Bind a resolved EC2 quote to the exact deployed finding and observed
     /// quantity. Pricing metadata comes from the validated price index; no
@@ -73,8 +49,11 @@ impl OnDemandRate {
             || resolved_rate.unit() != Unit::Hours
             || price.hours().amount().scaled_units() != quantity_scaled
             || price.rate_date() > price.source().source_date()
-            || !date_is_current_for_finding(finding, price.rate_date())
-            || !date_is_current_for_finding(finding, price.source().source_date())
+            || !super::priced_consumer::date_is_current_for_finding(finding, price.rate_date())
+            || !super::priced_consumer::date_is_current_for_finding(
+                finding,
+                price.source().source_date(),
+            )
         {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
@@ -94,12 +73,7 @@ impl OnDemandRate {
         if hourly_scaled < 0 || price.amount().scaled_units() != expected_amount {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
-        // 10-place currency units to 6-place USD micros: exact conversion only.
-        let hourly_usd_micros = hourly_scaled / 10_000;
-        let remainder = hourly_scaled % 10_000;
-        if remainder != 0 {
-            return Err(crate::prices::p04::Ec2PriceError::Unpriced);
-        }
+        // 10-place currency units carried through multiplication as 10^10 USD/hour.
         let binding = RateBinding {
             resource_digest: *finding.resource().digest().as_bytes(),
             stable_id: *finding.stable_id().as_bytes(),
@@ -120,10 +94,10 @@ impl OnDemandRate {
             source_sha256: *price.source().source_sha256(),
             quantity_scaled: price.hours().amount().scaled_units(),
             instance_type_digest: *blake3::hash(instance_type.as_bytes()).as_bytes(),
-            usd_micros_per_hour: hourly_usd_micros,
+            usd_scaled_per_hour: hourly_scaled,
         };
         Ok(Self {
-            usd_micros_per_hour: Some(hourly_usd_micros),
+            usd_scaled_per_hour: Some(hourly_scaled),
             binding: Some(binding),
         })
     }
@@ -155,13 +129,13 @@ impl OnDemandRate {
                 .source_partition
                 .accepts_region(finding.resource().region.as_str())
             && binding.effective_date <= binding.source_date
-            && date_is_current_for_finding(finding, binding.source_date)
-            && date_is_current_for_finding(finding, binding.effective_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.source_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.effective_date)
             && binding.sku_digest != [0; 32]
             && binding.effective_date.year() >= 1970
             && binding.source_sha256 != [0; 32]
             && binding.instance_type_digest != [0; 32]
-            && binding.usd_micros_per_hour == self.usd_micros_per_hour.unwrap_or(-1)
+            && binding.usd_scaled_per_hour == self.usd_scaled_per_hour.unwrap_or(-1)
             && binding.currency == crate::prices::p01::Currency::USD
             && finding.finding().rule_id() == check.finding_rule_id()
             && instance_type_digest == Some(binding.instance_type_digest)

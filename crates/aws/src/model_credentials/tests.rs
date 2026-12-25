@@ -273,8 +273,7 @@ fn given_actual_expiration_when_wall_clock_moves_in_either_direction_then_cached
 }
 
 #[test]
-fn given_expiry_beyond_the_ttl_cap_when_cached_then_freshness_ends_at_the_cap()
--> TestResult {
+fn given_expiry_beyond_the_ttl_cap_when_cached_then_freshness_ends_at_the_cap() -> TestResult {
     let wall = SystemTime::UNIX_EPOCH
         .checked_add(Duration::from_secs(1_000))
         .ok_or("clock overflow")?;

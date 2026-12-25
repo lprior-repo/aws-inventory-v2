@@ -3,7 +3,10 @@ mod decision;
 use super::{q01, q03};
 use crate::{
     history::h05::{HistoryError, HistoryIndex, SnapshotId},
-    snapshot::{SnapshotIdentity, snap::{Snapshot, SnapshotError}},
+    snapshot::{
+        SnapshotIdentity,
+        snap::{Snapshot, SnapshotError},
+    },
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use std::sync::Arc;
@@ -72,14 +75,21 @@ pub async fn execute_as_of(
     options: AsOfQueryOptions<'_>,
 ) -> Result<AsOfQueryResult, AsOfQueryError> {
     let prepared = match prepare_selected(
-        history, expected, local_timestamp_ms, catalog, scope, options.cancel,
+        history,
+        expected,
+        local_timestamp_ms,
+        catalog,
+        scope,
+        options.cancel,
     )? {
         Preparation::Cancelled => return Ok(cancelled_result()),
         Preparation::Unavailable => return Ok(unavailable_result()),
         Preparation::Ready(prepared) => prepared,
     };
-    let outcome = q03::execute_snapshot(&prepared.tables, plan, options.budget, options.cancel).await;
-    let cancelled = options.cancel.is_cancelled() || matches!(&outcome, q03::QueryOutcome::Cancelled);
+    let outcome =
+        q03::execute_snapshot(&prepared.tables, plan, options.budget, options.cancel).await;
+    let cancelled =
+        options.cancel.is_cancelled() || matches!(&outcome, q03::QueryOutcome::Cancelled);
     Ok(publish_result(outcome, Some(prepared.source), cancelled))
 }
 
@@ -93,7 +103,12 @@ pub async fn execute_sql_as_of(
     options: SqlAsOfQueryOptions<'_>,
 ) -> Result<AsOfQueryResult, AsOfQueryError> {
     let prepared = match prepare_selected(
-        history, expected, local_timestamp_ms, catalog, scope, options.cancel,
+        history,
+        expected,
+        local_timestamp_ms,
+        catalog,
+        scope,
+        options.cancel,
     )? {
         Preparation::Cancelled => return Ok(cancelled_result()),
         Preparation::Unavailable => return Ok(unavailable_result()),
@@ -102,10 +117,13 @@ pub async fn execute_sql_as_of(
     let outcome = match q03::parse_read_ast(sql, options.ast_limits)
         .and_then(|ast| q03::compile_read_plan(ast, prepared.tables.schema()))
     {
-        Ok(plan) => q03::execute_snapshot(&prepared.tables, &plan, options.budget, options.cancel).await,
+        Ok(plan) => {
+            q03::execute_snapshot(&prepared.tables, &plan, options.budget, options.cancel).await
+        }
         Err(error) => q03::QueryOutcome::Rejected(error),
     };
-    let cancelled = options.cancel.is_cancelled() || matches!(&outcome, q03::QueryOutcome::Cancelled);
+    let cancelled =
+        options.cancel.is_cancelled() || matches!(&outcome, q03::QueryOutcome::Cancelled);
     Ok(publish_result(outcome, Some(prepared.source), cancelled))
 }
 
@@ -198,7 +216,10 @@ fn prepare_snapshot(
     )?;
     Ok(PreparedSource {
         tables,
-        source: AsOfSource { provenance, coverage },
+        source: AsOfSource {
+            provenance,
+            coverage,
+        },
     })
 }
 
@@ -232,7 +253,9 @@ fn resource_rows(
             cancel,
         )?;
         match coverage {
-            Some(expected) if expected != page.coverage() => return Err(AsOfQueryError::CoverageChanged),
+            Some(expected) if expected != page.coverage() => {
+                return Err(AsOfQueryError::CoverageChanged);
+            }
             None => coverage = Some(page.coverage()),
             _ => {}
         }
@@ -247,7 +270,9 @@ fn resource_rows(
         }
         cursor = page.next();
         if cursor.is_none() {
-            return coverage.map(|coverage| (rows, coverage)).ok_or(AsOfQueryError::CoverageChanged);
+            return coverage
+                .map(|coverage| (rows, coverage))
+                .ok_or(AsOfQueryError::CoverageChanged);
         }
     }
 }
@@ -261,7 +286,9 @@ fn project_row(
         q01::KindState::Unknown(kind) => (kind, "unknown"),
     };
     let mut cells = Vec::new();
-    cells.try_reserve_exact(RESOURCE_COLUMNS).map_err(|_| q03::SnapshotError::Limit)?;
+    cells
+        .try_reserve_exact(RESOURCE_COLUMNS)
+        .map_err(|_| q03::SnapshotError::Limit)?;
     append_text(&mut cells, row.identity.account, projected_bytes)?;
     append_text(&mut cells, row.identity.region, projected_bytes)?;
     append_text(&mut cells, kind.0, projected_bytes)?;
@@ -280,7 +307,10 @@ fn append_text(
     value: &str,
     projected_bytes: &mut usize,
 ) -> Result<(), AsOfQueryError> {
-    let encoded = value.len().checked_add(5).ok_or(AsOfQueryError::ValueLimit)?;
+    let encoded = value
+        .len()
+        .checked_add(5)
+        .ok_or(AsOfQueryError::ValueLimit)?;
     if encoded > q03::MAX_VALUE_BYTES {
         return Err(AsOfQueryError::ValueLimit);
     }
@@ -325,8 +355,7 @@ fn publish_result(
         decision::Publication::PublishedComplete
         | decision::Publication::PublishedTruncated
         | decision::Publication::PublishedRejection => source,
-        decision::Publication::Unavailable
-        | decision::Publication::Cancelled => None,
+        decision::Publication::Unavailable | decision::Publication::Cancelled => None,
     };
     AsOfQueryResult { outcome, source }
 }

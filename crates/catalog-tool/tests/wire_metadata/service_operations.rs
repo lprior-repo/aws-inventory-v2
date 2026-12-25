@@ -1,4 +1,4 @@
-use super::{TestResult, compile_model, fixture_service};
+use super::{TestResult, compile_model, fixture_service, shape_index};
 use inventory_core::catalog::{HttpOperation, Target};
 
 const FIELDS: &str =
@@ -13,23 +13,6 @@ const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "example#Cursor":{"type":"structure","members":{"Token":{"target":"smithy.api#String"}}},
 "example#Problem":{"type":"structure","traits":{"smithy.api#error":"client"},"members":{"Message":{"target":"smithy.api#String"}}}
 }}"#;
-fn shape_index(
-    service: inventory_core::catalog::Service<'_>,
-    expected: &str,
-) -> Result<usize, Box<dyn std::error::Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
-    service
-        .shapes()?
-        .enumerate()
-        .find_map(|(index, shape)| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(index)),
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
-}
-
 #[test]
 fn service_protocol_and_identity_metadata_is_borrowed_from_compiled_catalog() -> TestResult {
     let (_source, bytes) = compile_model(MODEL, FIELDS)?;
@@ -149,7 +132,11 @@ fn checksum_required_trait_payload_is_preserved_when_compiled() -> TestResult {
         let service = fixture_service(&bytes)?;
         let mut operations = service.operations()?;
         let operation = operations.next().ok_or("operation missing")??;
-        assert_eq!(operation.checksum_required()?, expected, "payload {payload}");
+        assert_eq!(
+            operation.checksum_required()?,
+            expected,
+            "payload {payload}"
+        );
     }
     Ok(())
 }

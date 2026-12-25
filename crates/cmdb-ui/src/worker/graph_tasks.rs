@@ -337,7 +337,6 @@ fn wired_edges(
     keys: &HashSet<String>,
     known: &[crate::data::Edge],
 ) -> Result<(Vec<crate::data::Edge>, bool), String> {
-
     let mut seen: HashSet<(String, String, String, String)> = known
         .iter()
         .map(|edge| {

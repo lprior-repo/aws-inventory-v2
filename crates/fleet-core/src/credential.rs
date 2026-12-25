@@ -121,10 +121,6 @@ impl CredentialSpec {
             Self::Role { source_profile, .. } => source_profile.as_deref(),
         }
     }
-
-    pub fn is_role(&self) -> bool {
-        matches!(self, Self::Role { .. })
-    }
 }
 
 fn role_character(byte: u8) -> bool {

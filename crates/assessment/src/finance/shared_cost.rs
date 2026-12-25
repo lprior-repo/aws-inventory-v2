@@ -268,11 +268,6 @@ pub fn classify_cost(state: OwnershipState, amount: Money) -> ClassifiedCost {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-pub fn classify_shared(evidence: &TeamTagEvidence<'_>, amount: Money) -> ClassifiedCost {
-    classify_cost(ownership_state(evidence), amount)
-}
-
 fn ownership_state(evidence: &TeamTagEvidence<'_>) -> OwnershipState {
     if !matches!(evidence.coverage(), TagCoverage::Complete) {
         return OwnershipState::Incomplete;

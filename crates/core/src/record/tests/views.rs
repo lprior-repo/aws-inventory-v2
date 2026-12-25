@@ -158,7 +158,6 @@ fn allocation_free_skip_keeps_supported_container_headers_and_sibling_positions(
 
 #[test]
 fn list_ref_rejects_structurally_malformed_items_that_skip_would_swallow() {
-
     assert!(matches!(
         ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0xFF]),
         Err(RecordError::Malformed { .. })

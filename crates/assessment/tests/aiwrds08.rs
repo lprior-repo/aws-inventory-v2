@@ -7,6 +7,7 @@ use inventory_assessment::prices::p01::{Currency, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
+use inventory_assessment::report::redaction::{RedactionCategory, RedactionPolicy};
 use inventory_assessment::waste::wrds08::consumer::{
     Disposition, EconomicEffect, FindingClass, PublishError, UnpricedObservation, publish_unpriced,
 };
@@ -20,6 +21,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 
+const NO_REDACTION: RedactionPolicy<'static> = RedactionPolicy::new(&[], &[], &[]);
 const STARTED_AT: i64 = 1_800_000_000;
 const SKU: &str = "S";
 const RATE_CODE: &str = "S.ONDEMAND.STORAGE";
@@ -286,8 +288,8 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
         period: 1,
         observed_at_ms: 1_800_000_000_000,
     };
-    let published =
-        publish_unpriced(observation, item).expect("storage-only unpriced finding publishes");
+    let published = publish_unpriced(observation, item, &NO_REDACTION)
+        .expect("storage-only unpriced finding publishes");
     assert_eq!(published.section_status, SectionStatus::Partial);
     assert_eq!(
         published.disposition,
@@ -333,9 +335,57 @@ fn storage_only_unpriced_finding_is_partial_uncertain_zero_without_savings() {
 
     let rejected = assess_resolved_observation(accepted_evidence, &region, None);
     assert!(matches!(
-        publish_unpriced(observation, &rejected.items()[0]),
+        publish_unpriced(observation, &rejected.items()[0], &NO_REDACTION),
         Err(PublishError::NotUnpriced)
     ));
+}
+
+#[test]
+fn publication_applies_the_callers_redaction_and_never_adds_cost_consent() {
+    let region = Region::parse("us-east-1").expect("valid fixture region");
+    let index = offer_index(region.clone());
+    let rate = indexed_rate(&index, &region);
+    let resource = rds_clone_key(&region, "clone-7");
+    let result = assess(evidence(*resource.digest().as_bytes()), &region, rate);
+    let item = &result.publication()[0];
+    let observation = UnpricedObservation {
+        resource: &resource,
+        scope: b"aws/123456789012",
+        source: b"ticket owner@example.com",
+        evidence_reference: EvidenceReference::from_bytes([3; 32]),
+        period: 1,
+        observed_at_ms: 1_800_000_000_000,
+    };
+    let accounts = [resource.account.clone()];
+    let resources = [resource.id.clone()];
+    let contacts = ["owner@example.com"];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+
+    let withheld =
+        publish_unpriced(observation, item, &policy).expect("redacted finding still publishes");
+    for category in [
+        RedactionCategory::AccountIdentifier,
+        RedactionCategory::ResourceIdentifier,
+        RedactionCategory::ContactInformation,
+    ] {
+        assert!(
+            withheld.applied_redactions.includes(category),
+            "{category:?}"
+        );
+    }
+    assert!(!withheld.savings_csv.contains("123456789012"));
+    assert!(!withheld.cost_consent);
+
+    let consented = publish_unpriced(observation, item, &policy.with_cost_consent())
+        .expect("consented finding publishes");
+    assert!(consented.cost_consent);
+    assert_eq!(consented.applied_redactions, withheld.applied_redactions);
+    assert_eq!(consented.savings_csv, withheld.savings_csv);
+
+    let unredacted = publish_unpriced(observation, item, &NO_REDACTION)
+        .expect("unredacted finding publishes without consent");
+    assert_eq!(unredacted.applied_redactions.category_mask(), 0);
+    assert!(!unredacted.cost_consent);
 }
 
 #[test]
@@ -355,7 +405,7 @@ fn unpriced_item_for_another_resource_is_not_published() {
         observed_at_ms: 1_800_000_000_000,
     };
     assert!(matches!(
-        publish_unpriced(observation, &result.publication()[0]),
+        publish_unpriced(observation, &result.publication()[0], &NO_REDACTION),
         Err(PublishError::SubjectMismatch)
     ));
 }
@@ -393,7 +443,7 @@ fn blocked_unpriced_item_is_not_published_as_waste() {
             }
         );
         assert!(matches!(
-            publish_unpriced(observation, item),
+            publish_unpriced(observation, item, &NO_REDACTION),
             Err(PublishError::Blocked(found)) if found == guidance
         ));
     }
@@ -591,4 +641,177 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
             priced(Guidance::BlockedByRetention),
         );
     }
+}
+
+/// Attributes of a `Database Storage` product as the AmazonRDS offer files list
+/// them, including the descriptive ones that do not identify the product.
+fn storage_attributes<'a>(
+    usage_type: &'a str,
+    engine: &'a str,
+    deployment_option: &'a str,
+) -> Vec<(&'a str, &'a str)> {
+    vec![
+        ("servicecode", "AmazonRDS"),
+        ("location", "US East (N. Virginia)"),
+        ("locationType", "AWS Region"),
+        ("storageMedia", "SSD"),
+        ("minVolumeSize", "5 GB"),
+        ("maxVolumeSize", "16 TB"),
+        ("operation", "CreateDBInstance:0002"),
+        ("servicename", "Amazon Relational Database Service"),
+        ("usagetype", usage_type),
+        ("databaseEngine", engine),
+        ("deploymentOption", deployment_option),
+    ]
+}
+
+/// Whether an offer with these attributes prices the observed database.
+fn offer_prices(
+    region_code: &str,
+    attributes: &[(&str, &str)],
+    storage_type: StorageType,
+    engine: DatabaseEngine,
+    deployment: Deployment,
+) -> bool {
+    let region = Region::parse(region_code).expect("valid fixture region");
+    let mut dimensions = vec![("regionCode", region_code)];
+    dimensions.extend_from_slice(attributes);
+    let attributes: serde_json::Map<String, serde_json::Value> = dimensions
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).into()))
+        .collect();
+    let source = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": {"S": {
+            "sku": "S", "productFamily": "Database Storage", "attributes": attributes
+        }},
+        "terms": {"OnDemand": {"S": {"S.ONDEMAND": {
+            "sku": "S",
+            "offerTermCode": "ONDEMAND",
+            "effectiveDate": "2026-01-01",
+            "termAttributes": {},
+            "priceDimensions": {RATE_CODE: {
+                "rateCode": RATE_CODE,
+                "description": "RDS storage",
+                "unit": "GB-Mo",
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": "0.23"}
+            }}
+        }}}}
+    });
+    let bytes = serde_json::to_vec(&source).expect("serialize price fixture");
+    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).expect("ingest offer");
+    let rate = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: SKU,
+            dimensions: &dimensions,
+            term_type: "OnDemand",
+            dimension_code: RATE_CODE,
+            currency: Currency::USD,
+            at: PriceInstant::midnight(PriceDate::parse("2026-03-01").expect("valid date")),
+            tier: 0,
+        },
+    )
+    .expect("resolve storage quote");
+    let mut observed = evidence([7; 32]);
+    observed.region_digest = Some(Sha256::digest(region_code.as_bytes()).into());
+    observed.storage_type = Some(storage_type);
+    observed.database_engine = Some(engine);
+    observed.deployment = Some(deployment);
+    let result = assess(observed, &region, rate);
+    let priced = result.items()[0].price.is_some();
+    assert_eq!(result.publication().len(), usize::from(priced));
+    priced
+}
+
+#[test]
+fn published_storage_offers_price_their_own_deployment() {
+    use DatabaseEngine as Engine;
+    use StorageType as Storage;
+    const MIRROR: &str = "Multi-AZ (SQL Server Mirror)";
+    const CLUSTER: &str = "Multi-AZ (readable standbys)";
+    #[rustfmt::skip]
+    let offers = [
+        ("RDS:GP2-Storage", "MySQL", "Single-AZ", Storage::Gp2, Engine::MySql, Deployment::Instance),
+        ("RDS:GP3-Storage", "MySQL", "Single-AZ", Storage::Gp3, Engine::MySql, Deployment::Instance),
+        ("RDS:PIOPS-Storage", "Oracle", "Single-AZ", Storage::Io1, Engine::Oracle, Deployment::Instance),
+        ("RDS:PIOPS-Storage-IO2", "PostgreSQL", "Single-AZ", Storage::Io2, Engine::Postgres, Deployment::Instance),
+        ("RDS:StorageUsage", "MySQL", "Single-AZ", Storage::Magnetic, Engine::MySql, Deployment::Instance),
+        ("RDS:Multi-AZ-GP2-Storage", "MariaDB", "Multi-AZ", Storage::Gp2, Engine::MariaDb, Deployment::MultiAzInstance),
+        ("RDS:Multi-AZ-GP3-Storage", "PostgreSQL", "Multi-AZ", Storage::Gp3, Engine::Postgres, Deployment::MultiAzInstance),
+        ("RDS:Multi-AZ-PIOPS-Storage", "MySQL", "Multi-AZ", Storage::Io1, Engine::MySql, Deployment::MultiAzInstance),
+        ("RDS:Multi-AZ-PIOPS-Storage-IO2", "MySQL", "Multi-AZ", Storage::Io2, Engine::MySql, Deployment::MultiAzInstance),
+        ("RDS:Multi-AZ-StorageUsage", "MySQL", "Multi-AZ", Storage::Magnetic, Engine::MySql, Deployment::MultiAzInstance),
+        ("RDS:Mirror-GP2-Storage", "SQL Server", MIRROR, Storage::Gp2, Engine::SqlServer, Deployment::MultiAzInstance),
+        ("RDS:Mirror-GP3-Storage", "SQL Server", MIRROR, Storage::Gp3, Engine::SqlServer, Deployment::MultiAzInstance),
+        ("RDS:Mirror-PIOPS-Storage", "SQL Server", MIRROR, Storage::Io1, Engine::SqlServer, Deployment::MultiAzInstance),
+        ("RDS:Mirror-PIOPS-Storage-IO2", "SQL Server", MIRROR, Storage::Io2, Engine::SqlServer, Deployment::MultiAzInstance),
+        ("RDS:Mirror-StorageUsage", "SQL Server", MIRROR, Storage::Magnetic, Engine::SqlServer, Deployment::MultiAzInstance),
+        ("RDS:Multi-AZCluster-GP3-Storage", "MySQL", CLUSTER, Storage::Gp3, Engine::MySql, Deployment::MultiAzCluster),
+        ("RDS:Multi-AZCluster-PIOPS-Storage", "PostgreSQL", CLUSTER, Storage::Io1, Engine::Postgres, Deployment::MultiAzCluster),
+        ("RDS:Multi-AZCluster-PIOPS-Storage-IO2", "MySQL", CLUSTER, Storage::Io2, Engine::MySql, Deployment::MultiAzCluster),
+        ("Aurora:StorageUsage", "Aurora PostgreSQL", "Single-AZ", Storage::Aurora, Engine::AuroraPostgres, Deployment::Aurora),
+        ("Aurora:StorageUsage", "Any", "Single-AZ", Storage::Aurora, Engine::AuroraMySql, Deployment::Aurora),
+        ("Aurora:IO-OptimizedStorageUsage", "Aurora MySQL", "Single-AZ", Storage::AuroraIoOptimized, Engine::AuroraMySql, Deployment::Aurora),
+        ("Aurora:IO-OptimizedStorageUsage", "Aurora PostgreSQL", "Single-AZ", Storage::AuroraIoOptimized, Engine::AuroraPostgres, Deployment::Aurora),
+    ];
+    for (index, (usage, engine_name, option, storage, engine, deployment)) in
+        offers.into_iter().enumerate()
+    {
+        let attributes = storage_attributes(usage, engine_name, option);
+        assert!(
+            offer_prices("us-east-1", &attributes, storage, engine, deployment),
+            "{usage}"
+        );
+        let prefixed = format!("USW2-{usage}");
+        let attributes = storage_attributes(&prefixed, engine_name, option);
+        assert!(
+            offer_prices("us-west-2", &attributes, storage, engine, deployment),
+            "{prefixed}"
+        );
+        for (other, (_, _, _, storage, engine, deployment)) in offers.into_iter().enumerate() {
+            assert!(
+                other == index
+                    || !offer_prices("us-west-2", &attributes, storage, engine, deployment),
+                "{usage} must not price {storage:?} {engine:?} {deployment:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unsold_and_custom_storage_offers_fail_closed() {
+    // No gp2 or magnetic storage is sold for Multi-AZ DB clusters.
+    for (usage, storage) in [
+        ("RDS:Multi-AZCluster-GP2-Storage", StorageType::Gp2),
+        ("RDS:Multi-AZCluster-StorageUsage", StorageType::Magnetic),
+    ] {
+        let attributes = storage_attributes(usage, "MySQL", "Multi-AZ (readable standbys)");
+        assert!(!offer_prices(
+            "us-east-1",
+            &attributes,
+            storage,
+            DatabaseEngine::MySql,
+            Deployment::MultiAzCluster,
+        ));
+    }
+    // Evidence cannot establish RDS Custom, so its offers do not match.
+    let mut custom = storage_attributes("RDS:GP3-Storage", "Oracle", "Single-AZ");
+    let gp3_oracle = |attributes: &[(&str, &str)]| {
+        offer_prices(
+            "us-east-1",
+            attributes,
+            StorageType::Gp3,
+            DatabaseEngine::Oracle,
+            Deployment::Instance,
+        )
+    };
+    assert!(gp3_oracle(&custom));
+    custom.push(("deploymentModel", "Custom"));
+    assert!(!gp3_oracle(&custom));
 }

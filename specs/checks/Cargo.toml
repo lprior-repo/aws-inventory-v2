@@ -118,6 +118,14 @@ name = "managed_db_proration_flux"
 path = "../flux/check_flux.rs"
 
 [[bin]]
+name = "assessment_ailib19_flux"
+path = "../flux/checkAssessmentAilib19.rs"
+
+[[bin]]
+name = "assessment_ailib19_verus"
+path = "../verus/checkAssessmentAilib19.rs"
+
+[[bin]]
 name = "aio25-deadline-verus"
 path = "../verus/assessment_aio25/check.rs"
 

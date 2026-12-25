@@ -46,7 +46,6 @@ pdf-extract = "0.7.10"
 proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
-ciborium = "=0.2.2"
 
 [[test]]
 name = "aiq06"
@@ -75,6 +74,10 @@ path = "tests/aib24.rs"
 [[test]]
 name = "aiwnetwork05"
 path = "tests/aiwnetwork05.rs"
+
+[[test]]
+name = "wbackup05_boundary"
+path = "tests/wbackup05_boundary.rs"
 
 [[test]]
 name = "wec203"
@@ -171,6 +174,22 @@ path = "tests/aiwnetwork02.rs"
 [[test]]
 name = "aiwrds01"
 path = "tests/aiwrds01.rs"
+
+[[test]]
+name = "aiwother04"
+path = "tests/aiwother04.rs"
+
+[[test]]
+name = "aiwec204"
+path = "tests/aiwec204.rs"
+
+[[test]]
+name = "aiwbalancing05"
+path = "tests/aiwbalancing05.rs"
+
+[[test]]
+name = "aiws305"
+path = "tests/aiws305.rs"
 
 [lints]
 workspace = true

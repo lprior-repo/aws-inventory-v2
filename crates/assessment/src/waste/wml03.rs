@@ -654,13 +654,7 @@ pub struct SavingsRecommendation<'view> {
 /// strictly positive monthly savings figure; the consumer rejects nonpositive
 /// or assessment-mismatched public projections.
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SavingsOutcome {
-    Priced { monthly_savings_micros: i128 },
-    NotPriced { reason: NotAssessedReason },
-    NotEligible,
-    BelowThreshold,
-}
+pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
 fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
@@ -721,18 +715,6 @@ impl<'view> SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        // Rank is section-local and can change when a finding is copied into
-        // another current section. The underlying observation is the stable
-        // historical identity; comparing the whole view would let that old
-        // observation back in solely because its rank changed.
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &MlResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
         && result.binding.matches_identity(finding)
@@ -741,18 +723,6 @@ fn result_identity_matches(result: &MlResult, finding: &FindingView<'_>) -> bool
 #[cfg(not(inventory_verus))]
 fn result_evidence_matches(result: &MlResult, finding: &FindingView<'_>) -> bool {
     result_identity_matches(result, finding) && result.binding.matches_observation(finding)
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -810,32 +780,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
     recommendation
         .priced_monthly_savings_micros()
         .map(format_priced_amount)
-}
-
-#[cfg(not(inventory_verus))]
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{:06}", fraction)
-    }
-}
-
-#[cfg(not(inventory_verus))]
-fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
-    match outcome {
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0 => Err(SavingsInputError::InvalidAmount),
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } => Ok(Some(format_priced_amount(monthly_savings_micros))),
-        SavingsOutcome::NotPriced { .. }
-        | SavingsOutcome::NotEligible
-        | SavingsOutcome::BelowThreshold => Ok(None),
-    }
 }
 
 /// Build a report::csv::savings recommendation from an authentic Ml
@@ -911,7 +855,7 @@ where
     if recommendation.outcome != actual_outcome {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let expected_amount = outcome_amount_text(actual_outcome)?;
+    let expected_amount = actual_outcome.amount_text()?;
     if amount != expected_amount.as_deref() {
         return Err(SavingsInputError::InvalidAmount);
     }
@@ -933,9 +877,11 @@ pub fn current_recommendations<'view>(
 }
 
 #[cfg(not(inventory_verus))]
+use super::live_consumer::{format_priced_amount, is_historical, source_link_matches};
+#[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]

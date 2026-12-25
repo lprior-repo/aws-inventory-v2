@@ -358,7 +358,7 @@ pub(crate) open spec fn candidate_quantity_spec(
                             _ => false,
                         })
                         && monthly_range_valid_spec(monthly)
-                        && parts.7 > 0
+                        && parts.7 >= 0
                         && parts.8 > 0
                         && parts.10 > 0
                         && digest_is_nonzero_spec(parts.11)
@@ -382,22 +382,27 @@ use super::{CheckId, Classification, MlEvidence, assess_batch};
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::finance::bill::BillFile;
 #[cfg(not(inventory_verus))]
+use crate::finance::gpu_sagemaker_spend::decision::valid_region_token;
+#[cfg(not(inventory_verus))]
 use crate::prices::p01::Currency;
 #[cfg(not(inventory_verus))]
-use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsRecommendationInput, encode_savings_csv,
-};
+use crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::{is_historical, source_link_matches};
+#[cfg(not(inventory_verus))]
+use crate::waste::priced_consumer::{EncodeError, current_finding_ordinal, encode_monthly_usd};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 #[cfg(not(inventory_verus))]
 use sha2::{Digest, Sha256};
+#[cfg(not(inventory_verus))]
+use std::collections::HashSet;
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug)]
@@ -429,51 +434,6 @@ fn source_service_matches(check: CheckId, service: &str) -> bool {
         }
         CheckId::InactiveNotebook => matches!(service, "Amazon SageMaker" | "AmazonSageMaker"),
     }
-}
-
-#[cfg(not(inventory_verus))]
-fn has_usage_region_prefix(prefix: &str, region: &str) -> bool {
-    matches!(
-        (prefix, region),
-        ("USE1", "us-east-1")
-            | ("USE2", "us-east-2")
-            | ("USW1", "us-west-1")
-            | ("USW2", "us-west-2")
-            | ("AFS1", "af-south-1")
-            | ("APE1", "ap-east-1")
-            | ("APE2", "ap-east-2")
-            | ("APN1", "ap-northeast-1")
-            | ("APN2", "ap-northeast-2")
-            | ("APN3", "ap-northeast-3")
-            | ("APS1", "ap-southeast-1")
-            | ("APS2", "ap-southeast-2")
-            | ("APS3", "ap-south-1")
-            | ("APS4", "ap-southeast-3")
-            | ("APS5", "ap-south-2")
-            | ("APS6", "ap-southeast-4")
-            | ("APS7", "ap-southeast-5")
-            | ("APS8", "ap-southeast-6")
-            | ("APS9", "ap-southeast-7")
-            | ("CAN1", "ca-central-1")
-            | ("CAN2", "ca-west-1")
-            | ("CNN1", "cn-north-1")
-            | ("CNN2", "cn-northwest-1")
-            | ("EUC1", "eu-central-1")
-            | ("EUC2", "eu-central-2")
-            | ("EUN1", "eu-north-1")
-            | ("EUS1", "eu-south-1")
-            | ("EUS2", "eu-south-2")
-            | ("EUW1", "eu-west-1")
-            | ("EUW2", "eu-west-2")
-            | ("EUW3", "eu-west-3")
-            | ("ILC1", "il-central-1")
-            | ("MEC1", "me-central-1")
-            | ("MES1", "me-south-1")
-            | ("MXC1", "mx-central-1")
-            | ("SAE1", "sa-east-1")
-            | ("UGW1", "us-gov-west-1")
-            | ("UGE1", "us-gov-east-1")
-    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -523,7 +483,7 @@ fn notebook_billing_row_matches(
 #[cfg(not(inventory_verus))]
 fn source_usage_matches(check: CheckId, usage: &str, region: &str) -> bool {
     let (usage, has_region_prefix, prefix_matches_region) = match usage.split_once('-') {
-        Some((prefix, suffix)) if has_usage_region_prefix(prefix, region) => (suffix, true, true),
+        Some((prefix, suffix)) if valid_region_token(prefix, region) => (suffix, true, true),
         Some((prefix, _)) if is_region_code(prefix) => ("", true, false),
         _ => (usage, false, false),
     };
@@ -769,11 +729,7 @@ impl MonthlyEvidence {
         let amount = line.amount();
         let scaled_amount = amount.scaled_units();
         let scaled_usage = line.usage_amount().scaled_units();
-        if amount.currency() != Currency::USD
-            || scaled_amount <= 0
-            || scaled_usage <= 0
-            || scaled_amount % 10_000 != 0
-        {
+        if amount.currency() != Currency::USD || scaled_amount <= 0 || scaled_usage <= 0 {
             return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
         }
         let monthly_spend_usd_micros = super::flux_core::monthly_spend_usd_micros(scaled_amount)
@@ -991,7 +947,7 @@ pub(crate) fn candidate_quantity(
                             super::MlKind::Other => false,
                         }
                         && range_valid
-                        && monthly.usage_rate_usd_micros > 0
+                        && monthly.usage_rate_usd_micros >= 0
                         && monthly.monthly_spend_usd_micros > 0
                         && monthly.source_row_number > 0
                         && digest_is_nonzero(monthly.source_row_digest)
@@ -1030,46 +986,6 @@ pub(crate) fn candidate_quantity(
         ));
     }
     result
-}
-
-#[cfg(not(inventory_verus))]
-fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
-    let ordinal = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-            && candidate.finding().period() == requested.finding().period()
-            && candidate
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                == requested
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-    })?;
-    u32::try_from(ordinal).ok()
-}
-
-#[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1118,11 +1034,22 @@ fn validate_finding(
 }
 
 #[cfg(not(inventory_verus))]
-fn project_one(
+impl From<EncodeError> for SavingsProjectionError {
+    fn from(error: EncodeError) -> Self {
+        match error {
+            EncodeError::Amount => Self::AmountNotRepresentable,
+            EncodeError::TooLarge => Self::OutputTooLarge,
+            EncodeError::Projection(error) => Self::Projection(error),
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn validate_signal(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     signal: MlSignal<'_>,
-) -> Result<String, SavingsProjectionError> {
+) -> Result<(), SavingsProjectionError> {
     validate_finding(view, safe_report, &signal)?;
     let rows = [(signal.check, signal.evidence)];
     let assessment = assess_batch(&rows);
@@ -1153,11 +1080,7 @@ fn project_one(
     {
         return Err(SavingsProjectionError::QuantityMismatch);
     }
-    let recommendation =
-        SavingsRecommendationInput::new(signal.finding, None, "USD", BillingPeriod::Monthly)
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    encode_savings_csv(view, safe_report, &[recommendation])
-        .map_err(SavingsProjectionError::Projection)
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -1169,39 +1092,24 @@ pub fn project_savings_batch(
     if signals.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
     }
-    let mut seen: Vec<[u8; 32]> = Vec::new();
-    seen.try_reserve_exact(signals.len())
+    let mut seen = HashSet::new();
+    seen.try_reserve(signals.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     for signal in signals {
-        if let Some(digest) = signal.evidence.deployed_resource_digest {
-            if seen.contains(&digest) {
-                return Err(SavingsProjectionError::DuplicateBinding);
-            }
-            seen.push(digest);
+        if let Some(digest) = signal.evidence.deployed_resource_digest
+            && !seen.insert(digest)
+        {
+            return Err(SavingsProjectionError::DuplicateBinding);
         }
     }
-    let mut csv = String::new();
-    csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(signals.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
     for signal in signals {
-        let document = project_one(view, safe_report, *signal)?;
-        let body = document
-            .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(SavingsProjectionError::NotCurrentFinding)?;
-        let next_len = csv
-            .len()
-            .checked_add(body.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        let additional = next_len
-            .checked_sub(csv.len())
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        csv.try_reserve(additional)
-            .map_err(|_| SavingsProjectionError::Allocation)?;
-        csv.push_str(body);
+        validate_signal(view, safe_report, *signal)?;
+        rows.push((signal.finding, None));
     }
-    Ok(csv)
+    Ok(encode_monthly_usd(view, safe_report, &rows)?)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1210,5 +1118,5 @@ pub fn project_savings_row(
     safe_report: &ShareSafeReport<'_>,
     signal: MlSignal<'_>,
 ) -> Result<String, SavingsProjectionError> {
-    project_one(view, safe_report, signal)
+    project_savings_batch(view, safe_report, &[signal])
 }

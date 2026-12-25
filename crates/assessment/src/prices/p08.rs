@@ -116,10 +116,6 @@ impl<'rates, 'input> CapacityCharge<'rates, 'input> {
     pub const fn amount(&self) -> Money {
         self.price.total()
     }
-
-    pub const fn tiered_price(&self) -> &TieredPrice<'rates> {
-        &self.price
-    }
 }
 
 pub struct ProvisionedCapacityPrice<'rates, 'input> {

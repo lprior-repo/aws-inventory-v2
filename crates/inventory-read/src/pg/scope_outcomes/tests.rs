@@ -333,7 +333,6 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
         let bytes = encoded_key(scope)?;
         let observations = (index % 3).saturating_add(1);
         for sweep in 0..observations {
-
             let outcome = if index % 8 == 0 {
                 &"complete"
             } else {
@@ -664,7 +663,8 @@ fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -698,7 +698,8 @@ async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_wou
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -732,7 +733,8 @@ async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_woul
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -743,7 +745,10 @@ async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_wou
     .await?;
     let reader = Database::open(database.url()).await?;
     let mut snapshot = reader.snapshot().await?;
-    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    let operations = [(
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+    )];
     assert!(matches!(
         snapshot
             .latest_scope_outcomes(
@@ -766,7 +771,8 @@ async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_wou
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -777,7 +783,10 @@ async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_w
     .await?;
     let reader = Database::open(database.url()).await?;
     let mut snapshot = reader.snapshot().await?;
-    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    let operations = [(
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+    )];
     assert!(matches!(
         snapshot
             .latest_scope_outcomes(

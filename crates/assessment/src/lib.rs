@@ -50,19 +50,24 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    mod live_consumer;
+    mod priced_consumer;
     #[cfg(not(inventory_verus))]
     pub mod registry;
     pub mod wbackup01;
     pub mod wbackup02;
     pub mod wbackup03;
     pub mod wbackup04;
+    pub mod wbackup05;
     pub mod wbackup06;
     pub mod wbalancing01;
     pub mod wbalancing02;
     pub mod wbalancing03;
     pub mod wbalancing04;
+    pub mod wbalancing05;
     pub mod wcloudwatch01;
     pub mod wcloudwatch02;
+    pub mod wcloudwatch03;
     pub mod wcloudwatch04;
     pub mod wcontainers01;
     pub mod wcontainers02;
@@ -85,6 +90,7 @@ pub mod waste {
     pub mod wec201;
     pub mod wec202;
     pub mod wec203;
+    pub mod wec204;
     pub mod wec205;
     pub mod wec206;
     pub mod wec207;
@@ -102,15 +108,21 @@ pub mod waste {
     pub mod wnetwork01;
     pub mod wnetwork02;
     pub mod wnetwork05;
+    pub mod wnetwork03;
+    pub mod wnetwork04;
     pub mod wnetwork06;
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother01;
     pub mod wother02;
+    pub mod wother03;
+    pub mod wother04;
+    pub mod wother05;
     pub mod wother06;
     pub mod wother07;
     pub mod wother08;
     pub mod wrds01;
+    pub mod wrds02;
     pub mod wrds03;
     pub mod wrds04;
     pub mod wrds05;
@@ -121,6 +133,7 @@ pub mod waste {
     pub mod ws302;
     pub mod ws303;
     pub mod ws304;
+    pub mod ws305;
     pub mod ws306;
     pub mod ws307;
     pub mod ws308;

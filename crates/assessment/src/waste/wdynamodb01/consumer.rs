@@ -2,8 +2,11 @@ use super::{
     CheckId, Classification, DynamoDbEvidence, DynamoDbPolicy, DynamoDbRates, NotAssessedReason,
 };
 use crate::evidence::fact::{EvidenceReference, ResourceScope, ScopeId, StableId};
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+use crate::waste::live_consumer::{
+    self, format_priced_amount, hash_option_i128, is_historical, source_link_matches,
+};
 use inventory_core::inventory::ResourceKey;
 
 impl DynamoDbRates {
@@ -113,8 +116,7 @@ impl DynamoDbRates {
                     rate.unit() == expected_unit
                         && rate.term_type() == "OnDemand"
                         && rate.amount().currency() == Currency::USD
-                        && rate.begin_range().bytes().all(|byte| byte == b'0')
-                        && rate.end_range() == "Inf"
+                        && rate.is_untiered()
                 });
             let (position, rate) = matching.next().ok_or(ItemPricingError::UnsupportedRate)?;
             if matching.next().is_some()
@@ -125,14 +127,14 @@ impl DynamoDbRates {
                 return Err(ItemPricingError::UnsupportedRate);
             }
             let scaled = rate.amount().scaled_units();
-            if scaled < 0 || scaled % 10_000 != 0 {
+            if scaled < 0 {
                 return Err(ItemPricingError::Calculation(
                     crate::prices::p01::PriceError::InexactAmount,
                 ));
             }
             let effective_date = rate.effective_interval().starts_on();
             Ok((
-                scaled / 10_000,
+                scaled,
                 RateComponentAuthority {
                     unit: quote_unit,
                     sku_digest: *blake3::hash(selector.sku.as_bytes()).as_bytes(),
@@ -358,18 +360,6 @@ pub fn evidence_reference(
     Some(EvidenceReference::from_bytes(*hasher.finalize().as_bytes()))
 }
 
-fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
-    match value {
-        Some(value) => {
-            hasher.update(&[1]);
-            hasher.update(&value.to_le_bytes());
-        }
-        None => {
-            hasher.update(&[0]);
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbInput {
     pub binding: DynamoDbBinding,
@@ -540,13 +530,7 @@ fn assessment_from_items(items: Vec<DynamoDbResult>) -> DynamoDbAssessment {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SavingsOutcome {
-    Priced { monthly_savings_micros: i128 },
-    NotPriced { reason: NotAssessedReason },
-    NotEligible,
-    BelowThreshold,
-}
+pub type SavingsOutcome = live_consumer::SavingsOutcome<NotAssessedReason>;
 
 fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
     match classification {
@@ -604,14 +588,6 @@ impl<'view> SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &DynamoDbResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
         && result.binding.matches_identity(finding)
@@ -649,18 +625,6 @@ fn scope_matches_resource(scope: &[u8], resource: &ResourceKey) -> bool {
     scope
         .strip_prefix(b"aws/")
         .is_some_and(|account| account == resource.account.as_str().as_bytes())
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -719,32 +683,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
     recommendation
         .priced_monthly_savings_micros()
         .map(format_priced_amount)
-}
-
-#[cfg(not(inventory_verus))]
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{fraction:06}")
-    }
-}
-
-#[cfg(not(inventory_verus))]
-fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
-    match outcome {
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0 => Err(SavingsInputError::InvalidAmount),
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } => Ok(Some(format_priced_amount(monthly_savings_micros))),
-        SavingsOutcome::NotPriced { .. }
-        | SavingsOutcome::NotEligible
-        | SavingsOutcome::BelowThreshold => Ok(None),
-    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -810,7 +748,7 @@ where
     if recommendation.outcome != actual_outcome {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let expected_amount = outcome_amount_text(actual_outcome)?;
+    let expected_amount = actual_outcome.amount_text()?;
     if amount != expected_amount.as_deref() {
         return Err(SavingsInputError::InvalidAmount);
     }

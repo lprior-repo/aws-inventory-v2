@@ -33,21 +33,10 @@ pub enum SignalClassification {
 }
 
 pub fn classify_orphan_task_signal(input: signal::OrphanTaskSignalInput) -> SignalClassification {
-    map_orphan_signal(signal::classify_orphan_task_signal_code(input))
+    map_signal(signal::classify_orphan_task_signal_code(input))
 }
 
-fn map_orphan_signal(code: u8) -> SignalClassification {
-    match code {
-        0 => SignalClassification::MissingEvidence,
-        1 => SignalClassification::IncompleteScope,
-        2 => SignalClassification::InvalidInterval,
-        3 => SignalClassification::NoMatch,
-        4 => SignalClassification::Eligible,
-        _ => SignalClassification::MissingEvidence,
-    }
-}
-
-fn map_service_signal(code: u8) -> SignalClassification {
+fn map_signal(code: u8) -> SignalClassification {
     match code {
         0 => SignalClassification::MissingEvidence,
         1 => SignalClassification::IncompleteScope,
@@ -61,7 +50,7 @@ fn map_service_signal(code: u8) -> SignalClassification {
 pub fn classify_underutilized_service_signal(
     input: signal::ServiceCpuSignalInput,
 ) -> SignalClassification {
-    map_service_signal(signal::classify_underutilized_service_signal_code(input))
+    map_signal(signal::classify_underutilized_service_signal_code(input))
 }
 
 pub const ORPHANED_FARGATE_TASK: &str = "containers.orphaned_fargate_tasks";

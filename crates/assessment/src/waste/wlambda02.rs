@@ -92,6 +92,8 @@ pub enum NotAssessedReason {
     MissingVersionReferenceClosure,
     IncompleteVersionReferenceClosure,
     InvalidQuantity,
+    /// Rows for one (check, subject) disagree.
+    ConflictingEvidence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,6 +348,8 @@ pub enum NotAssessedReason {
     IncompleteVersionReferenceClosure,
     /// A proven quantity is negative.
     InvalidQuantity,
+    /// Rows for one (check, subject) disagree.
+    ConflictingEvidence,
 }
 
 /// The outcome for one (check, subject) pair.

@@ -662,16 +662,6 @@ impl<'a> DataPublication<'a> {
         Ok(())
     }
 
-    pub fn replace_graph(
-        &mut self,
-        graph: &CanonicalGraph<'a>,
-        catalog: &RuntimeCatalog<'_>,
-    ) -> Result<(), ProjectionError> {
-        self.view = None;
-        self.view = Some(DataView::from_graph(graph, catalog)?);
-        Ok(())
-    }
-
     pub fn get(&self) -> Option<&DataView<'a>> {
         self.view.as_ref()
     }

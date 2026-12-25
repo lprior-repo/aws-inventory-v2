@@ -2,15 +2,13 @@
 //! identities, provenance and periods are supplied by the live report; this
 //! module does not synthesize report or AWS evidence.
 use crate::evidence::view::{AssessmentView, FindingView};
-use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsRecommendationInput, encode_savings_csv,
-};
+use crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::priced_consumer::{
+    EncodeError, amount_text, current_finding_ordinal, encode_monthly_usd,
+};
 
 use super::{CheckId, Classification};
-
-const MAX_AMOUNT_TEXT_BYTES: usize = crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SavingsProjectionError {
@@ -34,69 +32,25 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
-fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> {
-    if monthly_savings <= 0 {
-        return Err(SavingsProjectionError::AmountNotRepresentable);
+impl From<EncodeError> for SavingsProjectionError {
+    fn from(error: EncodeError) -> Self {
+        match error {
+            EncodeError::Amount => Self::AmountNotRepresentable,
+            EncodeError::TooLarge => Self::OutputTooLarge,
+            EncodeError::Projection(error) => Self::Projection(error),
+        }
     }
-    let whole = monthly_savings / 1_000_000;
-    let fraction = u64::try_from(monthly_savings % 1_000_000)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
-        .filter(|size| *size <= MAX_AMOUNT_TEXT_BYTES)
-        .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:06}")
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    Ok(text)
 }
 
-fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
-    let ordinal = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-            && candidate.finding().period() == requested.finding().period()
-            && candidate
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                == requested
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-    })?;
-    u32::try_from(ordinal).ok()
-}
-
-fn identity(check: CheckId, finding: FindingView<'_>) -> (CheckId, [u8; 32]) {
-    (check, *finding.resource().digest().as_bytes())
-}
-
-fn project_one(
+fn priced_amount(
     check: CheckId,
-    view: &AssessmentView<'_>,
+    report_local_id: u32,
     safe_report: &ShareSafeReport<'_>,
     finding: FindingView<'_>,
     evidence: super::WorkloadEvidence,
     rate: super::OnDemandRate,
     threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
-    let Some(report_local_id) = current_finding_ordinal(view, finding) else {
-        return Err(SavingsProjectionError::NotCurrentFinding);
-    };
     if finding.finding().rule_id() != check.finding_rule_id() {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
@@ -136,16 +90,7 @@ fn project_one(
     {
         return Err(SavingsProjectionError::NotCurrentFinding);
     }
-    let text = amount_text(monthly_savings)?;
-    let recommendation = SavingsRecommendationInput::new(
-        finding,
-        Some(text.as_str()),
-        "USD",
-        BillingPeriod::Monthly,
-    )
-    .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    encode_savings_csv(view, safe_report, &[recommendation])
-        .map_err(SavingsProjectionError::Projection)
+    amount_text(monthly_savings).ok_or(SavingsProjectionError::AmountNotRepresentable)
 }
 
 /// Project a batch from the same live report. Only exact current finding
@@ -168,47 +113,36 @@ pub fn project_savings_batch(
     let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
     seen.try_reserve_exact(rows.len())
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut csv = String::new();
-    csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
+    let mut priced = Vec::new();
+    priced
+        .try_reserve_exact(rows.len())
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
-    for (check, finding, evidence, rate, threshold) in rows {
-        if current_finding_ordinal(view, *finding).is_none() {
-            return Err(SavingsProjectionError::NotCurrentFinding);
-        }
-        let binding = identity(*check, *finding);
+    for &(check, finding, evidence, rate, threshold) in rows {
+        let ordinal = current_finding_ordinal(view, finding)
+            .ok_or(SavingsProjectionError::NotCurrentFinding)?;
+        let binding = (check, *finding.resource().digest().as_bytes());
         if seen.contains(&binding) {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
-        seen.try_reserve(1)
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-        let document = project_one(
-            *check,
-            view,
+        let amount = priced_amount(
+            check,
+            ordinal,
             safe_report,
-            *finding,
-            *evidence,
-            *rate,
-            *threshold,
+            finding,
+            evidence,
+            rate,
+            threshold,
         )
         .map_err(|_| SavingsProjectionError::BatchRowNotPriced)?;
-        let body = document
-            .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(SavingsProjectionError::NotCurrentFinding)?;
-        let next_len = csv
-            .len()
-            .checked_add(body.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        let additional = next_len
-            .checked_sub(csv.len())
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        csv.try_reserve(additional)
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-        csv.push_str(body);
+        priced.push((finding, Some(amount)));
         seen.push(binding);
     }
-    Ok(csv)
+    encode_monthly_usd(view, safe_report, &priced).map_err(|error| match error {
+        EncodeError::TooLarge => SavingsProjectionError::OutputTooLarge,
+        EncodeError::Amount | EncodeError::Projection(_) => {
+            SavingsProjectionError::BatchRowNotPriced
+        }
+    })
 }
 
 /// Current-only single-row projection. The check ID is an explicit binding
@@ -222,7 +156,22 @@ pub fn project_savings_row(
     rate: super::OnDemandRate,
     threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
-    project_one(check, view, safe_report, finding, evidence, rate, threshold)
+    let ordinal =
+        current_finding_ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
+    let amount = priced_amount(
+        check,
+        ordinal,
+        safe_report,
+        finding,
+        evidence,
+        rate,
+        threshold,
+    )?;
+    Ok(encode_monthly_usd(
+        view,
+        safe_report,
+        &[(finding, Some(amount))],
+    )?)
 }
 
 #[cfg(test)]
@@ -491,7 +440,7 @@ pub(crate) mod consumer_tests {
                         safe,
                         finding,
                         unmatched_evidence(None, None, true),
-                        OnDemandRate::unbound(Some(2_188)),
+                        OnDemandRate::unbound(Some(21_880_000)),
                         1_000_000,
                     ),
                     Err(SavingsProjectionError::NotPriced(_))
@@ -508,7 +457,7 @@ pub(crate) mod consumer_tests {
                             safe,
                             stale,
                             off_hours_evidence(161, Some(744), 160),
-                            OnDemandRate::unbound(Some(1_234_567)),
+                            OnDemandRate::unbound(Some(12_345_670_000)),
                             1_000_000,
                         ))
                     },
@@ -582,7 +531,7 @@ pub(crate) mod consumer_tests {
                                 safe,
                                 foreign,
                                 off_hours_evidence(161, Some(744), 160),
-                                OnDemandRate::unbound(Some(1_234_567)),
+                                OnDemandRate::unbound(Some(12_345_670_000)),
                                 1_000_000,
                             ),
                             Err(SavingsProjectionError::NotCurrentFinding)
@@ -635,7 +584,7 @@ pub(crate) mod consumer_tests {
                             CheckId::OffHoursNonprodRuntime,
                             finding,
                             off_hours_evidence(161, Some(744), 160),
-                            OnDemandRate::unbound(Some(1_234_567)),
+                            OnDemandRate::unbound(Some(12_345_670_000)),
                             1_000_000,
                         )],
                     ),

@@ -6,11 +6,11 @@ use crate::ops::rds_cost::{RdsManagedDbEvidence, resolve_rds_managed_db};
 use crate::prices::p01::{Currency, Unit};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p07::{Deployment, ManagedDbQuery, price_managed_db};
-use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsRecommendationInput, encode_savings_csv,
-};
+use crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::priced_consumer::{
+    EncodeError, amount_text, current_finding_ordinal, encode_monthly_usd,
+};
 use sha2::Digest;
 
 use super::{CheckId, ClassRates, Classification};
@@ -67,7 +67,7 @@ impl BoundRdsEvidence {
         _index: &PriceIndex,
         price_evidence: CheckPriceEvidence<'_>,
     ) -> Result<Self, SavingsProjectionError> {
-        if ordinal(view, finding).is_none() {
+        if current_finding_ordinal(view, finding).is_none() {
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
         let _queries = resolve_price_queries(check, finding, price_evidence)?;
@@ -235,25 +235,6 @@ pub struct SavingsBatchOutcome {
     pub rows: Vec<SavingsRowOutcome>,
 }
 
-fn ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
-    let position = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-            && candidate.finding().period() == requested.finding().period()
-            && candidate
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                == requested
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-    })?;
-    u32::try_from(position).ok()
-}
-
 fn observed_instant(finding: FindingView<'_>) -> Result<PriceInstant, SavingsProjectionError> {
     let seconds = i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
         .map_err(|_| SavingsProjectionError::Unpriced)?;
@@ -330,7 +311,7 @@ fn hourly_micros(
         crate::prices::p07::HourBasis::Instance => 1i128,
         crate::prices::p07::HourBasis::Vcpu => i128::from(query.cores),
     };
-    let per_instance_rate = super::flux_core::per_instance_rate_micros(scaled, basis_multiplier)
+    let per_instance_rate = super::flux_core::per_instance_rate_scaled(scaled, basis_multiplier)
         .ok_or(SavingsProjectionError::Unpriced)?;
     let expected_usage_hours_scaled =
         super::flux_core::quote_usage_hours_scaled(lookback_hours, basis_multiplier)
@@ -342,7 +323,6 @@ fn hourly_micros(
         || quote.rate_date() > index.source_date()
         || index.source_sha256() == &[0; 32]
         || scaled <= 0
-        || scaled % 10_000 != 0
         || !super::flux_core::quote_amount_matches(
             scaled,
             quote.usage_hours_scaled(),
@@ -397,34 +377,6 @@ fn price_binding_digest(
     digest.finalize().into()
 }
 
-fn amount_text(amount: i128) -> Result<String, SavingsProjectionError> {
-    if amount <= 0 {
-        return Err(SavingsProjectionError::AmountNotRepresentable);
-    }
-    let whole = amount / 1_000_000;
-    let fraction = u64::try_from(amount % 1_000_000)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
-        .filter(|size| *size <= crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES)
-        .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:06}")
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    Ok(text)
-}
-
 pub type SavingsProjectionRow<'a, 'view> = (
     CheckId,
     FindingView<'view>,
@@ -467,15 +419,31 @@ pub fn project_savings_row<'a, 'view>(
     row: impl Into<SavingsProjectionInput<'a, 'view>>,
     index: &PriceIndex,
 ) -> Result<String, SavingsProjectionError> {
-    project_savings_row_outcome(view, safe_report, row.into(), index).map(|(csv, _)| csv)
+    let row = row.into();
+    let (amount, _) = price_row(view, safe_report, row, index)?;
+    Ok(encode_monthly_usd(
+        view,
+        safe_report,
+        &[(row.finding, amount)],
+    )?)
 }
 
-fn project_savings_row_outcome(
+impl From<EncodeError> for SavingsProjectionError {
+    fn from(error: EncodeError) -> Self {
+        match error {
+            EncodeError::Amount => Self::AmountNotRepresentable,
+            EncodeError::TooLarge => Self::OutputTooLarge,
+            EncodeError::Projection(error) => Self::Projection(error),
+        }
+    }
+}
+
+fn price_row(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
     row: SavingsProjectionInput<'_, '_>,
     index: &PriceIndex,
-) -> Result<(String, Classification), SavingsProjectionError> {
+) -> Result<(Option<String>, Classification), SavingsProjectionError> {
     let SavingsProjectionInput {
         check,
         finding,
@@ -483,7 +451,8 @@ fn project_savings_row_outcome(
         queries,
         threshold,
     } = row;
-    let report_id = ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
+    let report_id =
+        current_finding_ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
     let expected_digest = *finding.resource().digest().as_bytes();
     if evidence.deployed_resource_digest != expected_digest {
         return Err(SavingsProjectionError::FindingRuleMismatch);
@@ -565,11 +534,7 @@ fn project_savings_row_outcome(
         ) {
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
-        let recommendation =
-            SavingsRecommendationInput::new(finding, None, "USD", BillingPeriod::Monthly)
-                .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-        let csv = encode_savings_csv(view, safe_report, &[recommendation])?;
-        return Ok((csv, missing_quantity));
+        return Ok((None, missing_quantity));
     }
     let lookback = evidence
         .lookback_hours
@@ -622,18 +587,9 @@ fn project_savings_row_outcome(
     {
         return Err(SavingsProjectionError::NotCurrentFinding);
     }
-    let value = amount_text(monthly_savings)?;
-    let recommendation = SavingsRecommendationInput::new(
-        finding,
-        Some(value.as_str()),
-        "USD",
-        BillingPeriod::Monthly,
-    )
-    .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    Ok((
-        encode_savings_csv(view, safe_report, &[recommendation])?,
-        result,
-    ))
+    let amount =
+        amount_text(monthly_savings).ok_or(SavingsProjectionError::AmountNotRepresentable)?;
+    Ok((Some(amount), result))
 }
 
 pub fn project_savings_batch<'a, 'view>(
@@ -664,47 +620,24 @@ pub fn project_savings_batch_outcome<'a, 'view>(
     outcomes
         .try_reserve_exact(rows.len())
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut csv = String::new();
-    csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
+    let mut priced = Vec::new();
+    priced
+        .try_reserve_exact(rows.len())
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
     for &row in rows {
         if seen.contains(&row) {
-            project_savings_row_outcome(
-                view,
-                safe_report,
-                SavingsProjectionInput::new(row),
-                index,
-            )?;
             continue;
         }
         let (check, finding, ..) = row;
         let duplicate = seen.iter().any(|previous| {
             previous.0 == check && previous.1.resource().digest() == finding.resource().digest()
         });
-        let (document, classification) = project_savings_row_outcome(
-            view,
-            safe_report,
-            SavingsProjectionInput::new(row),
-            index,
-        )?;
+        let (amount, classification) =
+            price_row(view, safe_report, SavingsProjectionInput::new(row), index)?;
         if duplicate {
             return Err(SavingsProjectionError::DuplicateBinding);
         }
-        let body = document
-            .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(SavingsProjectionError::NotCurrentFinding)?;
-        let next_len = csv
-            .len()
-            .checked_add(body.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        let additional = next_len
-            .checked_sub(csv.len())
-            .ok_or(SavingsProjectionError::OutputTooLarge)?;
-        csv.try_reserve(additional)
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-        csv.push_str(body);
+        priced.push((finding, amount));
         outcomes.push(SavingsRowOutcome {
             check,
             finding_id: finding.stable_id(),
@@ -713,6 +646,7 @@ pub fn project_savings_batch_outcome<'a, 'view>(
         });
         seen.push(row);
     }
+    let csv = encode_monthly_usd(view, safe_report, &priced)?;
     Ok(SavingsBatchOutcome {
         csv,
         rows: outcomes,

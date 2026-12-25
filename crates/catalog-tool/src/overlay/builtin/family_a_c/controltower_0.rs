@@ -122,11 +122,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLandingZones",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "landingZones",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
+                ..super::regional_arn("landingZones", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         reviewed_missing_binding(

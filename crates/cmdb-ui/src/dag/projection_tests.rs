@@ -4,25 +4,8 @@ use super::super::builder;
 use super::super::graph::{MAX_NODES, NodeKind};
 use super::super::layout::DagLayout;
 use super::super::view::{MAX_SCALE, MIN_SCALE, ViewTransform};
+use super::projected_row;
 use crate::data::{Data, Graph};
-
-fn projected_row(account: &str, region: &str, kind: &str, id: &str, key: &str) -> crate::data::Row {
-    crate::data::Row {
-        account: account.to_owned(),
-        region: region.to_owned(),
-        kind: kind.to_owned(),
-        id: id.to_owned(),
-        name: id.to_owned(),
-        key: key.to_owned(),
-        record_bytes: Some(1),
-        content_hash: Some(String::new()),
-        first_seen_ms: None,
-        last_changed_ms: None,
-        tags: Vec::new(),
-        tags_truncated: false,
-        tag_observation: None,
-    }
-}
 
 #[test]
 fn given_a_fresh_and_an_old_row_when_projected_then_only_the_fresh_node_is_ringed() {

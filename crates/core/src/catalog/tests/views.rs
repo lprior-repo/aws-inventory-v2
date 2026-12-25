@@ -171,7 +171,6 @@ fn service_with_no_error_wrapping(value: Value) -> Result<Vec<u8>, RecordError> 
 
 #[test]
 fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult {
-
     let bytes = service_with_no_error_wrapping(Value::List(vec![
         Value::Text("aws.protocols#restJson1".into()),
         Value::Int(5),
