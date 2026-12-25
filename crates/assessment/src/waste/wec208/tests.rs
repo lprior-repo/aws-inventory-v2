@@ -185,9 +185,10 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
     assert_eq!(log.entries()[0], adverse_retained);
 
     let third = publication(3, 3);
-    publish(check, &valid, third, &mut log)
-        .expect("newer valid observation publishes")
-        .expect("recovered finding is encoded");
+    assert_eq!(
+        publish(check, &valid, third, &mut log).expect("newer valid observation is assessed"),
+        None
+    );
     assert_eq!(log.len(), 1);
     let recovered = log.entries()[0];
     assert_eq!(recovered.stable_id(), initial.stable_id());
@@ -213,6 +214,46 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
         Err(PublicationError::DuplicateObservation(_))
     ));
     assert_eq!(log.entries()[0], recovered);
+}
+
+#[test]
+fn older_observation_with_different_outcome_publishes_no_row_for_retained_envelope() {
+    let resource = resource();
+    let valid = evidence(&resource, 0);
+    let adverse = Evidence {
+        eligible_usage: None,
+        ..valid
+    };
+    let check = CheckId::UnscopedSavingsPlanCoverage;
+
+    let mut in_order = FindingLog::new();
+    let find_row = publish(check, &valid, publication(1, 1), &mut in_order)
+        .expect("valid observation publishes")
+        .expect("valid finding is encoded");
+    assert!(find_row.contains(",finding,fixed_commitment_not_avoidable,"));
+    let adverse_row = publish(check, &adverse, publication(2, 2), &mut in_order)
+        .expect("newer adverse observation publishes")
+        .expect("adverse finding is encoded");
+    assert!(adverse_row.contains(",not_assessed,missing_eligible_usage,"));
+    assert_eq!(in_order.entries()[0].envelope().observed_at_ms(), 2);
+
+    let mut log = FindingLog::new();
+    let newer = publication(10, 10);
+    publish(check, &adverse, newer, &mut log)
+        .expect("newer adverse observation publishes")
+        .expect("adverse finding is encoded");
+    let retained = log.entries()[0];
+    assert_eq!(retained.envelope().observed_at_ms(), 10);
+    assert_eq!(
+        retained.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+
+    let older = publish(check, &valid, publication(5, 5), &mut log)
+        .expect("older valid observation is assessed");
+    assert_eq!(older, None);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0], retained);
 }
 
 #[test]
