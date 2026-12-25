@@ -1,6 +1,6 @@
 use super::{
-    CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadEvidence, WorkloadKind,
-    classify, threshold_classification,
+    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
+    WorkloadEvidence, WorkloadKind,
 };
 
 // Every test drives the one real production classifier; the Verus proof
@@ -8,11 +8,11 @@ use super::{
 // are regression guards rather than a parallel model.
 
 const THRESHOLD: i128 = 100;
-const RATE: i128 = 1;
+const RATE: i128 = 10_000;
 
 #[test]
 fn policy_table_is_complete_and_keeps_ids_separate() {
-    use super::{POLICY_TABLE, PolicyDescriptor};
+    use super::{PolicyDescriptor, POLICY_TABLE};
 
     let expected: [(CheckId, WorkloadKind); 2] = [
         (CheckId::GpuInferenceHeadroom, WorkloadKind::GpuInference),
@@ -582,6 +582,32 @@ fn endpoint_overflow_is_bounded_not_panicked() {
     assert_eq!(
         classify(CheckId::IdleAsyncEndpoint, e, rate, THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn sub_micro_rate_is_priced_with_one_final_floor() {
+    let e = endpoint_evidence(100, 744);
+    assert_eq!(
+        classify(
+            CheckId::IdleAsyncEndpoint,
+            e,
+            OnDemandRate::unbound(Some(9_999)),
+            THRESHOLD,
+        ),
+        Classification::BelowThreshold { delta: 99 }
+    );
+    let gpu = gpu_evidence(1, 100, 100, 0);
+    assert_eq!(
+        classify(
+            CheckId::GpuInferenceHeadroom,
+            gpu,
+            OnDemandRate::unbound(Some(15_000)),
+            THRESHOLD,
+        ),
+        Classification::Priced {
+            monthly_savings: 150
+        }
     );
 }
 

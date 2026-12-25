@@ -13,7 +13,7 @@ Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Missing == -1
 HoursDomain == {Missing, 0, 20, 99, 100, 744, 745}
 InvocationDomain == {Missing, 0, 1}
-RateDomain == {Missing, 1, 1000, 100000}
+RateDomain == {Missing, 10000, 10000000, 1000000000}
 PctDomain == {Missing, 0, 30, 90, 99, 100}
 Threshold == 100
 
@@ -27,13 +27,13 @@ Base(check, kind, hours, lookback, gpu_obs, peak, min, ep_obs, retention, rate, 
      subject |-> "i-0abc1234", evidence |-> check, period |-> 7]
 
 Gpu == [Base("gpu-inference-headroom", "gpu-inference", Missing, 744,
-            TRUE, 30, 0, FALSE, FALSE, 1, Threshold) EXCEPT !.invocations = 1]
+            TRUE, 30, 0, FALSE, FALSE, 10000, Threshold) EXCEPT !.invocations = 1]
 AtThreshold == [Base("gpu-inference-headroom", "gpu-inference", Missing, 100,
-                    TRUE, 100, 0, FALSE, FALSE, 1, Threshold) EXCEPT !.invocations = 1]
+                    TRUE, 100, 0, FALSE, FALSE, 10000, Threshold) EXCEPT !.invocations = 1]
 JustBelow == [Base("gpu-inference-headroom", "gpu-inference", Missing, 100,
-                  TRUE, 99, 0, FALSE, FALSE, 1, Threshold) EXCEPT !.invocations = 1]
+                  TRUE, 99, 0, FALSE, FALSE, 10000, Threshold) EXCEPT !.invocations = 1]
 Endpoint == [Base("idle-async-endpoint", "async-endpoint", 20, 744,
-                 FALSE, Missing, Missing, TRUE, FALSE, 1, 20)
+                 FALSE, Missing, Missing, TRUE, FALSE, 10000, 20)
              EXCEPT !.invocations = 0, !.instance_type_digest = Missing]
 ActiveEndpoint == [Endpoint EXCEPT !.endpoint_observed = TRUE, !.invocations = 1]
 ActiveEndpointNoObs == [ActiveEndpoint EXCEPT !.endpoint_observed = FALSE]
@@ -83,8 +83,8 @@ Delta(input) ==
     IF input.check = "gpu-inference-headroom"
     THEN LET headroom == input.peak - input.min
              scaled == headroom * input.lookback
-         IN (scaled \div 100) * input.rate
-    ELSE input.hours * input.rate
+         IN (scaled \div 100) * input.rate \div 10000
+    ELSE input.hours * input.rate \div 10000
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -196,7 +196,7 @@ EvidenceTypes ==
     /\ Endpoint.threshold = 20
     /\ EndpointAtThreshold.hours = 20
     /\ EndpointAtThreshold.threshold = 20
-    /\ EndpointAtThreshold.rate = 1
+    /\ EndpointAtThreshold.rate = 10000
 
 EligibilityIsolatesCheck ==
     /\ Classify(Gpu) = "priced"
@@ -209,7 +209,7 @@ ThresholdEitherSide ==
     /\ Classify(AtThreshold) = "priced" /\ Delta(AtThreshold) = Threshold
     /\ Classify(JustBelow) = "below-threshold" /\ Delta(JustBelow) = Threshold - 1
     /\ Classify(EndpointAtThreshold) = "priced"
-    /\ Delta(EndpointAtThreshold) = EndpointAtThreshold.threshold * EndpointAtThreshold.rate
+    /\ Delta(EndpointAtThreshold) = EndpointAtThreshold.threshold * EndpointAtThreshold.rate \div 10000
     /\ Classify(ActiveEndpoint) = "not-eligible"
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
@@ -253,7 +253,7 @@ HappyWitness ==
     /\ history[1] = Result(Gpu) /\ history[1].savings = 223
     /\ history[2] = Result(Endpoint) /\ history[2].classification = "priced"
     /\ history[2].savings = 20
-    /\ Delta(Endpoint) = Endpoint.hours * Endpoint.rate
+    /\ Delta(Endpoint) = Endpoint.hours * Endpoint.rate \div 10000
     /\ public_result = history[2]
     /\ consumer_result = ConsumerResult(Endpoint)
     /\ consumer_result.classification = "not-assessed"

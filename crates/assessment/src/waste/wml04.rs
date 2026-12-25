@@ -9,8 +9,8 @@ mod decision;
 #[cfg(not(inventory_verus))]
 use decision::RateBinding;
 pub use decision::{
-    CheckId, Classification, NotAssessedReason, OnDemandRate, POLICY_TABLE, PolicyDescriptor,
-    WorkloadEvidence, WorkloadKind, classify, threshold_classification,
+    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
+    PolicyDescriptor, WorkloadEvidence, WorkloadKind, POLICY_TABLE,
 };
 
 #[cfg(not(inventory_verus))]
@@ -97,12 +97,6 @@ impl OnDemandRate {
         if hourly_scaled < 0 || price.amount().scaled_units() != expected_amount {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
-        // 10-place currency units to 6-place USD micros: exact conversion only.
-        let hourly_usd_micros = hourly_scaled / 10_000;
-        let remainder = hourly_scaled % 10_000;
-        if remainder != 0 {
-            return Err(crate::prices::p04::Ec2PriceError::Unpriced);
-        }
         let binding = RateBinding {
             resource_digest: *finding.resource().digest().as_bytes(),
             stable_id: *finding.stable_id().as_bytes(),
@@ -123,10 +117,10 @@ impl OnDemandRate {
             source_sha256: *price.source().source_sha256(),
             quantity_scaled: price.hours().amount().scaled_units(),
             instance_type_digest: *blake3::hash(instance_type.as_bytes()).as_bytes(),
-            usd_micros_per_hour: hourly_usd_micros,
+            usd_scaled_per_hour: hourly_scaled,
         };
         Ok(Self {
-            usd_micros_per_hour: Some(hourly_usd_micros),
+            usd_scaled_per_hour: Some(hourly_scaled),
             binding: Some(binding),
         })
     }
@@ -164,7 +158,7 @@ impl OnDemandRate {
             && binding.effective_date.year() >= 1970
             && binding.source_sha256 != [0; 32]
             && binding.instance_type_digest != [0; 32]
-            && binding.usd_micros_per_hour == self.usd_micros_per_hour.unwrap_or(-1)
+            && binding.usd_scaled_per_hour == self.usd_scaled_per_hour.unwrap_or(-1)
             && binding.currency == crate::prices::p01::Currency::USD
             && finding.finding().rule_id() == check.finding_rule_id()
             && instance_type_digest == Some(binding.instance_type_digest)
