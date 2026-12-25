@@ -494,7 +494,7 @@ fn probe_count(value: &str) -> Result<Option<i32>, String> {
     let count: i32 = value
         .parse()
         .map_err(|_| format!("bad probe size {value}"))?;
-    if count < 0 || count > 50 {
+    if !(0..=50).contains(&count) {
         return Err(format!("probe size out of range {value}"));
     }
     if count == 0 {
@@ -594,7 +594,13 @@ async fn probe_chain(api: &Client, probe: &Probe, name: &str) -> bool {
             token_len,
             shown
         );
-        page += 1;
+        page = match page.checked_add(1) {
+            Some(next_page) => next_page,
+            None => {
+                println!("{},{},,,,,,page-budget", name, probe.label);
+                return false;
+            }
+        };
         let Some(next) = next else {
             return true;
         };
@@ -711,6 +717,9 @@ async fn main() -> Result<(), String> {
     let mut mode = Mode::Shards;
     let mut cursor = 0;
     while let Some(token) = remaining.get(cursor).cloned() {
+        let next = cursor
+            .checked_add(1)
+            .ok_or_else(|| "argument index overflow".to_owned())?;
         match token.as_str() {
             "--sizes" => {
                 mode = Mode::Sizes;
@@ -726,24 +735,24 @@ async fn main() -> Result<(), String> {
             }
             "--probe" => {
                 let spec = remaining
-                    .get(cursor + 1)
+                    .get(next)
                     .cloned()
                     .ok_or_else(|| "missing probe spec".to_owned())?;
                 probes.push(parse_probe(&spec)?);
-                remaining.remove(cursor + 1);
+                remaining.remove(next);
                 remaining.remove(cursor);
             }
             "--endpoint" => {
                 endpoint = Some(
                     remaining
-                        .get(cursor + 1)
+                        .get(next)
                         .cloned()
                         .ok_or_else(|| "missing endpoint".to_owned())?,
                 );
-                remaining.remove(cursor + 1);
+                remaining.remove(next);
                 remaining.remove(cursor);
             }
-            _ => cursor += 1,
+            _ => cursor = next,
         }
     }
     if !probes.is_empty() {
