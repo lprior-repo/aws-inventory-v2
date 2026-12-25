@@ -1,6 +1,6 @@
 use super::{
-    classify, threshold_classification, CheckId, Classification, NotAssessedReason, OnDemandRate,
-    WorkloadClass, WorkloadEvidence,
+    CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadClass, WorkloadEvidence,
+    classify, threshold_classification,
 };
 
 // Every test drives the one real production classifier; the Verus proof
