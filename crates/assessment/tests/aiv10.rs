@@ -389,6 +389,23 @@ fn partial_graph_unique_matches_do_not_certify_complete_financial_attribution()
 }
 
 #[test]
+fn publish_coverage_status(
+    document: &mut serde_json::Value,
+    status: &str,
+) -> Result<(), Box<dyn Error>> {
+    let finance = document
+        .get_mut("finance_attribution")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("finance attribution missing")?;
+    finance.insert("graph_coverage".to_owned(), status.into());
+    finance
+        .get_mut("source")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("finance attribution source missing")?
+        .insert("graph_coverage".to_owned(), status.into());
+    Ok(())
+}
+
 fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
 -> Result<(), Box<dyn Error>> {
     with_graph_coverage(SnapshotCoverage::Partial, |graph, index, _nodes, _| {
@@ -404,17 +421,7 @@ fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
 
         for status in ["failed", "unobserved"] {
             let mut document: serde_json::Value = serde_json::from_str(&encoded)?;
-            let finance = document
-                .get_mut("finance_attribution")
-                .and_then(serde_json::Value::as_object_mut)
-                .ok_or("finance attribution missing")?;
-            finance.insert("graph_coverage".to_owned(), status.into());
-            finance
-                .get_mut("source")
-                .and_then(serde_json::Value::as_object_mut)
-                .ok_or("finance attribution source missing")?
-                .insert("graph_coverage".to_owned(), status.into());
-
+            publish_coverage_status(&mut document, status)?;
             let accepted = decode_assessment_json(&serde_json::to_string(&document)?)?;
             let published = accepted
                 .finance_attribution()
@@ -423,9 +430,15 @@ fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
             assert_eq!(published["graph_coverage"], status);
             assert_eq!(published["complete_attribution"], false);
 
+            let mut tampered: serde_json::Value = serde_json::from_str(&encoded)?;
+            publish_coverage_status(&mut tampered, status)?;
+            let finance = tampered
+                .get_mut("finance_attribution")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("finance attribution missing")?;
             finance.insert("state".to_owned(), "complete".into());
             finance.insert("complete_attribution".to_owned(), true.into());
-            assert!(decode_assessment_json(&serde_json::to_string(&document)?).is_err());
+            assert!(decode_assessment_json(&serde_json::to_string(&tampered)?).is_err());
         }
         Ok(())
     })
