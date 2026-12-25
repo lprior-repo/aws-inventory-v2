@@ -54,10 +54,14 @@ pub mod waste {
     pub mod registry;
     pub mod wbackup01;
     pub mod wbackup02;
+    pub mod wbackup03;
     pub mod wbackup04;
     pub mod wbackup06;
+    pub mod wbalancing01;
     pub mod wbalancing02;
+    pub mod wbalancing03;
     pub mod wbalancing04;
+    pub mod wcloudwatch01;
     pub mod wcloudwatch02;
     pub mod wcloudwatch04;
     pub mod wcontainers01;
@@ -97,6 +101,7 @@ pub mod waste {
     pub mod wnetwork01;
     pub mod wnetwork03;
     pub mod wnetwork06;
+    pub mod wnetwork02;
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother01;
@@ -104,7 +109,9 @@ pub mod waste {
     pub mod wother06;
     pub mod wother07;
     pub mod wother08;
+    pub mod wrds01;
     pub mod wrds03;
+    pub mod wrds04;
     pub mod wrds05;
     pub mod wrds06;
     pub mod wrds07;
@@ -156,6 +163,7 @@ pub mod maps {
     pub mod compute;
     pub mod data;
     pub mod drawio;
+    pub mod financial;
     pub mod global;
     pub mod graph;
     pub mod html;

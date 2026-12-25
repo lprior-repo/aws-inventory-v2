@@ -314,6 +314,17 @@ pub fn publish<'a>(
                 .iter()
                 .find(|entry| entry.observation_key() == key)
                 .ok_or(PublicationError::MissingPublishedFinding(key))?;
+            let retained_provenance = retained.selected_provenance();
+            let incoming_provenance = finding.selected_provenance();
+            if retained.envelope() != finding.envelope()
+                || retained_provenance.source() != incoming_provenance.source()
+                || retained_provenance.evidence_reference()
+                    != incoming_provenance.evidence_reference()
+                || retained_provenance.observation().observed_at_ms()
+                    != incoming_provenance.observation().observed_at_ms()
+            {
+                return Ok(None);
+            }
             Ok(Some(encode_csv(retained, outcome, evidence.resource)?))
         }
         DedupOutcome::Duplicate { observation_key } => {
