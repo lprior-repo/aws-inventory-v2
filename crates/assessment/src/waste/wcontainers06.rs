@@ -255,12 +255,12 @@ pub struct ContainersRequest {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersAssessment {
-    pub state: ContainersAssessmentState,
+    state: ContainersAssessmentState,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ContainersAssessmentState {
+enum ContainersAssessmentState {
     Total {
         items: Vec<ContainersResult>,
         priced_total_monthly_savings: i128,
