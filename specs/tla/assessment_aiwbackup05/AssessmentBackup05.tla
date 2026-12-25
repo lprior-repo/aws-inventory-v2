@@ -283,9 +283,15 @@ OverflowQuantity == Evidence("cluster-1", "scope-1", "cluster-snapshot",
 MissingStorageClass == [OrphanCluster EXCEPT !.storageClass = NoStorageClass]
 MissingMeasuredChargeReference == [OrphanCluster EXCEPT !.chargeRef = NoSourceRef]
 MissingBindingQuote == [OrphanCluster EXCEPT !.quoteRef = NoSourceRef]
+MissingGibMissingMeasured == [OrphanCluster EXCEPT !.gib = MissingIntSentinel, !.measured = "missing"]
+MissingGibNegativeMeasured == [OrphanCluster EXCEPT !.gib = MissingIntSentinel, !.measured = "negative"]
+MissingGibMissingQuote == [OrphanCluster EXCEPT !.gib = MissingIntSentinel, !.quoteRef = NoSourceRef]
+MissingStorageClassMissingMeasured == [MissingStorageClass EXCEPT !.measured = "missing"]
 
 Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass,
-    MissingMeasuredChargeReference, MissingBindingQuote, MissingAbsenceProof,
+    MissingMeasuredChargeReference, MissingBindingQuote, MissingGibMissingMeasured,
+    MissingGibNegativeMeasured, MissingGibMissingQuote, MissingStorageClassMissingMeasured,
+    MissingAbsenceProof,
     MissingVaultModeReference, MissingRetentionExpiry, MissingRetentionReference, UnknownVaultMode,
     InvalidVaultMode,
     MissingOwnership, ActiveCluster, ActiveMissingLock, ActiveLockedCluster,
@@ -442,6 +448,10 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, MissingStorageClass, ResolvedIndexRate(MissingStorageClass, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, MissingMeasuredChargeReference, ResolvedIndexRate(MissingMeasuredChargeReference, RateOrphan)) = "unpriced-missing-charge"
     /\ Classify(OrphanID, MissingBindingQuote, ResolvedIndexRate(MissingBindingQuote, RateOrphan)) = "unpriced-missing-quote"
+    /\ Classify(OrphanID, MissingGibMissingMeasured, ResolvedIndexRate(MissingGibMissingMeasured, RateOrphan)) = "unpriced-missing-charge"
+    /\ Classify(OrphanID, MissingGibNegativeMeasured, ResolvedIndexRate(MissingGibNegativeMeasured, RateOrphan)) = "not-assessed-invalid-price"
+    /\ Classify(OrphanID, MissingGibMissingQuote, ResolvedIndexRate(MissingGibMissingQuote, RateOrphan)) = "unpriced-missing-quote"
+    /\ Classify(OrphanID, MissingStorageClassMissingMeasured, ResolvedIndexRate(MissingStorageClassMissingMeasured, RateOrphan)) = "unpriced-missing-charge"
     /\ Classify(OrphanID, OrphanCluster, [ResolvedIndexRate(OrphanCluster, RateOrphan) EXCEPT !.storageClass = "cold"]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, NegativeQuantity, ResolvedIndexRate(NegativeQuantity, RateOrphan)) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, [OrphanCluster EXCEPT !.measured = "mismatch"], ResolvedIndexRate(OrphanCluster, RateOrphan)) = "not-assessed-invalid-price"

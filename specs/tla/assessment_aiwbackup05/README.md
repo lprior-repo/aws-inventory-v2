@@ -18,12 +18,14 @@ Invariants
   subject; the other ID on the same evidence is not-eligible and can never be
   priced on the same record. Active cluster ownership is not-matched before
   known lock, protection, or retention exclusions.
-- `ThresholdEitherSide`: exact-threshold fixture (31 GiB x 3 minor units/GB rounds to 100) is priced;
-  one GiB below (30 GiB x 3 minor units/GB rounds to 97) is below-threshold; priced iff cost > 0 and >= threshold.
+- `ThresholdEitherSide`: exact-threshold fixture (10 GiB x 10 minor units/GiB = 100) is priced;
+  one GiB below (9 GiB x 10 minor units/GiB = 90) is below-threshold; priced iff cost > 0 and >= threshold.
 - `NotAssessedHasNoSavings`: missing field, short lookback window, missing
   rate, or unknown observation/protection/retention/vault-lock state, trusted
   cluster-absence proof, or cluster ownership yields `not-assessed` with no
   savings — unknown, never a negative, zero, exclusion, or completed proof.
+  Fixtures missing both the size or storage class and the measured charge or
+  quote pin the gate order: the charge and quote outcomes come first.
 - `ExclusionsNeverPriced`: an active vault lock or unexpired retention yields
   an explicit exclusion with no savings or cleanup guidance. Orphan pricing
   requires trusted absence, absent ownership, and a disabled vault lock.
