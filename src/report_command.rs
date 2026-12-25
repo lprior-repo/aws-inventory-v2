@@ -14,6 +14,7 @@ pub(crate) mod source;
 mod waste;
 
 use crate::cli::{ReportArgs, ReportFormat};
+use crate::signal_watcher::{INTERRUPTED, interruptible};
 use args::{ArgError, Format, RawRequest, SourceArg};
 use aws_inventory::{catalog, cost_command};
 use decision::{Reason, Refusal, refuse};
@@ -45,8 +46,11 @@ fn now_ms() -> anyhow::Result<i64> {
 }
 
 pub(super) async fn run(options: ReportArgs) -> anyhow::Result<(String, ExitCode)> {
-    match report(&options).await? {
+    let cancel = CancellationToken::new();
+    let published = interruptible(&cancel, report(&options, &cancel)).await?;
+    match published {
         Ok(path) => Ok((format!("published {}\n", path.display()), ExitCode::SUCCESS)),
+        Err(_) if cancel.is_cancelled() => anyhow::bail!(INTERRUPTED),
         Err(refusal) => Ok(refused(&refusal)),
     }
 }
@@ -62,7 +66,7 @@ macro_rules! refuse_on {
     };
 }
 
-async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
+async fn report(options: &ReportArgs, cancel: &CancellationToken) -> Run<std::path::PathBuf> {
     let format = match options.format {
         ReportFormat::Json => Format::Json,
         ReportFormat::Csv => Format::Csv,
@@ -107,10 +111,16 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
     let export = match (&options.cur_dir, &options.period) {
         (Some(dir), Some(period)) => {
             let export = refuse_on!(cost_command::read_export(dir, period).map_err(cost_refusal));
-            refuse_on!(cost_command::lookup_keys(&export).map_err(cost_refusal));
             Some((export, period.as_str()))
         }
         _ => None,
+    };
+    let bill = match &export {
+        Some((export, period)) => {
+            let ledger = refuse_on!(cost_command::reconcile(export).map_err(cost_refusal));
+            Some((export, ledger, *period))
+        }
+        None => None,
     };
     let plans = refuse_on!(scopes::plans(&runtime));
     let account = request.account.as_ref();
@@ -127,7 +137,7 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         SourceArg::History(dir, as_of) => {
             let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
             refuse_on!(source::read_history(
-                dir, as_of, &identity, &runtime, &plans, account
+                dir, as_of, &identity, &runtime, &plans, account, cancel
             ))
         }
     };
@@ -159,19 +169,21 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
                 records: &source.records,
                 account,
             };
-            let cancel = CancellationToken::new();
             Some(refuse_on!(
-                queries::answer_all(&inputs, &request.queries, QueryBudget::default(), &cancel)
+                queries::answer_all(&inputs, &request.queries, QueryBudget::default(), cancel)
                     .await?
             ))
         }
         (None, false) => anyhow::bail!("queries need a database source"),
     };
-    let cost = match &export {
-        Some((export, period)) => Some(refuse_on!(
-            cost_command::cost_report(export, period, Some(&estate::stored_keys(&source.records)))
-                .map_err(cost_refusal)
-        )),
+    let cost = match &bill {
+        Some((export, ledger, period)) => {
+            let stored = estate::stored_keys(&source.records);
+            Some(refuse_on!(
+                cost_command::cost_report(export, ledger, period, Some(&stored))
+                    .map_err(cost_refusal)
+            ))
+        }
         None => None,
     };
     let observed_at = render::observed_at_ms(&source.identity);

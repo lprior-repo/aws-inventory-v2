@@ -1,5 +1,5 @@
 use crate::cli::{MapArgs, MapFormat};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use inventory_assessment::maps::{
     drawio,
     graph::{CanonicalGraph, MAX_GRAPH_EDGES, SnapshotCoverage, SnapshotEvidence},
@@ -15,6 +15,7 @@ use inventory_read::model::{
     ResourceFilter,
 };
 use std::{collections::BTreeSet, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 /// Most relationships read for one resource in a single batched frontier query.
 const FRONTIER_EDGES: usize = 100;
@@ -38,6 +39,10 @@ pub(crate) struct MapSummary {
 }
 
 pub(super) async fn run(options: MapArgs) -> Result<String> {
+    crate::signal_watcher::interruptible(&CancellationToken::new(), draw(options)).await
+}
+
+async fn draw(options: MapArgs) -> Result<String> {
     let url = std::env::var(&options.database_env)
         .with_context(|| format!("set {} to a PostgreSQL reader URL", options.database_env))?;
     let filter = ResourceFilter {
@@ -54,8 +59,7 @@ pub(super) async fn run(options: MapArgs) -> Result<String> {
             let read = read_scope(&mut snapshot, &filter, usize::from(options.max_resources)).await;
             let finish = snapshot.finish().await;
             database.close().await;
-            finish?;
-            read?
+            crate::command_output::settle(read, finish.map_err(anyhow::Error::from))?
         }
         Err(error) => {
             database.close().await;
@@ -104,6 +108,12 @@ async fn read_scope(
         let frontier = snapshot
             .edge_frontier(batch, FRONTIER_EDGES, EdgeDirection::Outgoing)
             .await?;
+        ensure!(
+            frontier.len() == batch.len(),
+            "read relationships of {} resources but asked for {}",
+            frontier.len(),
+            batch.len()
+        );
         for (node, (node_edges, more)) in batch.iter().zip(frontier) {
             if more {
                 let (all, still_more) = snapshot.outgoing_edges_bounded(node, NODE_EDGES).await?;

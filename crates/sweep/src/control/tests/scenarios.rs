@@ -27,14 +27,17 @@ async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweep
             .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
     );
     vanished.store(true, std::sync::atomic::Ordering::Release);
-    let summary = environment.run_unfiltered(&store).await?;
-    assert_eq!(summary.work_remaining, 0);
-    let after = crate::test_store::projection_resources(&store, None, 32).await?;
-    assert!(
-        !after
-            .iter()
-            .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
-    );
+    for still_listed in [true, false] {
+        let summary = environment.run_unfiltered(&store).await?;
+        assert_eq!(summary.work_remaining, 0);
+        let after = crate::test_store::projection_resources(&store, None, 32).await?;
+        assert_eq!(
+            after
+                .iter()
+                .any(|resource| resource.key.id.as_str().ends_with("queue-one")),
+            still_listed
+        );
+    }
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await?;
@@ -46,10 +49,12 @@ async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweep
         .run(&store, false, SweepControl::default())
         .await?;
     vanished.store(true, std::sync::atomic::Ordering::Release);
-    let filtered = environment
-        .run(&store, false, SweepControl::default())
-        .await?;
-    assert_eq!(filtered.work_remaining, 0);
+    for _ in 0..2 {
+        let filtered = environment
+            .run(&store, false, SweepControl::default())
+            .await?;
+        assert_eq!(filtered.work_remaining, 0);
+    }
     let after = crate::test_store::projection_resources(&store, None, 32).await?;
     assert!(
         after

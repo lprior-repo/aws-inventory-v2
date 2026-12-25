@@ -1,6 +1,9 @@
+use crate::command_output::settle;
 use anyhow::{Context, Result};
 use std::{future::Future, io};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+
+pub(crate) const INTERRUPTED: &str = "interrupted by a shutdown signal";
 
 pub(crate) struct SignalWatcher {
     done: CancellationToken,
@@ -36,6 +39,46 @@ impl SignalWatcher {
     }
 }
 
+pub(crate) async fn supervise<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let signal = shutdown_watch().context("registering the shutdown signals")?;
+    supervise_until(cancel, signal, work).await
+}
+
+async fn supervise_until<T>(
+    cancel: &CancellationToken,
+    signal: impl Future<Output = io::Result<()>> + Send + 'static,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let watcher = SignalWatcher::spawn(cancel, signal, |error| {
+        tracing::warn!(%error, "shutdown signal watcher failed");
+    });
+    let result = work.await;
+    settle(
+        result,
+        watcher.finish("joining the shutdown signal watcher").await,
+    )
+}
+
+pub(crate) async fn interruptible<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    supervise(cancel, abandon_on_cancel(cancel, work)).await
+}
+
+async fn abandon_on_cancel<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    match cancel.run_until_cancelled(work).await {
+        Some(result) => result,
+        None => anyhow::bail!(INTERRUPTED),
+    }
+}
+
 pub(crate) async fn shutdown_signal() -> std::io::Result<()> {
     shutdown_watch()?.await
 }
@@ -68,6 +111,38 @@ mod tests {
         let watcher = SignalWatcher::spawn(&cancel, ready(Ok(())), |_| {});
         tokio::time::timeout(std::time::Duration::from_secs(1), cancel.cancelled()).await?;
         watcher.finish("joining test watcher").await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_signal_stops_work_that_never_ends() -> Result<()> {
+        let cancel = CancellationToken::new();
+        let work = abandon_on_cancel(&cancel, pending::<Result<()>>());
+        let stopped = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            supervise_until(&cancel, ready(Ok(())), work),
+        )
+        .await?;
+        assert_eq!(
+            stopped.err().map(|error| error.to_string()),
+            Some(INTERRUPTED.to_owned())
+        );
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn supervised_work_settles_after_the_signal_cancels_it() -> Result<()> {
+        let cancel = CancellationToken::new();
+        let work = async {
+            cancel.cancelled().await;
+            Ok("settled")
+        };
+        let settled = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            supervise_until(&cancel, ready(Ok(())), work),
+        )
+        .await??;
+        assert_eq!(settled, "settled");
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]

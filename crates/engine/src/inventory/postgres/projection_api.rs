@@ -5,7 +5,7 @@ use super::{
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, ProjectionAck,
     ProjectionIdentity, ProjectionState, ProjectionStore, SchemaRegistry, StoreError, SweepId,
-    SweepSummary, WorkLease, WorkSpec,
+    SweepPlan, SweepSummary, WorkLease, WorkSpec,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
@@ -157,6 +157,14 @@ impl InventoryStore for PgStore {
         account: &AccountId,
     ) -> Result<(), StoreError> {
         PgStore::create_sweep_manifest(self, sweep, account.as_str()).await
+    }
+    async fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: &SweepPlan,
+    ) -> Result<(), StoreError> {
+        PgStore::create_sweep_manifest_with_plan(self, sweep, account, plan).await
     }
     async fn resume_sweep(&self, sweep: &SweepId, account: &AccountId) -> Result<(), StoreError> {
         PgStore::resume_sweep(self, sweep, account).await

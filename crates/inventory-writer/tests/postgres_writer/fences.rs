@@ -1,6 +1,69 @@
 use super::*;
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::InventoryStore;
+use inventory_engine::inventory::{
+    InventoryStore, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkSpec,
+};
+
+async fn persisted_plan(
+    pool: &sqlx::PgPool,
+    store: &impl InventoryStore,
+    sweep: &str,
+) -> TestResult<Option<(String, i64, String)>> {
+    let work = WorkSpec::new(
+        SweepId::new(sweep.to_owned())?,
+        support::work(ACCOUNT, 0)?.scope().clone(),
+        None,
+        Vec::new(),
+    )?;
+    let account = work.scope().account();
+    let plan = SweepPlan::new(
+        SweepSelection::from_dimensions(
+            SweepSelectionMode::Full,
+            account.clone(),
+            SweepPartition::Aws,
+            Vec::new(),
+            &[],
+        )?,
+        *store.registry().digest(),
+        [work.scope()],
+    )?;
+    store
+        .create_sweep_manifest_with_plan(work.sweep(), account, &plan)
+        .await?;
+    Ok(sqlx::query_as(
+        "SELECT p.selection_mode,p.planned_count,r.selection_mode \
+         FROM inventory.sweep_plans p JOIN inventory.retained_sweeps r USING(sweep_id) \
+         WHERE p.sweep_id=$1",
+    )
+    .bind(work.sweep().as_str())
+    .fetch_optional(pool)
+    .await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn every_store_persists_the_plan_that_authorizes_retirement() -> TestResult {
+    run(async |fixture| {
+        let writer = fixture.writer(1)?;
+        let handle = writer.handle();
+        let lease = fixture.fleet(1).await?;
+        let pool = &fixture.pool;
+        let full = Some(("full".to_owned(), 1, "full".to_owned()));
+        let direct = fixture.store.as_ref();
+        check_eq!(persisted_plan(pool, direct, "direct").await?, full);
+        check_eq!(persisted_plan(pool, &handle, "buffered").await?, full);
+        let fleet = fixture.store.fleet_store(&lease);
+        check_eq!(persisted_plan(pool, &fleet, "fleet").await?, full);
+        let buffered = handle.fleet_store(&lease);
+        check_eq!(
+            persisted_plan(pool, &buffered, "buffered-fleet").await?,
+            full
+        );
+        check_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
+        Ok(())
+    })
+    .await
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]

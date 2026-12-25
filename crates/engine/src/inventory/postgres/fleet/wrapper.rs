@@ -2,7 +2,7 @@ use super::FleetLease;
 use crate::inventory::postgres::PgStore;
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, SchemaRegistry, StoreError, SweepId,
-    SweepSummary, WorkLease, WorkSpec,
+    SweepPlan, SweepSummary, WorkLease, WorkSpec,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
@@ -164,6 +164,17 @@ impl InventoryStore for PgFleetStore<'_> {
     ) -> Result<(), StoreError> {
         self.store
             .create_sweep_manifest_guarded(sweep, account.as_str(), Some(&self.lease))
+            .await
+    }
+
+    async fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: &SweepPlan,
+    ) -> Result<(), StoreError> {
+        self.store
+            .create_sweep_manifest_with_plan_guarded(sweep, account, plan, Some(&self.lease))
             .await
     }
 

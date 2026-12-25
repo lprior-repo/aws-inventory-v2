@@ -184,9 +184,6 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
             let sweep = sweep_id(store, &self.config, &self.account).await?;
-            store.create_sweep_manifest(&sweep, &self.account).await?;
-            // Wall time through both startup branches and manifest admission.
-            // Discovery now overlaps store startup and is no longer part of seed_ms.
             let mut metrics = crate::SweepMetrics {
                 bootstrap_ms: elapsed_ms(self.started),
                 ..Default::default()

@@ -329,7 +329,7 @@ async fn collect(
     store: &Arc<PgStore>,
     options: &SweepArgs,
     prepared: PreparedSweep<'_, '_, SweepCredentials>,
-    _cancel: &CancellationToken,
+    cancel: &CancellationToken,
     _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
     let prepared = match options.max_in_flight_pages {
@@ -338,7 +338,7 @@ async fn collect(
     };
     #[cfg(feature = "memory-shadow")]
     if options.memory_shadow {
-        return collect_memory_shadow(store, options, prepared, _cancel, _phase_origin).await;
+        return collect_memory_shadow(store, options, prepared, cancel, _phase_origin).await;
     }
     let summary = if options.direct_page_commits {
         prepared.run_deferred_projection(store.as_ref()).await?
@@ -359,7 +359,7 @@ async fn collect(
         tracing::debug!(?drained, "sweep writer drained");
         summary
     };
-    finish(store, options, summary, None).await
+    finish(store, options, summary, None, cancel).await
 }
 
 #[cfg(feature = "memory-shadow")]
@@ -435,7 +435,7 @@ async fn collect_memory_shadow(
     );
     summary.rows = rows;
     summary.resource_writes = resource_writes;
-    finish(store, options, summary, Some("on")).await
+    finish(store, options, summary, Some("on"), cancel).await
 }
 
 #[cfg(feature = "memory-shadow")]

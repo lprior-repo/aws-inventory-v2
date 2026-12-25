@@ -44,6 +44,8 @@ mod read_get;
 #[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
 mod read_support;
 mod report_cli;
+#[cfg(unix)]
+mod shutdown_signal;
 mod snapshot_cli;
 mod sql_cli;
 mod sweep_ctrl_c;
