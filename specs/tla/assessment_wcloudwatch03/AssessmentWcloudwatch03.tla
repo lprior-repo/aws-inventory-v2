@@ -476,7 +476,7 @@ FailureWitness ==
     /\ active_savings[ResultKey(Result(MetricRecoveryInput))] = 100000000
     /\ history[4] = Result(MetricExcludedInput)
     /\ history[4].classification = "excluded"
-    /\ active_savings[ResultKey(Result(MetricExcludedInput))] = 0
+    /\ savings_history[4][ResultKey(Result(MetricExcludedInput))] = 0
     /\ history[5] = Result(MetricRecoveryInput)
     /\ history[5].classification = "priced"
     /\ history[5].savings = 100000000
@@ -494,7 +494,7 @@ FailureWitness ==
     /\ active_savings[<<"orphaned-paid-alarms", "alarm-a">>] = 10000000
     /\ history[9] = Result(AlarmExcludedInput)
     /\ history[9].classification = "excluded"
-    /\ active_savings[<<"orphaned-paid-alarms", "alarm-a">>] = 0
+    /\ savings_history[9][<<"orphaned-paid-alarms", "alarm-a">>] = 0
     /\ history[10] = Result(AlarmRecoveryInput)
     /\ history[10].classification = "priced"
     /\ history[10].savings = 10000000
